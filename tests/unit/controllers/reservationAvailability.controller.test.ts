@@ -285,6 +285,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -405,6 +406,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CANCELLED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -432,6 +434,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CHECKED_IN',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -484,6 +487,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -515,6 +519,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 30 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       guestEmail: null,
       abiertaConLigaDe: null,
@@ -897,6 +902,7 @@ describe('reservation availability controller boundaries', () => {
       venueId: 'venue-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 30 * 60_000),
+      productIds: [],
       classSessionId: null,
     } as any)
     jest
@@ -969,6 +975,7 @@ describe('reservation availability controller boundaries', () => {
       venueId: 'venue-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      productIds: [],
       classSessionId: null,
     } as any
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(reservation)
@@ -2233,7 +2240,7 @@ describe('reservation availability controller boundaries', () => {
         )
 
         expect(prismaMock.product.count).toHaveBeenCalledWith({
-          where: { id: { in: ['vivo', 'archivado'] }, venueId: 'venue-1', active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+          where: { id: { in: ['vivo', 'archivado'] }, venueId: 'venue-1', active: true, type: 'APPOINTMENTS_SERVICE' },
         })
         expect(prismaMock.product.findMany).not.toHaveBeenCalled()
         expect(res.json).not.toHaveBeenCalled()
@@ -3254,7 +3261,7 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'class-product', venueId: 'venue-1', active: true },
-      select: { type: true, duration: true, durationMinutes: true },
+      select: { type: true },
     })
     expect(classAvailability).toHaveBeenCalledWith('venue-1', 'class-product', date, 100, 'UTC')
     expect(appointmentAvailability).not.toHaveBeenCalled()
@@ -3428,7 +3435,7 @@ describe('reservation availability controller boundaries', () => {
 
   // hz:341cde6e:D1: la página suma estas duraciones para buscar horas; si a un servicio le faltaba la suya, buscaba menos de lo que se reserva
   // y cada intento chocaba con «la duración cambió».
-  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita y cada evento', async () => {
+  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita', async () => {
     jest.spyOn(basePlanService, 'venueHasFeatureAccess').mockResolvedValue(false)
     jest.spyOn(ecommerceCapability, 'canVenueChargeOnline').mockResolvedValue(false)
     prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-1', name: 'Venue', slug: 'venue', type: 'SERVICES', timezone: 'UTC' } as any)
@@ -3449,7 +3456,6 @@ describe('reservation availability controller boundaries', () => {
         servicio('propia', 30, 90),
         servicio('la-otra', null, 45),
         servicio('ninguna', null, null),
-        servicio('evento', null, null, 'EVENT'),
         servicio('clase', null, null, 'CLASS'),
       ],
     } as any)
@@ -3469,7 +3475,6 @@ describe('reservation availability controller boundaries', () => {
       ['propia', 30],
       ['la-otra', 45],
       ['ninguna', 75],
-      ['evento', 75], // hz:390a177e:D1: igual que un servicio
       ['clase', null],
     ])
     expect(products[0]).not.toHaveProperty('durationMinutes')

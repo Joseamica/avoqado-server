@@ -6,7 +6,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
-import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { createReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
 import { otroDia } from '@/services/reservation/ratoAbierto'
@@ -20,16 +20,6 @@ jest.mock(
 jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   __esModule: true,
   publishPushNotification: jest.fn().mockResolvedValue(undefined),
-}))
-
-jest.mock('@/services/payments/provider-registry', () => ({
-  getProvider: () => ({
-    createCheckoutSession: async (_c: unknown, p: any) => ({
-      id: `cs_${p.idempotencyKey}`,
-      url: 'https://pagar.example.test',
-      expiresAt: p.expiresAt,
-    }),
-  }),
 }))
 
 const RUN = Date.now()
@@ -85,6 +75,19 @@ const reservar = (cuerpo: object) => publico('post', '/reservations').send(cuerp
 const apartar = (ids: string[], hora: string, minutos: number, mas: object = {}) =>
   publico('post', '/reservations/hold').send({ productIds: ids, partySize: 1, ...rato(hora, minutos), ...mas })
 const dijo = (r: { status: number; body: any }) => [r.status, r.body.code]
+const apuntar = (productId: string, hora: string, duration: number, otro?: string) =>
+  createReservation(
+    venueId!,
+    {
+      startsAt: new Date(rato(hora, duration).startsAt),
+      endsAt: new Date(rato(hora, duration).endsAt),
+      duration,
+      productId,
+      ...(otro && { productIds: [productId, otro] }),
+      guestName: 'Ana',
+    },
+    { writeOrigin: 'DASHBOARD' },
+  )
 const guardadas = async () =>
   (await prisma.reservation.findMany({ where: { venueId }, orderBy: { startsAt: 'asc' } })).map(r => [
     formatInTimeZone(r.startsAt, TZ, 'HH:mm'),
@@ -155,14 +158,6 @@ describe('A: el dueño alarga el servicio con la página abierta', () => {
     expect(await guardadas()).toEqual([])
   })
 
-  it('🔴 servicio y evento: no crece encima de la cita de después', async () => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
-    expect((await reservar(pagina([servicio], '11:00', 30))).status).toBe(201)
-    await alargar(servicio, 60)
-    expect(dijo(await reservar(pagina([servicio, evento], '10:00', 60)))).toEqual(CAMBIO)
-    expect(await guardadas()).toEqual([['11:00', '11:30', 30]])
-  })
-
   it('🔴 al apartar ya se le dice, antes de que escriba sus datos', async () => {
     const id = await producto(30)
     const extra = await extraDe(id, 15)
@@ -198,14 +193,6 @@ describe('A: el dueño alarga el servicio con la página abierta', () => {
     expect(dijo(await apartar([id], '10:00', 60, extra))).toEqual(CAMBIO)
   })
 
-  it('🔴 sólo eventos: también duran lo de hoy', async () => {
-    const [uno, dos] = [await producto(30, 'EVENT'), await producto(30, 'EVENT')]
-    await alargar(dos, 60)
-    expect(dijo(await reservar(pagina([uno, dos], '10:00', 60)))).toEqual(CAMBIO)
-    expect((await reservar(pagina([uno, dos], '10:00', 90))).status).toBe(201)
-    expect(await guardadas()).toEqual([['10:00', '11:30', 90]])
-  })
-
   it('🔴 el dueño lo acorta: tampoco se guarda la duración de antes', async () => {
     const id = await producto(90)
     await alargar(id, 60)
@@ -225,135 +212,38 @@ describe('A: el dueño alarga el servicio con la página abierta', () => {
     expect((await reservar(vieja)).status).toBe(201)
     expect(await guardadas()).toEqual([['10:00', '10:30', 30]])
   })
-
-  it('🔴 la liga vieja con un evento: la lista ya trae las horas de hoy, y la que elige sí queda', async () => {
-    const id = await producto(30, 'EVENT')
-    const vieja = { ...pagina([id], '10:00', 30), cobroPorServicio: undefined }
-    await alargar(id, 60)
-    expect((await reservar(vieja)).status).toBe(409)
-    const { body } = await publico('get', `/availability?date=${fecha}&duration=30&productId=${id}`)
-    const { startsAt, endsAt } = body.slots.find((h: { startsAt: string }) => h.startsAt === vieja.startsAt)
-    expect((await reservar({ ...vieja, startsAt, endsAt })).status).toBe(201)
-    expect(await guardadas()).toEqual([['10:00', '11:00', 60]])
-  })
 })
 
-describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
+describe('B: dos servicios y un extra, sin que nadie cambie nada', () => {
   it('🔴 el extra cuenta una vez: 30 + 30 + 30 son 90', async () => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
-    const extra = await extraDe(servicio, 30)
-    expect((await reservar({ ...pagina([servicio, evento], '10:00', 90), ...extra })).status).toBe(201)
+    const [uno, dos] = [await producto(30), await producto(30)]
+    const extra = await extraDe(uno, 30)
+    expect((await reservar({ ...pagina([uno, dos], '10:00', 90), ...extra })).status).toBe(201)
     expect(await guardadas()).toEqual([['10:00', '11:30', 90]])
   })
 
-  it('🔴 un evento sin duración dura lo de fábrica, y es lo que enseña la página: solo, con su extra y junto a un servicio', async () => {
-    const [servicio, evento] = [await producto(30), await producto(null, 'EVENT')]
-    const extra = await extraDe(evento, 15)
-    const { body } = await publico('get', '/info')
-    expect(body.products.find((p: { id: string }) => p.id === evento).duration).toBe(60)
-    expect((await reservar(pagina([evento], '10:00', 60))).status).toBe(201)
-    expect((await reservar({ ...pagina([evento], '12:00', 75), ...extra })).status).toBe(201)
-    expect((await reservar(pagina([servicio, evento], '14:00', 90))).status).toBe(201)
-    expect(await guardadas()).toEqual([
-      ['10:00', '11:00', 60],
-      ['12:00', '13:15', 75],
-      ['14:00', '15:30', 90],
-    ])
-  })
-
-  it('🔴 un evento solo con su extra: 30 + 15 son 45', async () => {
-    const evento = await producto(30, 'EVENT')
-    const extra = await extraDe(evento, 15)
-    expect((await reservar({ ...pagina([evento], '10:00', 45), ...extra })).status).toBe(201)
-    expect(await guardadas()).toEqual([['10:00', '10:45', 45]])
-  })
-
-  it('🔴 el depósito en % sale de lo que eligió primero, y al confirmar es el mismo que vio', async () => {
-    const [evento, servicio] = [await producto(30, 'EVENT'), await producto(30)]
-    await prisma.product.update({ where: { id: servicio }, data: { price: 600 } })
-    await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'deposit', depositPercentage: 50 } })
-    const { id: providerId } = await prisma.paymentProvider.upsert({
-      where: { code: 'STRIPE_CONNECT' },
-      create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
-      update: {},
-    })
-    const comercio = await prisma.ecommerceMerchant.create({
-      data: {
-        venueId: venueId!,
-        businessName: slug,
-        contactEmail: `${slug}@example.test`,
-        publicKey: `pk_test_${slug}`,
-        secretKeyHash: `hash-${slug}`,
-        providerId,
-        providerCredentials: {},
-        chargesEnabled: true,
-      },
-    })
-    try {
-      const ids = [evento, servicio]
-      const { body: visto } = await publico('post', '/reservations/quote').send({ productIds: ids, partySize: 1 })
-      expect(visto.aPagarHoy).toBe(50)
-      const vio = { aPagarHoyEsperado: visto.aPagarHoy, aPagarEnLaCitaEsperado: visto.aPagarEnLaCita }
-      const quedo = await reservar({ ...pagina(ids, '10:00', 60), ...vio })
-      expect([quedo.status, Number(quedo.body.depositAmount)]).toEqual([201, 50])
-      expect(await prisma.reservation.findFirstOrThrow({ where: { venueId } })).toMatchObject({ productId: servicio })
-    } finally {
-      await prisma.reservation.deleteMany({ where: { venueId } })
-      await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'none', depositPercentage: null } })
-      await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
-    }
-  })
-
   it.each([
-    ['el servicio primero', false],
-    ['el evento primero', true],
-  ])('🔴 ocupa su lugar y respeta el de las demás: %s', async (_caso, eventoPrimero) => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
-    const ids = eventoPrimero ? [evento, servicio] : [servicio, evento]
-    expect((await reservar(pagina([servicio], '10:30', 30))).status).toBe(201)
-    expect((await reservar(pagina(ids, '10:00', 60))).status).toBe(409)
-    expect((await reservar(pagina(ids, '12:00', 60))).status).toBe(201)
-    expect((await reservar(pagina([servicio], '12:30', 30))).status).toBe(409)
-    expect((await apartar([servicio], '12:30', 30)).status).toBe(409)
-  })
-
-  it('🔴 el evento junto a una cita también gasta su cupo, y la lista del evento lo sabe', async () => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
-    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 1 } })
-    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
-    try {
-      const horas = async () =>
-        (await publico('get', `/availability?date=${fecha}&duration=30&productId=${evento}&type=appointment`)).body.slots.map(
-          (s: { startsAt: string }) => formatInTimeZone(new Date(s.startsAt), TZ, 'HH:mm'),
-        )
-      expect(await horas()).toContain('10:00')
-      expect((await reservar(pagina([evento, servicio], '10:00', 60))).status).toBe(201)
-      expect((await reservar(pagina([servicio, evento], '10:00', 60))).status).toBe(409)
-      expect((await reservar(pagina([evento], '10:00', 30))).status).toBe(409)
-      expect(await horas()).not.toContain('10:00')
-      expect((await reservar(pagina([servicio], '10:00', 30))).status).toBe(201)
-      // Ni por su liga ni desde el panel se mueve encima de un evento lleno.
-      const { body: otra } = await reservar(pagina([evento, servicio], '15:00', 60))
-      const mover = (hora: string, holdId?: string) =>
-        publico('post', `/reservations/${otra.cancelSecret}/reschedule`).send({ startsAt: rato(hora, 60).startsAt, holdId })
-      const { id: idDe } = await prisma.reservation.findFirstOrThrow({ where: { venueId, cancelSecret: otra.cancelSecret } })
-      const { body: apartado } = await publico('post', `/reservations/${otra.cancelSecret}/reschedule/hold`).send(rato('10:00', 60))
-      expect((await mover('10:00', apartado.holdId)).status).toBe(409)
-      expect((await mover('10:00')).status).toBe(409)
-      const editar = (data: object) => updateReservation(venueId!, idDe, data as never, { writeOrigin: 'DASHBOARD' } as never, 'staff-qa')
-      await expect(
-        editar({ startsAt: new Date(rato('10:00', 60).startsAt), endsAt: new Date(rato('10:00', 60).endsAt) }),
-      ).rejects.toMatchObject({ statusCode: 409 })
-      expect((await mover('17:00')).status).toBe(200)
-      // Con el cupo ya bajado, RECEPCIÓN sigue pudiendo escribir una nota o quitar personas; agregar, no.
-      await prisma.reservation.update({ where: { id: idDe }, data: { partySize: 3 } })
+    ['solo', undefined],
+    ['y luego una cita', 'evento'],
+    ['después de una cita', 'cita'],
+  ])(
+    '🔴 RECEPCIÓN no mueve un evento (%s) encima de otro lleno; con el cupo ya bajado sí escribe una nota o quita personas',
+    async (_caso, primero) => {
+      const evento = await producto(60, 'EVENT')
+      await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 1 } })
+      await apuntar(evento, '10:00', 60)
+      const cita = primero && (await producto(30))
+      const { id } = await (cita && primero === 'cita' ? apuntar(cita, '15:00', 60, evento) : apuntar(evento, '15:00', 60, cita))
+      const editar = (data: object) => updateReservation(venueId!, id, data as never, { writeOrigin: 'DASHBOARD' } as never, 'staff-qa')
+      const a = (hora: string) => ({ startsAt: new Date(rato(hora, 60).startsAt), endsAt: new Date(rato(hora, 60).endsAt) })
+      await expect(editar(a('10:00'))).rejects.toMatchObject({ statusCode: 409 })
+      await expect(editar(a('17:00'))).resolves.toMatchObject({ id })
+      await prisma.reservation.update({ where: { id }, data: { partySize: 3 } })
       await expect(editar({ internalNotes: 'Trae a su hermana' })).resolves.toMatchObject({ internalNotes: 'Trae a su hermana' })
       await expect(editar({ partySize: 2 })).resolves.toMatchObject({ partySize: 2 })
       await expect(editar({ partySize: 3 })).rejects.toMatchObject({ statusCode: 409 })
-    } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
-    }
-  })
+    },
+  )
 
   it('RECEPCIÓN sigue pudiendo dejar un evento más corto: su lista no se estira', async () => {
     const productId = await producto(60, 'EVENT')
@@ -362,63 +252,28 @@ describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
   })
 
   it('🔴 si acortó el servicio y otra tomó el rato de sobra, dice que cambió la duración: con la de hoy sí cabe', async () => {
-    const [servicio, otro, evento] = [await producto(60), await producto(30), await producto(30, 'EVENT')]
+    const [servicio, otro, segundo] = [await producto(60), await producto(30), await producto(30)]
     await prisma.product.update({ where: { id: servicio }, data: { duration: 30 } })
     expect((await reservar(pagina([otro], '11:00', 30))).status).toBe(201)
-    expect(dijo(await reservar(pagina([servicio, evento], '10:00', 90)))).toEqual(CAMBIO)
-    expect((await reservar(pagina([servicio, evento], '10:00', 60))).status).toBe(201)
-    expect((await reservar(pagina([servicio, evento], '10:30', 60))).body.message).toMatch(/ya no está disponible/)
+    expect(dijo(await reservar(pagina([servicio, segundo], '10:00', 90)))).toEqual(CAMBIO)
+    expect((await reservar(pagina([servicio, segundo], '10:00', 60))).status).toBe(201)
+    expect((await reservar(pagina([servicio, segundo], '10:30', 60))).body.message).toMatch(/ya no está disponible/)
   })
 
-  it('🔴 un evento para dos no se mueve por su liga a donde sólo queda un lugar', async () => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
+  it('🔴 acortar un evento no pide cupo: sólo suelta lugar', async () => {
+    const evento = await producto(30, 'EVENT')
     await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
-    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
-    try {
-      expect((await reservar(pagina([servicio, evento], '10:00', 60))).status).toBe(201)
-      const { body: dos } = await reservar({ ...pagina([evento], '15:00', 30), partySize: 2 })
-      const liga = `/reservations/${dos.cancelSecret}/reschedule`
-      const { body: apartado } = await publico('post', `${liga}/hold`).send(rato('10:00', 30))
-      const mover = await publico('post', liga).send({ startsAt: rato('10:00', 30).startsAt, holdId: apartado.holdId })
-      expect(mover.status).toBe(409)
-    } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
-    }
-  })
-
-  it('🔴 el cupo es de personas a la vez: las mismas tres reservas caben en cualquier orden', async () => {
-    const [servicio, evento] = [await producto(45), await producto(30, 'EVENT')]
-    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
-    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
-    try {
-      for (const hora of ['10:00', '10:30']) expect((await reservar(pagina([evento], hora, 30))).status).toBe(201)
-      expect((await reservar(pagina([servicio, evento], '10:00', 75))).status).toBe(201)
-      expect((await reservar(pagina([evento], '10:30', 30))).status).toBe(409)
-    } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
-    }
-  })
-
-  it('🔴 acortar una reserva con evento no pide cupo: sólo suelta lugar', async () => {
-    const [servicio, evento] = [await producto(45), await producto(30, 'EVENT')]
-    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
-    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
-    try {
-      expect((await reservar(pagina([servicio, evento], '10:00', 75))).status).toBe(201)
-      const { id } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
-      for (const hora of ['10:00', '10:30']) expect((await reservar(pagina([evento], hora, 30))).status).toBe(201)
-      const hasta = (minutos: number) =>
-        updateReservation(venueId!, id, { endsAt: new Date(rato('10:00', minutos).endsAt) }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
-      await expect(hasta(60)).resolves.toMatchObject({ duration: 60 })
-      await expect(hasta(75)).resolves.toMatchObject({ duration: 75 })
-    } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
-    }
+    const { id } = await apuntar(evento, '10:00', 75)
+    for (const hora of ['10:00', '10:30']) await apuntar(evento, hora, 30)
+    const hasta = (minutos: number) =>
+      updateReservation(venueId!, id, { endsAt: new Date(rato('10:00', minutos).endsAt) }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
+    await expect(hasta(60)).resolves.toMatchObject({ duration: 60 })
+    await expect(hasta(75)).resolves.toMatchObject({ duration: 75 })
   })
 
   it('🔴 dos a la vez sobre la misma hora: entra una', async () => {
-    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
-    const dos = await Promise.all([1, 2].map(() => reservar(pagina([servicio, evento], '10:00', 60))))
+    const ids = [await producto(30), await producto(30)]
+    const dos = await Promise.all([1, 2].map(() => reservar(pagina(ids, '10:00', 60))))
     expect(dos.map(r => r.status).sort()).toEqual([201, 409])
   })
 })
@@ -449,12 +304,10 @@ describe('lo que no cambia', () => {
     expect((await guardadas())[0][2]).toBe(minutos)
   })
 
-  it('un evento solo, y una mesa: la hora elegida; si la mesa no coincide con su duración, 400', async () => {
-    const evento = await producto(60, 'EVENT')
-    expect((await reservar(pagina([evento], '10:00', 60))).status).toBe(201)
+  it('una mesa: la hora elegida; si no coincide con su duración, 400', async () => {
     const mesa = { ...pagina(['x'], '16:00', 90), productId: undefined }
     expect((await reservar(mesa)).status).toBe(201)
     expect((await reservar({ ...mesa, duration: 60 })).status).toBe(400)
-    expect((await guardadas()).map(([, , d]) => d)).toEqual([60, 90])
+    expect((await guardadas()).map(([, , d]) => d)).toEqual([90])
   })
 })
