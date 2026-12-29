@@ -8,7 +8,7 @@
  *
  * - `rutaDeUnaVez` va primero que todo: esos guardados llegan por `/dashboard/una-vez/…`, que una versión anterior no conoce y contesta 404. Así
  *   ningún número lo atiende quien no lo respetaría (al publicar o al regresar de versión).
- * - La repetición trae además la huella de la sesión de quien lo pidió (`envio_<uuid>_<huella>`): si entró otra persona, no se hace a su nombre.
+ * - El número trae además a la persona que lo pidió (`envio_<uuid>_<primera mitad de su huella>`): si entró otra en ese navegador, no se hace a su nombre.
  * - `recibirEnvio` va antes que todo lo que mira `Idempotency-Key`: toma el número y quita el encabezado, para que las rutas que lo usan con otro
  *   sentido no lo vean. Y pone el aviso `X-Envio-Unico`, con el que el panel sabe que puede preguntar.
  * - `envioUnico` va al final de `authenticateTokenMiddleware`: aparta el número en la base ANTES de hacer nada y anota la respuesta ANTES de
@@ -24,7 +24,7 @@ import { cifrarCon, descifrarCon } from '@/utils/cifradoConSecreto'
 import prisma from '@/utils/prismaClient'
 
 /** Con o sin guiones: sin HTTPS el navegador no da `randomUUID` (`llaveNueva` del panel). */
-const NUMERO = /^(envio_[0-9a-f-]{32,36})(?:_([0-9a-f]{16}))?$/i
+const NUMERO = /^(envio_[0-9a-f-]{32,36})(?:_([0-9a-f]{8}))?$/i
 const UNA_VEZ = '/api/v1/dashboard/una-vez/'
 const ESCRITURAS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const TOPE_DE_RESPUESTA = 5 * 1024 * 1024
@@ -38,11 +38,16 @@ const RUTA_DE_CERRAR = '/envios/cerrar'
 /** Lo que este proceso está haciendo ahora mismo (id de la fila). */
 const haciendose = new Set<string>()
 /**
- * Los números que ya llegaron y todavía no se apartan: se está revisando su sesión. Si en eso se corta la conexión y el panel pregunta, cerrarlos
- * perdería un guardado que sí venía. Si nunca llegan a apartarse ni a contestarse, se olvidan solos.
+ * Lo que ya llegó y todavía no se aparta: se está revisando su sesión. Si en eso se corta la conexión y el panel pregunta, cerrarlo perdería un guardado
+ * que sí venía. Va por petición y no por número: que rechacen la repetición no dice nada de la primera. Lo que nunca se aparta ni se contesta, se olvida.
  */
-const enLaPuerta = new Set<string>()
+const enLaPuerta = new Map<NonNullable<Request['envio']>, NodeJS.Timeout>()
 const EN_LA_PUERTA_MS = 60_000
+
+const salirDeLaPuerta = (envio: NonNullable<Request['envio']>) => {
+  clearTimeout(enLaPuerta.get(envio))
+  enLaPuerta.delete(envio)
+}
 
 const NEGATIVAS = {
   cerrado: [409, 'ENVIO_CERRADO', 'No se guardó: se perdió la conexión. Vuelve a intentarlo.'],
@@ -62,22 +67,21 @@ export function recibirEnvio(req: Request, res: Response, next: NextFunction): v
   // si no, a quien entrara después se le contaría lo que dejó otra persona.
   req.avisaEnvioUnico = process.env.ENVIO_UNICO !== 'off'
   if (req.avisaEnvioUnico) res.setHeader('X-Envio-Unico', '1')
-  const [, numero, huella] = NUMERO.exec(req.get('Idempotency-Key') ?? '') ?? []
+  const [, numero, persona] = NUMERO.exec(req.get('Idempotency-Key') ?? '') ?? []
   if (numero && ESCRITURAS.has(req.method)) {
     delete req.headers['idempotency-key']
     const cerrar = req.path === RUTA_DE_CERRAR
-    req.envio = { numero, huella, cerrar }
+    const envio = (req.envio = { numero, persona, cerrar })
     if (!cerrar) {
-      enLaPuerta.add(numero)
-      const salio = () => enLaPuerta.delete(numero)
-      res.once('finish', salio) // lo rechazaron antes de empezar (la sesión, un tope)
-      setTimeout(salio, EN_LA_PUERTA_MS).unref()
+      const salir = () => salirDeLaPuerta(envio)
+      enLaPuerta.set(envio, setTimeout(salir, EN_LA_PUERTA_MS).unref())
+      res.once('finish', salir) // lo rechazaron antes de empezar (la sesión, un tope)
     }
   }
   next()
 }
 
-/** De quién es esta sesión: si cambia (otra persona, otra sucursal, «Ver como»), el panel ya no manda otra vez lo que había mandado. */
+/** De quién es esta sesión. */
 const mitad = (...partes: unknown[]) => createHash('sha256').update(JSON.stringify(partes)).digest('hex').slice(0, 8)
 /** Primera mitad, la persona: lo que dejó a medias no se le cuenta a quien entre después. Segunda, con qué sucursal, puesto y «Ver como» lo hizo. */
 const huellaDeLaSesion = ({ userId, realUserId, orgId, venueId, role }: NonNullable<Request['authContext']>) =>
@@ -87,18 +91,19 @@ export async function envioUnico(req: Request, res: Response, next: NextFunction
   const deEstaSesion = huellaDeLaSesion(req.authContext!)
   if (req.avisaEnvioUnico !== undefined) res.setHeader('X-Envio-Unico', (req.avisaEnvioUnico ? '' : 'off_') + deEstaSesion)
   if (!req.envio) return next()
-  const { numero, huella, cerrar } = req.envio
+  const envio = req.envio
+  const { numero, persona, cerrar } = envio
   req.envio = undefined // hay rutas que revisan la sesión dos veces en la misma petición
-  if (huella && huella !== deEstaSesion && !cerrar) return negar(res, 'ajeno')
+  if (persona && !deEstaSesion.startsWith(persona.toLowerCase()) && !cerrar) return negar(res, 'ajeno')
 
   const id = createHash('sha256').update(numero).digest('hex')
   const staffId = req.authContext!.realUserId ?? req.authContext!.userId
-  if (cerrar && enLaPuerta.has(numero)) return negar(res, 'en-curso')
+  if (cerrar && [...enLaPuerta.keys()].some(e => e.numero === numero)) return negar(res, 'en-curso')
   try {
     // Se marca antes de ir a la base: dos iguales a la vez aquí mismo, la segunda ya sabe que la primera está en camino.
     if (!haciendose.has(id)) {
       haciendose.add(id)
-      enLaPuerta.delete(numero)
+      salirDeLaPuerta(envio)
       let nuevo = false
       try {
         nuevo =

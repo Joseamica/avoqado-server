@@ -1,8 +1,8 @@
 /**
  * Integración (base REAL desechable) — hz:dffff673:D9: un guardado del panel se hace una sola vez.
  *
- * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`) por `/dashboard/una-vez/…` y, si se pierde la respuesta, lo
- * vuelve a mandar igual.
+ * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`) por `/dashboard/una-vez/…` y, si se pierde la respuesta, pregunta
+ * en `/envios/cerrar`; un cambio que choca con un corte lo repite además una vez, al segundo.
  * Primera parte: por las rutas reales del panel. Segunda: qué contesta la repetición en cada caso, con rutas de prueba detrás del mismo paso.
  */
 import { createHash, randomUUID } from 'crypto'
@@ -459,6 +459,19 @@ describe('qué contesta la repetición', () => {
     expect(estado(await cerrar(numero))).toBe('hecho')
   })
 
+  // Codex código r13 #3: el rechazo de la repetición borraba también la marca del primer intento, y la pregunta lo cerraba.
+  it('🔴 el primero sigue en la puerta y la repetición se rechaza: preguntar todavía no lo cierra', async () => {
+    enLaPuerta = 0
+    const numero = numeroNuevo()
+    const original = mandar('json', numero, { 'x-revisando': 'tarda' }).then(r => r)
+    while (enLaPuerta === 0) await new Promise(r => setTimeout(r, 5))
+    expect((await mandar('json', numero, { 'x-revisando': 'rechaza' })).status).toBe(429)
+    expect(estado(await cerrar(numero))).toBe('en-curso')
+    pasar()
+    expect([estado(await original), hechas]).toEqual(['nuevo', 1])
+    expect(estado(await cerrar(numero))).toBe('hecho')
+  })
+
   it('llegó y lo rechazaron antes de empezar: preguntar sí lo cierra', async () => {
     const numero = numeroNuevo()
     expect((await mandar('json', numero, { 'x-revisando': 'rechaza' })).status).toBe(429)
@@ -486,17 +499,17 @@ describe('qué contesta la repetición', () => {
     expect([estado(await mandar('json', numero)), hechas]).toEqual(['nuevo', 1])
   })
 
-  // La repetición lleva la huella de la sesión con la que se tocó «Guardar»: si mientras tanto entró otra persona, no se hace a su nombre.
-  it('la repetición sólo se hace con la sesión del primer intento; el cierre no la exige', async () => {
-    const huella = (await request(rutas).get('/json')).headers['x-envio-unico']
+  // Todo intento lleva a la persona que tocó «Guardar»: si mientras tanto entró otra en ese navegador, no se hace a su nombre.
+  it('sólo se hace con la persona que lo pidió, esté en la sucursal que esté; el cierre no lo exige', async () => {
+    const suya = (await request(rutas).get('/json')).headers['x-envio-unico'].slice(0, 8)
     hechas = 0
-    const numero = numeroNuevo()
-    const otra = await mandar('json', `${numero}_${huella}`, { 'x-quien': socia })
+    const numero = `${numeroNuevo()}_${suya}`
+    const otra = await mandar('json', numero, { 'x-quien': socia })
     expect([otra.status, estado(otra), hechas]).toEqual([409, 'ajeno', 0])
-    const suya = await mandar('json', `${numero}_${huella}`)
-    expect([suya.status, estado(suya), hechas]).toEqual([201, 'nuevo', 1])
-    expect(estado(await mandar('json', numero))).toBe('hecho')
-    expect(estado(await cerrar(`${numero}_${'0'.repeat(16)}`))).toBe('hecho')
+    const deOtraSucursal = await mandar('json', numero, { 'x-sucursal': 'otra' })
+    expect([deOtraSucursal.status, estado(deOtraSucursal), hechas]).toEqual([201, 'nuevo', 1])
+    expect([estado(await mandar('json', numero)), estado(await cerrar(numero)), hechas]).toEqual(['hecho', 'hecho', 1])
+    expect(estado(await cerrar(`${numeroNuevo()}_${suya}`, { 'x-quien': socia }))).toBe('cerrado')
   })
 
   it('sin HTTPS el navegador hace el número sin guiones: también vale', async () => {
