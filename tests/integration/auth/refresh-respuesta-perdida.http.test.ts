@@ -232,7 +232,7 @@ it('la caja dice dónde está: si se cambió sin internet sigue, y si se quedó 
     await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { active: false } })
 
     const seQuedo = await renovar(enCentro.body.refreshToken, undefined, venueId)
-    expect({ status: seQuedo.status, code: seQuedo.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
+    expect({ status: seQuedo.status, code: seQuedo.body.code }).toEqual({ status: 401, code: 'VENUE_ACCESS_REVOKED' })
 
     // El rechazo no gastó la llave: la misma, dicha desde la otra, renueva y sirve ahí.
     const seCambio = await renovar(enCentro.body.refreshToken, undefined, norte.id)

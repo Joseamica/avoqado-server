@@ -446,14 +446,27 @@ describe('refresco: a quien le quitaron el acceso a la sucursal de su sesión se
     it('🔴 sigue en la que perdió: se le cierra aunque el registro diga otra', async () => {
       registroEn('otro_venue')
 
-      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_ACCESS_REVOKED' })
       expect(grants.rotateGrant).not.toHaveBeenCalled()
     })
 
     it('🔴 le quitaron ésa y conserva la de su llave: también se le cierra, no se le da la llave de otra', async () => {
       primeStaff({ venues: [venue('venue_actual')] } as any)
 
-      await expect(renovarEn('otro_venue')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+      await expect(renovarEn('otro_venue')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_ACCESS_REVOKED' })
+    })
+
+    // La caja abre con esta sesión la de quien entró sin internet: si leyera «la sucursal no opera», le diría a esa persona que perdió su acceso.
+    it('🔴 sin ninguna sucursal o con la cuenta apagada, el código también dice que es de la persona', async () => {
+      primeStaff({ venues: [] } as any)
+      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_ACCESS_REVOKED' })
+      primeStaff({ active: false } as any)
+      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_ACCESS_REVOKED' })
+    })
+
+    it('la sucursal suspendida conserva su código: ésa sí es de todos los de la caja', async () => {
+      primeStaff({ venues: [venue('venue_actual', 'SUSPENDED')] } as any)
+      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     })
 
     it('una sesión por PIN sigue en la suya, diga lo que diga la caja', async () => {

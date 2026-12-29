@@ -1025,8 +1025,10 @@ export async function refreshAccessToken(
     throw new AuthenticationError('Usuario no encontrado')
   }
 
-  // hz:4c6cc82a:D19: mismo código que la sucursal suspendida (D8, abajo): con él las cajas publicadas enseñan el texto al cerrar la sesión.
-  const sinAcceso = () => new AuthenticationError(SIN_ACCESO_A_LA_SUCURSAL, 'VENUE_NOT_OPERATIONAL')
+  // hz:4c6cc82a:D19: las cajas publicadas sólo enseñan el texto con el código de la sucursal suspendida (D8, abajo). La que dice dónde está sí
+  // distingue: abre con esta sesión la de quien entró sin internet, y a esa persona nadie le quitó el acceso.
+  const sinAcceso = () =>
+    new AuthenticationError(SIN_ACCESO_A_LA_SUCURSAL, sucursalDeLaCaja ? 'VENUE_ACCESS_REVOKED' : 'VENUE_NOT_OPERATIONAL')
   if (!staff.active) throw sinAcceso()
 
   // 3. Get first active venue
