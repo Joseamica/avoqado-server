@@ -15,6 +15,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
+import { fechaFiscal } from './fechaFiscal'
 import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 
 /**
@@ -29,7 +30,6 @@ import { FORMAS_DE_PAGO_SAT } from './satCatalog'
  * estos registros.
  */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const YA_REGISTRADO = 'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).'
 
 /** RFC genérico de extranjeros y de "público en general" del SAT. */
@@ -263,10 +263,8 @@ export async function createExpense(
   const proveedorRfc = (input.proveedorRfc ?? '').toUpperCase().trim()
   if (!proveedorRfc) throw new BadRequestError('El RFC del proveedor es requerido.')
   if (!input.proveedorNombre || !input.proveedorNombre.trim()) throw new BadRequestError('El nombre del proveedor es requerido.')
-  if (!DATE_RE.test(input.fechaEmision)) throw new BadRequestError('La fecha de emisión debe tener formato AAAA-MM-DD.')
-  if (input.fechaPago != null && input.fechaPago !== '' && !DATE_RE.test(input.fechaPago)) {
-    throw new BadRequestError('La fecha de pago debe tener formato AAAA-MM-DD.')
-  }
+  const fechaEmision = fechaFiscal(input.fechaEmision, 'La fecha de emisión')
+  if (input.fechaPago != null && input.fechaPago !== '') fechaFiscal(input.fechaPago, 'La fecha de pago')
 
   // --- Money (centavos enteros, no negativos) ---
   const subtotalCents = input.subtotalCents
@@ -297,6 +295,7 @@ export async function createExpense(
   }
   if (subtotalCents <= 0) throw new BadRequestError('El subtotal del gasto debe ser mayor a cero.')
   if (totalCents <= 0) throw new BadRequestError('El total del gasto debe ser mayor a cero.')
+  if (descuentoCents > subtotalCents) throw new BadRequestError('El descuento no puede ser mayor que el subtotal.')
 
   // Si no se desglosó el IVA por tasa, asume 16% (la tasa abrumadoramente común). La carga por
   // XML (slice 5) llena el desglose real por tasa; aquí es un default razonable para la DIOT.
@@ -339,9 +338,7 @@ export async function createExpense(
     paidPeriod = fechaPagoStr.slice(0, 7) // 'YYYY-MM' directo del string (sin parse → sin drift de zona)
   }
 
-  // Fechas como mediodía UTC: el día no se corre por zona horaria (igual que postJournalEntry).
-  const fechaEmision = new Date(`${input.fechaEmision}T12:00:00.000Z`)
-  const fechaPago = fechaPagoStr ? new Date(`${fechaPagoStr}T12:00:00.000Z`) : null
+  const fechaPago = fechaPagoStr ? fechaFiscal(fechaPagoStr, 'La fecha de pago') : null
 
   const dedupeKey = buildDedupeKey({ uuid, proveedorRfc, fechaEmision: input.fechaEmision, totalCents, folio: input.folio })
 
