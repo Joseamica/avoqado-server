@@ -31,7 +31,10 @@ const LLAVES_CON_CLIENTE = new Set([
   'attributedCustomer',
   'referredByCustomer',
   'referredCustomers',
+  'referredCustomer',
+  'referrerCustomer',
   'primaryCustomer',
+  'topSpenders',
 ])
 /** Envolturas de una respuesta: si la raíz es un cliente, lo que hay dentro también. */
 const ENVOLTURAS = new Set(['data', 'items', 'rows', 'results'])
@@ -89,7 +92,9 @@ function recorrer(v: unknown, esCliente: boolean, hondo: number): unknown {
     const x = v[k]
     if (x === null || x === undefined) continue
     if (typeof x === 'string') {
-      const cual = SUELTAS[k] ?? (esCliente ? DEL_CLIENTE[k] : undefined)
+      // Quien compró una tarjeta de regalo dejó uno u otro en el mismo campo.
+      const cual =
+        k === 'purchaserContact' ? (x.includes('@') ? 'correo' : 'telefono') : (SUELTAS[k] ?? (esCliente ? DEL_CLIENTE[k] : undefined))
       if (cual && x !== '') {
         poner(k, null)
         oculto[cual] = true

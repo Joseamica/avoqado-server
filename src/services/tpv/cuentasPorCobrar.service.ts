@@ -1,3 +1,4 @@
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '@/services/exchanges/exchangeMarks'
@@ -134,12 +135,14 @@ export async function cuentasPorCobrar(
     }),
     prisma.order.count({ where }),
   ])
+  // «nombre» no dice de quién es, así que la salida única no lo tapa: el que ES un teléfono o un correo se tapa aquí (hz:e255fb63:D1).
+  const comoLoVe = (n: string | null) => (filtro.sinContacto && n && esContacto(n) ? NOMBRE_DE_QUIEN_NO_TIENE : n)
   return {
     total,
     cuentas: ordenes.map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      nombre: o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer),
+      nombre: comoLoVe(o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer)),
       citaAt: o.reservation?.startsAt ?? null,
       productos: o.items.map(i => i.productName).filter((nombre): nombre is string => !!nombre),
       totalDeProductos: o._count.items,

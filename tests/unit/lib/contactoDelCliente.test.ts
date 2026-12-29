@@ -34,6 +34,11 @@ describe('taparContacto', () => {
     ])
   })
 
+  it('quien compró una tarjeta de regalo dejó un correo o un teléfono en el mismo campo', () => {
+    expect(taparContacto({ purchaserContact: 'ana@x.mx' }).purchaserContact).toBeNull()
+    expect(taparContacto({ purchaserContact: '5512345678' })).toMatchObject({ contactoOculto: { telefono: true, correo: false } })
+  })
+
   it('en las rutas de clientes, la raíz y sus renglones SON clientes', () => {
     expect(taparContacto({ data: [ana], meta: { totalCount: 1 } }, { raizEsCliente: true })).toEqual({
       data: [anaTapada],
