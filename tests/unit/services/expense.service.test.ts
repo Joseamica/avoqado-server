@@ -14,7 +14,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
-    expense: { create: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
+    expense: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
   },
 }))
 
@@ -30,7 +30,7 @@ import {
 const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
-  expense: { create: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
+  expense: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
 }
 
 // Echo del create que rellena los defaults que pone la DB (status/posted) y un id/createdAt.
@@ -346,5 +346,49 @@ describe('sugerencia de activo fijo por monto (sugerir + confirmar a mano)', () 
   it('gasto chico → NO sugiere', async () => {
     const e = await createExpense('v1', BASE, { staffId: 's' })
     expect(e.fixedAssetSuggestion).toBe(false)
+  })
+})
+
+describe('importExpenseFromXml: sólo guarda lo que está en pesos (hz:57ef22f9:D2)', () => {
+  const xml = (moneda: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0"
+  Fecha="2026-06-10T14:30:00" SubTotal="100.00" Total="116.00" TipoDeComprobante="I" MetodoPago="PUE" ${moneda}>
+  <cfdi:Emisor Rfc="AAA010101AAA" Nombre="Proveedor SA"/><cfdi:Receptor Rfc="EKU9003173C9"/>
+  <cfdi:Impuestos><cfdi:Traslados>
+    <cfdi:Traslado Base="100.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="16.00"/>
+  </cfdi:Traslados></cfdi:Impuestos>
+  <cfdi:Complemento><tfd:TimbreFiscalDigital UUID="6128396f-c09b-4ec6-8699-43c5f7e3b230"/></cfdi:Complemento>
+</cfdi:Comprobante>`
+  const enDolares = xml('Moneda="USD" TipoCambio="17.50"')
+
+  it('en pesos se guarda', async () => {
+    await importExpenseFromXml('v1', xml('Moneda="MXN"'), {})
+    expect(p.expense.create.mock.calls[0][0].data.totalCents).toBe(116_00)
+  })
+
+  it('en dólares no se guarda, y el aviso trae su total en pesos', async () => {
+    p.expense.findFirst.mockResolvedValue(null)
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toThrow(/^Esta factura está en USD.*\$2,030\.00 pesos\.$/)
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toBeInstanceOf(BadRequestError)
+    expect(p.expense.create).not.toHaveBeenCalled()
+  })
+
+  it('en dólares y ya registrada a mano con su UUID: dice que ya está, no que la registre otra vez', async () => {
+    p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toThrow(
+      'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).',
+    )
+    expect(p.expense.findFirst.mock.calls[0][0].where).toEqual({
+      organizationId: 'org1',
+      rfc: 'EKU9003173C9',
+      dedupeKey: '6128396F-C09B-4EC6-8699-43C5F7E3B230',
+    })
+    expect(p.expense.create).not.toHaveBeenCalled()
+  })
+
+  it('en dólares y sin UUID no se compara con lo registrado: su importe en dólares coincidiría con uno en pesos', async () => {
+    p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
+    const sinUuid = enDolares.replace(/ UUID="[^"]*"/, '')
+    await expect(importExpenseFromXml('v1', sinUuid, {})).rejects.toThrow(/^Esta factura está en USD/)
   })
 })

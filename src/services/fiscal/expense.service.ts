@@ -11,7 +11,7 @@ import {
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
-import { parseCfdiReceived } from './cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
 import { FORMAS_DE_PAGO_SAT } from './satCatalog'
@@ -29,6 +29,7 @@ import { FORMAS_DE_PAGO_SAT } from './satCatalog'
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const YA_REGISTRADO = 'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).'
 
 /** RFC genérico de extranjeros y de "público en general" del SAT. */
 const RFC_EXTRANJERO = 'XEXX010101000'
@@ -405,7 +406,7 @@ export async function createExpense(
     return { ...mapExpense(created), fixedAssetSuggestion }
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      throw new BadRequestError('Este gasto ya fue registrado (folio fiscal o comprobante duplicado).')
+      throw new BadRequestError(YA_REGISTRADO)
     }
     throw e
   }
@@ -486,7 +487,20 @@ const CLAVES_DE_COMBUSTIBLE = new Set(['15101505', '15101514', '15101515'])
  */
 export async function importExpenseFromXml(venueId: string, xml: string, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
   const scope = await requireScope(venueId)
-  const { expense, conceptos } = parseCfdiReceived(xml, scope.rfc)
+  const cfdi = parseCfdiReceived(xml, scope.rfc)
+  const { expense, conceptos } = cfdi
+  const aviso = avisoSiNoEstaEnPesos(cfdi)
+  if (aviso) {
+    // Si ya la registraron a mano con su UUID, se dice eso: el aviso les pediría registrarla otra vez.
+    // Sin UUID no se busca: la clave llevaría el importe en la otra moneda.
+    const yaEsta =
+      expense.uuid &&
+      (await prisma.expense.findFirst({
+        where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(expense) },
+        select: { id: true },
+      }))
+    throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
+  }
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
   const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')

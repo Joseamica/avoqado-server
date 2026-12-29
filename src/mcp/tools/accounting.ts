@@ -846,7 +846,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'import_expense_xml',
-    'Importa un GASTO desde el XML de un CFDI 4.0 recibido de un proveedor (Buzón, Capa B fiscal, PREMIUM, escritura). Parsea el XML timbrado, valida que el RECEPTOR seas tú, y crea el gasto con su desglose de impuestos y folio fiscal — sin captura manual. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y el contenido del XML como texto.',
+    'Importa un GASTO desde el XML de un CFDI 4.0 recibido de un proveedor (Buzón, Capa B fiscal, PREMIUM, escritura). Parsea el XML timbrado, valida que el RECEPTOR seas tú, y crea el gasto con su desglose de impuestos y folio fiscal — sin captura manual. Sólo acepta facturas en pesos: si está en otra moneda no la guarda y dice su total en pesos. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y el contenido del XML como texto.',
     {
       venueId: z.string().describe('Local que registra el gasto (debe estar en tu alcance)'),
       xml: z.string().describe('Contenido completo del XML del CFDI recibido'),
