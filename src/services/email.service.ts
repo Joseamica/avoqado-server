@@ -3410,6 +3410,8 @@ Avoqado Dashboard
         totalCollected: number
         netProfit: number
         transactionCount: number
+        /** Ventas de `netSales`: «Pedido promedio» divide entre éstas, no entre los cobros (hz:57ef22f9:D5). */
+        orderCount?: number | null
         /** D6 (aditivo): cuentas abiertas o pagadas a medias — lo que deben sin propina. NO es venta. */
         unpaidSales?: number | null
         unpaidOrders?: number | null
@@ -3451,6 +3453,7 @@ Avoqado Dashboard
         totalCollected: number
         platformFees: number
         transactionCount: number
+        orderCount?: number | null
       }
       /** D15: alguno de los resúmenes del correo no pudo leer los cobros QR legacy; sus totales pueden estar incompletos. */
       legacyUnavailable?: true
@@ -3498,10 +3501,11 @@ Avoqado Dashboard
     const businessHours = data.businessHoursStart && data.businessHoursEnd ? ` ${data.businessHoursStart} - ${data.businessHoursEnd}` : ''
 
     // Calculate average order
-    const avgOrder = data.metrics.transactionCount > 0 ? data.metrics.netSales / data.metrics.transactionCount : 0
+    const porVenta = (m: { netSales: number; orderCount?: number | null }) => (m.orderCount ? m.netSales / m.orderCount : 0)
+    const avgOrder = porVenta(data.metrics)
 
     // Weekly average order for comparison
-    const lastWeekAvgOrder = lw && lw.transactionCount > 0 ? lw.netSales / lw.transactionCount : 0
+    const lastWeekAvgOrder = lw ? porVenta(lw) : 0
 
     const subject = `${reportDateCapitalized} - Resumen de ventas - ${data.venueName}`
 

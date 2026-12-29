@@ -633,7 +633,7 @@ describe('el texto del aviso según lo que la terminal hace con la respuesta', (
   // hz:ec8ddb18:D3: en un «Pagar después» nadie ha cobrado nada; «el dinero ya se cobró, regístrala a mano» lo duplicaría.
   it.each([
     [422, 'RECHAZADA', 'Una cuenta de «Pagar después» no se pudo guardar', 'Regresar a Cobrar'],
-    [403, 'REINTENTANDO', 'Una cuenta de «Pagar después» todavía no se puede subir', 'sigue reintentando'],
+    [403, 'REINTENTANDO', 'Falta confirmar una cuenta de «Pagar después»', 'Puede que ya esté guardada'],
   ])(
     'P1 un «Pagar después» con %s ⇒ %s con su propio texto: sin dinero cobrado y sin capturarla aparte',
     async (status, aviso, title, que) => {

@@ -36,9 +36,9 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
   it('returns server aggregates without materializing payment or review rows', async () => {
     ;(prismaMock.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
-        { method: 'Efectivo', weekday: 1, total: 120, count: 2, tips: 10, tipPercentageSum: 15 },
-        { method: 'Tarjeta', weekday: 1, total: 80, count: 1, tips: 5, tipPercentageSum: 5 },
-        { method: 'Tarjeta', weekday: 5, total: 300, count: 2, tips: 15, tipPercentageSum: 20 },
+        { method: 'Efectivo', weekday: 1, total: 120, count: 2, sales: 2, tips: 10, tipPercentageSum: 15 },
+        { method: 'Tarjeta', weekday: 1, total: 80, count: 1, sales: 0, tips: 5, tipPercentageSum: 5 },
+        { method: 'Tarjeta', weekday: 5, total: 300, count: 2, sales: 2, tips: 15, tipPercentageSum: 20 },
       ])
       .mockResolvedValueOnce([{ total: 7, fiveStar: 4 }])
 
@@ -55,6 +55,7 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
       summary: {
         totalAmount: 500,
         totalTransactions: 5,
+        salesCount: 4,
         totalTips: 30,
         avgTipPercentage: 8,
       },

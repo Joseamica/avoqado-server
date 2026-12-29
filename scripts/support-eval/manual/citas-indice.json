@@ -12164,7 +12164,7 @@
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -12475,6 +12475,10 @@
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
         "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -12529,16 +12533,22 @@
         "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/data/CuentasPorSubir.kt": [
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [
@@ -13760,7 +13770,7 @@
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
@@ -14084,7 +14094,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/no-instrument-resolution.service.ts": [

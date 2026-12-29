@@ -31,6 +31,7 @@ const cifras = (netSales: number, o: Partial<Cifras> = {}): Cifras => ({
   refunds: 0,
   unpaid: 0,
   transactions: 4,
+  salesCount: 4,
   averageSale: netSales / 4,
   collected: netSales,
   ...o,
