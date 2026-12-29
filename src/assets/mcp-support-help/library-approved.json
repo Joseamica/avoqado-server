@@ -103,7 +103,7 @@
       ]
     },
     "android/clientes/capturar-codigo-de-referido": {
-      "sha256": "6339044220118a61d66a0019be01abd9892ade39339a2ac92ab3670a539d43b6",
+      "sha256": "dcb9664a279a105dc6192277bec3b3c21bc68f69a9f597c8c487ee35d50577b2",
       "requiredPermissions": [
         "referral:read"
       ],
@@ -2138,7 +2138,7 @@
       ]
     },
     "windows/clientes/capturar-codigo-de-referido": {
-      "sha256": "b1d758726b95753aba96a990e07bde2746b872913adde3e2953a5d3f4f6a4751",
+      "sha256": "e8bdc06f73448d7e2778eafd91b89652618428b8a3697bd604ff10cd258fa68d",
       "requiredPermissions": [
         "referral:read"
       ],
