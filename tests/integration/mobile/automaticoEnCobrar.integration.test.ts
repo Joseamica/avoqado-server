@@ -274,6 +274,127 @@ describe('🔴 una firma que no es nuestra', () => {
   })
 })
 
+describe('🔴 en la misma venta de la cola, uno automático y otro puesto a mano que el dueño ya quitó (hz:2eb4740a:D1)', () => {
+  const aMano = (cambio: object = {}) => crearDescuento({ name: 'Vecinos', value: D(10), autoApplyInPos: false, ...cambio })
+  /** El rastro del puesto a mano; el del automático es `rastros`. */
+  const quitados = async (orderId: string) =>
+    (await prisma.activityLog.findMany({ where: { venueId, entityId: orderId, action: 'DISCOUNT_APPLIED' }, take: 5 })).map(r => r.data)
+  const filas = (v: Venta) =>
+    v.orderDiscounts
+      .map(f => [f.name, f.discountId, f.isAutomatic, Number(f.amount), f.appliedToItemIds])
+      .sort((x, y) => Number(y[3]) - Number(x[3]))
+
+  it.each([
+    ['intacto', 'borrado'],
+    ['intacto', 'apagado'],
+    ['borrado', 'borrado'],
+    ['borrado', 'apagado'],
+  ] as const)('automático %s y a mano %s: entra una vez con lo que se cobró, cada uno con su fila y su rastro', async (solo, mano) => {
+    const p = await producto()
+    const vecinos = await aMano()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: vecinos.id })]
+    if (solo === 'borrado') await deleteDiscount(venueId, descuento.id)
+    if (mano === 'borrado') await deleteDiscount(venueId, vecinos.id)
+    else await updateDiscount(venueId, vecinos.id, { active: false })
+
+    // Lo que la caja calculó y cobró sin internet: 20 % de $50 y 10 % de $50.
+    const cuerpo = { ...DE_LA_COLA(), externalId: randomUUID(), subtotal: 10_000, total: 8_500 }
+    const primera = await vender(lineas, cuerpo)
+    await cobrar(primera, 8_500)
+    const comoQuedo = async (v: Venta) => {
+      const o = await guardada(v.id)
+      return {
+        dinero: dinero(o),
+        pagada: [o.paymentStatus, Number(o.remainingBalance)],
+        ligas: lineas.map(l => o.items.find(i => i.externalId === l.externalId)?.appliedDiscountId),
+        filas: filas(o),
+        delAutomatico: (await rastros(o.id)).flatMap(r => (r.data as any).renglones.map((x: any) => [x.motivo, x.discountId, x.itemId])),
+        delPuestoAMano: await quitados(o.id),
+        usos: [await usos(), (await prisma.discount.findUnique({ where: { id: vecinos.id } }))?.currentUses],
+      }
+    }
+    const [delSolo, delMano] = lineas.map(l => primera.items.find(i => i.externalId === l.externalId)?.id)
+    const ligaSolo = solo === 'borrado' ? null : descuento.id
+    const ligaMano = mano === 'borrado' ? null : vecinos.id
+    const esperado = {
+      dinero: [100, 15, 85],
+      pagada: ['PAID', 0],
+      ligas: [ligaSolo, ligaMano],
+      filas: [
+        ['Tardes', ligaSolo, true, 10, [delSolo]],
+        ['Vecinos', ligaMano, false, 5, [delMano]],
+      ],
+      delAutomatico: solo === 'borrado' ? [['DESCUENTO_BORRADO', descuento.id, delSolo]] : [],
+      delPuestoAMano: [{ discountId: vecinos.id, name: 'Vecinos', sinRed: true, estado: mano }],
+      usos: [ligaSolo ? 1 : undefined, ligaMano ? 1 : undefined],
+    }
+    expect(await comoQuedo(primera)).toEqual(esperado)
+
+    const reenviada = await vender(lineas, cuerpo)
+    expect(reenviada.id).toBe(primera.id)
+    expect(await prisma.order.count({ where: { venueId, externalId: cuerpo.externalId } })).toBe(1)
+    expect(await comoQuedo(reenviada)).toEqual(esperado)
+  })
+
+  it.each([
+    ['vivo', async () => {}, true],
+    ['borrado', () => deleteDiscount(venueId, descuento.id), false],
+  ] as const)('el MISMO descuento, solo en un renglón y a mano en otro, %s: dos filas y un solo uso', async (_n, mover, vive) => {
+    const p = await producto()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: descuento.id })]
+    await mover()
+    const venta = await vender(lineas, DE_LA_COLA())
+    expect(dinero(venta)).toEqual([100, 20, 80])
+    const liga = vive ? descuento.id : null
+    expect(venta.orderDiscounts.map(f => [f.name, f.discountId, f.isAutomatic]).sort((x, y) => Number(y[2]) - Number(x[2]))).toEqual([
+      ['Tardes', liga, true],
+      ['Tardes', liga, false],
+    ])
+    expect(await usos()).toBe(vive ? 1 : undefined)
+    expect(await motivos(venta.id)).toEqual(vive ? [] : ['DESCUENTO_BORRADO'])
+    expect(await quitados(venta.id)).toEqual(vive ? [] : [{ discountId: descuento.id, name: 'Tardes', sinRed: true, estado: 'borrado' }])
+  })
+
+  it('el puesto a mano era de toda la cuenta y ya no existe: pega sobre lo que dejó el automático', async () => {
+    const p = await producto()
+    const deLaCuenta = await aMano({ scope: 'ORDER' })
+    await deleteDiscount(venueId, deLaCuenta.id)
+    const venta = await vender([renglon(p.id), renglon(p.id, null)], { ...DE_LA_COLA(), orderDiscountId: deLaCuenta.id })
+    expect(dinero(venta)).toEqual([100, 19, 81]) // 10 del automático + 10 % de 90
+    expect(filas(venta).map(f => f.slice(0, 4))).toEqual([
+      ['Tardes', descuento.id, true, 10],
+      ['Vecinos', null, false, 9],
+    ])
+    expect(await motivos(venta.id)).toEqual([])
+    expect(await quitados(venta.id)).toMatchObject([{ discountId: deLaCuenta.id, sinRed: true, estado: 'borrado', amount: 9 }])
+  })
+
+  it('el dueño borra los dos justo mientras se guarda: el primer envío no deja nada (5xx, la caja lo repite) y el segundo entra una vez', async () => {
+    const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+    const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
+    const p = await producto()
+    const vecinos = await aMano()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: vecinos.id })]
+    const cuerpo = { ...DE_LA_COLA(), externalId: randomUUID() }
+    espia.mockImplementationOnce(async (...a) => {
+      await deleteDiscount(venueId, descuento.id)
+      await deleteDiscount(venueId, vecinos.id)
+      return real(...a)
+    })
+    expect((await pedir(lineas, cuerpo)).status).toBe(500)
+    expect(await prisma.order.count({ where: { venueId, externalId: cuerpo.externalId } })).toBe(0)
+
+    const venta = await vender(lineas, cuerpo)
+    expect(dinero(venta)).toEqual([100, 15, 85])
+    expect(filas(venta).map(f => f.slice(0, 4))).toEqual([
+      ['Tardes', null, true, 10],
+      ['Vecinos', null, false, 5],
+    ])
+    expect(await motivos(venta.id)).toEqual(['DESCUENTO_BORRADO'])
+    expect(await quitados(venta.id)).toHaveLength(1)
+  })
+})
+
 describe('🔴 el dueño y otra caja, en el mismo segundo', () => {
   const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
   const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
