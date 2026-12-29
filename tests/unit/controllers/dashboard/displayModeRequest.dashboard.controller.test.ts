@@ -38,7 +38,6 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     }
     next()
   },
-  checkAnyPermission: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }))
 
 import { DisplayModeRequestError } from '@/services/display-mode-request.service'
