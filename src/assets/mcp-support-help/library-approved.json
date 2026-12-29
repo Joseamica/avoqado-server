@@ -527,7 +527,7 @@
       ]
     },
     "android/reservas/anticipo-sin-usar": {
-      "sha256": "28de9084930c6740bca79859cff287f19581a3c6a74c428362307c1f497a5bb6",
+      "sha256": "35882389cee269761d44c46bb0b722ba14a5b2fb8073a76c7059c8ab6d22dbdc",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -536,7 +536,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "3c2be2482b0f2e6be9c02f57f94a7ab415ee2d3726f975b3a9fcf168d38c2349",
+      "sha256": "6544d32aaab8cce09a3035b0fa4282e8fef0c05a8f96bf42b225072fe35c4290",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -545,7 +545,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "9efcd69e4a3b06b68dbb3c57f7e1a10d121e2dfa21406aa2134d96380739c47f",
+      "sha256": "7af9372562c052c25d8dcb5567d695ce848652cfd29be5b79b7fedff72d94ab1",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -582,10 +582,19 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/pedir-anticipo-de-una-cita": {
-      "sha256": "a2184a281b7c6bb8be8fafd38b801d97c284f0d2735bfad10ff42a2cd0454d4a",
+      "sha256": "ec834bc983850c7e3613f9d23ac2fcd4443bc972690609ef6b98d26c39e9f468",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "android/reservas/recibir-anticipo-en-la-caja": {
+      "sha256": "361e7997f69409d4cb9b97043d414e889005d03d88e7e8412ccf32bd053a4488",
+      "requiredPermissions": [
+        "reservations:read",
+        "payments:create"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -1381,7 +1390,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "07f967cfab22c1a19532cddc1a746f25d7e4357b842e218987ed8b7273a0ad2f",
+      "sha256": "852fb03037f98f5dd38a9353482631bcc517eaee6cdcffd296d714c344e40c4d",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1497,7 +1506,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "ffe41e3487fb4832f059a0fc94de5e83e64b3b9a967ded8f117788e87b5004a5",
+      "sha256": "b43f568bf323035fc376b2277455eb90bd8f75d22b6259034968d380ffa4332d",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1511,7 +1520,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/anticipo-sin-usar": {
-      "sha256": "255f36791f0bb42645b03f71eb181a828ccc1af18ac8655fe53aa60c5bbb7938",
+      "sha256": "3e2a4dd74209ce513c550194911347385ee158d88318d4eb0dd64553195b4fd4",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1554,7 +1563,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "b54a6ec417d9dbd8ae3db5ee8c40d9fec605c5342d6f30c56fb83bfa5f39838e",
+      "sha256": "466a0638c03624b7e1c385e2f993670d1d0b080918b2d019ae0448999c793048",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1570,7 +1579,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "0ddc414bdc1b84062278289aa7eec4d4ff63250a37d9a456508382c4bc4a0d4c",
+      "sha256": "67fc736883a28202224e8461c04352bd3dfb97dee3260d8a68197197c450a253",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1586,7 +1595,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/pedir-anticipo-de-una-cita": {
-      "sha256": "883806288d10ac4101e1b444e2df75bfc2f130b8bb587f902e1cff0b437fdbbd",
+      "sha256": "65a8eb7b98008b06b286c24dfa5dedf2c2e64630b511a266670e9fd4493361d3",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2562,7 +2571,7 @@
       ]
     },
     "windows/reservas/anticipo-sin-usar": {
-      "sha256": "57698fb05a23bd1d8f035e8fcaa59e93cd35ef9ccbf6c286283ba14a41afe2e5",
+      "sha256": "2841ded01714a77094a22ae95af5089fec9fe831c3cc1613eb4931e84d5df2ff",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2571,7 +2580,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "07809d3f733d418e8011b2892a59a1a786b811f358b490e932e58bf553ef3eb0",
+      "sha256": "ff1803dd0115537dc90326edccfffc81bbb41e61bee41af7d12d1777a43cd58c",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2579,7 +2588,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "5bb96bdf38c6b939cbcd585d2a4a66328a0f58be01eee6686e5cfb1ba23c8254",
+      "sha256": "91a1e8d5be6d202d9caaf58f4ae8e421755de61cefc1529dca0c09763a76f0cb",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2615,10 +2624,19 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/pedir-anticipo-de-una-cita": {
-      "sha256": "764bf38636db1545cf38b51c54938f646631542aae1a539f3f2cdd19ce5caf68",
+      "sha256": "2f9b62459dca83460f87b23ab05991c7db362f8552976ad8f2d154cc1026c4c6",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/recibir-anticipo-en-la-caja": {
+      "sha256": "3d0796ffc4a8de84e900ccb516cec6bd76f6a72bd3bc693cb9c648878ae95d24",
+      "requiredPermissions": [
+        "reservations:read",
+        "payments:create"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
