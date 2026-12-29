@@ -313,7 +313,7 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
       ])
     })
 
-    it('le llega a quien puede contestar: de fábrica HOST sí y CASHIER no', async () => {
+    it('le llega a quien puede contestar: de fábrica HOST y CASHIER (hz:0e9fdf20:D25); mesero, cocina y visor no', async () => {
       const quienes = Object.fromEntries(
         await Promise.all(
           (['ADMIN', 'MANAGER', 'HOST', 'CASHIER', 'WAITER', 'KITCHEN', 'VIEWER'] as const).map(async r => [r, await alguien(r)]),
@@ -323,8 +323,8 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
 
       await avisar()
 
-      expect(await avisados()).toEqual([duenaId, quienes.ADMIN, quienes.MANAGER, quienes.HOST].sort())
-      expect(mockCorreo).toHaveBeenCalledTimes(4)
+      expect(await avisados()).toEqual([duenaId, quienes.ADMIN, quienes.MANAGER, quienes.HOST, quienes.CASHIER].sort())
+      expect(mockCorreo).toHaveBeenCalledTimes(5)
     })
 
     it('con el permiso cambiado manda el efectivo: CASHIER con él sí; MANAGER y HOST sin él, no; y el de su Conjunto', async () => {
@@ -504,24 +504,42 @@ describe('D1 · el anticipo que nadie ha contestado (integration, real DB)', () 
     expect(await avisar()).toBe(1)
   })
 
+  /** Más cajeras que el tope de 50; sólo campanita, para no esperar la pausa entre correos. */
+  const muchasCajeras = async () => {
+    const ids = await Promise.all(Array.from({ length: 51 }, () => alguien('CASHIER')))
+    await prisma.notificationPreference.createMany({
+      data: ids.map(staffId => ({
+        venueId,
+        staffId,
+        type: 'RESERVATION_NEEDS_REVIEW' as const,
+        enabled: true,
+        channels: ['IN_APP' as const],
+      })),
+    })
+  }
+
   it('muchas cajeras no dejan fuera a la gerente', async () => {
-    await Promise.all(Array.from({ length: 51 }, () => alguien('CASHIER')))
+    await muchasCajeras()
     const gerente = await alguien('MANAGER')
     await cita()
 
     await avisar()
 
-    expect(await avisados()).toEqual([duenaId, gerente].sort())
+    const quienes = await avisados()
+    expect(quienes).toEqual(expect.arrayContaining([duenaId, gerente]))
+    expect(quienes).toHaveLength(50) // el tope de la sucursal, con la dueña adentro
   })
 
   it('muchas cajeras tampoco dejan fuera a RECEPCIÓN, que de fábrica sí puede contestar', async () => {
-    await Promise.all(Array.from({ length: 51 }, () => alguien('CASHIER')))
+    await muchasCajeras()
     const recepcion = await alguien('HOST')
     await cita()
 
     await avisar()
 
-    expect(await avisados()).toEqual([duenaId, recepcion].sort())
+    const quienes = await avisados()
+    expect(quienes).toEqual(expect.arrayContaining([duenaId, recepcion]))
+    expect(quienes).toHaveLength(50) // el tope de la sucursal, con la dueña adentro
   })
 
   it('más de 20 a la vez: salen en dos vueltas, sin repetir', async () => {
