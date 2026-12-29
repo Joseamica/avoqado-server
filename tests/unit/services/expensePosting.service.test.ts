@@ -282,6 +282,21 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(p.expense.updateMany.mock.calls.map(c => c[0].data)).toEqual([{ posted: true, journalEntryId: 'je1' }])
   })
 
+  it('el pago queda en la bitácora sólo si de verdad se guardó', async () => {
+    const enBitacora = jest.fn().mockResolvedValue(undefined)
+    mJunto.mockResolvedValue(enBitacora)
+    p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+    await generateExpensePoliciesForVenue('v1')
+    expect(enBitacora).toHaveBeenCalledTimes(1)
+    // La base deshace el intento y, al repetirlo, la compra ya la había escrito otra persona.
+    mPost.mockImplementationOnce(async (_v, _i, _a, _c, alCrear) => {
+      await alCrear(p, 'deshecha')
+      return { id: 'de-otra' }
+    })
+    await generateExpensePoliciesForVenue('v1')
+    expect(enBitacora).toHaveBeenCalledTimes(1)
+  })
+
   it('lo que no deja salir a un gasto no detiene a los demás, y el aviso dice todos los motivos (Codex r1 #3 y #6)', async () => {
     mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== 'EXPENSE_RENT') })
     p.expense.findMany.mockResolvedValue([

@@ -176,12 +176,10 @@ async function postearYGuardar(
     await guardarSiSigueIgual(tx, leido, data(entryId))
     creada = entryId
   })
-  await registrarJunto?.()
   // Ya existía: o la acaba de escribir otra persona (el gasto ya no está como se leyó ⇒ 409) o el gasto se quedó sin marcar.
-  if (id !== creada) {
-    if (junto) await postearYGuardar(leido, venueId, junto, staffId, () => data(id))
-    else await guardarSiSigueIgual(prisma, leido, data(id))
-  }
+  if (id === creada) await registrarJunto?.()
+  else if (junto) await postearYGuardar(leido, venueId, junto, staffId, () => data(id))
+  else await guardarSiSigueIgual(prisma, leido, data(id))
   return id
 }
 
