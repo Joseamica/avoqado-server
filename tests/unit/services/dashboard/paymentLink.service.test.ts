@@ -1030,6 +1030,7 @@ describe('PaymentLink Service', () => {
       expect(prismaMock.paymentLink.update).toHaveBeenCalledWith({
         where: { id: 'pl-123' },
         data: { status: 'ARCHIVED' },
+        select: { updatedAt: true },
       })
     })
   })

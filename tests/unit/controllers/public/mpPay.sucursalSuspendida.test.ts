@@ -11,7 +11,7 @@ jest.mock('@/services/dashboard/venueCheckout.service', () => ({
 
 import { executeMercadoPagoPayment as pagarLiga } from '@/controllers/public/paymentLink.public.controller'
 import { executeMercadoPagoPayment as pagarSucursal } from '@/controllers/public/venueCheckout.public.controller'
-import { BadRequestError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 
 describe.each([
   ['liga', pagarLiga, mockLiga],
@@ -35,4 +35,13 @@ describe.each([
     const { body } = await responder(Object.assign(new Error('falló'), { code }))
     expect(body).toEqual({ success: false, error: 'falló' })
   })
+})
+
+// hz:57ef22f9:D4 — la página que ya está abierta sólo entiende este código; con otro diría «no se pudo confirmar» de un pago que no se envió.
+it('🔴 una liga que ya usó otra persona sale con el código que las páginas abiertas entienden', async () => {
+  mockLiga.mockRejectedValue(new ConflictError('Esta liga de pago ya fue utilizada', 'PAYMENT_NOT_CHARGED'))
+  const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+  await pagarLiga({ params: { shortCode: 'abc12345' }, body: { sessionId: 'cs-1' } } as any, res)
+  expect(res.status).toHaveBeenCalledWith(409)
+  expect(res.json).toHaveBeenCalledWith({ success: false, error: 'Esta liga de pago ya fue utilizada', code: 'VENUE_NOT_OPERATIONAL' })
 })

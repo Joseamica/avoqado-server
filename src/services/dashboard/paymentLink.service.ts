@@ -34,6 +34,7 @@ import {
   abrirPagoDeStripe,
   cerrarPagosAbiertos,
   consultarYCancelar,
+  enOtraCuentaDeMp,
   INTENTO_REUSABLE,
   LIGA_NO_DISPONIBLE,
   LIGA_YA_USADA,
@@ -1303,7 +1304,7 @@ export async function updatePaymentLink(
     .catch(rethrowMenuChangedWhileSaving)
 
   logger.info('Payment link updated', { paymentLinkId: linkId, venueId })
-  if (data.status === 'PAUSED') await cerrarPagosAbiertos(linkId)
+  if (data.status === 'PAUSED' || (existing.isReusable && data.isReusable === false)) await cerrarPagosAbiertos(linkId, updated.updatedAt)
 
   if (!onlyCustomer) {
     // Bitácora: el descuento puesto, cambiado o quitado (precio de una liga ya compartida), con antes/después.
@@ -1400,13 +1401,14 @@ export async function archivePaymentLink(venueId: string, linkId: string) {
     throw new UnauthorizedError('No tienes acceso a esta liga de pago')
   }
 
-  await prisma.paymentLink.update({
+  const { updatedAt } = await prisma.paymentLink.update({
     where: { id: linkId },
     data: { status: 'ARCHIVED' },
+    select: { updatedAt: true },
   })
 
   logger.info('Payment link archived', { paymentLinkId: linkId, venueId })
-  await cerrarPagosAbiertos(linkId)
+  await cerrarPagosAbiertos(linkId, updatedAt)
 
   logAction({
     staffId: getContext()?.userId,
@@ -4678,6 +4680,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
         vatRateBps,
         provider: 'MERCADO_PAGO',
         flow: 'mp_bricks',
+        mpUserId: creds.mpUserId, // la cuenta que recibe este pago (`enOtraCuentaDeMp`)
         ...(tipAmount > 0 && { tipAmount }),
         ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
         ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
@@ -4771,7 +4774,26 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const amountMxn = Number(session.amount)
   const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
 
-  await reclamarCobro({ id: session.id, paymentLinkId: session.paymentLink.id }, session.status)
+  const { id: sesionId, paymentLink: liga } = session
+  const primerEnvio = session.status === 'PENDING'
+  const reclamar = async () => {
+    if (enOtraCuentaDeMp(session.metadata, creds.mpUserId)) {
+      throw primerEnvio
+        ? new ConflictError('El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
+        : new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+    }
+    return reclamarCobro({ id: sesionId, paymentLinkId: liga.id }, session.status)
+  }
+  const marca = await reclamar().catch(async error => {
+    // Se frenó antes de cobrar: la sesión se cancela, para que quien pierda esta respuesta no lea «Pago pendiente» al consultarla.
+    if (primerEnvio && error?.code === 'PAYMENT_NOT_CHARGED') {
+      await prisma.checkoutSession.updateMany({
+        where: { id: sesionId, status: 'PENDING', mpPaymentId: null },
+        data: { status: 'CANCELLED', cancelledAt: new Date() },
+      })
+    }
+    throw error
+  })
   const payment = await createPayment({
     accessToken: creds.accessToken,
     token: input.token,
@@ -4789,10 +4811,13 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     payerIdentificationNumber: input.payer.identification?.number,
     idempotencyKey: session.sessionId,
   }).catch(async error => {
-    // MP contestó que no a su PRIMER envío: no cobró y la liga queda libre. Sin respuesta, con 5xx, o si esto era un reintento (el primero
-    // pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
-    if (session.status === 'PENDING' && mpDijoQueNo(error)) {
-      await prisma.checkoutSession.updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PENDING' } })
+    // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y la liga queda libre. Sin respuesta,
+    // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
+    if (primerEnvio && mpDijoQueNo(error)) {
+      await prisma.checkoutSession.updateMany({
+        where: { id: session.id, status: 'CHARGING', updatedAt: marca },
+        data: { status: 'PENDING' },
+      })
     }
     throw error
   })
