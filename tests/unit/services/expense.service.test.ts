@@ -136,6 +136,13 @@ describe('createExpense', () => {
       })
     })
 
+    it('🔴 una factura en dólares pasada a pesos: repartir con menos de un peso de diferencia se guarda (la DIOT va en pesos)', async () => {
+      // USD 50.007 al 16 % y 50.007 al 0 %, a $20: la factura redondea el subtotal a 100.01 y cada base a 50.01.
+      const bases = { iva16BaseCents: 1000_20, iva0BaseCents: 1000_20 }
+      const d = await guardado({ subtotalCents: 2000_20, ivaCents: 160_00, totalCents: 2160_20, ...bases, ivaComoEnLaFactura: true })
+      expect(d).toMatchObject(bases)
+    })
+
     it('exento con descuento e IEPS: lo comprado es subtotal − descuento + IEPS', async () => {
       const d = await guardado({
         subtotalCents: 100_00,
