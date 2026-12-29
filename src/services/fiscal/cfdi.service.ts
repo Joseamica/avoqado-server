@@ -503,6 +503,8 @@ export interface LoadedOrderBundle {
    * total de la factura antes de timbrar: un CFDI por menos (o más) de lo cobrado no se emite. Ausente sólo en bundles construidos a mano.
    */
   paidCents?: number
+  /** hz:57ef22f9:D6: los reembolsos de abonos que volvieron a deberse; `paidCents` ya no los trae (`abonosDevueltos.ts`). */
+  abonosDevueltos?: string[]
   /**
    * Razones por las que ESTA orden queda fuera del sobre seguro (reserva con extras, cargo
    * por servicio, IVA mixto con descuento general…). Con razones, el motor NO timbra: responde
@@ -894,8 +896,14 @@ export const CODIGO_VENTA_DEVUELTA = 'CFDI_VENTA_DEVUELTA'
 export const PRESUPUESTO_NOTAS_AL_FACTURAR_MS = 15_000
 /** ¿La venta tiene al menos un `Payment` REFUND `COMPLETED`? (una PENDING o FAILED no cuenta). */
 export async function ventaConDevolucion(orderId: string, db: Pick<Prisma.TransactionClient, 'payment'> = prisma): Promise<boolean> {
-  // `reopenedAmount` puesto = devolvió un abono de una cuenta que todavía debía: volvió a deberse, no es devolución de la venta (hz:57ef22f9:D6).
-  const where = { orderId, type: 'REFUND', status: 'COMPLETED', reopenedAmount: null } as const
+  // `reopenedAmount` > 0 = devolvió un abono de una cuenta que todavía debía: volvió a deberse, no es devolución de la venta (hz:57ef22f9:D6).
+  // Con 0 sólo se regresó propina: cuenta como siempre.
+  const where: Prisma.PaymentWhereInput = {
+    orderId,
+    type: 'REFUND',
+    status: 'COMPLETED',
+    OR: [{ reopenedAmount: null }, { reopenedAmount: { lte: 0 } }],
+  }
   return !!(await db.payment.findFirst({ where, select: { id: true } }))
 }
 /** D9 (B3a): no queda ningún concepto con importe que facturar. */
@@ -1188,6 +1196,7 @@ export async function emitirConEntrada(
         const cancelada = conNota ? await (await moduloDeDevolucion()).motivoDeNotaCancelada(tx, conNota) : null
         if (cancelada) reasons.push(cancelada)
       }
+      if (bundle.abonosDevueltos) entrada.abonosDevueltos = bundle.abonosDevueltos
     }
     // D3 (Codex r5 #3 de pedidos): las dos ramas de extracción no leen los motivos del cargador (conservan lo congelado), pero una venta
     // cancelada no recibe un ingreso nuevo por ningún camino: la sustituta se detiene y la original sigue viva hasta que se cancele sola.
@@ -2474,8 +2483,9 @@ export async function loadOrderForCfdiFromDb(
   // Defensa en profundidad: el `where` ya filtra, pero la regla de elegibilidad vive también aquí para
   // que ningún llamador con filas sin filtrar (o una prueba) sume un pago TEST/ADJUSTMENT/REFUND.
   let cobros = order.payments.filter(pp => esCobroElegible(pp))
+  let abonosDevueltos: string[] | undefined
   if (order.payments.some(pp => Number(pp.reopenedAmount ?? 0) > 0))
-    cobros = (await sinAbonosDevueltos(db, order.venueId, [{ id: orderId, payments: cobros }]))[0].payments
+    ({ payments: cobros, abonosDevueltos } = (await sinAbonosDevueltos(db, order.venueId, [{ id: orderId, payments: cobros }]))[0])
   // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; se veta antes de elegir el comercio, o una
   // cuenta mixta saldría facturada entera con el RFC de la tarjeta.
   if (cobros.some(pp => isReservationPrepaymentTenderKind(pp.tenderType?.systemKind))) return sin('PAGADO_EN_LINEA')
@@ -2811,6 +2821,7 @@ export async function loadOrderForCfdiFromDb(
     subtotalCents,
     taxCents,
     paidCents,
+    ...(abonosDevueltos ? { abonosDevueltos } : {}),
     totalCents,
     ...(unsupportedReasons.length > 0 ? { unsupportedReasons } : {}),
     orderCreatedAt: order.createdAt,

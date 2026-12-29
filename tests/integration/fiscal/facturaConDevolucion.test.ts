@@ -40,7 +40,7 @@ import {
 } from '@/services/fiscal/cfdiCreditNote.service'
 import * as notas from '@/services/fiscal/cfdiCreditNote.service'
 import { emitirExtraccion, motivoDevolucionSinNotaEnLaGlobal } from '@/services/fiscal/cfdiExtraccion.service'
-import { issueGlobalForEmisor, ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
+import { issueGlobalForEmisor, listarExcluidasDeLaGlobal, ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import * as cfdiService from '@/services/fiscal/cfdi.service'
 import * as reconcileService from '@/services/fiscal/cfdiReconcile.service'
 import { CfdiReconcileJob } from '@/jobs/cfdiReconcile.job'
@@ -1884,6 +1884,24 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       CAFE_Y_PAN[0].productId = p0
       CAFE_Y_PAN[1].productId = p16
     })
+    /** Abono de $100 con `abono`, devuelto; los $258 con `pago`. Sin comercio = cobrado fuera de la terminal. */
+    async function cuenta(
+      abono: 'CASH' | 'CREDIT_CARD',
+      abonoSinComercio: boolean,
+      pago: 'CREDIT_CARD' | 'BANK_TRANSFER',
+      pagoSinComercio: boolean,
+    ) {
+      const t = await conAbono(CAFE_Y_PAN, 100)
+      await prisma.payment.update({
+        where: { id: t.abonoId },
+        data: { method: abono, ...(abonoSinComercio ? { merchantAccountId: null } : {}) },
+      })
+      await devolverAbono(t, 100)
+      const cobro = await cobrar(t.id, 258, pago)
+      if (pagoSinComercio) await prisma.payment.update({ where: { id: cobro.id }, data: { merchantAccountId: null } })
+      await pagada(t.id)
+      return t
+    }
     const nota = async (refundId: string) => (await getRefundCreditNoteStatus(venueId, refundId))!.eligibility
 
     it('🔴 la factura sale por lo que costó la cuenta, sin nota del abono, y el panel del reembolso dice que no lleva', async () => {
@@ -1921,14 +1939,10 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       expect((await facturaDe(t.id)).totalCents).toBe(25800)
     })
 
-    it('🔴 la forma de pago es la de lo que sí la pagó, no la del abono en efectivo que se regresó', async () => {
-      const t = await conAbono(CAFE_Y_PAN, 200)
-      await devolverAbono(t, 200)
-      await cobrar(t.id, 130)
-      await cobrar(t.id, 128, 'BANK_TRANSFER')
-      await pagada(t.id)
+    it('🔴 la forma de pago es la de lo que sí la pagó, no la de la tarjeta que se devolvió', async () => {
+      const t = await cuenta('CREDIT_CARD', false, 'BANK_TRANSFER', true)
       expect((await facturar(t.id)).status).toBe('STAMPED')
-      expect((await facturaDe(t.id)).formaPago).toBe('04')
+      expect((await facturaDe(t.id)).formaPago).toBe('03')
     })
 
     it('🔴 entra a la global por lo que costó, el abono no lleva nota contra ella, y el cliente todavía puede pedir su factura', async () => {
@@ -1957,7 +1971,103 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       const t = await conAbono([], 100, 258) // sin productos se factura lo pagado hasta ahora
       expect((await facturar(t.id)).status).toBe('STAMPED')
       expect((await facturaDe(t.id)).totalCents).toBe(10000)
-      expect(await nota(await devolverAbono(t, 100))).toMatchObject({ eligible: true })
+      const refundId = await devolverAbono(t, 100)
+      expect(await nota(refundId)).toMatchObject({ eligible: true })
+      // Codex r1 #1: lo que se cobre DESPUÉS no cambia lo que esa factura ya traía adentro.
+      await cobrar(t.id, 258)
+      await pagada(t.id)
+      expect(await nota(refundId)).toMatchObject({ eligible: true })
+    })
+
+    it('🔴 Codex r1 #1: de dos devoluciones del mismo abono, sólo lleva nota la de después de la factura', async () => {
+      const t = await conAbono([], 120, 258)
+      const antes = await devolverAbono(t, 20)
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(10000)
+      const despues = await devolverAbono(t, 20)
+      expect(await nota(antes)).toMatchObject({ eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA' })
+      expect(await nota(despues)).toMatchObject({ eligible: true })
+    })
+
+    it('🔴 Codex r1 #1: la factura que sale de la global tampoco lleva el abono, y su reembolso lo sigue diciendo', async () => {
+      const t = await abonadaDevueltaYPagada()
+      await laGlobal()
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).entrada).toMatchObject({ abonosDevueltos: [t.refundId] })
+      expect(await nota(t.refundId)).toMatchObject({ eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA' })
+    })
+
+    describe('Codex r1 #2 y #3: a qué RFC va, decidido sólo con lo que sí pagó la cuenta', () => {
+      const conConfig = async (data: Prisma.FiscalEmisorUpdateInput, hacer: () => Promise<void>) => {
+        const antes = await prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: fiscalEmisorId } })
+        await prisma.fiscalEmisor.update({ where: { id: fiscalEmisorId }, data })
+        try {
+          await hacer()
+        } finally {
+          const { invoiceCashSales, includeOffTerminalSalesInGlobal } = antes
+          await prisma.fiscalEmisor.update({ where: { id: fiscalEmisorId }, data: { invoiceCashSales, includeOffTerminalSalesInGlobal } })
+        }
+      }
+      const global = () => issueGlobalForEmisor({ emisorId: fiscalEmisorId, now: NOW, sandbox: true })
+
+      it('🔴 la tarjeta devuelta no mete a la global de su comercio lo que se pagó por transferencia fuera de la terminal', async () => {
+        await cuenta('CREDIT_CARD', false, 'BANK_TRANSFER', true)
+        expect(await global()).toMatchObject({ status: 'NOTHING_TO_INVOICE', excluidas: { SIN_TERMINAL: 1 } })
+        expect((await listarExcluidasDeLaGlobal({ venueId, emisorId: fiscalEmisorId, now: NOW })).excluidas).toMatchObject([
+          { motivo: 'SIN_TERMINAL' },
+        ])
+      })
+
+      it('🔴 el efectivo que se regresó no saca de la global lo que se pagó completo con tarjeta', () =>
+        conConfig({ invoiceCashSales: false }, async () => {
+          await cuenta('CASH', true, 'CREDIT_CARD', false)
+          const g = await global()
+          expect(g.status).toBe('STAMPED')
+          expect((await prisma.cfdi.findUniqueOrThrow({ where: { id: g.cfdi.id } })).totalCents).toBe(25800)
+        }))
+
+      it('si del abono en efectivo sólo se regresó una parte, la venta sí tiene efectivo y sigue fuera', () =>
+        conConfig({ invoiceCashSales: false }, async () => {
+          const t = await conAbono(CAFE_Y_PAN, 100)
+          await devolverAbono(t, 40)
+          await cobrar(t.id, 198)
+          await pagada(t.id)
+          expect(await global()).toMatchObject({ status: 'NOTHING_TO_INVOICE', excluidas: { EFECTIVO: 1 } })
+        }))
+    })
+
+    it('🔴 Codex r1 #4: una global de antes, con el abono adentro, pide su nota primero; con ella, la factura sale por lo pagado', async () => {
+      const t = await conAbono([], 100, 258)
+      const refundId = await devolverAbono(t, 100)
+      await cobrar(t.id, 258)
+      await pagada(t.id)
+      // Como la timbraba el código anterior: sin saber que el abono volvió a deberse.
+      await prisma.payment.update({ where: { id: refundId }, data: { reopenedAmount: null } })
+      const g = await laGlobal()
+      await prisma.payment.update({ where: { id: refundId }, data: { reopenedAmount: 100 } })
+      expect((await prisma.cfdi.findUniqueOrThrow({ where: { id: g.id } })).totalCents).toBe(35800)
+      expect(await facturar(t.id)).toMatchObject({
+        status: 'VALIDATION_FAILED',
+        cfdi: null,
+        reasons: [motivoDevolucionSinNotaEnLaGlobal({ n: 1, cents: 10000, porImporte: true })],
+      })
+      expect(await nota(refundId)).toMatchObject({ eligible: true })
+    })
+
+    it('🔴 Codex r1 #5: devolver sólo la propina del abono sigue frenando la autofactura, como siempre', async () => {
+      const t = await conAbono(CAFE_Y_PAN, 100)
+      await prisma.payment.update({ where: { id: t.abonoId }, data: { tipAmount: 10 } })
+      const { refundId } = await issueRefund({
+        venueId,
+        paymentId: t.abonoId,
+        amount: 1000,
+        tipRefundCents: 1000,
+        reason: 'RETURNED_GOODS',
+      })
+      expect(Number((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).amount)).toBeCloseTo(0)
+      await cobrar(t.id, 158)
+      await pagada(t.id)
+      expect(await cfdiService.ventaConDevolucion(t.id)).toBe(true)
     })
   })
 })
