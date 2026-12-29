@@ -57,7 +57,12 @@ import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPe
 import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizacionDelCierre.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
 import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
-import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
+import {
+  noInstrumentPinRateLimiter,
+  pinChecadorTpvRateLimiter,
+  pinLoginRateLimiter,
+  pinMasterRateLimiter,
+} from '../middlewares/pin-login-rate-limit.middleware'
 import { exigirTerminalQuePuedeEntrar } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
@@ -4185,12 +4190,24 @@ router.post(
  * token from venue A could clock in/out on venue B (IDOR). Same guard as the
  * table/floor-element routes.
  */
-router.post('/venues/:venueId/time-entries/clock-in', authenticateTokenMiddleware, validateVenueAccess, timeEntryController.clockIn)
+router.post(
+  '/venues/:venueId/time-entries/clock-in',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  pinChecadorTpvRateLimiter,
+  timeEntryController.clockIn,
+)
 
 /**
  * Clock out
  */
-router.post('/venues/:venueId/time-entries/clock-out', authenticateTokenMiddleware, validateVenueAccess, timeEntryController.clockOut)
+router.post(
+  '/venues/:venueId/time-entries/clock-out',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  pinChecadorTpvRateLimiter,
+  timeEntryController.clockOut,
+)
 
 /**
  * Start / end break.

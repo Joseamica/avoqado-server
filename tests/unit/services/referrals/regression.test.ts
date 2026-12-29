@@ -250,4 +250,21 @@ describe('referral rewards — golden regression (legacy 3-tier PERCENT_COUPON b
       }),
     )
   })
+
+  // hz:0dc01bdd:D17 (Codex r2 #6): quien liquida la cuenta espera a onOrderPaid. El dinero ya está registrado: el correo no lo detiene.
+  it('el proveedor de correo no contesta: el cobro termina igual, con un tope de espera', async () => {
+    setupFreshTier1Crossing()
+    prismaMock.customer.findUnique.mockResolvedValue({ email: 'ana@example.com', firstName: 'Ana', lastName: 'R', marketingConsent: true })
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Estudio de prueba' })
+    sendReferralTierUpEmail.mockReturnValueOnce(new Promise(() => {}))
+    jest.useFakeTimers()
+    try {
+      const cobro = onOrderPaid({ orderId: 'order_gold_6', venueId: 'venue_gold' })
+      await jest.advanceTimersByTimeAsync(2_000)
+      await cobro
+      expect(sendReferralTierUpEmail).toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  }, 5_000)
 })

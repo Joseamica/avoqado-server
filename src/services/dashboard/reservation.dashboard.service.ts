@@ -39,7 +39,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
-import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
+import { countAppointmentOccupancy, effectiveAppointmentPacing, maximoALaVez } from './reservationAvailability.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
 import { devolverDepositoPedido } from '../payments/devolucionDelDeposito'
@@ -353,10 +353,8 @@ async function exigirCupoDeEventos(
         AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
       FOR UPDATE
     `
-    // El máximo cae al empezar este rato o al empezar alguna de las otras.
-    const momentos = [a.startsAt, ...otras.map(r => r.startsAt).filter(inicio => inicio > a.startsAt)]
-    const ocupados = momentos.map(m => otras.reduce((n, r) => (r.startsAt <= m && r.blockedEndsAt > m ? n + (r.partySize ?? 1) : n), 0))
-    if (Math.max(...ocupados) + a.personas > cupo) {
+    const ocupados = maximoALaVez(otras.map(r => ({ desde: r.startsAt, hasta: r.blockedEndsAt, lugares: r.partySize ?? 1 })))
+    if (ocupados + a.personas > cupo) {
       throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
     }
   }

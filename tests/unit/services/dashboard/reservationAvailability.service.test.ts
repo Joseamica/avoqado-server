@@ -1042,31 +1042,24 @@ describe('Reservation Availability Service', () => {
         expect(result.length).toBeGreaterThan(0)
       })
 
-      it('counts staggered appointment overlaps conservatively rather than using peak concurrency', async () => {
+      // hz:bea1acdf:D2 (28-dic): antes contaba 2 en los dos casos, a propósito (spec 2026-07-20-seleccion-profesionista-horarios-design, §13).
+      it.each([
+        ['one after the other count as one', 45, undefined],
+        ['at the same time count as two', 10, 'FULL'],
+      ])('two staggered appointments %s against a limit of two', async (_caso, minutoDeLaSegunda, reason) => {
+        const deCita = { productId: 'product-1', product: { type: 'APPOINTMENTS_SERVICE' }, tableId: null }
         primeStaffAwareAvailability({
           existingReservations: [
-            createMockReservation({
-              id: 'early',
-              startsAt: at(11, 30),
-              endsAt: at(12, 15),
-              productId: 'product-1',
-              product: { type: 'APPOINTMENTS_SERVICE' },
-              tableId: null,
-            }),
-            createMockReservation({
-              id: 'late',
-              startsAt: at(12, 45),
-              endsAt: at(13, 30),
-              productId: 'product-1',
-              product: { type: 'APPOINTMENTS_SERVICE' },
-              tableId: null,
-            }),
+            createMockReservation({ id: 'early', startsAt: at(11, 30), endsAt: at(12, 15), ...deCita }),
+            createMockReservation({ id: 'late', startsAt: at(12, minutoDeLaSegunda), endsAt: at(13, 30), ...deCita }),
           ],
         })
 
         const result = await getSlots({ productId: 'product-1', productIds: ['product-1'], includeFull: true }, staffAwareConfig(2))
 
-        expect(result.find(slot => slot.startsAt.getUTCHours() === 12)).toMatchObject({ available: false, reason: 'FULL' })
+        const slot = result.find(slot => slot.startsAt.getUTCHours() === 12)
+        expect(slot).toBeDefined()
+        expect(slot?.reason).toBe(reason)
       })
 
       it('keeps an automatic slot when another eligible candidate remains free', async () => {

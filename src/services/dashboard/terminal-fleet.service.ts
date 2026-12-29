@@ -23,10 +23,15 @@ export async function getTpvFleet(filters: TpvFleetFilters = {}) {
   const offline: Prisma.TerminalWhereInput = {
     OR: [{ lastHeartbeat: null }, { lastHeartbeat: { lte: cutoff } }, { lastHeartbeat: { gt: now } }],
   }
-  const pending: Prisma.TerminalWhereInput = { status: 'PENDING_ACTIVATION', activatedAt: null }
-  const where: Prisma.TerminalWhereInput = { ...base }
+  // «Sin activar» = nunca se ha activado y no está retirada, la misma regla de `exigirActivable`: registrada a mano nace INACTIVE (hz:4c6cc82a:D13).
+  const pending: Prisma.TerminalWhereInput = { activatedAt: null, status: { not: 'RETIRED' } }
+  const and: Prisma.TerminalWhereInput[] = []
+  const where: Prisma.TerminalWhereInput = { ...base, AND: and }
   if (filters.types?.length) where.type = { in: filters.types.filter(t => ACTIVATABLE_TERMINAL_TYPES.some(type => type === t)) }
-  if (filters.statuses?.length) where.status = { in: filters.statuses }
+  if (filters.statuses?.length)
+    and.push({
+      OR: [{ status: { in: filters.statuses }, NOT: pending }, ...(filters.statuses.includes('PENDING_ACTIVATION') ? [pending] : [])],
+    })
   const search = filters.search?.trim()
   if (search)
     where.OR = [
@@ -35,8 +40,8 @@ export async function getTpvFleet(filters: TpvFleetFilters = {}) {
       { venue: { name: { contains: search, mode: 'insensitive' } } },
     ]
   if (filters.connection === 'online') Object.assign(where, online)
-  if (filters.connection === 'offline') where.AND = [offline, { NOT: pending }]
-  if (filters.connection === 'pending') where.AND = [pending]
+  if (filters.connection === 'offline') and.push(offline, { NOT: pending })
+  if (filters.connection === 'pending') and.push(pending)
 
   const [rows, total, fleetTotal, onlineCount, offlineCount, pendingCount, maintenance] = await Promise.all([
     prisma.terminal.findMany({
@@ -61,9 +66,9 @@ export async function getTpvFleet(filters: TpvFleetFilters = {}) {
     prisma.terminal.count({ where }),
     prisma.terminal.count({ where: base }),
     prisma.terminal.count({ where: { ...base, ...online } }),
-    prisma.terminal.count({ where: { ...base, ...offline, status: 'ACTIVE' } }),
+    prisma.terminal.count({ where: { ...base, ...offline, status: 'ACTIVE', NOT: pending } }),
     prisma.terminal.count({ where: { ...base, ...pending } }),
-    prisma.terminal.count({ where: { ...base, status: 'MAINTENANCE' } }),
+    prisma.terminal.count({ where: { ...base, status: 'MAINTENANCE', NOT: pending } }),
   ])
   return {
     data: rows.map(({ commandQueue, ...terminal }) => ({

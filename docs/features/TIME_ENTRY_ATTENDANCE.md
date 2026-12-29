@@ -230,6 +230,10 @@ async function verifyStaffPin(venueId: string, staffId: string, pin: string): Pr
 **Security Note:** PIN is stored in `StaffVenue.pin` and is venue-specific. The same staff member can have different PINs at different
 venues.
 
+**Rate limit (TPV clock-in / clock-out):** 10 different wrong PINs per signed-in person every 24 hours, shared by both routes; then `429`
+with `code: RATE_LIMIT_EXCEEDED`, `message` and `retryAfter`. Anything other than a wrong PIN is not counted. See
+`pinChecadorTpvRateLimiter` in `src/middlewares/pin-login-rate-limit.middleware.ts`.
+
 ## API Endpoints
 
 **TPV Routes:**

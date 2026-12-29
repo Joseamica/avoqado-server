@@ -12,12 +12,14 @@ import prisma from '@/utils/prismaClient'
 import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { anotarDescuentoBorradoEnTx } from '@/services/shared/descuentoBorrado'
 import { getContext } from '@/observability/executionContext'
 
 // ==========================================
@@ -460,7 +462,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name },
+    data: { name: discount.name, value: valorDeDescuento(discount) },
   })
 
   return {
@@ -576,7 +578,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
     action: 'DISCOUNT_UPDATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name },
+    data: { name: discount.name, ...cambiosDeDescuento(existing, discount, data) },
   })
 
   return {
@@ -601,23 +603,16 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
   }
 
   await withDeadlockRetry(
-    tx =>
-      tx.discount.delete({
+    async tx => {
+      const borrado = await tx.discount.delete({
         where: { id: discountId },
-      }),
+      })
+      await anotarDescuentoBorradoEnTx(tx, borrado, getContext()?.userId)
+    },
     { etiqueta: 'deleteDiscount' },
   )
 
   logger.info(`🗑️ Discount deleted: ${existing.name} (${discountId})`)
-
-  logAction({
-    staffId: getContext()?.userId,
-    venueId,
-    action: 'DISCOUNT_DELETED',
-    entity: 'Discount',
-    entityId: discountId,
-    data: { name: existing.name },
-  })
 }
 
 /**
