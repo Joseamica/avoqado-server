@@ -540,7 +540,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "656d8cec576429970d03c41c1c5393c555fd942cb14ccf201d42aa4fc4aca95b",
+      "sha256": "10c9d9ffa05ee7c1ecf3704a1d81ca83188dc632d93b410cd2bb8a9e572034e0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2617,7 +2617,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "e992284ffa048d0891429454c66bef74684d87b170363e5fe76f4d39628710b4",
+      "sha256": "7d28fe37ccccfc3fea95af2dc774e1e91cb06acb1b2457e62c0a3e4963ee12d4",
       "requiredPermissions": [
         "reservations:update"
       ],
