@@ -7,6 +7,7 @@ import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '..
 import { logAction } from '../dashboard/activity-log.service'
 import { isPeriodLocked } from './accountingPeriodLock.service'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
+import { fechaFiscal } from './fechaFiscal'
 import { contabilidadOcupadaError, exigirContabilidadDisponible } from './exclusionContable'
 
 /**
@@ -65,8 +66,6 @@ export interface JournalEntryDTO {
   lines: JournalLineDTO[]
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-
 async function requireScope(venueId: string): Promise<CatalogScope> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
@@ -76,6 +75,9 @@ async function requireScope(venueId: string): Promise<CatalogScope> {
 }
 
 const isInt = (n: number) => Number.isInteger(n)
+
+/** Lo que cabe en una columna INTEGER de PostgreSQL. */
+const MAX_CENTAVOS = 2_147_483_647
 
 /** Si el error es P2002 (unique), devuelve los campos/constraint en colisión como string; si no, null. */
 function uniqueViolationTarget(e: unknown): string | null {
@@ -115,6 +117,9 @@ function validateAndTotal(lines: JournalLineInput[]): { totalDebitCents: number;
   if (totalDebit === 0) {
     throw new BadRequestError('La póliza no puede ser por cero.')
   }
+  if (totalDebit > MAX_CENTAVOS) {
+    throw new BadRequestError('La póliza pasa de $21,474,836.47, lo más que cabe en una. Regístrala a mano en varias.')
+  }
   return { totalDebitCents: totalDebit, totalCreditCents: totalCredit }
 }
 
@@ -146,6 +151,112 @@ async function loadEntryDTO(entryId: string): Promise<JournalEntryDTO> {
   }
 }
 
+/** Lo que se puede revisar de una póliza sin ir a la base: fecha real, concepto y que cuadre. */
+function preparar(input: PostEntryInput) {
+  const date = fechaFiscal(input.date)
+  if (!input.concept || !input.concept.trim()) throw new BadRequestError('El concepto de la póliza es requerido.')
+  return { date, period: input.date.slice(0, 7), ...validateAndTotal(input.lines) }
+}
+
+/** Toda cuenta referenciada debe ser del contribuyente Y afectable (hoja) Y activa. */
+async function exigirCuentasAfectables(db: Prisma.TransactionClient, scope: CatalogScope, lines: JournalLineInput[]): Promise<void> {
+  const ids = [...new Set(lines.map(l => l.ledgerAccountId))]
+  const accounts = await db.ledgerAccount.findMany({
+    where: { id: { in: ids }, organizationId: scope.organizationId, rfc: scope.rfc },
+    select: { id: true, code: true, name: true, isPostable: true, isActive: true },
+  })
+  const byId = new Map(accounts.map(a => [a.id, a]))
+  for (const id of ids) {
+    const a = byId.get(id)
+    if (!a) throw new BadRequestError('Una de las cuentas no pertenece al catálogo de este contribuyente.')
+    if (!a.isPostable) throw new BadRequestError('Solo puedes postear a cuentas afectables (hojas), no a cuentas acumulativas.')
+    if (!a.isActive) throw new BadRequestError(`No puedes postear a una cuenta inactiva: ${a.code} ${a.name}.`)
+  }
+}
+
+/** Escribe la póliza dentro de la transacción Serializable de quien llama. */
+async function crear(
+  tx: Prisma.TransactionClient,
+  scope: CatalogScope,
+  venueId: string,
+  input: PostEntryInput,
+  actor: { staffId?: string | null },
+): Promise<string> {
+  const { date, period, totalDebitCents, totalCreditCents } = preparar(input)
+  // Candado de periodo DENTRO de la tx Serializable: una póliza NUEVA no entra a un mes cerrado.
+  // (El re-post idempotente ya retornó antes.) Si el periodo se cierra concurrentemente, el
+  // conflicto read-write de SSI aborta esta tx → reintenta → re-lee CLOSED y rechaza (cierra el TOCTOU).
+  if (await isPeriodLocked(scope.organizationId, scope.rfc, period, tx)) {
+    throw new BadRequestError(`El periodo ${period} está cerrado. Reábrelo para poder postear o corregir pólizas en él.`)
+  }
+  // Folio consecutivo por (org, rfc); si colisiona (carrera), el @@unique lanza P2002 y quien llama reintenta.
+  const max = await tx.journalEntry.aggregate({
+    where: { organizationId: scope.organizationId, rfc: scope.rfc },
+    _max: { folio: true },
+  })
+  const created = await tx.journalEntry.create({
+    data: {
+      organizationId: scope.organizationId,
+      rfc: scope.rfc,
+      venueId: input.venueId ?? venueId,
+      date,
+      period,
+      folio: (max._max.folio ?? 0) + 1,
+      type: input.type ?? JournalEntryType.DIARIO,
+      source: input.source,
+      sourceId: input.sourceId ?? null,
+      idempotencyKey: input.idempotencyKey ?? null,
+      concept: input.concept.trim(),
+      totalDebitCents,
+      totalCreditCents,
+      createdById: actor.staffId ?? null,
+      lines: {
+        create: input.lines.map(l => ({
+          ledgerAccountId: l.ledgerAccountId,
+          debitCents: l.debitCents ?? 0,
+          creditCents: l.creditCents ?? 0,
+          description: l.description?.trim() || null,
+        })),
+      },
+    },
+    select: { id: true },
+  })
+  return created.id
+}
+
+const registrar = (
+  scope: CatalogScope,
+  venueId: string,
+  input: PostEntryInput,
+  actor: { staffId?: string | null },
+  entryId: string,
+  totalCents: number,
+) =>
+  logAction({
+    staffId: actor.staffId ?? null,
+    venueId,
+    action: 'JOURNAL_ENTRY_POSTED',
+    entity: 'JournalEntry',
+    entityId: entryId,
+    data: { organizationId: scope.organizationId, rfc: scope.rfc, source: input.source, totalCents, lines: input.lines.length },
+  })
+
+/**
+ * Otra póliza que va JUNTO con la que se está posteando (se llama desde su `alCrear`): se guardan las dos o ninguna. Devuelve cómo dejar
+ * su registro en la bitácora, para llamarlo cuando la transacción ya quedó.
+ */
+export async function escribirPoliza(
+  tx: Prisma.TransactionClient,
+  scope: CatalogScope,
+  venueId: string,
+  input: PostEntryInput,
+  actor: { staffId?: string | null },
+): Promise<() => Promise<void>> {
+  await exigirCuentasAfectables(tx, scope, input.lines)
+  const id = await crear(tx, scope, venueId, input, actor)
+  return () => registrar(scope, venueId, input, actor, id, preparar(input).totalDebitCents)
+}
+
 /**
  * Primitivo de posteo. Postea UNA póliza balanceada de forma idempotente. Lanza si no cuadra,
  * si una cuenta no pertenece al contribuyente o no es afectable, o si la fecha es inválida.
@@ -164,19 +275,7 @@ export async function postJournalEntry(
     throw new BadRequestError('El RFC de la sucursal cambió mientras se calculaba la póliza. Vuelve a generarla.')
   }
 
-  if (!DATE_RE.test(input.date)) throw new BadRequestError('La fecha debe tener formato AAAA-MM-DD.')
-  const date = new Date(`${input.date}T12:00:00.000Z`) // mediodía UTC: el día no se corre por zona horaria
-  // Un día desbordado (31-feb, 31-abr…) NO es NaN: V8 lo corre al mes siguiente. Verificamos que sea
-  // un día de calendario REAL comparando los componentes UTC con la cadena, o el asiento quedaría en
-  // un periodo distinto a su fecha (p. ej. '2026-02-31' → fecha marzo, periodo '2026-02' → inconsistencia SAT).
-  const [yy, mm, dd] = input.date.split('-').map(Number)
-  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() !== yy || date.getUTCMonth() + 1 !== mm || date.getUTCDate() !== dd) {
-    throw new BadRequestError(`La fecha '${input.date}' no es válida.`)
-  }
-  const period = input.date.slice(0, 7)
-  if (!input.concept || !input.concept.trim()) throw new BadRequestError('El concepto de la póliza es requerido.')
-
-  const { totalDebitCents, totalCreditCents } = validateAndTotal(input.lines)
+  const { period, totalDebitCents } = preparar(input)
 
   // Idempotencia: si ya existe una póliza con esta clave, devolverla (no duplicar).
   if (input.idempotencyKey) {
@@ -195,19 +294,7 @@ export async function postJournalEntry(
     throw new BadRequestError(`El periodo ${period} está cerrado. Reábrelo para poder postear o corregir pólizas en él.`)
   }
 
-  // Toda cuenta referenciada debe ser del contribuyente Y afectable (hoja) Y activa.
-  const ids = [...new Set(input.lines.map(l => l.ledgerAccountId))]
-  const accounts = await prisma.ledgerAccount.findMany({
-    where: { id: { in: ids }, organizationId: scope.organizationId, rfc: scope.rfc },
-    select: { id: true, isPostable: true, isActive: true },
-  })
-  const byId = new Map(accounts.map(a => [a.id, a]))
-  for (const id of ids) {
-    const a = byId.get(id)
-    if (!a) throw new BadRequestError('Una de las cuentas no pertenece al catálogo de este contribuyente.')
-    if (!a.isPostable) throw new BadRequestError('Solo puedes postear a cuentas afectables (hojas), no a cuentas acumulativas.')
-    if (!a.isActive) throw new BadRequestError('No puedes postear a una cuenta inactiva.')
-  }
+  await exigirCuentasAfectables(prisma, scope, input.lines)
 
   // Posteo bajo SERIALIZABLE + reintento. Garantiza:
   //  - folio consecutivo ÚNICO por contribuyente (hay @@unique([org,rfc,folio]) que lo blinda a nivel DB);
@@ -239,48 +326,10 @@ export async function postJournalEntry(
           }
           // Plan 4: con IVA mixto la contabilidad está pausada. Organización y negocio bajo candado DENTRO de la foto.
           await exigirContabilidadDisponible(tx, { venueId, organizationId: scope.organizationId })
-          // Candado de periodo DENTRO de la tx Serializable: una póliza NUEVA no entra a un mes cerrado.
-          // (El re-post idempotente ya retornó arriba.) Si el periodo se cierra concurrentemente, el
-          // conflicto read-write de SSI aborta esta tx → reintenta → re-lee CLOSED y rechaza (cierra el TOCTOU).
-          if (await isPeriodLocked(scope.organizationId, scope.rfc, period, tx)) {
-            throw new BadRequestError(`El periodo ${period} está cerrado. Reábrelo para poder postear o corregir pólizas en él.`)
-          }
-          // Folio consecutivo por (org, rfc); si colisiona (carrera), el @@unique lanza P2002 y reintentamos.
-          const max = await tx.journalEntry.aggregate({
-            where: { organizationId: scope.organizationId, rfc: scope.rfc },
-            _max: { folio: true },
-          })
-          const folio = (max._max.folio ?? 0) + 1
-          const created = await tx.journalEntry.create({
-            data: {
-              organizationId: scope.organizationId,
-              rfc: scope.rfc,
-              venueId: input.venueId ?? venueId,
-              date,
-              period,
-              folio,
-              type: input.type ?? JournalEntryType.DIARIO,
-              source: input.source,
-              sourceId: input.sourceId ?? null,
-              idempotencyKey: input.idempotencyKey ?? null,
-              concept: input.concept.trim(),
-              totalDebitCents,
-              totalCreditCents,
-              createdById: actor.staffId ?? null,
-              lines: {
-                create: input.lines.map(l => ({
-                  ledgerAccountId: l.ledgerAccountId,
-                  debitCents: l.debitCents ?? 0,
-                  creditCents: l.creditCents ?? 0,
-                  description: l.description?.trim() || null,
-                })),
-              },
-            },
-            select: { id: true },
-          })
-          await alCrear?.(tx, created.id)
+          const creada = await crear(tx, scope, venueId, input, actor)
+          await alCrear?.(tx, creada)
           await quedaHecho(tx, 'add_journal_entry')
-          return { id: created.id, isNew: true }
+          return { id: creada, isNew: true }
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
       )
@@ -320,22 +369,7 @@ export async function postJournalEntry(
     }
   }
 
-  if (isNew) {
-    await logAction({
-      staffId: actor.staffId ?? null,
-      venueId,
-      action: 'JOURNAL_ENTRY_POSTED',
-      entity: 'JournalEntry',
-      entityId: entryId!,
-      data: {
-        organizationId: scope.organizationId,
-        rfc: scope.rfc,
-        source: input.source,
-        totalCents: totalDebitCents,
-        lines: input.lines.length,
-      },
-    })
-  }
+  if (isNew) await registrar(scope, venueId, input, actor, entryId!, totalDebitCents)
 
   return loadEntryDTO(entryId!)
 }

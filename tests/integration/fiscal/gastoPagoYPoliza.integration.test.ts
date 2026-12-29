@@ -273,7 +273,9 @@ describe('gasto, póliza y pago a la vez', () => {
       await pagar(cerrado, '03', '2026-12-30') // se pagó antes de que llegara la factura, y diciembre ya se cerró
       const otro = await compra('D-6')
       await closePeriod(x.venueId, '2026-12', nadie)
-      await expect(generar()).rejects.toThrow('un mes ya cerrado (2026-12): reábrelo y vuelve a generarlas. Las demás sí se generaron (1).')
+      await expect(generar()).rejects.toThrow(
+        /^1 gasto se quedó sin póliza\. El periodo 2026-12 está cerrado\. .*vuelve a generarlas\. Las demás sí se generaron \(1\)\.$/,
+      )
       expect(await polizasDe(cerrado)).toEqual([])
       expect(await prisma.expense.findUniqueOrThrow({ where: { id: cerrado } })).toMatchObject({ posted: false })
       expect(await polizasDe(otro)).toHaveLength(1)
@@ -282,18 +284,43 @@ describe('gasto, póliza y pago a la vez', () => {
       expect((await polizasDe(cerrado)).map(p => p.mes)).toEqual(['2026-12', '2027-01'])
     })
 
-    it('se cae entre la compra y el pago: el gasto sigue «sin póliza» y la siguiente vez se completa sin repetir la compra', async () => {
-      const id = await compra('D-7')
+    // Codex r1 #1, #3 y #5: con la compra guardada y el pago no, reasignar Proveedores y volver a generar dejaba la deuda abierta en la
+    // cuenta de antes, y el gasto decía «Posteado».
+    it('una cuenta inactiva: ese gasto se queda sin ninguna de las dos, los demás salen, y al corregirla se completa', async () => {
+      const activa = (code: string, isActive: boolean) =>
+        prisma.ledgerAccount.updateMany({ where: { organizationId: x.organizationId, rfc: x.rfc, code }, data: { isActive } })
+      for (const code of ['201.01', '102.01']) {
+        const id = await compra(`D-7-${code}`)
+        await pagar(id)
+        const otro = await compra(`D-7-${code}-otro`)
+        await pagar(otro, '01', '2027-01-28') // en caja y el mismo día: no usa ninguna de las dos cuentas
+        await activa(code, false)
+        await expect(generar()).rejects.toThrow(new RegExp(`cuenta inactiva: ${code} .*Las demás sí se generaron \\(1\\)`))
+        expect(await polizasDe(id)).toEqual([])
+        expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: false, journalEntryId: null })
+        expect(await polizasDe(otro)).toHaveLength(1)
+        await activa(code, true)
+        expect(await generar()).toMatchObject({ posted: 2 })
+        expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto', 'Pago gasto'])
+        expect(await saldos(id)).toEqual({ '601.84': 1000_00, '118.01': 160_00, '102.01': -1160_00 })
+      }
+    })
+
+    it('una factura tan grande que su pago no cabe en una póliza: ninguna de las dos, y lo dice', async () => {
+      const id = await compra('D-8', { subtotalCents: 17_000_000_00, ivaCents: 2_720_000_00, totalCents: 19_720_000_00 })
       await pagar(id)
-      const banco = { organizationId: x.organizationId, rfc: x.rfc, code: '102.01' }
-      await prisma.ledgerAccount.updateMany({ where: banco, data: { isActive: false } })
-      await expect(generar()).rejects.toThrow('cuenta inactiva')
-      expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto'])
-      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: false })
-      await prisma.ledgerAccount.updateMany({ where: banco, data: { isActive: true } })
-      await generar()
-      expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto', 'Pago gasto'])
-      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: true })
+      await expect(generar()).rejects.toThrow('$21,474,836.47')
+      expect(await polizasDe(id)).toEqual([])
+      await prisma.expense.delete({ where: { id } })
+    })
+
+    it('una fecha que no existe se rechaza: JavaScript la pasaba al mes siguiente y la declaración se quedaba en febrero', async () => {
+      await expect(compra('D-9', { paid: true, fechaPago: '2027-02-29' })).rejects.toThrow("La fecha de pago '2027-02-29' no es válida.")
+      await expect(compra('D-9', { fechaEmision: '2027-02-30' })).rejects.toThrow("La fecha de emisión '2027-02-30' no es válida.")
+      const id = await compra('D-9')
+      await expect(pagar(id, '03', '2027-02-29')).rejects.toThrow("La fecha de pago '2027-02-29' no es válida.")
+      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ paymentStatus: 'UNPAID', fechaPago: null })
+      await prisma.expense.delete({ where: { id } })
     })
 
     it('dos personas generan a la vez: una compra y un pago, no cuatro', async () => {

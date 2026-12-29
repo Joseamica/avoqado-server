@@ -4,11 +4,12 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
+import { MOVEMENT_TYPES } from './accountMapping.catalog'
 import { getMappings } from './accountMapping.service'
-import { isPeriodLocked } from './accountingPeriodLock.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { efectivoNoDeducible, isCashForma } from './expense.service'
-import { postJournalEntry, type PostEntryInput } from './journalEntry.service'
+import { fechaFiscal } from './fechaFiscal'
+import { escribirPoliza, postJournalEntry, type PostEntryInput } from './journalEntry.service'
 
 /**
  * Motor de pólizas de GASTOS (CFDIs recibidos) — Capa B, lado de entradas.
@@ -156,8 +157,8 @@ class GastoCambio extends ConflictError {
 }
 
 /**
- * Postea una póliza del gasto y guarda `data` en el gasto, las dos o ninguna, y sólo si el gasto sigue como se leyó. Por separado, un pago
- * y una póliza a la vez dejaban «Pagado» con la deuda viva en Proveedores (hz:57ef22f9:D3).
+ * Postea una póliza del gasto (y `junto`, la de su pago, si la hay) y guarda `data` en el gasto: todo o nada, y sólo si el gasto sigue como
+ * se leyó. Por separado, un pago y una póliza a la vez dejaban «Pagado» con la deuda viva en Proveedores (hz:57ef22f9:D3).
  */
 async function postearYGuardar(
   leido: Expense,
@@ -165,15 +166,22 @@ async function postearYGuardar(
   poliza: PostEntryInput,
   staffId: string | null,
   data: (entryId: string) => Prisma.ExpenseUpdateManyMutationInput,
+  junto?: PostEntryInput | null,
 ): Promise<string> {
   let creada: string | null = null
+  let registrarJunto: (() => Promise<void>) | undefined
   const contribuyente = { organizationId: leido.organizationId, rfc: leido.rfc }
   const { id } = await postJournalEntry(venueId, poliza, { staffId }, contribuyente, async (tx, entryId) => {
+    if (junto) registrarJunto = await escribirPoliza(tx, contribuyente, venueId, junto, { staffId })
     await guardarSiSigueIgual(tx, leido, data(entryId))
     creada = entryId
   })
+  await registrarJunto?.()
   // Ya existía: o la acaba de escribir otra persona (el gasto ya no está como se leyó ⇒ 409) o el gasto se quedó sin marcar.
-  if (id !== creada) await guardarSiSigueIgual(prisma, leido, data(id))
+  if (id !== creada) {
+    if (junto) await postearYGuardar(leido, venueId, junto, staffId, () => data(id))
+    else await guardarSiSigueIgual(prisma, leido, data(id))
+  }
   return id
 }
 
@@ -194,16 +202,24 @@ interface PostedOutcome {
   /** Cuántas pólizas salieron (con `posted`). */
   polizas?: number
   missing?: string[]
-  /** Mes 'YYYY-MM' en que se pagó, ya cerrado: no salió ninguna de sus dos pólizas. */
-  mesCerrado?: string
   journalEntryId?: string
 }
 
-const mesDelPagoCerrado = (meses: string[], generadas: number) =>
-  new BadRequestError(
-    `Faltan las de los gastos que se pagaron en un mes ya cerrado (${meses.join(', ')}): reábrelo y vuelve a generarlas.` +
-      (generadas > 0 ? ` Las demás sí se generaron (${generadas}).` : ''),
+/** Unos gastos se quedaron sin póliza: dice todos los motivos, no sólo el primero, y que los demás sí salieron. */
+function quedaronSinPoliza(cuantos: number, motivos: string[], sinCuenta: string[], generadas: number): BadRequestError {
+  const cuentas = sinCuenta.map(m => MOVEMENT_TYPES.find(t => t.movementType === m)?.label ?? m).join(', ')
+  return new BadRequestError(
+    [
+      cuantos === 1 ? '1 gasto se quedó sin póliza.' : `${cuantos} gastos se quedaron sin póliza.`,
+      ...motivos,
+      cuentas && `Falta asignar la cuenta de: ${cuentas}.`,
+      'Corrígelo y vuelve a generarlas.',
+      generadas > 0 && `Las demás sí se generaron (${generadas}).`,
+    ]
+      .filter(Boolean)
+      .join(' '),
   )
+}
 
 const dia = (fecha: Date, tz: string) => formatInTimeZone(fecha, tz, 'yyyy-MM-dd')
 
@@ -253,22 +269,15 @@ async function postOneExpense(
   const cuenta = cuentasDelGasto(expense, acct)
   const missing = [...new Set([...plan.movements, ...(pago?.movements ?? [])])].filter(m => !cuenta(m))
   if (missing.length > 0) return { status: 'skipped', missing }
-  // El mes del pago no es el que se está generando: si está cerrado, se salta este gasto en vez de detener los de los demás.
-  const mesPago = diaPago.slice(0, 7)
-  if (pago && (await isPeriodLocked(expense.organizationId, expense.rfc, mesPago))) return { status: 'skipped', mesCerrado: mesPago }
 
   try {
     const compra = polizaDelGasto('Gasto', expense, venueId, diaFactura, plan.lines, cuenta)
-    const journalEntryId = await postearYGuardar(expense, venueId, compra, actorStaffId, entryId => ({
-      ...(pago ? {} : { posted: true }),
-      journalEntryId: entryId,
-    }))
-    if (!pago) return { status: 'posted', polizas: 1, journalEntryId }
-    // Sólo el pago lo marca «con póliza»: si aquí falla (cuenta inactiva, se cae el servidor…) queda la compra, cierta por sí sola, y la
-    // siguiente generación completa el pago sin repetirla.
-    const pagado = polizaDelGasto('Pago gasto', expense, venueId, diaPago, pago.lines, cuenta)
-    await postearYGuardar(expense, venueId, pagado, actorStaffId, () => ({ posted: true }))
-    return { status: 'posted', polizas: 2, journalEntryId }
+    // Las dos o ninguna: con sólo la compra guardada, lo que cambiara antes de repetirlo (una cuenta, el RFC, un mes cerrado) dejaba la
+    // deuda abierta para siempre.
+    const pagado = pago && polizaDelGasto('Pago gasto', expense, venueId, diaPago, pago.lines, cuenta)
+    const marcar = (entryId: string) => ({ posted: true, journalEntryId: entryId })
+    const journalEntryId = await postearYGuardar(expense, venueId, compra, actorStaffId, marcar, pagado)
+    return { status: 'posted', polizas: pago ? 2 : 1, journalEntryId }
   } catch (e) {
     if (!(e instanceof GastoCambio)) throw e
     // Lo pagaron, cancelaron o le hicieron su póliza a media generación: se toma como quedó. Termina porque un gasto sólo avanza
@@ -333,19 +342,27 @@ export async function generateExpensePoliciesForVenue(
   base.candidates = expenses.length
 
   const missingSet = new Set<string>()
-  const mesesCerrados = new Set<string>()
+  const motivos = new Set<string>()
   for (const e of expenses) {
-    const outcome = await postOneExpense(venueId, e, acct, tz, opts.actorStaffId ?? null)
+    let outcome: PostedOutcome
+    try {
+      outcome = await postOneExpense(venueId, e, acct, tz, opts.actorStaffId ?? null)
+    } catch (err) {
+      // Lo que no deja salir a ESTE gasto (un mes cerrado, una cuenta inactiva) no detiene los de los demás.
+      if (!(err instanceof BadRequestError)) throw err
+      motivos.add(err.message)
+      base.skipped++
+      continue
+    }
     if (outcome.status === 'posted') base.posted += outcome.polizas ?? 1
     else if (outcome.status === 'alreadyPosted') base.alreadyPosted++
     else {
       base.skipped++
       outcome.missing?.forEach(m => missingSet.add(m))
-      if (outcome.mesCerrado) mesesCerrados.add(outcome.mesCerrado)
     }
   }
-  if (mesesCerrados.size > 0) throw mesDelPagoCerrado([...mesesCerrados].sort(), base.posted)
   base.missingMappings = [...missingSet]
+  if (motivos.size > 0) throw quedaronSinPoliza(base.skipped, [...motivos], base.missingMappings, base.posted)
   return base
 }
 
@@ -383,7 +400,6 @@ export async function postExpensePolicy(
   const tz = venue?.timezone || DEFAULT_TZ
 
   const outcome = await postOneExpense(venueId, expense, acct, tz, actor.staffId ?? null)
-  if (outcome.mesCerrado) throw mesDelPagoCerrado([outcome.mesCerrado], 0)
   if (outcome.status === 'posted') base.posted += outcome.polizas ?? 1
   else if (outcome.status === 'alreadyPosted') base.alreadyPosted++
   else {
@@ -448,7 +464,7 @@ export async function markExpensePaid(
     paymentPosted: false,
     missingMappings: [],
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.fechaPago)) throw new BadRequestError('La fecha de pago debe tener formato AAAA-MM-DD.')
+  const fechaPago = fechaFiscal(opts.fechaPago, 'La fecha de pago')
 
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) return { ...base, needsFiscalSetup: true }
@@ -465,7 +481,7 @@ export async function markExpensePaid(
   const yaNoDeducible = efectivoNoDeducible({ ...expense, formaPago })
   const pagado = {
     paymentStatus: 'PAID',
-    fechaPago: new Date(`${opts.fechaPago}T12:00:00.000Z`),
+    fechaPago,
     paidPeriod,
     paidCents: expense.totalCents,
     formaPago,
