@@ -374,6 +374,19 @@ describe('Pausar o archivar con un pago abierto', () => {
     expect(await pagarEnStripe(nueva.paymentIntentId)).toBe(true)
   })
 
+  it('🔴 el gerente reactiva una liga pausada justo cuando el dueño la archiva: sigue archivada', async () => {
+    const liga = await crearLiga('STRIPE_CONNECT', { status: 'PAUSED' })
+    const leer = prisma.paymentLink.findUnique.bind(prisma.paymentLink)
+    const espia = jest.spyOn(prisma.paymentLink, 'findUnique').mockImplementationOnce((async (args: any) => {
+      const leida = await leer(args)
+      await archivePaymentLink(m.venueId, liga.id)
+      return leida
+    }) as any)
+    await expect(updatePaymentLink(m.venueId, liga.id, { status: 'ACTIVE' } as any)).rejects.toThrow('archivada')
+    espia.mockRestore()
+    expect((await prisma.paymentLink.findUniqueOrThrow({ where: { id: liga.id } })).status).toBe('ARCHIVED')
+  })
+
   it('🔴 vence justo cuando el dueño la archiva: una visita atrasada no la regresa a «vencida» (una vencida sí deja terminar un pago)', async () => {
     const liga = await crearLiga('STRIPE_CONNECT', { expiresAt: new Date(Date.now() - 1000) })
     const leer = prisma.paymentLink.findUnique.bind(prisma.paymentLink)
@@ -491,6 +504,46 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     expect(mockMpCrear).toHaveBeenCalledTimes(1)
   })
 
+  it('🔴 MP dijo que no, el negocio cambia de cuenta y el cliente reintenta: no se manda a la cuenta nueva y la anotada no cambia', async () => {
+    const liga = await crearLiga('MERCADO_PAGO', { isReusable: true })
+    const a = await abrir(liga.shortCode)
+    mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 429'), { mpStatus: 429 }))
+    await expect(pagar(liga.shortCode, a)).rejects.toThrow('429')
+    mockCuentaMp = '2'
+    await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
+    expect(mockMpCrear).toHaveBeenCalledTimes(1)
+    expect(await sesion(a)).toMatchObject({ status: 'CANCELLED', metadata: { mpUserId: '1' } })
+  })
+
+  it('🔴 formulario abierto hace más de 7 días: no inicia un cobro que el barrido ya no alcanzaría a preguntar; el de 6 días paga', async () => {
+    const liga = await crearLiga('MERCADO_PAGO')
+    const [vieja, nueva] = [await abrir(liga.shortCode), await abrir(liga.shortCode)]
+    const abrirHace = (sessionId: string, dias: number) =>
+      prisma.checkoutSession.update({ where: { sessionId }, data: { createdAt: new Date(Date.now() - dias * 24 * 60 * 60_000) } })
+    await abrirHace(vieja, 8)
+    await abrirHace(nueva, 6)
+    await expect(pagar(liga.shortCode, vieja)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
+    expect((await sesion(vieja)).status).toBe('CANCELLED')
+    expect(mockMpCrear).not.toHaveBeenCalled()
+    await pagar(liga.shortCode, nueva)
+    expect(await ventas()).toBe(1)
+  })
+
+  it('🔴 página abierta antes de publicar (sin cuenta anotada): paga normal, y si se frena no se le dice «no se cobró» ni se cancela', async () => {
+    const deAntes = async (sessionId: string) => {
+      const { mpUserId: _, ...metadata } = (await sesion(sessionId)).metadata as Prisma.JsonObject
+      await prisma.checkoutSession.update({ where: { sessionId }, data: { metadata } })
+    }
+    const liga = await crearLiga('MERCADO_PAGO')
+    const [a, b] = [await abrir(liga.shortCode), await abrir(liga.shortCode)]
+    await deAntes(a)
+    await deAntes(b)
+    await pagar(liga.shortCode, a)
+    expect(await sesion(a)).toMatchObject({ status: 'COMPLETED', metadata: { mpUserId: '1' } })
+    for (const _toque of [1, 2]) await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+    expect((await sesion(b)).status).toBe('PENDING')
+  })
+
   it('🔴 a quien se le frenó su primer envío, su sesión queda cancelada: la página no le dice «pago pendiente»', async () => {
     const liga = await crearLiga('MERCADO_PAGO')
     const [a, b] = [await abrir(liga.shortCode), await abrir(liga.shortCode)]
@@ -549,14 +602,14 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       const { liga, a, b } = await enDuda()
       mockMpBuscar.mockResolvedValue(null)
       await barrer()
-      expect((await sesion(a)).status).toBe('PENDING')
+      expect((await sesion(a)).status).toBe('CANCELLED') // la página le dice «Pago cancelado», no «pendiente» para siempre
       await pagar(liga.shortCode, b)
       expect(await ventas()).toBe(1)
     })
 
     it('🔴 el negocio cambió su cuenta de Mercado Pago: la cuenta nueva no sabe de ese pago; sigue apartada', async () => {
       const { liga, a, b } = await enDuda()
-      expect((await sesion(a)).metadata).toMatchObject({ mpUserId: '1' }) // se anota al cobrar: vale para una página de antes de publicar
+      expect((await sesion(a)).metadata).toMatchObject({ mpUserId: '1' })
       mockCuentaMp = '2'
       mockMpBuscar.mockResolvedValue(null)
       await barrer()
@@ -592,7 +645,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       })
       await barrer(16)
       await barrer(21)
-      expect((await sesion(`cs_mp_${m.key}_29`)).status).toBe('PENDING')
+      expect((await sesion(`cs_mp_${m.key}_29`)).status).toBe('CANCELLED')
       expect((await sesion(a)).status).toBe('CHARGING')
       expect(maximo).toBe(5)
     })

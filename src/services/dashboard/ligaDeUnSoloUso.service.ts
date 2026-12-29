@@ -153,27 +153,22 @@ export async function abrirPagoDeStripe(
  * liga EXPIRED sí pasa: el pago se abrió a tiempo. Un CHARGING sin respuesta estorba hasta que haya evidencia: su aviso, o el barrido
  * de Mercado Pago que pregunta por la referencia (`mercadopago-cierre-perdido.job.ts`).
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
- * `mp`: la cuenta de Mercado Pago que recibe el envío queda anotada en la sesión, y un reintento frenado no dice «no se cobró»: el envío
- * anterior pudo cobrar.
+ * Un reintento frenado (`esReintento`) no dice «no se cobró»: el envío anterior pudo cobrar.
  */
 export async function reclamarCobro(
-  sesion: { id: string; paymentLinkId: string; metadata?: Prisma.JsonValue },
+  sesion: { id: string; paymentLinkId: string },
   desde: CheckoutStatus,
-  mp?: { cuenta: string; esReintento: boolean },
+  esReintento = false,
 ): Promise<Date> {
   const noSeCobro = (mensaje: string) =>
-    mp?.esReintento ? new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT') : new ConflictError(mensaje, 'PAYMENT_NOT_CHARGED')
+    esReintento ? new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT') : new ConflictError(mensaje, 'PAYMENT_NOT_CHARGED')
   return withDeadlockRetry(
     async tx => {
       const marca = new Date()
       const { count } = await tx.checkoutSession.updateMany({
         // Un primer envío que entre tanto ya tiene número de pago dejó de ser el primero.
-        where: { id: sesion.id, status: desde, ...(mp && !mp.esReintento && { mpPaymentId: null }) },
-        data: {
-          status: 'CHARGING',
-          updatedAt: marca,
-          ...(mp && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
-        },
+        where: { id: sesion.id, status: desde, ...(!esReintento && { mpPaymentId: null }) },
+        data: { status: 'CHARGING', updatedAt: marca },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
       const liga = await tomarLiga(tx, sesion.paymentLinkId)
@@ -195,12 +190,8 @@ export async function reclamarCobro(
   )
 }
 
-/**
- * El negocio conectó OTRA cuenta de Mercado Pago después de este envío (la anota `reclamarCobro`; sin anotar tampoco se sabe). La cuenta
- * nueva no sabe de él: su «no hay ningún pago» no prueba que no se cobró, y repetirle el envío sería un cobro nuevo.
- */
-export const enOtraCuentaDeMp = (metadata: unknown, mpUserId: string): boolean =>
-  (metadata as { mpUserId?: string } | null)?.mpUserId !== mpUserId
+/** La cuenta de Mercado Pago con la que se abrió el pago. Se anota al abrirlo y nunca se reescribe. */
+export const cuentaDeMp = (metadata: unknown): string | undefined => (metadata as { mpUserId?: string } | null)?.mpUserId
 
 /** El dinero ya entró: la venta se registra igual y queda un caso para que alguien lo devuelva o lo explique. */
 export async function abrirCasoSiYaEstabaUsada(

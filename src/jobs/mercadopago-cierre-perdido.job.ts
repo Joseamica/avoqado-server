@@ -4,7 +4,7 @@ import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { conNegocio } from '../services/demo/candadoDemo'
-import { enOtraCuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
+import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
 import { procesarPagoDeMercadoPago, type DesenlaceDePagoMp } from '../services/mercado-pago/payment-flow.service'
 import { buscarPagoPorReferencia } from '../services/mercado-pago/payment.service'
@@ -19,7 +19,7 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
  *   0. envíos de una liga sin respuesta de MP (`CHARGING` sin número de pago, hz:57ef22f9:D4): se le pregunta por la referencia. Si hay
- *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión regresa a `PENDING` y la liga queda libre.
+ *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión se cancela y la liga queda libre.
  *      Mientras MP no conteste, o si en 30 días no contestó, esa liga sigue apartada: antes trabada que cobrada dos veces;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
@@ -335,9 +335,10 @@ export class MercadoPagoCierrePerdidoJob {
     try {
       const creds = await this.d.cargarCredenciales(s.ecommerceMerchantId)
       if (!creds) throw new Error('sin credenciales de Mercado Pago')
-      if (enOtraCuentaDeMp(s.metadata, creds.mpUserId)) throw new Error('el negocio cambió de cuenta: la nueva no sabe de este pago')
+      // Su «no hay ningún pago» no prueba nada si el pago se mandó a la cuenta anterior.
+      if (cuentaDeMp(s.metadata) !== creds.mpUserId) throw new Error('el negocio cambió de cuenta: la nueva no sabe de este pago')
       const pago = await this.d.buscarPago(creds.accessToken, s.sessionId)
-      await escribir(pago ? { mpPaymentId: String(pago.id), updatedAt: s.updatedAt } : { status: 'PENDING' })
+      await escribir(pago ? { mpPaymentId: String(pago.id), updatedAt: s.updatedAt } : { status: 'CANCELLED', cancelledAt: now })
       logger.info('[MP barrido] Envío sin respuesta: MP ya contestó', { sessionId: s.sessionId, mpPaymentId: pago?.id ?? null })
     } catch (error) {
       logger.warn('[MP barrido] Envío sin respuesta y no se sabe si se cobró; su liga sigue apartada y se vuelve a preguntar', {

@@ -34,7 +34,7 @@ import {
   abrirPagoDeStripe,
   cerrarPagosAbiertos,
   consultarYCancelar,
-  enOtraCuentaDeMp,
+  cuentaDeMp,
   INTENTO_REUSABLE,
   LIGA_NO_DISPONIBLE,
   LIGA_YA_USADA,
@@ -1291,16 +1291,21 @@ export async function updatePaymentLink(
           })
         }
       }
-      return tx.paymentLink.update({
-        where: { id: linkId },
-        data: updateData,
-        include: {
-          customer: { select: CUSTOMER_SUMMARY_SELECT },
-          createdBy: { select: { id: true, firstName: true, lastName: true } },
-          productGroup: PRODUCT_GROUP_SELECT,
-          _count: { select: { checkoutSessions: true } },
-        },
-      })
+      return tx.paymentLink
+        .update({
+          where: { id: linkId, status: { not: 'ARCHIVED' } }, // archivada mientras se editaba: no revive
+          data: updateData,
+          include: {
+            customer: { select: CUSTOMER_SUMMARY_SELECT },
+            createdBy: { select: { id: true, firstName: true, lastName: true } },
+            productGroup: PRODUCT_GROUP_SELECT,
+            _count: { select: { checkoutSessions: true } },
+          },
+        })
+        .catch(error => {
+          if (error?.code === 'P2025') exigirLigaEditable('ARCHIVED')
+          throw error
+        })
     })
     .catch(rethrowMenuChangedWhileSaving)
 
@@ -4675,6 +4680,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
         vatRateBps,
         provider: 'MERCADO_PAGO',
         flow: 'mp_bricks',
+        mpUserId: creds.mpUserId, // `cuentaDeMp`
         ...(tipAmount > 0 && { tipAmount }),
         ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
         ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
@@ -4769,13 +4775,28 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
 
   const { id: sesionId, paymentLink: liga } = session
-  // CHARGING, o ya con número de pago: hubo un envío que pudo cobrar.
-  const primerEnvio = session.status === 'PENDING' && !session.mpPaymentId
-  if (!primerEnvio && enOtraCuentaDeMp(session.metadata, creds.mpUserId)) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
-  const marca = await reclamarCobro({ id: sesionId, paymentLinkId: liga.id, metadata: session.metadata }, session.status, {
-    cuenta: creds.mpUserId,
-    esReintento: !primerEnvio,
-  }).catch(async error => {
+  const cuenta = cuentaDeMp(session.metadata)
+  // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
+  const primerEnvio = session.status === 'PENDING' && !session.mpPaymentId && !!cuenta
+  const reclamar = async () => {
+    // El negocio conectó otra cuenta: repetirle este envío a la nueva sería un cobro nuevo.
+    if (cuenta && cuenta !== creds.mpUserId) {
+      throw primerEnvio
+        ? new ConflictError('El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
+        : new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+    }
+    // Si se pierde la respuesta, el barrido la averigua sólo en los 30 días que siguen a que se abrió el formulario.
+    if (primerEnvio && session.createdAt.getTime() < Date.now() - 7 * 24 * 60 * 60_000) {
+      throw new ConflictError('Esta página lleva varios días abierta. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
+    }
+    const marca = await reclamarCobro({ id: sesionId, paymentLinkId: liga.id }, session.status, !primerEnvio)
+    if (!cuenta) {
+      const metadata = { ...(session.metadata as Prisma.JsonObject | null), mpUserId: creds.mpUserId }
+      await prisma.checkoutSession.update({ where: { id: sesionId }, data: { metadata } })
+    }
+    return marca
+  }
+  const marca = await reclamar().catch(async error => {
     // Se frenó antes de cobrar: la sesión se cancela, para que quien pierda esta respuesta no lea «Pago pendiente» al consultarla.
     if (error?.code === 'PAYMENT_NOT_CHARGED') {
       await prisma.checkoutSession.updateMany({

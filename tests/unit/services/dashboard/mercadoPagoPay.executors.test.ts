@@ -54,8 +54,10 @@ beforeEach(() => {
     id: 'cs-db-1',
     sessionId: 'cs-1',
     status: 'PENDING',
+    createdAt: new Date(),
     completedAt: null,
     paymentId: null,
+    mpPaymentId: null,
     amount: new Prisma.Decimal(275),
     applicationFeeCents: 500,
     description: 'Pago',
@@ -63,7 +65,11 @@ beforeEach(() => {
     ecommerceMerchantId: 'em-1',
     ecommerceMerchant: { id: 'em-1', venueId: 'v-1', provider: { code: 'MERCADO_PAGO' } },
     paymentLink: { id: 'pl-1', shortCode: 'link1', venueId: 'v-1', createdById: 'staff-1', purpose: 'ITEM' },
-    metadata: { tipAmount: 25, items: [{ productId: 'p-1', productName: 'Producto', quantity: 1, unitPrice: 250, modifiers: [] }] },
+    metadata: {
+      mpUserId: '123',
+      tipAmount: 25,
+      items: [{ productId: 'p-1', productName: 'Producto', quantity: 1, unitPrice: 250, modifiers: [] }],
+    },
   }
   prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Venue', salesEnabled: true })
   prismaMock.ecommerceMerchant.findFirst.mockResolvedValue({ id: 'em-1', venueId: 'v-1', providerMerchantId: '123' })
