@@ -63,6 +63,11 @@ describe('parseCfdiXml', () => {
     })
   })
 
+  it('si la base del XML no va con su IVA, no se usa (la DIOT la saca del IVA, como antes)', () => {
+    const r = parseCfdiXml(cfdi().replace('Base="1000.00"', 'Base="10000.00"'), OUR_RFC)
+    expect(r).toMatchObject({ iva16Cents: 160_00, iva16BaseCents: 0 })
+  })
+
   it('guard: si el RECEPTOR no es nuestro RFC → BadRequestError', () => {
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(BadRequestError)
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(/no es de tu RFC|a nombre de/i)

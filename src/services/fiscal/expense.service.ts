@@ -13,7 +13,7 @@ import { decodeCursor, encodeCursor } from '../../utils/chatCursor'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { formatMoney } from '../shared/receiptLayout/format'
-import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos, ivaVaConLaCompra, parseCfdiReceived, REDONDEO_CENTS } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
 import { fechaFiscal } from './fechaFiscal'
@@ -63,13 +63,15 @@ export interface CreateExpenseInput {
   iva16Cents?: number
   iva8Cents?: number
   /**
-   * Cuánto se compró a cada tasa, sin IVA (la DIOT lo pide). Lo que no se reparte no causa IVA. Sin ninguno de los cuatro (un panel de
-   * antes) no se sabe, y el IVA se toma como del 16 %.
+   * Cuánto se compró a cada tasa, sin IVA (la DIOT lo pide). A mano, las cinco suman la compra. Sin `iva16BaseCents` ni `iva8BaseCents`
+   * (un panel de antes) no se sabe, y el IVA se toma como del 16 %.
    */
   iva16BaseCents?: number
   iva8BaseCents?: number
   iva0BaseCents?: number
   exentoBaseCents?: number
+  /** Lo que no causa IVA (la cuota del IEPS en gasolina). Sólo para que la suma cuadre: no se guarda, es lo que falta. */
+  noObjetoBaseCents?: number
   iepsCents?: number
   isrRetenidoCents?: number
   ivaRetenidoCents?: number
@@ -176,53 +178,47 @@ export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   return 'NACIONAL'
 }
 
-type Importes = Pick<CreateExpenseInput, 'subtotalCents' | 'descuentoCents' | 'iepsCents' | 'ivaCents'>
-
 /** Lo que se compró, sin IVA. El IEPS también forma parte de la base del IVA (LIVA 12). */
-const comprado = (e: Importes) => e.subtotalCents - (e.descuentoCents ?? 0) + (e.iepsCents ?? 0)
-
-/** ¿Todo se compró al 16 %? Es el IVA más alto que puede haber: si es justo ése, ninguna parte fue a otra tasa. */
-export function todoAl16(e: Importes): boolean {
-  return Math.abs((e.ivaCents ?? 0) - Math.round(comprado(e) * 0.16)) <= 1
-}
-
-/** Lo que una factura puede irse por redondear cada renglón: $1, o 1 % si es grande (110 renglones se van 53¢). */
-const MARGEN_REDONDEO_CENTS = 100
+export const compradoCents = (e: Pick<CreateExpenseInput, 'subtotalCents' | 'descuentoCents' | 'iepsCents'>) =>
+  e.subtotalCents - (e.descuentoCents ?? 0) + (e.iepsCents ?? 0)
 
 /**
- * El IVA de un gasto por tasa, con cuánto se compró a cada una (hz:45f9fb9c:D1). No se deduce del IVA: $86.21 al 16 % más $50 al 0 % da
- * el mismo IVA que $86.19 más $50.02. Lo que captura una persona se revisa; con el XML manda la factura.
+ * El IVA de un gasto por tasa, con cuánto se compró a cada una (hz:45f9fb9c:D1). Nada se deduce del IVA: $86.21 al 16 % más $50 al 0 %
+ * da el mismo que $86.19 más $50.02. Lo que se captura a mano tiene que sumar la compra; con el XML manda la factura.
  */
 function ivaPorTasa(input: CreateExpenseInput) {
-  const { ivaCents = 0, iva16BaseCents = 0, iva8BaseCents = 0, iva0BaseCents = 0, exentoBaseCents = 0 } = input
-  let { iva16Cents = 0, iva8Cents = 0 } = input
-  if (iva16Cents + iva8Cents === 0) {
-    // Con compras a las dos tasas, el del 8 % sale de su base y el resto es del 16 %.
-    iva8Cents = iva8BaseCents > 0 && iva16BaseCents === 0 ? ivaCents : Math.min(ivaCents, Math.round(iva8BaseCents * 0.08))
-    iva16Cents = ivaCents - iva8Cents
+  const { ivaCents = 0, iva16BaseCents = 0, iva8BaseCents = 0, iva0BaseCents = 0, exentoBaseCents = 0, noObjetoBaseCents = 0 } = input
+  const bases = { iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
+
+  const aMano = input.source !== 'XML_UPLOAD' && (input.iva16BaseCents !== undefined || input.iva8BaseCents !== undefined)
+  if (!aMano) {
+    // El XML trae el IVA de cada tasa. Un panel de antes no la dice: se toma como 16 %, igual que siempre.
+    const { iva16Cents = 0, iva8Cents = 0 } = input
+    return { iva16Cents: iva16Cents + iva8Cents === 0 ? ivaCents : iva16Cents, iva8Cents, ...bases }
   }
 
-  const dicePorTasa = [input.iva16BaseCents, input.iva8BaseCents, input.iva0BaseCents, input.exentoBaseCents].some(n => n !== undefined)
-  if (!dicePorTasa) {
-    const base = iva8Cents === 0 && todoAl16(input) ? comprado(input) : 0
-    return { iva16Cents, iva16BaseCents: base, iva8Cents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
+  const comprado = compradoCents(input)
+  const repartido = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents + noObjetoBaseCents
+  if (Math.abs(repartido - comprado) > REDONDEO_CENTS) {
+    throw new BadRequestError(
+      `Entre las tasas de IVA repartiste ${formatMoney(repartido)}, pero la compra fue de ${formatMoney(comprado)} (subtotal − descuento + IEPS). Tienen que sumar lo mismo.`,
+    )
   }
-
-  if (input.source !== 'XML_UPLOAD') {
-    const repartido = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents
-    if (repartido > comprado(input) + MARGEN_REDONDEO_CENTS) {
-      throw new BadRequestError(
-        `Repartiste ${formatMoney(repartido)} entre las tasas de IVA, pero la compra fue de ${formatMoney(comprado(input))} (subtotal − descuento + IEPS).`,
-      )
-    }
-    const tocaria = Math.round(iva16BaseCents * 0.16 + iva8BaseCents * 0.08)
-    if ((tocaria === 0 && ivaCents > 0) || Math.abs(ivaCents - tocaria) > Math.max(MARGEN_REDONDEO_CENTS, tocaria * 0.01)) {
-      throw new BadRequestError(
-        `Con lo que compraste a cada tasa, el IVA sería ${formatMoney(tocaria)} y pusiste ${formatMoney(ivaCents)}. Revisa el IVA o cuánto compraste a cada tasa.`,
-      )
-    }
+  const [toca16, toca8] = [iva16BaseCents * 0.16, iva8BaseCents * 0.08]
+  // Con compras a las dos tasas, cuánto IVA fue a cada una sólo lo dice la factura. Con una, todo es de ésa.
+  if (toca16 && toca8 && input.iva8Cents === undefined) {
+    throw new BadRequestError('Compraste al 16 % y al 8 %: di también cuánto IVA fue al 8 %, como viene en tu factura.')
   }
-  return { iva16Cents, iva16BaseCents, iva8Cents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
+  const iva8Cents = toca16 && toca8 ? (input.iva8Cents ?? 0) : toca8 ? ivaCents : 0
+  const iva16Cents = ivaCents - iva8Cents
+  if (!ivaVaConLaCompra(iva16Cents, toca16) || !ivaVaConLaCompra(iva8Cents, toca8)) {
+    throw new BadRequestError(
+      `Con lo que compraste a cada tasa, el IVA sería ${formatMoney(Math.round(toca16 + toca8))} y pusiste ${formatMoney(ivaCents)}${
+        iva16Cents && iva8Cents ? ` (${formatMoney(iva8Cents)} al 8 %)` : ''
+      }. Revisa el IVA o cuánto compraste a cada tasa.`,
+    )
+  }
+  return { iva16Cents, iva8Cents, ...bases }
 }
 
 /** Clave de deduplicación: el folio fiscal (UUID) si existe; si no, una composición estable. */
@@ -352,6 +348,7 @@ export async function createExpense(
     iva8BaseCents: input.iva8BaseCents ?? 0,
     iva0BaseCents: input.iva0BaseCents ?? 0,
     exentoBaseCents: input.exentoBaseCents ?? 0,
+    noObjetoBaseCents: input.noObjetoBaseCents ?? 0,
     iepsCents,
     isrRetenidoCents,
     ivaRetenidoCents,

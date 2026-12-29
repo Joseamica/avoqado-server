@@ -64,7 +64,7 @@ jest.mock('@/services/fiscal/expense.service', () => ({
   importExpenseFromXml: (...a: unknown[]) => mockImportXml(...(a as [])),
   createExpense: (...a: unknown[]) => mockCreateExpense(...(a as [])),
   listExpenses: (...a: unknown[]) => mockListExpenses(...(a as [])),
-  todoAl16: jest.requireActual('@/services/fiscal/expense.service').todoAl16,
+  compradoCents: jest.requireActual('@/services/fiscal/expense.service').compradoCents,
 }))
 jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
@@ -943,16 +943,17 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
 
   it('con lo que compró a cada tasa, lo guarda y contesta cómo quedó', async () => {
     const out = parse(await call('register_expense', { ...GASTO, iva8BaseCents: 100000 }))
-    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000 })
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000, iva16BaseCents: 0 })
     expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
   })
 
   it.each([
-    ['todo al 16 %', { ivaCents: 16000, totalCents: 116000 }],
-    ['nada causa IVA', { ivaCents: 0, totalCents: 100000, exentoBaseCents: 0 }],
-  ])('no pregunta de más: %s', async (_caso, cambio) => {
+    ['todo al 16 %', { ivaCents: 16000, totalCents: 116000 }, 100000],
+    ['nada causa IVA', { ivaCents: 0, totalCents: 100000, noObjetoBaseCents: 100000 }, 0],
+  ])('no pregunta de más: %s', async (_caso, cambio, iva16BaseCents) => {
     const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
     expect(out.ok).toBe(true)
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva16BaseCents })
   })
 })
 
