@@ -43,3 +43,27 @@ it('🔴 un renglón sin artículos imprime «—», no «null»', async () => {
   expect(renglon.slice(0, 400)).toMatch(/>—<\/td>/)
   expect(html).not.toContain('>null<')
 })
+
+it('🔴 «Pedido promedio» divide entre ventas, no entre cobros, también contra la semana pasada (hz:57ef22f9:D5)', async () => {
+  sendSpy.mockClear()
+  await emailService.sendSalesSummaryEmail('duena@example.com', {
+    venueId: 'venue-full',
+    venueName: 'Avoqado Full',
+    venueTimezone: 'America/Mexico_City',
+    venueCurrency: 'MXN',
+    reportDate: new Date('2026-10-27T17:59:59.999Z'),
+    businessHoursStart: '',
+    businessHoursEnd: '',
+    dashboardUrl: 'https://dashboard.avoqado.io/venues/avoqado-full',
+    // Una venta de $1,000 en dos cobros; la semana pasada, una de $800 en cuatro.
+    metrics: { ...METRICAS, netSales: 1000, transactionCount: 2, orderCount: 1 },
+    lastWeekMetrics: { ...METRICAS, netSales: 800, transactionCount: 4, orderCount: 1 },
+    categoryBreakdown: [],
+    orderSources: [],
+  })
+  const { html, text } = sendSpy.mock.calls[0][0] as { html: string; text: string }
+  expect(text).toMatch(/Pedido promedio: \$1,000\.00/)
+  expect(text).toMatch(/Transacciones: 2/)
+  const recuadro = html.slice(html.indexOf('Pedido promedio'))
+  expect(recuadro.slice(0, 900)).toContain('+25.0%')
+})
