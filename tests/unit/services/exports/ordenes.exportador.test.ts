@@ -126,7 +126,7 @@ describe('exportador ordenes', () => {
     expect(ordenes.parsearFiltros({ total: 'x', totalOp: 'raro', tip: null })).toMatchObject({ total: undefined, tip: undefined })
   })
   it('autorizar: hoy no hay función de plan para órdenes', async () => {
-    expect(await ordenes.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false }, {})).toBeNull()
+    expect(await ordenes.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false, veContacto: true }, {})).toBeNull()
   })
   it('pagina pide por keyset con corte', async () => {
     const corte = new Date()

@@ -1,7 +1,13 @@
 import { NOMBRE_DEL_TIPO } from '@/mcp/tools/salesByChannel'
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
+import { taparContacto } from '@/lib/contactoDelCliente'
 import { aBooleanoWithVoids, amountFilterFromQuery } from '@/services/dashboard/listSummary.shared'
-import { countOrdersForExportHasta, fetchOrdersExportPage, type OrderFilters } from '@/services/dashboard/order.dashboard.service'
+import {
+  conClientesHallados,
+  countOrdersForExportHasta,
+  fetchOrdersExportPage,
+  type OrderFilters,
+} from '@/services/dashboard/order.dashboard.service'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import type { BusinessCategory } from '@/utils/businessCategory'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
@@ -76,7 +82,14 @@ export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
   { id: 'total', label: 'Total', value: r => Number(r.total) || 0 },
 ]
 
-export const ordenes: Exportador<OrderFilters, FilaOrden> = {
+/**
+ * hz:e255fb63:D1: `sinContacto` lo pone el controlador al pedirlo, según quien pide, y viaja guardado con los demás filtros: el archivo
+ * se arma después sin volver a preguntar, y al bajarlo se revisa otra vez a la persona (`autorizar`), como los demás candados.
+ */
+type FiltrosDelExporte = OrderFilters & { sinContacto?: true }
+const buscados = async (venueId: string, f: FiltrosDelExporte) => (f.sinContacto ? conClientesHallados(venueId, f) : f)
+
+export const ordenes: Exportador<FiltrosDelExporte, FilaOrden> = {
   kind: 'ordenes',
   titulo: 'Órdenes',
   nombreArchivo: 'orders', // el mismo nombre de archivo que baja hoy
@@ -95,13 +108,25 @@ export const ordenes: Exportador<OrderFilters, FilaOrden> = {
       withVoids: aBooleanoWithVoids(r.withVoids),
       total: amountFilterFromQuery(r, 'total'),
       tip: amountFilterFromQuery(r, 'tip'),
+      ...(r.sinContacto === true && { sinContacto: true }),
     }
   },
-  async autorizar() {
-    return null // hoy: sólo `orders:read` en la ruta, sin función de plan
+  async autorizar(ctx, f) {
+    if (ctx.veContacto || f.sinContacto) return null // sin función de plan: sólo `orders:read` en la ruta
+    return {
+      status: 403,
+      body: {
+        success: false,
+        error: 'Forbidden',
+        message: 'Este archivo puede traer teléfonos o correos de clientes. Vuelve a exportarlo.',
+      },
+    }
   },
   columnas: ORDENES_COLUMNAS,
-  contar: (venueId, f, corte) => countOrdersForExportHasta(venueId, f, corte),
-  pagina: (venueId, f, corte, despuesDe, limite) => fetchOrdersExportPage(venueId, f, corte, construirWhereKeyset(despuesDe), limite),
+  contar: async (venueId, f, corte) => countOrdersForExportHasta(venueId, await buscados(venueId, f), corte),
+  async pagina(venueId, f, corte, despuesDe, limite) {
+    const filas = await fetchOrdersExportPage(venueId, await buscados(venueId, f), corte, construirWhereKeyset(despuesDe), limite)
+    return f.sinContacto ? taparContacto(filas) : filas
+  },
   cursorDe: f => ({ createdAt: f.createdAt.toISOString(), id: f.id }),
 }
