@@ -11,6 +11,7 @@ import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { getAccountLedger } from '@/services/fiscal/accountLedger.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { createExpense, importExpenseFromXml, listExpenses } from '@/services/fiscal/expense.service'
+import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import { getDiot } from '@/services/fiscal/diot.service'
 import { getAccountsPayableAging } from '@/services/fiscal/accountsPayable.service'
@@ -120,7 +121,7 @@ async function porQueNoEntraLaPoliza({ organizationId, rfc, fechaPago }: NominaP
 
 const FORMA_PAGO_SAT =
   'Con qué se pagó, clave SAT de 2 dígitos: 01 efectivo, 02 cheque, 03 transferencia, 04 tarjeta de crédito, 28 tarjeta de débito, 05 monedero electrónico'
-const formaPagoSat = z.string().regex(/^(?!99)\d{2}$/, 'Usa la clave SAT de 2 dígitos con que se pagó: "01" es efectivo.')
+const formaPagoSat = z.string().refine(f => FORMAS_DE_PAGO_SAT.has(f), 'Usa la clave SAT de 2 dígitos con que se pagó: "01" es efectivo.')
 const FALTA_FORMA_DE_PAGO = {
   ok: false,
   faltaFormaDePago: true,

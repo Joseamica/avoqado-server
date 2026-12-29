@@ -129,6 +129,8 @@ describe('gasto, póliza y pago a la vez', () => {
       ['', '6F9619FF-8B86-4D01-B42D-00CF4FC964F3'],
       ['FormaPago="99"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F4'],
       ['FormaPago="1"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F5'],
+      ['FormaPago="00"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F8'],
+      ['FormaPago="98"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F9'],
     ]
     for (const [forma, uuid] of casos) {
       const e = await importExpenseFromXml(x.venueId, xmlDe('15101514', uuid, forma), nadie)

@@ -103,6 +103,7 @@ jest.mock('@/services/fiscal/nominaCfdi.service', () => ({ stampPayrollReceipts:
 const mockRunPayroll = jest.fn()
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descripciones = new Map<string, string>()
+const esquemas = new Map<string, Record<string, { safeParse: (x: unknown) => { success: boolean } }>>()
 const scope = { staffId: 'staff-1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -113,6 +114,7 @@ beforeAll(() => {
       tool: (...a: unknown[]) => {
         handlers.set(a[0] as string, a[a.length - 1] as never)
         descripciones.set(a[0] as string, typeof a[1] === 'string' ? a[1] : '')
+        esquemas.set(a[0] as string, a[2] as never)
       },
     } as never,
     scope,
@@ -963,6 +965,12 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
     expect(out.nota).toMatch(/no dice con qué se pagó/)
     expect(out.nota).toMatch(/mark_expense_paid/)
+  })
+
+  it.each(['register_expense', 'mark_expense_paid'])('%s sólo acepta claves que existen en el catálogo del SAT', tool => {
+    const pasa = (f: unknown) => esquemas.get(tool)!.formaPago.safeParse(f).success
+    expect(['01', '03', '28', '31'].map(pasa)).toEqual([true, true, true, true])
+    expect(['99', '00', '98', '1', 'efectivo', ''].map(pasa)).toEqual([false, false, false, false, false, false])
   })
 
   it('register_expense que todavía no se paga → no pide con qué', async () => {

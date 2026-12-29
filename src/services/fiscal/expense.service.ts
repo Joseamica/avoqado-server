@@ -14,6 +14,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
+import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 
 /**
  * Gastos / CFDIs recibidos de proveedores (Buzón) — Capa B, lado de ENTRADAS.
@@ -136,9 +137,6 @@ async function requireScope(venueId: string): Promise<CatalogScope> {
 }
 
 const isInt = (n: number) => Number.isInteger(n)
-
-/** Clave de 2 dígitos del catálogo del SAT. 99 es «por definir»: no dice con qué se pagó. */
-const FORMA_DE_PAGO = /^(?!99)\d{2}$/
 
 /** Forma de pago '01' = efectivo (catálogo SAT). Cualquier otra ⇒ banco. */
 export function isCashForma(formaPago: string | null | undefined): boolean {
@@ -491,7 +489,7 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   const { expense, conceptos } = parseCfdiReceived(xml, scope.rfc)
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
-  const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMA_DE_PAGO.test(expense.formaPago ?? '')
+  const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')
   return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope)
 }
 

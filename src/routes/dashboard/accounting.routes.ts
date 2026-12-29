@@ -63,6 +63,7 @@ import {
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { validateRequest } from '@/middlewares/validation'
+import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 
 const router = express.Router({ mergeParams: true })
 
@@ -431,7 +432,7 @@ const dateStr = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { mes
 /** Clave de c_FormaPago ('01' = efectivo). Un texto suelto («efectivo») o '99' (por definir) no dicen con qué: contarían como del banco. */
 const formaPagoSat = z
   .string()
-  .regex(/^(?!99)\d{2}$/, { message: 'Di con qué se pagó, con su clave de 2 dígitos del SAT (01 es efectivo).' })
+  .refine(f => FORMAS_DE_PAGO_SAT.has(f), { message: 'Di con qué se pagó, con su clave de 2 dígitos del SAT (01 es efectivo).' })
   .nullable()
   .optional()
 
