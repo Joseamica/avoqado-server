@@ -137,6 +137,20 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
     expect(reservation.confirmedAt).not.toBeNull()
   })
 
+  it('🔴 el estudio volvió «Boleto de evento» una clase ligada ⇒ no entra nadie más por el pase (hz:bea1acdf:D4)', async () => {
+    const enLaClase = () => prisma.reservation.count({ where: { classSessionId: roomySessionId } })
+    const antes = await enLaClase()
+    const { productId } = await prisma.classSession.findUniqueOrThrow({ where: { id: roomySessionId } })
+    await prisma.product.update({ where: { id: productId }, data: { type: 'EVENT' } })
+    try {
+      const r = await ingestBookingRequested(conn(), booking(`evento-${RUN}`, `occ-roomy-${RUN}`, 77), new Date())
+      expect(r).toMatchObject({ decision: 'DENIED', reason: 'CLASS_CANCELLED' })
+      expect(await enLaClase()).toBe(antes)
+    } finally {
+      await prisma.product.update({ where: { id: productId }, data: { type: 'CLASS' } })
+    }
+  })
+
   // nuevo
   it('el mismo externalBookingId dos veces a la vez ⇒ ACCEPTED + DUPLICATE y una sola reserva', async () => {
     const ev = booking(`slot-dup-${RUN}`, `occ-roomy-${RUN}`, 3)

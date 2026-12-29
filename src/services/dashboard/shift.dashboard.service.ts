@@ -14,6 +14,7 @@ import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
+import { sinMarcaDeTurnoCerrado } from '../shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { eventosDelCorte } from '../shared/eventosDelCorte'
 import { conNombreDelCobro } from '../shared/nombreDelPago'
@@ -252,7 +253,9 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  | { kind: 'NONE' }
+  | { kind: 'ONE'; id: string }
+  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -434,7 +437,7 @@ const ORDEN_DEL_DETALLE = {
   orderDiscounts: { select: { reparto: true } },
   payments: {
     where: { status: 'COMPLETED' },
-    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true },
+    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true, posRawData: true },
   },
 } satisfies Prisma.OrderSelect
 
@@ -590,7 +593,13 @@ export async function getShiftById(
   const leidas = new Map(shift.orders.map(order => [order.id, order]))
   for (const order of shift.orders) {
     const cobradaSinTurno = order.payments.some(
-      p => p.shiftId === null && p.type !== 'REFUND' && p.createdAt >= shift.startTime && p.createdAt <= hasta,
+      p =>
+        p.shiftId === null &&
+        p.type !== 'REFUND' &&
+        p.createdAt >= shift.startTime &&
+        p.createdAt <= hasta &&
+        // Una venta que llegó con su turno ya cerrado no es de éste (hz:4c6cc82a:D11).
+        sinMarcaDeTurnoCerrado(p.posRawData),
     )
     if (cobradaSinTurno) ordersById.set(order.id, order)
   }

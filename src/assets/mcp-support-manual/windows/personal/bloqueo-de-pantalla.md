@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 735419ea6f8b9590365a52b43a735735619afced
+sourceRef: 76abed4a13263bba5b9baad0bcb0ef46e64fba27
 keywords:
   - bloqueo de pantalla
   - se bloquea la pantalla
@@ -52,7 +52,7 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 - Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», escribe tu PIN y da clic en *Entrar*: desde ahí tu dedo entra solo en esta computadora.
 - Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: escribe tu PIN de ahora.
 - Si aparece «3 PIN equivocados: espera … s», espera a que acabe la cuenta: mientras, no entra nadie, tampoco quien tiene la sesión.
-- Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden.
+- Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden. Desde la versión 2.25.88 casi no sale.
 - Si nadie recuerda el PIN, da clic en *Cerrar sesión* y entra con correo y contraseña. El PIN de cada persona lo cambia un administrador en el panel, en el equipo; con internet ya sólo sirve el nuevo.
 - Si se tapa mientras alguien la está usando en una ventana (una cita, un aviso, un calendario), la caja tiene una versión anterior: escribe tu PIN, sigues donde estabas, y actualiza la caja.
 - Si un producto quedó en el carrito sin cobrar, la caja sí se tapa; al volver a entrar, el carrito sigue igual.
@@ -67,5 +67,5 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 ## Sin internet
 
 - La caja se tapa igual, y quien tiene la sesión entra con su PIN aunque no haya internet; también con su dedo, si ya lo usó una vez en esta computadora.
-- Otra persona ve «Sin conexión · por ahora sólo entra …» (si el servidor tarda, después de unos segundos de espera): que entre quien tiene la sesión, o espera a que vuelva internet.
+- Desde la versión 2.25.88 también entra otra persona, si ya había entrado con su PIN en esa computadora. Si sale «Este aparato todavía no conoce tu PIN: la primera vez necesita internet», que entre quien tiene la sesión. En una versión anterior sólo entra quien tiene la sesión: «Sin conexión · por ahora sólo entra …».
 - Prender, apagar o cambiar el tiempo necesita internet: sin él sale «Sin conexión: este ajuste se cambia con internet.». Activar el bloqueo con *Escribir PIN* también: «Sin conexión: para activar el bloqueo se necesita internet.».

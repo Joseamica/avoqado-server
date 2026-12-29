@@ -20,11 +20,13 @@ keywords:
   - horario después de medianoche
   - algunos servicios o complementos cambiaron
   - la duración cambió
+  - no me sale ajustes de reservaciones
+  - no veo el botón del reloj
 ---
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. *Reservaciones* › *Ajustes* › *General* lo abre un administrador o el dueño. Para guardar cambios ahí o en *Editar disponibilidad* necesitas permiso para editar reservaciones.
+Reservaciones es para los negocios que tienen incluida esa función. *Reservaciones* › *Ajustes* › *General* y el botón *Editar disponibilidad* le salen a quien tiene el permiso *Configurar reservaciones*: de fábrica, gerente, administrador y dueño. Si no los ves, pídeselo a uno de ellos.
 
 ## Pasos
 

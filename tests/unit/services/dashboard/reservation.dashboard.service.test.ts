@@ -792,7 +792,7 @@ describe('Reservation Dashboard Service', () => {
           id: 'prod-1',
           price: new Prisma.Decimal(100),
           eventCapacity: 20,
-          type: 'EVENT',
+          type: 'REGULAR',
         },
       ] as any)
 

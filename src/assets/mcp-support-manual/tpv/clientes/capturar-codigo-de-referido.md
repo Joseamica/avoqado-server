@@ -11,14 +11,15 @@ gateKind: FEATURE
 money: true
 versionMin: 2.14.0
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
-deviceTested: 2026-11-25
+sourceRef: ee0ba6b004c9d926781b30cb182df0977abf44f0
+deviceTested: 2026-12-28
 keywords:
   - código de referido
   - me recomendó alguien
   - código de recomendación
   - descuento por referido
   - cliente recurrente
+  - el descuento del referido no cambia al agregar productos
 ---
 
 ## Antes de empezar
@@ -39,6 +40,7 @@ La sección «¿Te recomendó alguien?» sale en el carrito de *Cobrar* y viene 
 - «Código no encontrado»: revisa que esté bien escrito o toca *Intentar otro código*.
 - «No puedes referirte a ti mismo»: el código es del mismo cliente que elegiste.
 - «Cliente recurrente»: ese cliente ya compró antes, así que no aplica el descuento de cliente nuevo; «Requiere autorización de un manager.».
+- Si agregas o quitas productos, el descuento del referido se ajusta solo. En la 2.25.3 y anteriores no: toca *Quitar* y valida el código otra vez al final.
 - «Programa inactivo»: el negocio no tiene prendido el programa de referidos o lo pausó.
 
 ## Sin internet

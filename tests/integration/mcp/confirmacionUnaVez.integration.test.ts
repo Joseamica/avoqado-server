@@ -42,6 +42,7 @@ jest.setTimeout(60000)
 const venueId = `itest-d4-${randomUUID()}`
 const corePermissions = [
   'inventory:adjust',
+  'reservations:configure',
   'menu:update',
   'loyalty:adjust',
   'loyalty:update',

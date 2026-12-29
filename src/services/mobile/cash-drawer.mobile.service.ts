@@ -18,6 +18,7 @@ import { DEL_CORTE, eventosDelCorte, llegoDespuesDe, NADA_LLEGO_DESPUES, type Lo
 import {
   UNICO_LLAVE_DEL_EVENTO,
   abrirTurnoDeCaja,
+  acotarOpenedAt,
   cajaDeLaFila,
   cerrarTurnoDeCaja,
   esChoqueDelUnico,
@@ -42,6 +43,7 @@ import {
   paymentIdDeLaVentaDelServidor,
 } from '../shared/cashDrawerPosting'
 import { getContext } from '@/observability/executionContext'
+import { autorDeLaCredencialDeRelevo } from '../../security'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
 import {
@@ -52,6 +54,7 @@ import {
   type FotoDelDesglose,
 } from '../shared/desgloseAlFirmar'
 import { enUnaFoto } from '../dashboard/staffPay/foto'
+import { sinEfectivoDeOtroCorte } from '../shared/paymentShiftClaim'
 import { porOrigenDe, type FilaConDinero, type RenglonPorOrigen } from '../shared/seccionDelCobro'
 
 /**
@@ -255,6 +258,10 @@ interface OpenSessionParams {
    * Llega cruda del cuerpo y se normaliza aquí: 400 si es basura, nunca un 500 desde el índice.
    */
   localId?: string | null
+  /** hz:45c542ef:D4: quién tocó «Abrir caja» en el aparato (`autorDelMovimiento`). Ausente = la sesión, como siempre. */
+  autorDelAparato?: unknown
+  firmaDelAutor?: unknown
+  sid?: string
   /**
    * 🔴 La hora REAL a la que el aparato abrió la caja (ISO-8601 o epoch en ms), para una apertura
    * reproducida desde la cola. Sin ella el servidor estampaba la hora del REPLAY (medido: abierta
@@ -363,6 +370,19 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   const localId = normalizeLocalId(params.localId)
   const openedAt = parseOpenedAt(params.openedAt)
   const caja = await cajaDelOpen(venueId, params.cajaId)
+  // Todavía no hay caja: la frontera es la hora en que se abrió en el aparato, acotada como la guarda `abrirTurnoDeCaja`.
+  const llegada = new Date()
+  const autor = await autorDelMovimiento({
+    venueId,
+    sesion: staffId,
+    declarado: params.autorDelAparato,
+    firma: params.firmaDelAutor,
+    localId,
+    sid: params.sid,
+    caja: { createdAt: acotarOpenedAt(openedAt, llegada).aplicado, closedAt: null },
+    llegada,
+  })
+  const declarado = autor.staffId !== staffId ? autor.staffId : autor.visto
 
   const apertura = await abrirTurnoDeCaja({
     venueId,
@@ -376,6 +396,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
     localId,
     openedAt,
     caja,
+    ...(declarado ? { declarado: { staffId: declarado, comprobado: autor.staffId === declarado } } : {}),
   })
 
   // Se relee con los eventos porque el POS calcula su esperado EN EL APARATO a partir de ellos: sin
@@ -480,6 +501,8 @@ interface PayInOutParams {
    * otra persona). Crudo del cuerpo: lo valida y lo acepta o no `autorDelMovimiento`. Ausente = la sesión, como siempre.
    */
   autorDelAparato?: unknown
+  /** hz:45c542ef:D4: la credencial con que esa persona entró sin internet en este aparato. Prueba que fue ella; crudo del cuerpo. */
+  firmaDelAutor?: unknown
   /** `Session.id` de quien sube (`authContext.sid`): de ahí sale el aparato contra el que se coteja al autor declarado. */
   sid?: string
   /** hz:de3ca3e4:D1 (P2): el `X-Device-ID` del POS autenticado que sube el movimiento (`aparatoDelPosDe`). Ausente = no se conoce. */
@@ -513,12 +536,17 @@ export interface DrawerEventResult {
  * cuadra, no se rechaza (el dinero ya entró o salió del cajón) ni hay 400 (Codex r3 H2: la cola nunca se traba por la autoría): queda
  * a nombre de la sesión, como hoy, y la bitácora dice a quién declaró el aparato y por qué no se aceptó. Founder: el efectivo sin red
  * va a nombre de quien lo hizo («A24», 19-oct). Una membresía dada de baja no firma (sin la ventana de 24 h de A24).
+ *
+ * hz:45c542ef:D4: con `firma` sí hay PRUEBA. Quien entró sin internet no tuvo sesión (y si le cambiaron el PIN o la dieron de baja ya no la
+ * tendrá): su caja manda la credencial con que entró, que el SERVIDOR firmó para esa persona, este negocio y este aparato. Por eso vale
+ * aunque hoy ya no pueda entrar: sólo dice quién contó ese dinero, no le abre nada. Vale igual para abrir y cerrar la caja.
  */
 async function autorDelMovimiento(p: {
   venueId: string
   sesion: string
   /** El `staffId` crudo del cuerpo. */
   declarado: unknown
+  firma?: unknown
   localId: string | null
   sid?: string
   /** `createdAt` = cuándo la creó el SERVIDOR: `openedAt` puede ser la hora del aparato (apertura sin red, Codex r4 #2). */
@@ -538,6 +566,13 @@ async function autorDelMovimiento(p: {
   if (!p.localId) return no('SIN_LLAVE')
   const actual = p.sid ? await prisma.session.findUnique({ where: { id: p.sid }, select: { deviceId: true, createdAt: true } }) : null
   if (!actual?.deviceId) return no('SESION_SIN_APARATO')
+  if (
+    typeof p.firma === 'string' &&
+    autorDeLaCredencialDeRelevo(p.firma, { venueId: p.venueId, deviceUid: actual.deviceId }) === declarado &&
+    (await prisma.staff.findUnique({ where: { id: declarado }, select: { id: true } }))
+  ) {
+    return { staffId: declarado }
+  }
   // Codex r2 #2: también la CUENTA (el SUPERADMIN la desactiva sin tocar sus sucursales).
   const activa = await prisma.staffVenue.findFirst({
     where: { venueId: p.venueId, staffId: declarado, active: true, staff: { active: true } },
@@ -558,6 +593,14 @@ async function autorDelMovimiento(p: {
   })
   return estuvo ? { staffId: declarado } : no('SIN_SESION_EN_EL_APARATO')
 }
+
+/** Lo que la bitácora dice cuando el aparato declaró a otra persona: quién lo subió, o por qué no se le creyó. Sin declaración, nada. */
+const notaDeQuienSubio = (autor: Awaited<ReturnType<typeof autorDelMovimiento>>, sesion: string) =>
+  autor.staffId !== sesion
+    ? { subidoPor: sesion }
+    : autor.noAceptado
+      ? { autorDelAparato: autor.visto ?? null, autorNoAceptado: autor.noAceptado }
+      : {}
 
 /**
  * Registra un movimiento manual del cajero (ingreso o retiro), idempotente por `localId`.
@@ -621,6 +664,7 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
     venueId,
     sesion: params.staffId,
     declarado: params.autorDelAparato,
+    firma: params.firmaDelAutor,
     localId,
     sid: params.sid,
     caja: { createdAt: session.createdAt, closedAt: session.closedAt ?? null },
@@ -632,11 +676,7 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
   const conDeclaracion = autorAjeno || autor.noAceptado !== undefined
   // Con autor declarado aceptado, su nombre sale de su registro: el `staffName` del cuerpo puede ser el de quien sube.
   const staffName = await resolveMobileStaffName(staffId, staffId === params.staffId ? params.staffName : undefined)
-  const notaDelAutor = autorAjeno
-    ? { subidoPor: params.staffId }
-    : autor.noAceptado
-      ? { autorDelAparato: autor.visto ?? null, autorNoAceptado: autor.noAceptado }
-      : {}
+  const notaDelAutor = notaDeQuienSubio(autor, params.staffId)
 
   const row = {
     sessionId: session.id,
@@ -821,6 +861,10 @@ interface CloseSessionParams {
    * importes (contrato v3, ver `cierreYaHecho`). Sin llave (apps viejas), todo igual que siempre: ellas clasifican un 409 como rechazo y nunca lo reciben.
    */
   localId?: string | null
+  /** hz:45c542ef:D4: quién contó y cerró en el aparato (`autorDelMovimiento`). Ausente = la sesión, como siempre. */
+  autorDelAparato?: unknown
+  firmaDelAutor?: unknown
+  sid?: string
 }
 
 /**
@@ -990,8 +1034,7 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
  * deja REPARABLE (`asegurarLaLiga`, abajo) y lo completa `cash-close-pair-reconciler`.
  */
 export async function closeSession(params: CloseSessionParams) {
-  const { venueId, staffId, actualAmount, note } = params
-  const staffName = await resolveMobileStaffName(staffId, params.staffName)
+  const { venueId, actualAmount, note } = params
 
   if (actualAmount < 0) {
     throw new BadRequestError('El monto no puede ser negativo')
@@ -1017,7 +1060,7 @@ export async function closeSession(params: CloseSessionParams) {
     // `shiftId`: a qué turno pertenece ESTA gaveta. Sin él, el cierre unificado sólo sabría que
     // había una gaveta abierta, no que su turno siga siendo el abierto — y un cierre encolado que
     // se reproduce tarde cerraría el turno equivocado con este conteo.
-    select: { id: true, startingAmount: true, shiftId: true, cashRegisterId: true },
+    select: { id: true, startingAmount: true, shiftId: true, cashRegisterId: true, createdAt: true },
   })
   if (!session) {
     if (conLlave) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
@@ -1026,6 +1069,36 @@ export async function closeSession(params: CloseSessionParams) {
     throw new NotFoundError('No hay una caja abierta')
   }
   const actualDecimal = dollarsToDecimal(actualAmount)
+  // Quién contó: la sesión, o la persona que declara el aparato si se puede comprobar (la cola sin red la entrega otra).
+  const autor = await autorDelMovimiento({
+    venueId,
+    sesion: params.staffId,
+    declarado: params.autorDelAparato,
+    firma: params.firmaDelAutor,
+    localId,
+    sid: params.sid,
+    caja: { createdAt: session.createdAt, closedAt: null },
+    llegada: new Date(),
+  })
+  const staffId = autor.staffId
+  const autorAjeno = staffId !== params.staffId
+  const conDeclaracion = autorAjeno || autor.noAceptado !== undefined
+  const staffName = await resolveMobileStaffName(staffId, autorAjeno ? undefined : params.staffName)
+  const registroDelCierre = (expectedAmount: number, overShort: number) => ({
+    staffId: params.staffId,
+    venueId,
+    action: 'CASH_DRAWER_CLOSED',
+    entity: 'CashDrawerSession',
+    entityId: session.id,
+    data: {
+      expectedAmount,
+      actualAmount: Number(actualDecimal),
+      overShort,
+      source: 'MOBILE',
+      ...(autorAjeno ? { autor: staffId } : {}),
+      ...notaDeQuienSubio(autor, params.staffId),
+    },
+  })
 
   // ── El registro durable del gesto, ANTES del primer commit ────────────────────────────────
   //
@@ -1136,6 +1209,8 @@ export async function closeSession(params: CloseSessionParams) {
           }
           throw error
         })
+      // Como en los movimientos: lo que declaró el aparato no se pierde si el proceso cae tras el commit.
+      if (conDeclaracion) await writeLegacyActivityAuditTx(tx, registroDelCierre(expected, diff))
       // hz:de3ca3e4:D1 (salida A, S1): la gaveta se cerró en ESTA transacción; el número de las cajas sube como última escritura.
       const version = await subirVersionDeCajas(tx, venueId)
       const closed = await tx.cashDrawerSession.findUnique({
@@ -1157,19 +1232,7 @@ export async function closeSession(params: CloseSessionParams) {
   }
   const { closedSession, expectedAmount, overShort, versionDeLaOperacion } = cierre
 
-  logAction({
-    staffId,
-    venueId,
-    action: 'CASH_DRAWER_CLOSED',
-    entity: 'CashDrawerSession',
-    entityId: session.id,
-    data: {
-      expectedAmount,
-      actualAmount: Number(actualDecimal),
-      overShort,
-      source: 'MOBILE',
-    },
-  })
+  if (!conDeclaracion) logAction(registroDelCierre(expectedAmount, overShort))
 
   // ── La otra mitad del gesto: el turno de caja del negocio ──────────────────────────────────
   //
@@ -1320,7 +1383,7 @@ export async function alcanceDelDesglose(
   }
   const sesion = await prisma.cashDrawerSession.findFirst({
     where: { id: sesionId, venueId },
-    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true },
+    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true, shiftId: true },
   })
   if (!sesion) throw new NotFoundError('Esa sesión de caja no existe en este negocio', 'SESION_NO_EXISTE')
   const prefijoReembolso = cashRefundDrawerLocalId('')
@@ -1359,6 +1422,7 @@ export async function alcanceDelDesglose(
     ...(pagosPosteriores.length ? { id: { notIn: pagosPosteriores } } : {}),
     // Un cobro sin red hecho ANTES de abrir que esta sesión no adoptó no es suyo (aunque llegara con ella abierta), como en el conciliador.
     OR: [{ horaDelCobro: null }, { horaDelCobro: { gte: sesion.openedAt } }],
+    AND: [sinEfectivoDeOtroCorte(sesion)],
   }
   return {
     where: { ...base, ...(adoptados.length ? { OR: [enSuVentana, { id: { in: adoptados } }] } : enSuVentana) },
