@@ -5565,7 +5565,9 @@
       "nombre": "Importar Menú",
       "origen": "src/pages/Menu/MenuOverview.tsx:140",
       "quienLaVe": "Permiso menu:import (src/pages/Menu/MenuOverview.tsx:140); por omisión ADMIN y OWNER.",
-      "paginas": []
+      "paginas": [
+        "dashboard/menu/importar-menu"
+      ]
     },
     {
       "id": "accion:ruta:venue/menumaker/overview/ordenar-menu",
@@ -5720,7 +5722,7 @@
       "nombre": "Guardar",
       "origen": "src/pages/Menu/Products/productId.tsx:518",
       "quienLaVe": "Todos los que abren el producto (menu:read): sin candado propio en la pantalla (src/pages/Menu/Products/productId.tsx:167).",
-      "paginas": ["dashboard/menu/gestionar-productos"]
+      "paginas": ["dashboard/menu/alergenos-y-etiquetas", "dashboard/menu/gestionar-productos"]
     },
     {
       "id": "ruta:venue/menumaker/products/create",
