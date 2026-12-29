@@ -33,7 +33,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt:119",
       "quienLaVe": "Todos, antes del PIN, mientras la terminal no está activada; también si el servidor la retira (AppNavigation.kt:1035-1094, AppNavigation.kt:1109-1113)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/configuracion/activar-la-terminal"]
+      "paginas": ["tpv/configuracion/activar-la-terminal", "tpv/configuracion/terminal-retirada"]
     },
     {
       "id": "accion:nav:Activation/activar-terminal",
