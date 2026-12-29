@@ -62,9 +62,18 @@ const esObjeto = (v: unknown): v is Record<string, unknown> => {
   return p === Object.prototype || p === null // Decimal y Date se quedan como están
 }
 
-/** En la bitácora de un cliente, `data` puede traer el contacto suelto o como `{ old, new }`. */
+const CORREO_ADENTRO = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[^\s@"'<>(),;:]+/g
+const TELEFONO_ADENTRO = /(?<![\w])[+(]?\d[\d\s().-]{8,}\d(?![\w])/g
+
+/**
+ * La bitácora de un cliente trae su contacto suelto, como `{ old, new }`, o a media frase («Teléfono: 55… → 33…», las notas de una ficha
+ * que se juntó). Nadie edita la bitácora, así que ahí sí se puede tapar dentro del texto.
+ */
 function taparBitacora(v: unknown, bajoContacto: boolean, hondo = 0): unknown {
-  if (typeof v === 'string') return bajoContacto && v !== '' ? null : v
+  if (typeof v === 'string') {
+    if (bajoContacto) return v === '' ? v : null
+    return v.replace(CORREO_ADENTRO, '•••').replace(TELEFONO_ADENTRO, t => (t.replace(/\D/g, '').length >= 10 ? '•••' : t))
+  }
   if (hondo > HONDO) return v
   if (Array.isArray(v)) return v.map(x => taparBitacora(x, bajoContacto, hondo + 1))
   if (!esObjeto(v)) return v

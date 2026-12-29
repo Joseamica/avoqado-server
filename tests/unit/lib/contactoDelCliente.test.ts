@@ -75,6 +75,19 @@ describe('taparContacto', () => {
   it('la bitácora de un cliente tapa lo que cambió, en cualquier forma', () => {
     const fila = { entity: 'Customer', data: { phone: '5512345678', changes: { email: { old: 'a@x.mx', new: 'b@x.mx' } } } }
     expect(JSON.stringify(taparContacto({ logs: [fila] }))).not.toMatch(/5512345678|x\.mx/)
+    const juntada = {
+      entity: 'Customer',
+      data: {
+        cambios: ['Teléfono: 55 1234 5678 → 3312345678'],
+        quedaId: 'cmy9842gc000egtfgibmp9cv5',
+        foto: { notes: 'Se juntó el 2026-12-29. Escribir a ana@x.mx, mesa 12.' },
+      },
+    }
+    expect(taparContacto(juntada).data).toEqual({
+      cambios: ['Teléfono: ••• → •••'],
+      quedaId: 'cmy9842gc000egtfgibmp9cv5',
+      foto: { notes: 'Se juntó el 2026-12-29. Escribir a •••, mesa 12.' },
+    })
     const sucursal = { entity: 'Venue', data: { changes: { phone: { old: '55', new: '56' } } } }
     expect(taparContacto(sucursal)).toBe(sucursal)
   })
