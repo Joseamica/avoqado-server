@@ -42,7 +42,12 @@ import {
   SLOT_HOLD_TTL_MS,
 } from '@/services/reservation/appointmentSlotHold.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
+import {
+  buildReservationBookingCapabilities,
+  EVENTO_NO_SE_RESERVA_EN_LINEA,
+  rechazarMoverUnEvento,
+  SE_RESERVA_EN_LINEA,
+} from '@/services/reservation/publicReservationCapabilities'
 import {
   bookingPublicUrl,
   buildReservationCheckoutReturnUrls,
@@ -591,7 +596,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
         // The widget + host page compute `chat.canMessage` from this below.
         whatsappContactMode: true,
         products: {
-          where: { active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
+          where: { active: true, type: { in: SE_RESERVA_EN_LINEA } },
           select: {
             id: true,
             name: true,
@@ -899,18 +904,14 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // read, then use the same canonical lead throughout every branch.
     const canonicalProducts = normalizeBookedProductIds({ productId, productIds })
     const leadProductId = canonicalProducts.leadProductId
-    let duracionPedida = duration !== undefined ? Number(duration) : undefined
 
     // Branch 1: product-scoped CLASS availability (existing behavior preserved).
     if (leadProductId) {
       const product = await prisma.product.findFirst({
         where: { id: leadProductId, venueId: venue.id, active: true },
-        select: { type: true, duration: true, durationMinutes: true },
+        select: { type: true },
       })
-      // hz:390a177e:D1: la liga vieja sigue pidiendo lo que duraba el evento cuando la abrió. Sólo aquí: RECEPCIÓN sí puede dejarlo más corto.
-      if (product?.type === 'EVENT') {
-        duracionPedida = Math.max(duracionPedida ?? 0, duracionDelServicio(product, settings.scheduling.defaultDurationMin))
-      }
+      if (product?.type === 'EVENT') throw new BadRequestError(EVENTO_NO_SE_RESERVA_EN_LINEA)
 
       if (product?.type === 'CLASS') {
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
@@ -973,7 +974,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       venue.id,
       date!,
       {
-        duration: duracionPedida,
+        duration: duration !== undefined ? Number(duration) : undefined,
         partySize: partySize !== undefined ? Number(partySize) : undefined,
         staffId,
         productId: canonicalProducts.leadProductId,
@@ -1114,9 +1115,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
       productId: req.body.productId,
       productIds: req.body.productIds,
     })
-    let incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
-    // El dinero sale de los servicios en el orden en que ella los eligió, como se le cotizó; la agenda pone la cita primero (abajo).
-    const enSuOrden = normalizedProducts.productIds
+    const incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
     req.body.productId = normalizedProducts.leadProductId
     if (normalizedProducts.productIdsWasProvided) req.body.productIds = incomingProductIds
     if (incomingProductIds.length > 0) {
@@ -1130,11 +1129,6 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase usan classSessionId, no productIds')
       }
-      // hz:390a177e:D1: la cita va primero aunque haya elegido antes el evento: por el primer producto se sabe que ocupa agenda.
-      const cita = incomingProductIds.find(id => products.some(p => p.id === id && p.type === 'APPOINTMENTS_SERVICE'))
-      if (cita) incomingProductIds = [cita, ...incomingProductIds.filter(id => id !== cita)]
-      req.body.productId = incomingProductIds[0]
-      req.body.productIds = incomingProductIds
     }
 
     // ---- Slot hold validation (Square countdown UX) ------------------------
@@ -1154,11 +1148,11 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
       }
-      // hz:390a177e:D1: la liga vieja del panel (/book: un servicio o evento, sin extras ni `cobroPorServicio`) no sabe traer el catálogo otra vez.
+      // hz:390a177e:D1: la liga vieja del panel (/book: un servicio, sin extras ni `cobroPorServicio`) no sabe traer el catálogo otra vez.
       // Vale la hora que eligió de la lista y, si el negocio acortó el servicio, dura lo de hoy.
       const esLaLigaVieja =
         !req.body.cobroPorServicio && !req.body.productIds && !req.body.modifierSelections && req.body.windowSemantics !== 'base'
-      if (product && (leadProductType === 'APPOINTMENTS_SERVICE' || leadProductType === 'EVENT') && esLaLigaVieja) {
+      if (product && leadProductType === 'APPOINTMENTS_SERVICE' && esLaLigaVieja) {
         const inicio = new Date(req.body.startsAt).getTime()
         const elegida = Math.round((new Date(req.body.endsAt).getTime() - inicio) / 60_000)
         const hoy = duracionDelServicio(product, settings.scheduling.defaultDurationMin)
@@ -1352,12 +1346,14 @@ export async function createReservation(req: Request, res: Response, next: NextF
     let cobroCita: Awaited<ReturnType<typeof calcularCobroDeLaCita>> | null = null
     // hz:ea4f509b:D7 (A12): con lo mismo se vuelve a cotizar si los extras cambian de precio antes de abrir la liga.
     const citaACobrar = {
-      ids: enSuOrden,
+      ids: normalizedProducts.productIds,
       personas: Number(req.body.partySize ?? 1),
       modifierSelections: req.body.modifierSelections,
       // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
       // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
-      ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true ? { prepagoSoloDe: enSuOrden[0] } : {}),
+      ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
+        ? { prepagoSoloDe: normalizedProducts.productIds[0] }
+        : {}),
     }
     if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
       cobroCita = await calcularCobroDeLaCita(venue.id, settings, citaACobrar)
@@ -1780,7 +1776,7 @@ export async function quoteAppointment(req: Request, res: Response, next: NextFu
     // r3 #7: sólo servicios activos de este negocio que la página de reservas enseña como cita (sin clases), y ANTES de leer
     // extras: un servicio archivado o ajeno no se cotiza.
     const aLaVenta = await prisma.product.count({
-      where: { id: { in: ids }, venueId: venue.id, active: true, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+      where: { id: { in: ids }, venueId: venue.id, active: true, type: 'APPOINTMENTS_SERVICE' },
     })
     if (aLaVenta !== ids.length) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
     const { cobro } = await calcularCobroDeLaCita(venue.id, settings, {
@@ -1929,7 +1925,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   const serviceRows = serviceIds.length
     ? await prisma.product.findMany({
         where: { id: { in: serviceIds } },
-        select: { id: true, name: true, price: true, duration: true },
+        select: { id: true, name: true, price: true, duration: true, type: true },
       })
     : []
   const serviceById = new Map(serviceRows.map(p => [p.id, p] as const))
@@ -2051,6 +2047,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
         !noCambiaPorAnticipo &&
+        !serviceRows.some(p => p.type === 'EVENT') &&
         isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart, momento),
       // hz:0e9fdf20:D1 (campo nuevo, opcional): ese cambio ya se rechazaba; la página ya no lo ofrece.
       ...(noCambiaPorAnticipo ? { reason: noCambiaPorAnticipo } : {}),
@@ -2201,7 +2198,7 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 async function assertCanReschedule(
-  reservation: { id: string; venueId: string; status: string; startsAt: Date; classTimeChangedAt?: Date | null },
+  reservation: Pick<ReservaDeLaLiga, 'id' | 'venueId' | 'status' | 'startsAt' | 'classTimeChangedAt' | 'productId' | 'productIds'>,
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
@@ -2210,6 +2207,7 @@ async function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
+  await rechazarMoverUnEvento(prisma, reservation)
   await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
   const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)

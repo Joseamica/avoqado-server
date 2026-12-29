@@ -9,8 +9,8 @@ requiredPermissions:
 money: true
 versionMin: 2.14.0
 sourceRepo: avoqado-tpv
-sourceRef: 880a5627708343a91ed4dab1c57c006b9b1c5a30
-deviceTested: 2026-12-16
+sourceRef: ee0ba6b004c9d926781b30cb182df0977abf44f0
+deviceTested: 2026-12-28
 keywords:
   - descuento en la terminal
   - descuento manual
@@ -22,6 +22,8 @@ keywords:
   - el gerente autoriza el descuento
   - PIN del gerente para el cupón
   - descuento sin autorizar
+  - el descuento no cambia al agregar productos
+  - no puedo quitar el descuento sin internet
 ---
 
 ## Antes de empezar
@@ -47,11 +49,12 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 - Si no ves *Aplicar cupón*, desliza la pantalla: el botón queda más abajo (en la versión más nueva de la app).
 - Si el código del cupón no es válido, debajo sale por qué. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario.
 - Si ya había un descuento, sale «Descuento actual: … Si aplicas uno manual, este será reemplazado.».
+- El descuento en *Porcentaje* sigue a la venta si agregas o quitas productos. En la 2.25.3 y anteriores no: quítalo y ponlo otra vez al final.
 - Si el gerente cancela el PIN, sale «Descuento sin autorizar» (o «Cupón sin autorizar») y la venta no se crea: vuelve a tocar *Cobrar* con un gerente, o quita el descuento o el cupón.
 - Si el descuento o el cupón cambió después del PIN, o el PIN ya se usó, la venta no se crea y dice por qué: quítalo y vuelve a ponerlo para que el gerente lo autorice otra vez.
 
 ## Sin internet
 
-- Sin el permiso de aplicar descuentos, *Descuento* dice «Necesita internet»: el PIN del gerente necesita conexión. Si la red se fue con el descuento ya puesto, *Cobrar* dice «Necesitas conexión para pedir autorización. Quita el descuento o cobra cuando vuelva la red».
-- Si *Cupón* dice «Necesita internet», no se puede validar ni quitar un cupón hasta que vuelva la conexión.
-- Desde la 2.16.2, si se va la red después de aplicar el cupón, la venta no se cobra (tampoco en efectivo) y sale «Sin conexión: el cupón necesita internet. Reintenta cuando vuelva la conexión, o quita el cupón para cobrar sin él.»: espera a que vuelva la conexión para cobrarla o quitar el cupón.
+- Sin el permiso de aplicar descuentos, *Descuento* dice «Necesita internet». Si la red se fue con el descuento ya puesto, *Cobrar* dice «Necesitas conexión para pedir autorización. Quita el descuento o cobra cuando vuelva la red»: entra a *Descuento* y toca *Quitar descuento* (en la 2.25.3 y anteriores, espera la conexión).
+- Si *Cupón* dice «Necesita internet», no se puede validar uno; el que ya está se quita en *Descuento*.
+- Si se va la red después de aplicar el cupón, la venta no se cobra (tampoco en efectivo) y sale «Sin conexión: el cupón necesita internet. Reintenta cuando vuelva la conexión, o quita el cupón para cobrar sin él.»: espera la conexión o quita el cupón en *Descuento*.

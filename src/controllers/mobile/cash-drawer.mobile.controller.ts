@@ -89,6 +89,16 @@ export const getCurrent = async (req: Request, res: Response, next: NextFunction
 const idempotentStatus = (created: boolean) => (created ? 201 : 200)
 
 /**
+ * na7ab987 y hz:45c542ef:D4: quién lo hizo en el aparato (la cola sin red puede entregarlo con la sesión de otra persona), su firma si entró
+ * sin internet y la sesión que sube. Crudo del cuerpo: quién firma lo decide el servicio (`autorDelMovimiento`).
+ */
+const quienLoHizo = (req: Request) => ({
+  autorDelAparato: req.body.staffId,
+  firmaDelAutor: req.body.firmaDelAutor,
+  sid: req.authContext?.sid,
+})
+
+/**
  * Open a new cash drawer session
  * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/open
  */
@@ -115,6 +125,7 @@ export const openSession = async (req: Request, res: Response, next: NextFunctio
         openedAt,
         // Varias cajas (aditivo): la caja que se abre; ausente = la principal. Lo valida el servicio (400).
         cajaId,
+        ...quienLoHizo(req),
       },
       (req as any).puedeVerEsperado === true,
     )
@@ -156,9 +167,7 @@ export const payIn = async (req: Request, res: Response, next: NextFunction) => 
       createdAt: typeof req.body.createdAt === 'string' || typeof req.body.createdAt === 'number' ? req.body.createdAt : null,
       edadMs: typeof req.body.edadMs === 'number' ? req.body.edadMs : undefined,
       llegada,
-      // na7ab987: quién lo hizo en el aparato (la cola sin red) y la sesión que sube; quién firma lo decide el servicio.
-      autorDelAparato: req.body.staffId,
-      sid: req.authContext?.sid,
+      ...quienLoHizo(req),
       // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
       aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
@@ -238,8 +247,7 @@ export const payOut = async (req: Request, res: Response, next: NextFunction) =>
       createdAt: typeof req.body.createdAt === 'string' || typeof req.body.createdAt === 'number' ? req.body.createdAt : null,
       edadMs: typeof req.body.edadMs === 'number' ? req.body.edadMs : undefined,
       llegada,
-      autorDelAparato: req.body.staffId, // na7ab987, como en pay-in
-      sid: req.authContext?.sid,
+      ...quienLoHizo(req),
       // hz:de3ca3e4:D1 (P2): el aparato del POS autenticado que sube el movimiento.
       aparato: req.authContext ? aparatoDelPosDe(req.authContext, req) : undefined,
     })
@@ -314,6 +322,7 @@ export const closeSession = async (req: Request, res: Response, next: NextFuncti
       note,
       sessionId: typeof sessionId === 'string' ? sessionId : null,
       localId,
+      ...quienLoHizo(req),
     })
 
     return res.json({

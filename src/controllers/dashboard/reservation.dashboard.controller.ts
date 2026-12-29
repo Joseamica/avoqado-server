@@ -321,7 +321,7 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
     const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff', {
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por el personal', {
       deposit: leerDecision(req.body?.deposit),
       startsAtVisto: horaQueVeia(req),
     })

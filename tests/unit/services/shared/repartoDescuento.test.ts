@@ -12,6 +12,7 @@ import {
   capacidadRestante,
   cuentaLlena,
   enAmbito,
+  enSuAmbito,
   estaRegalado,
   ambitoDeLosRenglones,
   importesDeLasFilas,
@@ -1331,6 +1332,29 @@ describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por r
   }
   /** El DUEÑO mueve el producto `pb` a la categoría del 80 % en el panel. */
   const movido = [rp('a', 100, 'pa', 'c1'), rp('b', 100, 'pb', 'c1')]
+
+  it('🔴 hz:2eb4740a:D6 — «todos los productos»: lo que se agrega después también entra; un importe suelto y un combo, no', () => {
+    const ambito = { productos: [], categorias: [], todos: true as const }
+    const alAplicar = [rp('a', 100, 'pa', 'c1')]
+    const escrita = nuevoRepartoDirigido(
+      10,
+      { a: 100 },
+      { espejo: false, ambito, ambitoPorRenglon: ambitoDeLosRenglones(alAplicar, ambito) },
+    )
+    expect(leerReparto(JSON.parse(JSON.stringify(escrita)))).toMatchObject({ ambito, ambitoPorRenglon: { a: true } })
+    const ronda = [
+      ...alAplicar,
+      rp('b', 50, 'pb', 'c9'),
+      rp('x', 20, null, null),
+      { ...rp('k', 80, 'pk', 'c1'), orderPromotionId: 'combo' },
+    ]
+    const guardada = leerReparto(escrita)!
+    expect(ronda.filter(r => enSuAmbito(r, guardada)).map(r => r.id)).toEqual(['a', 'b'])
+    // Un reparto sin la marca (el que arma la factura, `REPARTO_FISCAL`, o una categoría vacía) no abarca nada.
+    const sinMarca = leerReparto({ ...escrita, ambito: { productos: [], categorias: [] }, ambitoPorRenglon: undefined })!
+    expect(ronda.filter(r => enSuAmbito(r, sinMarca))).toEqual([])
+    expect(mismoReparto(guardada, { ...guardada, ambito: { productos: [], categorias: [] } })).toBe(false)
+  })
 
   it('la sincronización al aplicarlo guarda qué renglón entraba y cuál no (sin producto no se anota)', () => {
     const cat = pct('cat', 80, deCategoria(80, { a: 100 }), 80)

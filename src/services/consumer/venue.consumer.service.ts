@@ -1,11 +1,9 @@
-import { Prisma, ProductType, VenueStatus } from '@prisma/client'
+import { Prisma, VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { NotFoundError } from '@/errors/AppError'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
-
-const bookableProductTypes = [ProductType.APPOINTMENTS_SERVICE, ProductType.EVENT, ProductType.CLASS]
+import { buildReservationBookingCapabilities, SE_RESERVA_EN_LINEA } from '@/services/reservation/publicReservationCapabilities'
 
 const bookableVenueWhere: Prisma.VenueWhereInput = {
   active: true,
@@ -14,7 +12,7 @@ const bookableVenueWhere: Prisma.VenueWhereInput = {
   products: {
     some: {
       active: true,
-      type: { in: bookableProductTypes },
+      type: { in: SE_RESERVA_EN_LINEA },
     },
   },
 }
@@ -56,7 +54,7 @@ export async function searchVenues(input: { q?: string; city?: string; limit: nu
       timezone: true,
       primaryColor: true,
       products: {
-        where: { active: true, type: { in: bookableProductTypes } },
+        where: { active: true, type: { in: SE_RESERVA_EN_LINEA } },
         select: { id: true, name: true, type: true, price: true, duration: true },
         orderBy: { name: 'asc' },
         take: 3,
@@ -102,7 +100,7 @@ export async function getVenueDetail(venueSlug: string) {
       timezone: true,
       primaryColor: true,
       products: {
-        where: { active: true, type: { in: bookableProductTypes } },
+        where: { active: true, type: { in: SE_RESERVA_EN_LINEA } },
         select: {
           id: true,
           name: true,

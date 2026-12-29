@@ -55,8 +55,6 @@ export interface CanonicalAppointmentDurationArgs {
   venueId: string
   productIds: string[]
   settings: ReservationConfig
-  /** Una cita puede llevar eventos: cada uno suma su duración, igual que un servicio. */
-  conEventos?: boolean
 }
 
 export interface ResolveAppointmentWindowInput extends CanonicalAppointmentDurationArgs {
@@ -198,7 +196,7 @@ export async function conSuPreparacion<T extends { endsAt: Date; productIds: str
   )
 }
 
-/** Cuánto dura un servicio de cita o un evento al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
+/** Cuánto dura un servicio de cita al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
 export function duracionDelServicio(
   product: { duration: number | null; durationMinutes: number | null },
   defaultDurationMin: number,
@@ -216,12 +214,8 @@ export async function resolveCanonicalAppointmentDuration(
   }
 
   const products = await db.product.findMany({
-    where: {
-      id: { in: productIds },
-      venueId: args.venueId,
-      type: args.conEventos ? { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } : 'APPOINTMENTS_SERVICE',
-    },
-    select: { id: true, type: true, duration: true, durationMinutes: true, bufferAfterMin: true },
+    where: { id: { in: productIds }, venueId: args.venueId, type: 'APPOINTMENTS_SERVICE' },
+    select: { id: true, duration: true, durationMinutes: true, bufferAfterMin: true },
   })
 
   if (products.length !== productIds.length) {
@@ -244,8 +238,7 @@ export async function resolveCanonicalAppointmentDuration(
     // UN solo buffer al final de la cita, el MAYOR de los servicios incluidos.
     // Sumarlos inflaría una cita de tres servicios hasta volverla invendible, y
     // la limpieza real ocurre una vez, al terminar la sesión completa.
-    // Es de las citas: un evento no lo lleva.
-    if (product.type !== 'EVENT') bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
+    bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
   }
 
   // El buffer viaja APARTE de la duración canónica a propósito: si entrara aquí,
