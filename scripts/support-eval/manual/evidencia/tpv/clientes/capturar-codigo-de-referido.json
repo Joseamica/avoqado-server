@@ -1,55 +1,55 @@
 {
   "pagina": "tpv/clientes/capturar-codigo-de-referido",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0",
+  "version": "2.25.3 + hz:717fda70:D1 y hz:ec8ddb18:D2 (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 238,
+      "linea": 284,
       "cita": "referralSection()"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 207,
+      "linea": 234,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 116,
+      "linea": 119,
       "cita": "text = \"¿Te recomendó alguien?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 195,
+      "linea": 198,
       "cita": "placeholder = { Text(\"CÓDIGO\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 224,
+      "linea": 227,
       "cita": "Text(\"Validar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 253,
+      "linea": 256,
       "cita": "text = \"Referido por $referrerName\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 259,
+      "linea": 263,
       "cita": "text = \"Se aplicó $discountPercent% descuento\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 271,
+      "linea": 276,
       "cita": "Text(\"Quitar\")"
     }
   ],
@@ -61,42 +61,35 @@
     },
     {
       "permiso": "referral:read",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/data/api/ReferralsApiService.kt",
-      "linea": 71
-    },
-    {
-      "permiso": "referral:read",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 8549
-    },
-    {
-      "permiso": "referral:read",
-      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 8559
+      "linea": 8721
     }
   ],
   "plan": [
     {
       "featureCode": "REFERRAL_PROGRAM",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 210
+      "linea": 216
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin red: Necesita internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 128
+      "linea": 131
     }
   ],
   "rutas": [],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "PAX del laboratorio del Alien (serial 2841548417), puede-cobrar en 0; sólo efectivo",
-    "version": "2.22.3-sandbox (main d082376e), copia de QA com.jaac.avoqado_tpv.sandbox.d36 compilada en la nube (assembleSandboxDebug), contra el SERVIDOR aislado (develop 6409b3562 con #633, base av-db-25-d36) en :3004",
-    "apkSha256": "9038c41cc8dd5180677d80736cf1b24870af21460388a2ea4d310d6fd7266f3d",
-    "fecha": "2026-11-25",
+    "aparato": "PAX A910S del laboratorio del Alien, sólo efectivo",
+    "version": "2.25.1-sandbox en ee0ba6b00, copia de QA com.jaac.avoqado_tpv.sandbox.desc17 compilada en la nube, contra un SERVIDOR de prueba con su base propia",
+    "apkSha256": "32cf95cd85e77288ad50bd5095a65e0eea3820ba0f5b3dc7b9e81a3f018ee68c",
+    "fecha": "2026-12-28",
     "fotos": [
+      "docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/fotos/15-referido-puesto-dice-su-porcentaje.png",
+      "docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/fotos/16-cupon-encima-el-aviso-ya-no-dice-15.png",
+      "docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/fotos/19-sin-red-cupon-quitado-referido-sigue.png",
       "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/tpv/tpv-30-carrito.png",
       "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/tpv/tpv-31-agregar-cliente.png",
       "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/tpv/tpv-32-recurrente.png",
@@ -106,9 +99,10 @@
       "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/tpv/tpv-38-pagado.png"
     ],
     "filasCreadas": [
+      "Orders 269 y 290 de la base de prueba",
       "Referral PENDING: un cliente nuevo de la semilla (E) referido por un cliente de la semilla (B) (AVOQADOF-THER4CY), orden de $18.00 en efectivo"
     ],
-    "nota": "25-nov (D36): Cobrar con Agua Mineral → la barra «Cobrar $20.00» abre el carrito (se aclaró en el paso 1) → sin cliente: «Selecciona un cliente primero…». Agregar cliente sólo busca (no crea: «Sin resultados para…»). Con QA-D36 Referida (ya compró) → «Cliente recurrente», «Necesitas a un manager para forzar la atribución», «Forzar atribución» y «Requiere autorización de un manager.». Con (E) y su propio código → «No puedes referirte a ti mismo». Con el de Theron → «Referido por un cliente de la semilla (B)» y «Se aplicó 10% descuento» → Quitar → otra vez → Cobrar $18.00 → Calificación (Saltar) → Sin propina → Efectivo → «Confirmar pago en efectivo» → pagada. No se probó: «Programa inactivo», sin red («Necesita internet»)."
+    "nota": "hz:717fda70:D1 (2026-12-28): referido del 15 % con 1, 4 y 2 piezas: −$7.35, −$29.40 y −$14.70. hz:ec8ddb18:D2: con otro descuento encima, el aviso verde sólo dice «Referido por …». Reporte: docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/report.md del workspace. Antes: 25-nov (D36): Cobrar con Agua Mineral → la barra «Cobrar $20.00» abre el carrito (se aclaró en el paso 1) → sin cliente: «Selecciona un cliente primero…». Agregar cliente sólo busca (no crea: «Sin resultados para…»). Con QA-D36 Referida (ya compró) → «Cliente recurrente», «Necesitas a un manager para forzar la atribución», «Forzar atribución» y «Requiere autorización de un manager.». Con (E) y su propio código → «No puedes referirte a ti mismo». Con el de Theron → «Referido por un cliente de la semilla (B)» y «Se aplicó 10% descuento» → Quitar → otra vez → Cobrar $18.00 → Calificación (Saltar) → Sin propina → Efectivo → «Confirmar pago en efectivo» → pagada. No se probó: «Programa inactivo», sin red («Necesita internet»)."
   },
   "codex": {
     "lote": 4,
