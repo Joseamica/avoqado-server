@@ -515,6 +515,20 @@ describe('D1 · Mostrador: «Lo aplicó» es la sesión, no el vendedor elegido'
     expect(await deLaCola({ ...cuenta, ...extra })).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: aprobo })
   })
 
+  it('de la cola, la cortesía y el renglón de la bitácora también dicen quién cobró', async () => {
+    ;(prismaMock as any).orderAction ??= { create: jest.fn() }
+    const items = [{ name: 'Café', quantity: 1, unitPrice: 10000, isCortesia: true, cortesiaReason: 'Cliente frecuente' }]
+    expect(await deLaCola({ discount: undefined, items, canCompItems: true, operadorId: 'sesion-1' })).toMatchObject({
+      appliedById: 'sv-sesion-1',
+    })
+    await deLaCola({ externalId: 'cola-d1-b', operadorId: 'sesion-1' })
+    const datos = (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data)
+    expect(datos.find((d: Fila) => d.action === 'DISCOUNT_APPLIED')).toMatchObject({
+      staffId: 'sube-1',
+      data: expect.objectContaining({ aplicadoPor: 'sv-sesion-1' }),
+    })
+  })
+
   it('de la cola de una caja vieja (sin ese dato): el vendedor, como siempre; nunca quien la sube', async () => {
     expect(await deLaCola({})).toMatchObject({ appliedById: 'sv-staff-1' })
   })
