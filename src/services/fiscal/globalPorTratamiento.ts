@@ -76,6 +76,8 @@ export interface OrdenGlobalV2 {
    * con los `orderItemId` que toca (llaves de su `reparto.renglones`). `[]` si no tiene. Congeladas: todo lector cuenta con éstas, nunca
    * con lo que diga hoy la orden. */
   filasD16: string[][]
+  /** hz:57ef22f9:D6: los reembolsos de abonos que volvieron a deberse y este ticket dejó fuera (`abonosDevueltos.ts`): no llevan nota. */
+  abonosDevueltos?: string[]
 }
 
 const D = Prisma.Decimal

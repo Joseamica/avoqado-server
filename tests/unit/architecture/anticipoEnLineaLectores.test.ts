@@ -242,6 +242,7 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeSale.ts': 'IGUAL: lo que se puede devolver de UNA venta; el medio del anticipo se veta en el destino',
   'services/exchanges/exchangeSettle.ts': 'IGUAL: cierra el cobro con tarjeta de la diferencia del Cambio',
   'services/exchanges/exchangeTerminalRefund.ts': 'IGUAL: sólo devoluciones a tarjeta y abonos a saldo a favor',
+  'services/fiscal/abonosDevueltos.ts': 'IGUAL: lo que pagó UNA venta que se factura; la cuenta con anticipo se veta antes',
   'services/fiscal/cfdiCreditNote.service.ts': 'IGUAL: nota de UN reembolso pide su factura; la cuenta con anticipo nunca se factura',
   'services/fiscal/formaDePagoComprobada.service.ts':
     'NO-SUMA: busca el cobro de una app (Rappi, Uber, DiDi) para elegir la forma de la factura; no suma importes',

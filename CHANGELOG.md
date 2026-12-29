@@ -126,6 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- La contraseña cifrada de la cuenta de un cliente ya no viaja en ninguna respuesta (hz:60d1595d:D1): venía dentro de la ficha en
+  `GET /customers/:id`, `/orders/:id` y `/payments/:id`. El cliente entra igual que antes; ningún otro campo cambia.
 - Un hotel con restaurante que también da citas (hz:dfe25992:D41): `GET /reservations/availability` con `partySize` ya no quita la hora de una
   cita porque las mesas estén ocupadas; sale con `availableTables` vacío. Y quien aparta otra hora para su mesa ya no le quita esa hora a una
   cita. Los giros donde la mesa es la estación de la cita, y pedir una mesa exacta, siguen igual.

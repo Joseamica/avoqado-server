@@ -33,7 +33,7 @@ import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
 import { conQueEntraron } from './conQueEntro'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
-import { totalDeLaLlegada } from './cuentaDeLaLlegada'
+import { laApartaronGratis, totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
 import { llegadaDaElSello } from '@/services/wallet/llegadaDaElSello'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -78,6 +78,8 @@ type PlanInput = {
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
     product?: { price: unknown } | null
   }
+  /** Tampoco si la apartó cuando no costaba (`laApartaronGratis`), aunque hoy cueste. */
+  eraGratis?: boolean
   /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL) y su clase no se devolvió: «Inscribir y cobrar» del POS. */
   paidOrder?: boolean
   creditTxs: PlanCreditTx[]
@@ -104,21 +106,20 @@ const pesos = (v: unknown): number | null => (v == null ? null : Math.round(Numb
 /**
  * Una clase se paga con paquete, con depósito o con una venta en caja; una de $0 no se debe. Si no, «cóbrala en caja».
  * «De $0» lo dice primero lo que la reserva guardó al reservar (`depositAmount`, p. ej. «paga en sucursal» con
- * `depositStatus` null), no el catálogo de hoy (Codex r4 #1).
- * ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
- * corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
+ * `depositStatus` null), no el catálogo de hoy (Codex r4 #1). Sin monto guardado, lo más bajo entre lo que costaba al apartarla y hoy.
  */
 export function clasePagada(
   r: Pick<PlanInput['reservation'], 'depositStatus' | 'depositAmount' | 'refundStatus' | 'product'>,
   creditTxs: { type: string }[],
   paidOrder?: boolean,
+  eraGratis?: boolean,
 ): boolean {
-  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
+  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : !!eraGratis || (r.product != null && Number(r.product.price) <= 0)
   const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
   return creditTxs.some(t => t.type === 'REDEEM') || deposito || !!paidOrder || free
 }
 
-function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: PlanInput) {
+function computePlan({ reservation: r, eraGratis, paidOrder, creditTxs, balances, now }: PlanInput) {
   // En orden de id de saldo: así «el primer paquete» no depende del orden de las transacciones.
   const takes = [...owedByBalance(creditTxs)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -129,7 +130,7 @@ function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: Pl
     })
   const pending: UndoNoShowPending[] = []
   if (takes.some(t => t.take < t.owed)) pending.push('CREDIT_NOT_RECONSUMED')
-  if (r.classSessionId && !clasePagada(r, creditTxs, paidOrder)) pending.push('CLASS_UNPAID')
+  if (r.classSessionId && !clasePagada(r, creditTxs, paidOrder, eraGratis)) pending.push('CLASS_UNPAID')
   if (r.noShowFeeCapturedAt) pending.push('FEE_CAPTURED')
   const clearFee = r.noShowFeeAmount != null && !r.noShowFeeCapturedAt
   const restoreDeposit = r.depositStatus === 'FORFEITED'
@@ -230,6 +231,13 @@ async function claseCobradaEnCaja(client: Client, venueId: string, reservationId
   return entro.get(reservationId)?.kind !== 'REFUNDED'
 }
 
+/** Sólo una reserva de clase sin monto guardado lo pregunta (`clasePagada`). */
+const eraGratisAlApartarla = async (client: Client, venueId: string, reservationId: string, r: ReservaDeClase) =>
+  !!r.classSessionId &&
+  !!r.product &&
+  r.depositAmount == null &&
+  (await laApartaronGratis(client, venueId, r.product, [reservationId])).size > 0
+
 function notApplicable(status: string) {
   return new ConflictError(
     `«Sí llegó» sólo corrige una cita marcada como «No se presentó»: ${laCitaEsta(status)}.`,
@@ -272,7 +280,8 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
   const paidOrder = await claseCobradaEnCaja(client, venueId, reservationId, r)
-  return planUndoNoShow({ reservation: r, paidOrder, creditTxs, balances, now })
+  const eraGratis = await eraGratisAlApartarla(client, venueId, reservationId, r)
+  return planUndoNoShow({ reservation: r, eraGratis, paidOrder, creditTxs, balances, now })
 }
 
 export interface UndoNoShowCommand {
@@ -384,7 +393,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
   const paidOrder = cmd.yaCobrada || (await claseCobradaEnCaja(tx, venueId, reservationId, current))
-  const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
+  const eraGratis = await eraGratisAlApartarla(tx, venueId, reservationId, current)
+  const { plan, takes } = computePlan({ reservation: current, eraGratis, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
   // la página, del panel o de un cambio de clase). La corrección no se lo vuelve a quitar: conserva sólo los lugares que nadie más tiene ahí (la clase va bloqueada).

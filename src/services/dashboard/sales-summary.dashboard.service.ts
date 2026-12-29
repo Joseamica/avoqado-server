@@ -113,6 +113,11 @@ export interface SalesSummaryMetrics {
   netProfit: number // netSales - platformFees - tenderCommissions - staffCommissions
   transactionCount: number
   /**
+   * hz:57ef22f9:D5 — aditivo. Cuántas ventas hay en `netSales` (como `orderCount` de los canales); el promedio por venta divide entre
+   * éstas: `transactionCount` son cobros y una venta puede traer varios. `null` en la vista de movimientos.
+   */
+  orderCount?: number | null
+  /**
    * D6 (base de caja, founder 15-sep-2026) — aditivo. «Sin cobrar»: lo que todavía deben las cuentas abiertas o pagadas a medias
    * del rango, sin propina y en las unidades de `grossSales`. NO es venta. `null` en la vista de movimientos (filtro de método o
    * de comercio), como las demás métricas de orden.
@@ -1440,6 +1445,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             deferred: Prisma.Decimal | null
             unpaid: Prisma.Decimal | null
             cuentas: number | null
+            ventas: number | null
             prepayment_applied: Prisma.Decimal | null
           }>
         >(
@@ -1453,6 +1459,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
              SUM("remainingBalance") FILTER (WHERE cuenta.abierta) AS deferred,
              SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta) AS unpaid,
              (COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005))::int AS cuentas,
+             (COUNT(*) FILTER (WHERE cuenta.es_venta))::int AS ventas,
              SUM(anticipo.aplicado) FILTER (WHERE cuenta.es_venta) AS prepayment_applied
       FROM "Order"
       ${sqlLateralDeLaCuenta('"Order"')}
@@ -1484,6 +1491,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           deferred: Number(rows[0]?.deferred ?? 0),
           unpaid: Number(rows[0]?.unpaid ?? 0),
           cuentas: Number(rows[0]?.cuentas ?? 0),
+          ventas: Number(rows[0]?.ventas ?? 0),
           prepaymentApplied: Number(rows[0]?.prepayment_applied ?? 0),
         }))
     : null
@@ -1783,6 +1791,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     totalCollected,
     netProfit,
     transactionCount: transactionCountResult,
+    orderCount: grossSalesResult?.ventas ?? null,
     unpaidSales,
     unpaidOrders,
     tenderCommissions,
@@ -1835,6 +1844,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         summary.grossSales = (summary.grossSales ?? 0) + legacyAggregate.amount
         summary.items = (summary.items ?? 0) + legacyAggregate.amount
         summary.netSales = (summary.netSales ?? 0) + legacyAggregate.amount
+        summary.orderCount = (summary.orderCount ?? 0) + legacyAggregate.count
       }
     }
   }

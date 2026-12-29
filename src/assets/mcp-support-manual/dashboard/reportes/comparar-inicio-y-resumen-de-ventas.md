@@ -39,6 +39,9 @@ keywords:
   - el neto cobrado no cuadra con las ventas
   - el total cobrado no cuadra con las ventas
   - pagado en línea
+  - venta media
+  - ticket promedio
+  - el promedio no cuadra con las transacciones
 ---
 
 ## Antes de empezar
@@ -55,6 +58,7 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 ## Problemas frecuentes
 
 - La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan reembolsos, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
+- *Venta media* es lo cobrado entre el número de ventas, no entre el número de cobros: una venta de $1,000 pagada con $300 en efectivo y $700 con tarjeta cuenta 2 en *Transacciones* y 1 para *Venta media*, que dice $1,000. Por eso, si divides lo cobrado entre *Transacciones*, puede no darte *Venta media*.
 - Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
 - Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
 - Lo que la clienta pagó en línea al reservar y se puso en su cuenta al llegar («Pagado en línea») sí es venta de esa cuenta (entra a *Ventas brutas* y *Ventas netas*), pero no entra a *Neto cobrado*, al número de *cobros*, a la gráfica de *Inicio*, *Transacciones* ni *Venta media*: ese dinero se cobró al reservar y sale en *Depósitos de reservas* el día del pago. Por eso, ese día, *Neto cobrado* sale menor que la suma del paso 4.

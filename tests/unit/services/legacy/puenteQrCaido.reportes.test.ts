@@ -175,7 +175,7 @@ describe('Inicio (generalStats)', () => {
     const inicio = await getBasicMetricsData(MINDFORM, { ...RANGO, responseMode: 'aggregated-v1' })
 
     expect(inicio.legacyUnavailable).toBe(true)
-    expect(inicio.summary).toMatchObject({ totalAmount: 50000, totalTips: 5000, totalTransactions: 500 })
+    expect(inicio.summary).toMatchObject({ totalAmount: 50000, totalTips: 5000, totalTransactions: 500, salesCount: 500 })
   })
 
   it('tarjetas con el puente sano: sin marca', async () => {

@@ -566,7 +566,17 @@ export async function getBasicMetricsData(
   const tz = venue.timezone || DEFAULT_TIMEZONE
 
   const [paymentAggregateRows, reviewStatsRows, payments, reviews] = await Promise.all([
-    prisma.$queryRaw<Array<{ method: string; weekday: number; total: unknown; count: unknown; tips: unknown; tipPercentageSum: unknown }>>`
+    prisma.$queryRaw<
+      Array<{ method: string; weekday: number; total: unknown; count: unknown; sales: unknown; tips: unknown; tipPercentageSum: unknown }>
+    >`
+      SELECT
+        c."method", c."weekday",
+        COALESCE(SUM(c."amount"), 0) AS "total",
+        COUNT(*) AS "count",
+        COUNT(*) FILTER (WHERE c."primeroDeSuVenta") AS "sales",
+        COALESCE(SUM(c."tipAmount"), 0) AS "tips",
+        COALESCE(SUM(CASE WHEN c."amount" > 0 THEN (c."tipAmount" / c."amount") * 100 ELSE 0 END), 0) AS "tipPercentageSum"
+      FROM (
       SELECT
         CASE
           WHEN p."method" = 'CASH' THEN 'Efectivo'
@@ -574,10 +584,9 @@ export async function getBasicMetricsData(
           ELSE 'Otro'
         END AS "method",
         EXTRACT(DOW FROM ${localTs(tz, Prisma.raw(sqlHoraReal('p')))}${menosElCorte(diaDeNegocio)})::int AS "weekday",
-        COALESCE(SUM(p."amount"), 0) AS "total",
-        COUNT(*) AS "count",
-        COALESCE(SUM(p."tipAmount"), 0) AS "tips",
-        COALESCE(SUM(CASE WHEN p."amount" > 0 THEN (p."tipAmount" / p."amount") * 100 ELSE 0 END), 0) AS "tipPercentageSum"
+        p."amount", p."tipAmount",
+        -- hz:57ef22f9:D5: una venta pagada en varios cobros es UNA venta; se cuenta en el primero, para que sume entre renglones.
+        ROW_NUMBER() OVER (PARTITION BY p."orderId" ORDER BY ${Prisma.raw(sqlHoraReal('p'))}, p."id") = 1 AS "primeroDeSuVenta"
       FROM "Payment" p
       LEFT JOIN "Order" o ON o."id" = p."orderId"
       WHERE p."venueId" = ${venueId}
@@ -589,6 +598,7 @@ export async function getBasicMetricsData(
         AND ${sqlPaymentIsNotExchangeCredit('p')}
         -- hz:fa9494ad:D14: «Pagado en línea» lo pagó el cliente al reservar; no es cobro del día.
         AND ${sqlPaymentIsNotReservationPrepayment('p')}
+      ) c
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
@@ -602,7 +612,8 @@ export async function getBasicMetricsData(
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricReviews(venueId, fromDate, toDate),
   ])
 
-  const summary = { totalAmount: 0, totalTransactions: 0, totalTips: 0, avgTipPercentage: 0 }
+  // `totalTransactions` cuenta cobros y `salesCount`, ventas: «Venta media» divide entre las ventas (hz:57ef22f9:D5).
+  const summary = { totalAmount: 0, totalTransactions: 0, salesCount: 0, totalTips: 0, avgTipPercentage: 0 }
   const methodTotals: Record<string, number> = {}
   const methodCounts: Record<string, number> = {}
   const reviewStats = { total: toNumber(reviewStatsRows[0]?.total), fiveStar: toNumber(reviewStatsRows[0]?.fiveStar) }
@@ -613,6 +624,7 @@ export async function getBasicMetricsData(
     const count = toNumber(row.count)
     summary.totalAmount += total
     summary.totalTransactions += count
+    summary.salesCount += toNumber(row.sales)
     summary.totalTips += toNumber(row.tips)
     tipPercentageSum += toNumber(row.tipPercentageSum)
     methodTotals[row.method] = (methodTotals[row.method] ?? 0) + total
@@ -638,6 +650,7 @@ export async function getBasicMetricsData(
       summary.totalAmount = round2(summary.totalAmount + p.amount)
       summary.totalTips = round2(summary.totalTips + p.tipAmount)
       summary.totalTransactions += 1
+      summary.salesCount += 1
       tipPercentageSum += p.amount > 0 ? (p.tipAmount / p.amount) * 100 : 0
       const label = mapPaymentMethod(p.method) === 'CASH' ? 'Efectivo' : mapPaymentMethod(p.method) === 'CARD' ? 'Tarjeta' : 'Otro'
       methodTotals[label] = (methodTotals[label] ?? 0) + p.amount

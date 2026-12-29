@@ -481,3 +481,22 @@ describe('Inicio · «Ventas netas» y «Ventas brutas» salen del Resumen (Asan
     expect(cents(v.netSales)).toBe(Math.round(((v.grossSales ?? 0) - (v.discounts ?? 0)) * 100) - 3000)
   })
 })
+
+describe('hz:57ef22f9:D5 · cuántas ventas hay en las ventas netas (`orderCount`)', () => {
+  it('una venta pagada en dos cobros es una venta y dos transacciones; la abierta con abono no es venta', async () => {
+    const v = await venue('dos-cobros')
+    await cuenta({ venueId: v, subtotal: 1000, pagos: [{ amount: 300 }, { amount: 700, method: 'CREDIT_CARD' }] })
+    await cuenta({ venueId: v, subtotal: 200, pagos: [{ amount: 200 }] })
+    await cuenta({ venueId: v, subtotal: 400, status: 'CONFIRMED', paymentStatus: 'PARTIAL', pagos: [{ amount: 100 }] })
+
+    const { summary } = await resumen(v)
+    expect(summary).toMatchObject({ netSales: 1200, transactionCount: 3, orderCount: 2 })
+    // Las mismas cuentas que «Origen del pedido» en el correo de la noche.
+    const origenes = await getOrderSourcesBreakdown(v, new Date(FROM), new Date(TO))
+    expect(origenes.reduce((n, o) => n + o.orders, 0)).toBe(2)
+  })
+
+  it('con una forma de pago elegida no hay ventas que contar, como en las demás cifras de la cuenta', async () => {
+    expect((await resumen(testarudo, { paymentMethod: 'CASH' })).summary.orderCount).toBeNull()
+  })
+})

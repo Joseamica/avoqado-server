@@ -101,7 +101,7 @@ describe('precio que vio el cliente — creación de mostrador', () => {
     expect(r).not.toHaveProperty('priceChanges')
   })
 
-  it('2. sin activación (como la llaman los vales) los campos se ignoran', async () => {
+  it('2. sin activación (como la llama el vale de caja externa) los campos se ignoran', async () => {
     const r = await buildOrderItemsData(
       'venue-1',
       [{ productId: 'prod-1', quantity: 1, displayedUnitPrice: 4500, catalogAt: HACE_4_DIAS, externalId: 'e1' }],
@@ -122,6 +122,16 @@ describe('precio que vio el cliente — creación de mostrador', () => {
       { externalId: 'e1', productId: 'prod-1', productName: 'Café', catalogAt: CAT, displayedUnitPriceCents: 5500, unitPriceCents: 5000 },
     ])
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  // hz:2790c379:D8 (Codex r2 #1): juzgar la compra mínima con los precios de hoy es sólo de los vales; en Cobrar no regala un descuento.
+  it('la compra mínima de un renglón se juzga con lo que se cobra: visto a 45 y hoy a 50, con mínimo 48, sigue sin tocarle', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ i: 0 }])
+    prismaMock.discount.findMany.mockResolvedValue([
+      { id: 'd1', name: 'Diez', type: 'PERCENTAGE', value: 10, scope: 'ITEM', targetItemIds: [], active: true, minPurchaseAmount: 48 },
+    ] as any)
+    const item = { productId: 'prod-1', quantity: 1, externalId: 'e1', displayedUnitPrice: 4500, catalogAt: CAT, discountId: 'd1' }
+    await expect(crear({ items: [item] })).rejects.toThrow('minimum purchase')
   })
 
   it('4. subió y se reconoce: cobra 45, subtotal y saldo, y deja el rastro en la transacción', async () => {

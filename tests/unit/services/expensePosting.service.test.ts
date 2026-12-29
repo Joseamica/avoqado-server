@@ -12,13 +12,14 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     expense: { findMany: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
   },
 }))
-jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
+jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn(), escribirPoliza: jest.fn() }))
 jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '../../../src/utils/prismaClient'
-import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
+import { BadRequestError } from '../../../src/errors/AppError'
+import { escribirPoliza, postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
 import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts.service'
 import {
@@ -34,15 +35,17 @@ const p = prisma as unknown as {
   expense: { findMany: jest.Mock; findFirst: jest.Mock; updateMany: jest.Mock }
 }
 const mPost = postJournalEntry as jest.Mock
+const mJunto = escribirPoliza as jest.Mock
 const mMappings = getMappings as jest.Mock
 const mScope = resolveScopeOrNull as jest.Mock
 
-/** Como la de verdad: guarda lo que va junto con la póliza nueva y la devuelve. */
-const creaPoliza =
-  (id: string) => async (_v: string, _p: unknown, _a: unknown, _c: unknown, alCrear?: (tx: unknown, entryId: string) => Promise<void>) => {
-    await alCrear?.(p, id)
-    return { id }
-  }
+type AlCrear = (tx: unknown, entryId: string) => Promise<void | (() => Promise<void>)>
+/** Como la de verdad: guarda lo que va junto con la póliza nueva, lo deja en la bitácora y la devuelve. */
+const creaPoliza = (id: string) => async (_v: string, _p: unknown, _a: unknown, _c: unknown, alCrear?: AlCrear) => {
+  const anotar = await alCrear?.(p, id)
+  await anotar?.()
+  return { id }
+}
 
 const sum = (lines: { debitCents: number; creditCents: number }[]) => ({
   debe: lines.reduce((n, l) => n + l.debitCents, 0),
@@ -268,6 +271,57 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(r.missingMappings).toContain('IVA_INPUT')
     expect(mPost).not.toHaveBeenCalled()
   })
+
+  // hz:5c5a6715:D3
+  const pagadoDespues = { metodoPago: 'PPD', formaPago: '03', fechaPago: new Date('2026-07-05T12:00:00.000Z') }
+
+  it('pagado otro día: la compra con la fecha de la factura y, en la misma transacción, el pago con la suya', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+    expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ candidates: 1, posted: 2 })
+    expect(mPost.mock.calls.map(c => [c[1].idempotencyKey, c[1].date])).toEqual([['expense:e1:v1', '2026-06-10']])
+    expect(mJunto.mock.calls.map(c => [c[0], c[3].idempotencyKey, c[3].date])).toEqual([[p, 'expense-pay:e1:v1', '2026-07-05']])
+    expect(p.expense.updateMany.mock.calls.map(c => c[0].data)).toEqual([{ posted: true, journalEntryId: 'je1' }])
+  })
+
+  it('el pago también queda en la bitácora', async () => {
+    const enBitacora = jest.fn().mockResolvedValue(undefined)
+    mJunto.mockResolvedValue(enBitacora)
+    p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+    await generateExpensePoliciesForVenue('v1')
+    expect(enBitacora).toHaveBeenCalledTimes(1)
+  })
+
+  it('lo que no deja salir a un gasto no detiene a los demás, y el aviso dice todos los motivos (Codex r1 #3 y #6)', async () => {
+    mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== 'EXPENSE_RENT') })
+    p.expense.findMany.mockResolvedValue([
+      dbExpense({ id: 'cerrado' }),
+      dbExpense({ id: 'renta', categoria: 'ARRENDAMIENTO' }),
+      dbExpense({ id: 'bien' }),
+    ])
+    mPost.mockRejectedValueOnce(new BadRequestError('El periodo 2027-02 está cerrado.'))
+    await expect(generateExpensePoliciesForVenue('v1')).rejects.toThrow(
+      '2 gastos se quedaron sin póliza. El periodo 2027-02 está cerrado. Falta asignar la cuenta de: Arrendamiento (CFDI de proveedor). ' +
+        'Corrígelo y vuelve a generarlas. Las demás sí se generaron (1).',
+    )
+    expect(mPost.mock.calls.map(c => c[1].sourceId)).toEqual(['cerrado', 'bien'])
+  })
+
+  it('un error que no es de ese gasto (se cayó la base) sí detiene todo', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({ id: 'a' }), dbExpense({ id: 'b' })])
+    mPost.mockRejectedValueOnce(new Error('sin conexión'))
+    await expect(generateExpensePoliciesForVenue('v1')).rejects.toThrow('sin conexión')
+    expect(mPost).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['IVA_INPUT', 'IVA_INPUT_PENDING', 'ACCOUNTS_PAYABLE', 'BANK_RECEIPT'])(
+    'pagado otro día y falta la cuenta %s: ninguna de las dos pólizas',
+    async falta => {
+      mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== falta) })
+      p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+      expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ posted: 0, skipped: 1, missingMappings: [falta] })
+      expect(mPost).not.toHaveBeenCalled()
+    },
+  )
 
   it('gasto con cuenta explícita (ledgerAccountId) no requiere mapeo de EXPENSE_GENERAL', async () => {
     mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== 'EXPENSE_GENERAL') })

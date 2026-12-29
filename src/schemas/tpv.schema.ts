@@ -604,6 +604,10 @@ const createOrderWithItemsItemSchema = z
     isCortesia: z.boolean().default(false),
     cortesiaReason: z.string().optional().nullable(),
     itemDiscountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }).optional().nullable(),
+    // «Se cobra el precio que vio el cliente» (hz:2790c379:D3). ADITIVO: una TPV vieja no lo manda. Lo que no cuadre se ignora.
+    displayedUnitPrice: z.unknown().optional(),
+    displayedModifierPrices: z.unknown().optional(),
+    catalogAt: z.unknown().optional(),
   })
   .refine(data => !!data.productId || (!!data.name && data.unitPrice != null), {
     message: 'Cada producto debe tener productId o name + unitPrice.',

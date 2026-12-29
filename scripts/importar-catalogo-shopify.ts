@@ -248,8 +248,8 @@ async function main() {
 
     if (updateExisting && count('ACTUALIZAR') + count('RESTAURAR') > 0) {
       console.log(`\n⚠️  --actualizar-existentes: ${count('ACTUALIZAR') + count('RESTAURAR')} producto(s) que YA existen se sobrescriben.`)
-      console.log('   Toman nombre, precio, categoría y tipo (REGULAR) del archivo, y se REINICIAN:')
-      console.log('   costo y descripción → vacíos · etiquetas y alérgenos → vacíos · orden en su categoría → el del archivo.')
+      console.log('   Toman nombre, precio, categoría, tipo (REGULAR) y orden en su categoría del archivo.')
+      console.log('   Costo, descripción, etiquetas y alérgenos se quedan como están.')
       console.log('   La imagen y el código de barras se reemplazan cuando el archivo los trae. El inventario queda por pieza;')
       console.log('   su stock no se toca.')
       console.log('   Los que se descuentan por receta y los que se apagaron a mano (con su inventario) se quedan como están.')

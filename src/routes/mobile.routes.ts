@@ -5169,7 +5169,7 @@ router.post(
 // ============================================================================
 // PRINT STATIONS (PRINT_STATIONS) — routing config + gateway outbox replica
 // Feature gratis/core. print-config lo lee cualquiera que toma/rutea órdenes
-// (orders:read); la réplica del outbox la escribe el gateway (orders:update).
+// (orders:read); la réplica del outbox la escribe el gateway designado (también orders:read).
 // ============================================================================
 router.get(
   '/venues/:venueId/print-config',
@@ -5209,10 +5209,11 @@ router.put(
   validateRequest(kitchenPendingSchema),
   printMobileController.putKitchenPending,
 )
+// La caja la llama sola tras cada comanda (hz:2eb4740a:D9): mismo permiso que `observed`. El candado es el aparato designado.
 router.post(
   '/venues/:venueId/print-jobs/sync',
   authenticateTokenMiddleware,
-  checkPermission('orders:update'),
+  checkPermission('orders:read'),
   validateRequest(syncPrintJobsSchema),
   printMobileController.syncPrintJobs,
 )

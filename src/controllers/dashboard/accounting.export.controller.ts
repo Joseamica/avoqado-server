@@ -37,10 +37,9 @@ import {
 const pesosFromCents = (cents: number | null | undefined): number => (cents == null ? 0 : Math.round(cents) / 100)
 
 /**
- * `listExpenses` hard-caps its own `take` at 500 rows and returns no grand total, so at the
- * ceiling we cannot tell "exactly 500" from "the first 500 of many". That ambiguity is why the
- * export refuses there instead of shipping the first 500 — a file with the first N rows reads
- * as complete, which is the failure nobody reports.
+ * `listExpenses` hard-caps a page at 500 rows and this export reads one page, so it refuses at
+ * the ceiling instead of shipping the first 500 — a file with the first N rows reads as
+ * complete, which is the failure nobody reports. To lift it, follow `nextCursor`.
  */
 const EXPENSE_LISTING_MAX_ROWS = 500
 
