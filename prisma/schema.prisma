@@ -5115,9 +5115,9 @@ model Order {
   /// `splitOrderBySeatInTransaction`; la de «Separar cuenta» vive en `SeparacionDeCuenta`. Sin llave foránea a propósito.
   divididaDeId String?
 
-  /// hz:dfe25992:D22 (28-dic-2026): cuántos hay en la mesa de una cuenta a la que le juntaron otra (0 = nadie lo ha dicho): `covers` puede
-  /// quedar con el número de la otra, el del servicio por grupo. Sólo lo escribe `mergeOrdersInTransaction`, y se borra cuando el personal
-  /// vuelve a decir cuántos son. Lo lee `salonDeMesas.ts`; nunca mueve dinero.
+  /// hz:dfe25992:D22 (28-dic-2026): cuántos hay sentados con esta comida, en su cuenta original (0 = nadie lo ha dicho). Se guarda al juntar
+  /// cuentas y cuando el personal dice cuántos son, porque `covers` puede quedar con el número de la otra cuenta, el del servicio por grupo.
+  /// Sólo lo escribe `cuantosSon.ts` y lo lee `salonDeMesas.ts`; nunca mueve dinero.
   personasEnSuMesa Int?
 
   /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y

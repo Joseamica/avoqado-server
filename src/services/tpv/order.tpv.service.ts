@@ -4,6 +4,7 @@ import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuen
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { decirCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
@@ -3235,7 +3236,7 @@ export async function updateGuestInfo(
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
         data: {
-          ...(guestInfo.covers !== undefined && { covers: guestInfo.covers, personasEnSuMesa: null }),
+          ...(guestInfo.covers !== undefined && { covers: guestInfo.covers }),
           ...(guestInfo.customerName !== undefined && { customerName: guestInfo.customerName }),
           ...(guestInfo.customerPhone !== undefined && { customerPhone: guestInfo.customerPhone }),
           ...(guestInfo.specialRequests !== undefined && { specialRequests: guestInfo.specialRequests }),
@@ -3286,6 +3287,8 @@ export async function updateGuestInfo(
           },
         },
       })
+      // hz:dfe25992:D22: el personal acaba de decir cuántos son
+      if (guestInfo.covers !== undefined) await decirCuantosSonEnTx(tx, venueId, orderId, guestInfo.covers)
       return { order, updatedOrder }
     },
     // El presupuesto de toda transacción que toma el candado de la venta (`ORDER_LOCK_WAIT_BUDGET`, T8-R2).

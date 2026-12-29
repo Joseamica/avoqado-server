@@ -7,6 +7,7 @@ import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
 import { CUENTA_VIVA_SIN_PAGAR_SQL } from '@/services/shared/cuentaEnLaMesa'
 import { utcTs } from '@/utils/sqlDates'
+import { CUANTOS_SON, DE_DONDE_SALIO } from './cuantosSon'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
 
@@ -68,17 +69,6 @@ async function leerMesas(client: Cliente, venueId: string) {
   }
 }
 
-/** De qué cuenta salió la cuenta `o`: la que separó el MESERO, la de un puesto o la aparte de una ronda que llegó tarde. */
-const DE_DONDE_SALIO = Prisma.sql`
-  SELECT antes.id
-  FROM "Order" antes
-  WHERE antes."venueId" = o."venueId" AND antes.id = COALESCE(
-    (SELECT s."sourceOrderId" FROM "SeparacionDeCuenta" s WHERE s."newOrderId" = o.id),
-    o."divididaDeId",
-    -- Con reserva propia es otra comida: el vínculo de la ronda tardía le llegó al juntarle esa cuenta
-    CASE WHEN o."reservationId" IS NULL THEN o."rondaTardiaDeId" END
-  )`
-
 /**
  * Las cuentas que hay ahora en cada mesa, ya cambiadas por la comida de la que son. Cuentan, igual que en el plano del POS, la que está viva sin
  * pagar aunque nadie haya marcado la mesa (la que abre «Llegó» sólo se liga a ella) y, si no queda ninguna, la apuntada en una mesa ocupada.
@@ -86,8 +76,7 @@ const DE_DONDE_SALIO = Prisma.sql`
  * UNA comida aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió, y de ésa salen desde cuándo están,
  * cuántos son y de qué reserva, aunque ya esté pagada o la hayan juntado con otra. Así da lo mismo en qué orden paguen.
  *
- * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga, y cuántos
- * son lo dice `personasEnSuMesa` si al juntarla le pusieron el número de la otra (`cuantosQuedanEnTx`).
+ * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga.
  */
 async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
@@ -131,7 +120,7 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
     )
     SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
-      COALESCE(NULLIF(COALESCE(o."personasEnSuMesa", o.covers), 0), r."partySize") AS personas,
+      ${CUANTOS_SON} AS personas,
       o."reservationId" AS reserva, t.id AS suya, t.capacity AS lugares
     FROM suyas c
     JOIN "Order" o ON o.id = c.id AND o."venueId" = ${venueId}

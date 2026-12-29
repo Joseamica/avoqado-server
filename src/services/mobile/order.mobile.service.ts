@@ -1,4 +1,5 @@
 import { ANTICIPO_DE_LA_CITA, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
+import { decirCuantosSonEnTx, juntarCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import {
   esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
@@ -4521,7 +4522,6 @@ export async function updateOrderDetailsInTransaction(
   if (input.covers !== undefined && input.covers !== null) {
     if (input.covers < 1 || input.covers > 200) throw new BadRequestError('covers inválido')
     data.covers = input.covers
-    data.personasEnSuMesa = null // el personal acaba de decir cuántos son
   }
   if (input.orderType !== undefined && input.orderType !== null && input.orderType !== '') {
     const valid = ['DINE_IN', 'TAKEOUT', 'DELIVERY', 'PICKUP']
@@ -4559,6 +4559,7 @@ export async function updateOrderDetailsInTransaction(
   // Cambiar el conteo de comensales puede disparar (o retirar) el cargo
   // automático por grupo — el cargo debe seguir al conteo, no quedarse pegado.
   if (input.covers != null) {
+    await decirCuantosSonEnTx(tx, venueId, orderId, input.covers)
     const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
     await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, charges)
   }
@@ -6204,34 +6205,6 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
   }
 }
 
-type CuantosTrae = {
-  id: string
-  covers: number | null
-  personasEnSuMesa: number | null
-  reservationId: string | null
-  reservation: { partySize: number } | null
-  divididaDeId: string | null
-  rondaTardiaDeId: string | null
-}
-
-/**
- * hz:dfe25992:D22: cuántos hay en la mesa de la cuenta que queda al juntar (0: nadie lo ha dicho). Son los que ya eran: juntar es de dinero, no
- * de sillas. Los de otra reserva se siguen contando aparte y los de una cuenta que salió de otra ya cuentan en ella; una sin reserva es del
- * mismo grupo, y si dice más, son más. Se guarda porque `covers` puede quedar con el número de la otra, el del servicio por grupo.
- */
-async function cuantosQuedanEnTx(tx: Prisma.TransactionClient, venueId: string, queda: CuantosTrae, seJunta: CuantosTrae) {
-  const separadas = await tx.separacionDeCuenta.findMany({
-    where: { venueId, newOrderId: { in: [queda.id, seJunta.id] } },
-    select: { newOrderId: true },
-    take: 2,
-  })
-  const trae = (c: CuantosTrae) => {
-    const salioDeOtra = separadas.some(s => s.newOrderId === c.id) || c.divididaDeId || (!c.reservationId && c.rondaTardiaDeId)
-    return c.personasEnSuMesa ?? (salioDeOtra ? 0 : c.covers || c.reservation?.partySize || 0)
-  }
-  return Math.max(trae(queda), seJunta.reservationId ? 0 : trae(seJunta))
-}
-
 /**
  * "Fusionar cuentas" (Square's merge): vuelca TODOS los artículos de una cuenta
  * en otra y cierra la de origen. Es lo que se necesita cuando dos mesas se
@@ -6317,14 +6290,6 @@ export async function mergeOrdersInTransaction(
       take: 1,
     },
   } as const
-  const cuantosTrae = {
-    covers: true,
-    personasEnSuMesa: true,
-    reservationId: true,
-    reservation: { select: { partySize: true } },
-    divididaDeId: true,
-    rondaTardiaDeId: true,
-  } as const
   const [target, source] = await Promise.all([
     tx.order.findFirst({
       where: { id: targetOrderId, venueId },
@@ -6343,7 +6308,7 @@ export async function mergeOrdersInTransaction(
         serviceChargeAmount: true,
         contratoDePrecio: true,
         taxAmount: true,
-        ...cuantosTrae,
+        covers: true,
         cobrosPorServicioQuitados: true,
         serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
@@ -6366,7 +6331,7 @@ export async function mergeOrdersInTransaction(
           select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
           take: TOPE_DE_FILAS_AL_SEPARAR,
         },
-        ...cuantosTrae,
+        covers: true,
         cobrosPorServicioQuitados: true,
         ...valesDeLaCuenta,
       },
@@ -6592,7 +6557,7 @@ export async function mergeOrdersInTransaction(
   }
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
   // hz:dfe25992:D22: cuántos hay en la mesa. «Deshacer» no junta a nadie: es la misma cuenta.
-  const personasEnSuMesa = separacion ? undefined : await cuantosQuedanEnTx(tx, venueId, target, source)
+  if (!separacion) await juntarCuantosSonEnTx(tx, venueId, target.id, source.id)
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
   // positivo: un negativo viejo (el motor de antes de D16) no le baja la deuda al destino.
@@ -6606,7 +6571,6 @@ export async function mergeOrdersInTransaction(
     data: {
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
       cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
-      personasEnSuMesa,
       // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
       ...(cargosQuePasan.length > 0
         ? { covers: (target.covers ?? source.covers) === null ? null : Math.max(target.covers ?? 0, source.covers ?? 0) }
