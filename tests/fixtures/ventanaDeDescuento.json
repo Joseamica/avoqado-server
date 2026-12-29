@@ -1,0 +1,40 @@
+[
+  { "caso": "el último minuto cuenta completo: 18:00:59 entra", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-03T00:00:59Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "a las 18:01:00 ya no", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-03T00:01:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "el primer minuto exacto entra", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-02T22:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "un segundo antes de empezar no entra", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-02T21:59:59Z", "zona": "America/Mexico_City", "vigente": false },
+
+  { "caso": "viernes de 22:00 a 02:00: entra desde las 22:00 del viernes", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-03T04:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "viernes de 22:00 a 02:00: el sábado a la 1:00 sigue la del viernes", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-03T07:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "viernes de 22:00 a 02:00: el sábado a las 2:00:59 todavía", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-03T08:00:59Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "viernes de 22:00 a 02:00: el sábado a las 2:01 ya no", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-03T08:01:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "viernes de 22:00 a 02:00: el domingo a la 1:00 no", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-04T07:00:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "viernes de 22:00 a 02:00: el viernes a la 1:00 no (sería la del jueves)", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-02T07:00:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "viernes de 22:00 a 02:00: el sábado a las 23:00 no", "regla": { "daysOfWeek": [5], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-04T05:00:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "sábado de 22:00 a 02:00: el domingo a la 1:00 sigue la del sábado", "regla": { "daysOfWeek": [6], "timeFrom": "22:00", "timeUntil": "02:00" }, "instanteUtc": "2026-10-04T07:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+
+  { "caso": "sin horas y sin días: siempre", "regla": { "daysOfWeek": [], "timeFrom": null, "timeUntil": null }, "instanteUtc": "2026-10-06T09:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "sin horas, sólo lunes: el lunes sí", "regla": { "daysOfWeek": [1], "timeFrom": null, "timeUntil": null }, "instanteUtc": "2026-10-05T18:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "sin horas, sólo lunes: el martes no", "regla": { "daysOfWeek": [1], "timeFrom": null, "timeUntil": null }, "instanteUtc": "2026-10-06T18:00:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "el día 0 es domingo", "regla": { "daysOfWeek": [0], "timeFrom": null, "timeUntil": null }, "instanteUtc": "2026-10-04T18:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+
+  { "caso": "sólo hora de inicio: vale todo el día marcado", "regla": { "daysOfWeek": [5], "timeFrom": "18:00", "timeUntil": null }, "instanteUtc": "2026-10-02T15:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "sólo hora de inicio: otro día no", "regla": { "daysOfWeek": [5], "timeFrom": "18:00", "timeUntil": null }, "instanteUtc": "2026-10-04T01:00:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "sólo hora de fin: vale todo el día", "regla": { "daysOfWeek": [], "timeFrom": null, "timeUntil": "10:00" }, "instanteUtc": "2026-10-03T05:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "una hora vacía cuenta como no dada", "regla": { "daysOfWeek": [], "timeFrom": "", "timeUntil": "10:00" }, "instanteUtc": "2026-10-03T05:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+
+  { "caso": "horas iguales: entra ese minuto completo", "regla": { "daysOfWeek": [], "timeFrom": "12:00", "timeUntil": "12:00" }, "instanteUtc": "2026-10-02T18:00:30Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "horas iguales: un minuto después no", "regla": { "daysOfWeek": [], "timeFrom": "12:00", "timeUntil": "12:00" }, "instanteUtc": "2026-10-02T18:01:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "horas iguales: un minuto antes no", "regla": { "daysOfWeek": [], "timeFrom": "12:00", "timeUntil": "12:00" }, "instanteUtc": "2026-10-02T17:59:00Z", "zona": "America/Mexico_City", "vigente": false },
+  { "caso": "la medianoche es 00:00 y no 24:00", "regla": { "daysOfWeek": [], "timeFrom": "00:00", "timeUntil": "01:00" }, "instanteUtc": "2026-10-03T06:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+
+  { "caso": "el día es el del negocio y no el de UTC", "regla": { "daysOfWeek": [5], "timeFrom": null, "timeUntil": null }, "instanteUtc": "2026-10-03T03:00:00Z", "zona": "America/Mexico_City", "vigente": true },
+  { "caso": "Tijuana en verano: las 9:30 son las 16:30 UTC", "regla": { "daysOfWeek": [], "timeFrom": "09:00", "timeUntil": "10:00" }, "instanteUtc": "2026-07-15T16:30:00Z", "zona": "America/Tijuana", "vigente": true },
+  { "caso": "Tijuana en verano: las 17:30 UTC ya son las 10:30", "regla": { "daysOfWeek": [], "timeFrom": "09:00", "timeUntil": "10:00" }, "instanteUtc": "2026-07-15T17:30:00Z", "zona": "America/Tijuana", "vigente": false },
+  { "caso": "Tijuana en invierno: las 9:30 son las 17:30 UTC", "regla": { "daysOfWeek": [], "timeFrom": "09:00", "timeUntil": "10:00" }, "instanteUtc": "2026-12-15T17:30:00Z", "zona": "America/Tijuana", "vigente": true },
+  { "caso": "Tijuana en invierno: las 16:30 UTC todavía son las 8:30", "regla": { "daysOfWeek": [], "timeFrom": "09:00", "timeUntil": "10:00" }, "instanteUtc": "2026-12-15T16:30:00Z", "zona": "America/Tijuana", "vigente": false },
+  { "caso": "Ciudad de México ya no tiene horario de verano", "regla": { "daysOfWeek": [], "timeFrom": "09:00", "timeUntil": "10:00" }, "instanteUtc": "2026-07-15T15:30:00Z", "zona": "America/Mexico_City", "vigente": true },
+
+  { "caso": "zona que no existe: se usa la de Ciudad de México (dentro)", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-02T23:00:00Z", "zona": "Zona/NoExiste", "vigente": true },
+  { "caso": "zona que no existe: se usa la de Ciudad de México (fuera)", "regla": { "daysOfWeek": [], "timeFrom": "16:00", "timeUntil": "18:00" }, "instanteUtc": "2026-10-02T17:00:00Z", "zona": "Zona/NoExiste", "vigente": false }
+]

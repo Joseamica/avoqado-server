@@ -5,6 +5,7 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
+import { noRebajarDosVecesEnTx } from '../mobile/separarCuenta/espejoDeUnRenglon'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
 import { separadaDe } from '../mobile/separarCuenta/unirPartes'
@@ -21,7 +22,7 @@ import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { AreaTicketInventoryReservationStatus, Order, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
+import { AreaTicketInventoryReservationStatus, Order, OrderDiscount, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import {
   NotFoundError,
   BadRequestError,
@@ -49,6 +50,7 @@ import {
   accionDeCortesia,
   buildItemDiscountRow,
   calcularDescuentoExactoCents,
+  calculateDiscountCents,
   calculateDiscountPesos,
   filaDeCortesias,
   filaDeDescuentoDeCatalogoEnCuenta,
@@ -56,6 +58,20 @@ import {
   validateDiscountActive,
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
+import {
+  anotarAutomaticosSinComprobarEnTx,
+  AUTO_DISCOUNT_INVALIDO,
+  conHoraDeLaVenta,
+  decidirAutomaticos,
+  desligarBorradosEnTx,
+  filaDelAutomatico,
+  idsDeAutomaticos,
+  type AutoDiscountDelRenglon,
+  type AutomaticoDelRenglon,
+  type DecisionAutomatica,
+} from '../shared/decidirAutomatico'
+import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
+import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
@@ -817,6 +833,8 @@ interface AddOrderItemInput {
   displayedUnitPrice?: number | null
   displayedModifierPrices?: Record<string, number> | null
   catalogAt?: string | null
+  /** El descuento que la caja puso sola en este producto (hz:3d4be3d8:D3). Sólo cuenta en una ronda; su forma la revisa `decidirAutomaticos`. */
+  autoDiscount?: AutoDiscountDelRenglon | null
 }
 
 interface NormalizedAddOrderItemInput extends AddOrderItemInput {
@@ -1026,6 +1044,8 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
     if (item.isCortesia === true) key += `|comp#${index}`
     // Asientos: lines for different seats never merge.
     key += `|s:${item.seat ?? ''}`
+    // hz:3d4be3d8:D3: sólo se juntan los que traen la misma regla firmada; sin automático la llave no cambia.
+    if (item.autoDiscount != null) key += `|ad:${item.autoDiscount.firma}`
 
     const existing = map.get(key)
     if (existing) {
@@ -1050,6 +1070,7 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
         displayedUnitPrice: item.displayedUnitPrice,
         displayedModifierPrices: item.displayedModifierPrices,
         catalogAt: item.catalogAt,
+        ...(item.autoDiscount != null ? { autoDiscount: item.autoDiscount } : {}),
         _count: 1,
       })
     }
@@ -2197,7 +2218,8 @@ export async function addItemsToOrder(
     items = items.filter(item => !item.promotionRef)
   }
 
-  const normalizedItems = normalizeAddItems(items)
+  // El carrito completo de la terminal no lleva descuentos automáticos por aquí: se ignoran antes de juntar, y todo queda como siempre.
+  const normalizedItems = normalizeAddItems(asNewRound ? items : items.map(item => ({ ...item, autoDiscount: null })))
   const precioMostrado = opciones?.precioMostrado
   if (normalizedItems.length !== items.length) {
     logger.warn(
@@ -2223,7 +2245,8 @@ export async function addItemsToOrder(
   const conflictoDeVersion = () =>
     Object.assign(new Error('La orden cambió en otro dispositivo — vuelve a intentar'), { code: 'VERSION_CONFLICT', statusCode: 409 })
 
-  const { updatedOrder, newOrderItems, marcarCocina, llavesEnOtraCuenta } = await prisma.$transaction(
+  // Con reintento por traba: la ronda suma usos de `Discount` (hz:3d4be3d8:D3). Nada de adentro sale de la base.
+  const { updatedOrder, newOrderItems, marcarCocina, llavesEnOtraCuenta } = await withDeadlockRetry(
     async tx => {
       // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
       await declararVersionPropia(tx, orderId)
@@ -2512,6 +2535,47 @@ export async function addItemsToOrder(
         : []
       const decididoDe = new Map(nuevosDeCatalogo.map((item, k): [NormalizedAddOrderItemInput, PrecioDecidido] => [item, decididas[k]]))
 
+      // 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso sola, sólo en un producto NUEVO de la ronda y sin otra rebaja.
+      // Con un abono también entra (founder, 28-dic): docs/decisiones-de-producto/precedentes.md
+      const enLaCola = precioMostrado?.llegada !== undefined
+      const conAutomatico = normalizedItems.flatMap((item, k) => {
+        const { autoDiscount } = item
+        const producto = autoDiscount != null && item.isCortesia !== true ? products.find(p => p.id === item.productId) : undefined
+        return autoDiscount != null && producto && !esReplica(item) ? [{ llave: String(k), item, autoDiscount, producto }] : []
+      })
+      const automaticoDe = new Map<NormalizedAddOrderItemInput, DecisionAutomatica>()
+      if (conAutomatico.length > 0) {
+        const llegada = precioMostrado?.llegada ?? new Date()
+        const horaDeLaRonda = precioMostrado?.horaDeLaVenta ?? llegada
+        const decisiones = await decidirAutomaticos(
+          tx,
+          venueId,
+          await zonaDelNegocio(venueId, tx),
+          conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, horaDeLaRonda) })),
+          llegada,
+        )
+        // De la cola la ronda ya se sirvió: entra a precio lleno y con rastro. En línea todavía se puede corregir.
+        if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {
+          throw new BadRequestError('Un descuento de esta ronda no se pudo comprobar. Quítalo y vuelve a enviarla.', AUTO_DISCOUNT_INVALIDO)
+        }
+        const decididos = conAutomatico.map(({ llave, item }) => ({ item, decision: decisiones.get(llave)! }))
+        // Order → Discount, por id y antes de escribir cualquier renglón de producto: sólo frena que los borren, no a otra mesa con el mismo
+        // descuento (el candado del contador va al final, al sumar). El que el dueño ya borró no regresa: el renglón entra igual, sin liga.
+        for (const { item, decision } of await desligarBorradosEnTx(tx, venueId, decididos)) automaticoDe.set(item, decision)
+      }
+      const automaticos: AutomaticoDelRenglon[] = []
+      /** Lo que la caja rebajó sola en este renglón, sobre su importe completo (extras, cantidad o peso). Menos de un centavo no deja nada. */
+      const rebajaAutomatica = async (item: NormalizedAddOrderItemInput, importe: Prisma.Decimal) => {
+        const decision = automaticoDe.get(item)
+        if (!decision?.entra) return decision ? { decision, pesos: 0, discountId: null } : null
+        const { discountId, name, value } = decision
+        const pesos = calculateDiscountCents({ type: 'PERCENTAGE', name, value }, aCentavos(importe)) / 100
+        if (pesos <= 0) return null
+        // Un descuento viejo que sólo vive en la cabecera gana su fila ANTES de la primera nuestra: con filas, la cuenta se suma desde ellas.
+        if (!automaticos.some(a => a.pesos > 0)) await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+        return { decision, pesos, discountId }
+      }
+
       // ⭐ P0 FIX: UPSERT items - update existing items or create new ones
       // This fixes the bug where quantity updates created duplicate items
       // Previously, when TPV synced a quantity change, it called addItemsToOrder
@@ -2754,6 +2818,7 @@ export async function addItemsToOrder(
           // If externalId provided and no match, create new line (no merge)
           const itemTotal = lineTotalFor(item.quantity)
           const lineComped = item.isCortesia === true
+          const automatico = await rebajaAutomatica(item, itemTotal)
           const createdItem = await conLlaveDeRonda(() =>
             tx.orderItem.create({
               data: {
@@ -2766,7 +2831,8 @@ export async function addItemsToOrder(
                 unitPrice: precio,
                 weightQuantity: weightKg != null ? new Prisma.Decimal(weightKg) : null,
                 weightUnit: weightKg != null ? ('KILOGRAM' as const) : null,
-                discountAmount: lineComped ? itemTotal : 0,
+                discountAmount: lineComped ? itemTotal : (automatico?.pesos ?? 0),
+                ...(automatico?.discountId ? { appliedDiscountId: automatico.discountId } : {}),
                 taxAmount: 0,
                 total: lineComped ? 0 : itemTotal,
                 isCortesia: lineComped,
@@ -2811,6 +2877,8 @@ export async function addItemsToOrder(
           )
 
           creadosEnEstaRonda.push(createdItem.id)
+          if (automatico)
+            automaticos.push({ itemId: createdItem.id, producto: product.name, decision: automatico.decision, pesos: automatico.pesos })
           logger.info(`✅ [ADD ITEMS] CREATED OrderItem by externalId: ${product.name} | qty=${createdItem.quantity}`)
           return createdItem
         }
@@ -2895,6 +2963,7 @@ export async function addItemsToOrder(
         // ✅ Toast/Square pattern: Denormalize product data for order history preservation
         const itemTotal = lineTotalFor(item.quantity)
         const plainComped = item.isCortesia === true
+        const automatico = await rebajaAutomatica(item, itemTotal)
         const createdItem = await tx.orderItem.create({
           data: {
             orderId: order.id,
@@ -2907,7 +2976,8 @@ export async function addItemsToOrder(
             unitPrice: precio,
             weightQuantity: weightKg != null ? new Prisma.Decimal(weightKg) : null,
             weightUnit: weightKg != null ? ('KILOGRAM' as const) : null,
-            discountAmount: plainComped ? itemTotal : 0,
+            discountAmount: plainComped ? itemTotal : (automatico?.pesos ?? 0),
+            ...(automatico?.discountId ? { appliedDiscountId: automatico.discountId } : {}),
             taxAmount: 0,
             total: plainComped ? 0 : itemTotal,
             isCortesia: plainComped,
@@ -2950,6 +3020,8 @@ export async function addItemsToOrder(
         })
 
         creadosEnEstaRonda.push(createdItem.id)
+        if (automatico)
+          automaticos.push({ itemId: createdItem.id, producto: product.name, decision: automatico.decision, pesos: automatico.pesos })
         logger.info(`✅ [ADD ITEMS] Created NEW OrderItem: ${product.name} with ${createdItem.modifiers.length} modifiers`)
         return createdItem
       }
@@ -2965,6 +3037,25 @@ export async function addItemsToOrder(
         }
         newOrderItems.push(await escribirRenglon(item))
       }
+      // Cada renglón rebajado, su fila (espejo) y su uso, antes de volver a sumar la cuenta: uno por fila y con su marca, para que anular
+      // ese renglón o quitarle el descuento devuelva el suyo y sólo el suyo.
+      const suyas: OrderDiscount[] = []
+      for (const { itemId, decision, pesos } of automaticos) {
+        if (!decision.entra) continue
+        const fila = filaDelAutomatico({ orderId, itemId, decision, pesos })
+        suyas.push(await tx.orderDiscount.create({ data: { ...fila, usoContado: decision.discountId !== null } }))
+      }
+      // Si ese mismo descuento ya estaba puesto a mano en la cuenta (el % de una categoría desde la terminal), no cubre estos renglones.
+      await noRebajarDosVecesEnTx(tx, orderId, suyas)
+      const quien = precioMostrado?.staffId ?? null
+      await sumarUsosDeVentaEnTx(tx, { venueId, orderId, discountIds: idsDeAutomaticos(automaticos), enLaCola, quien, unoPorFila: true })
+      await anotarAutomaticosSinComprobarEnTx(tx, {
+        venueId,
+        orderId,
+        staffId: quien,
+        automaticos,
+        data: { orderNumber: order.orderNumber, source: order.source, enLaCola },
+      })
       if (createdPromotionIds.length > 0) {
         // The selected component count is bounded by this request's packages;
         // return every component rather than silently truncating a large combo.
@@ -3108,7 +3199,7 @@ export async function addItemsToOrder(
           data: {
             orderNumber: order.orderNumber,
             source: order.source,
-            enLaCola: precioMostrado.llegada !== undefined,
+            enLaCola,
             horaDeLaVenta: precioMostrado.horaDeLaVenta.toISOString(),
             lineas: preciosRespetados,
           },
@@ -3134,7 +3225,7 @@ export async function addItemsToOrder(
 
       return { updatedOrder, newOrderItems, marcarCocina, llavesEnOtraCuenta }
     },
-    { timeout: 15_000, maxWait: 5_000 },
+    { etiqueta: 'addItemsToOrder', timeout: 15_000, maxWait: 5_000 },
   )
 
   // Emit Socket.IO event for real-time order updates

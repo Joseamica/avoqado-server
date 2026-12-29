@@ -15,6 +15,10 @@ import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { NotFoundError } from '../../errors/AppError'
 
 export const SIN_MOTIVO = '__SIN_MOTIVO__'
+/** hz:3d4be3d8:D3: los que nadie escogió (los puso sola la caja, la tienda en línea o una liga de pago) y por eso no llevan motivo. */
+export const AUTOMATICO = '__AUTOMATICO__'
+/** Sin autor: uno automático en la tienda en línea que alguien escogió en la caja también guarda `isAutomatic`, y ése sí lo dio una persona. */
+const NADIE_LO_ESCOGIO = { isAutomatic: true, appliedById: null } satisfies Prisma.OrderDiscountWhereInput
 export const PAGINA_POR_DEFECTO = 50
 export const PAGINA_MAXIMA = 100
 /** Los motivos distintos que se agrupan. La lista del negocio tiene tope 30; lo demás sería texto viejo o de otra app. */
@@ -25,7 +29,7 @@ export interface FiltrosDeDescuentosAplicados {
   to?: string
   page?: number
   pageSize?: number
-  /** Un motivo exacto, o `SIN_MOTIVO` para los que llegaron sin motivo. */
+  /** Un motivo exacto, `SIN_MOTIVO` para los que alguien dio sin decir por qué, o `AUTOMATICO`. */
   reason?: string
   /** Día de negocio (hz:117e7d39:D6): cada día va de las 4:00 a las 3:59:59.999. El panel lo pide con `diaDeNegocio=1`; el MCP siempre. */
   diaDeNegocio?: boolean
@@ -43,13 +47,15 @@ export interface DescuentoAplicado {
   reasonComment: string | null
   appliedBy: string | null
   authorizedBy: string | null
+  isAutomatic: boolean
 }
 
 export interface ReporteDeDescuentosAplicados {
   from: Date
   to: Date
   totales: { count: number; amount: number }
-  porMotivo: Array<{ reason: string | null; count: number; amount: number }>
+  /** Con `reason: null` puede haber dos grupos: los que alguien dio sin motivo y, con `isAutomatic`, los que se pusieron solos. */
+  porMotivo: Array<{ reason: string | null; isAutomatic: boolean; count: number; amount: number }>
   /** true si había más motivos distintos de los que se agruparon (nunca con la lista del negocio). */
   motivosRecortados: boolean
   rows: DescuentoAplicado[]
@@ -80,8 +86,11 @@ export async function listarDescuentosAplicados(
   const delPeriodo = {
     order: dondeHoraRealEntre({ venueId, status: { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] } }, from, to),
   } satisfies Prisma.OrderDiscountWhereInput
-  const filtroDeMotivo: Prisma.OrderDiscountWhereInput =
-    filtros.reason === undefined || filtros.reason === '' ? {} : { reason: filtros.reason === SIN_MOTIVO ? null : filtros.reason }
+  const filtroDeMotivo: Prisma.OrderDiscountWhereInput = !filtros.reason
+    ? {}
+    : filtros.reason === SIN_MOTIVO || filtros.reason === AUTOMATICO
+      ? { reason: null, ...(filtros.reason === AUTOMATICO ? NADIE_LO_ESCOGIO : { NOT: NADIE_LO_ESCOGIO }) }
+      : { reason: filtros.reason }
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Los totales y los motivos cuentan aplicaciones (una cuenta separada en dos es UN descuento) y suman sus partes. La lista enseña cada
   // parte en su cuenta, así que en ese caso su `total` de filas pasa de `totales.count`; una que ya no descuenta nada no sale en ninguno.
@@ -93,13 +102,13 @@ export async function listarDescuentosAplicados(
       FROM "OrderDiscount" od
       JOIN "Order" o ON o.id = od."orderId"
       WHERE ${delPeriodoSql}`,
-    prisma.$queryRaw<Array<{ reason: string | null; cuantos: number; importe: Prisma.Decimal }>>`
-      SELECT od.reason, ${cuantasAplicaciones()} AS cuantos, SUM(od.amount) AS importe
+    prisma.$queryRaw<Array<{ reason: string | null; automatico: boolean; cuantos: number; importe: Prisma.Decimal }>>`
+      SELECT od.reason, (od.reason IS NULL AND od."isAutomatic" AND od."appliedById" IS NULL) AS automatico, ${cuantasAplicaciones()} AS cuantos, SUM(od.amount) AS importe
       FROM "OrderDiscount" od
       JOIN "Order" o ON o.id = od."orderId"
       WHERE ${delPeriodoSql}
-      GROUP BY od.reason
-      ORDER BY importe DESC, od.reason ASC
+      GROUP BY od.reason, automatico
+      ORDER BY importe DESC, od.reason ASC, automatico ASC
       LIMIT ${MOTIVOS_MAXIMOS + 1}`,
     prisma.orderDiscount.count({ where: dondeLista }),
     prisma.orderDiscount.findMany({
@@ -117,6 +126,7 @@ export async function listarDescuentosAplicados(
         amount: true,
         reason: true,
         reasonComment: true,
+        isAutomatic: true,
         order: { select: { orderNumber: true, createdAt: true, clientCreatedAt: true } },
         appliedBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
         authorizedBy: { select: { staff: { select: { firstName: true, lastName: true } } } },
@@ -130,6 +140,7 @@ export async function listarDescuentosAplicados(
     totales: { count: totales.cuantos, amount: redondear(Number(totales.importe ?? 0)) },
     porMotivo: grupos.slice(0, MOTIVOS_MAXIMOS).map(g => ({
       reason: g.reason,
+      isAutomatic: g.automatico,
       count: g.cuantos,
       amount: redondear(Number(g.importe)),
     })),
@@ -147,6 +158,7 @@ export async function listarDescuentosAplicados(
       reasonComment: f.reasonComment,
       appliedBy: nombre(f.appliedBy),
       authorizedBy: nombre(f.authorizedBy),
+      isAutomatic: f.isAutomatic && !f.appliedBy,
     })),
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
   }

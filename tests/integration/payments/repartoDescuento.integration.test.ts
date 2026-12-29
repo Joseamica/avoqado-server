@@ -250,7 +250,14 @@ describe('móvil', () => {
     } as any)
     const [fila] = await filas(creada.id)
     const renglon = await renglonDe(creada.id, cafeId)
-    expect(fila.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { [renglon.id]: 1000 } })
+    expect(fila.reparto).toEqual({
+      v: 1,
+      alcance: 'DIRIGIDO',
+      conPromociones: null,
+      espejo: true,
+      descuentoId: diez.id, // hz:3d4be3d8:D3: de cuál salió, aunque después lo borren
+      renglones: { [renglon.id]: 1000 },
+    })
     expect(await cabecera(creada.id)).toEqual({ subtotal: 100, descuento: 10, total: 90, saldo: 90 })
   })
   // Revisión de T3 (Review Focus #2), contra PostgreSQL: el camino de la reafirmación con promociones.
@@ -318,6 +325,7 @@ describe('móvil', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: true,
+      descuentoId: diez.id,
       renglones: { [cafe.id]: 1000 },
     })
     // Lugar: café $100 − $10 de su descuento = $90; pan $50 ⇒ $10 en 90:50 = 642.86 / 357.14 centavos.
@@ -443,6 +451,7 @@ describe('motor', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      descuentoId: dosPorUno.id,
       renglones: { [renglon.id]: 10000 },
     })
     expect(await cabecera(o.id)).toEqual({ subtotal: 200, descuento: 100, total: 100, saldo: 100 })
@@ -463,12 +472,12 @@ describe('motor', () => {
     const { applyDiscountToOrder } = await import('@/services/dashboard/discountEngine.service')
     expect(await applyDiscountToOrder(orderId, cat.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true, amount: 10 })
     const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
-    return { orderId, version }
+    return { orderId, version, catId: cat.id }
   }
 
   // Rojo hoy sólo por el `reparto` (el importe ya es el de hoy): el título conserva «control — venta sana» (B2b lo filtra así).
   it('control — venta sana (Codex r2 N1): % de categoría y luego otro artículo de la MISMA categoría ⇒ igual que hoy', async () => {
-    const { orderId, version } = await categoriaAplicada()
+    const { orderId, version, catId } = await categoriaAplicada()
     await addItemsToOrder(venueId, orderId, [{ productId: panId, quantity: 1 }], version)
     const [fila] = await filas(orderId)
     const [cafe, pan] = [await renglonDe(orderId, cafeId), await renglonDe(orderId, panId)]
@@ -478,6 +487,7 @@ describe('motor', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      descuentoId: catId,
       ambito: { productos: [], categorias: [categoriaCafeId] },
       renglones: { [cafe.id]: 1000, [pan.id]: 500 },
       ambitoPorRenglon: { [cafe.id]: true, [pan.id]: true }, // D4: anotados al aplicarlo y en la ronda
@@ -590,6 +600,7 @@ describe('motor', () => {
       alcance: 'DIRIGIDO',
       conPromociones: null,
       espejo: false,
+      descuentoId: cat.id,
       ambito: { productos: [], categorias: [categoriaCafeId] },
       renglones: { [cafe.id]: 1000 },
       // D4: lo anotado al aplicarlo se queda (el del pan, ya borrado, no estorba).

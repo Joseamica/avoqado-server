@@ -123,6 +123,14 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(redactDirectoryResult(asText({ cajaId: 'c1', porCaja: [] }), 'daily_sales'))).toEqual({ cajaId: 'c1', porCaja: [] })
   })
 
+  // hz:3d4be3d8:D3: si un descuento se aplica solo (en la tienda o en la caja) nace sólo en el MCP libre.
+  it('🔴 list_discounts certificado: sin `automatic` ni `autoApplyInPos`; otra herramienta los conserva', () => {
+    const revisado = { name: 'Martes', type: 'PERCENTAGE', value: 20, active: true, couponCodes: 0 }
+    const deHoy = { venueId: 'v1', count: 1, discounts: [{ ...revisado, automatic: false, autoApplyInPos: true }] }
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'list_discounts'))).toEqual({ venueId: 'v1', count: 1, discounts: [revisado] })
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'otra_herramienta'))).toEqual(deHoy)
+  })
+
   // hz:5e629f81:D4 (Codex r3): surtir en presentación vive sólo en el MCP libre; el certificado responde lo que se revisó.
   it('🔴 traslados y presentaciones certificados: sin precio de surtido, área, ubicación ni presentación', () => {
     const revisado = { id: 'i1', quantityRequested: '21.96', quantityDispatched: '21.96', quantityReceived: '0', unit: 'KILOGRAM' }

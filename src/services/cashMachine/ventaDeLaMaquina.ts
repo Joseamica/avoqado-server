@@ -300,7 +300,7 @@ export const huellaDelCarritoCompleto = (crudo: unknown): string | null => (crud
 
 /**
  * Decisión a del founder (Codex r1 #1 #9 #10): en la fase 1a la máquina no cobra NINGÚN descuento — de renglón (catálogo, «Ajuste de
- * precio», cortesía), de cuenta (libre, de catálogo, del cliente), cupón, promoción ni premio de sellos —.
+ * precio», cortesía, el que la caja puso sola), de cuenta (libre, de catálogo, del cliente), cupón, promoción ni premio de sellos —.
  */
 export function pedidoConDescuento(p: CreateOrderInput): boolean {
   return Boolean(
@@ -310,7 +310,7 @@ export function pedidoConDescuento(p: CreateOrderInput): boolean {
       p.descuentoDelCliente ||
       p.descuentoDeCatalogoId ||
       p.stampRewardId ||
-      p.items.some(i => i.discountId || i.isCortesia || i.adjustedUnitPrice != null || i.promotionRef),
+      p.items.some(i => i.discountId || i.isCortesia || i.adjustedUnitPrice != null || i.promotionRef || i.autoDiscount != null),
   )
 }
 

@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "69a0feaaea29f56899db9933c3790d6bc4ee3877342f27953e2fee11efef770b",
+      "sha256": "4f1317aae5ad58bfea924ec2aa5987642a0840e5934dad34ad0512af0fde8830",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "947aaf78a6a8d9330235701e0937bae2f52867a72a89fe61798dc6532acbe02c",
+      "sha256": "cb3f91c7a737fe9e857dd213cf2be5bbd0a042e9ced9f100fa6040b0cebe13c2",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -429,7 +429,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "59813f598aae3ed012d302ca079533e19666f144284f23de41f7e4372031d68e",
+      "sha256": "8e75e89175105a5d81f54aa485787b8c533a249fba9be0502bd4aed1f5892bca",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -497,11 +497,11 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "2a89b9ace3e18f99fd3a9d7fd6f26fc1731e719e127e4d3925cd335d9ccf8dd3",
+      "sha256": "493523e65944a90ecd9be33fd49b51eecae0a54f8e21140da544a4b9c3cda8a2",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "8bdc0eda77d1a870060194baf87d759747e79eb67271f886eb29eb2d11e4a6b4",
+      "sha256": "8e85a57c8ac14add6e03a79b4bb162877f4b6025cd17acc14bb45ecb1fbfde55",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -765,7 +765,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "1aa2e565ae37a7f6bb6807d59d1a2f114af77d293d5d856ad1de8492477c793c",
+      "sha256": "f3a3bfd890e98a55a15ba8fbc4e84f1dad336899b449463d2c8ce8e561f798cc",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -807,7 +807,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/editar-clonar-o-eliminar-descuento": {
-      "sha256": "f8004d7279bbb93414b18e7697357ec8a04ad5a342d2918e8d162274f4c624dd",
+      "sha256": "29adf12a2615408bd5ec50d0cce527318c3fc0f9c2bfff7bd11348eedaaa673d",
       "requiredPermissions": [
         "discounts:read"
       ],
@@ -980,7 +980,7 @@
       ]
     },
     "dashboard/equipo/editar-persona": {
-      "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",
+      "sha256": "06792d259a4d55d1ecd980e39d48ffced0278a1bb69c70ed5202948fb261721c",
       "requiredPermissions": [
         "teams:read",
         "teams:update"
@@ -1964,7 +1964,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "6327ed0d3faadf6a600667fc2d0fc0b987f399f3853244d9ddaef62821e5f900",
+      "sha256": "df005bdb75f9aabfef04ac52d48520afb016d2e95c6dd4da3c6bcc5849abdd62",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1988,7 +1988,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "4f4a038e28d9029eeef20b2d61589b57a1eba247e8b378e331370203da267172",
+      "sha256": "3254100f66a3459c7f5c6dfed09b224090025bbf476ebcabbd39055f68bea184",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2238,7 +2238,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "7a5519c5fe1cefd5b1ab2f555284624273ef3a012fbb248b4e43b9f6038ee16f",
+      "sha256": "7cbba40a0453ddbcaa6ee7ed88d96b96fc113772ecc5fa5add821fa1523581dd",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2472,7 +2472,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "266728505332256167fcb11636937ab5b65591d69ecdbc321758fe93db4935c6",
+      "sha256": "4307ea018e12e5b920c8b81bf1cbd1b89ee2833ad5d9b12194025069bbbf9acc",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2489,7 +2489,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "03cee083c2948ef356c14701c56e94de2c67bae1e23f665382ba5f9a274fccde",
+      "sha256": "c6355572ff6752457301989f1cd489a60a813cb2c2047c42dbd5f3b2e96d53aa",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2554,7 +2554,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "81a143d3abeb1623f91e0535243357b086ea142dc017ef16622740ef3cac9851",
+      "sha256": "67d48e5653eb358573eae57a311ed5d719389198e189da7e387085c85301e8f5",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -2564,7 +2564,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "85aabbbd547a8e6686fc7f37477daacf7fd277e045e839f2da4cff0e0ca194b5",
+      "sha256": "1d27050498cac13850f286b0e3830e0a8771f675e93e3c408fc86929a7489ff8",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"

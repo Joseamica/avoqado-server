@@ -203,6 +203,7 @@ describe('cotizarParaLaMaquina · ¿se cobra en la máquina?', () => {
     ['descuento libre de cuenta (manual)', venta({ items: [{ productId: 'prod-pan', quantity: 2 }], discount: 450 })],
     ['cortesía', venta({ items: [{ productId: 'prod-pan', quantity: 1, isCortesia: true, cortesiaReason: 'cliente frecuente' }] })],
     ['«Ajuste de precio»', venta({ items: [{ productId: 'prod-pan', quantity: 1, adjustedUnitPrice: 4000 }] })],
+    ['descuento que la caja puso sola', venta({ items: [{ productId: 'prod-pan', quantity: 1, autoDiscount: { firma: 'f' } }] })],
     ['promoción', venta({ items: [{ quantity: 1, promotionRef: { promotionId: 'p', promotionInstanceId: 'i', selections: [] } }] })],
     ['cupón', venta({ items: [{ productId: 'prod-pan', quantity: 1 }], couponCode: 'HOLA10' })],
     [

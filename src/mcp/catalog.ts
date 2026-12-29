@@ -446,6 +446,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   send_avoqado_feedback: 'write', // reportes de fallas (hz:ef2024dc:D1): sólo /mcp libre
   set_device_cash_register: 'write',
   update_customer_contact: 'write',
+  set_discount_auto_apply_in_pos: 'write',
   set_feature_list_price: 'write',
   set_fiscal_loss: 'write',
   set_profit_coefficient: 'write',

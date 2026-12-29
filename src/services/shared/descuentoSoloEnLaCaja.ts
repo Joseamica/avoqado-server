@@ -1,0 +1,104 @@
+/**
+ * Qué descuento del catálogo puede ponerse solo en la caja (`Discount.autoApplyInPos`, hz:3d4be3d8:D3). La única respuesta, para el panel,
+ * el POS, el MCP y la lista del catálogo. Fase 1: un porcentaje de productos o de categorías, sin condiciones; lo demás lo escoge el equipo.
+ * Módulo puro. `isAutomatic` es otra cosa (la tienda en línea) y aquí no cuenta.
+ */
+import type { Prisma } from '@prisma/client'
+
+export type MotivoNoEntraSolo =
+  | 'APAGADO'
+  | 'TIPO'
+  | 'PORCENTAJE'
+  | 'ALCANCE'
+  | 'COMPRA_MINIMA'
+  | 'TOPE_DE_PESOS'
+  | 'TOPE_DE_USOS'
+  | 'CANTIDAD_MINIMA'
+  | 'GRUPO'
+  | 'APROBACION'
+  | 'CUPON'
+  | 'CLIENTES'
+  | 'REFERIDOS'
+
+/** El `select` de `Discount` que pide `motivoNoEntraSolo`. */
+export const CAMPOS_PARA_ENTRAR_SOLO = {
+  active: true,
+  type: true,
+  value: true,
+  scope: true,
+  minPurchaseAmount: true,
+  maxDiscountAmount: true,
+  maxTotalUses: true,
+  maxUsesPerCustomer: true,
+  minQuantity: true,
+  customerGroupId: true,
+  requiresApproval: true,
+  source: true,
+  couponCodes: { where: { active: true }, select: { id: true }, take: 1 },
+  customerDiscounts: { where: { active: true }, select: { id: true }, take: 1 },
+} satisfies Prisma.DiscountSelect
+
+/** `null` = puede ponerse solo. */
+export function motivoNoEntraSolo(d: Prisma.DiscountGetPayload<{ select: typeof CAMPOS_PARA_ENTRAR_SOLO }>): MotivoNoEntraSolo | null {
+  // Primero lo que cambia CÓMO se usa: de un premio, un cupón o uno de ciertos clientes sería falso decir «tu equipo lo escoge al cobrar».
+  if (d.source === 'REFERRAL_TIER') return 'REFERIDOS'
+  if (d.couponCodes.length > 0) return 'CUPON'
+  if (d.customerDiscounts.length > 0) return 'CLIENTES'
+  if (d.type !== 'PERCENTAGE') return 'TIPO'
+  const firmado = d.value.toDecimalPlaces(2) // como viaja a la caja (`loQueSeFirma`): un 99.996 llegaría como 100
+  if (firmado.lte(0) || firmado.gte(100)) return 'PORCENTAJE'
+  if (d.scope !== 'ITEM' && d.scope !== 'CATEGORY') return 'ALCANCE'
+  if (d.minPurchaseAmount?.gt(0)) return 'COMPRA_MINIMA'
+  // En los topes el 0 sí cuenta, como en el motor: rebaja $0 o ya no le quedan usos.
+  if (d.maxDiscountAmount !== null) return 'TOPE_DE_PESOS'
+  if (d.maxTotalUses !== null || d.maxUsesPerCustomer !== null) return 'TOPE_DE_USOS'
+  if ((d.minQuantity ?? 0) > 1) return 'CANTIDAD_MINIMA'
+  if (d.customerGroupId !== null) return 'GRUPO'
+  if (d.requiresApproval) return 'APROBACION'
+  // Al final: es lo único pasajero. Así quien guarda un descuento apagado se entera de lo demás antes de prenderlo.
+  if (!d.active) return 'APAGADO'
+  return null
+}
+
+export const TEXTO_NO_ENTRA_SOLO: Record<MotivoNoEntraSolo, string> = {
+  APAGADO: 'El descuento está apagado.',
+  TIPO: 'Por ahora sólo un descuento en porcentaje se pone solo en la caja: éste lo escoge tu equipo al cobrar.',
+  PORCENTAJE: 'El porcentaje debe ser mayor que 0 y menor que 100.',
+  ALCANCE: 'Por ahora sólo un descuento de productos o de categorías se pone solo en la caja: éste lo escoge tu equipo al cobrar.',
+  COMPRA_MINIMA: 'Con compra mínima todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  TOPE_DE_PESOS: 'Con un máximo en pesos todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  TOPE_DE_USOS: 'Con un tope de usos todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  CANTIDAD_MINIMA: 'Con cantidad mínima todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  GRUPO: 'Para un grupo de clientes todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  APROBACION: 'Pide la aprobación de un gerente, así que no se puede poner solo.',
+  CUPON: 'Tiene un cupón: se pone con su código.',
+  CLIENTES: 'Está asignado a clientes: se pone al elegir a uno de ellos.',
+  REFERIDOS: 'Es un premio de referidos: se pone al usar el premio.',
+}
+
+/** Cuántos descuentos marcados y activos puede tener un negocio. */
+export const TOPE_DE_AUTOMATICOS = 200
+
+/** El `select` de `Discount` que pide `loQueSeFirma`. */
+export const CAMPOS_QUE_SE_FIRMAN = {
+  id: true,
+  name: true,
+  value: true,
+  validFrom: true,
+  validUntil: true,
+  daysOfWeek: true,
+  timeFrom: true,
+  timeUntil: true,
+} satisfies Prisma.DiscountSelect
+
+/** La regla como viaja firmada a la caja. Al volver con la venta se compara contra esto mismo, para saber si el dueño cambió algo. */
+export const loQueSeFirma = (d: Prisma.DiscountGetPayload<{ select: typeof CAMPOS_QUE_SE_FIRMAN }>) => ({
+  id: d.id,
+  name: d.name,
+  value: d.value.toDecimalPlaces(2).toNumber(),
+  validFrom: d.validFrom?.toISOString() ?? null,
+  validUntil: d.validUntil?.toISOString() ?? null,
+  daysOfWeek: [...d.daysOfWeek].sort(),
+  timeFrom: d.timeFrom || null,
+  timeUntil: d.timeUntil || null,
+})

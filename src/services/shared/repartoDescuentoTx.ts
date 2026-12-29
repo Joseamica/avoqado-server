@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
 import { repartirProporcional } from '../fiscal/ivaMath'
 import { buildItemDiscountRow } from './discount.service'
+import { devolverUsoDeLaFilaQueSeQuitaEnTx, tomarFilas } from './usoDelDescuento'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
@@ -404,6 +405,14 @@ export async function recortarDescuentosDeRenglones(
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
   if (decisiones.length === 0) return resultado
+  // hz:3d4be3d8:D3: la fila que se va con su renglón devuelve el uso que ella sumó (`usoContado`, como «Quitar»). Sus `Discount` se toman
+  // en una pasada y antes de escribir cualquier fila de la cuenta (el orden de `usoDelDescuento.ts`).
+  const conUso = decisiones.filter(d => d.recorte.accion === 'RETIRAR' && d.fila.usoContado)
+  await tomarFilas(
+    tx,
+    o.venueId,
+    conUso.flatMap(d => (d.fila.discountId ? [d.fila.discountId] : [])),
+  )
   // Import dinámico: los dos módulos importan éste (ciclo).
   const { refundLoyaltyForOrderDiscount } = await import('../mobile/loyalty.mobile.service')
   const { refundStampRewardForOrderDiscount } = await import('../wallet/redeemStampReward.service')
@@ -419,6 +428,7 @@ export async function recortarDescuentosDeRenglones(
       const puntos = await refundLoyaltyForOrderDiscount(tx, o.venueId, fila, o.staffId ?? undefined)
       const premio = await refundStampRewardForOrderDiscount(tx, o.venueId, fila)
       if (o.captureBenefits) resultado.benefits!.push({ orderDiscountId: fila.id, loyaltyRefund: puntos, stampRefund: premio })
+      if (fila.usoContado) await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, o.venueId, fila, 'marca')
       await tx.orderDiscount.delete({ where: { id: fila.id } })
       impuesto = impuesto.plus(guardada)
       resultado.retiradas.push({

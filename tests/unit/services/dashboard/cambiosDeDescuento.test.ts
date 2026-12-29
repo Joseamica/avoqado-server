@@ -17,6 +17,7 @@ const descuento = {
   targetModifierIds: [] as string[],
   targetModifierGroupIds: [] as string[],
   isAutomatic: false,
+  autoApplyInPos: false,
   isStackable: false,
   applyBeforeTax: true,
   customerGroupId: 'g1' as string | null,
@@ -119,6 +120,7 @@ describe('cambiosDeDescuento', () => {
           timeUntil: null,
           requiresApproval: true,
           isAutomatic: true,
+          autoApplyInPos: true,
         },
       ),
     ).toEqual([
@@ -140,6 +142,7 @@ describe('cambiosDeDescuento', () => {
       { timeUntil: '22:00 → —' },
       { requiresApproval: true },
       { isAutomatic: true },
+      { autoApplyInPos: true },
     ])
   })
 

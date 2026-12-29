@@ -11,10 +11,12 @@ import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import AppError from '../../errors/AppError'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { cambiosDeDescuento, valorDeDescuento } from '../../services/dashboard/cambiosDeDescuento'
 import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
+import { EN_LA_CAJA_SIN_CUPON, exigirQueNoSePongaSolo } from '../../services/shared/descuentoSoloEnLaCajaTx'
 import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
 // ==========================================
@@ -134,8 +136,9 @@ export async function createCoupon(req: Request, res: Response) {
     }
 
     const coupon = await withDeadlockRetry(
-      tx =>
-        tx.couponCode.create({
+      async tx => {
+        if (active ?? true) await exigirQueNoSePongaSolo(tx, venueId, discountId, EN_LA_CAJA_SIN_CUPON)
+        return tx.couponCode.create({
           data: {
             discountId,
             code: normalizedCode,
@@ -156,7 +159,8 @@ export async function createCoupon(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'createCoupon' },
     )
 
@@ -184,6 +188,7 @@ export async function createCoupon(req: Request, res: Response) {
       },
     })
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error creating coupon (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al crear cupón' })
   }
@@ -248,8 +253,9 @@ export async function updateCoupon(req: Request, res: Response) {
     }
 
     const coupon = await withDeadlockRetry(
-      tx =>
-        tx.couponCode.update({
+      async tx => {
+        if (active) await exigirQueNoSePongaSolo(tx, venueId, existing.discountId, EN_LA_CAJA_SIN_CUPON)
+        return tx.couponCode.update({
           where: dondeEscribir(couponId, existing, cambio),
           data: {
             ...(normalizedCode !== undefined && { code: normalizedCode }),
@@ -270,7 +276,8 @@ export async function updateCoupon(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'updateCoupon' },
     )
 
@@ -298,6 +305,7 @@ export async function updateCoupon(req: Request, res: Response) {
     })
   } catch (error) {
     if (esCambioCruzado(error)) return res.status(409).json({ success: false, message: CAMBIO_CRUZADO })
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error updating coupon (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al actualizar cupón' })
   }

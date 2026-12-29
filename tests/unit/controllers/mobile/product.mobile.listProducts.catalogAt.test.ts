@@ -12,6 +12,7 @@ const PRODUCTO = { id: 'p1', name: 'Café', price: 45, trackInventory: false, in
 
 describe('GET /mobile/venues/:venueId/products — catalogAt', () => {
   beforeEach(() => {
+    prismaMock.discount.findMany.mockResolvedValue([])
     jest.useFakeTimers()
     jest.setSystemTime(new Date('2026-10-17T18:00:00.000Z'))
   })
@@ -49,7 +50,7 @@ describe('GET /mobile/venues/:venueId/products — catalogAt', () => {
     await listProducts({ params: { venueId: 'v1' } } as any, res, jest.fn())
 
     const body = res.json.mock.calls[0][0]
-    expect(Object.keys(body).sort()).toEqual(['catalogAt', 'data', 'success'])
+    expect(Object.keys(body).sort()).toEqual(['automaticos', 'catalogAt', 'data', 'success'])
     expect(body.success).toBe(true)
     expect(body.data).toHaveLength(1)
     expect(body.data[0]).toEqual(expect.objectContaining({ id: 'p1', name: 'Café', price: 45 }))

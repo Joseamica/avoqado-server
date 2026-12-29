@@ -168,7 +168,8 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
     // `venueId` es opcional: sólo lo manda el POS cuando el usuario CAMBIA de
     // local, para que la sesión renovada quede atada al local nuevo. Sin él, el
     // refresh conserva el venue que ya traía — nunca lo muda por su cuenta.
-    const { refreshToken, venueId } = req.body
+    // `sucursalDeLaCaja` (hz:4c6cc82a:D19, opcional) la manda la caja en CADA renovación automática: dónde está trabajando.
+    const { refreshToken, venueId, sucursalDeLaCaja } = req.body
 
     if (!refreshToken) {
       return res.status(400).json({
@@ -177,7 +178,13 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       })
     }
 
-    const result = await authMobileService.refreshAccessToken(refreshToken, venueId, puedeElegirSucursal(req), ipDelCliente(req))
+    const result = await authMobileService.refreshAccessToken(
+      refreshToken,
+      venueId,
+      puedeElegirSucursal(req),
+      ipDelCliente(req),
+      typeof sucursalDeLaCaja === 'string' && sucursalDeLaCaja ? sucursalDeLaCaja : undefined,
+    )
 
     // Cambio de local: el aparato se da de alta en el NUEVO antes de contestar. El refresco de cada 10 min
     // (sin `venueId`) no lo necesita: el aparato ya existe y lo mantiene el registro pasivo.
