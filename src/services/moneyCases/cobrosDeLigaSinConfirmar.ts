@@ -54,6 +54,20 @@ export async function abrirCasosDeCobrosSinConfirmar(
   )
 }
 
+/** Una persona ya revisó ese cobro y lo cerró: como el caso no se reabre, su formulario no debe mandar otro. */
+export async function loCerroUnaPersona(db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>, sessionId: string): Promise<boolean> {
+  const caso = await db.moneyAnomaly.findFirst({
+    where: {
+      stripeEventId: `${LLAVE}${sessionId}`,
+      category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
+      resolvedAt: { not: null },
+      resolvedBy: { not: 'SYSTEM' },
+    },
+    select: { id: true },
+  })
+  return !!caso
+}
+
 export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClient, '$executeRaw'>, now: Date): Promise<number> {
   return db.$executeRaw`
     UPDATE "MoneyAnomaly" m

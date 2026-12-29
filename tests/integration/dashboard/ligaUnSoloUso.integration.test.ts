@@ -770,6 +770,38 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
     })
 
+    it('🔴 una persona cerró el caso porque no entró: ese formulario ya no manda otro cobro', async () => {
+      const { liga, a } = await enDuda()
+      await barrer(16)
+      await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy: 'staff' } })
+      await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+      expect(mockMpCrear).toHaveBeenCalledTimes(1)
+      expect((await sesion(a)).status).toBe('CHARGING')
+      // Un aviso tardío del cobro anterior sí se registra.
+      siCobro(a)
+      await barrer(32)
+      expect(await ventas()).toBe(1)
+    })
+
+    it('regresión: con el caso todavía abierto, el mismo cliente sí puede repetir su mismo envío', async () => {
+      const { liga, a } = await enDuda()
+      await barrer(16)
+      await pagar(liga.shortCode, a)
+      expect([mockMpCrear.mock.calls.length, await ventas()]).toEqual([2, 1])
+    })
+
+    it('🔴 «en revisión» al momento en un formulario de hace más de un mes: el barrido lo sigue y registra la venta', async () => {
+      const liga = await crearLiga('MERCADO_PAGO')
+      const a = await abrir(liga.shortCode)
+      await prisma.checkoutSession.update({ where: { sessionId: a }, data: { createdAt: new Date(Date.now() - 45 * 24 * 60 * 60_000) } })
+      const pago = siCobro(a)
+      mockMpCrear.mockResolvedValueOnce({ ...pago, status: 'in_process', status_detail: 'x' })
+      await pagar(liga.shortCode, a)
+      expect(await ventas()).toBe(0)
+      await barrer(16)
+      expect(await ventas()).toBe(1)
+    })
+
     it('🔴 muchas que MP no contesta no le quitan su turno a las demás', async () => {
       const { a } = await enDuda()
       const { ecommerceMerchantId, paymentLinkId, amount, expiresAt } = await sesion(a)

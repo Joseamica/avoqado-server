@@ -14,6 +14,7 @@ import type { CheckoutStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { loCerroUnaPersona } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -158,7 +159,7 @@ export async function abrirPagoDeStripe(
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
  */
 export async function reclamarCobro(
-  sesion: { id: string; paymentLinkId: string; status: CheckoutStatus; updatedAt: Date },
+  sesion: { id: string; sessionId: string; paymentLinkId: string; status: CheckoutStatus; updatedAt: Date },
   mp?: { cuenta: string; metadata: Prisma.JsonValue; pudoCobrar: boolean },
 ): Promise<Date> {
   const anotada = cuentaDeMp(mp?.metadata)
@@ -175,6 +176,7 @@ export async function reclamarCobro(
         },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
+      if (mp?.pudoCobrar && (await loCerroUnaPersona(tx, sesion.sessionId))) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
       const motivo = await porQueNoSeCobra(tx, sesion, !!mp && !!anotada && anotada !== mp.cuenta)
       if (!motivo) return { marca }
       if (mp?.pudoCobrar) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')

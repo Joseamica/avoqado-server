@@ -141,7 +141,7 @@ export class MercadoPagoCierrePerdidoJob {
               AND cs."mpPaymentId" IS NOT NULL
               AND cs."status" <> 'FAILED'
               AND em."providerMerchantId" IS NOT NULL
-              AND cs."createdAt" >= ${utcTs(desde)}
+              AND (cs."createdAt" >= ${utcTs(desde)} OR (cs."paymentLinkId" IS NOT NULL AND cs."updatedAt" >= ${utcTs(desde)}))
               AND cs."updatedAt" < ${utcTs(new Date(now.getTime() - ESPACIADO_SESION_MS))}
               AND NOT EXISTS (
                 SELECT 1 FROM "MercadoPagoWebhookEvent" e
