@@ -96,6 +96,7 @@ import { politicaConQueReservo } from '@/services/reservation/politicaConQueRese
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
 import { diaDeLaSemana, nocheDelDia } from '@/services/reservation/ratoAbierto'
+import { mesaEnLinea, recibeMesas } from '@/services/reservation/salonDeMesas'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -719,9 +720,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // the widget hides those money surfaces (free booking still works) so the
     // customer never sees a "pay"/"buy" button that would just dead-end at
     // checkout. Single source of truth: canVenueChargeOnline (Stripe Connect today).
-    const [canCharge, reservationsEntitled, horarioDelDueno] = await Promise.all([
+    const [canCharge, reservationsEntitled, tableBooking, horarioDelDueno] = await Promise.all([
       canVenueChargeOnline(venue.id),
       venueHasFeatureAccess(venue.id, 'RESERVATIONS'),
+      mesaEnLinea(prisma, venue, settings),
       horarioPuestoPorElNegocio(venue.id, settings.operatingHours),
     ])
     const bookingCapabilities = buildReservationBookingCapabilities({
@@ -753,6 +755,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // Whether the venue can collect money online (has a chargeable e-commerce
       // rail). Widget gate for the pre-pay step + credit-pack storefront.
       canCharge,
+      // hz:dfe25992:D22: reservas de MESA en línea. `maxPartySize` es su mesa más grande, o null si sólo tiene «Máximo por horario».
+      // `tableBooking: null` = su giro recibe mesas, pero no las ofrece en línea. En otro giro el campo no viene: una estética sin servicios
+      // sí da horas. Quien no lo conoce, sigue como antes.
+      ...(recibeMesas(venue.type) ? { tableBooking } : {}),
       // Scheduling window — exposed so the date picker caps exactly at the
       // venue's booking horizon instead of a hardcoded default. The server
       // already enforces these (enforceBookingWindow); exposing them keeps the
@@ -970,6 +976,11 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       return res.json({ date, slots: merged })
     }
 
+    // hz:dfe25992:D22: sin servicio, en un giro que recibe mesas, se pregunta por una MESA. Si no la recibe en línea, guardarla da 400.
+    if (!leadProductId && recibeMesas(venue.type) && !(await mesaEnLinea(prisma, venue, settings))) {
+      return res.json({ date, slots: [] })
+    }
+
     // Branch 3 (default): operating-hours availability for appointments / services.
     const slots = await availabilityService.getAvailableSlots(
       venue.id,
@@ -983,6 +994,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         includeFull,
         windowSemantics,
         serviceDay,
+        personasDeLaClienta: partySize !== undefined ? Number(partySize) : 1,
       },
       settings,
       tz,

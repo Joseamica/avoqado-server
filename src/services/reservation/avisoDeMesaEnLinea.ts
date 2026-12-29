@@ -3,14 +3,14 @@
  * cancela. Campana a gerencia, RECEPCIÓN y caja (quien puede ver y cambiar reservas); correo además si la hora es en menos de 24 h.
  * Citas y clases no avisan: ahí la profesionista vive en su agenda. Reúsa la entrega de `noShowNotices.service`.
  */
-import { NotificationPriority, NotificationType, type ReservationStatus, StaffRole, VenueType } from '@prisma/client'
+import { NotificationPriority, NotificationType, type ReservationStatus, StaffRole } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { zonaValida } from '@/utils/datetime'
-import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { destinatarios, entregar, nombreCorto } from '@/services/reservation/noShowNotices.service'
+import { recibeMesas } from '@/services/reservation/salonDeMesas'
 
 export type MovimientoDeMesa =
   | { tipo: 'NUEVA' }
@@ -21,10 +21,6 @@ export type MovimientoDeMesa =
 const VIVAS: ReservationStatus[] = ['PENDING', 'CONFIRMED']
 
 const PRONTO_MS = 24 * 60 * 60_000
-
-/** Los giros que reservan MESA (la misma regla que el cupo de mesas, D22). En una estética o una clínica diría «mesa» de una cita. */
-const recibeMesas = (tipo: VenueType) =>
-  categoryOfVenueType(tipo) === 'FOOD_SERVICE' || tipo === VenueType.HOTEL_RESTAURANT || tipo === VenueType.NIGHTCLUB
 
 /**
  * Por reserva, lo último que falta entregar. Los correos salen todos y en el orden en que pasaron las cosas, aunque uno se atore

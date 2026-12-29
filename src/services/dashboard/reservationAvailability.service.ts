@@ -18,6 +18,19 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
+import {
+  alMaximo,
+  esDeMesa,
+  duraSuMesa,
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  minutosAntesDeCerrar,
+  minutosDeMesa,
+  quedaLugar,
+  recibeMesas,
+  type Salon,
+} from '../reservation/salonDeMesas'
 
 // ==========================================
 // AVAILABILITY ENGINE — Slot calculation + conflict detection
@@ -101,13 +114,29 @@ async function apartadosVivos(
       expiresAt: true,
       productIds: true,
       heldForReservationId: true,
-      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+      heldForReservation: { select: { status: true, product: { select: { type: true } }, venue: { select: { type: true } } } },
       reservationCheckout: { select: { id: true } },
     },
   })
-  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
+  // hz:bea1acdf:D2 y hz:dfe25992:D41: quien cambia de hora sólo su evento o su mesa no ocupa el lugar de una cita. Es de mesa si el giro
+  // recibe mesas y ninguno de sus servicios es una cita, no sólo el primero.
+  const sinCitaAlFrente = filas.filter(
+    ({ heldForReservation: suya }) => recibeMesas(suya?.venue?.type) && suya?.product?.type !== 'APPOINTMENTS_SERVICE',
+  )
+  const servicios = [...new Set(sinCitaAlFrente.flatMap(hold => hold.productIds))]
+  const citas = servicios.length
+    ? await client.product.findMany({
+        where: { venueId: args.venueId, id: { in: servicios }, type: 'APPOINTMENTS_SERVICE' },
+        select: { id: true },
+        take: servicios.length,
+      })
+    : []
+  const deMesa = new Set(sinCitaAlFrente.filter(hold => !citas.some(cita => hold.productIds.includes(cita.id))))
   const vivos = filas.filter(
-    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+    hold =>
+      hold.heldForReservation?.product?.type !== 'EVENT' &&
+      !deMesa.has(hold) &&
+      isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
   )
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
@@ -185,9 +214,9 @@ export interface SlotOptions {
    */
   excludeReservationId?: string
   /**
-   * D110: el aviso mínimo (`minNoticeMin`) es regla de las reservas EN LÍNEA (como Square: «Appointments must be made in
-   * advance» vive en Online Booking). El panel lo pide para el personal, que sí puede agendar a quien llega «ya». Lo que
-   * ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
+   * D110: el aviso mínimo (`minNoticeMin`) y el máximo de días son reglas de las reservas EN LÍNEA (como Square: «Appointments
+   * must be made in advance» vive en Online Booking). El panel lo pide para el personal, que sí puede agendar a quien llega
+   * «ya». Lo que ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
    */
   ignoreMinNotice?: boolean
   /**
@@ -201,7 +230,12 @@ export interface SlotOptions {
    * fecha elegida, y con la noche completa guardarían la 1:00 a. m. un día antes.
    */
   serviceDay?: boolean
+
   /**
+   * hz:dfe25992:D22: pregunta la CLIENTA (la página de reservas o su liga «Cambiar horario»), para un grupo de tantas personas. Sólo cambia
+   * algo en una reserva de MESA: la hora sale si queda lugar para su grupo. Al personal se le dice qué mesas quedan, pero puede sentar de
+   * más.
+   *
    * hz:bea1acdf:D2: las personas de la reserva que se cambia de hora (desde la liga o en el panel), para el cupo de sus eventos. No es
    * `partySize`, que además filtra las mesas de una cita normal. Lo pone el controlador, nunca una consulta pública.
    */
@@ -288,6 +322,27 @@ export async function getAvailableSlots(
     })
     defaultDuration = canonicalBaseMin === null ? requested : Math.max(requested, canonicalBaseMin)
   }
+  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita o clase suya pregunta por una MESA. A la CLIENTA, cuánto la
+  // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar. RECEPCIÓN ve también esas horas, aunque la
+  // reserva que apunta acabe después del cierre.
+  const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
+  const conMesas = recibeMesas(tipo)
+  const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
+  // El panel también manda `personasDeLaClienta` al cambiar de hora un evento (hz:bea1acdf:D2), y ahí pregunta el personal.
+  const clienta = options.ignoreMinNotice ? undefined : options.personasDeLaClienta
+  const minutos = moduleConfig?.scheduling?.tableDurationMin
+  const recibeEnLinea =
+    conMesas &&
+    (clienta !== undefined ||
+      (normalizedSettings.publicBooking.enabled && !!(await mesaEnLinea(prisma, { id: venueId, type: tipo }, normalizedSettings))))
+  let antesDeCerrar = defaultDuration
+  if (deMesa && clienta !== undefined) {
+    if (options.fixedDurationMin === undefined) defaultDuration = minutosDeMesa(minutos, clienta)
+    antesDeCerrar = minutosAntesDeCerrar(duraSuMesa(defaultDuration, minutos, clienta))
+  } else if (deMesa && recibeEnLinea) {
+    antesDeCerrar = Math.min(defaultDuration, minutosAntesDeCerrar(minutosDeMesa(minutos, options.partySize ?? 1)))
+  }
+
   const requestedBufferAfterMin =
     canonicalBufferAfterMin ?? (await resolveBufferAfterMin(prisma, { venueId, productIds: canonicalProductIds }))
   const onlineCapacityPercent = moduleConfig?.scheduling?.onlineCapacityPercent ?? 100
@@ -318,7 +373,7 @@ export async function getAvailableSlots(
   const slotStarts: Date[] = []
   for (const turno of turnos) {
     const cursor = new Date(turno.startsAt)
-    while (cursor.getTime() + defaultDuration * 60000 <= turno.endsAt.getTime()) {
+    while (cursor.getTime() + antesDeCerrar * 60000 <= turno.endsAt.getTime()) {
       if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
         if (turno.entero || formatInTimeZone(cursor, venueTimezone, 'yyyy-MM-dd') === dateStr) slotStarts.push(new Date(cursor))
       }
@@ -391,6 +446,14 @@ export async function getAvailableSlots(
         }),
   ])
 
+  // hz:dfe25992:D22: una reserva en línea no trae mesa puesta, así que «libre» no es «nadie la tiene puesta» sino «se le puede dar sin
+  // quitársela a nadie». Al personal se le enseñan mesas también al apuntar una cita.
+  let salon: Salon | null = null
+  if (conMesas && (deMesa || clienta === undefined)) {
+    const enLinea = recibeEnLinea ? { minutos, ahora: checkedAt, personal: clienta === undefined } : undefined
+    salon = await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
+  }
+
   // hz:bea1acdf:D2: el cupo de cada evento que se pide, los mismos que revisa el guardado: todos, y si RECEPCIÓN crea, sólo el primero.
   const pedidos: { id: string; type: string; eventCapacity: number | null }[] = []
   let productType: string | null = null
@@ -424,7 +487,7 @@ export async function getAvailableSlots(
   // ClassSession.capacity, so we skip the lookup for them (and explicitly
   // filter classSessionId:null in case a future feature adds class-side
   // holds — those should not bleed into appointment availability).
-  const isAppointment = productType === 'APPOINTMENTS_SERVICE'
+  const isAppointment = productType === 'APPOINTMENTS_SERVICE' && !deMesa
   const activeHolds =
     isAppointment || staffAware
       ? await apartadosVivos(prisma, {
@@ -487,8 +550,9 @@ export async function getAvailableSlots(
   // when tables.length === 0, and pacingMax defaults to null. Without this
   // floor of 1, /availability happily offered the SAME slot to N customers
   // and the controller happily wrote N CONFIRMED reservations for it.
-  // Restaurants with tables keep null = unlimited; table assignment is
-  // their gate. Venues can opt back to overbooking by setting an explicit
+  // Table bookings keep null = unlimited here (hz:dfe25992:D22): the customer is
+  // capped by the table count (`quedaLugar`, below); staff are not capped.
+  // Venues can opt back to overbooking by setting an explicit
   // pacingMaxPerSlot (e.g. 3 for a studio with 3 cabins).
   const effectivePacing = staffAware
     ? (pacingMax ?? Number.POSITIVE_INFINITY)
@@ -519,19 +583,26 @@ export async function getAvailableSlots(
     // only considered when the caller asked for a specific staff member;
     // venue-master blocks always apply.
     const overlappingExternal = externalBlocks.some(b => b.startsAt < slotBlockedEnd && b.endsAt > slotStart)
+    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas }
     if (overlappingExternal) {
       continue
     }
+    // hz:dfe25992:D22: la hora que da la página también le sale a RECEPCIÓN, aunque la que ella apunta dure más que la mesa de la CLIENTA o no
+    // haya mesa que ponerle: se guarda sin mesa, igual. Menos la que se cruza con un bloqueo de calendario (arriba): ésa no se deja guardar.
+    const laDaLaPagina = () =>
+      !!salon && deMesa && recibeEnLinea && clienta === undefined && quedaLugar(salon, pacingMax, { ...enEsteRato, fin: enEsteRato.inicio })
 
     // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it. El máximo nunca pasa
     // de la suma: sólo se calcula si la suma ya llenaría la hora.
     const tocan = isAppointment || staffAware ? [...overlappingAppointments, ...overlappingHolds] : overlapping
     const cuentaALaVez = isAppointment || staffAware || productType === 'EVENT'
     const pacingFull =
-      effectivePacing !== null &&
-      tocan.length >= effectivePacing &&
-      (!cuentaALaVez || maximoALaVez(tocan.map(r => ocupa(r))) >= effectivePacing)
-    if (!staffAware && pacingFull) {
+      salon && deMesa && !staffAware
+        ? alMaximo(salon, pacingMax, enEsteRato)
+        : effectivePacing !== null &&
+          tocan.length >= effectivePacing &&
+          (!cuentaALaVez || maximoALaVez(tocan.map(r => ocupa(r))) >= effectivePacing)
+    if (!staffAware && pacingFull && !laDaLaPagina()) {
       continue
     }
 
@@ -545,25 +616,33 @@ export async function getAvailableSlots(
 
     // Table availability
     let slotAvailableTables = tables
-    if (options.tableId) {
+    const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
+    // Con el máximo lleno en todo su rato no hay mesa que dar, aunque sobren
+    const estaLibre = (id: string) =>
+      salon && deMesa ? !(recibeEnLinea && pacingFull) && mesaLibre(salon, id, enEsteRato) : !bookedTableIds.has(id)
+    if (salon && clienta !== undefined) {
+      if (!quedaLugar(salon, pacingMax, enEsteRato)) continue
+      slotAvailableTables = [] // su página no enseña mesas
+    } else if (options.tableId) {
       // Check specific table
-      const tableConflict = overlapping.some(r => r.tableId === options.tableId)
-      if (tableConflict) continue
+      if (!estaLibre(options.tableId)) continue
       slotAvailableTables = tables.filter(
         table => table.id === options.tableId && (!staffAware || options.partySize === undefined || table.capacity >= options.partySize),
       )
       if (staffAware && slotAvailableTables.length === 0) continue
     } else if (options.partySize) {
       // Find tables with sufficient capacity that aren't booked
-      const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && !bookedTableIds.has(t.id))
-      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
-      if (tables.length > 0 && slotAvailableTables.length === 0) continue
+      slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
+      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity. Y hz:dfe25992:D41: el masaje de un
+      // hotel tampoco depende de las mesas de su restaurante.
+      const pideMesa = deMesa || !conMesas
+      if (pideMesa && tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
     } else {
       // No specific table or party size — still filter out booked tables
-      const bookedTableIds = new Set(overlapping.map(r => r.tableId).filter(Boolean))
-      slotAvailableTables = tables.filter(t => !bookedTableIds.has(t.id))
+      slotAvailableTables = tables.filter(t => estaLibre(t.id))
     }
+    // La hora de una cita no depende de las mesas, pero tampoco se le enseña libre la que ya le toca a un grupo.
+    if (salon && !deMesa) slotAvailableTables = slotAvailableTables.filter(t => mesaLibre(salon, t.id, enEsteRato))
 
     // Staff availability
     let slotAvailableStaff

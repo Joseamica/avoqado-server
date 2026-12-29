@@ -1,4 +1,5 @@
 import { ANTICIPO_DE_LA_CITA, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
+import { decirCuantosSonEnTx, juntarCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import {
   esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
@@ -4562,6 +4563,7 @@ export async function updateOrderDetailsInTransaction(
   // Cambiar el conteo de comensales puede disparar (o retirar) el cargo
   // automático por grupo — el cargo debe seguir al conteo, no quedarse pegado.
   if (input.covers != null) {
+    await decirCuantosSonEnTx(tx, venueId, orderId, input.covers)
     const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
     await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, charges)
   }
@@ -6136,6 +6138,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
+        divididaDeId: source.id,
         cobrosPorServicioQuitados,
         customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
@@ -6557,6 +6560,8 @@ export async function mergeOrdersInTransaction(
     await tx.orderServiceCharge.updateMany({ where: { id: { in: cargosQuePasan.map(c => c.id) } }, data: { orderId: target.id } })
   }
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
+  // hz:dfe25992:D22: cuántos hay en la mesa. «Deshacer» no junta a nadie: es la misma cuenta.
+  if (!separacion) await juntarCuantosSonEnTx(tx, venueId, target.id, source.id)
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
   // positivo: un negativo viejo (el motor de antes de D16) no le baja la deuda al destino.

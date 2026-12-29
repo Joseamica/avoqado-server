@@ -93,6 +93,8 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
     ;(prismaMock as any).$executeRaw = jest.fn().mockResolvedValue(0)
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null) // defaults: defaultDurationMin 60
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
     jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     prismaMock.product.findFirst.mockResolvedValue(service(manicureId, 90) as any)
