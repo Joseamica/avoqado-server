@@ -29,6 +29,10 @@ const mockGenExpensePolicies = jest.fn()
 const mockGetDiot = jest.fn()
 const mockRegisterFixedAsset = jest.fn()
 const mockDisposeFixedAsset = jest.fn()
+const mockSetRetention = jest.fn()
+let mockYaCapturada = true
+let mockSinRfc = false
+const mockSetLoss = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: jest.fn(), requirePermission: (...a: unknown[]) => mockRequirePermission(...(a as [])) }),
@@ -70,6 +74,11 @@ jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
   markExpensePaid: (...a: unknown[]) => mockMarkExpensePaid(...(a as [])),
 }))
+jest.mock('@/services/fiscal/salesRetention.service', () => ({
+  getSalesRetention: async () => ({ hasEntry: mockYaCapturada, needsFiscalSetup: mockSinRfc }),
+  setSalesRetention: (...a: unknown[]) => mockSetRetention(...(a as [])),
+}))
+jest.mock('@/services/fiscal/fiscalLoss.service', () => ({ setFiscalLoss: (...a: unknown[]) => mockSetLoss(...(a as [])) }))
 jest.mock('@/services/fiscal/diot.service', () => ({
   getDiot: (...a: unknown[]) => mockGetDiot(...(a as [])),
 }))
@@ -1415,5 +1424,45 @@ it('payroll_run sin empleados de esa periodicidad no dice que quedó (Codex r4 #
     ok: false,
     polizaPosteada: false,
     error: expect.stringContaining('no hay empleados activos con pago MENSUAL'),
+  })
+})
+
+describe('set_sales_retention y set_fiscal_loss: lo que el usuario no dijo no se manda, y se conserva', () => {
+  it('🔴 «me retuvieron $30 de ISR» no pone en $0 el IVA retenido ni borra la nota', async () => {
+    mockYaCapturada = true
+    mockSetRetention.mockResolvedValue({ period: '2026-12', isrRetenidoCents: 3000, ivaRetenidoCents: 8000, note: null })
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 }))
+    expect(mockSetRetention).toHaveBeenCalledWith('v1', '2026-12', { isrRetenidoCents: 3000 }, 'staff-1')
+    expect(esquemas.get('set_sales_retention')!.ivaRetenido.safeParse(undefined).success).toBe(true)
+    expect(out).toMatchObject({ ok: true, isrRetenido: 30, ivaRetenido: 80 })
+  })
+  it.each([
+    ['sin ningún importe', true, {}],
+    ['con sólo una nota', true, { nota: 'Falta la constancia' }],
+    ['la primera vez del mes con un solo impuesto: el otro no se da por $0', false, { isrRetenido: 30 }],
+  ])('🔴 %s pregunta y no guarda', async (_caso, yaCapturada, args) => {
+    mockYaCapturada = yaCapturada
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', ...args }))
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/pregunta/) })
+    expect(mockSetRetention).not.toHaveBeenCalled()
+  })
+  it('sin RFC configurado no pregunta el otro impuesto: dice lo que falta', async () => {
+    mockYaCapturada = false
+    mockSinRfc = true
+    mockSetRetention.mockRejectedValue(new BadRequestError('La sucursal no tiene RFC/emisor configurado.'))
+    await expect(call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 })).rejects.toThrow(/RFC/)
+    mockSinRfc = false
+  })
+  it('la primera vez del mes con los dos importes sí guarda', async () => {
+    mockYaCapturada = false
+    mockSetRetention.mockResolvedValue({ period: '2026-12', isrRetenidoCents: 3000, ivaRetenidoCents: 0, note: null })
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30, ivaRetenido: 0 }))
+    expect(out.ok).toBe(true)
+    expect(mockSetRetention).toHaveBeenCalledWith('v1', '2026-12', { isrRetenidoCents: 3000, ivaRetenidoCents: 0 }, 'staff-1')
+  })
+  it('un saldo de pérdidas sin nota conserva la que había', async () => {
+    mockSetLoss.mockResolvedValue({ pendingCents: 50_000_00 })
+    await call('set_fiscal_loss', { venueId: 'v1', saldo: 50000 })
+    expect(mockSetLoss).toHaveBeenCalledWith('v1', { pendingCents: 50_000_00 }, 'staff-1')
   })
 })

@@ -228,19 +228,19 @@ function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
       }.`,
     )
   }
-  if (ivaCents && !iva16BaseCents && !iva8BaseCents) {
-    throw new BadRequestError(
-      `Pusiste ${formatMoney(ivaCents)} de IVA, pero nada comprado al 16 % ni al 8 %. Revisa a qué tasa fue la compra.`,
-    )
-  }
   // Con compras a las dos tasas, cuánto IVA fue a cada una sólo lo dice la factura. Con una, todo es de ésa.
   const lasDos = iva16BaseCents > 0 && iva8BaseCents > 0
   if (lasDos && input.iva8Cents === undefined) {
     throw new BadRequestError('Compraste al 16 % y al 8 %: di también cuánto IVA fue al 8 %, como viene en tu factura.')
   }
-  const iva8Cents = lasDos ? (input.iva8Cents ?? 0) : iva8BaseCents ? ivaCents : 0
+  const iva8Cents = input.iva8Cents ?? (iva8BaseCents ? ivaCents : 0)
+  const iva16Cents = ivaCents - iva8Cents
+  const sinCompra = (iva: number, tasas: string) =>
+    new BadRequestError(`Pusiste ${formatMoney(iva)} de IVA, pero nada comprado ${tasas}. Revisa a qué tasa fue la compra.`)
+  if (iva16Cents && !iva16BaseCents) throw sinCompra(iva16Cents, iva8BaseCents ? 'al 16 %' : 'al 16 % ni al 8 %')
+  if (iva8Cents && !iva8BaseCents) throw sinCompra(iva8Cents, 'al 8 %')
   const [toca16, toca8] = [Math.round(iva16BaseCents * 0.16), Math.round(iva8BaseCents * 0.08)]
-  const noVa = [ivaCents - toca16 - toca8, iva8Cents - toca8, ivaCents - iva8Cents - toca16].some(d => Math.abs(d) > 1)
+  const noVa = [ivaCents - toca16 - toca8, iva8Cents - toca8, iva16Cents - toca16].some(d => Math.abs(d) > 1)
   if (noVa && !input.ivaComoEnLaFactura) {
     const serian = [iva16BaseCents && `${formatMoney(toca16)} al 16 %`, iva8BaseCents && `${formatMoney(toca8)} al 8 %`].filter(Boolean)
     throw new BadRequestError(
@@ -249,7 +249,7 @@ function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
       }. Revisa el IVA o a qué tasa fue cada compra; si así viene en tu factura, confírmalo.`,
     )
   }
-  return { iva16Cents: ivaCents - iva8Cents, iva8Cents, iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
+  return { iva16Cents, iva8Cents, iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
 }
 
 /** Clave de deduplicación: el folio fiscal (UUID) si existe; si no, una composición estable. */
