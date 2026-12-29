@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '../../../src/app'
 import { issueMcpToken, MCP_AUDIENCE, MCP_DIRECTORY_AUDIENCE } from '../../../src/mcp/mcpToken'
+import * as acceso from '../../../src/services/access/sesionDeSuperadmin'
 import * as cortes from '../../../src/utils/passwordChangeGuard'
 
 /**
@@ -45,13 +46,14 @@ describe.each([
   ['/mcp/directory', 'directory', MCP_DIRECTORY_AUDIENCE],
 ] as const)('%s — un pase que ya no sirve pide renovar, no dice «error interno»', (endpoint, profile, audience) => {
   const llave = process.env.ACCESS_TOKEN_SECRET
-  beforeAll(() => {
+  let superadmin: jest.SpyInstance
+  // Todo lo que viene después de leer el pase contesta bien: así cada prueba falla por UNA sola causa.
+  beforeEach(() => {
     process.env.ACCESS_TOKEN_SECRET = 'llave-de-prueba'
+    jest.spyOn(cortes, 'motivoDeSesionInvalidada').mockResolvedValue(null)
+    superadmin = jest.spyOn(acceso, 'esPersonaSuperadmin').mockResolvedValue(false)
   })
-  afterEach(() => {
-    process.env.ACCESS_TOKEN_SECRET = 'llave-de-prueba'
-    jest.restoreAllMocks()
-  })
+  afterEach(() => jest.restoreAllMocks())
   afterAll(() => {
     if (llave === undefined) delete process.env.ACCESS_TOKEN_SECRET
     else process.env.ACCESS_TOKEN_SECRET = llave
@@ -78,18 +80,35 @@ describe.each([
     expect(res.headers['www-authenticate']).toContain(`/.well-known/oauth-protected-resource${endpoint}"`)
   })
 
-  it('una falla NUESTRA sigue siendo 500: sin la llave configurada o con la base caída', async () => {
+  it('sin la llave del SERVIDOR sigue siendo 500: no es culpa del pase', async () => {
     const bueno = pase(3600)
-    jest.spyOn(cortes, 'motivoDeSesionInvalidada').mockRejectedValue(new Error('base caída'))
-    expect((await llamar(bueno)).status).toBe(500)
     delete process.env.ACCESS_TOKEN_SECRET
-    expect((await llamar(bueno)).status).toBe(500)
+    const res = await llamar(bueno)
+    expect(res.status).toBe(500)
+    expect(res.headers['www-authenticate']).toBeUndefined()
+    expect(superadmin).not.toHaveBeenCalled() // truena al leer el pase, no después
   })
 
-  it('REGRESIÓN — un pase vigente pasa la entrada', async () => {
-    jest.spyOn(cortes, 'motivoDeSesionInvalidada').mockResolvedValue(null)
+  it('con la base caída después de leer un pase bueno sigue siendo 500', async () => {
+    superadmin.mockRejectedValue(new Error('base caída'))
     const res = await llamar(pase(3600))
-    expect(res.status).not.toBe(401)
+    expect(res.status).toBe(500)
     expect(res.headers['www-authenticate']).toBeUndefined()
+    expect(superadmin).toHaveBeenCalledWith('s1')
+  })
+
+  it('REGRESIÓN — un pase vigente entra y el asistente se conecta (200)', async () => {
+    const res = await request(app)
+      .post(endpoint)
+      .set('Authorization', `Bearer ${pase(3600)}`)
+      .set('Accept', 'application/json, text/event-stream')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'prueba', version: '1' } },
+      })
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('"serverInfo"')
   })
 })
