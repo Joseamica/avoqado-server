@@ -2423,10 +2423,12 @@ function camposDeTalla(productData: FilaImport, ctx: { porCantidad: boolean; dis
   const gtin = productData.gtin?.trim()
   return {
     price: productData.price,
-    cost: productData.cost ?? null,
     displayOrder: ctx.displayOrder,
-    tags: productData.tags || [],
-    allergens: productData.allergens || [],
+    // Sin valor (undefined) la columna no se toca: el archivo básico no trae costo, etiquetas ni alérgenos, y re-importar precios los
+    // borraba (hz:274c81db:D1).
+    cost: productData.cost,
+    tags: productData.tags,
+    allergens: productData.allergens,
     // Ausente ≠ null: re-importar precios no puede borrar la duración
     // ya configurada y desconfigurar la agenda del local.
     ...(productData.duration !== undefined ? { duration: productData.duration } : {}),
@@ -3190,7 +3192,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   ? {}
                   : {
                       name: productData.name,
-                      description: productData.description || null,
+                      // Sin la columna no se toca; vacía ('') se vacía, como siempre (hz:274c81db:D1).
+                      description: productData.description === undefined ? undefined : productData.description || null,
                       type: tipo,
                       categoryId: category.id,
                       ...(productData.imageUrl ? { imageUrl: productData.imageUrl } : {}),
