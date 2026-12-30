@@ -639,9 +639,11 @@ describe('los archivos: Excel, CSV y PDF (Codex r3 #4)', () => {
       // vacías y termina en «…» (0x85) las que no caben en su columna.
       const filas = (await bajar(ruta, 'csv')) as Record<string, string>[]
       const esperadas = [...Object.keys(filas[0]), ...filas.flatMap(f => Object.values(f).filter(v => v !== ''))]
-      const celdas = (sin as string[]).slice(1).map(c => c.replace(/\x85$/, '').trim())
+      const celdas = (sin as string[]).slice(1).map(c => c.trim())
       expect(celdas).toHaveLength(esperadas.length)
-      expect(celdas.filter((c, n) => !c || !esperadas[n].startsWith(c))).toEqual([])
+      // Sólo la que termina en «…» puede venir recortada: un «8» donde iba «80» es otra cantidad (Codex r5 #5).
+      const esLaMisma = (c: string, e: string) => (/.\x85$/.test(c) ? e.startsWith(c.slice(0, -1).trimEnd()) : c === e.trim())
+      expect(celdas.map((c, n) => [c, esperadas[n]]).filter(([c, e]) => !esLaMisma(c, e))).toEqual([])
     },
   )
 })

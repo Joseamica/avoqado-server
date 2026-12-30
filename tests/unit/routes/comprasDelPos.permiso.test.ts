@@ -12,6 +12,7 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 
+import { exigirVerCostos } from '@/middlewares/ocultarCostos.middleware'
 import mobileRouter from '@/routes/mobile.routes'
 import * as comprasDelPos from '@/controllers/mobile/purchase-order.mobile.controller'
 import inventarioDelPanel from '@/routes/dashboard/inventory.routes' // montado en /venues/:venueId/inventory
@@ -55,7 +56,12 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
   })
 
   it('🔴 el permiso se revisa ANTES de aprobar o recibir: nada escribe antes del candado (Codex r2-2)', () => {
-    expect(ordenDe(mobileRouter, `${POS}/:poId/status`, 'put').slice(-2)).toEqual(['inventory:update', comprasDelPos.updateStatus])
+    // En medio, el que pide «ver costos» para mandarla (hz:e255fb63:D1): sólo lee.
+    expect(ordenDe(mobileRouter, `${POS}/:poId/status`, 'put').slice(-3)).toEqual([
+      'inventory:update',
+      expect.any(Function),
+      comprasDelPos.updateStatus,
+    ])
     expect(ordenDe(mobileRouter, `${POS}/:poId/receive`, 'post').slice(-2)).toEqual(['inventory:update', comprasDelPos.receiveStock])
   })
 
@@ -75,6 +81,10 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
     const indice = (ruta: string) => mobileRouter.stack.findIndex((l: any) => l.route?.path === ruta && l.route.methods.get)
     expect(indice(`${POS}/costos-sugeridos`)).toBeGreaterThan(-1)
     expect(indice(`${POS}/costos-sugeridos`)).toBeLessThan(indice(`${POS}/:poId`))
-    expect(ordenDe(mobileRouter, `${POS}/costos-sugeridos`, 'get').slice(-2)).toEqual(['inventory:read', comprasDelPos.getCostosSugeridos])
+    expect(ordenDe(mobileRouter, `${POS}/costos-sugeridos`, 'get').slice(-3)).toEqual([
+      'inventory:read',
+      exigirVerCostos, // hz:e255fb63:D1: sólo contesta costos
+      comprasDelPos.getCostosSugeridos,
+    ])
   })
 })

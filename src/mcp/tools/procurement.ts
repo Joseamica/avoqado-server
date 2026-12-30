@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
+import { costoVisible } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
 import { di, dia, porUnidad, zonaDe } from './existencias'
@@ -973,7 +974,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       })) as { vistaPrevia: VistaPreviaDelCierre }
       const key = randomUUID()
       const args = { venueId, purchaseOrderId, itemIds: [...vistaPrevia.itemIds].sort(), version: vistaPrevia.version, operationId: key }
-      const pesos = (n: number) => `$${n.toFixed(2)}`
+      const costo = costoVisible(guard, venueId)
+      const pesos = (n: number) => costo(`$${n.toFixed(2)}`)
       return text({
         ok: false,
         requiresConfirmation: true,
@@ -986,8 +988,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           `${po.orderNumber} · Cerrar lo que falta:`,
           ...vistaPrevia.renglones.map(r =>
             r.tipo === 'descartado'
-              ? `«${r.nombre}»: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
-              : `«${r.nombre}»: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
+              ? `${r.nombre}: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
+              : `${r.nombre}: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
           ),
           `Total: ${pesos(vistaPrevia.totalAntes)} → ${pesos(vistaPrevia.totalDespues)}`,
         ].join('\n'),

@@ -7,7 +7,8 @@ import path from 'path'
 import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
-import { CON_SU_PROPIO_PERMISO, LO_DICEN_EN_UNA_FRASE, PIDEN_VER_COSTOS } from '@/mcp/costosOcultos'
+import { CON_SU_PROPIO_PERMISO, costoVisible } from '@/mcp/costosOcultos'
+import { createGuard } from '@/mcp/guard'
 import { LLAVES_DE_COSTO } from '@/lib/costosOcultos'
 import { text } from '@/mcp/respond'
 import type { McpScope } from '@/mcp/scope'
@@ -68,62 +69,47 @@ it('sin negocio en el pedido, cada renglón se decide por el suyo', async () => 
   expect((r as any).insumos.map((i: any) => i.costoPorUnidad)).toEqual([null, 13.57, null])
 })
 
-it('🔴 el importe dentro de una frase también se quita', async () => {
-  const frase = { ok: false, pasa: ['Salen 3 L de Leche.', 'Su costo es de $1,040.71.', 'Costo por porción $27.14. Vuelve a llamar.'] }
-  expect(((await contesta('adjust_raw_material_stock', frase, { venueId: NO_VE })) as any).pasa).toEqual([
-    'Salen 3 L de Leche.',
-    'Su costo es de (oculto).',
-    'Costo por porción (oculto). Vuelve a llamar.',
-  ])
-})
-
-it('🔴 el nombre de un producto que trae un importe se queda: con él se distinguen (Codex r1 #2)', async () => {
-  const dos = { ok: false, error: 'Coincide con varios', matches: ['Vale $100', 'Vale $200'], product: { name: 'Vale $100' } }
-  expect(await contesta('adjust_stock', dos, { venueId: NO_VE })).toMatchObject(dos)
-  // Y al confirmar, también dentro de la frase; el costo de al lado sí se quita (Codex r2 #2).
-  const confirma = {
-    change: { product: 'Vale $100', from: 4, to: 6 },
-    message: 'Esto ajustará el stock de "Vale $100": 4 + 2 → 6. Cuesta $80.',
+it('🔴 un texto sale como lo escribió la herramienta: nombres, pulgadas y notas con «$» se quedan (Codex r1 a r5)', async () => {
+  const cuerpo = {
+    matches: ['Vale $100', 'Vale $200'],
+    change: { description: { from: 'Etiqueta de venta $280', to: 'Etiqueta de venta $350' }, storageLocation: 'Repisa $5' },
+    message: 'Pizza 12" $100: 2 Paquete $100. Motivo: «Pidieron Vale $100 y mandaron Vale $200». El máximo es $999,999.99.',
+    rejectionReason: 'Venía a $90',
   }
-  expect(await contesta('adjust_stock', confirma, { venueId: NO_VE })).toEqual({
-    change: confirma.change,
-    message: 'Esto ajustará el stock de "Vale $100": 4 + 2 → 6. Cuesta (oculto).',
-  })
+  for (const tool of ['adjust_stock', 'get_recipe', 'update_raw_material', 'purchase_order_detail'])
+    expect(await contesta(tool, cuerpo, { venueId: NO_VE })).toEqual(cuerpo)
 })
 
-it.each([
-  [
-    'close_purchase_order_remaining',
-    'OC-1 · Cerrar lo que falta:\n«Vale $100»: 5 → 3 PIEZA (se cierra 2)\n«Vale $200»: ya marcado, no se paga ($40.00 → $0.00)\nTotal: $90.00 → $50.00',
-    'OC-1 · Cerrar lo que falta:\n«Vale $100»: 5 → 3 PIEZA (se cierra 2)\n«Vale $200»: ya marcado, no se paga ((oculto) → (oculto))\nTotal: (oculto) → (oculto)',
-  ],
-  [
-    'dispatch_inter_venue_transfer',
-    'Salen 2 pzas de «Vale $100» para «Barra». Pidieron 3 pzas; sale menos por: «ya se vendió a $90». Lo que sale cuesta $1,050.00.',
-    'Salen 2 pzas de «Vale $100» para «Barra». Pidieron 3 pzas; sale menos por: «ya se vendió a $90». Lo que sale cuesta (oculto).',
-  ],
-  [
-    'create_recipe',
-    'El costo de "Vale $100" en la receta no cabe: el máximo es $999,999.99 por porción.',
-    'El costo de "Vale $100" en la receta no cabe: el máximo es $999,999.99 por porción.',
-  ],
-  // Las pulgadas de una ferretería no abren comillas, y el motivo del sistema se limpia aunque alguien lo cite.
-  ['adjust_stock', 'Tubo 2" pvc cuesta $45.00, de "Tubo 3"" a $50.00.', 'Tubo 2" pvc cuesta (oculto), de "Tubo 3"" a (oculto).'],
-  ['log_waste', 'Motivo: «Corrección de costo: lo que había valía $16.00 y ahora vale $10.00».', 'Motivo: «Corrección de costo».'],
-])('🔴 %s: el nombre entre comillas se queda y el costo se quita (Codex r4 #2)', async (tool, message, sin) => {
-  expect(await contesta(tool, { message }, { venueId: NO_VE })).toEqual({ message: sin })
-  expect(await contesta(tool, { message }, { venueId: VE })).toEqual({ message })
+it('🔴 el costo de una frase lo decide quien la escribe', () => {
+  const guard = createGuard(scope)
+  expect(costoVisible(guard, NO_VE)('$60.00')).toBe('(oculto)')
+  expect(costoVisible(guard, VE)('$60.00')).toBe('$60.00')
+  delete process.env.COSTOS_SE_PUEDEN_OCULTAR
+  expect(costoVisible(guard, NO_VE)('$60.00')).toBe('$60.00')
 })
 
-/** La regla de arriba supone que ninguna herramienta escribe un costo entre comillas. */
-it('🔴 ninguna herramienta escribe un importe entre comillas', () => {
+/**
+ * Un importe nuevo en una frase de inventario o compras: si es un costo pasa por `costoVisible` (la función se llama `costo`, `dice` o `pesos`);
+ * si es de venta, o su herramienta ya pide la casilla, se apunta aquí. `tests/integration/mcp/costosEnFrases` las prueba de verdad.
+ */
+it('🔴 todo importe en una frase de inventario o compras pasa por `costoVisible`', () => {
   const carpeta = path.join(process.cwd(), 'src/mcp/tools')
-  const malas = fs
-    .readdirSync(carpeta)
-    .flatMap(
-      f => fs.readFileSync(path.join(carpeta, f), 'utf8').match(/(«|")(\$\$\{|\$\{(pesos|enPesos|formatoPesos|cuesta|mxn)\()[^\n]*/g) ?? [],
-    )
-  expect(malas).toEqual([])
+  const NO_SON = [
+    'inventory: $${n}', // tope de gasto: `configure_auto_reorder` pide la casilla
+    'inventory: $${Number(p.transferPrice).toFixed(2)}', // precio de surtido a otra sucursal
+    ...['$${precioEnTexto(pedido)}', '$${precioEnTexto(new Decimal(t.precio))}'].map(x => `procurement: ${x}`), // `set_supplier_price` la pide
+    'procurement: $${precioEnTexto(new Decimal(precioPorEstaCantidad(queda, q.minimo)))}',
+    ...['$${i.unitPrice}', '$${i.total}', '$${pedido.total}', '$${pedido.taxAmount}'].map(x => `procurement: ${x}`), // el correo la pide
+  ]
+  const archivos = ['inventory', 'recipes', 'procurement', 'produccion', 'inventoryWaste', 'interVenueTransfers', 'existencias']
+  const sueltos = archivos.flatMap(f => {
+    const codigo = fs.readFileSync(path.join(carpeta, `${f}.ts`), 'utf8')
+    return [...codigo.matchAll(/(.{0,40})(\$\$\{(?:[^{}]|\{[^}]*\})*\}|formatoPesos\()/g)]
+      .filter(([, antes]) => !/(costo|dice|costoVisible\(guard, venueId\))\(`?$/.test(antes))
+      .map(([, , importe]) => `${f}: ${importe}`)
+  })
+  expect(sueltos.filter(x => !NO_SON.includes(x))).toEqual([])
+  expect(NO_SON.filter(x => !sueltos.includes(x))).toEqual([]) // la lista sólo dice lo que sigue ahí
 })
 
 it('🔴 el valor de lo que queda de un lote también es costo (Codex r3 #1)', async () => {
@@ -186,21 +172,10 @@ it('🔴 lo que es sólo dinero, o pone un costo, se niega sin empezar', async (
   expect(corrio).toHaveBeenCalledTimes(1)
 })
 
-/** Una herramienta nueva de estos archivos se clasifica: ¿pide la casilla?, ¿dice un costo en una frase?, ¿ninguna de las dos? */
-it('🔴 las de inventario, compras y contabilidad están clasificadas', () => {
+it('🔴 las de contabilidad y catálogo de la organización están clasificadas', () => {
   const de = (archivo: string) =>
     [...fs.readFileSync(path.join(__dirname, `../../../src/mcp/tools/${archivo}.ts`), 'utf8').matchAll(/server\.tool\(\s*'(\w+)'/g)].map(
       m => m[1],
     )
-  const NINGUNA = [
-    ...['low_stock', 'stock_counts', 'cancel_stock_count', 'inventory_postings', 'items_on_order'],
-    ...['raw_material_presentations', 'set_raw_material_presentations'], // el precio de surtido es de venta a otra sucursal
-    ...['list_suppliers', 'create_supplier', 'update_supplier', 'deactivate_supplier'],
-    ...['list_inter_venue_transfers', 'inter_venue_transfer_detail', 'supplied_by_area', 'create_inter_venue_transfer'],
-    ...['approve_inter_venue_transfer', 'reject_inter_venue_transfer', 'cancel_inter_venue_transfer'],
-  ]
-  const archivos = ['inventory', 'recipes', 'procurement', 'produccion', 'inventoryWaste', 'interVenueTransfers']
-  const sinClasificar = archivos.flatMap(de).filter(t => !PIDEN_VER_COSTOS.has(t) && !LO_DICEN_EN_UNA_FRASE.has(t) && !NINGUNA.includes(t))
-  expect(sinClasificar).toEqual([])
   expect(['accounting', 'masterCatalog'].flatMap(de).filter(t => !CON_SU_PROPIO_PERMISO.has(t))).toEqual([])
 })

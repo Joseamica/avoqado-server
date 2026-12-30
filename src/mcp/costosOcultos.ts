@@ -1,5 +1,5 @@
-import { costosSePuedenOcultar, MOTIVO_DEL_SISTEMA, PERMISO_VER_COSTOS, taparCostos } from '@/lib/costosOcultos'
-import { conTextos, Visible } from './contactoOculto'
+import { costosSePuedenOcultar, PERMISO_VER_COSTOS, taparCostos } from '@/lib/costosOcultos'
+import { Visible } from './contactoOculto'
 import { createGuard } from './guard'
 import type { McpScope } from './scope'
 
@@ -19,14 +19,6 @@ export const SON_DE_COMPRA: ReadonlySet<string> = new Set([
   'list_purchase_orders',
   'purchase_order_detail',
   'close_purchase_order_remaining',
-])
-/** Dicen lo que cuesta algo dentro de una frase («Su costo es de $40.71»). En ellas ningún otro importe es de venta. */
-export const LO_DICEN_EN_UNA_FRASE: ReadonlySet<string> = new Set([
-  ...SON_DE_COMPRA,
-  ...['adjust_stock', 'adjust_raw_material_stock', 'update_raw_material', 'quarantine_batch', 'stock_batches', 'get_inventory_movements'],
-  ...['register_production', 'undo_production', 'log_waste', 'list_waste_reports'],
-  ...['create_recipe', 'get_recipe', 'list_product_recipes', 'list_raw_materials', 'enable_recipe_inventory'],
-  ...['dispatch_inter_venue_transfer', 'receive_inter_venue_transfer', 'resolve_inter_venue_transfer_variance'],
 ])
 /** Contabilidad y catálogo de la organización: ya tienen su propio permiso, como en el panel. */
 export const CON_SU_PROPIO_PERMISO: ReadonlySet<string> = new Set([
@@ -80,27 +72,18 @@ export function costoNegado(scope: McpScope, tool: string, args: unknown): strin
 }
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
-/** Un importe; «el máximo es $999,999.99» es un tope fijo, no lo que cuesta algo. */
-const PESOS = /(?<!el máximo es )-?\$\s?-?\d[\d,]*(\.\d+)?/g
+
 /**
- * «Vale $100» es como se llama el producto, no lo que cuesta, y «Promoción de $350 a $280» es el motivo que escribió una persona: se quedan en
- * su campo y dentro de una frase, donde toda herramienta los escribe entre comillas (Codex r2 #2, r3 #3, r4 #2). Un importe nunca va entre ellas.
+ * Un costo DENTRO de una frase: `Lo que sale cuesta ${costo(formatoPesos(total))}`, con `const costo = costoVisible(guard, venueId)`. Se decide al
+ * escribirla, porque sólo quien la escribe sabe qué importe es un costo: buscarlo después en el texto ya armado confundía «Vale $100» (un nombre)
+ * y las notas de una persona con lo que cuesta algo (Codex r2 a r5). `tests/unit/mcp-customer/costos-ocultos.test.ts` truena si una frase de
+ * inventario o compras no pasa por aquí.
  */
-const SE_QUEDAN =
-  /name$|^(nombre|matches|product|producto|item|ingredient|insumo|rawMaterial|material|articulo|supplier|proveedor|reason|motivo|notes?|notas?)$/i
-/** Con las comillas rectas, sólo las que abren después de un espacio y cierran antes de otro: «Tubo 2"» no abre ninguna. */
-const ENTRE_COMILLAS = /(«[^«»]*»|(?<=^|[\s(])"[^\s"](?:[^"]*[^\s"])?"(?=[\s.,;:)?!]|$))/
-const sinImportes = (texto: string, [nombre, ...otros]: string[]): string =>
-  nombre !== undefined
-    ? texto
-        .split(nombre)
-        .map(t => sinImportes(t, otros))
-        .join(nombre)
-    : texto
-        .replace(MOTIVO_DEL_SISTEMA, 'Corrección de costo')
-        .split(ENTRE_COMILLAS)
-        .map((t, i) => (i % 2 ? t : t.replace(PESOS, '(oculto)')))
-        .join('')
+export type DiceCosto = (importe: string) => string
+export const costoVisible = (guard: Pick<ReturnType<typeof createGuard>, 'tienePermiso'>, venueId: string): DiceCosto => {
+  const loVe = !costosSePuedenOcultar() || guard.tienePermiso(PERMISO_VER_COSTOS, venueId)
+  return importe => (loVe ? importe : '(oculto)')
+}
 
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */
 export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
@@ -111,24 +94,15 @@ export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, ar
 
   // Sin negocio en el pedido, cada renglón que dice el suyo se decide por ése; lo que no lo dice se tapa.
   const porRenglon = (_: string, v: any) => (typeof v?.venueId === 'string' && ve(v.venueId) ? new Visible(v) : v)
-  const enFrases = (texto: string, llave = '', nombres: string[] = []) =>
-    LO_DICEN_EN_UNA_FRASE.has(tool) && !SE_QUEDAN.test(llave) ? sinImportes(texto, nombres) : texto
   const content = r.content.map(item => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item
     let datos: unknown
     try {
       datos = JSON.parse(item.text, donde.length === 1 ? undefined : porRenglon)
     } catch {
-      return { ...item, text: enFrases(item.text) } // prosa
+      return item // prosa: sus costos ya pasaron por `costoVisible`
     }
-    const tapado = taparCostos(datos, SON_DE_COMPRA.has(tool) ? '/purchase-orders/' : '')
-    const nombres = new Set<string>()
-    conTextos(tapado, (texto, llave) => {
-      if (SE_QUEDAN.test(llave) && texto.includes('$')) nombres.add(texto)
-      return texto
-    })
-    const frase = (texto: string, llave: string) => enFrases(texto, llave, [...nombres])
-    const nuevo = JSON.stringify(conTextos(tapado, frase), null, 2)
+    const nuevo = JSON.stringify(taparCostos(datos, SON_DE_COMPRA.has(tool) ? '/purchase-orders/' : ''), null, 2)
     return nuevo === item.text ? item : { ...item, text: nuevo }
   })
   return { ...r, content }

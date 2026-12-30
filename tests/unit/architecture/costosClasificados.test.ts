@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
-import { LLAVES_DE_COSTO, taparCostos } from '@/lib/costosOcultos'
+import { IMPORTES_DE_COMPRA, LLAVES_DE_COSTO, taparCostos } from '@/lib/costosOcultos'
 
 const AJENAS: Record<string, string[]> = {
   'lo que Avoqado le paga al procesador, no lo que cuesta un producto (hz:20bf198f:D10)': [
@@ -136,4 +136,32 @@ it('🔴 cada frase del sistema que dice un costo sale sin él', () => {
   expect(taparCostos({ impact: { details, stockValue: 1016 } }, '')).toEqual({
     impact: { details: '3 receta(s) afectada(s).', stockValue: null },
   })
+})
+
+/** En las rutas de compra que no piden la casilla, un importe con otro apellido (`totalAntes`) no «suena» a costo y se escaparía. */
+it('🔴 todo importe que contestan las compras está tapado, o se dice aquí qué es', () => {
+  const NO_ES_DINERO = [
+    ...[
+      'taxId',
+      'taxRate',
+      'taxRateAnterior',
+      'taxRateNuevo',
+      'totalDeOrdenes',
+      'totalLabels',
+      'totalReceived',
+      'priceMissing',
+      'valuedAtLineRate',
+    ],
+    ...['liveRemainingTotal', 'receivedTotal', 'retainedRemainingTotal', 'priceScore', 'priceWeight', 'totalScore'],
+    'valorPagado', // interno: corrige la deuda
+    ...['pricing', 'pricingId', 'replacesPricingId', 'price', 'precio'], // `price`: de venta en la etiqueta (D11 aparte), o una huella interna; `precio`: `set_supplier_price` la pide
+  ]
+  const archivos = ['purchaseOrder', 'purchaseOrderOnOrder', 'purchaseOrderWorkflow', 'supplier']
+  const sueltos = archivos.flatMap(f =>
+    [...readFileSync(`src/services/dashboard/${f}.service.ts`, 'utf8').matchAll(/\b(\w+)\??:\s/g)]
+      .map(m => m[1])
+      .filter(k => /^[a-z]/.test(k) && /total|importe|amount|pric|preci|impuesto|tax|monto|gasto|valor|value|subtotal/i.test(k))
+      .filter(k => !IMPORTES_DE_COMPRA.has(k) && !LLAVES_DE_COSTO.has(k) && !NO_ES_DINERO.includes(k)),
+  )
+  expect([...new Set(sueltos)]).toEqual([])
 })

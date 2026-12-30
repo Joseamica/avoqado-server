@@ -83,3 +83,26 @@ describe('importes sin apellido', () => {
     expect(taparCostos(lista, `${V}/inventory/purchase-orders`)).toBe(lista)
   })
 })
+
+it('🔴 «Cerrar lo que falta» y la bitácora de una compra tampoco dicen cuánto costó (Codex panel r2 #2)', () => {
+  const vistaPrevia = {
+    renglones: [{ nombre: 'Leche', pedido: 5, cerrado: 3, importeAntes: 150, importeDespues: 60 }],
+    ...{ totalAntes: 150, totalDespues: 60, subtotalDespues: 60, impuestoDespues: 0 },
+  }
+  expect(taparCostos({ data: { vistaPrevia } }, '/venues/v1/inventory/purchase-orders/o1/close-remaining')).toEqual({
+    data: {
+      vistaPrevia: {
+        renglones: [{ nombre: 'Leche', pedido: 5, cerrado: 3, importeAntes: null, importeDespues: null }],
+        ...{ totalAntes: null, totalDespues: null, subtotalDespues: null, impuestoDespues: null },
+      },
+    },
+  })
+  const bitacora = [
+    { entity: 'PurchaseOrder', data: { orderNumber: 'OC-1', renglones: 2, total: 150, totalAnterior: '150' } },
+    { entity: 'Order', data: { total: 150 } },
+  ]
+  expect(taparCostos(bitacora, '/venues/v1/activity-log')).toEqual([
+    { entity: 'PurchaseOrder', data: { orderNumber: 'OC-1', renglones: 2, total: null, totalAnterior: null } },
+    bitacora[1],
+  ])
+})

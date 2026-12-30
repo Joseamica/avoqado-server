@@ -94,11 +94,15 @@ export const LLAVES_DE_COSTO: ReadonlySet<string> = new Set([
 /** Aquí un importe sin apellido (`total`, `unitPrice`) es de COMPRA. En las demás rutas es de venta o el precio de surtido de un traslado. */
 const RUTAS_DE_COMPRA =
   /\/(purchase-orders|purchase-invoices|supplier-invoices|suppliers|supplier-pricing|supplier-recommendations|auto-reorder|batches|pricing-policy)(\/|$)/
-const IMPORTES_DE_COMPRA: ReadonlySet<string> = new Set([
+export const IMPORTES_DE_COMPRA: ReadonlySet<string> = new Set([
   ...['total', 'subtotal', 'taxAmount', 'commission', 'unitPrice', 'amount', 'value', 'totalValue', 'totalAmount', 'currentValue'],
   ...['totalSpent', 'averageOrderValue', 'suggestedPrice', 'minimumPrice', 'orderTotal', 'effectivePrice', 'lastPrice'],
   ...['base', 'importe'], // `ivaPorTasa` de la orden: su base es lo que costó
+  // «Cerrar lo que falta» y el cambio de IVA de la orden, en su vista previa y en la bitácora (Codex panel r2 #2)
+  ...['totalAntes', 'totalDespues', 'subtotalDespues', 'impuestoDespues', 'importeAntes', 'importeDespues', 'totalAnterior', 'totalNuevo'],
 ])
+/** Un renglón de la bitácora dice de qué es: el `total` de una orden de compra es lo que costó, en la ruta que sea. */
+const ES_DE_COMPRA = /^(PurchaseOrder|Supplier)/
 /** Ahí `total` es cuántos hay. */
 const NO_ES_DINERO = new Set(['pagination', 'meta'])
 /** Más hondo que cualquier respuesta nuestra; corta un objeto que se apunte a sí mismo. */
@@ -140,13 +144,14 @@ function recorrer(v: unknown, deCompra: boolean, bajoCosto: boolean, hondo: numb
   if (typeof v !== 'object' || v === null || hondo > HONDO) return v
   const lista = Array.isArray(v)
   if (!lista && !esObjeto(v)) return v // Decimal y Date se quedan como están
+  const compra = deCompra || (!lista && typeof v.entity === 'string' && ES_DE_COMPRA.test(v.entity))
   let copia: Record<string, unknown> | undefined
   for (const [k, x] of Object.entries(v)) {
     if (x === null || x === undefined) continue
     const llave = lista ? '' : conMayusculas(k)
     const tapado = NO_ES_DINERO.has(llave)
       ? x
-      : recorrer(x, deCompra, bajoCosto || LLAVES_DE_COSTO.has(llave) || (deCompra && IMPORTES_DE_COMPRA.has(llave)), hondo + 1)
+      : recorrer(x, compra, bajoCosto || LLAVES_DE_COSTO.has(llave) || (compra && IMPORTES_DE_COMPRA.has(llave)), hondo + 1)
     if (tapado !== x) (copia ??= (lista ? [...v] : { ...v }) as Record<string, unknown>)[k] = tapado
   }
   return copia ?? v
