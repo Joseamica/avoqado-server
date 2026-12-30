@@ -88,7 +88,7 @@ Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar
 
 ## «Entrar al panel (computadora)»
 
-Decide quién abre Avoqado desde una computadora con su correo. Sin esta casilla la persona cobra igual en la caja y en la terminal; si intenta entrar al panel ve **Tu cuenta está activa** y a quién pedirle el permiso. Si se la quitas mientras lo tiene abierto, verá ese aviso la próxima vez que el panel consulte o guarde datos.
+Decide quién abre Avoqado desde una computadora con su correo. Sin esta casilla la persona cobra igual en la caja y en la terminal; si intenta entrar al panel ve **Tu cuenta está activa** y a quién pedirle el permiso. Tampoco consulta el negocio conectando Claude o ChatGPT. Si se la quitas mientras lo tiene abierto, verá ese aviso la próxima vez que el panel consulte o guarde datos.
 
 1. Abre **Configuración > Roles y permisos** y elige el rol.
 2. En **Entrar al panel**, desmarca **Entrar al panel (computadora)** y guarda.

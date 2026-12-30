@@ -896,7 +896,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "2ac798b39b2050b98144ee855fb355412289f8abace97525e762049b504532aa",
+      "sha256": "ae937ab7a44175b78f4170d689761da07e258e861f105640ed620fd8b839dab0",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -1010,7 +1010,7 @@
       ]
     },
     "dashboard/equipo/no-me-deja-entrar-al-panel": {
-      "sha256": "f624755278da2c837c32c5f01dff1befe0383262d575c2a57c9fe40656bb77a2",
+      "sha256": "99990c7c77998a0da85e3d2400924c840bb1e60a3e467def037bfff4eb60a633",
       "requiredPermissions": []
     },
     "dashboard/equipo/quitar-huella": {
