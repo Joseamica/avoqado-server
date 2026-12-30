@@ -41,6 +41,7 @@ beforeEach(() => {
   prismaMock.timeEntry.findMany.mockResolvedValue([])
   prismaMock.timeEntry.create.mockImplementation((async (args: any) => ({ id: 'te-1', ...args.data, staff: {} })) as any)
   ;(savePrivateFile as jest.Mock).mockResolvedValue({ path: RUTA })
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ leidoEn: 1 }]) // cuándo se leyó su turno (`turnoAbierto`)
 })
 
 describe('identifyByPin — dice si el negocio pide foto de entrada', () => {

@@ -57,8 +57,11 @@ const registrar = ({ hora = new Date(), ...cuerpo }: Checada, venue = venueId) =
     .post(`/api/v1/mobile/venues/${venue}/time-clock/registrar`)
     .set('X-Device-Id', APARATO)
     .send({ llave: randomUUID(), firma, ocurrioAt: hora.toISOString(), edadMs: Math.max(0, Date.now() - hora.getTime()), ...cuerpo })
-const identificar = (encabezados: Record<string, string> = { 'X-Device-Id': APARATO, 'X-Device-Platform': 'ANDROID' }, venue = venueId) =>
-  request(server).post(`/api/v1/mobile/venues/${venue}/time-clock/identify`).set(encabezados).send({ pin: PIN })
+const identificar = (
+  encabezados: Record<string, string> = { 'X-Device-Id': APARATO, 'X-Device-Platform': 'ANDROID' },
+  venue = venueId,
+  pendientes?: unknown,
+) => request(server).post(`/api/v1/mobile/venues/${venue}/time-clock/identify`).set(encabezados).send({ pin: PIN, pendientes })
 const lasDeAna = () => prisma.timeEntry.findMany({ where: { staffId }, include: { breaks: true }, orderBy: { clockInTime: 'asc' } })
 /** La hora guardada es la del toque (con los milisegundos que tardó la petición). */
 const cercaDe = (d: Date | null | undefined, esperado: Date) => expect(Math.abs(d!.getTime() - esperado.getTime())).toBeLessThan(3000)
@@ -678,7 +681,10 @@ describe('iniciar un descanso sin internet', () => {
   it('sin su entrada todavía: la app nueva lo da por guardado y la espera; a la de hoy se le pide reintentar y no queda nada', async () => {
     const toque = inicia(alas(13))
     const uno = await registrar(toque)
-    expect([uno.status, uno.body]).toEqual([201, { success: true, guardado: true, repetida: false, hora: expect.any(String) }])
+    expect([uno.status, uno.body]).toEqual([
+      201,
+      { success: true, guardado: true, repetida: false, hora: expect.any(String), ahora: expect.any(Object) },
+    ])
     const dos = await registrar(toque)
     expect([dos.status, dos.body.guardado, dos.body.repetida]).toEqual([200, true, true])
 
@@ -1000,6 +1006,88 @@ describe('iniciar un descanso sin internet', () => {
     expect([todas[0], todas[6]].map(x => [renglones(x), x.breakMinutes].join(' · '))).toEqual(['120-150 · 30', '430-440 · 10'])
   })
 
+  // La hoja del reloj enseña lo que él contesta aquí, no lo que cada caja deduce de sus toques (dirección, código r4 #2 y #3).
+  describe('cada respuesta dice cómo quedó la persona', () => {
+    const suEntrada = async () => (await lasDeAna()).at(-1)!
+
+    it('una entrada que se acepta después de su descanso dice que ya está en descanso (r4 #2)', async () => {
+      await turno({ clockInTime: alas(9) })
+      const inicio = inicia(alas(15))
+      expect((await registrar(inicio)).body.ahora.turno).toMatchObject({ clockInTime: alas(9).toISOString(), descanso: inicio.llave })
+      expect((await registrar(sale(alas(13)))).body.ahora.turno).toBeNull()
+      const tarde = entra(alas(14))
+      const r = await registrar(tarde)
+      const { id, clockInTime } = await suEntrada()
+      const suyo = { timeEntryId: id, clockInTime: clockInTime.toISOString(), llaveEntrada: tarde.llave, descanso: inicio.llave }
+      expect(r.body.ahora.turno).toEqual(suyo)
+      cercaDe(clockInTime, alas(14))
+    })
+
+    it('dos respuestas se ordenan por cuándo se leyó, y las dos rutas miden lo mismo (r4 #3)', async () => {
+      const [entrada, inicio] = [entra(alas(9)), inicia(alas(14))]
+      const antes = (await registrar(entrada)).body.ahora
+      const enDescanso = (await registrar(inicio)).body.ahora
+      const quien = (await identificar()).body
+      expect(quien.currentEntry.activeBreak.llaveInicio).toBe(inicio.llave)
+      const regreso = (await registrar(regresa(alas(14, 30), inicio.llave))).body.ahora
+      expect(regreso.turno.descanso).toBeNull()
+      const orden = [antes.leidoEn, enDescanso.leidoEn, quien.leidoEn, regreso.leidoEn]
+      expect(orden.every(Number.isFinite)).toBe(true)
+      expect([...new Set(orden)].sort((x, y) => x - y)).toEqual(orden)
+      // La misma checada otra vez contesta cómo está ella ahora, no cómo estaba entonces.
+      expect((await registrar(inicio)).body).toMatchObject({ repetida: true, ahora: { turno: { descanso: null } } })
+    })
+
+    it('también cuando rechaza el toque, y sin ninguna checada', async () => {
+      const cerrado = await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT' })
+      const r = await registrar({ tipo: 'SALIDA', hora: alas(11), timeEntryId: cerrado.id })
+      expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
+      expect(r.body.details).toMatchObject({ timeEntryId: cerrado.id, ahora: { turno: null, leidoEn: expect.any(Number) } })
+      await sinChecadas()
+      expect((await identificar()).body).toMatchObject({ currentEntry: null, leidoEn: expect.any(Number) })
+    })
+
+    it('al poner el PIN dice cuáles de las pendientes de esa caja ya tiene: la respuesta se perdió, y no se suman otra vez (dirección #1)', async () => {
+      const deNadie = randomUUID()
+      const [entrada, inicio, regreso] = [entra(alas(9)), inicia(alas(12)), regresa(alas(12, 30))]
+      const preguntar = (pendientes: unknown) => identificar(undefined, undefined, pendientes)
+      await registrar(inicio)
+      const sinEntrada = (await preguntar([inicio.llave, deNadie])).body
+      expect([sinEntrada.currentEntry, sinEntrada.yaGuardadas]).toEqual([null, [{ llave: inicio.llave, timeEntryId: null }]])
+
+      for (const x of [entrada, regreso]) await registrar(x)
+      const { id } = await suEntrada()
+      const todas = (await preguntar([entrada.llave, inicio.llave, regreso.llave, deNadie])).body
+      expect(todas.currentEntry.isOnBreak).toBe(false)
+      expect(todas.yaGuardadas).toHaveLength(3)
+      expect(todas.yaGuardadas).toEqual(
+        expect.arrayContaining([
+          { llave: entrada.llave, timeEntryId: id },
+          { llave: inicio.llave, timeEntryId: null },
+          { llave: regreso.llave, timeEntryId: null },
+        ]),
+      )
+      // Ni las de otra sucursal, ni cuando no las pide, ni con algo que no son llaves.
+      expect((await identificar(undefined, otraId, [entrada.llave, inicio.llave])).body.yaGuardadas).toEqual([])
+      expect((await identificar()).body).not.toHaveProperty('yaGuardadas')
+      for (const raro of ['x', [1, null, {}], { a: 1 }]) expect((await preguntar(raro)).status).toBe(200)
+    })
+
+    it('el PIN espera a la checada que se está guardando: lo que contesta después ya la cuenta', async () => {
+      await registrar(entra(alas(9)))
+      const { id } = await suEntrada()
+      let pregunta!: Promise<Awaited<ReturnType<typeof identificar>>>
+      await prisma.$transaction(async tx => {
+        await candadoDeLaChecada(tx, staffId)
+        const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`
+        pregunta = identificar().then(r => r)
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory/ })).not.toBeNull()
+        await tx.timeEntry.update({ where: { id }, data: { clockOutTime: alas(13), status: 'CLOCKED_OUT' } })
+      })
+      expect((await pregunta).body.currentEntry).toBeNull()
+    })
+  })
+
   it('al subir un regreso dice cuál descanso terminó, también al repetirlo (Codex, código r3 #2)', async () => {
     const e = await turno({ clockInTime: alas(9) })
     const viejo = await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(10) } })
@@ -1242,7 +1330,7 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect([r.status, r.body.code, r.body.details]).toEqual([
       409,
       'YA_TIENE_ENTRADA',
-      { timeEntryId: pax.id, venueId, clockInTime: a(20).toISOString() },
+      { timeEntryId: pax.id, venueId, clockInTime: a(20).toISOString(), ahora: expect.any(Object) },
     ])
     const salida = await registrar({ tipo: 'SALIDA', timeEntryId: pax.id, hora: a(28) })
     expect([salida.status, salida.body.totalHours]).toEqual([201, 8])
@@ -1256,7 +1344,7 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect([r.status, r.body.code, r.body.details]).toEqual([
       409,
       'YA_TIENE_SALIDA',
-      { timeEntryId: e.id, clockOutTime: a(26).toISOString() },
+      { timeEntryId: e.id, clockOutTime: a(26).toISOString(), ahora: expect.any(Object) },
     ])
   })
 

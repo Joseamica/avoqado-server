@@ -53,6 +53,7 @@ beforeEach(() => {
   prismaMock.timeEntry.findFirst.mockResolvedValue(null)
   prismaMock.timeEntry.findMany.mockResolvedValue([])
   prismaMock.timeEntry.create.mockImplementation((async (args: any) => ({ id: 'te-1', ...args.data, staff: {} })) as any)
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ leidoEn: 1 }]) // cuándo se leyó su turno (`turnoAbierto`)
 })
 
 describe.each(OPERACIONES)('checador · %s', (_nombre, operar) => {

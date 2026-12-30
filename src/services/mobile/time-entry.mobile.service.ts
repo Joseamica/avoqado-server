@@ -20,6 +20,7 @@ import { getRoleDisplayName } from '../dashboard/venueRoleConfig.dashboard.servi
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { turnoAbierto } from './checadorDelPos.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 
 // MARK: - Types
@@ -62,7 +63,7 @@ interface ClockOutParams {
  * Identify staff by PIN and return their current time entry status
  * Used by time clock to show the correct screen (clock in vs clock out)
  */
-export async function identifyByPin(venueId: string, pin: string, huella?: ParaLaHuella | null) {
+export async function identifyByPin(venueId: string, pin: string, huella?: ParaLaHuella | null, pendientes?: string[]) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] Identify by PIN | venue=${venueId}`)
 
   // Find staff by PIN in this venue
@@ -106,27 +107,8 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
   // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado no se ofrece como «salida».
   await cerrarOlvidadasAntesDeChecar(staffVenue.staffId, 'IDENTIFICAR')
 
-  // Find active time entry for this staff
-  const activeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      staffId: staffVenue.staffId,
-      venueId,
-      status: {
-        in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK],
-      },
-    },
-    include: {
-      breaks: {
-        where: {
-          endTime: null, // Active break
-        },
-        orderBy: {
-          startTime: 'desc',
-        },
-        take: 1,
-      },
-    },
-  })
+  // `leidoEn`: la caja lo compara con el `ahora` de sus checadas para quedarse con lo más nuevo (hz:47a60776:D7).
+  const { turno: activeEntry, leidoEn, yaGuardadas } = await turnoAbierto({ venueId, staffId: staffVenue.staffId }, pendientes)
 
   // Find the last completed entry (for auto clock-out notification)
   // Only fetch if there's no active entry (user is not currently clocked in)
@@ -194,6 +176,8 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
     // Last completed entry (for auto clock-out notification)
     lastEntry,
     requireClockInPhoto,
+    leidoEn,
+    ...(pendientes && { yaGuardadas }),
   }
 }
 

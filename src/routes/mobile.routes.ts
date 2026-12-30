@@ -1789,6 +1789,10 @@ router.delete(
  *               pin:
  *                 type: string
  *                 description: Staff PIN (4-10 digits)
+ *               pendientes:
+ *                 type: array
+ *                 items: { type: string }
+ *                 description: "Opcional: las llaves que la caja tiene por subir de esta persona; `yaGuardadas` dice cuáles ya están (hasta 200)"
  *     responses:
  *       200:
  *         description: Staff identified
@@ -1828,6 +1832,13 @@ router.delete(
  *                       format: date-time
  *                     isOnBreak:
  *                       type: boolean
+ *                 leidoEn:
+ *                   type: number
+ *                   description: Cuándo se leyó (microsegundos, reloj de la base); se compara con el `ahora` de `registrar`
+ *                 yaGuardadas:
+ *                   type: array
+ *                   description: "Sólo si mandó `pendientes`: `llave` y, en una entrada o salida, su `timeEntryId`"
+ *                   items: { type: object }
  *       401:
  *         description: Invalid PIN
  */
@@ -1841,7 +1852,10 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
- *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó, o el inicio de un descanso que ya terminó). Un regreso dice en `descanso` cuál terminó. La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó, o el inicio de un descanso que ya terminó). Un regreso dice en `descanso` cuál terminó.
+ *       Toda respuesta trae cómo quedó la persona en `ahora` (en un rechazo, `details.ahora`): `turno` (null si no está adentro; con `timeEntryId`, `clockInTime`, `llaveEntrada` y
+ *       `descanso`) y `leidoEn`. De dos respuestas, también la de `identify`, vale la de `leidoEn` mayor.
+ *       La hora es la del toque; si no se puede saber, 422 y no se guarda.
  *     parameters:
  *       - name: venueId
  *         in: path

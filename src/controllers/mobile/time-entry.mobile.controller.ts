@@ -20,6 +20,10 @@ import { esCuid, huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mob
  */
 const isPinText = (pin: unknown): pin is string => typeof pin === 'string' && pin.length > 0
 
+/** Las llaves que esa caja tiene por subir de quien pone su PIN. Las más nuevas: son las que cambian lo que ve. Algo raro no le impide checar. */
+const llavesPendientes = (v: unknown) =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64).slice(-200) : undefined
+
 /**
  * Identify staff by PIN and return their current status
  * @route POST /api/v1/mobile/venues/:venueId/time-clock/identify
@@ -37,7 +41,7 @@ export const identifyByPin = async (req: Request, res: Response, next: NextFunct
     }
 
     // Huella en lugar del PIN (hz:45c542ef:D1): este controlador no gana Zod; lee `paraStaffVenueId` y `huellaRevision` a mano (otro tipo ⇒ 400).
-    const result = await timeEntryService.identifyByPin(venueId, pin, huellaDelCuerpo(req.body))
+    const result = await timeEntryService.identifyByPin(venueId, pin, huellaDelCuerpo(req.body), llavesPendientes(req.body.pendientes))
     // Con ella, este aparato sube las checadas de esta persona aunque se vaya el internet (hz:45c542ef:D4). Opcional: sin aparato, no va.
     const firma = await firmaParaLaCaja(venueId, result.staff.id, readDeviceIdentityFromRequest(req)?.deviceUid)
 

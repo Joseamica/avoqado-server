@@ -58,6 +58,52 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
   return aparato ? firmarChecador({ staffId, venueId, deviceUid }) : undefined
 }
 
+/**
+ * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
+ * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
+ *
+ * `yaGuardadas`: de las [pendientes] de esa caja, las que ya están aquí (se perdió la respuesta). Va en la misma lectura: la caja no se las suma otra vez.
+ */
+export const turnoAbierto = (q: Quien, pendientes: string[] = []) =>
+  prisma.$transaction(async tx => {
+    await candadoDeLaChecada(tx, q.staffId)
+    const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
+      SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::float8 AS "leidoEn"`
+    const turno = await tx.timeEntry.findFirst({
+      where: { ...q, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } },
+      include: { breaks: { where: { endTime: null }, orderBy: { startTime: 'desc' }, take: 1 } },
+    })
+    const entradas = pendientes.length
+      ? await tx.timeEntry.findMany({
+          where: { ...q, OR: [{ llaveEntrada: { in: pendientes } }, { llaveSalida: { in: pendientes } }] },
+          select: { id: true, llaveEntrada: true, llaveSalida: true },
+        })
+      : []
+    const toques = pendientes.length
+      ? await tx.toqueDeDescanso.findMany({ where: { ...q, llave: { in: pendientes } }, select: { llave: true } })
+      : []
+    const yaGuardadas = [
+      ...entradas.flatMap(e => [e.llaveEntrada, e.llaveSalida].map(llave => ({ llave, timeEntryId: e.id as string | null }))),
+      ...toques.map(({ llave }) => ({ llave, timeEntryId: null })),
+    ].filter(x => x.llave && pendientes.includes(x.llave))
+    return { turno, leidoEn, yaGuardadas }
+  })
+
+/** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
+async function comoQuedo(q: Quien) {
+  const { turno, leidoEn } = await turnoAbierto(q)
+  const descanso = turno?.breaks[0]
+  return {
+    turno: turno && {
+      timeEntryId: turno.id,
+      clockInTime: turno.clockInTime.toISOString(),
+      llaveEntrada: turno.llaveEntrada,
+      descanso: descanso ? (descanso.llaveInicio ?? descanso.id) : null,
+    },
+    leidoEn,
+  }
+}
+
 /** POST /mobile/venues/:venueId/time-clock/registrar. */
 export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBody) {
   const llegada = llegadaDeLaPeticion()
@@ -78,28 +124,32 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     const cuando = { ocurrioAt: hora.toISOString(), origenHora: porEdad ? ('RELOJ_ANCLADO' as const) : ('RELOJ_DEL_CELULAR' as const) }
     const deCual = { timeEntryId: v.timeEntryId ?? undefined, llaveEntrada: v.llaveEntrada ?? undefined }
     const donde = { latitude: v.latitude, longitude: v.longitude, accuracy: v.accuracy }
-    switch (v.tipo) {
-      case 'ENTRADA':
-        return await registrarEntrada(q, v, { ...cuando, ...donde }, llegada, delPos)
-      case 'SALIDA':
-        return await registrarSalidaDeCampo(
-          q,
-          {
-            llave: v.llave,
-            ...cuando,
-            ...deCual,
-            ...donde,
-            checkOutPhotoUrl: v.checkOutPhotoUrl,
-            depositPhotoUrl: v.depositPhotoUrl,
-            skipReason: v.skipReason,
-          },
-          llegada,
-          { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined },
-        )
-      case 'INICIO_DESCANSO':
-      case 'FIN_DESCANSO':
-        return await registrarDescanso(q, v, { hora, delAparato: !porEdad }, llegada)
+    const guardar = () => {
+      switch (v.tipo) {
+        case 'ENTRADA':
+          return registrarEntrada(q, v, { ...cuando, ...donde }, llegada, delPos)
+        case 'SALIDA':
+          return registrarSalidaDeCampo(
+            q,
+            {
+              llave: v.llave,
+              ...cuando,
+              ...deCual,
+              ...donde,
+              checkOutPhotoUrl: v.checkOutPhotoUrl,
+              depositPhotoUrl: v.depositPhotoUrl,
+              skipReason: v.skipReason,
+            },
+            llegada,
+            { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined },
+          )
+        case 'INICIO_DESCANSO':
+        case 'FIN_DESCANSO':
+          return registrarDescanso(q, v, { hora, delAparato: !porEdad }, llegada)
+      }
     }
+    const quedo = await guardar()
+    return { ...quedo, ahora: await comoQuedo(q) }
   } catch (error) {
     if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
       await logAction({
@@ -116,6 +166,10 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
           aparato: de.deviceUid,
         },
       })
+    }
+    if (error instanceof AppError && error.statusCode < 500) {
+      const ahora = await comoQuedo(q).catch(() => undefined) // el rechazo se dice igual
+      error.details = { ...(error.details as object | undefined), ahora }
     }
     throw error
   }
