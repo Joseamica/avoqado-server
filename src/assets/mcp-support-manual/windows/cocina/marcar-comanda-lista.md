@@ -52,6 +52,6 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 
 ## Sin internet
 
-*Listo* funciona y se sincroniza después. Si la comanda regresa a la pantalla, como puede pasar con un pedido de Uber Eats, márcala otra vez cuando vuelva la conexión. *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet: «Sin conexión: márcala producto por producto o espera a que regrese la red».
+Toca *Listo*: casi siempre se guarda y sube después. Si la comanda regresa a la pantalla, como puede pasar con un pedido de Uber Eats, no se guardó: revisa si ya se preparó y márcala otra vez cuando vuelva la conexión. *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet: «Sin conexión: márcala producto por producto o espera a que regrese la red».
 
 Si dice «Llegó tarde · revisa si ya se preparó», mira primero si ya salió con el papel. Ésa sí la puedes terminar sin internet, y lo que falta liberar se queda en espera.

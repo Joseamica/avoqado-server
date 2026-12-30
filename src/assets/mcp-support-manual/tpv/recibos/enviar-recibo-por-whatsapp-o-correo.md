@@ -40,9 +40,9 @@ En la PAX también puedes encontrar al cliente en *Buscar cliente*, sin escribir
 - En la Nexgo, *Email* y *WhatsApp* salen sólo cuando el cobro ya quedó registrado en Avoqado.
 - En la PAX, si están apagados y dice «Email y WhatsApp estarán disponibles en cuanto Avoqado registre el pago», el cobro sí se hizo y todavía no llega a Avoqado: no lo cobres otra vez.
 - Si dice «Para enviarlo por Email o WhatsApp, entra con tu PIN», la sesión se cerró: entra otra vez.
-- Si dice que el registro quedó «EN COLA» o «Sin conexión: se guardó en la terminal y se sube solo.», el recibo digital todavía no existe: no cobres otra vez; espera a que suba.
+- Si dice que el registro quedó «EN COLA» o «Sin conexión: se guardó en la terminal y se sube solo.», el recibo digital todavía no existe: no cobres otra vez. En la Nexgo, aunque después diga «Ya quedó registrado en Avoqado.», los botones ya no salen en esa pantalla: mándalo por correo desde *Transacciones*, en el panel.
 - Si el cobro ya quedó registrado y no sale ningún botón ni el código QR, el negocio apagó *Opciones de ticket* en *Configuración de Pago*, en los ajustes de la terminal.
 - «Error al enviar por WhatsApp» o «Error al enviar ticket»: no se mandó. Revisa el número o el correo y el internet, y vuelve a intentarlo.
 - Dice que se mandó y al cliente no le llegó: revisa que ese número sea el de su WhatsApp y mándalo otra vez.
 - Ya cerraste la pantalla: en *Pagos* la terminal sólo lo vuelve a imprimir. Desde el panel, en *Transacciones*, sí se puede mandar por correo.
-- El cobro en efectivo de una mesa enseña el código QR y *Imprimir ticket*, sin *Email* ni *WhatsApp*: que el cliente escanee el código.
+- En el cobro en efectivo de una mesa no hay *Email* ni *WhatsApp*. Con *Opciones de ticket* prendido, que el cliente escanee el código QR, o toca *Imprimir ticket* si la terminal tiene impresora.

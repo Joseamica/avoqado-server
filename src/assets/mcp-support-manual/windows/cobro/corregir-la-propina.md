@@ -35,7 +35,7 @@ No se puede cambiar la propina de un cobro ya hecho, ni en el POS ni en el panel
 2. Toca *Emitir reembolso*. Si dice *Este cobro fue con tarjeta*, brinca al paso 5. Si no, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
 3. Deja marcado *Incluir propina en el reembolso* y elige el *Motivo del reembolso*. Si sale *Reembolsar con*, mira qué dice: «Saldo a favor» y «Regresar a la tarjeta» (la de regalo) se abonan solos.
 4. Toca *Reembolsar*. Con «Saldo a favor» o «Regresar a la tarjeta» no entregues dinero. Si no, cuando la venta ya muestre el reembolso, dáselo por el medio con que pagó o el que elegiste. Aquí terminas.
-5. Si cobró una Nexgo, no sigas: sólo devuelve todo (lee abajo). Si fue una PAX, toca *Abrir en la terminal* y ahí *Reembolsar*, activa *Reembolso parcial*, borra lo que trae *Monto* y escribe sólo la diferencia.
+5. Si cobró una Nexgo, no sigas: sólo devuelve todo (lee abajo). Si fue una PAX, toca *Abrir en la terminal*, elige la que cobró y ahí *Reembolsar*; activa *Reembolso parcial* y en *Monto* deja sólo la diferencia.
 6. Antes de tocarlo, comprueba que el botón *Reembolsar* de la terminal diga exactamente la diferencia. Luego pide la tarjeta con la que pagó.
 
 ## Cuidado con la tarjeta

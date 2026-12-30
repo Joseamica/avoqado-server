@@ -28,6 +28,8 @@ keywords:
 
 ## Antes de empezar
 
+Lo de Uber Eats sólo aplica si Avoqado ya activó ese canal en tu negocio; si no, sigue usando la tablet de Uber.
+
 Casi siempre no tienes que aceptar nada: los de Rappi se aceptan solos y los de Uber Eats también, si tu canal está en *Automático*. Sólo con Uber Eats en *Manual* hay que tocar *Aceptar*, en la pantalla de cocina.
 
 ## Pasos

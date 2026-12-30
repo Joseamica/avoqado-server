@@ -102,7 +102,7 @@ lastVerified: 2026-12-29
 
 - **¿Puedo ver mis ventas desde el celular?** Sí. Abre el panel en el navegador de tu celular y entra con tu cuenta. En **Inicio** ves cómo va el día.
 - **¿Puedo tener varias sucursales?** Sí. Como dueño ves las ventas de todas juntas o de una por una, en cualquier plan. El inventario y los permisos son de cada sucursal.
-- **¿Puedo darles factura a mis clientes?** Sí, con el plan Premium, tus datos fiscales y la facturación prendida. Se la haces tú, o se factura solo con su ticket si prendes la autofactura. Si reservó con anticipo pagado en línea, todavía no.
+- **¿Puedo darles factura a mis clientes?** Sí, con el plan Premium, tus datos fiscales y la facturación prendida. Se la haces tú, o se factura solo con su ticket si prendes la autofactura y no hubo devolución. Con anticipo de cita pagado en línea, todavía no.
 - **¿Puedo manejar tallas y colores?** Sí, cada talla y color con su precio, su código y sus existencias. Viene en los planes Pro y Premium.
 - **¿Puedo subir mis productos de un archivo?** Sí, con un archivo CSV. En el resumen de tu catálogo, toca **Importar Menú**: ahí descargas la plantilla y subes tu archivo.
 - **¿Descuenta los ingredientes de cada platillo?** Sí, con recetas, en **Inventario > Recetas**. Las recetas son del plan Premium; contar piezas está en todos los planes.

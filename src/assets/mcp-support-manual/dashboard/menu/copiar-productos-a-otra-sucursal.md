@@ -53,7 +53,7 @@ No hay un botón que los copie; los pasas con un archivo que descargas en una su
 - Cambian su nombre, precio, categoría y tipo. Una cita, clase o evento conserva el suyo.
 - Costo, descripción, etiquetas, alérgenos, marca, duración y extras sólo cambian si el archivo los trae: con la celda vacía o sin la columna, se quedan como estaban. Su IVA, su receta y sus existencias no se tocan.
 - Si lo habían borrado, vuelve a la venta (una talla, no siempre).
-- Si ahí es una talla o color de otro producto, cambia su precio, pero conserva su familia, nombre, categoría y extras.
+- Si ahí es una talla o color de otro producto, cambia su precio, pero no su nombre, descripción, tipo, categoría ni extras.
 - Un extra que ya existía ahí, con el mismo nombre y grupo, conserva su precio.
 
 Revisa esos productos y sus extras antes de vender.

@@ -204,7 +204,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "89d2dc819d861fb0d7d36fcc3b52f8f1a4df3dc4eb0f117a3cb4fc7310cd380b",
+      "sha256": "1819668145378df4a6f23cfe9921672f22c10bbf41e4845289b91cb2efa3f38d",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -503,7 +503,7 @@
       "requiredPermissions": []
     },
     "android/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi": {
-      "sha256": "13f65244f4c8d4e7e70bdd5bdf7664f90efb563bea0c34ff79b5f47f66a9efe0",
+      "sha256": "be87adb20efe0a3b9802d397d7470c990100784efd5a28e63b30f3df42704a0e",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1347,7 +1347,7 @@
       ]
     },
     "dashboard/menu/copiar-productos-a-otra-sucursal": {
-      "sha256": "e106649c6a142bc787b796d305c4d51f5192fa6ac5f908f06b98311d23237609",
+      "sha256": "40dc0d0c954c896cd9be9d0d5d7ec28c3af7079ba0f2157e5f28ebdee9e80a5f",
       "requiredPermissions": [
         "menu:read",
         "menu:import"
@@ -1821,7 +1821,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/agregar-otra-sucursal": {
-      "sha256": "cf3b9a45a1709bfe21550d97fd19861461471a215f748cf5a5cd73122adcaccf",
+      "sha256": "3ae4fd4ab67e7c2b064140e18760e1d310646a01c476bd414cf226a934045468",
       "requiredPermissions": []
     },
     "dashboard/sucursal/poner-logo-en-el-ticket": {
@@ -1977,7 +1977,7 @@
       "requiredPermissions": []
     },
     "general/se-puede": {
-      "sha256": "80b8bd6988a2c38196487dbc1861a10772df603f39058c0c9d2610041f49401e",
+      "sha256": "0a6c47f2285f2038f34e8fe6d6518f83bf062e7275e1e3eca1694b3e41903d18",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -2051,7 +2051,7 @@
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-pax": {
-      "sha256": "53a996dab73d5a94e1f965a53c0fd7ac1b9e7f2c3c128d607c0d6f2d58dd90b3",
+      "sha256": "db4b86ec30a0825044ea6e9ef4995e3f5dda571fd7eb6235562df45e507485ac",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2219,7 +2219,7 @@
       ]
     },
     "tpv/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "470303ec4d66c4ba916156bdb9075c3a942f7a444078fb1424a1c3b61a4a6606",
+      "sha256": "4364b2e839d85eae55ca4d7b8531121722ab1e349b76a61c9f1ab32127cf072a",
       "requiredPermissions": []
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
@@ -2466,7 +2466,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "38de8c27bd057190f93c04f1d16a5e9c503aaf5f08b312a4a92608c3e35d9e99",
+      "sha256": "5a9da6d4d8220bcc3e66adce05eec16ae70990a7ae1ff2add019452f421502de",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2762,7 +2762,7 @@
       "requiredPermissions": []
     },
     "windows/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi": {
-      "sha256": "e9d2441c534720cdcf4d0dcbfabe835726d1bf9582cbbf1d8c4c688a17f6d48b",
+      "sha256": "57ead1a7d6b8b8cb814b19fb18ad7e4f77fd6118a21478b61fbd65c3c0e83510",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
