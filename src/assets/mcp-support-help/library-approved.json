@@ -1860,7 +1860,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "6be07f17bb70a30058c85b900002e66fdf2634bea379d940e139b244c0f6cd43",
+      "sha256": "f135f93c5af6d6761fc382843b048c0da2856ddf5a9847e1baeb13fb92996326",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",
