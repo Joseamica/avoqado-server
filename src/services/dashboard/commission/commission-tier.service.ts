@@ -456,6 +456,9 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
 /**
  * Get staff's current tier progress for a config. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
  * medianoche cuenta en SU mes (hz:15ec4b14:D21).
+ *
+ * La regla puede ser de la sucursal o de SU organización (`venueId` null, `orgId`). El avance cuenta sólo lo vendido en esta
+ * sucursal, igual que sus metas y sus pagos (hz:99f43982:D1).
  */
 export async function getStaffTierProgress(
   configId: string,
@@ -466,7 +469,11 @@ export async function getStaffTierProgress(
 ): Promise<StaffTierProgress | null> {
   // Get config with tiers
   const config = await db.commissionConfig.findFirst({
-    where: { id: configId, venueId, deletedAt: null },
+    where: {
+      id: configId,
+      deletedAt: null,
+      OR: [{ venueId }, { venueId: null, org: { venues: { some: { id: venueId } } } }],
+    },
     include: {
       tiers: {
         where: { active: true },

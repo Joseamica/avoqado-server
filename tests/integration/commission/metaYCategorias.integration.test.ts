@@ -5,6 +5,8 @@
  * - D10: «Filtrar por categorías» prendido y ninguna elegida se guardaba, y al calcular contaba como regla general: comisión de TODO.
  * - D21: la meta que decide la tasa alta era la primera activa de la persona, sin mirar si era diaria o por piezas, y se comparaba
  *   contra los pesos del mes: una meta de 50 piezas se «superaba» con $50.
+ *
+ * Y una que pagaba de menos (hz:99f43982:D1): con la regla por niveles de TODA la organización nadie subía de nivel.
  */
 import type { Server } from 'http'
 import jwt from 'jsonwebtoken'
@@ -473,5 +475,80 @@ describe('Dos personas con la misma ventana abierta (Codex r4)', () => {
     const editar = await put(`/overrides/${excepcion}`, { excludeFromCommissions: true })
     const agregar = await post(`/configs/${m.configId}/overrides`, { staffId: m.bea, customRate: 0.3 })
     for (const res of [editar, agregar]) expect([res.status, res.body.code]).toEqual([409, 'ESQUEMA_YA_INACTIVO'])
+  })
+})
+
+describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () => {
+  const niveles = [
+    { tierLevel: 1, name: 'Bronce', minThreshold: 0, maxThreshold: 100, rate: 0.02 },
+    { tierLevel: 2, name: 'Oro', minThreshold: 100, maxThreshold: null, rate: 0.04 },
+  ]
+  /** El dueño la crea en la organización, y esta sucursal no tiene una propia. Tasa base 1 %, distinta de los dos niveles. */
+  const reglaDeLaOrganizacion = async (): Promise<string> => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
+    const res = await post('/org-configs', esquema({ calcType: 'TIERED', defaultRate: 0.01, tiers: niveles }))
+    expect(res.status).toBe(201)
+    return res.body.data.id
+  }
+  const avance = (configId: string) =>
+    conToken(
+      request(server)
+        .get(ruta(`/staff/${m.ana}/tier-progress`))
+        .query({ configId }),
+    ).then(r => r.body.data)
+
+  it('🔴 la persona cobra la tasa de su nivel y sube al pasar el mínimo; el panel dice el mismo nivel', async () => {
+    const configId = await reglaDeLaOrganizacion()
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.02)
+    expect(await avance(configId)).toMatchObject({ currentTier: 2, currentValue: 100 })
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.04)
+  })
+
+  it('cada sucursal cuenta lo suyo: lo que vendió en otra de la misma organización no la sube aquí', async () => {
+    await reglaDeLaOrganizacion()
+    const aqui = m
+    const otra = await prisma.venue.create({
+      data: { organizationId: m.orgId, name: 'Otra', slug: `${m.key}-otra`, timezone: 'America/Mexico_City' },
+    })
+    await prisma.staffVenue.create({ data: { staffId: m.ana, venueId: otra.id, role: 'WAITER', active: true } })
+    try {
+      m = { ...aqui, venueId: otra.id }
+      expect(await tasaDeLaSiguienteVenta(500)).toBe(0.02)
+      expect(await tasaDeLaSiguienteVenta(100)).toBe(0.04)
+      m = aqui
+      expect(await tasaDeLaSiguienteVenta(100)).toBe(0.02)
+    } finally {
+      m = aqui
+      const v = { venueId: otra.id }
+      await prisma.paymentEffect.deleteMany({ where: v })
+      await prisma.commissionCalculation.deleteMany({ where: v })
+      await prisma.payment.deleteMany({ where: v })
+      await prisma.order.deleteMany({ where: v })
+      await prisma.venue.delete({ where: { id: otra.id } })
+    }
+  })
+
+  it('🔴 la regla de OTRA organización no se consulta desde esta sucursal', async () => {
+    const ajeno = await crearMundoComisiones('niveles-ajeno')
+    try {
+      const deOtra = await prisma.commissionConfig.create({
+        data: {
+          orgId: ajeno.orgId,
+          venueId: null,
+          name: 'Ajena',
+          createdById: ajeno.owner,
+          calcType: 'TIERED',
+          defaultRate: 0.01,
+          tiers: {
+            create: [{ tierLevel: 1, tierName: 'Secreto', tierType: 'BY_AMOUNT', minThreshold: 0, rate: 0.5, tierPeriod: 'MONTHLY' }],
+          },
+        },
+      })
+      expect(await avance(deOtra.id)).toBeNull()
+      expect(await avance(ajeno.configId)).toBeNull()
+      await prisma.commissionConfig.delete({ where: { id: deOtra.id } })
+    } finally {
+      await borrarMundoComisiones(ajeno)
+    }
   })
 })
