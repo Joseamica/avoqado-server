@@ -503,13 +503,10 @@ export async function bulkExcludeStaff(
     try {
       await conLaRegla(configId, async tx => {
         const ahora = new Date()
-        const suyas = await tx.commissionOverride.findMany({
-          where: { configId, staffId, active: true, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] },
-        })
+        const vigentes = { configId, staffId, active: true, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] }
         // De hoy en adelante y sin huecos: la que corre se queda sin fin, y las que venían sobran.
-        const deHoy = suyas.find(o => o.effectiveFrom <= ahora)
-        const sobran = suyas.filter(o => o !== deHoy).map(o => o.id)
-        await tx.commissionOverride.updateMany({ where: { id: { in: sobran } }, data: { active: false } })
+        const deHoy = await tx.commissionOverride.findFirst({ where: { ...vigentes, effectiveFrom: { lte: ahora } }, select: { id: true } })
+        await tx.commissionOverride.updateMany({ where: { ...vigentes, id: { not: deHoy?.id } }, data: { active: false } })
         if (deHoy) {
           await tx.commissionOverride.update({ where: { id: deHoy.id }, data: { excludeFromCommissions: true, effectiveTo: null } })
         } else {
