@@ -99,7 +99,11 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
     const usadoPorFamilia = {
       OR: [{ productGroupLinks: { some: {} } }, { products: { some: { product: { productGroupId: { not: null } } } } }],
     }
-    expect(prismaMock.productModifierGroup.deleteMany).toHaveBeenCalledWith({ where: { product: { venueId: V, productGroupId: null } } })
+    // Menos el de un grupo de familia sin opciones, que el archivo no puede traer (hz:2cf27d4c:D2, Codex r8 #3).
+    const sinOpciones = { product: { deletedAt: null }, group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia } }
+    expect(prismaMock.productModifierGroup.deleteMany).toHaveBeenCalledWith({
+      where: { product: { venueId: V, productGroupId: null }, NOT: sinOpciones },
+    })
     expect(prismaMock.modifier.deleteMany).not.toHaveBeenCalled()
     expect(prismaMock.modifierGroup.deleteMany).not.toHaveBeenCalled()
     // D17 (Codex r2-r4): se apagan AL FINAL, menos los que el archivo conservó o creó (aquí ninguno), y sin leer el catálogo.
@@ -144,11 +148,14 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
   })
   /** Lo que ya hay en la base con esos nombres. Cuál se elige entre varios lo prueban las de integración (borrarGrupo… y borrarExtraArchiva). */
   const enLaBase = (grupoVivo: boolean, extra?: { id: string; active: boolean }) => {
-    const grupo = { id: 'grupo-leche', nombre: 'Leche', active: grupoVivo, conOpciones: true, updatedAt: new Date('2026-09-01') }
+    const grupo = { id: 'grupo-leche', nombre: 'Leche', active: grupoVivo, updatedAt: new Date('2026-09-01') }
+    prismaMock.modifierGroup.findMany.mockResolvedValue([])
     prismaMock.$queryRaw.mockImplementation((async (sql: TemplateStringsArray) => {
       const texto = sql.join('?')
-      if (texto.includes('FROM "ModifierGroup" g')) return [grupo]
-      return extra && texto.includes('FROM "Modifier"') ? [{ ...extra, name: 'Avena', price: 20, isDemo: false }] : []
+      if (texto.includes('FROM "ModifierGroup"')) return [grupo]
+      return extra && texto.includes('FROM "Modifier"')
+        ? [{ ...extra, groupId: grupo.id, nombre: 'Avena', name: 'Avena', price: 20, isDemo: false }]
+        : []
     }) as never)
     prismaMock.modifierGroup.findUniqueOrThrow.mockResolvedValue({ ...grupo, required: true, minSelections: 1, maxSelections: 1 } as never)
   }
@@ -170,13 +177,13 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
 
   it('REGRESIÓN (Codex r5) · un extra vivo de un grupo de FAMILIA apagado a mano no cuenta como creado, como antes', async () => {
     enLaBase(false, { id: 'extra-vivo', active: true })
-    prismaMock.modifierGroup.count.mockResolvedValueOnce(1) // lo usa una familia
+    prismaMock.modifierGroup.findMany.mockResolvedValueOnce([{ id: 'grupo-leche' }] as never) // lo usa una familia
 
     const r = await importMenu(V, conLeche('replace'), HUMANO)
 
-    expect(prismaMock.modifierGroup.count).toHaveBeenCalledWith({
-      where: { id: 'grupo-leche', OR: expect.any(Array) },
-    })
+    expect(prismaMock.modifierGroup.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['grupo-leche'] }, OR: expect.any(Array) } }),
+    )
     expect(r.stats).toMatchObject({ modifiers: 0 })
   })
 
@@ -192,7 +199,7 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
   })
 
   it('REGRESIÓN · «Combinar» no sobrescribe un grupo VIVO: no toca sus reglas', async () => {
-    enLaBase(true)
+    enLaBase(true, { id: 'extra-avena', active: true })
 
     await importMenu(V, conLeche('merge'), HUMANO)
 

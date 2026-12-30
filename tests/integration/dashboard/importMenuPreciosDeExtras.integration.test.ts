@@ -5,6 +5,7 @@
  */
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { importMenu } from '@/services/dashboard/menu.dashboard.service'
+import { createProductWithVariants } from '@/services/product-variants/productGroup.service'
 import prisma from '@/utils/prismaClient'
 
 import { limpiarNegocios, nuevoNegocio, type Negocio } from '../fiscal/exclusionContable.fixtures'
@@ -523,6 +524,151 @@ describe('importar el menú: el precio de los extras', () => {
     // Si la persona borra una del archivo, ésa sí se apaga.
     await importMenu(x.venueId, archivo('replace', producto('A', [mediano, mediano])), SERVICIO)
     expect(await vivas()).toBe(2)
+  })
+
+  const mediano = { name: 'Mediano', price: 15 }
+  /** Un negocio con un producto y dos «Mediano» prendidos en su grupo; la segunda, a `otroPrecio`. */
+  async function conDosMedianos(otroPrecio = 15) {
+    const x = await negocio()
+    await importar(x, '', producto('A', [mediano]))
+    const [{ groupId }] = await extrasDe(x)
+    await prisma.modifier.create({ data: { ...mediano, price: otroPrecio, groupId } })
+    return x
+  }
+
+  it.each([
+    ['primero la que trae una', [[mediano], [mediano, mediano]]],
+    ['primero la que trae dos', [[mediano, mediano], [mediano]]],
+  ])('🔴 cuántas quedan no depende del orden de las filas: %s (Codex r8 #1)', async (_orden, [deA, deB]) => {
+    const x = await conDosMedianos()
+    await importMenu(x.venueId, archivo('replace', producto('A', deA), producto('B', deB)), SERVICIO)
+    expect((await extrasDe(x)).map(e => e.active)).toEqual([true, true])
+  })
+
+  it.each(['merge', 'replace'] as const)(
+    '🔴 dos opciones iguales en el archivo son dos, y subirlo otra vez no agrega más (%s, Codex r8 #2)',
+    async mode => {
+      const x = await negocio()
+      const taza = producto('A', [mediano, mediano])
+      // Exige elegir dos: con una sola, no entraba nada.
+      Object.assign(taza.modifierGroups[0], { required: true, allowMultiple: true, minSelections: 2, maxSelections: 2 })
+      for (let vez = 0; vez < 2; vez++) {
+        await importMenu(x.venueId, archivo(mode, taza), SERVICIO)
+        expect((await extrasDe(x)).map(e => [e.name, Number(e.price), e.active])).toEqual([
+          ['Mediano', 15, true],
+          ['Mediano', 15, true],
+        ])
+      }
+    },
+  )
+
+  it('🔴 si la persona borra del archivo la de $25, se queda la de $15, no la otra con su precio (Codex r8 #7)', async () => {
+    const x = await conDosMedianos(25)
+    const [deQuince] = await extrasDe(x)
+    await importMenu(x.venueId, archivo('replace', producto('A', [mediano])), SERVICIO)
+    expect((await extrasDe(x)).map(e => [e.id === deQuince.id, Number(e.price), e.active])).toEqual([
+      [true, 15, true],
+      [false, 25, false], // apagada, con el precio que tenía
+    ])
+  })
+
+  it('🔴 «reemplazar» tampoco le quita al producto un grupo sin opciones que usa una familia (Codex r8 #3)', async () => {
+    const x = await negocio()
+    const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
+    await importar(x, '', {
+      ...taza,
+      modifierGroups: [...producto('A', [{ name: 'Rojo', price: 1 }], 'Color').modifierGroups, ...taza.modifierGroups],
+    })
+    const color = await prisma.modifierGroup.findFirstOrThrow({ where: { venueId: x.venueId, name: 'Color' } })
+    const { categoryId } = await prisma.product.findFirstOrThrow({ where: { venueId: x.venueId } })
+    const familia = await createProductWithVariants(
+      x.venueId,
+      {
+        name: 'Playera',
+        categoryId,
+        modifierGroupIds: [color.id],
+        options: [{ name: 'Talla', values: ['Chica'] }],
+        variants: [{ values: ['Chica'], price: 30 }],
+      },
+      SERVICIO as never,
+    )
+    await prisma.modifier.updateMany({ where: { groupId: color.id }, data: { active: false } })
+    const suyos = async () =>
+      (
+        await prisma.productModifierGroup.findMany({
+          where: { product: { venueId: x.venueId, sku: 'A' } },
+          include: { group: true },
+          orderBy: { group: { name: 'asc' } },
+        })
+      ).map(v => v.group.name)
+
+    await importMenu(x.venueId, archivo('replace', taza), SERVICIO)
+    expect(await suyos()).toEqual(['Acabado', 'Color'])
+    // Con opciones otra vez, la falta de «Color» en la fila de la taza sí lo quita; y una fila sin grupos, los deja sin ninguno.
+    await importMenu(
+      x.venueId,
+      archivo('replace', { ...taza, modifierGroups: undefined! }, producto('B', [{ name: 'Azul', price: 1 }], 'Color')),
+      SERVICIO,
+    )
+    expect(await suyos()).toEqual([])
+    // limpiarNegocios no conoce familias (ProductGroup → categoría es RESTRICT)
+    await prisma.product.deleteMany({ where: { productGroupId: familia.groupId } })
+    await prisma.productGroup.delete({ where: { id: familia.groupId } })
+  })
+
+  it('🔴 si otra persona crea la opción y le cambia el nombre mientras se importa, quedan las dos del archivo (Codex r8 #4)', async () => {
+    const x = await negocio()
+    await importar(x, '', producto('A', [{ name: 'Chico', price: 10 }]), producto('B', [{ name: 'Chico', price: 10 }]))
+    const [{ groupId }] = await extrasDe(x)
+    /** Detiene la importación al llegar a ese producto. */
+    const detenerEn = (sku: string) => {
+      let soltar = () => {}
+      const listo = new Promise<void>(yaLoTiene => {
+        void prisma
+          .$transaction(
+            async tx => {
+              await tx.product.updateMany({ where: { venueId: x.venueId, sku }, data: { displayOrder: 7 } })
+              yaLoTiene()
+              await new Promise<void>(r => (soltar = r))
+            },
+            { timeout: 30_000 },
+          )
+          .catch(() => {})
+      })
+      return listo.then(() => () => soltar())
+    }
+    const esperando = async () => {
+      for (let i = 0; i < 200; i++) {
+        const filas = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+          WHERE NOT l.granted AND a.datname = current_database()`
+        if (filas.length) return
+        await new Promise(r => setTimeout(r, 50))
+      }
+      throw new Error('la importación no se detuvo')
+    }
+    const [soltarA, soltarB] = [await detenerEn('A'), await detenerEn('B')]
+    const importacion = importar(x, '', producto('A', [mediano]), producto('B', [{ name: 'Grande', price: 15 }]))
+    await esperando()
+    const { id } = await prisma.modifier.create({ data: { ...mediano, groupId } })
+    soltarA()
+    await new Promise(r => setTimeout(r, 1000)) // ya pasó por A y espera a B
+    await esperando()
+    await prisma.modifier.update({ where: { id }, data: { name: 'Grande' } })
+    soltarB()
+    await importacion
+    expect(new Set((await extrasDe(x)).map(e => e.name))).toEqual(new Set(['Chico', 'Mediano', 'Grande']))
+  })
+
+  it('🔴 «reemplazar»: con el producto dos veces, la última fila manda también si viene sin grupos (Codex r8 #6)', async () => {
+    const x = await negocio()
+    const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
+    const vinculos = () => prisma.productModifierGroup.count({ where: { product: { venueId: x.venueId } } })
+    await importMenu(x.venueId, archivo('replace', taza, { ...taza, modifierGroups: [] }), SERVICIO)
+    expect(await vinculos()).toBe(0)
+    // «Combinar» con la lista vacía no dice nada: el panel viejo la mandaba así.
+    await importar(x, '', taza)
+    await importMenu(x.venueId, archivo('merge', { ...taza, modifierGroups: [] }), SERVICIO)
+    expect(await vinculos()).toBe(1)
   })
 
   it.each(['merge', 'replace'] as const)(

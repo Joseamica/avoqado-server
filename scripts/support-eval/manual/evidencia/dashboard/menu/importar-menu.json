@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/importar-menu",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8a4511b09efeaa151fa0bb7d993d829f2d95d288",
+  "sourceRef": "1156fb4ed20f164cc06d02959e89df80775d1a23",
   "version": "main",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 567,
+      "linea": 577,
       "cita": "{t('export.basicButton')}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 499,
+      "linea": 509,
       "cita": "{t('download.button')}"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 601,
+      "linea": 611,
       "cita": "accept=\".csv\""
     },
     {
@@ -221,22 +221,22 @@
     {
       "ruta": "El SERVIDOR pregunta antes de cambiar el precio de un modificador",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3587
+      "linea": 3619
     },
     {
       "ruta": "La pantalla enseña la lista",
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 410
+      "linea": 415
     },
     {
       "ruta": "Problema: dos precios para el mismo modificador",
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 163
+      "linea": 165
     },
     {
       "ruta": "Problema: su texto con los dos productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3437
+      "linea": 3479
     },
     {
       "ruta": "Problema: una sola de las dos columnas",
@@ -262,6 +262,11 @@
       "ruta": "Problema: alguien cambió un precio en medio",
       "archivo": "src/locales/es/menuImport.json",
       "linea": 94
+    },
+    {
+      "ruta": "Problema: se salió de la página sin confirmar los precios",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 160
     }
   ],
   "aparato": {
