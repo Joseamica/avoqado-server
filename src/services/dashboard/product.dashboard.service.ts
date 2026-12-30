@@ -934,7 +934,7 @@ export async function updateProduct(
   // ✅ Validate product data based on type (Square-aligned)
   // La versión esperada y el «sí» a quitar lugares reservados no son campos del producto: se quitan aquí, antes de que el spread los
   // copie a la escritura.
-  const { expectedUpdatedAt, reservasSinLugar, ...datosDelProducto } = productData
+  const { expectedUpdatedAt, lugaresReservadosVistos, ...datosDelProducto } = productData
   productData = datosDelProducto
   validateProductByType(productData, true)
 
@@ -1105,7 +1105,7 @@ export async function updateProduct(
         productId,
         antes: actual.layoutConfig,
         despues: productFields.layoutConfig,
-        aceptadas: reservasSinLugar ?? 0,
+        vistos: lugaresReservadosVistos,
       })
     }
     // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).

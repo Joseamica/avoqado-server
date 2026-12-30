@@ -377,8 +377,8 @@ export const UpdateProductSchema = z.object({
     // Versión que el panel obtuvo en su paso anterior (asistente de producto): si cambió en medio, 409 PRODUCT_CHANGED. Opcional.
     .extend({
       expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
-      // «Guardar de todas formas» tras el 409 LUGARES_RESERVADOS: cuántas reservas aceptó dejar sin su lugar del mapa (el `total` que vio).
-      reservasSinLugar: z.number().int().min(0).optional(),
+      // «Guardar de todas formas» tras el 409 LUGARES_RESERVADOS: la `huella` de las reservas que aceptó dejar sin su lugar del mapa.
+      lugaresReservadosVistos: z.string().max(64).optional(),
     })
     .refine(nonInventoriableRefine, nonInventoriableMessage),
   params: z.object({

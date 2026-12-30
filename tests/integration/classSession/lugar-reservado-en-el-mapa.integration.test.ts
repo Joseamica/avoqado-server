@@ -31,6 +31,12 @@ let productId: string
 
 const guardar = (datos: Record<string, unknown>) =>
   updateProduct(venueId, productId, datos as any, resolveLegacyCatalogActor(staffId, false))
+/** La huella del aviso, como la regresa el panel al tocar «Guardar de todas formas». */
+const aviso = (datos: Record<string, unknown>) =>
+  guardar(datos).then(
+    () => Promise.reject(new Error('no preguntó')),
+    e => e.details as { total: number; huella: string; reservas: any[] },
+  )
 const guardado = async () => (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).layoutConfig as any
 
 async function reserva(
@@ -45,7 +51,16 @@ async function reserva(
   const startsAt = new Date(Date.now() + (extra.en ?? 24) * HORA)
   const endsAt = new Date(startsAt.getTime() + HORA)
   const sesion = await prisma.classSession.create({
-    data: { venueId, productId, startsAt, endsAt, duration: 60, capacity: 10, status: extra.clase ?? 'SCHEDULED' },
+    data: {
+      venueId,
+      productId,
+      startsAt,
+      endsAt,
+      duration: 60,
+      capacity: 10,
+      assignedStaffId: staffId,
+      status: extra.clase ?? 'SCHEDULED',
+    },
   })
   return prisma.reservation.create({
     data: {
@@ -118,7 +133,10 @@ describe('quitar del mapa un lugar ya reservado', () => {
     await expect(guardar({ layoutConfig, name: 'Otro nombre' })).rejects.toMatchObject({
       statusCode: 409,
       code: 'LUGARES_RESERVADOS',
-      details: { total: 1, reservas: [{ id: r.id, nombre: 'Ana López', lugares: ['4'], startsAt: r.startsAt.toISOString() }] },
+      details: {
+        total: 1,
+        reservas: [{ id: r.id, nombre: 'Ana López', lugares: ['4'], startsAt: r.startsAt.toISOString(), instructora: 'Mar D' }],
+      },
     })
     // Todo o nada: tampoco entra lo demás de ese guardado.
     expect(await prisma.product.findUniqueOrThrow({ where: { id: productId } })).toMatchObject({ name: 'Spinning' })
@@ -127,7 +145,8 @@ describe('quitar del mapa un lugar ya reservado', () => {
 
   it('con «Guardar de todas formas» sí se guarda, la reserva sigue viva y queda en la bitácora', async () => {
     const r = await reserva(['r0c3'])
-    await guardar({ layoutConfig: mapa(3), reservasSinLugar: 1 })
+    const { huella } = await aviso({ layoutConfig: mapa(3) })
+    await guardar({ layoutConfig: mapa(3), lugaresReservadosVistos: huella })
     expect((await guardado()).spots).toHaveLength(3)
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: 'CONFIRMED', spotIds: ['r0c3'] })
     // La bitácora se escribe sin esperarla.
@@ -144,15 +163,74 @@ describe('quitar del mapa un lugar ya reservado', () => {
 
   it('quitar el mapa entero, ya aceptado, deja el servicio sin mapa', async () => {
     await reserva(['r0c3'])
-    await guardar({ layoutConfig: null, reservasSinLugar: 1 })
+    const { huella } = await aviso({ layoutConfig: null })
+    await guardar({ layoutConfig: null, lugaresReservadosVistos: huella })
     expect(await guardado()).toBeNull()
   })
 
-  it('si entra otra reserva mientras lee el aviso, vuelve a preguntar', async () => {
-    await reserva(['r0c3'])
-    await reserva(['r0c3'], { en: 48 })
-    await expect(guardar({ layoutConfig: mapa(3), reservasSinLugar: 1 })).rejects.toMatchObject({ details: { total: 2 } })
+  it('el «sí» vale para esas reservas: si una se fue y entró otra, vuelve a preguntar aunque sean las mismas', async () => {
+    const ana = await reserva(['r0c3'])
+    const { huella } = await aviso({ layoutConfig: mapa(3) })
+    await prisma.reservation.update({ where: { id: ana.id }, data: { status: 'CANCELLED' } })
+    await reserva(['r0c3'], { datos: { guestName: 'Bea Ruiz' } })
+    await expect(guardar({ layoutConfig: mapa(3), lugaresReservadosVistos: huella })).rejects.toMatchObject({
+      details: { total: 1, reservas: [{ nombre: 'Bea Ruiz' }] },
+    })
     expect((await guardado()).spots).toHaveLength(4)
+  })
+
+  describe('la clienta reserva mientras la dueña guarda', () => {
+    /** Lo que hace el alta pública: su foto, el candado de la clase, el mapa y la reserva, en una transacción serializable. */
+    const alta = (sesionId: string, foto: () => Promise<unknown>, conCandado: () => Promise<unknown>) =>
+      prisma.$transaction(
+        async tx => {
+          await tx.venue.findUnique({ where: { id: venueId } })
+          await foto()
+          await tx.$queryRaw`SELECT id FROM "ClassSession" WHERE id = ${sesionId} FOR UPDATE`
+          const { layoutConfig } = await tx.product.findUniqueOrThrow({ where: { id: productId } })
+          if (!(layoutConfig as any).spots.some((x: any) => x.id === 'r0c3')) return 'no hay lugar'
+          const sesion = await tx.classSession.findUniqueOrThrow({ where: { id: sesionId } })
+          await tx.reservation.create({
+            data: {
+              venueId,
+              classSessionId: sesionId,
+              productId,
+              startsAt: sesion.startsAt,
+              endsAt: sesion.endsAt,
+              blockedEndsAt: sesion.endsAt,
+              duration: 60,
+              partySize: 1,
+              status: 'CONFIRMED',
+              spotIds: ['r0c3'],
+              guestName: 'Ana López',
+              confirmationCode: randomUUID().slice(0, 12),
+            },
+          })
+          await conCandado()
+          return 'reservó'
+        },
+        { isolationLevel: 'Serializable', timeout: 20_000 },
+      )
+    const nada = async () => {}
+    const clase = async () => (await reserva([], {})).classSessionId!
+
+    it('si la clienta va a medias, la dueña la espera y la ve en el aviso', async () => {
+      const sesionId = await clase()
+      let guardando: Promise<unknown> = Promise.resolve()
+      const quedo = await alta(sesionId, nada, async () => {
+        guardando = guardar({ layoutConfig: mapa(3) }).catch(e => e)
+        await new Promise(ok => setTimeout(ok, 500))
+      })
+      expect(quedo).toBe('reservó')
+      expect(await guardando).toMatchObject({ code: 'LUGARES_RESERVADOS', details: { total: 1 } })
+      expect((await guardado()).spots).toHaveLength(4)
+    })
+
+    it('si la dueña ya guardó, la clienta con la foto vieja truena, se repite y ya no hay lugar', async () => {
+      const sesionId = await clase()
+      await expect(alta(sesionId, () => guardar({ layoutConfig: mapa(3) }), nada)).rejects.toThrow(/serializ|write conflict|40001/i)
+      expect(await alta(sesionId, nada, nada)).toBe('no hay lugar')
+    })
   })
 
   it('no estorba cuando nadie pierde su lugar', async () => {
@@ -172,11 +250,28 @@ describe('quitar del mapa un lugar ya reservado', () => {
     await expect(guardar({ layoutConfig: mapa(3) })).rejects.toMatchObject({ code: 'LUGARES_RESERVADOS' })
   })
 
-  it('con muchas reservas dice el total y nombra a las primeras 20, por fecha', async () => {
-    for (let i = 22; i > 0; i--) await reserva(['r0c2', 'r0c3'], { en: i * 24, datos: { guestName: `Persona ${i}` } })
+  it('con muchas reservas dice el total y nombra a las primeras 100, por fecha', async () => {
+    const { classSessionId } = await reserva([], { en: 24 * 40 })
+    const base = await prisma.classSession.findUniqueOrThrow({ where: { id: classSessionId! } })
+    await prisma.reservation.createMany({
+      data: Array.from({ length: 102 }, (_, i) => ({
+        venueId,
+        classSessionId,
+        productId,
+        startsAt: new Date(base.startsAt.getTime() - i * 60_000),
+        endsAt: base.endsAt,
+        blockedEndsAt: base.endsAt,
+        duration: 60,
+        partySize: 2,
+        status: 'CONFIRMED' as const,
+        spotIds: ['r0c2', 'r0c3'],
+        guestName: `Persona ${i}`,
+        confirmationCode: randomUUID().slice(0, 12),
+      })),
+    })
     const error = await guardar({ layoutConfig: mapa(3) }).catch(e => e)
-    expect(error.details.total).toBe(22)
-    expect(error.details.reservas).toHaveLength(20)
-    expect(error.details.reservas[0]).toMatchObject({ nombre: 'Persona 1', lugares: ['4'] })
+    expect(error.details.total).toBe(102)
+    expect(error.details.reservas).toHaveLength(100)
+    expect(error.details.reservas[0]).toMatchObject({ nombre: 'Persona 101', lugares: ['4'] })
   })
 })
