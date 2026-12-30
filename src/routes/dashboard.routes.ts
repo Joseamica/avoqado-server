@@ -487,6 +487,7 @@ import storesAnalysisRoutes from './dashboard/storesAnalysis.routes'
 import creditPackRoutes from './dashboard/creditPack.routes'
 import creditPackFolioRoutes from './dashboard/creditPackFolio.routes'
 import giftCardsRoutes from './dashboard/giftCards.routes'
+import workOrdersRoutes from './dashboard/workOrders.routes'
 // Campañas de correo a clientes (Fase 1C-A, Task 6)
 import marketingCampaignRoutes from './dashboard/marketingCampaign.routes'
 import birthdayAutomationRoutes from './dashboard/birthdayAutomation.routes'
@@ -5017,6 +5018,9 @@ router.use('/venues/:venueId/orders/:orderId/credit-packs', authenticateTokenMid
 // Tarjetas de regalo (fase 1a): ajustes, lista, detalle con su libreta, acciones de gerente, cancelar una venta, reportes
 // para el contador y exportación de saldos vivos. Permisos `giftCards:*` dentro del sub-router; el plan sólo al prender (R9).
 router.use('/venues/:venueId/gift-cards', authenticateTokenMiddleware, giftCardsRoutes)
+
+// Encargos (trabajo a la medida): escondida mientras `seOfrecenEncargos()` diga que no; permisos `work-orders:*` dentro del sub-router.
+router.use('/venues/:venueId/work-orders', authenticateTokenMiddleware, workOrdersRoutes)
 
 // @temporary - Serialized Inventory Demo routes (delete after final implementation)
 // For PlayTelecom SIM sales visualization demo
