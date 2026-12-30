@@ -11,7 +11,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     payment: { findMany: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
-    journalEntry: { findMany: jest.fn() },
+    // hz:42319dbd:D4: ¿la venta de esta devolución ya está en el libro? (de fábrica, no).
+    journalEntry: { findMany: jest.fn(), count: jest.fn(async () => 0) },
     // Plan 4: aviso temprano de la pausa por IVA mixto (lectura sin candado de la marca).
     organization: { findUnique: jest.fn() },
     // D15: pólizas de pedidos cancelados por anular (de fábrica, ninguna).
@@ -45,7 +46,7 @@ const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   payment: { findMany: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
-  journalEntry: { findMany: jest.Mock }
+  journalEntry: { findMany: jest.Mock; count: jest.Mock }
   organization: { findUnique: jest.Mock }
   $queryRaw: jest.Mock
 }
@@ -476,6 +477,53 @@ describe('alcance fiscal configurable', () => {
     expect(r.posted).toBe(1) // solo 'in'
     expect(r.skipped).toBe(1) // 'out' excluido del libro
     expect(lastEntry().idempotencyKey).toBe('pay:in:v1')
+  })
+
+  describe('la devolución sigue a su venta (hz:42319dbd:D4)', () => {
+    const excluido = { fiscalConfig: { includeInAccounting: false } }
+    /** Una devolución `r` de $100 y los cobros de donde pudo salir. `enElLibro`: los que ya tienen póliza. */
+    const generar = async (
+      fila: Record<string, unknown>,
+      processorData: Record<string, unknown>,
+      cobros: Array<Record<string, unknown>>,
+      enElLibro: string[] = [],
+    ) => {
+      p.payment.findMany
+        .mockResolvedValueOnce([pay({ id: 'r', amount: -100, type: PaymentType.REFUND, method: PaymentMethod.CREDIT_CARD, ...fila })])
+        .mockResolvedValueOnce([{ id: 'r', processorData }])
+        .mockResolvedValueOnce(cobros.map(c => ({ processor: null, merchantAccount: null, ecommerceMerchant: null, ...c })))
+      p.journalEntry.count.mockImplementation(async (a: { where: { idempotencyKey: string } }) =>
+        enElLibro.some(id => a.where.idempotencyKey === `pay:${id}:v1`) ? 1 : 0,
+      )
+      const { posted, skipped } = await generatePoliciesForVenue('v1')
+      return { posted, skipped }
+    }
+
+    it.each([
+      ['🔴 LIGA, su venta no está en el libro', {}, { ecommerceMerchant: excluido }, [], 0],
+      ['LIGA, su venta ya está en el libro', {}, { ecommerceMerchant: excluido }, ['v'], 1],
+      ['🔴 TERMINAL devuelta por otro medio, su venta no está', {}, { merchantAccount: excluido }, [], 0],
+      ['TERMINAL, su venta no está', { merchantAccount: excluido }, { merchantAccount: excluido }, [], 0],
+      ['🔴 TERMINAL, su venta ya está en el libro', { merchantAccount: excluido }, { merchantAccount: excluido }, ['v'], 1],
+    ])('comercio excluido · %s', async (_, fila, cobro, enElLibro, posted) => {
+      const r = await generar(fila, { originalPaymentId: 'v', originalMethod: 'CREDIT_CARD' }, [{ id: 'v', ...cobro }], enElLibro)
+      expect(r).toEqual({ posted, skipped: 1 - posted })
+    })
+
+    it('🔴 de una cadena de cambios manda la raíz, no el crédito devuelto', async () => {
+      const cobros = [{ id: 'credito' }, { id: 'raiz', ecommerceMerchant: excluido }]
+      const processorData = { originalPaymentId: 'credito', rootPaymentId: 'raiz', originalMethod: 'BANK_TRANSFER' }
+      expect(await generar({}, processorData, cobros, ['credito'])).toEqual({ posted: 0, skipped: 1 })
+    })
+
+    it('el efectivo sigue con su propio interruptor: encendido entra y apagado no, sin buscar su venta', async () => {
+      const processorData = { originalPaymentId: 'v', originalMethod: 'CASH' }
+      const cobro = [{ id: 'v', merchantAccount: excluido }]
+      expect(await generar({ method: PaymentMethod.CASH }, processorData, cobro)).toEqual({ posted: 1, skipped: 0 })
+      p.fiscalEmisor.findFirst.mockResolvedValue({ includeCashInAccounting: false })
+      expect(await generar({ method: PaymentMethod.CASH }, processorData, cobro, ['v'])).toEqual({ posted: 0, skipped: 1 })
+      expect(p.journalEntry.count).not.toHaveBeenCalled()
+    })
   })
 })
 

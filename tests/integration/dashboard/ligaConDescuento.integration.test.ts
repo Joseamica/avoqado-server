@@ -637,17 +637,20 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
     })
 
-    it.each(CAMINOS)('🔴 hz:42319dbd:D4 · comercio excluido (%s): ni la venta ni su devolución entran a las pólizas ni al reporte', async camino => {
-      await incluir(false)
-      const cobro = await pagada(camino)
-      await devolver(cobro.id, 52500)
-      expect((await saldosDelLibro()).movimientos).toBe(0)
-      const hoy = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM-dd')
-      const r = await getIncomeStatement(m.venueId, { from: hoy, to: hoy })
-      expect(r.fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0, netRevenueCents: 0, ivaCents: 0 })
-      // «¿Cuánto gané?» lo sigue viendo todo.
-      expect(r.revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 50000 })
-    })
+    it.each(CAMINOS)(
+      '🔴 hz:42319dbd:D4 · comercio excluido (%s): ni la venta ni su devolución entran a las pólizas ni al reporte',
+      async camino => {
+        await incluir(false)
+        const cobro = await pagada(camino)
+        await devolver(cobro.id, 52500)
+        expect((await saldosDelLibro()).movimientos).toBe(0)
+        const hoy = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM-dd')
+        const r = await getIncomeStatement(m.venueId, { from: hoy, to: hoy })
+        expect(r.fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0, netRevenueCents: 0, ivaCents: 0 })
+        // «¿Cuánto gané?» lo sigue viendo todo.
+        expect(r.revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 50000 })
+      },
+    )
 
     it('🔴 hz:42319dbd:D4 · lo excluye mientras se generan: entran las dos o ninguna, nunca la venta sola', async () => {
       const cobro = await pagada('stripe')
