@@ -81,12 +81,11 @@ function enLaZona(d: Date, zona: string) {
 export const llaveReusada = () => new ConflictError('Esta llave ya se usó en otra checada.', 'LLAVE_REUSADA')
 
 /** Esa entrada era repetida: la salida que tocó después en el mismo aparato ya cerró el turno que seguía abierto. */
-const eraRepetida = (q: Quien, timeEntryId: string) => ({
+const eraRepetida = (q: Quien) => ({
   staffId: q.staffId,
   venueId: q.venueId,
   action: 'TIME_ENTRY_OFFLINE_REJECTED',
   entity: 'TimeEntry',
-  entityId: timeEntryId,
 })
 
 /** Dice de qué turno habla: una salida puede traer sólo la llave de su entrada (hz:47a60776:D2). */
@@ -197,13 +196,17 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         })
       }
     }
-    // La salida que tocó después en ese aparato ya la dejó anotada como repetida: no abre otro turno, aunque llegue con otra hora.
-    if (delPos && anterior?.clockOutTime) {
+    // La salida que tocó después en ese aparato ya la dejó anotada como repetida: no abre otro turno, llegue con la hora que llegue y aunque
+    // mientras tanto haya trabajado otro.
+    if (delPos) {
       const repetida = await tx.activityLog.findFirst({
-        where: { ...eraRepetida(q, anterior.id), data: { path: ['llave'], equals: v.llave } },
-        select: { id: true },
+        where: {
+          ...eraRepetida(q),
+          AND: [{ data: { path: ['llave'], equals: v.llave } }, { data: { path: ['razon'], equals: 'YA_TIENE_ENTRADA' } }],
+        },
+        select: { entityId: true },
       })
-      if (repetida) throw new ConflictError('Ya tenías una entrada de este turno.', 'YA_TIENE_ENTRADA', { timeEntryId: anterior.id })
+      if (repetida) throw new ConflictError('Ya tenías una entrada de este turno.', 'YA_TIENE_ENTRADA', { timeEntryId: repetida.entityId })
     }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
     // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
@@ -484,7 +487,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
 
       if (faltaLaDeAntes) {
         await tx.activityLog.create({
-          data: { ...eraRepetida(q, e.id), data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave: deAntes } },
+          data: { ...eraRepetida(q), entityId: e.id, data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave: deAntes } },
         })
       }
       // El que seguía abierto, o que terminó el sistema, acaba con la salida; y de ahí salen sus horas.

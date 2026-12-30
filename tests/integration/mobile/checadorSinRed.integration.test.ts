@@ -1789,6 +1789,7 @@ describe('desde la terminal de cobro', () => {
     const horas = async () => (await lasDeAna()).map(e => [e.status, Number(e.totalHours)])
 
     beforeEach(async () => {
+      await prisma.activityLog.deleteMany({ where: { staffId } }) // las llaves son las mismas en cada prueba
       manana = (await registrar({ tipo: 'ENTRADA', hora: a(20) })).body.timeEntryId
     })
 
@@ -1834,6 +1835,17 @@ describe('desde la terminal de cobro', () => {
       expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
       // Otra entrada, tocada después de esa salida, sí es de otro turno.
       expect((await enTerminal({ ...repetida, llave: randomUUID() })).status).toBe(201)
+    })
+
+    it('Codex r15 #2: ni aunque mientras tanto haya trabajado otro turno en la tablet', async () => {
+      const repetida = { ...entrada, hora: new Date(salida.hora.getTime() + 140_000) }
+      expect((await enTerminal({ ...repetida, hora: a(28) })).body.code).toBe('YA_TIENE_ENTRADA')
+      await enTerminal({ ...salida, timeEntryId: manana })
+      const otro = (await registrar({ tipo: 'ENTRADA', hora: new Date(salida.hora.getTime() + 60_000) })).body.timeEntryId
+      await registrar({ tipo: 'SALIDA', timeEntryId: otro, hora: new Date(salida.hora.getTime() + 120_000) })
+      const otraVez = await enTerminal(repetida)
+      expect([otraVez.status, otraVez.body.code, otraVez.body.details.timeEntryId]).toEqual([409, 'YA_TIENE_ENTRADA', manana])
+      expect(await horas()).toHaveLength(2)
     })
 
     it('si el turno que enseñaba empezó después, es de ése y no de la entrada de antes', async () => {
