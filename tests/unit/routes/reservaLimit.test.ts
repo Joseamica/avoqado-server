@@ -52,6 +52,10 @@ const APARTAR = ['post', `${V}/reservations/hold`] as const
 const SOLTAR = ['delete', `${V}/reservations/hold/hold_1`] as const
 const COMPRAR_PAQUETE = ['post', `${V}/credit-packs/pack_1/checkout`] as const
 const CANCELAR = ['post', `${V}/reservations/secreto/cancel`] as const
+const APARTAR_PARA_MOVER = ['post', `${V}/reservations/secreto/reschedule/hold`] as const
+const MOVER = ['post', `${V}/reservations/secreto/reschedule`] as const
+// Una de las que sí se quedan en `writeLimit`.
+const DE_LAS_DE_CINCO = ['post', '/labs/submit'] as const
 const PAGAR_ANTICIPO = ['post', `${V}/reservations/secreto/deposit/checkout`] as const
 
 /** Manda los envíos uno tras otro desde la misma IP y regresa sus códigos. */
@@ -89,17 +93,30 @@ it('pagar el anticipo 12 veces en un minuto desde el WiFi del negocio entra (hz:
   expect(await desde('198.51.100.7', ...veces(12, PAGAR_ANTICIPO))).toEqual(veces(12, 200))
 })
 
+it('25 clientas compran su paquete y otras 25 apartan y reservan en el mismo minuto, desde el WiFi del estudio (hz:fdfb76ce:D1)', async () => {
+  const ip = '198.51.100.8'
+  expect(await desde(ip, ...veces(25, [COMPRAR_PAQUETE, APARTAR, RESERVAR]).flat())).toEqual(veces(75, 200))
+  // Sigue habiendo un techo: el de pagar en línea.
+  expect((await request(app).post(COMPRAR_PAQUETE[1]).set('cf-connecting-ip', ip)).headers['ratelimit-limit']).toBe('600')
+})
+
+it('mover su cita (apartar la hora nueva y confirmar) les sale a 25 en el mismo minuto, y comparte el cupo de reservar', async () => {
+  const ip = '198.51.100.9'
+  expect(await desde(ip, ...veces(25, [APARTAR_PARA_MOVER, MOVER]).flat())).toEqual(veces(50, 200))
+  expect(await desde(ip, ...veces(10, RESERVAR), APARTAR_PARA_MOVER, MOVER)).toEqual([...veces(10, 200), 429, 429])
+})
+
 it('gastar el cupo de reservas no gasta el de las demás rutas, que siguen en 5 y en 10', async () => {
   const ip = '198.51.100.5'
   await desde(ip, ...veces(60, RESERVAR))
   expect(await desde(ip, RESERVAR)).toEqual([429])
-  expect(await desde(ip, ...veces(6, COMPRAR_PAQUETE))).toEqual([...veces(5, 200), 429])
+  expect(await desde(ip, ...veces(6, DE_LAS_DE_CINCO))).toEqual([...veces(5, 200), 429])
   expect(await desde(ip, ...veces(11, CANCELAR))).toEqual([...veces(10, 200), 429])
 })
 
-it('al revés: con el cupo de las demás agotado, todavía se puede apartar, soltar y reservar', async () => {
+it('al revés: con el cupo de las demás agotado, todavía se puede apartar, soltar, reservar, comprar un paquete y mover la cita', async () => {
   const ip = '198.51.100.6'
-  await desde(ip, ...veces(6, COMPRAR_PAQUETE), ...veces(11, CANCELAR))
-  expect(await desde(ip, COMPRAR_PAQUETE, CANCELAR)).toEqual([429, 429])
-  expect(await desde(ip, APARTAR, SOLTAR, APARTAR, RESERVAR)).toEqual(veces(4, 200))
+  await desde(ip, ...veces(6, DE_LAS_DE_CINCO), ...veces(11, CANCELAR))
+  expect(await desde(ip, DE_LAS_DE_CINCO, CANCELAR)).toEqual([429, 429])
+  expect(await desde(ip, APARTAR, SOLTAR, APARTAR, RESERVAR, COMPRAR_PAQUETE, APARTAR_PARA_MOVER, MOVER)).toEqual(veces(7, 200))
 })

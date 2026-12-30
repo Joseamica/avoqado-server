@@ -254,7 +254,7 @@ const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porV
 // Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
 // mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
 // no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
-// También pagar el anticipo que pidió el personal (hz:0e9fdf20:D1): en el WiFi del negocio comparten IP.
+// También pagar el anticipo que pidió el personal (hz:0e9fdf20:D1) y mover la cita (hz:fdfb76ce:D1): en el WiFi del negocio comparten IP.
 const reservaLimit = rateLimit({
   windowMs: 60_000,
   max: 60,
@@ -285,6 +285,7 @@ const pagoReadLimit = rateLimit({
   message: muchoMovimiento,
 })
 // Preparar el pago (la página lo repite con cada dígito del importe y de la propina: hasta 12 por persona), pagar y pedir el recibo.
+// También comprar un paquete de clases (hz:fdfb76ce:D1): sólo abre la página de Stripe, y la tarjeta va directo con ellos.
 const pagoLimit = rateLimit({
   windowMs: 60_000,
   max: 600,
@@ -513,7 +514,7 @@ router.get(
 )
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule/hold',
-  writeLimit,
+  reservaLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: rescheduleHoldBodySchema })),
   reservationPublicController.createRescheduleHold,
@@ -522,7 +523,7 @@ router.post(
 // rechazar un Authorization presente pero inválido/ajeno (nunca degradar a invitado en silencio).
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule',
-  cancelLimit, // same rate envelope — destructive-ish public mutation
+  reservaLimit, // hz:fdfb76ce:D1: el mismo cupo que apartar la hora nueva; con los 10 de `cancelLimit` quien ya apartó no podía confirmar
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -558,7 +559,7 @@ router.get(
 // Sin header sigue siendo checkout de invitado.
 router.post(
   '/venues/:venueSlug/credit-packs/:packId/checkout',
-  writeLimit,
+  pagoLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,

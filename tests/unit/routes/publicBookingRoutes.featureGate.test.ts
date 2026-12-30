@@ -436,11 +436,11 @@ describe('wiring — the gates are actually present in the route files (source r
       'reschedule availability GET',
     ],
     [
-      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/hold',\s*writeLimit,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/hold',\s*reservaLimit,\s*requireReservationsPlan,/,
       'reschedule hold POST',
     ],
     [
-      /'\/venues\/:venueSlug\/credit-packs\/:packId\/checkout',\s*writeLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/credit-packs\/:packId\/checkout',\s*pagoLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
       'pack checkout POST',
     ],
     // hz:cf6cbc51:D1: la cotización del cobro de la cita es parte del alta (el SERVIDOR calcula, la página enseña).
@@ -458,7 +458,7 @@ describe('wiring — the gates are actually present in the route files (source r
     // Fase 0.B: reschedule sigue SIN gate de plan (manage-existing), pero monta el resolver
     // y la identidad opcional para rechazar un Authorization presente e inválido.
     expect(publicRoutesSrc).toMatch(
-      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule',\s*cancelLimit,[^\n]*\n\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*validateRequest/,
+      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule',\s*reservaLimit,[^\n]*\n\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*validateRequest/,
     )
     // Fase 0.B: el balance exige sesión (dato de cuenta) pero sigue SIN gate de plan.
     expect(publicRoutesSrc).toMatch(
