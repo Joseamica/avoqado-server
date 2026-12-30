@@ -66,7 +66,7 @@ export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, de
     })
     .filter(x => x.hora >= +desde && (!hasta || x.hora < +hasta))
     .sort((a, b) => a.hora - b.hora || a.lugar - b.lugar || (a.t.llave < b.t.llave ? -1 : 1))
-  return enOrden.flatMap(({ t }, i) => {
+  return enOrden.flatMap(({ t }, i): Renglon[] => {
     if (t.tipo !== 'INICIO' || delGerente.has(t.llave)) return []
     const sigue = enOrden[i + 1]
     const suyo = { llave: t.llave, inicio: t.hora, llaveFin: null, horaDelAparato: t.horaDelAparato }
