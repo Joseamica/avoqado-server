@@ -7,7 +7,7 @@ task: registrar-entrada-y-salida
 requiredPermissions: []
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 43589198a8c3646a69bb3488020d3b88ac020b9c
+sourceRef: 3e75d72b0f1f05598354117ec00185c444efa041
 keywords:
   - checar entrada
   - checar salida
