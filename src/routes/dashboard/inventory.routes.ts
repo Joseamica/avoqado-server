@@ -173,8 +173,9 @@ const permisoDelAltaSinPremium: RequestHandler = async (req, res, next) => {
 router.post(
   '/wizard/complete',
   // El permiso de siempre (`inventory:update`) y, sin inventario Premium, también el del alta normal (`menu:create`, Codex r5 #1).
-  // Si falta `inventory:update` y el alta NO lleva inventario (un producto suelto, un servicio), basta `menu:create`, como en
-  // `POST /products` (hz:nube0000:na678329). Lee el cuerpo sin validar: `permisoEfectivoSiLlevaInventario` lo vuelve a mirar ya validado.
+  // Si falta `inventory:update` y el alta NO lleva inventario (un producto suelto, un servicio o una clase con su cupo), basta
+  // `menu:create`, que es dar de alta (hz:nube0000:na678329). Lee el cuerpo sin validar: `permisoEfectivoSiLlevaInventario` lo vuelve a
+  // mirar ya validado.
   checkPermission('inventory:update', {
     otroPermiso: {
       permiso: 'menu:create',
