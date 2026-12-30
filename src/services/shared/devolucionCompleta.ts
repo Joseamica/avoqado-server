@@ -9,6 +9,9 @@ import { diferenciaEnCentavos } from './orderBalance'
  *
  * Devolver un abono de una cuenta que todavía debía vuelve a deber ese dinero (`Payment.reopenedAmount`): ni ese abono pagó la venta
  * ni su devolución la deshizo, así que se resta de los dos lados.
+ *
+ * Si se cobró de más (una venta cobrada dos veces), lo primero que regresa es ese dinero: el cliente se llevó la mercancía, y la venta
+ * queda deshecha hasta que se devuelve todo lo cobrado (hz:15ec4b14:D9). Un centavo de más es redondeo y no cuenta.
  */
 export async function devolucionCubreLaVenta(
   db: Pick<Prisma.TransactionClient, 'payment'>,
@@ -17,12 +20,14 @@ export async function devolucionCubreLaVenta(
   const { venueId, orderId, mercancia, devuelto, reabierto } = venta
   if (diferenciaEnCentavos(devuelto, 0) <= 0) return false
   const falta = diferenciaEnCentavos(mercancia, devuelto)
-  if (falta !== 1) return falta <= 0
+  if (falta > 1) return false
   const { _sum } = await db.payment.aggregate({
     where: { venueId, orderId, status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
     _sum: { amount: true },
   })
-  return diferenciaEnCentavos(mercancia, Number(_sum.amount ?? 0) - reabierto) === 1
+  const deMas = diferenciaEnCentavos(Number(_sum.amount ?? 0) - reabierto, mercancia)
+  if (falta === 1) return deMas === -1
+  return deMas <= 1 || falta + deMas <= 0
 }
 
 /** Lo devuelto de la venta, en pesos y positivo, SIN lo que se volvió a deber; y cuánto se volvió a deber. */

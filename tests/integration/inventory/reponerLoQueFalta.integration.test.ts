@@ -32,12 +32,12 @@ afterAll(async () => {
 })
 
 let ref = 0
-const terminal = (s: Seed, cents: number) =>
+const terminal = (s: Seed, cents: number, cobro = 0) =>
   recordRefund(
     s.venueId,
     {
       venueId: s.venueId,
-      originalPaymentId: s.payments[0].id,
+      originalPaymentId: s.payments[cobro].id,
       originalOrderId: s.order.id,
       amount: cents,
       reason: 'CUSTOMER_REQUEST',
@@ -309,6 +309,38 @@ describe('reponer lo que falta — igual que hoy', () => {
     await terminal(s, 50000)
     await asentado(s.order.id)
     expect(await stock(s.products[0].id)).toBe(antes + 3)
+  })
+})
+
+// hz:15ec4b14:D9: devolver el cobro que sobró no es devolver la mercancía; el cliente se la llevó.
+describe('reponer lo que falta — venta cobrada dos veces', () => {
+  it('🔴 la TPV devuelve uno de los dos cobros: no entra nada; al devolver el otro, entra la pieza', async () => {
+    const s = await seed({ card: true, payments: [500, 500] })
+    const antes = await stock(s.products[0].id)
+    await terminal(s, 50000, 1)
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(antes)
+    await terminal(s, 50000, 0)
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(antes + 1)
+  })
+
+  it('🔴 dos devoluciones al mismo tiempo, una por cobro: entra la pieza una sola vez', async () => {
+    const s = await seed({ card: true, payments: [500, 500] })
+    const antes = await stock(s.products[0].id)
+    await Promise.all([terminal(s, 50000, 0), terminal(s, 50000, 1)])
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(antes + 1)
+  })
+
+  it('🔴 devuelto el cobro que sobró, el Cambio de una de dos piezas no regresa la otra', async () => {
+    const s = await seed({ card: true, quantity: 2, payments: [1000, 1000] })
+    const antes = await stock(s.products[0].id)
+    await terminal(s, 50000, 1)
+    const { exchange } = await createExchange(s.input())
+    expect(exchange.status).toBe('COMPLETED')
+    await asentado(s.order.id)
+    expect(await stock(s.products[0].id)).toBe(antes + 1)
   })
 })
 
