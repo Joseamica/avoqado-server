@@ -202,7 +202,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
       vigenteDeLaSesion(venueId, (req as any).authContext?.userId),
       calendarioEnLaCaja(venueId).catch(error => {
         logger.warn('Failed to resolve calendarInPos for mobile venue settings — omitting it', { venueId, error })
-        return undefined
+        return 'failed' as const
       }),
     ])
     const venueSettings = venueSettingsLeido.fila
@@ -330,7 +330,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
         discountReasons: venueSettings?.discountReasons ?? [],
         exchangesEnabled: effectiveExchangesEnabled(venueSettings?.exchangesEnabled, venue?.type),
         // hz:d3f49dab:D1: el Calendario es de la sucursal. Se omite si nadie decidió y no se deduce, o si falló: la caja conserva lo suyo.
-        ...(calendarInPos === undefined ? {} : { calendarInPos }),
+        ...(typeof calendarInPos === 'boolean' ? { calendarInPos } : {}),
         // Saldo a favor (spec 2026-10-30 §5.1). Aditivo y opcional (mismo contrato que `plan`): un POS viejo lo ignora; uno nuevo sin
         // el campo cae a false. `storeCreditOnly` es de VENUE; `storeCreditAvailable` = el SERVIDOR sabe dar saldo (las dos llaves).
         // D-1: el valor EFECTIVO (el que hace cumplir el SERVIDOR): sin llaves no restringe, así la app no esconde el efectivo.
@@ -349,6 +349,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
           promotionsPanel: venueSettingsLeido.ok ? 'ok' : 'failed', // cubre también managerPinOverrideEnabled y el motivo de descuentos (misma fila)
           customerDisplay: pantalla.status,
           screenLock: estadoDelBloqueo(huella),
+          calendar: calendarInPos === 'failed' ? 'failed' : 'ok', // con `failed` la caja no da por recibida la huella y vuelve a preguntar
         },
         ...(pantalla.block ? { customerDisplay: pantalla.block } : {}),
         // — Bloqueo de pantalla con PIN (30-nov): aditivo y opcional, SÓLO para el aparato exacto (`X-Device-Id`, POS de

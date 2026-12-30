@@ -55,14 +55,16 @@ describe('Calendario en la caja (hz:d3f49dab:D1)', () => {
 
   it('si nadie decidió y no se puede deducir, el campo no viaja: la caja conserva lo suyo', async () => {
     negocio('RESTAURANT')
-    expect(await ajustes()).not.toHaveProperty('calendarInPos')
+    const data = await ajustes()
+    expect(data).not.toHaveProperty('calendarInPos')
+    expect(data.componentsStatus.calendar).toBe('ok') // no saberlo no es fallar: no se vuelve a pedir
   })
 
-  it('si la lectura falla, el campo no viaja y los demás ajustes salen igual', async () => {
+  it('si la lectura falla, el campo no viaja, los demás ajustes salen igual y la caja sabe que tiene que volver a pedirlo', async () => {
     negocio('RESTAURANT')
     prismaMock.reservation.findFirst.mockRejectedValue(new Error('sin base'))
     const data = await ajustes()
     expect(data).not.toHaveProperty('calendarInPos')
-    expect(data).toMatchObject({ terminals: [], managerPinOverrideEnabled: false })
+    expect(data).toMatchObject({ terminals: [], managerPinOverrideEnabled: false, componentsStatus: { calendar: 'failed' } })
   })
 })
