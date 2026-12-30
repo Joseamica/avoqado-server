@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d
+sourceRef: c5958bad1b1de1e6a7fbde3f5d97059960bbedae
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -112,7 +112,7 @@ keywords:
 - Si el paquete pagó la cita, mira lo que dice su cuenta (desde la versión 2.25.88). «Pagada con paquete: no hay nada que cobrar.»: ahí termina, no se cobra ni se cierra. Si ofrece *Cobrar*, cobra lo que falte (otra persona sin crédito, un extra). Si ofrece *Cerrar cuenta ($0.00)*, ciérrala aunque no le hayas agregado nada: así se descuenta lo que el servicio gasta de tu inventario. La que dice «Pagada con paquete» no sale en *Abiertas* ni en *Pendientes* de *Más*, *Cuentas*, ni frena el cierre del día; para verla, elige *Todos* o búscala por su folio. Si le agregas algo, vuelve a salir. En una versión anterior puede decir «Pendiente» en $0.00: no la cobres otra vez.
 - En *Más*, *Cuentas*, la cuenta de una cita dice el nombre del cliente y la hora de su cita (desde la versión 2.25.88; antes, búscala por su folio «RES-…»).
 - Si la clase o la cita es gratis y no lleva extras con costo, al marcar la llegada no se abre cuenta: no hay nada que cobrar. Lo que la clienta compre ese día se cobra aparte, como venta nueva.
-- *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada y mientras no esté pagada. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.
+- *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada, mientras siga abierta. También si dice «Pagada con paquete»: búscala en *Todos* y agrégale ahí lo que lleve, no abras otra venta. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.
 - Si al agregar dice «Esta cuenta cambió: ahora dice $…. Revísala antes de agregar.», alguien le agregó o le quitó algo mientras elegías: mira lo que ya trae y, si todavía falta lo tuyo, toca *Agregar $… a la cuenta* otra vez. Si dice «No sabemos si se agregó. Toca «Agregar» otra vez: no se duplica.», hazlo así; si saliste sin hacerlo y el producto sí quedó en la cuenta, saca su comanda con *Reimprimir comanda*. Si dice «Esta cuenta ya se cobró. No se agregó: cóbralo en una venta nueva.», cobra el extra aparte.
 - Si agregaste algo por error (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta «RES-…», toca *Cancelar producto* debajo de ese producto, elige el motivo y toca *Cancelar producto*. *Cobrar* baja solo. Si tu puesto no puede cancelar productos, sale el teclado para que un gerente ponga su código. La comanda que ya salió no se regresa: avísale a quien lo prepara. Antes de tocar *Agregar* se quita con el botón de menos.
 - *Cancelar producto* sólo sale en lo que se agregó después, no en lo que la clienta reservó. Sale apagado, y dice por qué, sin internet, si el plan no lo incluye o si la cuenta ya tiene un pago hecho en caja («Esta cuenta ya tiene un pago hecho en caja: para cancelar un producto, primero devuelve ese pago.»). El anticipo pagado en línea no estorba.

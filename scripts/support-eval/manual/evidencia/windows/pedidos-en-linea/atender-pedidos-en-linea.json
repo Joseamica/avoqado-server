@@ -1,7 +1,7 @@
 {
   "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "posterior a 2.25.85; sale en 2.25.87 (rama feat/hza5bfc2b4-d1-shake-al-salir de ANDROID, cbf6b96d2) · escritorio",
   "pasos": [
     {

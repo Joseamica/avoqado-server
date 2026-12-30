@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/iniciar-sesion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "2.25.80-escritorio",
   "pasos": [
     {
@@ -89,12 +89,12 @@
     {
       "afirmacion": "Si aparece «Sin conexión: conéctate a internet para entrar con Google.»: entrar con Google necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 996
+      "linea": 997
     },
     {
       "afirmacion": "Si aparece «Sin conexión con Avoqado: revisa tu internet y vuelve a tocar la sucursal.»: la pregunta sigue y basta tocarla otra vez",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 1000
+      "linea": 1001
     }
   ],
   "rutas": [
@@ -126,7 +126,7 @@
     {
       "ruta": "Si aparece: no se pudo guardar tu sesión",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 988
+      "linea": 989
     },
     {
       "ruta": "Problemas: por qué «Sucursal» no abre la lista con PIN",

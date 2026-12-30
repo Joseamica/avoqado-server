@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
@@ -295,7 +295,7 @@
     {
       "ruta": "Si aparece: con el saldo cubierto, la cuenta sale pagada; si no, sigue con lo que falte",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1033
+      "linea": 1034
     },
     {
       "ruta": "Si aparece: venta con un cobro pendiente (alcance ORDEN)",
@@ -350,12 +350,12 @@
     {
       "ruta": "Problema: la consulta espera hasta 5 s; sin respuesta la caja deja cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4696
+      "linea": 4698
     },
     {
       "ruta": "Problema: Pagar después también pregunta primero (hasta 5 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 5144
+      "linea": 5146
     },
     {
       "ruta": "Problema: ventana «Esta venta ya se cobró» al tocar Cobrar",
@@ -385,7 +385,7 @@
     {
       "ruta": "Problema: Pagar después no deja una venta que la tarjeta ya pagó",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 5136
+      "linea": 5138
     },
     {
       "ruta": "Problema: carrito guardado «Ya se cobró con tarjeta el …: búscalo en Ventas.»",
@@ -395,7 +395,7 @@
     {
       "ruta": "Problema: Restaurar no deja restaurar un carrito que la tarjeta ya pagó",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4719
+      "linea": 4721
     },
     {
       "ruta": "Problema: ventana «No se puede restaurar»",

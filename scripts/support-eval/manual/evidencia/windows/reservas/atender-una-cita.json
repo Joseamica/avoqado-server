@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -377,7 +377,7 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): «Pagar después» manda la reserva de la clase (si el carrito sabe cuál es), con el mismo pedido que el cobro",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 5165
+      "linea": 5167
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): sin el renglón de la clase, la cuenta ya no va con la cita",
@@ -457,7 +457,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): sale en la cuenta, junto a «Cobrar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1337
+      "linea": 1338
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): por peso y combos no: «se cobran aparte, en Cobrar»",

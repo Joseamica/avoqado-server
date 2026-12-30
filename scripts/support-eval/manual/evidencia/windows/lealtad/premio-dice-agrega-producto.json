@@ -1,7 +1,7 @@
 {
   "pagina": "windows/lealtad/premio-dice-agrega-producto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "2.25.80-escritorio (develop, sin publicar; hz:ca384958:D3 y hz:a029cb6b:D26)",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4095,
+      "linea": 4097,
       "cita": "if (menu != null && (categoria == null || categoria !in menu)) return null"
     },
     {
@@ -177,7 +177,7 @@
     {
       "ruta": "Combo: «Usar sin …» pregunta «¿El cliente quiere usar su premio sin …?»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4069
+      "linea": 4071
     },
     {
       "ruta": "Combo: «Usar sin …» sólo si la venta ya trae una parte (lo ofrece el SERVIDOR)",

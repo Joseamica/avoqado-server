@@ -1,7 +1,7 @@
 {
   "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c39a91a856cd5600b0bdef39dbbdbf87d1d2d65d",
+  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
@@ -288,7 +288,7 @@
     {
       "ruta": "Problema: con el saldo cubierto, la cuenta sale pagada; si no, sigue con lo que falte",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1033
+      "linea": 1034
     },
     {
       "ruta": "Problema: sin el permiso (403) el borrado se reintenta y queda pendiente",
