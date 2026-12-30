@@ -31,7 +31,6 @@ type Sesion = {
   createdAt: Date
   completedAt: Date | null
   chargeReviewAt: Date | null
-  ecommerceMerchant: { provider: { code: string } }
   paymentLink: { id: string; title: string; venueId: string } | null
 }
 
@@ -43,7 +42,7 @@ export async function abrirCasosDeCobrosSinConfirmar(
   await abrirCasos(
     db,
     sesiones.map(s => {
-      const proveedor = s.ecommerceMerchant.provider.code === 'MERCADO_PAGO' ? 'Mercado Pago' : 'Blumon'
+      const proveedor = s.sessionId.startsWith('cs_mp_') ? 'Mercado Pago' : 'Blumon' // el canal pudo cambiar de proveedor
       return {
         category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
         key: `${LLAVE}${s.sessionId}`,

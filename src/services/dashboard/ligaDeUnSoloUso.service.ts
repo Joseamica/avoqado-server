@@ -56,8 +56,16 @@ const EN_PANTALLA = new Set(['redirect_to_url', 'use_stripe_sdk'])
 const sinFichaEmitida = (pi: Stripe.PaymentIntent) =>
   INTENTO_REUSABLE.has(pi.status) && (!pi.next_action || EN_PANTALLA.has(pi.next_action.type))
 
-/** Cierra en Stripe el pago de una sesión (`pi_…` o la página alojada `cs_…`) y, sólo si quedó cerrado, la marca CANCELLED. */
-async function cerrarEnStripe(stripe: Stripe, sessionId: string, cuenta: string): Promise<'cerrado' | 'cobrado' | 'en_curso'> {
+/**
+ * Cierra en Stripe el pago de una sesión (`pi_…` o la página alojada `cs_…`) y, sólo si Stripe dice que quedó cerrado, la marca CANCELLED.
+ * 🔴 `no_se_sabe`: esta cuenta no lo conoce (el negocio cambió la suya) o ya no da acceso. Eso no prueba que no se cobró: la sesión se queda
+ * como estaba, y el cliente no lee «Pago cancelado».
+ */
+async function cerrarEnStripe(
+  stripe: Stripe,
+  sessionId: string,
+  cuenta: string,
+): Promise<'cerrado' | 'cobrado' | 'en_curso' | 'no_se_sabe'> {
   const opciones: Stripe.RequestOptions = { stripeAccount: cuenta, timeout: 8_000, maxNetworkRetries: 1 }
   try {
     if (sessionId.startsWith('cs_')) {
@@ -74,10 +82,9 @@ async function cerrarEnStripe(stripe: Stripe, sessionId: string, cuenta: string)
       if (pi.status !== 'canceled') return pi.status === 'succeeded' ? 'cobrado' : 'en_curso'
     }
   } catch (err) {
-    // Lo pasajero sube. Lo permanente (ese intento ya no existe, o la cuenta ya no da acceso) nunca se podrá revisar: se da por cerrado
-    // para no trabar la liga para siempre. Si aun así cobrara, `abrirCasoSiYaEstabaUsada` lo detecta.
-    if (!errorPermanenteDelIntento(err)) throw err
-    logger.warn('Pago anterior de la liga que Stripe ya no deja consultar: se da por cerrado', { sessionId, error: String(err) })
+    if (!errorPermanenteDelIntento(err)) throw err // lo pasajero sube
+    logger.warn('Pago de la liga que Stripe ya no deja consultar: se queda como estaba', { sessionId, error: String(err) })
+    return 'no_se_sabe'
   }
   await prisma.checkoutSession.updateMany({
     where: { sessionId, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
@@ -99,7 +106,7 @@ const TOPE_DE_ANTERIORES = 50
 /** FAILED cuenta: tras un rechazo, Stripe deja reintentar ese intento. */
 const SIN_CERRAR = { status: { notIn: ['COMPLETED', 'CANCELLED'] } } satisfies Prisma.CheckoutSessionWhereInput
 
-/** Las sesiones de Stripe de la liga que aún se podrían pagar. */
+/** Las sesiones de Stripe de la liga que aún se podrían pagar. Las de Mercado Pago y Blumon no: el canal pudo cambiar de proveedor. */
 const abiertasEnStripe = (
   db: Pick<Prisma.TransactionClient, 'checkoutSession'>,
   linkId: string,
@@ -107,7 +114,12 @@ const abiertasEnStripe = (
   mas: Prisma.CheckoutSessionWhereInput = {},
 ) =>
   db.checkoutSession.findMany({
-    where: { paymentLinkId: linkId, ...SIN_CERRAR, ...mas },
+    where: {
+      paymentLinkId: linkId,
+      ...SIN_CERRAR,
+      NOT: [{ sessionId: { startsWith: 'cs_mp_' } }, { sessionId: { startsWith: 'cs_pl_' } }],
+      ...mas,
+    },
     select: { id: true, sessionId: true, createdAt: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: tope,
@@ -130,7 +142,8 @@ export async function abrirPagoDeStripe(
         const liga = await tomarLiga(tx, sesion.paymentLinkId)
         // Pudo pausarse, archivarse o pagarse mientras Stripe creaba el pago.
         if (liga?.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
-        if (!liga.isReusable && liga.paymentCount > 0) throw new ConflictError(LIGA_YA_USADA, 'PAYMENT_LINK_ALREADY_PAID')
+        const ocupada = liga.isReusable ? undefined : await quienLaOcupa(tx, sesion.paymentLinkId, liga.paymentCount)
+        if (ocupada) throw new ConflictError(ocupada, ocupada === LIGA_YA_USADA ? 'PAYMENT_LINK_ALREADY_PAID' : 'PAYMENT_IN_FLIGHT')
         const previas = liga.isReusable ? [] : await abiertasEnStripe(tx, sesion.paymentLinkId, TOPE_DE_ANTERIORES)
         if (previas[0] && previas[0].createdAt > sesion.createdAt) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
         await tx.checkoutSession.create({ data: sesion })
@@ -138,12 +151,16 @@ export async function abrirPagoDeStripe(
       },
       { etiqueta: 'abrirPagoDeStripe' },
     )
+    // `no_se_sabe` no traba la liga para siempre: si aquél sí cobró, `abrirCasoSiYaEstabaUsada` abre su caso.
+    let sinSaber = 0
     for (const anterior of anteriores) {
       const cierre = await cerrarEnStripe(stripe, anterior.sessionId, cuenta)
+      if (cierre === 'no_se_sabe') sinSaber++
       if (cierre === 'cobrado') throw new ConflictError(LIGA_YA_USADA, 'PAYMENT_LINK_ALREADY_PAID')
       if (cierre === 'en_curso') throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
     }
-    if (anteriores.length === TOPE_DE_ANTERIORES) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+    if (anteriores.length === TOPE_DE_ANTERIORES && sinSaber < TOPE_DE_ANTERIORES)
+      throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
   } catch (error) {
     await cerrarEnStripe(stripe, sesion.sessionId, cuenta).catch(err =>
       logger.warn('No se pudo cancelar un pago de la liga que no se entregó', { sessionId: sesion.sessionId, error: String(err) }),
@@ -205,6 +222,20 @@ export async function reclamarCobro(
   return marca
 }
 
+/** Una liga de un solo uso ya cobrada, o con un cobro del SERVIDOR (Mercado Pago, Blumon) en camino o en duda. */
+async function quienLaOcupa(tx: TxConReintento, linkId: string, cobros: number, menosEsta?: string): Promise<string | undefined> {
+  if (cobros > 0) return LIGA_YA_USADA
+  const otra = await tx.checkoutSession.findFirst({
+    where: {
+      paymentLinkId: linkId,
+      id: { not: menosEsta },
+      OR: [{ status: { in: ['COMPLETED', 'CHARGING'] } }, { status: 'PENDING', mpPaymentId: { not: null } }],
+    },
+    select: { status: true },
+  })
+  if (otra) return otra.status === 'COMPLETED' ? LIGA_YA_USADA : PAGO_EN_PROCESO
+}
+
 async function porQueNoSeCobra(
   tx: TxConReintento,
   sesion: { id: string; paymentLinkId: string },
@@ -212,18 +243,8 @@ async function porQueNoSeCobra(
 ): Promise<string | undefined> {
   const liga = await tomarLiga(tx, sesion.paymentLinkId)
   if (!liga || liga.status === 'ARCHIVED' || liga.status === 'PAUSED') return LIGA_NO_DISPONIBLE
-  if (!liga.isReusable) {
-    if (liga.paymentCount > 0) return LIGA_YA_USADA
-    const otra = await tx.checkoutSession.findFirst({
-      where: {
-        paymentLinkId: sesion.paymentLinkId,
-        id: { not: sesion.id },
-        OR: [{ status: { in: ['COMPLETED', 'CHARGING'] } }, { status: 'PENDING', mpPaymentId: { not: null } }],
-      },
-      select: { status: true },
-    })
-    if (otra) return otra.status === 'COMPLETED' ? LIGA_YA_USADA : PAGO_EN_PROCESO
-  }
+  const ocupada = liga.isReusable ? undefined : await quienLaOcupa(tx, sesion.paymentLinkId, liga.paymentCount, sesion.id)
+  if (ocupada) return ocupada
   // Repetir en la cuenta nueva un envío que ya salió a la anterior sería un cobro nuevo.
   return otraCuentaDeMp ? 'El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.' : undefined
 }

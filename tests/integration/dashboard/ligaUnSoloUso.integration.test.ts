@@ -20,6 +20,13 @@ jest.mock('@/services/superadmin/platformSettings.service', () => ({
 type Intento = { id: string; status: string; next_action?: { type: string } | null }
 const mockIntentos = new Map<string, Intento>()
 const mockAlojadas = new Map<string, { id: string; status: string; payment_status: string }>()
+/** Lo que cobró otra cuenta de Stripe: a la de ahora le contesta que no existe. */
+const mockDeOtraCuenta = new Set<string>()
+const mockEnStripe = <T>(mapa: Map<string, T>, id: string): T => {
+  const suyo = mockDeOtraCuenta.has(id) ? undefined : mapa.get(id)
+  if (!suyo) throw Object.assign(new Error(`No such object: '${id}'`), { type: 'StripeInvalidRequestError', code: 'resource_missing' })
+  return suyo
+}
 let mockN = 0
 /** Si está puesta, la SIGUIENTE creación de un pago en Stripe espera a que se resuelva. */
 let mockDemora: Promise<void> | null = null
@@ -46,7 +53,7 @@ jest.mock('stripe', () => ({
         mockIntentos.set(id, { id, status: 'requires_payment_method' })
         return { id, client_secret: `secreto_${id}`, status: 'requires_payment_method' }
       }),
-      retrieve: jest.fn(async (id: string) => ({ ...mockIntentos.get(id)!, latest_charge: null })),
+      retrieve: jest.fn(async (id: string) => ({ ...mockEnStripe(mockIntentos, id), latest_charge: null })),
       cancel: (id: string) => mockCancelar(id),
     },
     checkout: {
@@ -56,7 +63,7 @@ jest.mock('stripe', () => ({
           mockAlojadas.set(id, { id, status: 'open', payment_status: 'unpaid' })
           return { id, url: `https://stripe.test/${id}`, expires_at: Math.floor(Date.now() / 1000) + 1800 }
         }),
-        retrieve: jest.fn(async (id: string) => ({ ...mockAlojadas.get(id)! })),
+        retrieve: jest.fn(async (id: string) => ({ ...mockEnStripe(mockAlojadas, id) })),
         expire: jest.fn(async (id: string) => {
           const s = mockAlojadas.get(id)!
           if (s.status !== 'open') throw Object.assign(new Error('not open'), { type: 'StripeInvalidRequestError' })
@@ -141,6 +148,7 @@ afterEach(async () => {
   mockAntesDeCancelar = null
   mockDemora = null
   mockCuentaMp = '1'
+  mockDeOtraCuenta.clear()
   await prisma.moneyAnomaly.deleteMany({ where: { venueId: m.venueId } })
   await prisma.mercadoPagoWebhookEvent.deleteMany({ where: { mpUserId: `mp-${m.key}` } })
   await borrarMundoComisiones(m)
@@ -433,6 +441,83 @@ describe('Pausar o archivar con un pago abierto', () => {
 })
 
 const TARJETA_MP = { token: 't', paymentMethodId: 'visa', installments: 1, payer: { email: 'c@example.test' } }
+describe('El negocio cambia su cuenta de cobro a medio pago: que Stripe no lo encuentre no prueba que no se cobró', () => {
+  /** El mismo canal pasa a cobrar con Stripe. */
+  const pasarAStripe = async (ligaId: string) => {
+    const { ecommerceMerchantId } = await prisma.paymentLink.findUniqueOrThrow({ where: { id: ligaId } })
+    const p = await prisma.paymentProvider.upsert({
+      where: { code: 'STRIPE_CONNECT' },
+      create: { code: 'STRIPE_CONNECT', name: 'STRIPE_CONNECT', type: 'PAYMENT_PROCESSOR' },
+      update: {},
+    })
+    await prisma.ecommerceMerchant.update({ where: { id: ecommerceMerchantId! }, data: { providerId: p.id } })
+  }
+  const enDudaConMp = async () => {
+    const liga = await crearLiga('MERCADO_PAGO')
+    const { sessionId } = await createMercadoPagoPaymentIntentForPaymentLink(liga.shortCode, {})
+    mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+    await expect(executeMercadoPagoPaymentForPaymentLink(liga.shortCode, sessionId, TARJETA_MP)).rejects.toThrow('timeout')
+    return { liga, sessionId }
+  }
+
+  it('🔴 cobro en duda de Mercado Pago, el canal pasa a Stripe y archivan la liga: el pago sigue en duda y su caso, abierto', async () => {
+    const { liga, sessionId } = await enDudaConMp()
+    await barrer(16)
+    expect(await sinConfirmar()).toEqual([ABIERTO])
+    await pasarAStripe(liga.id)
+    await archivePaymentLink(m.venueId, liga.id)
+    expect((await sesion(sessionId)).status).toBe('CHARGING')
+    await barrer(32)
+    expect(await sinConfirmar()).toEqual([ABIERTO])
+  })
+
+  it('🔴 su caso nace después del cambio: dice dónde buscarlo de verdad', async () => {
+    const { liga } = await enDudaConMp()
+    await pasarAStripe(liga.id)
+    await barrer(16)
+    const caso = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId: m.venueId } })
+    expect(caso.observedState).toMatchObject({ proveedor: 'Mercado Pago' })
+  })
+
+  it('🔴 con ese cobro en duda, a la segunda persona no se le entrega un pago de Stripe', async () => {
+    const { liga, sessionId } = await enDudaConMp()
+    await pasarAStripe(liga.id)
+    await expect(createStripePaymentIntentForPaymentLink(liga.shortCode, {})).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+    expect([...mockIntentos.values()].at(-1)!.status).toBe('canceled')
+    expect((await sesion(sessionId)).status).toBe('CHARGING')
+  })
+
+  it('🔴 pagó en la cuenta de Stripe anterior y archivan antes de su aviso: no se le dice «cancelado», y su venta entra', async () => {
+    const liga = await crearLiga('STRIPE_CONNECT')
+    const { paymentIntentId } = (await createStripePaymentIntentForPaymentLink(liga.shortCode, {})) as any
+    mockDeOtraCuenta.add(paymentIntentId)
+    await archivePaymentLink(m.venueId, liga.id)
+    expect((await sesion(paymentIntentId)).status).toBe('PENDING')
+    expect(await pagarEnStripe(paymentIntentId)).toBe(true)
+    expect(await ventas()).toBe(1)
+  })
+
+  it('🔴 los de la cuenta anterior no traban la liga, aunque sean 50; si uno sí cobró, queda su caso', async () => {
+    const liga = await crearLiga('STRIPE_CONNECT')
+    const { paymentIntentId: vieja } = (await createStripePaymentIntentForPaymentLink(liga.shortCode, {})) as any
+    const { metadata, ...base } = await sesion(vieja)
+    await prisma.checkoutSession.createMany({
+      data: Array.from({ length: 50 }, (_, i) => ({
+        ...base,
+        id: undefined,
+        metadata: metadata as object,
+        sessionId: `pi_ajeno_${m.key}_${i}`,
+      })),
+    })
+    mockDeOtraCuenta.add(vieja)
+    const { paymentIntentId: nueva } = (await createStripePaymentIntentForPaymentLink(liga.shortCode, {})) as any
+    expect(await pagarEnStripe(nueva)).toBe(true)
+    expect(await pagarEnStripe(vieja)).toBe(true)
+    expect(await ventas()).toBe(2)
+    expect(await casos()).toHaveLength(1)
+  })
+})
+
 describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
   const abrir = async (shortCode: string) => (await createMercadoPagoPaymentIntentForPaymentLink(shortCode, {})).sessionId
   const pagar = (shortCode: string, id: string) => executeMercadoPagoPaymentForPaymentLink(shortCode, id, TARJETA_MP)
