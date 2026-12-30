@@ -16,6 +16,8 @@ import {
 } from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
+import { taparCostos } from '../../lib/costosOcultos'
+import { veLosCostos } from '../../middlewares/ocultarCostos.middleware'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
 import { assertNoGroupOwnedChanges } from '../../services/product-variants/groupOwnedFields'
@@ -155,7 +157,10 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
     // versión no cambió, se reutiliza el JSON ya armado. La versión se lee ANTES que los productos: un cambio a media lectura
     // deja guardado algo más nuevo que su versión, y la siguiente bajada lo vuelve a armar.
     const [version, automaticos] = await Promise.all([versionDelCatalogoMovil(venueId), automaticosDeLaCaja(venueId, new Date(catalogAt))])
-    let dataJson = version ? catalogoMovilCacheado(venueId, version) : undefined
+    // Sale sin pasar por `res.json`: quien no ve costos tiene su propia copia, y se decide ANTES de leer ninguna (hz:e255fb63:D1).
+    const conCostos = await veLosCostos(req)
+    const llave = conCostos ? venueId : JSON.stringify([venueId, 'sin-costos'])
+    let dataJson = version ? catalogoMovilCacheado(llave, version) : undefined
     if (dataJson === undefined) {
       const leer = (db: Prisma.TransactionClient) =>
         db.product.findMany({
@@ -171,12 +176,13 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
       const { version: deLaFoto, valor: products } = version
         ? await leerConSuVersion(venueId, leer)
         : { version: null, valor: await leer(prisma) }
-      const data = products.map(withAvailableQuantity)
+      const todo = products.map(withAvailableQuantity)
+      const data = conCostos ? todo : taparCostos(todo, req.originalUrl)
       // `catalogAt` y `automaticos` son aditivos y sólo viven en la raíz: `data` no cambia para las apps viejas.
       if (!deLaFoto) return res.json({ success: true, data, catalogAt, automaticos })
       // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte.
       dataJson = JSON.stringify(data, req.app?.get('json replacer'))
-      guardarCatalogoMovil(venueId, deLaFoto, dataJson)
+      guardarCatalogoMovil(llave, deLaFoto, dataJson)
     }
 
     // Lo mismo que escribiría `res.json({ success: true, data, catalogAt, automaticos })`, sin volver a convertir `data`.

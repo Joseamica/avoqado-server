@@ -9,3 +9,112 @@ export const PERMISO_VER_COSTOS = 'inventory:view-costs'
  * Fuera de producción se prende con `COSTOS_SE_PUEDEN_OCULTAR=1`, para probar esas apps.
  */
 export const costosSePuedenOcultar = (): boolean => process.env.NODE_ENV !== 'production' && process.env.COSTOS_SE_PUEDEN_OCULTAR === '1'
+
+/**
+ * Lo que cuesta algo o lo que se le gana, se llame como se llame la pantalla. Lista escrita y no un patrón: `costoPendiente` cuenta productos y
+ * `serviceCosts` es de otra cosa. `tests/unit/architecture/costosClasificados.test.ts` falla si nace un nombre parecido sin clasificar.
+ */
+export const LLAVES_DE_COSTO: ReadonlySet<string> = new Set([
+  // Producto, extra, insumo, receta y lote
+  ...[
+    'cost',
+    'costo',
+    'unitCost',
+    'totalCost',
+    'costPerUnit',
+    'avgCostPerUnit',
+    'baseUnitCost',
+    'latestCostPerUnit',
+    'rawMaterialCostPerUnit',
+  ],
+  ...[
+    'recipeCost',
+    'costPerServing',
+    'costPerPortion',
+    'storedCostPerPortion',
+    'recipeCostPerPortion',
+    'totalRecipeCost',
+    'currentRecipeCost',
+  ],
+  ...['currentCost', 'calculatedCost', 'manualCost', 'purchaseCost', 'batchCost', 'costoUnitario', 'costoPorUnidad', 'costoPorPorcion'],
+  ...['averageFoodCostPercentage', 'avgFoodCostPercentage', 'foodCostPercentage', 'targetFoodCostPercentage', 'targetMarkupPercentage'],
+  ...['costPercentage', 'costPct', 'markup', 'markupPercentage', 'markupPercent'],
+  // Entradas, salidas, merma y cambios de costo
+  ...[
+    'costImpact',
+    'unitCostSnapshot',
+    'totalCostImpact',
+    'totalCostImpactPeriod',
+    'valuedWasteCost',
+    'costAmount',
+    'costPesos',
+    'unitCostPesos',
+  ],
+  ...[
+    'oldCost',
+    'newCost',
+    'proposedNewCost',
+    'costChange',
+    'costDifference',
+    'marginChange',
+    'oldMargin',
+    'newMargin',
+    'costoAntes',
+    'costoNuevo',
+  ],
+  ...['oldRecipeCost', 'newRecipeCost', 'estimatedNewRecipeCost', 'oldCostPerServing', 'newCostPerServing', 'costPerServingRemoved'],
+  ...['oldCostPerUnit', 'newCostPerUnit', 'oldFoodCostPercentage', 'newFoodCostPercentage'],
+  // Precio de compra y valor de lo que hay
+  ...['pricePerUnit', 'estimatedCost', 'costoSugeridoDeCompra', 'remainingValue', 'stockValue', 'totalCostValue', 'potentialMargin'],
+  ...['cogsCredit', 'costCleared', 'stockCostCorrection', 'costs', 'foodCostPercentages', 'expectedCost', 'actualCost'],
+  // Ganancia
+  ...['margin', 'marginAmount', 'marginPercent', 'marginPercentage', 'marginPct', 'averageMargin', 'overallMargin', 'totalMargin'],
+  ...['profit', 'profitMargin', 'grossProfit', 'totalProfit', 'averageProfitMargin', 'grossMarginPercent', 'totalGrossProfit'],
+  ...['cogs', 'costoDeVentas', 'costoReal', 'costoEstimado', 'netSalesWithCost', 'ventasConCosto'],
+])
+
+/** Aquí un importe sin apellido (`total`, `unitPrice`) es de COMPRA. En las demás rutas es de venta o el precio de surtido de un traslado. */
+const RUTAS_DE_COMPRA =
+  /\/(purchase-orders|purchase-invoices|supplier-invoices|suppliers|supplier-pricing|supplier-recommendations|auto-reorder|batches|pricing-policy)(\/|$)/
+const IMPORTES_DE_COMPRA: ReadonlySet<string> = new Set([
+  ...['total', 'subtotal', 'taxAmount', 'commission', 'unitPrice', 'amount', 'value', 'totalValue', 'totalAmount', 'currentValue'],
+  ...['totalSpent', 'averageOrderValue', 'suggestedPrice', 'minimumPrice', 'orderTotal', 'effectivePrice', 'lastPrice'],
+])
+/** Ahí `total` es cuántos hay. */
+const NO_ES_DINERO = new Set(['pagination', 'meta'])
+/** Más hondo que cualquier respuesta nuestra; corta un objeto que se apunte a sí mismo. */
+const HONDO = 40
+
+const conMayusculas = (k: string): string => (k.includes('_') ? k.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase()) : k)
+const esObjeto = (v: object): v is Record<string, unknown> => {
+  const p = Object.getPrototypeOf(v)
+  return p === Object.prototype || p === null
+}
+/** Un importe: número, Decimal o su texto. Una fecha, una bandera o un nombre no lo son. */
+const esImporte = (v: unknown): boolean =>
+  typeof v === 'number' ||
+  (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) ||
+  (typeof v === 'object' && v !== null && 'toFixed' in v)
+
+function recorrer(v: unknown, deCompra: boolean, bajoCosto: boolean, hondo: number): unknown {
+  if (bajoCosto && esImporte(v)) return null
+  if (typeof v !== 'object' || v === null || hondo > HONDO) return v
+  const lista = Array.isArray(v)
+  if (!lista && !esObjeto(v)) return v // Decimal y Date se quedan como están
+  let copia: Record<string, unknown> | undefined
+  for (const [k, x] of Object.entries(v)) {
+    if (x === null || x === undefined) continue
+    const llave = lista ? '' : conMayusculas(k)
+    const tapado = NO_ES_DINERO.has(llave)
+      ? x
+      : recorrer(x, deCompra, bajoCosto || LLAVES_DE_COSTO.has(llave) || (deCompra && IMPORTES_DE_COMPRA.has(llave)), hondo + 1)
+    if (tapado !== x) (copia ??= (lista ? [...v] : { ...v }) as Record<string, unknown>)[k] = tapado
+  }
+  return copia ?? v
+}
+
+/**
+ * La respuesta sin costos ni márgenes: el dato viaja como `null`, nunca como 0 (la pantalla lo pintaría como «no cuesta nada»). Si no había
+ * nada que tapar devuelve el MISMO cuerpo: quien llama no pregunta por el permiso.
+ */
+export const taparCostos = <T>(cuerpo: T, ruta: string): T => recorrer(cuerpo, RUTAS_DE_COMPRA.test(ruta), false, 0) as T
