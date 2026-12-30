@@ -123,6 +123,42 @@ it('elige sesiones de MP sin venta (PENDING, CANCELLED, COMPLETED) y deja fuera 
   expect(procesar).not.toHaveBeenCalled()
 })
 
+// hz:57ef22f9:D4: las ligas de más de 30 días también se revisan, pero con los lugares que sobren. A una venta directa le quedan minutos.
+it('🔴 25 ligas viejas no le quitan su lugar a una venta directa que está por cumplir 30 días', async () => {
+  const persona = await prisma.staff.create({ data: { email: `${m.key}-liga@example.test`, firstName: 'Ana', lastName: 'Ruiz' } })
+  try {
+    const liga = await prisma.paymentLink.create({
+      data: {
+        shortCode: `l${m.key}`.slice(-10),
+        venueId: m.venueId,
+        ecommerceMerchantId: canalId,
+        createdById: persona.id,
+        title: 'Cena para dos',
+        amountType: 'OPEN',
+      },
+    })
+    const vieja = {
+      status: 'PENDING' as const,
+      paymentLinkId: liga.id,
+      chargeReviewAt: hace(-60),
+      createdAt: hace(45 * 24 * 60),
+      updatedAt: hace(90),
+    }
+    await Promise.all(Array.from({ length: 25 }, (_, i) => sesion(`l${i}`, vieja)))
+    const directa = await sesion('d', { status: 'COMPLETED', createdAt: hace(30 * 24 * 60 - 2), updatedAt: hace(16) })
+
+    expect((await barrido().runNow()).encoladas).toBe(25)
+    expect(await prisma.mercadoPagoWebhookEvent.count({ where: { mpUserId, dataId: directa.mpPaymentId! } })).toBe(1)
+
+    // La liga que esperó entra en la siguiente.
+    expect((await barrido().runNow()).encoladas).toBe(1)
+  } finally {
+    await prisma.checkoutSession.deleteMany({ where: { ecommerceMerchantId: canalId } })
+    await prisma.paymentLink.deleteMany({ where: { ecommerceMerchantId: canalId } })
+    await prisma.staff.delete({ where: { id: persona.id } })
+  }
+})
+
 it('un evento con fallo suma su contador visible y un evento «pending» reciente se respeta (gracia de 3 min)', async () => {
   await prisma.mercadoPagoWebhookEvent.create({
     data: {

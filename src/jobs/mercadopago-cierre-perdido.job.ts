@@ -133,6 +133,7 @@ export class MercadoPagoCierrePerdidoJob {
 
       // 2 → 1: sesiones con número de pago de MP, sin venta y sin desenlace final, sin ningún evento abierto de ese pago
       // (si lo hay, ya lo retoma el punto 1). Cada una se revisa como mucho cada 15 min: se le toca `updatedAt`.
+      // Las ligas de más de 30 días van al final: sin liga, a los 30 días ya no se vuelve a buscar (hz:57ef22f9:D4).
       // Lectura de entrada: con reintento de conexión.
       const sinVenta = await this.d.retryEntry(
         () =>
@@ -152,7 +153,7 @@ export class MercadoPagoCierrePerdidoJob {
                   AND e."dataId" = cs."mpPaymentId"
                   AND e."processingStatus" IN ('error', 'pending', 'abandonado', 'ignored')
               )
-            ORDER BY cs."updatedAt" ASC, cs."id" ASC
+            ORDER BY (cs."createdAt" >= ${utcTs(desde)}) DESC, cs."updatedAt" ASC, cs."id" ASC
             LIMIT ${LOTE}`,
         opciones('mercadopago-cierre-perdido.sesiones'),
       )

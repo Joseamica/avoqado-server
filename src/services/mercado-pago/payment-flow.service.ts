@@ -229,24 +229,23 @@ export async function escribirDesenlaceDeMercadoPago(args: {
   if (args.status === 'COMPLETED') {
     // Una aprobación vieja no revive un reembolso ya escrito (FAILED): el cierre tampoco crea venta (lo reclama COMPLETED).
     const noReembolsada = { not: 'FAILED' as const }
+    const donde = { id: args.sessionDbId, status: noReembolsada }
     const primera = await prisma.checkoutSession.updateMany({
-      where: { id: args.sessionDbId, status: noReembolsada, completedAt: null },
+      where: { ...donde, completedAt: null },
       data: { ...data, completedAt: ahora },
     })
-    if (primera.count > 0) {
-      // «En revisión» le daba un día; aprobada, 15 min para tener su venta.
+    const guardada = primera.count > 0 || (await prisma.checkoutSession.updateMany({ where: donde, data })).count > 0
+    if (guardada && args.esLiga) {
+      // «En revisión» le daba un día; aprobada, 15 min para tener su venta. Si esto falla, la siguiente vez que MP lo diga se adelanta.
       const en15 = plazoDeRevision(null, ahora)
-      if (args.esLiga) {
-        await prisma.checkoutSession
-          .updateMany({
-            where: { id: args.sessionDbId, OR: [{ chargeReviewAt: null }, { chargeReviewAt: { gt: en15 } }] },
-            data: { chargeReviewAt: en15 },
-          })
-          .catch(error => logger.warn('[MP] Aprobación guardada sin adelantar su revisión', { sessionDbId: args.sessionDbId, error }))
-      }
-      return true
+      await prisma.checkoutSession
+        .updateMany({
+          where: { id: args.sessionDbId, OR: [{ chargeReviewAt: null }, { chargeReviewAt: { gt: en15 } }] },
+          data: { chargeReviewAt: en15 },
+        })
+        .catch(error => logger.warn('[MP] Aprobación guardada sin adelantar su revisión', { sessionDbId: args.sessionDbId, error }))
     }
-    return (await prisma.checkoutSession.updateMany({ where: { id: args.sessionDbId, status: noReembolsada }, data })).count > 0
+    return guardada
   }
   const where =
     args.status === 'FAILED'
