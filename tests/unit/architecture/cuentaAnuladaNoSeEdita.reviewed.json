@@ -288,6 +288,11 @@
     "categoria": "CREA_CUENTA",
     "motivo": "Sólo escribe la cuenta nueva de esta operación en su misma transacción; no edita una cancelada existente."
   },
+  "services/mobile/order.mobile.service.ts#registrarCortesiasEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "CREA_CUENTA",
+    "motivo": "Sólo escribe la cuenta nueva de esta operación en su misma transacción; no edita una cancelada existente."
+  },
   "services/mobile/order.mobile.service.ts#createOrderWithItems": {
     "clase": "EXCEPCION",
     "categoria": "CREA_CUENTA",

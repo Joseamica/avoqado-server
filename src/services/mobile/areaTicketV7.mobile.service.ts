@@ -72,9 +72,9 @@ import {
   desligarBorradosEnTx,
   idsDeAutomaticos,
 } from '../shared/decidirAutomatico'
-import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount.service'
+import { buildItemDiscountRow, calculateDiscountCents, filaDeAjustesDePrecio } from '../shared/discount.service'
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
-import { motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
+import { agruparPorMotivo, motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
 import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
 import { externalRouteBlockers } from './areaTicketExternalCodes'
 import { textoDelValeNoDisponible } from './areaTicketTextos'
@@ -86,12 +86,21 @@ import {
   tomarCandadoDeComandas,
 } from '../kds/kitchenTicketAuthoring.service'
 import {
+  anotarPreciosRespetadosEnTx,
   buildOrderItemsData,
   CreateOrderItemInput,
   membresiaDeLaSesion,
   pideAprobacionDeGerente,
+  ponerCortesias,
+  opcionesDePreparacion,
+  promocionesUnicasDe,
+  registrarCortesiasEnTx,
+  validarCortesias,
   type CreateOrderInput,
 } from './order.mobile.service'
+import { assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
+import { applyPromotionToOrder } from '../promotions/promotion.service'
+import { faltaDeLaPromocion } from '../promotions/validatePromotion'
 
 const DEFAULT_CLAIM_TTL_SECONDS = 300
 const DEFAULT_SESSION_MAX_AGE_MINUTES = 30
@@ -2268,6 +2277,9 @@ async function crearEspejosDeLosVales(
  *
  * hz:3d4be3d8:D3: los que la caja rebajó sola (`automaticos`) van aparte de los elegidos a mano, aunque sea el mismo descuento: una fila por
  * descuento, nombre y % de la regla que vio el cliente, sin autor ni motivo.
+ *
+ * hz:afea9bc6:D2: el precio rebajado a mano va en su propia fila «Ajuste de precio» (una por motivo, con quien la aprobó), como en
+ * Mostrador; la del catálogo sólo explica lo suyo.
  */
 async function crearEspejosDeLosSueltos(
   tx: Prisma.TransactionClient,
@@ -2278,11 +2290,13 @@ async function crearEspejosDeLosSueltos(
     renglones: RenglonSueltoCobrado[]
     discounts: Array<{ id: string; [key: string]: any }>
     apruebaLaSesion?: string
-    motivosPorRenglon?: Map<string, MotivoDeDescuento>
+    motivosPorRenglon: Map<string, MotivoDeDescuento>
     automaticos: AutomaticoDelRenglon[]
+    ajustes: Array<{ itemId: string; pesos: number }>
   },
 ): Promise<void> {
   const grupos = new Map<string, FilaDeLaVenta>()
+  const ajusteDe = new Map(p.ajustes.map(a => [a.itemId, a.pesos]))
   for (const { itemId, decision, pesos } of p.automaticos) {
     if (!decision.entra) continue
     const { discountId, name, value } = decision
@@ -2305,10 +2319,13 @@ async function crearEspejosDeLosSueltos(
     hayAMano && p.staffId
       ? ((await tx.staffVenue.findFirst({ where: { staffId: p.staffId, venueId: p.venueId }, select: { id: true } }))?.id ?? null)
       : null
-  const aprobo = hayAMano && p.discounts.some(pideAprobacionDeGerente) ? await membresiaDeLaSesion(tx, p.venueId, p.apruebaLaSesion) : null
+  const aprobo =
+    p.ajustes.length > 0 || (hayAMano && p.discounts.some(pideAprobacionDeGerente))
+      ? await membresiaDeLaSesion(tx, p.venueId, p.apruebaLaSesion)
+      : null
   for (const r of conDescuento) {
     const discount = p.discounts.find(d => d.id === r.appliedDiscountId)!
-    const motivo = p.motivosPorRenglon?.get(r.id) ?? {}
+    const motivo = p.motivosPorRenglon.get(r.id) ?? {}
     const aprobador = aprobo && pideAprobacionDeGerente(discount) ? aprobo : null
     const llave = JSON.stringify([discount.id, motivo.reason ?? null, motivo.reasonComment ?? null, aprobador])
     const grupo =
@@ -2320,11 +2337,15 @@ async function crearEspejosDeLosSueltos(
         motivo,
         renglones: [],
       } as FilaDeLaVenta)
-    grupo.renglones.push({ id: r.id, cents: centavos(r.discountAmount) })
+    grupo.renglones.push({ id: r.id, cents: centavos(r.discountAmount) - centavos(ajusteDe.get(r.id)) })
     grupos.set(llave, grupo)
   }
   for (const [, grupo] of [...grupos.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     await tx.orderDiscount.create({ data: datosDeFilaDeLaVenta(p.orderId, grupo) })
+  }
+  for (const { renglones, motivo } of agruparPorMotivo(p.ajustes, p.motivosPorRenglon)) {
+    const fila = filaDeAjustesDePrecio({ orderId: p.orderId, renglones, appliedById: aprobo, deValeV7: true })
+    await tx.orderDiscount.create({ data: { ...fila, authorizedById: aprobo, ...motivo } })
   }
 }
 
@@ -2417,12 +2438,24 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   if (normalItems.length > 0 && settings?.allowMixedCart === false) {
     throw domainError(409, 'MIXED_CART_DISABLED', 'Esta sucursal no permite mezclar vales con productos de caja.')
   }
+  // 🔴 hz:afea9bc6:D2: lo que la caja agrega a la venta de vales vale lo mismo que en Cobrar: los combos a su precio, el precio rebajado a
+  // mano, la cortesía y el precio que vio el cliente. Con otra copia de esas reglas, la caja cobraba el combo y la cuenta quedaba debiendo
+  // la diferencia: aquí se usan las MISMAS piezas de `order.mobile.service.ts`.
+  const falta = normalItems.map(faltaDeLaPromocion).find(Boolean)
+  if (falta) throw new BadRequestError(falta)
+  validarCortesias(normalItems, input)
+  const deCatalogo = normalItems.filter(item => !item.promotionRef)
+  const promociones = promocionesUnicasDe(normalItems)
+  if (promociones.length > 0) await assertPreparationAuthoringAccess(venueId, normalItems)
+  const ahora = new Date()
   // 🔴 D11: un descuento con tope de usos no entra a un suelto de la venta de vales; lo revisa `buildOrderItemsData` con la misma lectura
   // que calcula la rebaja, antes de crear la orden (sin folio gastado). La venta no se arma y los vales siguen en la caja. Si con esta
   // llave la venta ya quedó armada (el primer POST terminó mientras éste revisaba), se devuelve ésa (Codex D11 r4 #2).
   const sueltos = async () => {
     try {
-      return await buildOrderItemsData(venueId, normalItems, null, undefined, undefined, input, { sinDescuentosConTope: 'CAJA' })
+      // Un precio que no se reconoce no rechaza (las apps publicadas de iOS ya lo mandan y no sabrían qué hacer): se cobra el de la base.
+      const precioMostrado = { horaDeLaVenta: ahora, rechazarSiNoSeReconoce: false }
+      return await buildOrderItemsData(venueId, deCatalogo, null, precioMostrado, undefined, input, { sinDescuentosConTope: 'CAJA' })
     } catch (error) {
       if (!esRechazoPorTopeEnVales(error)) throw error
       const ganador = await loadCheckout(venueId, sessionId)
@@ -2430,7 +2463,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
       throw error
     }
   }
-  const construidoSueltos = normalItems.length > 0 ? await sueltos() : null
+  const construidoSueltos = deCatalogo.length > 0 ? await sueltos() : null
   if (construidoSueltos && 'orderId' in construidoSueltos) return mapCheckout(construidoSueltos)
   const normalBuild = construidoSueltos
     ? construidoSueltos
@@ -2439,9 +2472,12 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
         subtotal: 0,
         itemDiscountTotal: 0,
         discounts: [] as Array<{ id: string; [key: string]: any }>,
-        motivosPorRenglon: undefined,
+        motivosPorRenglon: new Map<string, MotivoDeDescuento>(),
         automaticos: [] as AutomaticoDelRenglon[],
+        ajustesDePrecio: [] as Array<{ itemId: string; pesos: number }>,
+        preciosRespetados: [],
       }
+  const regalado = ponerCortesias(normalBuild.itemsData, deCatalogo)
   const staffId = await validateStaffVenue(input.staffId ?? undefined, venueId)
   // Tarjeta na24531d: el catálogo que nombra la fila espejo de cada renglón de vale con descuento (fuera de la transacción).
   const descuentosDeValesDeLaSesion = await descuentosDeLosVales(venueId, session.tickets)
@@ -2449,7 +2485,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   const ticketSubtotal = session.tickets.reduce((sum: Prisma.Decimal, ticket: any) => sum.add(ticket.subtotal), new Prisma.Decimal(0))
   const ticketDiscount = session.tickets.reduce((sum: Prisma.Decimal, ticket: any) => sum.add(ticket.discountAmount), new Prisma.Decimal(0))
   const subtotal = ticketSubtotal.add(normalBuild.subtotal)
-  const discountAmount = ticketDiscount.add(normalBuild.itemDiscountTotal)
+  const discountAmount = ticketDiscount.add(normalBuild.itemDiscountTotal).add(regalado)
   const total = subtotal.sub(discountAmount)
   const sortedTicketIds = session.tickets.map(ticket => ticket.id).sort()
 
@@ -2572,7 +2608,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
               })
             }
           }
-          const sueltos: RenglonSueltoCobrado[] = []
+          const sueltos = []
           for (const item of normalBuild.itemsData) {
             const automatico = automaticos.find(a => a.itemId === item.id)?.decision
             sueltos.push(
@@ -2583,8 +2619,33 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
                   ...(automatico?.entra ? { appliedDiscountId: automatico.discountId } : {}),
                   fulfillmentAreaId: null,
                 },
-                select: { id: true, appliedDiscountId: true, discountAmount: true },
+                select: {
+                  id: true,
+                  appliedDiscountId: true,
+                  discountAmount: true,
+                  isCortesia: true,
+                  total: true,
+                  productId: true,
+                  productName: true,
+                  cortesiaReason: true,
+                },
               }),
+            )
+          }
+          // Los combos: crean sus renglones y recalculan la cuenta. Aquí, antes de cualquier fila de descuento, el recálculo conserva en la
+          // cabecera el descuento de los vales y de los sueltos; y antes del freno de inventario, que también debe ver sus productos.
+          for (const ref of promociones) {
+            await applyPromotionToOrder(
+              {
+                venueId,
+                orderId: order.id,
+                promotionId: ref.promotionId,
+                instanceId: ref.promotionInstanceId,
+                selections: ref.selections,
+                soldAt: ahora,
+              },
+              tx,
+              ...opcionesDePreparacion(ref),
             )
           }
           // 🔴 D5: antes de mandar la tarjeta a la terminal (o de recibir el efectivo), un freno de sólo lectura: si la liquidación de esta
@@ -2609,7 +2670,24 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
             discounts: normalBuild.discounts,
             motivosPorRenglon: normalBuild.motivosPorRenglon,
             automaticos,
+            ajustes: normalBuild.ajustesDePrecio,
             ...(input.aprobacionDelDescuento && input.performedBy ? { apruebaLaSesion: input.performedBy } : {}),
+          })
+          await registrarCortesiasEnTx(tx, {
+            venueId,
+            orderId: order.id,
+            actor: input.performedBy!,
+            renglones: sueltos.filter(renglon => renglon.isCortesia),
+            deValeV7: true,
+          })
+          await anotarPreciosRespetadosEnTx(tx, {
+            venueId,
+            staffId,
+            order,
+            source: order.source,
+            enLaCola: false,
+            horaDeLaVenta: ahora,
+            lineas: normalBuild.preciosRespetados,
           })
           await anotarAutomaticosSinComprobarEnTx(tx, {
             venueId,

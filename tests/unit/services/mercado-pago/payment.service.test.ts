@@ -100,6 +100,32 @@ describe('createPayment', () => {
     expect(scope.isDone()).toBe(true)
   })
 
+  // Medido en su ambiente de prueba (29-dic-2026): `application_fee: 0` → 400 «application_fee attribute must be positive».
+  it('con la comisión en 0 no manda application_fee (hz:3e3883b6:D1)', async () => {
+    let cuerpo: any
+    nock('https://api.mercadopago.com')
+      .post('/v1/payments', body => {
+        cuerpo = body
+        return true
+      })
+      .reply(201, { id: 1, status: 'approved', status_detail: 'accredited' })
+
+    await createPayment({
+      accessToken: SELLER_TOKEN,
+      token: 't',
+      paymentMethodId: 'visa',
+      installments: 1,
+      orderId: 'o',
+      amountMxn: 100,
+      applicationFeeMxn: 0,
+      description: 'x',
+      payerEmail: 'b@x.com',
+      idempotencyKey: 'idem-cero',
+    })
+    expect(cuerpo).not.toHaveProperty('application_fee')
+    expect(cuerpo.transaction_amount).toBe(100)
+  })
+
   it('includes issuer_id when provided', async () => {
     nock('https://api.mercadopago.com')
       .post('/v1/payments', body => {
