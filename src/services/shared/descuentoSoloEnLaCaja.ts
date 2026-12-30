@@ -4,6 +4,7 @@
  * Módulo puro. `isAutomatic` es otra cosa (la tienda en línea) y aquí no cuenta.
  */
 import type { Prisma } from '@prisma/client'
+import { calculateDiscountCents } from './discount.service'
 
 export type MotivoNoEntraSolo =
   | 'APAGADO'
@@ -102,3 +103,24 @@ export const loQueSeFirma = (d: Prisma.DiscountGetPayload<{ select: typeof CAMPO
   timeFrom: d.timeFrom || null,
   timeUntil: d.timeUntil || null,
 })
+
+/** Lo que rebaja una regla: un % o un monto por pieza (o por kilo). */
+export type Rebaja = { value: number } | { montoCents: number }
+export type Cantidad = { piezas: number; gramos?: number | null }
+export const esMonto = (r: Rebaja): r is { montoCents: number } => 'montoCents' in r
+
+export function rebajaDelAutomaticoCents(r: Rebaja, baseCents: number, cantidad: Cantidad): number {
+  if (!esMonto(r)) return calculateDiscountCents({ type: 'PERCENTAGE', value: r.value }, baseCents)
+  const monto = cantidad.gramos != null ? Math.floor((r.montoCents * cantidad.gramos + 500) / 1000) : r.montoCents * cantidad.piezas
+  return Math.max(0, Math.min(monto, baseCents))
+}
+
+export type ReglaQueCompite = Rebaja & { id: string; priority: number }
+
+/** Negativo si `a` gana. `precioCents`: una pieza (o un kilo), sin extras. Todo en enteros para que caja y SERVIDOR elijan igual. */
+export function compararReglas(a: ReglaQueCompite, b: ReglaQueCompite, precioCents: number): number {
+  // Al menos 1 ¢: con precio $0 la mayor sigue ganando.
+  const p = Math.max(precioCents, 1)
+  const fuerza = (r: Rebaja) => (esMonto(r) ? Math.min(r.montoCents, p) * 10000 : p * Math.round(r.value * 100))
+  return b.priority - a.priority || fuerza(b) - fuerza(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
