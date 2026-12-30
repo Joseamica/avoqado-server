@@ -358,7 +358,7 @@ export async function retirarImpuestoDeRenglones(
 export const esCortesiaDeLaTerminal = (f: { isComp: boolean; type: string; reparto: unknown }) =>
   f.isComp && f.type === 'COMP' && !!leerReparto(f.reparto)?.espejo
 
-/** Los descuentos de la cuenta sin sus cortesías. Vacío = no tiene ninguna, o es de antes de publicar. */
+/** Lo guardado de la cuenta sin sus cortesías. Vacío NO dice que no tenga: pudo darse sin descuentos, o antes de publicar (`laMesaDeHoy`). */
 export const laMesaDe = (filas: Array<{ reparto: unknown }>): FilaDeLaMesa[] => {
   const mesa = filas.flatMap(f => leerReparto(f.reparto)?.mesa ?? [])
   return mesa.filter((f, i) => mesa.findIndex(g => g.id === f.id) === i)
@@ -407,12 +407,13 @@ export async function guardarLaMesaEnTx(tx: Prisma.TransactionClient, orderId: s
 /**
  * hz:2eb4740a:D16: la mesa guardada, sin lo que alguien quitó, con lo que pusieron después y recalculada. De un descuento que se ve en la cuenta
  * aquí sólo se recuerda cuánto le tocaba a cada producto: su regla (tope, productos que ya no rebaja) es la de su fila (Codex código r4). Es la
- * ÚNICA lectura para decidir: un escritor pudo cambiar una fila después del último recálculo (r5 #3). Vacía = sin cortesías de la terminal.
+ * ÚNICA lectura para decidir: un escritor pudo cambiar una fila después del último recálculo (r5 #3). Sin nada guardado (la cortesía se dio en una
+ * cuenta sin descuentos) empieza con los que se ven. Vacía = sin cortesías de la terminal, o sin descuentos.
  */
 export function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, renglones: RenglonParaReparto[]): FilaDeLaMesa[] {
-  const guardada = laMesaDe(filas)
-  if (guardada.length === 0) return []
   const regalados = losRegalados(filas)
+  if (regalados.size === 0) return []
+  const guardada = laMesaDe(filas)
   const vivas = new Map(filas.flatMap(filaDeLaMesa).map(f => [f.id, f] as const))
   const nuevas = [...vivas.values()].filter(f => !guardada.some(g => g.id === f.id))
   // Volvieron a poner uno que estaba escondido: manda el nuevo («Este descuento ya está en la cuenta»: va una sola vez).
