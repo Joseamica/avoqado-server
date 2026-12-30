@@ -311,10 +311,11 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
     throw new NotFoundError(`Commission override ${overrideId} not found`)
   }
 
-  // Validate rate if provided
-  if (data.customRate !== undefined && data.customRate !== null) {
-    validateRate(data.customRate, 'La tasa propia de una persona')
-  }
+  // Lo mismo que al crearla, sobre lo que QUEDA: quitarle «Excluir» sin escribir un porcentaje la dejaba callada en el 0 de antes.
+  validarExcepcion({
+    customRate: data.customRate === undefined ? Number(existing.customRate) : (data.customRate ?? undefined),
+    excludeFromCommissions: data.excludeFromCommissions ?? existing.excludeFromCommissions,
+  })
 
   // Check for date overlap if dates are changing
   if (data.effectiveFrom !== undefined || data.effectiveTo !== undefined) {
