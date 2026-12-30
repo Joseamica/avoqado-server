@@ -11,7 +11,8 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
-import { PERMISOS_SIN_PRENDER } from '@/lib/permisosSinPrender'
+import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/permisosSinPrender'
+import { PERMISOS_SIN_PRENDER } from '@/lib/permissions'
 import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
 import { efectivosDeFila, filaConcede, listaTrasCambios, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
@@ -166,4 +167,8 @@ it('🔴 apagada no es un permiso conocido: abrir `customers:*` no lo guarda y e
   // De regreso de la etapa C: lo que ya estaba por su nombre no se pierde al cambiar otra casilla.
   const deC = listaTrasCambios(['customers:read', 'menu:read', PERMISO_VER_CONTACTO], { marcar: [], desmarcar: ['menu:read'] })
   expect(deC).toEqual({ lista: ['customers:read', PERMISO_VER_CONTACTO] })
+})
+
+it('la lista escrita en permissions.ts son justo esos dos permisos', () => {
+  expect(PERMISOS_SIN_PRENDER).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
 })

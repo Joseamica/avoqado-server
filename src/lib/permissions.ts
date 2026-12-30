@@ -1,5 +1,12 @@
 import { StaffRole } from '@prisma/client'
-import { PERMISOS_SIN_PRENDER } from './permisosSinPrender'
+
+/**
+ * Los dos permisos que se prenden el mismo día (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
+ * traiga (publicación a medias, regreso de versión), pero no son casillas ni los da la fábrica.
+ *
+ * 🔴 Van escritos aquí: `npm run check:permissions` del DASHBOARD lee SÓLO este archivo, así que no puede importar otro del servidor.
+ */
+export const PERMISOS_SIN_PRENDER: readonly string[] = ['customers:view-contact', 'panel:access']
 
 /**
  * Default permissions matrix by role

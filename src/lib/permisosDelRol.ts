@@ -1,8 +1,8 @@
 import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
-import { PERMISOS_SIN_PRENDER } from './permisosSinPrender'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
+  PERMISOS_SIN_PRENDER,
   SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   expandWildcards,
   getAllIndividualPermissions,
