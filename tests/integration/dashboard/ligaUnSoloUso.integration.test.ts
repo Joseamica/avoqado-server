@@ -970,6 +970,21 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         expect(await sinConfirmar()).toEqual([ABIERTO])
       })
 
+      it('🔴 aprobado y sin venta, una persona cierra su caso antes de que venza el plazo nuevo: no se reabre sin noticias', async () => {
+        const { a } = await enDuda()
+        const s = await sesion(a)
+        await barrer(16)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+        await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'PENDING', esLiga: true }))
+        await alMinuto(60, () =>
+          escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'COMPLETED', esLiga: true }),
+        )
+        await cerrarCaso(70)
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(81)
+        expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+      })
+
       it('🔴 en revisión y el negocio desconectó su cuenta: al día nace', async () => {
         const { s } = await enRevision()
         await prisma.ecommerceMerchant.update({ where: { id: s.ecommerceMerchantId }, data: { providerMerchantId: null } })

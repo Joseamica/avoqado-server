@@ -63,11 +63,11 @@ export async function abrirCasosDeCobrosSinConfirmar(
       }
     }),
   )
-  const conNoticias = sesiones.flatMap(s =>
-    [s.completedAt, s.chargeReviewAt].flatMap(desde =>
-      desde ? { stripeEventId: `${LLAVE}${s.sessionId}`, resolvedAt: { lt: desde } } : [],
-    ),
-  )
+  // Aprobado, la noticia es la aprobación: su plazo puede vencer después de que alguien lo cerró, sin que nadie haya dicho nada más.
+  const conNoticias = sesiones.flatMap(s => {
+    const desde = s.completedAt ?? s.chargeReviewAt
+    return desde ? { stripeEventId: `${LLAVE}${s.sessionId}`, resolvedAt: { lt: desde } } : []
+  })
   if (conNoticias.length === 0) return
   // Con plazo nuevo. La nota de quien lo cerró sigue en la bitácora (`MONEY_CASE_CLOSED`).
   await db.moneyAnomaly.updateMany({

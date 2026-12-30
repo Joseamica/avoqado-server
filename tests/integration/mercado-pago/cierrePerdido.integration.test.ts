@@ -19,8 +19,9 @@ const procesar = jest.fn()
 const cargarCredenciales = jest.fn()
 const hace = (min: number) => new Date(Date.now() - min * 60_000)
 
-function barrido() {
+function barrido(enMinutos = 0) {
   return new MercadoPagoCierrePerdidoJob({
+    now: () => hace(-enMinutos),
     cron: { start: jest.fn(), stop: jest.fn() },
     procesar,
     cargarCredenciales,
@@ -123,40 +124,38 @@ it('elige sesiones de MP sin venta (PENDING, CANCELLED, COMPLETED) y deja fuera 
   expect(procesar).not.toHaveBeenCalled()
 })
 
-// hz:57ef22f9:D4: las ligas de más de 30 días también se revisan, pero con los lugares que sobren. A una venta directa le quedan minutos.
-it('🔴 25 ligas viejas no le quitan su lugar a una venta directa que está por cumplir 30 días', async () => {
-  const persona = await prisma.staff.create({ data: { email: `${m.key}-liga@example.test`, firstName: 'Ana', lastName: 'Ruiz' } })
-  try {
-    const liga = await prisma.paymentLink.create({
-      data: {
-        shortCode: `l${m.key}`.slice(-10),
-        venueId: m.venueId,
-        ecommerceMerchantId: canalId,
-        createdById: persona.id,
-        title: 'Cena para dos',
-        amountType: 'OPEN',
-      },
-    })
-    const vieja = {
-      status: 'PENDING' as const,
-      paymentLinkId: liga.id,
-      chargeReviewAt: hace(-60),
-      createdAt: hace(45 * 24 * 60),
-      updatedAt: hace(90),
-    }
+describe('los 30 días cuentan desde su último movimiento, no desde que se abrió el formulario (hz:57ef22f9:D4)', () => {
+  const buscada = async (s: { mpPaymentId: string | null }) =>
+    (await prisma.mercadoPagoWebhookEvent.count({ where: { mpUserId, dataId: s.mpPaymentId!, processingStatus: 'processed' } })) === 1
+
+  it('🔴 una venta directa sin su lugar en la vuelta de las 11:58 se revisa en la siguiente, aunque su formulario ya tenga 30 días', async () => {
+    const vieja = { status: 'PENDING' as const, createdAt: hace(20 * 24 * 60), updatedAt: hace(90) }
     await Promise.all(Array.from({ length: 25 }, (_, i) => sesion(`l${i}`, vieja)))
     const directa = await sesion('d', { status: 'COMPLETED', createdAt: hace(30 * 24 * 60 - 2), updatedAt: hace(16) })
-
     expect((await barrido().runNow()).encoladas).toBe(25)
-    expect(await prisma.mercadoPagoWebhookEvent.count({ where: { mpUserId, dataId: directa.mpPaymentId! } })).toBe(1)
+    expect(await buscada(directa)).toBe(false)
+    expect((await barrido(5).runNow()).encoladas).toBe(1)
+    expect(await buscada(directa)).toBe(true)
+  })
 
-    // La liga que esperó entra en la siguiente.
+  it('🔴 MP la tuvo «en revisión» más de 30 días: su evento se vuelve a abrir y se consulta en esa misma vuelta', async () => {
+    const enRevision = await sesion('r', { status: 'PENDING', createdAt: hace(32 * 24 * 60), updatedAt: hace(16) })
+    await prisma.mercadoPagoWebhookEvent.create({
+      data: {
+        mpUserId,
+        dataId: enRevision.mpPaymentId!,
+        requestId: `barrido:${enRevision.sessionId}`,
+        eventType: 'payment',
+        action: 'barrido.sesion_sin_venta',
+        payload: {},
+        processingStatus: 'processed',
+        createdAt: hace(31 * 24 * 60),
+      },
+    })
     expect((await barrido().runNow()).encoladas).toBe(1)
-  } finally {
-    await prisma.checkoutSession.deleteMany({ where: { ecommerceMerchantId: canalId } })
-    await prisma.paymentLink.deleteMany({ where: { ecommerceMerchantId: canalId } })
-    await prisma.staff.delete({ where: { id: persona.id } })
-  }
+    expect(procesar).toHaveBeenCalledTimes(1)
+    expect(await buscada(enRevision)).toBe(true)
+  })
 })
 
 it('un evento con fallo suma su contador visible y un evento «pending» reciente se respeta (gracia de 3 min)', async () => {

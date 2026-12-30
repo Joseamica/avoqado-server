@@ -133,7 +133,8 @@ export class MercadoPagoCierrePerdidoJob {
 
       // 2 → 1: sesiones con número de pago de MP, sin venta y sin desenlace final, sin ningún evento abierto de ese pago
       // (si lo hay, ya lo retoma el punto 1). Cada una se revisa como mucho cada 15 min: se le toca `updatedAt`.
-      // Las ligas de más de 30 días van al final: sin liga, a los 30 días ya no se vuelve a buscar (hz:57ef22f9:D4).
+      // 🔴 Los 30 días cuentan desde el último movimiento, no desde que se abrió el formulario: si no, un pago hecho en un formulario viejo
+      // tendría una última vuelta, y una vuelta llena o tardada lo dejaría sin venta (hz:57ef22f9:D4).
       // Lectura de entrada: con reintento de conexión.
       const sinVenta = await this.d.retryEntry(
         () =>
@@ -145,7 +146,7 @@ export class MercadoPagoCierrePerdidoJob {
               AND cs."mpPaymentId" IS NOT NULL
               AND cs."status" <> 'FAILED'
               AND em."providerMerchantId" IS NOT NULL
-              AND (cs."createdAt" >= ${utcTs(desde)} OR (cs."paymentLinkId" IS NOT NULL AND cs."updatedAt" >= ${utcTs(desde)}))
+              AND cs."updatedAt" >= ${utcTs(desde)}
               AND cs."updatedAt" < ${utcTs(new Date(now.getTime() - ESPACIADO_SESION_MS))}
               AND NOT EXISTS (
                 SELECT 1 FROM "MercadoPagoWebhookEvent" e
@@ -153,18 +154,18 @@ export class MercadoPagoCierrePerdidoJob {
                   AND e."dataId" = cs."mpPaymentId"
                   AND e."processingStatus" IN ('error', 'pending', 'abandonado', 'ignored')
               )
-            ORDER BY (cs."createdAt" >= ${utcTs(desde)}) DESC, cs."updatedAt" ASC, cs."id" ASC
+            ORDER BY cs."updatedAt" ASC, cs."id" ASC
             LIMIT ${LOTE}`,
         opciones('mercadopago-cierre-perdido.sesiones'),
       )
       for (const s of sinVenta) {
         const evento = this.eventoDe(s, `sesión ${s.status} sin venta: la retoma el barrido`)
         const { mpUserId, dataId, requestId, processingStatus, errorMessage } = evento
-        // Si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero.
+        // Si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero y como nuevo: el punto 1 lee los de 30 días.
         await this.d.prisma.mercadoPagoWebhookEvent.upsert({
           where: { mpUserId_dataId_requestId: { mpUserId, dataId, requestId } },
           create: evento,
-          update: { processingStatus, errorMessage },
+          update: { processingStatus, errorMessage, createdAt: now },
         })
       }
       if (sinVenta.length > 0) {
