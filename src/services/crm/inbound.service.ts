@@ -92,7 +92,7 @@ export async function saveLandingEntry(payload: Record<string, unknown>, receive
     return { entryId: id }
   } catch (error) {
     logger.error('[CRM] The landing entry could not be saved; the internal email keeps the form', {
-      payload: entry,
+      companyName: entry.companyName, // Nunca el formulario entero: trae correo y teléfono (hz:aadb4841:D3)
       error: errorText(error),
     })
     return null
