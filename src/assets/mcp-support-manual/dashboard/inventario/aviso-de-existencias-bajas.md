@@ -47,7 +47,6 @@ Depende de qué quieras vigilar:
 - Un producto por piezas se marca en naranja al llegar a su *Punto de Reorden*, el que le pusiste en *Inventario* al darlo de alta, y en rojo cuando ya no queda. Uno con receta, cuando sus ingredientes alcanzan para 5 o menos.
 - Cambiar ese límite después, en el panel, es del plan Premium: toca el producto, abre *Inventario*, cambia el *Punto de Reorden* y guarda. Si sale «El costo por unidad debe ser mayor que 0», llena *Costo por Unidad*.
 - Mientras siga bajo, el aviso no se repite con cada venta. En la noche puede llegar un resumen de lo que está por acabarse.
-- El aviso de un ingrediente puede llegar con el título en inglés: «Low Stock Alert» es que queda poco y «Out of Stock Alert» es que se acabó.
 
 ## Problemas frecuentes
 

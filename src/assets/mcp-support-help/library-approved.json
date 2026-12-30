@@ -1253,7 +1253,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/aviso-de-existencias-bajas": {
-      "sha256": "de80856bb01579c1fdb1ded4e7b6a57ac7328ef7c23212a7045c4ef6b3929f81",
+      "sha256": "c05ebd42a411325f9b9bd4a39a9d1e7cfae30de7c534040d04a241bb874af9ae",
       "requiredPermissions": [
         "menu:read"
       ]
