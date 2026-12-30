@@ -184,6 +184,18 @@ describe('D15 · 0 % es una tasa, no «sin tasa»', () => {
     ])
   })
 
+  it('🔴 quitarle «Excluir» pide su porcentaje; no se queda en el 0 con que se guardó', async () => {
+    const { id } = (await post(`/configs/${m.configId}/overrides`, { staffId: m.ana, excludeFromCommissions: true })).body
+    for (const cuerpo of [{ excludeFromCommissions: false }, { excludeFromCommissions: false, customRate: null }]) {
+      expect(await put(`/overrides/${id}`, cuerpo)).toMatchObject({
+        status: 400,
+        body: { message: 'Escribe el porcentaje de esta persona o exclúyela de la comisión.' },
+      })
+    }
+    expect((await put(`/overrides/${id}`, { excludeFromCommissions: false, customRate: 0.05 })).status).toBe(200)
+    expect(await prisma.commissionOverride.findUnique({ where: { id } })).toMatchObject({ excludeFromCommissions: false })
+  })
+
   it('🔴 un puesto en 0 % no cobra la tasa general', async () => {
     const { role } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana } })
     expect((await put(`/configs/${m.configId}`, { defaultRate: 0.1, roleRates: { [role]: 0 } })).status).toBe(200)

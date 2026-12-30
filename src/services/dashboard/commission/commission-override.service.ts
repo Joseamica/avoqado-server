@@ -312,8 +312,9 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
   }
 
   // Lo mismo que al crearla, sobre lo que QUEDA: quitarle «Excluir» sin escribir un porcentaje la dejaba callada en el 0 de antes.
+  const laDeAntes = existing.excludeFromCommissions ? Number(existing.customRate) || undefined : Number(existing.customRate)
   validarExcepcion({
-    customRate: data.customRate === undefined ? Number(existing.customRate) : (data.customRate ?? undefined),
+    customRate: data.customRate === undefined ? laDeAntes : (data.customRate ?? undefined),
     excludeFromCommissions: data.excludeFromCommissions ?? existing.excludeFromCommissions,
   })
 
