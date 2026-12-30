@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "sourceRef": "cb2bc22baec40e0489c01a38c6eb4bf3be70ec99",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 355,
+      "linea": 357,
       "cita": "title: t('sidebar:routes.bundles'),"
     },
     {
@@ -31,43 +31,43 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 601,
+      "linea": 603,
       "cita": "\"pricingMode\": \"¿Cómo se cobra?\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 603,
+      "linea": 605,
       "cita": "\"modePerUnit\": \"2x1 / paga menos unidades\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 607,
+      "linea": 609,
       "cita": "\"groups\": \"Qué incluye\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 613,
+      "linea": 615,
       "cita": "\"quantity\": \"Entran\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 614,
+      "linea": 616,
       "cita": "\"chargedQuantity\": \"Se cobran\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 617,
+      "linea": 619,
       "cita": "2x1 = entran 2, se cobra 1."
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 619,
+      "linea": 621,
       "cita": "\"schedule\": \"Vigencia (opcional)\","
     },
     {
@@ -79,37 +79,37 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 623,
+      "linea": 625,
       "cita": "\"timeFrom\": \"Hora inicio\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 624,
+      "linea": 626,
       "cita": "\"timeUntil\": \"Hora fin\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 625,
+      "linea": 627,
       "cita": "\"daysHelp\": \"Sin días marcados aplica todos los días.\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 588,
+      "linea": 589,
       "cita": "\"save\": \"Guardar borrador\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 590,
+      "linea": 592,
       "cita": "\"savedNew\": \"Borrador guardado. Publícalo cuando esté listo.\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Promotions/Bundles.tsx",
-      "linea": 183,
+      "linea": 184,
       "cita": "<DropdownMenuItem onClick={() => publishMutation.mutate(promo.id)}>"
     },
     {
@@ -127,25 +127,25 @@
     {
       "paso": 6,
       "archivo": "src/pages/Promotions/Bundles.tsx",
-      "linea": 296,
+      "linea": 297,
       "cita": "<PanelSettingsCard venueId={venueId!} />"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 628,
+      "linea": 630,
       "cita": "\"title\": \"Dónde se ven en el POS\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 630,
+      "linea": 632,
       "cita": "\"cashier\": \"Pantalla del cajero\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/promotions.json",
-      "linea": 636,
+      "linea": 638,
       "cita": "\"hidden\": \"Ocultas\","
     },
     {
@@ -183,6 +183,12 @@
       "archivo": "src/locales/es/promotions.json",
       "linea": 102,
       "cita": "\"daysOfWeek\": \"Días de la Semana\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 590,
+      "cita": "\"savePublished\": \"Guardar y publicar\","
     }
   ],
   "permisos": [
