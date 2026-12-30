@@ -164,6 +164,9 @@ export function buildRefundLines(
   p: PaymentRow,
   acct: (m: string) => string,
   processorData?: unknown,
+  // hz:42319dbd:D2: la devolución de un centavo que completa un cobro de Mercado Pago regresa más comisión que lo devuelto: el banco recibe
+  // la diferencia. En los demás sigue siendo una anomalía: su venta (comisión > cobro) tampoco se asienta.
+  bancoRecibe = false,
 ): { lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] } | null {
   const rG = Math.abs(toCents(p.amount))
   const rT = Math.abs(toCents(p.tipAmount))
@@ -175,14 +178,18 @@ export function buildRefundLines(
   const { netCents, taxCents } = ivaDeDevolucion(p.id, rG, processorData, mezclaDesdeTasas(grossByRateFromOrder(p.order)))
   const isCash = p.method === PaymentMethod.CASH
   const refundCents = rG + rT - rF
-  if (refundCents < 0) return null
+  if (refundCents < 0 && !bancoRecibe) return null
 
   const lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] = []
   if (netCents > 0) lines.push({ ledgerAccountId: acct('SALES_RETURN'), debitCents: netCents, creditCents: 0 })
   if (taxCents > 0) lines.push({ ledgerAccountId: acct('IVA_OUTPUT'), debitCents: taxCents, creditCents: 0 })
   if (rT > 0) lines.push({ ledgerAccountId: acct('TIPS_PAYABLE'), debitCents: rT, creditCents: 0 })
-  if (refundCents > 0)
-    lines.push({ ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'), debitCents: 0, creditCents: refundCents })
+  if (refundCents !== 0)
+    lines.push({
+      ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'),
+      debitCents: Math.max(0, -refundCents),
+      creditCents: Math.max(0, refundCents),
+    })
   if (rF > 0) lines.push({ ledgerAccountId: acct('PROCESSOR_FEE'), debitCents: 0, creditCents: rF })
   return lines.length >= 2 ? { lines } : null
 }
@@ -240,6 +247,47 @@ export function esPendienteDeRevisionContable(p: {
   if (isGiftCardTenderKind(p.tenderType?.systemKind)) return true
   if (esDevolucionASaldoAFavor(p)) return true
   return (p.order?.items ?? []).some(it => !!it.giftCardId)
+}
+
+/** hz:42319dbd:D2: de estas devoluciones, las de un cobro de Mercado Pago (devolución → cobro). */
+async function devolucionesDeMercadoPago(venueId: string, processorDataDe: Map<string, unknown>): Promise<Map<string, string>> {
+  const originales = [...processorDataDe].flatMap(([id, pd]) => {
+    const original = (pd as { originalPaymentId?: unknown } | null)?.originalPaymentId
+    return typeof original === 'string' ? [[id, original] as const] : []
+  })
+  if (originales.length === 0) return new Map()
+  const deMp = await prisma.payment.findMany({
+    where: { venueId, id: { in: originales.map(([, original]) => original) }, processor: 'mercadopago' },
+    select: { id: true },
+    take: originales.length,
+    orderBy: { id: 'asc' },
+  })
+  const ids = new Set(deMp.map(c => c.id))
+  return new Map(originales.filter(([, original]) => ids.has(original)))
+}
+
+/**
+ * hz:42319dbd:D2: ¿el libro cargó la comisión de este cobro en la cuenta donde hoy se revertiría, y esa cuenta todavía admite movimientos?
+ * Se mira la línea y no sólo la póliza: si la cuenta asignada cambió, es de otro RFC, está inactiva o ya tiene subcuentas, revertirla ahí
+ * inventaría utilidad o detendría la corrida (Codex r5 y r6). Se pregunta al momento de escribir: la venta pudo asentarla esta corrida u otra.
+ */
+async function elLibroCargoLaComision(
+  { organizationId, rfc }: { organizationId: string; rfc: string },
+  cobroId: string,
+  cuentaDeComisiones: string,
+): Promise<boolean> {
+  const polizas = await prisma.journalEntry.count({
+    where: {
+      organizationId,
+      rfc,
+      status: 'POSTED',
+      idempotencyKey: `pay:${cobroId}:v1`,
+      lines: {
+        some: { ledgerAccountId: cuentaDeComisiones, debitCents: { gt: 0 }, ledgerAccount: { isActive: true, isPostable: true } },
+      },
+    },
+  })
+  return polizas > 0
 }
 
 /**
@@ -377,6 +425,8 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
+    const deMercadoPago = await devolucionesDeMercadoPago(venueId, processorDataDeAjustes)
+
     const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
     for (const p of eligible) {
       // Tarjetas de regalo (spec §7, fase 1): ni la venta de una tarjeta ni lo pagado con saldo se postean; el motor los trataría como
@@ -425,7 +475,18 @@ export async function generatePoliciesForVenue(
         if (comision === 'SIN_CALCULAR') base.costoSinCalcular++
         continue
       }
-      const built = isRefund ? buildRefundLines(p, acct, processorDataDeAjustes.get(p.id)) : buildSaleLines(p, acct)
+      // hz:42319dbd:D2: la comisión que regresó Mercado Pago sólo se revierte donde el libro la había cargado con la venta. Si no está ahí
+      // (comercio excluido, mes cerrado sin la venta, otra cuenta asignada), la póliza de la devolución sale sin comisión, como antes de D2.
+      const cobroMp = deMercadoPago.get(p.id)
+      const sinComision = cobroMp !== undefined && !(await elLibroCargoLaComision(scope, cobroMp, acct('PROCESSOR_FEE')))
+      const built = isRefund
+        ? buildRefundLines(
+            sinComision ? { ...p, feeAmount: new Prisma.Decimal(0) } : p,
+            acct,
+            processorDataDeAjustes.get(p.id),
+            cobroMp !== undefined,
+          )
+        : buildSaleLines(p, acct)
       if (!built) {
         base.skipped++ // anomalía no balanceable (ej. comisión > cobro)
         continue

@@ -523,6 +523,22 @@ describe('R9 · reparto por tasa (aritmética movida de las pruebas de integraci
   const ivaNeto = (lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[]) =>
     (linea(lines, 'IVA_OUTPUT')?.creditCents ?? 0) - (linea(lines, 'IVA_OUTPUT')?.debitCents ?? 0)
 
+  it('🔴 comisión mayor que el importe (hz:42319dbd:D2, Codex r3 #1): ni la venta ni su devolución; sólo Mercado Pago recibe la diferencia', () => {
+    const items = [renglon(10, 0.16)]
+    const venta = fila({
+      id: 'v',
+      amount: new Prisma.Decimal(10),
+      feeAmount: new Prisma.Decimal(12.3),
+      order: { status: OrderStatus.COMPLETED, orderNumber: '1', items },
+    })
+    const vuelta = { ...devolucion('rv', 10, items), feeAmount: new Prisma.Decimal(-12.3) }
+    expect(buildSaleLines(venta, acct)).toBeNull()
+    expect(buildRefundLines(vuelta, acct)).toBeNull()
+    const { lines } = buildRefundLines(vuelta, acct, undefined, true)!
+    expect(cuadra(lines)).toBe(true)
+    expect(linea(lines, 'BANK_RECEIPT')).toMatchObject({ debitCents: 230, creditCents: 0 })
+  })
+
   it('REFUND con fiscalByRateCents: la póliza lleva ESE reparto (1379), no la mezcla de la orden (690)', () => {
     const fiscal = { '0.16': 1379 } // forma VIEJA, como la escribía el servidor antes del plan 4b
     const { lines } = buildRefundLines(devolucion('r1', 100, mitadYMitad), acct, {
