@@ -188,12 +188,13 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
 }
 
 /** Lo que la página de pago entiende de un `mp-pay` que falló, sea de una liga o del cobro directo del negocio. Uno interno nunca se publica. */
-export function codigoDeMpPay(error: { code?: string }): { code?: string } {
+export function codigoDeMpPay(error: { code?: string }): { code?: string; details?: { notCharged: true } } {
   // En camino: ya se está revisando y la página deja de ofrecer que se repita. Datos no aceptados: no se cobró, y deja corregirlos.
   if (['PAYMENT_IN_FLIGHT', 'PAYMENT_DATA_REJECTED'].includes(error.code ?? '')) return { code: error.code }
-  // hz:77a30fe8:D1: con éste la página sabe que ESTE envío no cobró. Un pago que ya no se puede cobrar (hz:57ef22f9:D4) sale con el mismo:
-  // es el que entienden las páginas que ya están abiertas.
-  return ['VENUE_NOT_OPERATIONAL', 'PAYMENT_NOT_CHARGED'].includes(error.code ?? '') ? { code: 'VENUE_NOT_OPERATIONAL' } : {}
+  // hz:77a30fe8:D1: con éste la página sabe que ESTE envío no cobró. Un pago que ya no se puede cobrar (hz:57ef22f9:D4) sale con el mismo,
+  // que es el que entienden las páginas que ya están abiertas, y `notCharged`: tampoco cobró un envío anterior, porque el intento se cerró.
+  if (error.code === 'PAYMENT_NOT_CHARGED') return { code: 'VENUE_NOT_OPERATIONAL', details: { notCharged: true } }
+  return error.code === 'VENUE_NOT_OPERATIONAL' ? { code: error.code } : {}
 }
 
 /**

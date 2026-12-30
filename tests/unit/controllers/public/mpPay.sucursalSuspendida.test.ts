@@ -40,7 +40,12 @@ describe.each([
   it('🔴 un pago que ya no se puede cobrar sale con el código que las páginas abiertas entienden', async () => {
     expect(await responder(new ConflictError('Esta liga de pago ya fue utilizada', 'PAYMENT_NOT_CHARGED'))).toEqual({
       status: 409,
-      body: { success: false, error: 'Esta liga de pago ya fue utilizada', code: 'VENUE_NOT_OPERATIONAL' },
+      body: {
+        success: false,
+        error: 'Esta liga de pago ya fue utilizada',
+        code: 'VENUE_NOT_OPERATIONAL',
+        details: { notCharged: true },
+      },
     })
   })
 

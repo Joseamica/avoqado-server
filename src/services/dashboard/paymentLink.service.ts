@@ -4749,10 +4749,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(shortCode: string,
     },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
-  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
-    throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
-  }
+  exigirQueSePuedaRepetir(session)
   if (session.paymentLink?.shortCode !== shortCode) {
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
@@ -4777,20 +4774,34 @@ export type PagoDeMercadoPago = {
   }
 }
 
+const NO_ACEPTO_EL_CORREO = 'Mercado Pago no aceptó tu correo y no se te cobró. Revísalo e inténtalo otra vez.'
+const NO_ACEPTO_LOS_DATOS =
+  'Mercado Pago no aceptó los datos de este pago y no se te cobró. Revísalos e inténtalo otra vez, o usa otra forma de pago.'
+
+/** Un intento que el SERVIDOR cerró sin cobrar, por su motivo. Sólo si el dato lo puede corregir el cliente, la página le abre otro. */
+const cerradoSinCobrar = (motivo: string) =>
+  new BadRequestError(motivo, [NO_ACEPTO_EL_CORREO, NO_ACEPTO_LOS_DATOS].includes(motivo) ? 'PAYMENT_DATA_REJECTED' : 'PAYMENT_NOT_CHARGED')
+
 /** Lo que lee el cliente cuando MP dijo que no y consta que no se cobró. 401 y 403 son de la cuenta del negocio: él no los puede corregir. */
-function noLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): Error {
-  if ([401, 403].includes(mpStatus)) return new BadRequestError(NO_RECIBE_PAGOS, 'PAYMENT_NOT_CHARGED')
-  return new BadRequestError(
-    mpCausas.some(causa => ['4050', '4051'].includes(causa))
-      ? 'Mercado Pago no aceptó tu correo y no se te cobró. Revísalo e inténtalo otra vez.'
-      : 'Mercado Pago no aceptó los datos de este pago y no se te cobró. Revísalos e inténtalo otra vez, o usa otra forma de pago.',
-    'PAYMENT_DATA_REJECTED',
-  )
+function porQueNoLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): string {
+  if ([401, 403].includes(mpStatus)) return NO_RECIBE_PAGOS
+  return mpCausas.some(causa => ['4050', '4051'].includes(causa)) ? NO_ACEPTO_EL_CORREO : NO_ACEPTO_LOS_DATOS
+}
+
+/**
+ * ¿Este intento se puede mandar, o repetir porque al cliente se le perdió la respuesta? En CHARGING sí: el mismo envío lleva la misma llave y
+ * MP devuelve el mismo cobro. Con número de MP también, aunque ya terminó: no sale otro, se le pregunta cómo quedó. Uno que se cerró sin
+ * cobrar repite su motivo (`errorMessage`); uno cancelado por otra razón no asegura nada (hz:3e3883b6:D5).
+ */
+export function exigirQueSePuedaRepetir(session: Pick<CheckoutSession, 'status' | 'mpPaymentId' | 'errorMessage'>): void {
+  if (session.status === 'PENDING' || session.status === 'CHARGING' || session.mpPaymentId) return
+  if (session.status === 'CANCELLED' && session.errorMessage) throw cerradoSinCobrar(session.errorMessage)
+  throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
 }
 
 /**
  * El envío a Mercado Pago, el mismo para una liga y para la página de cobro del negocio (hz:3e3883b6:D4). Quien llama ya comprobó que la
- * sesión es suya, sigue PENDING o CHARGING y usa Mercado Pago. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
+ * sesión es suya, que usa Mercado Pago y `exigirQueSePuedaRepetir`. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
  * el pago cuya respuesta se pierde, y no nace su caso.
  */
 export async function enviarCobroDeMercadoPago(
@@ -4812,9 +4823,19 @@ export async function enviarCobroDeMercadoPago(
   // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
   const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
 
+  // Consta que no cobró. 🔴 Por eso se cierra: MP no recuerda su 4xx (medido el 30-dic) y un envío atrasado con la misma llave todavía podría
+  // cobrar después de que la página abra OTRO intento. Si alguien más ya la tomó, no se cierra ni se dice.
+  const cerrar = async (como: { status: CheckoutSession['status']; updatedAt?: Date }, motivo: string) => {
+    const { count } = await prisma.checkoutSession.updateMany({
+      where: { id: session.id, mpPaymentId: null, ...como },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), chargeReviewAt: null, errorMessage: motivo },
+    })
+    if (count > 0) throw cerradoSinCobrar(motivo)
+  }
+
   const creds = await loadCredentials(session.ecommerceMerchantId)
   if (!creds) {
-    if (!pudoCobrar && !session.mpPaymentId) throw new BadRequestError(NO_RECIBE_PAGOS, 'PAYMENT_NOT_CHARGED')
+    if (!pudoCobrar && !session.mpPaymentId) await cerrar({ status: 'PENDING' }, NO_RECIBE_PAGOS)
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
   }
 
@@ -4853,16 +4874,11 @@ export async function enviarCobroDeMercadoPago(
       idempotencyKey: sessionId,
     }).catch(async error => {
       // Sin respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
-      if (pudoCobrar || !mpDijoQueNo(error)) throw error
-      // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró, y la página abre OTRO intento.
-      // 🔴 Éste se cierra: MP no recuerda su 4xx (medido el 30-dic), así que un envío atrasado con la misma llave todavía podría cobrar.
-      const { count } = await prisma.checkoutSession.updateMany({
-        where: { id: session.id, status: 'CHARGING', updatedAt: marca },
-        data: { status: 'CANCELLED', cancelledAt: new Date(), chargeReviewAt: null },
-      })
-      if (count === 0) throw error
-      logger.warn('Mercado Pago no aceptó un pago', { sessionId, error: String(error) })
-      throw noLoAcepto(error)
+      if (!pudoCobrar && mpDijoQueNo(error)) {
+        logger.warn('Mercado Pago no aceptó un pago', { sessionId, error: String(error) })
+        await cerrar({ status: 'CHARGING', updatedAt: marca }, porQueNoLoAcepto(error)) // misma `marca`: ningún reintento va en camino
+      }
+      throw error
     })
   }
 

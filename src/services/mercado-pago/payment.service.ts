@@ -239,12 +239,14 @@ async function enviarPago(p: CreatePaymentParams, timeout: number, signal: Abort
 export type NoDeMercadoPago = { mpStatus?: number; mpCausas?: string[] }
 
 /**
- * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino) y la causa
- * 2004 (MP no pudo hablar con el banco). Sin respuesta, o con 5xx, no se sabe.
+ * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino) y tres causas
+ * que no hablan de los datos: 2004 y 2007 (MP no pudo hablar con el banco o con su servicio de tarjetas) y 3005 (el pago está en otro estado).
+ * Sin respuesta, o con 5xx, no se sabe.
  */
+const CAUSAS_SIN_SABER = ['2004', '2007', '3005']
 export function mpDijoQueNo(error: unknown): boolean {
   const { mpStatus = 0, mpCausas = [] } = (error ?? {}) as NoDeMercadoPago
-  return mpStatus >= 400 && mpStatus < 500 && ![408, 409, 423].includes(mpStatus) && !mpCausas.includes('2004')
+  return mpStatus >= 400 && mpStatus < 500 && ![408, 409, 423].includes(mpStatus) && !mpCausas.some(c => CAUSAS_SIN_SABER.includes(c))
 }
 
 /**

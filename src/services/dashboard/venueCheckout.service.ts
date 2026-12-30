@@ -35,6 +35,7 @@ import {
   fundsFlowForStripePayment,
   mapStripeCardBrandToEnum,
   enviarCobroDeMercadoPago,
+  exigirQueSePuedaRepetir,
   fichaPorPagar,
   pagoParaElCliente,
   type PagoDeMercadoPago,
@@ -349,10 +350,7 @@ export async function executeMercadoPagoPaymentForVenue(venueSlug: string, sessi
     include: { ecommerceMerchant: { include: { provider: { select: { code: true } } } } },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
-  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
-    throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
-  }
+  exigirQueSePuedaRepetir(session)
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }

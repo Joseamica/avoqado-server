@@ -571,6 +571,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     mockMpCrear.mockResolvedValueOnce({ id: 8_000_000 + ++mockN, status: 'pending', status_detail: 'x' })
     await pagar(liga.shortCode, a)
     await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
+    await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' }) // se perdió esa respuesta y repite
     expect(mockMpCrear).toHaveBeenCalledTimes(1)
   })
 
@@ -581,7 +582,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 400'), { mpStatus: 400, mpCausas: ['4050'] }))
     await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_DATA_REJECTED' })
     expect(await sesion(a)).toMatchObject({ status: 'CANCELLED', chargeReviewAt: null })
-    await expect(pagar(liga.shortCode, a)).rejects.toThrow('ya fue procesada')
+    await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_DATA_REJECTED' }) // repetirlo dice lo mismo y no sale
     const b = quien === 'otra persona' ? deOtra : await abrir(liga.shortCode)
     await pagar(liga.shortCode, b)
     expect(mockMpCrear.mock.calls.map(c => c[0].idempotencyKey)).toEqual([a, b])

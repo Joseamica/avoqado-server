@@ -410,8 +410,9 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     [undefined, false],
   ])('mpDijoQueNo(%s) = %s', (mpStatus, esperado) => expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus }))).toBe(esperado))
 
-  it('🔴 mpDijoQueNo: «no pude hablar con el banco» (400, causa 2004) no es un no', () =>
-    expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus: 400, mpCausas: ['2004'] }))).toBe(false))
+  it.each(['2004', '2007', '3005'])('🔴 mpDijoQueNo: un 400 con la causa %s (falla de MP o un pago en otro estado) no es un no', causa =>
+    expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus: 400, mpCausas: [causa] }))).toBe(false),
+  )
 
   // Medido el 29-dic en el ambiente de prueba de MP: con la respuesta cortada, el mismo envío contesta 423 mientras el primero sigue en
   // camino y, un segundo después, 200 con el MISMO cobro.

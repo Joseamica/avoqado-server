@@ -152,30 +152,47 @@ describe.each(['liga', 'venue'] as const)('%s: Mercado Pago dice que no', path =
     ['sin decir cuál', dijo(422), /no aceptó los datos de este pago y no se te cobró/],
   ])('🔴 a %s: lo dice con su código y cierra ese intento, sin plazo', async (_que, error, texto) => {
     falla(error)
-    await expect(execute(path)).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'PAYMENT_DATA_REJECTED',
-      message: expect.stringMatching(texto),
-    })
+    const loDice = { statusCode: 400, code: 'PAYMENT_DATA_REJECTED', message: expect.stringMatching(texto) }
+    await expect(execute(path)).rejects.toMatchObject(loDice)
     expect(sesion()).toEqual({ status: 'CANCELLED', plazo: null })
-    // Un envío atrasado del mismo intento ya no sale: MP no recuerda su 400 y con la misma llave sí cobraría.
-    await expect(execute(path)).rejects.toThrow('ya fue procesada')
+    // Se perdió esa respuesta y el cliente repite: lee lo mismo y no sale otro envío (MP no recuerda su 400: con la misma llave sí cobraría).
+    await expect(execute(path)).rejects.toMatchObject(loDice)
     expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
   })
 
   it.each([401, 403])('🔴 %s: es la cuenta del negocio, no un dato del cliente', async status => {
     falla(dijo(status))
-    await expect(execute(path)).rejects.toMatchObject({
-      code: 'PAYMENT_NOT_CHARGED',
-      message: expect.stringContaining('Comunícate con el negocio'),
-    })
+    const loDice = { code: 'PAYMENT_NOT_CHARGED', message: expect.stringContaining('Comunícate con el negocio') }
+    await expect(execute(path)).rejects.toMatchObject(loDice)
     expect(sesion()).toEqual({ status: 'CANCELLED', plazo: null })
+    await expect(execute(path)).rejects.toMatchObject(loDice)
+    expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 el negocio ya no tiene su cuenta conectada: en su primer envío sabe que no se cobró', async () => {
-    jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)
+  it('🔴 el negocio ya no tiene su cuenta conectada: sabe que no se cobró, y ese intento se cierra aunque vuelva a conectarla', async () => {
+    jest.mocked(connectionService.loadCredentials).mockResolvedValueOnce(null)
     await expect(execute(path)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
-    expect(session.status).toBe('PENDING')
+    expect(session.status).toBe('CANCELLED')
+    await expect(execute(path)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
+    expect(paymentService.createPayment).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una sesión cancelada por otra razón no dice que no se cobró', async () => {
+    session.status = 'CANCELLED'
+    const error: any = await execute(path).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 400, message: 'Esta sesión ya fue procesada (status=CANCELLED)' })
+    expect(error.code).toBeUndefined()
+  })
+
+  it.each([
+    ['approved', 'COMPLETED'],
+    ['rejected', 'CANCELLED'],
+  ])('🔴 MP contestó %s y se perdió esa respuesta: al repetir se le pregunta a MP y sale lo mismo, sin otro envío', async (dice, queda) => {
+    providerStatus = dice
+    await execute(path)
+    await expect(execute(path)).resolves.toMatchObject({ paymentId: 777, status: dice })
+    expect(session.status).toBe(queda)
+    expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
   })
 
   it.each([
