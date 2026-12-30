@@ -2843,6 +2843,8 @@ async function gruposDelArchivo(
     FROM "ModifierGroup" g
     WHERE g."venueId" = ${venueId} AND btrim(g."name", ${ESPACIOS}) = ANY(${nombres}) AND (g."active" OR ${mode === 'replace'})
     ORDER BY g."id" FOR NO KEY UPDATE OF g`
+  // Y sus opciones: desde aquí nadie les cambia el nombre ni el precio hasta terminar (Codex r6 #5 y r7 #3).
+  await tx.$executeRaw`SELECT 1 FROM "Modifier" WHERE "groupId" = ANY(${grupos.map(g => g.id)}) ORDER BY "id" FOR NO KEY UPDATE`
   const porNombre = new Map<string, typeof grupos>()
   for (const g of grupos) porNombre.set(g.nombre, [...(porNombre.get(g.nombre) ?? []), g])
   const vinculos = await tx.productModifierGroup.findMany({
@@ -3061,7 +3063,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // hz:5fad4f26:D8: los grupos que el archivo crea, reusa o enlaza a un producto; se revisan al final (Codex r1 y r2).
       const gruposConReglasDelArchivo = new Set<string>()
       const gruposNuevos = new Map<string, string>() // los que crea esta importación, por nombre
-      const gruposDeLaFila = new Map<string, { groupIds: string[]; restaurado: boolean }>() // por producto: lo demás se quita al final
+      const gruposDeLaFila = new Map<string, string[]>() // por producto: lo demás se quita al final
       const productosNuevos: string[] = []
       // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
       const productosRestaurados: string[] = []
@@ -3364,10 +3366,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             // hz:5fad4f26:D8 (Codex r3 y r4): los grupos que el producto YA tenía mientras se vendía: reenlazarlos no es nuevo y no se revisa
             // (un grupo heredado que ya se vendía así no tumba el archivo). Un producto nuevo o uno archivado que este archivo restaura no se
             // estaba vendiendo: todos sus grupos se revisan.
-            const restaurado = Boolean(existingProduct?.deletedAt)
-            const yaEnlazados = restaurado ? undefined : usaba.get(productData.sku)
+            const yaEnlazados = existingProduct?.deletedAt ? undefined : usaba.get(productData.sku)
             const groupIds: string[] = []
-            gruposDeLaFila.set(product.id, { groupIds, restaurado })
+            gruposDeLaFila.set(product.id, groupIds)
 
             for (const [groupIndex, groupData] of productData.modifierGroups.entries()) {
               // D16: «combinar» ignora los archivados y crea uno nuevo, como cuando se borraban: ni precios viejos ni cambiarle el precio a
@@ -3481,24 +3482,18 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     data: { active: true, price: modifierData.price, ...(existingModifier.isDemo ? { isDemo: false } : {}) },
                   })
                   // Otra viva con el mismo nombre: lo de una familia no se apaga, así que se seguiría vendiendo a su precio de antes (Codex r4 #3).
+                  // Y se conservan tantas como traiga el archivo: «Exportar» las escribe todas (Codex r7 #1).
                   const iguales = conEseNombre.slice(1).filter(m => m.active)
+                  const veces = groupData.modifiers.filter(m => m.name.trim() === modifierData.name.trim()).length
+                  for (const m of iguales.slice(0, veces - 1)) extrasDelArchivo.add(m.id)
                   if (iguales.length)
                     await tx.modifier.updateMany({ where: { id: { in: iguales.map(m => m.id) } }, data: { price: modifierData.price } })
                 } else {
                   // (Codex C5-2) A demo one the file adopts stops being demo.
                   if (existingModifier.isDemo) await tx.modifier.update({ where: { id: existingModifier.id }, data: { isDemo: false } })
                   // hz:2cf27d4c:D2: entra el precio del archivo y se anota; al final se compara con lo que la persona aceptó. Dos opciones vivas
-                  // con el mismo nombre cambian las dos. El de hoy se lee con la fila apartada: alguien pudo cambiarlo aquí mismo.
-                  for (const { id, name: extra, price: leido } of vista === undefined ? [] : conEseNombre) {
-                    if (Number(leido) === modifierData.price) continue
-                    const [fila] = await tx.$queryRaw<Array<{ price: Prisma.Decimal }>>`
-                      SELECT "price" FROM "Modifier" WHERE "id" = ${id} AND "name" = ${extra} AND "active" FOR NO KEY UPDATE`
-                    if (!fila)
-                      throw new AppError(
-                        `Alguien cambió «${extra}», del grupo «${modifierGroup.name}», mientras se importaba. No se guardó nada: vuelve a importar.`,
-                        409,
-                      )
-                    const hoy = fila.price
+                  // con el mismo nombre cambian las dos.
+                  for (const { id, name: extra, price: hoy } of vista === undefined ? [] : conEseNombre) {
                     if (Number(hoy) === modifierData.price) continue
                     await tx.modifier.update({ where: { id }, data: { price: modifierData.price } })
                     const { id: groupId, name: grupo } = modifierGroup
@@ -3521,18 +3516,17 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       }
 
       // hz:2cf27d4c:D2 (Codex r4 #4, r5 #1, r6 #3): el archivo dice qué grupos lleva cada producto, y los demás se quitan. Al final, ya con las
-      // opciones que puso cualquier fila: un grupo que SIGUE sin ninguna no cabe en el archivo, su falta no dice nada y se queda. («Reemplazar»
-      // ya los quitó todos al empezar.)
-      if (data.mode === 'merge' && gruposDeLaFila.size) {
-        const quedan = [...gruposDeLaFila].flatMap(([productId, { groupIds }]) => groupIds.map(groupId => ({ productId, groupId })))
-        const restaurados = [...gruposDeLaFila].filter(([, f]) => f.restaurado).map(([id]) => id)
+      // opciones que puso cualquier fila: un grupo que SIGUE sin ninguna no cabe en el archivo, su falta no dice nada y se queda. Con el
+      // producto en dos filas manda la última, en los dos modos (Codex r7 #4).
+      if (gruposDeLaFila.size) {
+        const quedan = [...gruposDeLaFila].flatMap(([productId, groupIds]) => groupIds.map(groupId => ({ productId, groupId })))
         await tx.$executeRaw`
           DELETE FROM "ProductModifierGroup" v
           WHERE v."productId" = ANY(${[...gruposDeLaFila.keys()]})
             AND NOT EXISTS (
               SELECT 1 FROM unnest(${quedan.map(q => q.productId)}::text[], ${quedan.map(q => q.groupId)}::text[]) AS q("productId", "groupId")
               WHERE q."productId" = v."productId" AND q."groupId" = v."groupId")
-            AND (v."productId" = ANY(${restaurados}) OR EXISTS (SELECT 1 FROM "Modifier" m WHERE m."groupId" = v."groupId" AND m."active"))`
+            AND EXISTS (SELECT 1 FROM "Modifier" m WHERE m."groupId" = v."groupId" AND m."active")`
       }
 
       // hz:5fad4f26:D8: un grupo cuyas reglas puso el archivo tiene que poderse vender con las opciones con que quedó (en
