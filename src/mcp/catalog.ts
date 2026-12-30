@@ -525,6 +525,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   change_credit_pack_expiration: 'write',
   set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
+  change_reservation_seat: 'write',
   stamp_card_status: 'read',
   stock_batches: 'read',
   stock_counts: 'read',

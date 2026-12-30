@@ -944,6 +944,13 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       })
       logger.info(`  ✓ Deleted ${deletedStaffAssignments.count} StaffAssignments`)
 
+      // Encargos: sus piezas referencian su etapa con RESTRICT y las dos caen con el cascade del venue. Se van antes, igual que en
+      // liveDemoCleanup.
+      const deletedWorkOrders = await tx.workOrder.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedWorkOrders.count} WorkOrders`)
+
       // 18. Finally, delete the Venue itself
       await tx.venue.delete({
         where: { id: venueId },

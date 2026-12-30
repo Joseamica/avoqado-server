@@ -49,11 +49,15 @@ const mockPermisosNegados = new Set<string>()
 const mockPermisosRevisados: string[] = []
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
   ...jest.requireActual('@/middlewares/checkPermission.middleware'),
-  checkPermission: (permiso: string) =>
+  // `otroPermiso` se resuelve como en el middleware real: si falta el pedido, basta el otro cuando la ruta lo confirma.
+  checkPermission: (permiso: string, { otroPermiso }: any = {}) =>
     Object.defineProperty(
-      (_req: any, res: any, next: any) => {
+      async (req: any, res: any, next: any) => {
         mockPermisosRevisados.push(permiso)
-        return mockPermisosNegados.has(permiso) ? res.status(403).json({ permisoFaltante: permiso }) : next()
+        if (!mockPermisosNegados.has(permiso)) return next()
+        if (otroPermiso && !mockPermisosNegados.has(otroPermiso.permiso) && (await otroPermiso.basta(req, req.params.venueId)))
+          return next()
+        return res.status(403).json({ permisoFaltante: permiso })
       },
       'name',
       { value: `permiso:${permiso}` },
@@ -471,6 +475,61 @@ describe('asistente de producto — contar piezas al dar de alta, en todos los p
       const res = await request(server).post(WIZARD_URL).send(porPiezas)
       expect(res.status).toBe(403)
       expect(res.body.permisoFaltante).toBe('inventory:update')
+    })
+
+    // hz:nube0000:na678329 — «Apaga «Inventario» para guardarlo» prometía algo que la ruta rechazaba, y «Crear servicio» igual.
+    describe('sin `inventory:update`, el alta SIN inventario basta con `menu:create`', () => {
+      const PLANES: Array<[string, unknown[]]> = [
+        ['Gratis', []],
+        ['Pro', [PRO_PLAN_ROW]],
+        ['Premium', [PREMIUM_PLAN_ROW]],
+      ]
+      const servicio = {
+        product: { name: 'Corte', price: 250, categoryId: 'cat_1', type: 'APPOINTMENTS_SERVICE' },
+        inventory: { useInventory: false },
+      }
+      const conReceta = {
+        product: { name: 'Latte', price: 65, categoryId: 'cat_1' },
+        inventory: { useInventory: true, inventoryMethod: 'RECIPE' },
+        recipe: { portionYield: 1, ingredients: [] },
+      }
+
+      it.each(PLANES)('negocio %s: guarda un producto sin inventario y un servicio', async (_p, plan) => {
+        vfFindMany.mockResolvedValue(plan)
+        mockPermisosNegados.add('inventory:update')
+        for (const cuerpo of [sinInventario, servicio]) {
+          const res = await request(server).post(WIZARD_URL).send(cuerpo)
+          expect(res.status).toBe(200)
+          expect(res.body).toEqual({ handler: 'createProductWithInventory' })
+        }
+      })
+
+      it.each(PLANES)('negocio %s: con piezas o receta sigue pidiendo `inventory:update`', async (_p, plan) => {
+        vfFindMany.mockResolvedValue(plan)
+        mockPermisosNegados.add('inventory:update')
+        for (const cuerpo of [porPiezas, conReceta]) {
+          const res = await request(server).post(WIZARD_URL).send(cuerpo)
+          expect(res.status).toBe(403)
+          expect(res.body.permisoFaltante).toBe('inventory:update')
+        }
+      })
+
+      it.each(PLANES)('negocio %s: sin ninguno de los dos permisos no entra', async (_p, plan) => {
+        vfFindMany.mockResolvedValue(plan)
+        mockPermisosNegados.add('inventory:update').add('menu:create')
+        const res = await request(server).post(WIZARD_URL).send(sinInventario)
+        expect(res.status).toBe(403)
+        expect(res.body.permisoFaltante).toBe('inventory:update')
+      })
+
+      it.each(PLANES)('negocio %s: marca blanca con Menú apagado, tampoco entra', async (_p, plan) => {
+        vfFindMany.mockResolvedValue(plan)
+        mockPermisosNegados.add('inventory:update')
+        mockPermisoEfectivo.funcionesApagadas.add('AVOQADO_MENU')
+        const res = await request(server).post(WIZARD_URL).send(sinInventario)
+        expect(res.status).toBe(403)
+        expect(mockPermisoEfectivo.pedidos).toEqual(['menu:create+AVOQADO_MENU'])
+      })
     })
   })
 

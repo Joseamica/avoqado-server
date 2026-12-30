@@ -468,6 +468,11 @@ export const rescheduleClassBodySchema = z.object({
   changeKey: llaveDelCambio,
 })
 
+const lugares = z.array(z.string().min(1)).max(100)
+
+// hz:02940462:D1: otro lugar en la MISMA clase. `previousSpotIds`: los que enseñaba la pantalla; si alguien ya los cambió, 409 y no se guarda.
+export const changeSpotsBodySchema = z.object({ spotIds: lugares.min(1, 'Elige el lugar nuevo'), previousSpotIds: lugares })
+
 export const rescheduleBodySchema = z
   .object({
     startsAt: fechaHoraDeReagendar('La nueva fecha de inicio es requerida'),

@@ -1,0 +1,224 @@
+// Contrato de Encargos: lo que viaja entre el SERVIDOR, el DASHBOARD y la liga del cliente. El DASHBOARD lleva una copia con
+// los mismos nombres. Importes en pesos como `number`; días 'YYYY-MM-DD'; horas 'HH:mm'; instantes ISO.
+
+export type EstadoDeEncargo = 'QUOTED' | 'ACCEPTED' | 'DELIVERED' | 'CANCELLED'
+export type TasaDeEncargo = 'IVA_16' | 'IVA_8' | 'IVA_0' | 'EXENTO'
+export interface CampoDeAjustes {
+  key: string
+  label: string
+  visibleToCustomer: boolean
+}
+/** Sólo las vivas (máximo 10). */
+export interface EtapaVista {
+  id: string
+  name: string
+  position: number
+  pieces: number
+}
+export interface Plantilla {
+  key: 'general' | 'jewelry' | 'bakery' | 'auto'
+  itemNoun: string
+  stages: string[]
+  fields: Omit<CampoDeAjustes, 'key'>[]
+}
+export interface AjustesVista {
+  configured: boolean
+  enabled: boolean
+  hasLive: boolean
+  version: number
+  preset: Plantilla['key']
+  itemNoun: string
+  depositPercent: number
+  markupPercent: number | null // null = sin permiso de costos
+  validityDays: number
+  ivaTratamiento: TasaDeEncargo
+  terms: string | null
+  howToPay: string | null
+  contactPhone: string | null
+  satProductKey: string | null
+  satUnitKey: string | null
+  fields: CampoDeAjustes[]
+  stages: EtapaVista[]
+  presets: Plantilla[]
+}
+export type RespuestaDeAjustes = { available: false } | ({ available: true } & AjustesVista)
+export interface AjustesInput
+  extends Omit<AjustesVista, 'configured' | 'hasLive' | 'version' | 'presets' | 'stages' | 'markupPercent' | 'fields'> {
+  fields: { key?: string; label: string; visibleToCustomer: boolean }[] // sin key = dato nuevo; el SERVIDOR se la pone
+  expectedVersion: number
+  markupPercent?: number
+  stages: { id?: string; name: string }[] // en orden; la que falta se archiva
+}
+
+export interface RenglonInput {
+  concept: string
+  quantity: number
+  unitPrice: number
+  satProductKey?: string | null
+  satUnitKey?: string | null
+}
+export interface CostoInput {
+  concept: string
+  quantity: number
+  unit: string
+  unitCost: number
+  extraPercent: number
+}
+export interface CostosInput {
+  markupPercent: number
+  lines: CostoInput[]
+}
+/** `photoIds`: las que ve el cliente. Sin mandar, `photoIds` y `costs` se quedan como estaban; `costs` sin renglones los quita. */
+export interface PiezaInput {
+  itemId?: string
+  title: string
+  fields: { key: string; label: string; value: string; visibleToCustomer: boolean }[] // label y visibleToCustomer: como los enseñó el Cotizador
+  lines: RenglonInput[]
+  costs?: CostosInput
+  photoIds?: string[]
+}
+export interface BorradorInput {
+  ivaTratamiento: TasaDeEncargo
+  pieces: PiezaInput[]
+  depositAmount: number
+  validUntil: string
+  promisedOn: string | null
+  promisedTime: string | null
+  terms: string | null
+}
+export interface CrearInput {
+  altaKey: string /* uuid que nace al abrir el Cotizador. NO se llama clientKey: el panel se saltaría su «una sola vez» (api.ts:121) */
+  customerId: string
+  sellerStaffId?: string | null
+  draft: BorradorInput
+}
+
+export interface PiezaVista {
+  itemId: string
+  title: string
+  fields: { key: string; label: string; value: string; visibleToCustomer: boolean }[]
+  photoIds: string[]
+  lines: (Required<RenglonInput> & { amount: number })[]
+  total: number
+  costs?: CostosInput // sólo con permiso
+}
+export interface CotizacionVista {
+  number: number
+  state: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REPLACED' | 'WITHDRAWN'
+  expired: boolean
+  ivaTratamiento: TasaDeEncargo
+  total: number
+  depositAmount: number
+  validUntil: string
+  promisedOn: string | null
+  promisedTime: string | null
+  terms: string | null
+  sentAt: string | null
+  acceptedAt: string | null
+  acceptedVia: 'LINK' | 'STAFF' | null
+  acceptedByName: string | null
+  pieces: PiezaVista[]
+}
+export interface FichaVista {
+  id: string
+  folio: string
+  status: EstadoDeEncargo
+  version: number
+  createdAt: string
+  customer: { id: string; name: string; phone: string | null }
+  seller: { id: string; name: string } | null
+  ivaTratamiento: TasaDeEncargo
+  promisedOn: string | null
+  promisedTime: string | null
+  link: string | null
+  agreed: CotizacionVista | null
+  pending: CotizacionVista | null
+  draft: CotizacionVista | null
+  items: { id: string; title: string; stageId: string | null; ready: boolean }[] // las vivas de lo aprobado
+  photos: { id: string; itemId: string; clientKey: string; previewUrl: string; locked: boolean }[]
+  cancelledAt: string | null
+  cancelReason: string | null
+  costsVisible: boolean // el permiso de quien la lee: sin él, una pieza sin `costs` no quiere decir que no los tenga
+}
+/** Sólo en aprobados: se entrega hoy (en la zona de la sucursal), o su día ya pasó y falta por terminar. */
+export type CuandoDeEntrega = 'today' | 'late' | null
+export interface RenglonDeLista {
+  id: string
+  folio: string
+  status: EstadoDeEncargo
+  customerName: string
+  title: string
+  pieces: number
+  ready: number
+  promisedOn: string | null
+  promisedTime: string | null
+  total: number
+  changePending: boolean
+  createdAt: string
+  when: CuandoDeEntrega
+}
+export type VistaDeLista = 'active' | 'today' | 'tomorrow' | 'overdue' | 'quoted' | 'cancelled' | 'all'
+export interface ListaVista {
+  items: RenglonDeLista[]
+  total: number
+  page: number
+  pageSize: number
+  counts: { today: number; tomorrow: number; overdue: number }
+}
+export interface TarjetaDelTablero {
+  stageName: string | null // sólo en 'archived': de qué etapa viene
+  workOrderId: string
+  itemId: string | null
+  folio: string
+  customerName: string
+  title: string
+  pieces: number
+  promisedOn: string | null
+  promisedTime: string | null
+  changePending: boolean
+  when: CuandoDeEntrega // de ESA pieza: 'late' sólo si no está lista
+}
+/** `key`: 'quoted' | stageId | 'archived' | 'ready'. */
+export interface ColumnaDelTablero {
+  key: string
+  name: string | null
+  total: number
+  cards: TarjetaDelTablero[]
+}
+
+export interface EncargoPublico {
+  business: { name: string; logo: string | null; contactPhone: string | null; timezone: string }
+  folio: string
+  status: EstadoDeEncargo
+  itemNoun: string
+  howToPay: string | null
+  promisedOn: string | null
+  promisedTime: string | null // la fecha de hoy; puede ser otra que la acordada
+  agreed: {
+    number: number
+    total: number
+    promisedOn: string | null
+    promisedTime: string | null
+    acceptedAt: string
+    acceptedByName: string | null
+  } | null
+  quote: {
+    // SIEMPRE la vigente (la última MANDADA): un borrador no existe para el cliente
+    number: number
+    approvable: boolean
+    expired: boolean
+    total: number
+    depositAmount: number
+    validUntil: string
+    promisedOn: string | null
+    promisedTime: string | null
+    terms: string | null
+    pieces: {
+      title: string
+      fields: { label: string; value: string }[]
+      lines: { concept: string; quantity: number; unitPrice: number; amount: number }[]
+      total: number
+      photos: string[]
+    }[]
+  }
+}

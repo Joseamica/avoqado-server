@@ -55,5 +55,5 @@ No vuelvas a cobrar ni devuelvas nada. Es lo que Avoqado tiene anotado hasta aho
 - ¿La terminal no te deja o te dice que no lo repitas? No lo intentes en otra ni le des efectivo: escribe *persona* en este chat.
 - En el panel, *Emitir reembolso* de un cobro de la terminal sólo lo anota: «Aquí sólo se anota el reembolso: a tu cliente no le llega dinero.»
 - ¿Ya lo devolviste y arriba de la venta dice «Reembolso parcial»? Puede ser normal: se devolvió uno de los dos cobros. Comprueba en *Pagos* que haya un solo *Reembolso*, por el importe del cobro repetido.
-- ¿El cliente se quedó con el producto? Después revisa sus existencias: al devolver el cobro repetido, Avoqado puede regresar esas piezas a tu inventario.
+- ¿El cliente se quedó con el producto? Tus existencias no cambian al devolver en la terminal sólo el cobro repetido. Las piezas regresan solas si después devuelves ahí también el otro cobro completo.
 - ¿Pagó en línea y no en la terminal? Sigue la guía para reembolsar un pago en el panel.

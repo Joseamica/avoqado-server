@@ -238,6 +238,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
             const product = products.find(p => p.id === o.productId)
             return {
               productId: o.productId,
+              productName: product?.venueId === venueId ? product.name : undefined,
               productVenueId: product?.venueId ?? 'desconocido',
               productActive: product?.active ?? false,
               quantity: o.quantity,

@@ -32,6 +32,7 @@ import * as venueCheckoutController from '../controllers/public/venueCheckout.pu
 import * as walletPassController from '../controllers/public/walletPass.public.controller'
 import * as walletStampsController from '../controllers/public/walletStamps.public.controller'
 import * as giftCardPublicController from '../controllers/public/giftCard.public.controller'
+import * as workOrderPublicController from '../controllers/public/workOrder.public.controller'
 import {
   submitContact,
   submitLabsBrief,
@@ -46,6 +47,7 @@ import * as customerEmailController from '../controllers/public/customerEmail.pu
 import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controllers/public/platformUnsubscribe.public.controller'
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
+import { aprobarPorLigaSchema } from '../schemas/public/workOrder.public.schema'
 import { validateRequest } from '../middlewares/validation'
 import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
@@ -154,13 +156,13 @@ router.use('/document-requests', documentRequestsRoutes)
 // Nombres de Cloudflare Pages medidos el 21-oct (dig y la página que sirven: «Pago seguro — Avoqado»): `avoqado-checkout` y
 // `avoqado-checkout-staging`, sin sufijo. `*.pages.dev` es un espacio GLOBAL (el panel quedó en `-4wx`, ver `corsOptions.ts`):
 // si un proyecto cambia de nombre, se vuelve a medir antes de tocar esto.
-export const ORIGENES_DE_LA_PAGINA_DEL_REGALO: Array<string | RegExp> = [
+export const ORIGENES_DE_LA_PAGINA_DE_COBRO: Array<string | RegExp> = [
   'https://pay.avoqado.io',
   /^https:\/\/[a-z0-9-]+\.avoqado-checkout\.pages\.dev$/,
   /^https:\/\/[a-z0-9-]+\.avoqado-checkout-staging\.pages\.dev$/,
   'http://localhost:5174',
 ]
-const corsDeLaPaginaDelRegalo = cors({ origin: ORIGENES_DE_LA_PAGINA_DEL_REGALO, methods: ['GET', 'OPTIONS'], credentials: false })
+const corsDeLaPaginaDelRegalo = cors({ origin: ORIGENES_DE_LA_PAGINA_DE_COBRO, methods: ['GET', 'OPTIONS'], credentials: false })
 const regaloLimit = rateLimit({
   windowMs: 60_000,
   max: 60,
@@ -189,6 +191,35 @@ const tokenQueNoSeDecodifica: ErrorRequestHandler = (err, req, res, next) => {
   )
 }
 router.use('/gift-cards', tokenQueNoSeDecodifica)
+
+// ── Encargos: la página donde el cliente ve su cotización y la aprueba ──────────────────────────────────────────────────
+// También antes del comodín, y con los mismos orígenes: es la misma página de cobro. Encabezados, CORS y límites van en el prefijo,
+// antes de leer la liga: así los lleva toda respuesta y también cuentan las ligas que no abren. El preflight termina en el CORS.
+const limiteDelEncargo = (max: number, cuenta: (metodo: string) => boolean) =>
+  rateLimit({
+    windowMs: 60_000,
+    max,
+    skip: req => !cuenta(req.method),
+    keyGenerator: req => ipDelCliente(req) || 'desconocida',
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      success: false,
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Demasiadas consultas seguidas. Espera un minuto e inténtalo de nuevo.',
+    },
+  })
+router.param('workOrderToken', workOrderPublicController.negocioDelEncargo)
+router.use(
+  '/work-orders',
+  workOrderPublicController.sinGuardarNiIndexar,
+  cors({ origin: ORIGENES_DE_LA_PAGINA_DE_COBRO, methods: ['GET', 'POST', 'OPTIONS'], credentials: false }),
+  limiteDelEncargo(60, metodo => metodo !== 'POST'),
+  limiteDelEncargo(10, metodo => metodo === 'POST'),
+)
+router.get('/work-orders/:workOrderToken', workOrderPublicController.getEncargo)
+router.post('/work-orders/:workOrderToken/approve', validateRequest(aprobarPorLigaSchema), workOrderPublicController.aprobarEncargo)
+router.use('/work-orders', workOrderPublicController.nadaMas, workOrderPublicController.ligaIlegible)
 
 // Wildcard CORS for public endpoints — no credentials needed, safe for embedding
 router.use(

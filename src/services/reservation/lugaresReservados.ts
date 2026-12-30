@@ -15,7 +15,7 @@ const prendidas = (mapa: unknown): Casilla[] => ((mapa as { spots?: Casilla[] } 
  * edita decide. Sin esto la reserva seguía viva apuntando a un lugar que ya no existe, y nadie se enteraba hasta que la persona llegaba
  * (hz:3558a552:D6). Sólo mira clases que no han terminado: lo pasado no cambia.
  *
- * @param vistos la `huella` del aviso que aceptó quien edita: vale para ESAS reservas; si alguna cambió mientras lo leía, se vuelve a preguntar.
+ * @param vistos la `huella` del aviso que aceptó quien edita: vale para ESAS reservas en ESOS lugares; si alguna cambió mientras lo leía, se vuelve a preguntar.
  * @returns cuántas reservas se quedan sin lugar, para la bitácora.
  */
 export async function revisarLugaresReservados(
@@ -42,7 +42,7 @@ export async function revisarLugaresReservados(
   // La base cuenta todas y saca la huella; aquí sólo llegan los ids de las que se nombran.
   const [{ total, huella, primeras }] = await tx.$queryRaw<{ total: number; huella: string | null; primeras: string[] | null }[]>`
     SELECT count(*)::int AS total,
-      md5(string_agg(r.id, ',' ORDER BY r.id)) AS huella,
+      md5(string_agg(r.id || ':' || array_to_string(r."spotIds", '+'), ',' ORDER BY r.id)) AS huella,
       (array_agg(r.id ORDER BY r."startsAt", r.id))[1:${EN_EL_AVISO}::int] AS primeras
     FROM "Reservation" r JOIN "ClassSession" s ON s.id = r."classSessionId"
     WHERE r."venueId" = ${p.venueId} AND r.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN') AND r."spotIds" && ${[...quitados.keys()]}::text[]
