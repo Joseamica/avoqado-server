@@ -223,6 +223,52 @@ describe('🔴 lo que se guarda', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
+  const menos10 = () => auto({ value: undefined, montoCents: 1000 })
+  const EXTRA = id('extra')
+  const deLaTienda = (cambio: object) => prismaMock.product.findMany.mockResolvedValue([{ ...producto(CAFE, 8), ...cambio }] as any)
+  beforeEach(() => {
+    catalogo = [descuento({ type: 'FIXED_AMOUNT', value: D(10) })]
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: EXTRA, name: 'Leche de avena', price: D(5) }] as any)
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta. Aquí nadie trae el permiso de dar cortesías.
+  it.each([
+    ['tres cafés de $50', { price: D(50) }, { quantity: 3 }, [150, 30, 120]],
+    ['uno de $8, que queda en $0.00', {}, {}, [8, 8, 0]],
+    ['uno de $8 con un extra de $5', {}, { modifierIds: [EXTRA] }, [13, 10, 3]],
+  ])('%s: el renglón, su fila en pesos y un uso', async (_n, delCatalogo, linea, [bruto, rebaja, total]) => {
+    deLaTienda(delCatalogo)
+    await vender([cafe(menos10(), linea)], bruto, total)
+    expect(cabecera()).toEqual([bruto, rebaja, total])
+    expect(renglones()).toEqual([[bruto, rebaja, AUTO]])
+    expect(datos('fila')).toMatchObject([{ type: 'FIXED_AMOUNT', isAutomatic: true, isComp: false, appliedToItemIds: ['renglón-1'] }])
+    expect([datos('fila')[0].value, datos('fila')[0].amount].map(Number)).toEqual([10, rebaja])
+    expect(usos()).toEqual(UN_USO(AUTO))
+    expect(datos('bitácora')).toEqual([])
+    // En $0.00 nace pagada, como cualquier venta de $0, y no es una cortesía.
+    expect(datos('order')[0]).toMatchObject(total === 0 ? { status: 'COMPLETED', paymentStatus: 'PAID' } : { paymentStatus: 'PENDING' })
+    expect([datos('renglón')[0].isCortesia, datos('acción')]).toEqual([false, []])
+  })
+
+  it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se cobra completo', async () => {
+    deLaTienda({})
+    await vender([cafe(menos10()), { name: 'Otro importe', unitPrice: 20, autoDiscount: menos10() }], 28, 20)
+    expect(renglones()).toEqual([
+      [8, 8, AUTO],
+      [20, 0, null],
+    ])
+    expect([cabecera(), filas()]).toEqual([[28, 8, 20], [[AUTO, 8, true]]])
+    expect(datos('order')[0]).toMatchObject({ paymentStatus: 'PENDING' })
+  })
+
+  it('lo que se vende por peso se sigue rechazando, aunque traiga su descuento', async () => {
+    deLaTienda({ soldByWeight: true })
+    await expect(vender([cafe(menos10())], 8, 0)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('por peso') })
+    expect(escrito).toEqual([])
+  })
+})
+
 describe('🔴 lo que hoy no cuadra', () => {
   it.each([
     ['lo cambió', { value: D(10), name: 'Otro' }],

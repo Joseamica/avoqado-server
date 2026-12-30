@@ -60,8 +60,8 @@ const errores: ErrorRequestHandler = (e, _req, res, _next) => {
 }
 caja.use(errores)
 
-/** La regla de 20 % como bajó a la caja hace una hora, firmada. */
-const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId) => ({
+/** La regla de 20 % como bajó a la caja una hora antes de vender, firmada. */
+const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId, vendida = Date.now()) => ({
   firma: firmarReglaDeCaja(
     negocio,
     {
@@ -75,17 +75,17 @@ const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId) => ({
       timeUntil: null,
       ...cambio,
     },
-    HACE_UNA_HORA,
+    new Date(vendida - 3_600_000),
   ),
-  addedAt: new Date().toISOString(),
+  addedAt: new Date(vendida).toISOString(),
 })
 const crearDescuento = (cambio: object = {}) =>
   prisma.discount.create({
     data: { venueId, name: 'Tardes', type: 'PERCENTAGE', value: D(20), scope: 'ITEM', autoApplyInPos: true, ...cambio },
     select: { id: true },
   })
-const producto = (precio = 50) =>
-  prisma.product.create({ data: { venueId, categoryId: bebidas, sku: randomUUID(), name: 'Café', price: D(precio) } })
+const producto = (precio = 50, cambio: object = {}) =>
+  prisma.product.create({ data: { venueId, categoryId: bebidas, sku: randomUUID(), name: 'Café', price: D(precio), ...cambio } })
 const renglon = (productId: string, autoDiscount: unknown = firmada(), extra: object = {}) => ({
   productId,
   quantity: 1,
@@ -237,6 +237,99 @@ describe('🔴 la misma venta, en línea y desde la cola, aunque el dueño haya 
       expect(await motivos(primera.id)).toEqual(['DESCUENTO_CAMBIO'])
     },
   )
+})
+
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
+  const menos10 = (vendida?: number) => firmada({ value: undefined, montoCents: 1000 }, venueId, vendida)
+  beforeEach(async () => {
+    descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
+  })
+  const conExtra = async () => {
+    const { id: groupId } = await prisma.modifierGroup.create({ data: { venueId, name: randomUUID() } })
+    const { id } = await prisma.modifier.create({ data: { groupId, name: 'Leche de avena', price: D(5) } })
+    return { modifierIds: [id] }
+  }
+  /** Lo guardado de una venta de un renglón: el dinero de la cuenta, el del renglón y su fila. */
+  const loGuardado = (v: Venta) => ({
+    cuenta: [...dinero(v), Number(v.remainingBalance)],
+    renglones: v.items.map(i => [Number(i.total), Number(i.discountAmount), i.isCortesia, i.appliedDiscountId]),
+    filas: v.orderDiscounts.map(f => [f.type, Number(f.value), Number(f.amount), f.discountId, f.isAutomatic, f.isComp]),
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta. Quien cobra es CAJERO: no puede dar cortesías.
+  const cuentas = [
+    ['tres cafés de $50', 50, {}, async () => ({ quantity: 3 }), [150, 30, 120]],
+    ['uno de $8, que queda en $0.00', 8, {}, async () => ({}), [8, 8, 0]],
+    ['uno de $8 con un extra de $5', 8, {}, conExtra, [13, 10, 3]],
+    ['medio kilo a $180 el kilo', 180, { soldByWeight: true }, async () => ({ weightQuantity: 0.5 }), [90, 5, 85]],
+  ] as const
+  const puertas = [
+    ['en línea', () => ({})],
+    ['de la cola', DE_LA_COLA],
+    ['«Pagar después»', () => ({ paymentMethod: 'PAY_LATER' })],
+  ] as const
+  it.each(cuentas.flatMap(c => puertas.map(([puerta, cuerpo]) => [c[0], puerta, c, cuerpo] as const)))(
+    '%s, %s: el renglón, su fila en pesos y un uso; y se salda con lo que vio el cliente',
+    async (_n, _puerta, [, precio, delCatalogo, linea, [bruto, rebaja, total]], cuerpo) => {
+      const p = await producto(precio, delCatalogo)
+      const venta = await vender([renglon(p.id, menos10(), await linea())], cuerpo())
+      expect(loGuardado(venta)).toEqual({
+        cuenta: [bruto, rebaja, total, total],
+        renglones: [[bruto, rebaja, false, descuento.id]],
+        filas: [['FIXED_AMOUNT', 10, rebaja, descuento.id, true, false]],
+      })
+      expect(venta.orderDiscounts[0]).toMatchObject({
+        name: 'Tardes',
+        appliedById: null,
+        appliedToItemIds: [venta.items[0].id],
+        reparto: { espejo: true, renglones: { [venta.items[0].id]: rebaja * 100 } },
+      })
+      expect([await usos(), await motivos(venta.id)]).toEqual([1, []])
+
+      // La de $0.00 también queda pendiente hasta que la caja la cierra, como cualquier venta de $0.
+      expect(venta.paymentStatus).toBe('PENDING')
+      await cobrar(venta)
+      const pagada = await guardada(venta.id)
+      expect([pagada.paymentStatus, ...dinero(pagada), Number(pagada.remainingBalance)]).toEqual(['PAID', bruto, rebaja, total, 0])
+    },
+  )
+
+  it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se cobra completo', async () => {
+    const p = await producto(8)
+    const libre = { name: 'Otro importe', unitPrice: 2000, quantity: 1, externalId: randomUUID(), autoDiscount: menos10() }
+    const { cuenta, renglones, filas } = loGuardado(await vender([renglon(p.id, menos10()), libre]))
+    expect(cuenta).toEqual([28, 8, 20, 20])
+    expect(renglones.sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([
+      [8, 8, false, descuento.id],
+      [20, 0, false, null],
+    ])
+    expect(filas).toHaveLength(1)
+  })
+
+  it.each([
+    ['ya había entrado y se perdió la respuesta', true],
+    ['no había llegado', false],
+  ])('la venta %s: sube por la cola tres días después, con el descuento ya borrado, y es una venta con una rebaja', async (_n, yaEntro) => {
+    const p = await producto()
+    const vendida = Date.now() - 3 * 86_400_000
+    const lineas = [renglon(p.id, menos10(vendida), { quantity: 3 })]
+    const externalId = randomUUID()
+    const primera = yaEntro ? await vender(lineas, { externalId }) : null
+    await deleteDiscount(venueId, descuento.id)
+
+    const deLaCola = () => vender(lineas, { externalId, isOfflineReplay: true, createdAtLocal: vendida })
+    const venta = await deLaCola()
+    if (primera) expect([venta.id, venta.orderDiscounts[0].id]).toEqual([primera.id, primera.orderDiscounts[0].id])
+    expect(loGuardado(venta)).toEqual({
+      cuenta: [150, 30, 120, 120],
+      renglones: [[150, 30, false, null]],
+      filas: [['FIXED_AMOUNT', 10, 30, null, true, false]],
+    })
+    expect(venta.orderDiscounts[0].name).toBe('Tardes')
+    expect(await motivos(venta.id)).toEqual(yaEntro ? [] : ['DESCUENTO_BORRADO'])
+    expect(await deLaCola()).toEqual(venta)
+    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(1)
+  })
 })
 
 describe('🔴 una firma que no es nuestra', () => {

@@ -77,8 +77,11 @@ const crearDescuento = (cambio: object = {}) =>
     data: { venueId, name: 'Tardes', type: 'PERCENTAGE', value: D(20), scope: 'ITEM', autoApplyInPos: true, ...cambio },
     select: { id: true },
   })
-const producto = (precio = 50) =>
-  prisma.product.create({ data: { venueId, categoryId, sku: randomUUID(), name: 'Café', price: D(precio) }, select: { id: true } })
+const producto = (precio = 50, cambio: object = {}) =>
+  prisma.product.create({
+    data: { venueId, categoryId, sku: randomUUID(), name: 'Café', price: D(precio), ...cambio },
+    select: { id: true },
+  })
 const renglon = (productId: string, autoDiscount: unknown = firmada(), extra: object = {}) => ({
   productId,
   quantity: 1,
@@ -246,6 +249,71 @@ describe('🔴 la misma venta por dos caminos, o días después', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza, en «Cobrar»', () => {
+  const menos10 = (vendida = new Date()) =>
+    firmada({ value: undefined, montoCents: 1000 }, new Date(vendida.getTime() - 3_600_000), vendida)
+  const filas = (v: Venta) => v.orderDiscounts.map(f => [f.type, Number(f.value), Number(f.amount), f.discountId, f.isAutomatic, f.isComp])
+  beforeEach(async () => {
+    descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
+  })
+
+  // Quien cobra es CAJERO: no puede dar cortesías.
+  it('uno de $8 queda en $0.00: nace pagada como cualquier venta de $0, sin ser cortesía', async () => {
+    const p = await producto(8)
+    const venta = await vender([renglon(p.id, menos10())], 8, 0)
+    expect([...dinero(venta), Number(venta.remainingBalance)]).toEqual([8, 8, 0, 0])
+    expect([venta.status, venta.paymentStatus]).toEqual(['COMPLETED', 'PAID'])
+    expect(venta.items.map(i => [Number(i.discountAmount), i.isCortesia, i.appliedDiscountId])).toEqual([[8, false, descuento.id]])
+    expect(filas(venta)).toEqual([['FIXED_AMOUNT', 10, 8, descuento.id, true, false]])
+    expect([await usos(), await rastros(venta.id)]).toEqual([1, []])
+  })
+
+  it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se cobra completo', async () => {
+    const p = await producto(8)
+    const venta = await vender(
+      [renglon(p.id, menos10()), { name: 'Otro importe', unitPrice: 20, quantity: 1, autoDiscount: menos10() }],
+      28,
+      20,
+    )
+    expect([...dinero(venta), Number(venta.remainingBalance), venta.paymentStatus]).toEqual([28, 8, 20, 20, 'PENDING'])
+    expect(venta.items.map(i => [Number(i.total), Number(i.discountAmount)]).sort((a, b) => a[0] - b[0])).toEqual([
+      [8, 8],
+      [20, 0],
+    ])
+    expect(filas(venta)).toHaveLength(1)
+  })
+
+  it('lo que se vende por peso se sigue rechazando: ni venta ni uso', async () => {
+    const p = await producto(180, { soldByWeight: true })
+    const antes = await cuantas()
+    const r = await pedir([renglon(p.id, menos10())], 180, 170)
+    expect([r.status, await cuantas(), await usos()]).toEqual([400, antes, 0])
+    expect(r.body.message).toContain('se vende por peso')
+  })
+
+  it.each([
+    ['ya había entrado y se perdió la respuesta', true],
+    ['no había llegado', false],
+  ])('la venta %s: sube por la cola tres días después, con el descuento ya borrado, y es una venta con una rebaja', async (_n, yaEntro) => {
+    const p = await producto()
+    const vendida = new Date(Date.now() - 3 * DIA)
+    const linea = renglon(p.id, menos10(vendida), { quantity: 3 })
+    const externalId = randomUUID()
+    const primera = yaEntro ? await vender([linea], 150, 120, { externalId }) : null
+    await prisma.discount.delete({ where: { id: descuento.id } })
+
+    const lineasDeLaCola = [{ ...linea, externalId: randomUUID() }]
+    const subir = () => deLaCola(lineasDeLaCola, externalId, vendida.getTime())
+    const venta = await subir()
+    if (primera) expect([venta.id, venta.orderDiscounts[0].id]).toEqual([primera.id, primera.orderDiscounts[0].id])
+    expect(dinero(venta)).toEqual([150, 30, 120])
+    expect(filas(venta)).toEqual([['FIXED_AMOUNT', 10, 30, null, true, false]])
+    expect((await rastros(venta.id)).map(r => r.motivos)).toEqual(yaEntro ? [] : [['DESCUENTO_BORRADO']])
+    expect(await subir()).toEqual(venta)
+    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(1)
+  })
+})
+
 describe('🔴 el dueño y otra terminal, en el mismo segundo', () => {
   const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
   const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
@@ -328,6 +396,40 @@ describe('🔴 los cuatro caminos de una venta dan los mismos centavos', () => {
     },
   }
 
+  /** `precio`, `extra` y `quantity` del renglón ⇒ su bruto, su rebaja y el total, iguales por los cuatro caminos. */
+  type Cuenta = [precio: number, extra: number, quantity: number, bruto: number, rebaja: number, total: number]
+  async function igualEnLosCuatro(regla: Partial<ReglaDeCaja>, type: string, value: number, ...cuenta: Cuenta) {
+    const [precio, extra, quantity, bruto, rebaja, total] = cuenta
+    const p = await producto(precio)
+    const grupo = await prisma.modifierGroup.create({ data: { venueId, name: randomUUID() } })
+    const { id: modifierId } = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Extra', price: D(extra) } })
+    const quedo: Record<string, unknown> = {}
+    for (const [camino, mandar] of Object.entries(caminos)) {
+      descuento = await crearDescuento({ type, value: D(value) })
+      const llave = { externalId: `sync:${randomUUID()}:0` }
+      const venta = await mandar(
+        renglon(p.id, firmada(regla), { quantity, modifierIds: extra ? [modifierId] : [], ...llave }),
+        bruto,
+        total,
+      )
+      quedo[camino] = {
+        cuenta: dinero(venta),
+        renglones: venta.items.map(i => [Number(i.total), Number(i.discountAmount), i.appliedDiscountId === descuento.id]),
+        filas: venta.orderDiscounts.map(f => [f.type, Number(f.value), Number(f.amount), f.isAutomatic]),
+        usos: await usos(),
+        rastros: await rastros(venta.id),
+      }
+    }
+    const igual = {
+      cuenta: [bruto, rebaja, total],
+      renglones: [[bruto, rebaja, rebaja > 0]],
+      filas: rebaja > 0 ? [[type, value, rebaja, true]] : [], // una rebaja de $0.00 no deja fila ni uso
+      usos: rebaja > 0 ? 1 : 0,
+      rastros: [],
+    }
+    expect(quedo).toEqual(Object.fromEntries(Object.keys(caminos).map(camino => [camino, igual])))
+  }
+
   it.each([
     // %, precio, extra, cantidad ⇒ bruto, rebaja, total
     [12.5, 33.33, 0, 1, 33.33, 4.17, 29.16],
@@ -337,34 +439,16 @@ describe('🔴 los cuatro caminos de una venta dan los mismos centavos', () => {
     [15, 50, 7.77, 1, 57.77, 8.67, 49.1],
     [12.5, 19.99, 0, 7, 139.93, 17.49, 122.44],
     [5.1, 15, 0, 1, 15, 0.76, 14.24], // con el redondeo del descuento de cuenta serían $0.77: aquí todos usan el de la caja
-  ])('%d %% de $%d con un extra de $%d, × %d', async (value, precio, extra, quantity, bruto, rebaja, total) => {
-    const p = await producto(precio)
-    const grupo = await prisma.modifierGroup.create({ data: { venueId, name: randomUUID() } })
-    const { id: modifierId } = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Extra', price: D(extra) } })
-    const quedo: Record<string, unknown> = {}
-    for (const [camino, mandar] of Object.entries(caminos)) {
-      descuento = await crearDescuento({ value: D(value) })
-      const llave = { externalId: `sync:${randomUUID()}:0` }
-      const venta = await mandar(
-        renglon(p.id, firmada({ value }), { quantity, modifierIds: extra ? [modifierId] : [], ...llave }),
-        bruto,
-        total,
-      )
-      quedo[camino] = {
-        cuenta: dinero(venta),
-        renglones: venta.items.map(i => [Number(i.total), Number(i.discountAmount), i.appliedDiscountId === descuento.id]),
-        filas: venta.orderDiscounts.map(f => [Number(f.amount), f.isAutomatic]),
-        usos: await usos(),
-        rastros: await rastros(venta.id),
-      }
-    }
-    const igual = {
-      cuenta: [bruto, rebaja, total],
-      renglones: [[bruto, rebaja, rebaja > 0]],
-      filas: rebaja > 0 ? [[rebaja, true]] : [], // una rebaja de $0.00 no deja fila ni uso
-      usos: rebaja > 0 ? 1 : 0,
-      rastros: [],
-    }
-    expect(quedo).toEqual(Object.fromEntries(Object.keys(caminos).map(camino => [camino, igual])))
-  })
+  ])('%d %% de $%d con un extra de $%d, × %d', (value, ...cuenta) =>
+    igualEnLosCuatro({ value }, 'PERCENTAGE', value, ...(cuenta as Cuenta)),
+  )
+
+  it.each<Cuenta>([
+    [50, 0, 3, 150, 30, 120],
+    [8, 0, 1, 8, 8, 0],
+    [8, 5, 1, 13, 10, 3],
+    [33.33, 0, 7, 233.31, 70, 163.31],
+  ])('🔴 hz:2eb4740a:D14 · «$10 menos» en uno de $%d con un extra de $%d, × %d', (...cuenta) =>
+    igualEnLosCuatro({ value: undefined, montoCents: 1000 }, 'FIXED_AMOUNT', 10, ...cuenta),
+  )
 })
