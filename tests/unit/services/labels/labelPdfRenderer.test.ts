@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit'
-import { getUnitAbbreviation, renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
+import { getUnitAbbreviation, unidadDelPrecio, renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
 import { AVERY_TEMPLATES, DYMO_TEMPLATES, ZEBRA_TEMPLATES } from '../../../../src/services/labels/labelTemplates'
 import { UNIT_METADATA } from '../../../../src/utils/unitConversion'
 
@@ -72,4 +72,28 @@ it('la unidad sin precio sale sola, como antes', async () => {
   })
   expect(texto.mock.calls.map(c => c[0])).toEqual(['Harina', 'kg'])
   texto.mockRestore()
+})
+it.each(FORMATOS)('🔴 %s: si algo no cabe, primero sale el que ya va en el código de barras (Codex r2 #5)', async labelType => {
+  const texto = jest.spyOn(PDFDocument.prototype, 'text')
+  const agua = { name: 'Agua mineral', sku: 'AGUA-01', gtin: '7501055363278', price: '25', unit: 'PIECE', labelQuantity: 1 }
+  for (const [barcodeFormat, otro, repetido] of [
+    ['SKU', 'GTIN: 7501055363278', 'SKU: AGUA-01'],
+    ['GTIN', 'SKU: AGUA-01', 'GTIN: 7501055363278'],
+  ] as const) {
+    for (const price of [true, false]) {
+      texto.mockClear()
+      const details = { sku: true, gtin: true, variantName: false, price, itemName: true, unitAbbr: true }
+      await renderLabelsPdf([agua], { labelType, barcodeFormat, details })
+      const dice = texto.mock.calls.map(c => c[0])
+      if (dice.includes(repetido)) expect(dice).toContain(otro)
+    }
+  }
+  texto.mockRestore()
+})
+it('🔴 la unidad del precio es la de la caja: por kilo sólo si se vende por peso (Codex r2 #4)', () => {
+  expect(unidadDelPrecio({ unit: 'KILOGRAM', soldByWeight: true })).toBe('KILOGRAM')
+  expect(unidadDelPrecio({ unit: 'UNIT', soldByWeight: true })).toBe('KILOGRAM')
+  expect(unidadDelPrecio({ unit: 'KILOGRAM', soldByWeight: false })).toBe('PIECE')
+  expect(unidadDelPrecio({ unit: 'BOX', soldByWeight: false })).toBe('BOX')
+  expect(unidadDelPrecio({ unit: null, soldByWeight: false })).toBeNull()
 })

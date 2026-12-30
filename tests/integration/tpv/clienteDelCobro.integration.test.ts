@@ -62,6 +62,11 @@ it('🔴 cuenta dividida: ni el primer cobro ni el último proponen a la clienta
   expect(await deQuien({ customerId: ids.Ana, paymentStatus: 'PARTIAL' }, { amount: 50 })).toBeNull()
   expect(await deQuien({ customerId: ids.Ana }, { amount: 50 }, { amount: 50 })).toBeNull()
 })
+it('🔴 separaron la cuenta mientras se registraba una parte: aunque hoy la cuadre sola, sigue siendo una parte (Codex r2 #1)', async () => {
+  for (const splitType of ['EQUALPARTS', 'PERPRODUCT', 'CUSTOMAMOUNT'] as const) {
+    expect(await deQuien({ customerId: ids.Ana }, { splitType })).toBeNull()
+  }
+})
 it('un intento que falló o una devolución no cuentan como otra persona pagando', async () => {
   expect(await deQuien({ customerId: ids.Ana }, { status: 'FAILED' }, {})).toBe('Ana')
   expect(await deQuien({ customerId: ids.Ana }, { amount: -10, type: 'REFUND' }, {})).toBe('Ana')

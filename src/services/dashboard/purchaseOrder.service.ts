@@ -50,7 +50,7 @@ import { conMiles } from '../../utils/conMiles'
 import { fechaDeLaOrden, relojDelNegocio, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
-import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
+import { renderLabelsPdf, getUnitAbbreviation, unidadDelPrecio, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import {
   DIRECCION_NO_VALIDA,
@@ -3732,7 +3732,7 @@ export async function generateLabels(
         // El precio al público, como las etiquetas de Artículos; `item.unitPrice` es lo que se le pagó al proveedor (hz:20bf198f:D11).
         // Un insumo no se vende: sin precio.
         price: item.product?.price?.toString() ?? null,
-        unit: target.unit,
+        unit: item.product ? unidadDelPrecio(item.product) : target.unit,
         labelQuantity: configItem.quantity,
       }
     })

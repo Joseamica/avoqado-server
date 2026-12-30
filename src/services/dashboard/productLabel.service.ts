@@ -5,7 +5,7 @@
 
 import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
-import { renderLabelsPdf, type LabelItem, type LabelConfig } from '../labels/labelPdfRenderer'
+import { renderLabelsPdf, unidadDelPrecio, type LabelItem, type LabelConfig } from '../labels/labelPdfRenderer'
 
 interface ProductLabelRequest extends LabelConfig {
   items: Array<{
@@ -32,6 +32,7 @@ export async function generateProductLabels(
       gtin: true,
       price: true,
       unit: true,
+      soldByWeight: true,
     },
   })
 
@@ -49,7 +50,7 @@ export async function generateProductLabels(
       sku: product.sku,
       gtin: product.gtin,
       price: product.price?.toString() ?? null,
-      unit: product.unit,
+      unit: unidadDelPrecio(product),
       labelQuantity: configItem.quantity,
     })
   }

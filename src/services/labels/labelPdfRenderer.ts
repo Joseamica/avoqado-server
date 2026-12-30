@@ -7,7 +7,8 @@ import PDFDocument from 'pdfkit'
 import { getLabelTemplate, calculateLabelPosition } from './labelTemplates'
 import { generateBarcode, getRecommendedBarcodeFormat } from './barcodeGenerator'
 import logger from '@/config/logger'
-import { Unit } from '@prisma/client'
+import { Unit, UnitType } from '@prisma/client'
+import { getUnitType } from '@/utils/unitConversion'
 
 export interface LabelItem {
   name: string
@@ -81,19 +82,28 @@ export function getUnitAbbreviation(unit: Unit): string {
   return abbreviations[unit] || unit
 }
 
+/**
+ * La unidad del PRECIO de un producto: la caja cobra por kilo sólo si «se vende por peso» y si no, por pieza. `unit` es la del inventario y se queda
+ * en kilos al apagarlo: un paquete de $40 no puede decir «$40 / kg» (hz:20bf198f:D11).
+ */
+export function unidadDelPrecio({ unit, soldByWeight }: { unit: Unit | null; soldByWeight: boolean }): Unit | null {
+  if (soldByWeight) return Unit.KILOGRAM
+  return unit && getUnitType(unit) !== UnitType.COUNT ? Unit.PIECE : unit
+}
+
 type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold'; importa: number }
 
-/** Lo que dice la etiqueta, en su orden. `importa`: qué se queda si no cabe todo; el SKU y el GTIN salen primero, que ya van en el código. */
-function renglonesDe(item: LabelItem, { details }: LabelConfig): Renglon[] {
+/** Lo que dice la etiqueta, en su orden. `importa`: qué se queda si no cabe todo; sale primero el que ya va en el código. */
+function renglonesDe(item: LabelItem, { details, barcodeFormat }: LabelConfig): Renglon[] {
   const unidad = details.unitAbbr && item.unit ? getUnitAbbreviation(item.unit as Unit) : null
   const precio = details.price && item.price != null ? `$${item.price}` : null
   const renglones: Array<Renglon | false> = [
-    details.itemName && { text: item.name, size: 8, font: 'Helvetica-Bold', importa: 4 },
-    details.sku && !!item.sku && { text: `SKU: ${item.sku}`, size: 7, font: 'Helvetica', importa: 2 },
-    details.gtin && !!item.gtin && { text: `GTIN: ${item.gtin}`, size: 7, font: 'Helvetica', importa: 1 },
-    details.variantName && !!item.variantName && { text: item.variantName, size: 7, font: 'Helvetica', importa: 3 },
+    details.itemName && { text: item.name, size: 8, font: 'Helvetica-Bold', importa: 6 },
+    details.sku && !!item.sku && { text: `SKU: ${item.sku}`, size: 7, font: 'Helvetica', importa: barcodeFormat === 'SKU' ? 1 : 4 },
+    details.gtin && !!item.gtin && { text: `GTIN: ${item.gtin}`, size: 7, font: 'Helvetica', importa: barcodeFormat === 'GTIN' ? 1 : 3 },
+    details.variantName && !!item.variantName && { text: item.variantName, size: 7, font: 'Helvetica', importa: 5 },
     // Juntos: «$159» sin su «kg» dice otro precio.
-    !!precio && { text: unidad ? `${precio} / ${unidad}` : precio, size: 9, font: 'Helvetica-Bold', importa: 5 },
+    !!precio && { text: unidad ? `${precio} / ${unidad}` : precio, size: 9, font: 'Helvetica-Bold', importa: 7 },
     !precio && !!unidad && { text: unidad, size: 7, font: 'Helvetica', importa: 2 },
   ]
   return renglones.filter((r): r is Renglon => !!r)
