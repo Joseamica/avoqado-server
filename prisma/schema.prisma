@@ -20797,14 +20797,16 @@ model Expense {
   descuentoCents   Int   @default(0)
   ivaCents         Int   @default(0)
   iva16Cents       Int   @default(0)
+  iva16BaseCents   Int? // cuánto se compró a esa tasa, sin IVA; null = no lo dijo (la DIOT lo calcula del IVA y avisa)
   iva8Cents        Int   @default(0)
+  iva8BaseCents    Int?
   iva0BaseCents    Int   @default(0)
   exentoBaseCents  Int   @default(0)
   iepsCents        Int   @default(0)
   isrRetenidoCents Int   @default(0)
   ivaRetenidoCents Int   @default(0)
   totalCents       Int
-  taxBreakdown     Json? // [{impuesto,tipoFactor,tasa,base,importe}] — SÍ se escribe (la DIOT-por-tasa depende)
+  taxBreakdown     Json? // [{impuesto,tipoFactor,tasa,base,importe}]; nadie lo llena: la DIOT sale de las columnas de arriba
 
   // Deducibilidad (criterio fiscal; default permisivo)
   deducible      Boolean @default(true)

@@ -72,6 +72,8 @@ export interface DiotResult {
     iva16NoAcreditableCents: number
     iva8NoAcreditableCents: number
     ivaNoAcreditableCents: number
+    /** Comprobantes que no dicen cuánto se compró a cada tasa: su base sale del IVA (al 16 % si tampoco dicen la tasa) y lo comprado sin IVA puede faltar. */
+    comprobantesSinTasa: number
   }
   /** El IVA por tasa cubre todo el IVA pagado: el acreditable cuadra con el IVA-flujo y al no acreditable no le falta nada. */
   cuadraConIvaFlujo: boolean
@@ -79,7 +81,7 @@ export interface DiotResult {
 
 const round = (n: number) => Math.round(n)
 
-/** Base de un IVA a una tasa (deriva la base cuando el desglose no la trae explícita). */
+/** Base de un IVA a una tasa, para el gasto que no la guardó (registrado sin decir su tasa, o un CFDI 3.3, que no la trae). */
 function baseFromIva(ivaCents: number, rate: number): number {
   if (ivaCents <= 0 || rate <= 0) return 0
   return round(ivaCents / rate)
@@ -115,6 +117,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
         iva16NoAcreditableCents: 0,
         iva8NoAcreditableCents: 0,
         ivaNoAcreditableCents: 0,
+        comprobantesSinTasa: 0,
       },
       cuadraConIvaFlujo: true,
     }
@@ -134,6 +137,8 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       tipoTercero: true,
       ivaCents: true,
       iva8Cents: true,
+      iva16BaseCents: true,
+      iva8BaseCents: true,
       iva0BaseCents: true,
       exentoBaseCents: true,
       ivaRetenidoCents: true,
@@ -144,6 +149,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
 
   // Agrupa por (proveedorRfc, tipoTercero). El proveedorNombre toma el del primer CFDI visto.
   const groups = new Map<string, DiotRow>()
+  let comprobantesSinTasa = 0
   for (const e of expenses) {
     const key = `${e.proveedorRfc}|${e.tipoTercero}`
     let row = groups.get(key)
@@ -180,8 +186,9 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       row.iva8NoAcreditableCents += iva8
       row.ivaNoAcreditableCents += iva16 + iva8
     }
-    row.base16Cents += baseFromIva(iva16, 0.16)
-    row.base8Cents += baseFromIva(iva8, 0.08)
+    if (e.iva16BaseCents === null || e.iva8BaseCents === null) comprobantesSinTasa += 1
+    row.base16Cents += e.iva16BaseCents ?? baseFromIva(iva16, 0.16)
+    row.base8Cents += e.iva8BaseCents ?? baseFromIva(iva8, 0.08)
     row.base0Cents += e.iva0BaseCents
     row.exentoCents += e.exentoBaseCents
     row.ivaRetenidoCents += e.ivaRetenidoCents
@@ -222,6 +229,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       iva16NoAcreditableCents: 0,
       iva8NoAcreditableCents: 0,
       ivaNoAcreditableCents: 0,
+      comprobantesSinTasa,
     },
   )
 

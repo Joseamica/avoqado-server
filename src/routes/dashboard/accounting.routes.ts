@@ -454,8 +454,12 @@ const createExpenseSchema = z.object({
     descuentoCents: cents('descuento').optional(),
     ivaCents: cents('IVA').optional(),
     iva16Cents: cents('IVA 16%').optional(),
+    iva16BaseCents: cents('base 16%').optional(),
     iva8Cents: cents('IVA 8%').optional(),
+    iva8BaseCents: cents('base 8%').optional(),
     iva0BaseCents: cents('base 0%').optional(),
+    noObjetoBaseCents: cents('importe que no causa IVA').optional(),
+    ivaComoEnLaFactura: z.boolean().optional(),
     exentoBaseCents: cents('base exenta').optional(),
     iepsCents: cents('IEPS').optional(),
     isrRetenidoCents: cents('ISR retenido').optional(),
@@ -662,7 +666,7 @@ const profitCoefficientSetSchema = z.object({
   params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: periodo,
-    coeficiente: z.number().min(0).lt(10_000),
+    coeficiente: z.number().min(0).lt(10_000).optional(), // sin él se conserva el vigente
     ptuPagadaCents: cents('PTU pagada').optional(),
   }),
 })

@@ -12,6 +12,7 @@ import { BadRequestError } from '../../errors/AppError'
 import { decodeCursor, encodeCursor } from '../../utils/chatCursor'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
+import { formatMoney } from '../shared/receiptLayout/format'
 import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
@@ -61,8 +62,18 @@ export interface CreateExpenseInput {
   ivaCents?: number
   iva16Cents?: number
   iva8Cents?: number
+  /**
+   * Cuánto se compró a cada tasa, sin IVA (la DIOT lo pide). A mano, las cinco suman la compra. Sin `iva16BaseCents` ni `iva8BaseCents`
+   * (un panel de antes) no se sabe, y el IVA se toma como del 16 %.
+   */
+  iva16BaseCents?: number
+  iva8BaseCents?: number
   iva0BaseCents?: number
   exentoBaseCents?: number
+  /** Lo que no causa IVA (la cuota del IEPS en gasolina). Sólo para que la suma cuadre: no se guarda. */
+  noObjetoBaseCents?: number
+  /** El IVA no es lo que sale de lo comprado, o las compras no suman por centavos, y quien captura confirmó que así viene en su factura. */
+  ivaComoEnLaFactura?: boolean
   iepsCents?: number
   isrRetenidoCents?: number
   ivaRetenidoCents?: number
@@ -109,7 +120,12 @@ export interface ExpenseDTO {
   descuentoCents: number
   ivaCents: number
   iva16Cents: number
+  /** `null` = no dijo cuánto compró a cada tasa (un panel de antes, un XML que no se entiende). Van las dos juntas. */
+  iva16BaseCents: number | null
   iva8Cents: number
+  iva8BaseCents: number | null
+  iva0BaseCents: number
+  exentoBaseCents: number
   iepsCents: number
   isrRetenidoCents: number
   ivaRetenidoCents: number
@@ -165,6 +181,67 @@ export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   return 'NACIONAL'
 }
 
+/** Una factura en dólares pasada a pesos se desvía centavos entre sus partes y la compra. Un peso o más ya no es redondeo: falta una compra. */
+const UN_PESO = 100
+
+/** Lo que se compró, sin IVA. El IEPS también forma parte de la base del IVA (LIVA 12). */
+export const compradoCents = (e: Pick<CreateExpenseInput, 'subtotalCents' | 'descuentoCents' | 'iepsCents'>) =>
+  e.subtotalCents - (e.descuentoCents ?? 0) + (e.iepsCents ?? 0)
+
+/**
+ * El IVA de un gasto por tasa, con cuánto se compró a cada una (hz:45f9fb9c:D1). Nada se deduce del IVA: $86.21 al 16 % más $50 al 0 %
+ * da el mismo que $86.19 más $50.02. A mano, lo comprado a cada tasa tiene que sumar la compra. Si el IVA no es la multiplicación (una
+ * factura redondea renglón por renglón, o viene de dólares), manda el de la factura, pero lo confirma una persona: aquí no se adivina.
+ */
+function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
+  const { ivaCents = 0, iva16BaseCents = 0, iva8BaseCents = 0, iva0BaseCents = 0, exentoBaseCents = 0, noObjetoBaseCents = 0 } = input
+  const dijoLaTasa = [input.iva16BaseCents, input.iva8BaseCents, input.noObjetoBaseCents].some(base => base !== undefined)
+  if (delXml || !dijoLaTasa) {
+    // El XML trae el IVA de cada tasa. Un panel de antes no la dice: se toma como 16 %, igual que siempre.
+    const { iva16Cents = 0, iva8Cents = 0 } = input
+    return {
+      iva16Cents: iva16Cents + iva8Cents === 0 ? ivaCents : iva16Cents,
+      iva8Cents,
+      ...(dijoLaTasa ? { iva16BaseCents, iva8BaseCents } : { iva16BaseCents: null, iva8BaseCents: null }),
+      iva0BaseCents,
+      exentoBaseCents,
+    }
+  }
+
+  const comprado = compradoCents(input)
+  const repartido = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents + noObjetoBaseCents
+  const desvio = Math.abs(repartido - comprado)
+  if (desvio >= UN_PESO || (desvio && !input.ivaComoEnLaFactura)) {
+    throw new BadRequestError(
+      `Entre las tasas de IVA repartiste ${formatMoney(repartido)}, pero la compra fue de ${formatMoney(comprado)} (subtotal − descuento + IEPS). Tienen que sumar lo mismo${
+        desvio < UN_PESO ? '; si así viene en tu factura, confírmalo' : ''
+      }.`,
+    )
+  }
+  // Con compras a las dos tasas, cuánto IVA fue a cada una sólo lo dice la factura. Con una, todo es de ésa.
+  const lasDos = iva16BaseCents > 0 && iva8BaseCents > 0
+  if (lasDos && input.iva8Cents === undefined) {
+    throw new BadRequestError('Compraste al 16 % y al 8 %: di también cuánto IVA fue al 8 %, como viene en tu factura.')
+  }
+  const iva8Cents = input.iva8Cents ?? (iva8BaseCents ? ivaCents : 0)
+  const iva16Cents = ivaCents - iva8Cents
+  const sinCompra = (iva: number, tasas: string) =>
+    new BadRequestError(`Pusiste ${formatMoney(iva)} de IVA, pero nada comprado ${tasas}. Revisa a qué tasa fue la compra.`)
+  if (iva16Cents && !iva16BaseCents) throw sinCompra(iva16Cents, iva8BaseCents ? 'al 16 %' : 'al 16 % ni al 8 %')
+  if (iva8Cents && !iva8BaseCents) throw sinCompra(iva8Cents, 'al 8 %')
+  const [toca16, toca8] = [Math.round(iva16BaseCents * 0.16), Math.round(iva8BaseCents * 0.08)]
+  const noVa = [ivaCents - toca16 - toca8, iva8Cents - toca8, iva16Cents - toca16].some(d => Math.abs(d) > 1)
+  if (noVa && !input.ivaComoEnLaFactura) {
+    const serian = [iva16BaseCents && `${formatMoney(toca16)} al 16 %`, iva8BaseCents && `${formatMoney(toca8)} al 8 %`].filter(Boolean)
+    throw new BadRequestError(
+      `Con lo que compraste a cada tasa, el IVA serían ${serian.join(' y ')}, y pusiste ${formatMoney(ivaCents)}${
+        lasDos ? ` (${formatMoney(iva8Cents)} al 8 %)` : ''
+      }. Revisa el IVA o a qué tasa fue cada compra; si así viene en tu factura, confírmalo.`,
+    )
+  }
+  return { iva16Cents, iva8Cents, iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
+}
+
 /** Clave de deduplicación: el folio fiscal (UUID) si existe; si no, una composición estable. */
 function buildDedupeKey(input: {
   uuid?: string | null
@@ -192,7 +269,11 @@ function mapExpense(e: {
   descuentoCents: number
   ivaCents: number
   iva16Cents: number
+  iva16BaseCents: number | null
   iva8Cents: number
+  iva8BaseCents: number | null
+  iva0BaseCents: number
+  exentoBaseCents: number
   iepsCents: number
   isrRetenidoCents: number
   ivaRetenidoCents: number
@@ -225,7 +306,11 @@ function mapExpense(e: {
     descuentoCents: e.descuentoCents,
     ivaCents: e.ivaCents,
     iva16Cents: e.iva16Cents,
+    iva16BaseCents: e.iva16BaseCents,
     iva8Cents: e.iva8Cents,
+    iva8BaseCents: e.iva8BaseCents,
+    iva0BaseCents: e.iva0BaseCents,
+    exentoBaseCents: e.exentoBaseCents,
     iepsCents: e.iepsCents,
     isrRetenidoCents: e.isrRetenidoCents,
     ivaRetenidoCents: e.ivaRetenidoCents,
@@ -256,6 +341,8 @@ export async function createExpense(
   actor: { staffId?: string | null },
   /** El contribuyente contra el que ya se validó el comprobante; sin él, el de la sucursal en este momento. */
   contribuyente?: CatalogScope,
+  /** Lo leyó `importExpenseFromXml`. No sale de `source`, que lo escribe quien llama. */
+  delXml = false,
 ): Promise<ExpenseDTO> {
   const scope = contribuyente ?? (await requireScope(venueId))
 
@@ -270,9 +357,6 @@ export async function createExpense(
   const subtotalCents = input.subtotalCents
   const descuentoCents = input.descuentoCents ?? 0
   const ivaCents = input.ivaCents ?? 0
-  const iva8Cents = input.iva8Cents ?? 0
-  const iva0BaseCents = input.iva0BaseCents ?? 0
-  const exentoBaseCents = input.exentoBaseCents ?? 0
   const iepsCents = input.iepsCents ?? 0
   const isrRetenidoCents = input.isrRetenidoCents ?? 0
   const ivaRetenidoCents = input.ivaRetenidoCents ?? 0
@@ -281,9 +365,13 @@ export async function createExpense(
     subtotalCents,
     descuentoCents,
     ivaCents,
-    iva8Cents,
-    iva0BaseCents,
-    exentoBaseCents,
+    iva16Cents: input.iva16Cents ?? 0,
+    iva16BaseCents: input.iva16BaseCents ?? 0,
+    iva8Cents: input.iva8Cents ?? 0,
+    iva8BaseCents: input.iva8BaseCents ?? 0,
+    iva0BaseCents: input.iva0BaseCents ?? 0,
+    exentoBaseCents: input.exentoBaseCents ?? 0,
+    noObjetoBaseCents: input.noObjetoBaseCents ?? 0,
     iepsCents,
     isrRetenidoCents,
     ivaRetenidoCents,
@@ -297,11 +385,7 @@ export async function createExpense(
   if (totalCents <= 0) throw new BadRequestError('El total del gasto debe ser mayor a cero.')
   if (descuentoCents > subtotalCents) throw new BadRequestError('El descuento no puede ser mayor que el subtotal.')
 
-  // Si no se desglosó el IVA por tasa, asume 16% (la tasa abrumadoramente común). La carga por
-  // XML (slice 5) llena el desglose real por tasa; aquí es un default razonable para la DIOT.
-  let iva16Cents = input.iva16Cents ?? 0
-  if (ivaCents > 0 && iva16Cents === 0 && iva8Cents === 0) iva16Cents = ivaCents
-  if (iva16Cents + iva8Cents > ivaCents) {
+  if ((input.iva16Cents ?? 0) + (input.iva8Cents ?? 0) > ivaCents) {
     throw new BadRequestError('La suma del IVA por tasa (16% + 8%) no puede exceder el IVA total.')
   }
 
@@ -312,6 +396,8 @@ export async function createExpense(
       `El comprobante no cuadra: subtotal − descuento + IVA + IEPS − retenciones = ${computedTotal}¢, pero el total es ${totalCents}¢.`,
     )
   }
+
+  const porTasa = ivaPorTasa(input, delXml)
 
   // --- Clasificación / derivaciones ---
   const tipoTercero = input.tipoTercero ?? deriveTipoTercero(proveedorRfc)
@@ -362,10 +448,7 @@ export async function createExpense(
         subtotalCents,
         descuentoCents,
         ivaCents,
-        iva16Cents,
-        iva8Cents,
-        iva0BaseCents,
-        exentoBaseCents,
+        ...porTasa,
         iepsCents,
         isrRetenidoCents,
         ivaRetenidoCents,
@@ -544,7 +627,7 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
   const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')
-  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope)
+  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope, true)
 }
 
 export interface AcreditableResult {

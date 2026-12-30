@@ -79,4 +79,18 @@ describe('setSalesRetention', () => {
     expect(where).toEqual({ organizationId: 'org1', rfc: 'RFC', period: '2026-06' })
     expect(mLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'SALES_RETENTION_SET', entity: 'SalesRetention' }))
   })
+  it('🔴 lo que no viene se conserva: capturar sólo el ISR no borra el IVA retenido ni la nota', async () => {
+    p.salesRetention.upsert.mockResolvedValue({ id: 'sr1', isrRetenidoCents: 3000, ivaRetenidoCents: 8000, note: 'Cliente X' })
+    const r = await setSalesRetention('v1', '2026-06', { isrRetenidoCents: 3000 })
+    const { create, update } = p.salesRetention.upsert.mock.calls[0][0]
+    expect(update).toEqual({ isrRetenidoCents: 3000, ivaRetenidoCents: undefined, note: undefined }) // Prisma no toca un undefined
+    expect(create).toMatchObject({ isrRetenidoCents: 3000, ivaRetenidoCents: 0, note: null })
+    expect(r).toMatchObject({ isrRetenidoCents: 3000, ivaRetenidoCents: 8000, note: 'Cliente X' })
+    expect(mLog.mock.calls[0][0].data).toEqual({ period: '2026-06', isrRetenidoCents: 3000, ivaRetenidoCents: 8000 })
+  })
+  it('un cero o una nota vacía que sí vienen se guardan (así manda el panel de antes)', async () => {
+    p.salesRetention.upsert.mockResolvedValue({ id: 'sr1', isrRetenidoCents: 0, ivaRetenidoCents: 0, note: null })
+    await setSalesRetention('v1', '2026-06', { isrRetenidoCents: 0, ivaRetenidoCents: 0, note: null })
+    expect(p.salesRetention.upsert.mock.calls[0][0].update).toEqual({ isrRetenidoCents: 0, ivaRetenidoCents: 0, note: null })
+  })
 })

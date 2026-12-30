@@ -33,7 +33,7 @@ import { getSalesRetentionCents } from './salesRetention.service'
  *    `ivaCents` de los gastos PAGADOS, deducibles y acreditables del periodo (lado proveedores). Ya
  *    resta al IVA a cargo. El IVA que NOSOTROS retuvimos a proveedores (`ivaRetenidoTerceros`) se
  *    reporta APARTE (obligación a enterar, no resta). La **retención AL contribuyente** (lado ventas,
- *    cuando un cliente nos retiene) sigue `null` (no se captura aún) — NUNCA 0 silencioso.
+ *    cuando un cliente nos retiene) resta si se capturó (`SalesRetention`); si no, `null` — NUNCA 0 silencioso.
  *  - El número grande es **"IVA trasladado cobrado (causado)"**, NUNCA "IVA a cargo a enterar"; el
  *    `ivaAPagarPreliminar` ya descuenta el acreditable, pero sigue siendo preliminar por la retención
  *    de ventas que el contador aún no haya capturado.
@@ -84,13 +84,13 @@ export interface IvaCashflowResult {
   // ── Lado ENTRADAS (Fase 2 / Buzón de CFDIs) ──
   /** IVA acreditable PAGADO a proveedores en el periodo (resta al IVA a cargo). */
   acreditablePagadoCents: number | null
-  /** Retención de IVA AL contribuyente (lado ventas: un cliente nos retuvo). Aún no capturado → null. */
+  /** Retención de IVA AL contribuyente (lado ventas: un cliente nos retuvo). Ya restada; sin capturar → null. */
   retencionesCents: number | null
   /** IVA que el contribuyente RETUVO a proveedores — obligación SEPARADA a enterar (no resta aquí). */
   ivaRetenidoTercerosCents: number | null
   saldoAFavorAplicadoCents: number | null
-  // ── Derivados (PRELIMINARES — solo lado ventas) ──
-  /** Techo preliminar: trasladado − (acreditable||0) − (retenciones||0) − (saldoAplicado||0), sin negativos. */
+  // ── Derivados (PRELIMINARES) ──
+  /** Trasladado − (acreditable||0) − (retenciones||0) − (saldoAplicado||0), sin negativos. */
   ivaAPagarPreliminarCents: number
   /** Saldo a favor del periodo (magnitud positiva) si el neto fuera negativo. */
   saldoAFavorDelPeriodoCents: number
