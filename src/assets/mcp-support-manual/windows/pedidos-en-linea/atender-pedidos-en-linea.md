@@ -7,6 +7,7 @@ task: atender-pedidos-en-linea
 requiredPermissions:
   - orders:read
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.25.32
 sourceRepo: avoqado-android
 sourceRef: 8933f3e8857a66c8e16dcfd542217742c1cbe5b3
@@ -65,6 +66,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «Los pedidos siguen en pausa: la pausa de Configuración se quita en el panel (Pedidos en línea › Configuración).», la pausa la puso un gerente en el panel: se quita ahí.
 - Si aparece en el pedido «Con tarjeta: se cobra al aceptar», no lo cobres en la caja: ese pedido no muestra *Cobrar*.
 - Si *Entregado* está en gris y dice «Falta cobrarlo», ese pedido todavía debe: toca *Cobrar* y, ya pagado, se prende solo (si ya estaba en «Listos», al cobrarlo se cierra solo como entregado). Si no te sale *Cobrar*, a tu usuario le falta el permiso: lo cobra alguien que sí pueda. En versiones anteriores del POS *Entregado* sí se puede tocar y sale «Cobra el pedido antes de entregarlo.»: significa lo mismo.
+- Si un pedido que ya cobraste se va de la lista, no se perdió: se cerró. Los que acepta el personal y se pagan al recoger se cierran al tocar *Listo* o solos, a la hora que prometiste, si su comanda ya se imprimió. Los que entran solos, al tocar *Entregado*, al terminar el día o porque se devolvió su dinero. Que se vaya no prueba que ya lo recogieron: antes de dárselo al cliente, confirma con tu equipo que nadie se lo dio y con el gerente que no se devolvió.
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
 - Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).

@@ -7,9 +7,10 @@ task: cobro-sin-confirmar-en-la-terminal
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: d6be70388216d16ade58f680c7bd53ab8da66ce6
+sourceRef: 3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5
 keywords:
   - cobro sin confirmar
   - terminal ocupada
@@ -29,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-Si la terminal no contesta, espera sin cobrar de otra forma: la tablet deja de esperar solo y avisa que no se cobró; suele tardar cerca de un minuto. Si el banco aprueba ese cobro más tarde, Avoqado lo registra solo y le avisa al negocio. Si en cambio la tablet pregunta si se cobró la venta, no la vuelvas a cobrar hasta saber qué pasó en la terminal.
+Si la terminal no contesta, espera sin cobrar de otra forma: la tablet deja de esperar solo y avisa que no se confirmó; suele tardar cerca de un minuto. Si el banco aprueba ese cobro más tarde, Avoqado lo registra solo y le avisa al negocio. Si en cambio la tablet pregunta si se cobró la venta, no la vuelvas a cobrar hasta saber qué pasó en la terminal.
 
 ## Pasos
 
@@ -42,17 +43,21 @@ Si la terminal no contesta, espera sin cobrar de otra forma: la tablet deja de e
 
 ## Problemas frecuentes
 
-- Si sale un aviso que termina en «Puedes volver a cobrar. Si el banco lo aprueba tarde, se registra solo y te avisamos.», la tarjeta no se cobró: toca *Reintentar* para mandar el cobro otra vez.
+- Si sale un aviso que termina en «Puedes volver a cobrar. Si el banco lo aprueba tarde, se registra solo y te avisamos.», no consta que se cobró, pero el banco todavía puede aprobarlo. Si nadie pasó la tarjeta, o la terminal dijo que se rechazó o se canceló, toca *Reintentar*. Si el cliente sí la pasó y no sabes cómo terminó, no cobres otra vez, tampoco en efectivo, aunque no salga en *Pagos* de la terminal ni en *Ventas* (si tu puesto tiene «Ventas»): un gerente mira con el cliente, en la app de su banco, si le llegó el cargo. Si le llegó o sale aprobado, no cobres otra vez; si el cargo sale en su banco y en Avoqado no aparece, escribe *persona*. Si no le llegó, decide el gerente: el banco todavía puede aprobarlo después y, si salen los dos, hay que devolver uno. Si no pueden saberlo, escribe *persona* en este chat.
+- Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Al volver la conexión puede tardar varios minutos en salir y las listas no se actualizan solas: toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»). Si ya aparece cobrado, vacía el carrito (⋯ › *Vaciar carrito* › *Vaciar*): se queda lleno y *Cobrar* no avisa que ya se pagó. Que no aparezca no prueba que no se cobró: si el cliente pasó la tarjeta, haz lo del punto anterior.
 - Si la terminal dice aprobado y pasan varios minutos sin que se registre, no lo cobres otra vez: una persona de soporte tiene que revisarlo.
 - Si aparece *Cancelar la venta* y ya no la vas a cobrar, tócalo: pide cancelar el cobro y, si la venta se creó en ese cobro, también la venta, lo que pide además el permiso de cancelar ventas sin cobrar. Puede quedar pendiente o resultar cobrado: no la cobres otra vez mientras no conste, y si queda pendiente, una persona tiene que revisarla. Si consta que no se cobró, una mesa o una cuenta que ya existía sigue abierta; si la terminal sí cobró, ese cobro se queda en la cuenta.
 - Si aparece «Esta venta tiene un cobro pendiente de confirmar.», otra terminal tampoco sirve: toca *Revisar ese cobro* si aparece.
 - Si aparece «La terminal reporta este cobro sin terminar…» al confirmar, no lo cobres otra vez: espera a que la terminal termine y vuelve a intentarlo; si no termina, una persona tiene que revisarlo.
+- Si al confirmar dice «Este cobro todavía no se puede declarar. Vuelve a consultar en un momento.», todavía no se sabe cómo terminó. Mira la terminal: si aún pide la tarjeta, termínalo o cancélalo ahí. Luego consulta otra vez.
+- Si al elegir la terminal dice «Quedó un cobro de … sin confirmar … en otra venta. Si es esta misma venta, no la cobres otra vez.», puede ser la que acabas de dejar pendiente: a ésa también le dice «otra venta». Toca *Revisar* y no la cobres, tampoco en efectivo. Si dice «El cobro de … de otra venta SÍ pasó.», ése ya está pagado.
 - Si aparece «Tu sesión se renovó. Vuelve a confirmar que no se cobró.», toca otra vez *No se cobró*.
-- Si al tocar *Cobrar* sale «Revisando el cobro anterior…» («Esta venta ya se mandó a la terminal. Vemos si la tarjeta la pagó.»), espera hasta 5 segundos: la tablet le pregunta a Avoqado si la tarjeta de esa venta sí cobró. Si cierras esa ventana, no se cobra y el carrito se queda como estaba. Con *Pagar después* también pregunta primero, hasta 5 segundos.
-- Si sale la ventana «Esta venta ya se cobró» con «Esta venta ya se cobró con tarjeta el … Búscala en Ventas y, si falta una parte, cóbrala en Más › Cuentas. Si agregaste productos después, vacía el carrito y vuelve a ponerlos.» (antes de la 2.25.88 dice «desde Pedidos»: es *Más* › *Cuentas*), la tarjeta sí pagó esa venta (el banco la aprobó tarde): no la cobres otra vez ni la dejes para después. Búscala en *Ventas* (si tu puesto tiene «Ventas»); si falta una parte, cóbrala en *Más* › *Cuentas*; si agregaste productos después, vacía el carrito y vuelve a ponerlos. En la pantalla de cobro sale sin *Reintentar*: toca *Volver al carrito*. Con *Pagar después* sale como «No se pudo diferir el pago» con ese mismo texto.
+- Si al tocar *Cobrar* sale «Revisando el cobro anterior…» («Esta venta ya se mandó a la terminal. Vemos si la tarjeta la pagó.»), espera hasta 5 segundos: la tablet le pregunta a Avoqado si la tarjeta de esa venta sí cobró. Si cierras esa ventana, no se cobra y el carrito se queda como estaba. Con *Pagar después* también pregunta primero, hasta 5 segundos. Si esa ventana no sale, o se quita sola y te deja cobrar, no quiere decir que la tarjeta no pasó: no cobres, tampoco en efectivo, y revísalo en *Pagos* y en *Ventas* (si tu puesto tiene «Ventas»).
+- Si sale «Cobro anterior resuelto» con «El cobro anterior no se realizó…», no consta que se cobró: haz la misma revisión del primer punto antes de volver a cobrar.
+- Si sale la ventana «Esta venta ya se cobró» con «Esta venta ya se cobró con tarjeta el … Búscala en Ventas y, si falta una parte, cóbrala en Más › Cuentas. Si agregaste productos después, vacía el carrito y vuelve a ponerlos.» (antes de la 2.25.88 dice «desde Pedidos»), la tarjeta sí pagó esa venta (el banco la aprobó tarde): no la cobres otra vez ni la dejes para después. Búscala en *Ventas* (si tu puesto tiene «Ventas»); si falta una parte, cóbrala desde *Más* › *Cuentas*. Para seguir vendiendo, vacía el carrito (⋯ › *Vaciar carrito* › *Vaciar*); antes de la 2.25.88, quitar los productos uno por uno no basta. En la pantalla de cobro sale sin *Reintentar*: toca *Volver al carrito*. Con *Pagar después* sale como «No se pudo diferir el pago» con ese mismo texto.
 - Si en *Carritos guardados* un carrito dice «Ya se cobró con tarjeta el …: búscalo en Ventas.», la tarjeta sí pagó esa venta: *Restaurar* no la restaura y sale «No se puede restaurar» con «Este carrito ya se cobró con tarjeta el … Búscalo en Ventas. Si falta cobrar una parte, cóbrala en Más › Cuentas.». No la cobres otra vez. Una venta de *Pagar después* que esperaba su turno puede volver ahí con ese mismo aviso.
 
 ## Sin internet
 
 - Si aparece «Sin conexión: la revisión necesita internet. No cobres esta venta otra vez hasta confirmarla.», la revisión y el *No se cobró* necesitan internet: vuelve a intentarlo con conexión y no cobres esa venta otra vez.
-- Si aparece «Sin conexión: la revisión necesita internet; puedes cobrar en efectivo», la duda es de otra venta y no impide cobrar ésta en efectivo, salvo lo que ésta no permita sin conexión (por ejemplo, una cuenta de tarjetas de regalo).
+- Si aparece «Sin conexión: la revisión necesita internet; puedes cobrar en efectivo», fíjate si es la misma que dejaste con *Salir (queda pendiente)*: si lo es, no la cobres. Si la duda es de otra venta, no impide cobrar ésta en efectivo, salvo lo que ésta no permita sin conexión (por ejemplo, una cuenta de tarjetas de regalo).

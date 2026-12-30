@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d6be70388216d16ade58f680c7bd53ab8da66ce6",
+  "sourceRef": "3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -392,7 +392,7 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): ventana «No se pudo diferir el pago» con «Entendido»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3021
+      "linea": 3023
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): texto exacto «Esta cita ya tiene su cuenta …: cóbrala ahí.»",
@@ -610,6 +610,26 @@
       "linea": 62
     },
     {
+      "ruta": "Problema (cita con paquete): lo cubierto entra en $0.00 con la nota «Pagada con paquete»",
+      "archivo": "avoqado-server/src/services/reservation/loYaPagadoDeLaReserva.ts",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema (cita con paquete): su cuenta de $0.00 sí nace al llegar; la gratis no",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 348
+    },
+    {
+      "ruta": "Problema (cita con paquete): *Cerrar cuenta ($0.00)*",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 871
+    },
+    {
+      "ruta": "Problema (cita con paquete): *Sin propina*",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
+      "linea": 409
+    },
+    {
       "ruta": "Problemas: la cuenta que pagó un paquete lo dice y no pide cobro",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
       "linea": 874
@@ -627,10 +647,14 @@
     "apkSha256": "133153837e4af66601dab4c530c1f831cb5d5df67c2d1047bf1b67ab71d2b664",
     "fecha": "2026-12-28",
     "fotos": [
-      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-22-llego-con-cuenta.jpg"
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-22-llego-con-cuenta.jpg",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservas/atender-una-cita/10-con-paquete-tras-marcar-llegada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservas/atender-una-cita/11-con-paquete-en-Cuentas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservas/atender-una-cita/12-con-paquete-Cerrar-cuenta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservas/atender-una-cita/13-con-paquete-Cerrar-cuenta-pide-propina-de-0.png"
     ],
     "filasCreadas": [],
-    "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, «Llegó» (marcada al contestar *Todavía no le cobramos*) y «Falta cobrar $… de su cuenta RES-…» con *Cobrar $…*. NO PROBADO: cobrarla ahí con este paquete, *Confirmar*, *Marcar llegada* con su botón, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, windows/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella». 28-dic (hz:0e9fdf20:D24), POS de WINDOWS, copia de PRUEBA de 7ed6875b2 (pos.jar 904ac64bff73f90dd184d263017b2b6c976f0102d9f9f8c308f41c8805b82fbb), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace). 29-dic (hz:2eb4740a:D15), POS de WINDOWS (6a5d92b35, ZIP 1f8fdd47…), base desechable: en *Más* › *Cuentas*, SÍ se vio *Quitar descuento* debajo del servicio, su ventana (en esa copia decía «La cuenta sube $…»; el texto final se vio en la CPAD, es el mismo código), «Descuento quitado» y «No sabemos si se quitó…». Detalle: docs/audit/2026-12-29-descuento-automatico-en-citas/recorrido-temprano.md (workspace)."
+    "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, «Llegó» (marcada al contestar *Todavía no le cobramos*) y «Falta cobrar $… de su cuenta RES-…» con *Cobrar $…*. NO PROBADO: cobrarla ahí con este paquete, *Confirmar*, *Marcar llegada* con su botón, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, windows/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella». 28-dic (hz:0e9fdf20:D24), POS de WINDOWS, copia de PRUEBA de 7ed6875b2 (pos.jar 904ac64bff73f90dd184d263017b2b6c976f0102d9f9f8c308f41c8805b82fbb), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace). 29-dic (hz:2eb4740a:D15), POS de WINDOWS (6a5d92b35, ZIP 1f8fdd47…), base desechable: en *Más* › *Cuentas*, SÍ se vio *Quitar descuento* debajo del servicio, su ventana (en esa copia decía «La cuenta sube $…»; el texto final se vio en la CPAD, es el mismo código), «Descuento quitado» y «No sabemos si se quitó…». Detalle: docs/audit/2026-12-29-descuento-automatico-en-citas/recorrido-temprano.md (workspace). 30-dic, POS de WINDOWS (2.25.87, 03ba45a34, ZIP 165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768) contra el SERVIDOR 739196a460, base desechable: *Marcar llegada* de una cita con paquete no dice «Falta cobrar»; en *Más* › *Cuentas* SÍ se vio su cuenta de $0.00 «Pendiente» con «Nota: Pagada con paquete»; *Completar* no la cerró, y *Cerrar cuenta ($0.00)* sí, después de pedir calificación, propina y forma de pago, todo en $0.00. También se vio que una cita gratis no abre cuenta. Detalle: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Cuarta vuelta» (workspace)."
   },
   "codex": {
     "lote": 4,

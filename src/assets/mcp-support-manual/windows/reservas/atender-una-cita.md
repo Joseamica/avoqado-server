@@ -1,6 +1,6 @@
 ---
-title: Confirmar, registrar la llegada o completar una cita en el POS Windows
-description: Abre una cita del Calendario y márcala como confirmada, llegada, completada o no presentada, o deshaz una llegada, en el POS Windows.
+title: Confirmar, registrar la llegada, cobrar o completar una cita en el POS Windows
+description: Abre una cita del Calendario y confírmala, marca su llegada, cóbrala, complétala o márcala como no presentada, en el POS Windows.
 product: windows
 category: reservas
 task: atender-una-cita
@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d6be70388216d16ade58f680c7bd53ab8da66ce6
+sourceRef: 3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -23,6 +23,7 @@ keywords:
   - registrar llegada
   - completar cita
   - completé la cita y no la cobré
+  - cobrar una cita que ya estaba agendada
   - falta cobrar la cita
   - no se presentó
   - no show
@@ -78,7 +79,7 @@ keywords:
 
 1. En *Calendario*, toca la cita.
 2. Si el cliente confirmó que viene, toca *Confirmar*.
-3. Cuando llegue, toca *Marcar llegada*.
+3. Cuando llegue, toca *Marcar llegada*. Si dice «Falta cobrar $… de su cuenta …», toca *Cobrar $…* ahí mismo o busca ese folio en *Más* › *Cuentas*. Si dice que está en una mesa, cóbrala en *Mesas*.
 4. Al terminar el servicio, toca *Completar*.
 5. Si no llegó, toca *No se presentó*.
 6. Si marcaste la llegada por error, toca *Deshacer llegada* y, en la ventana que sale, otra vez *Deshacer llegada*.
@@ -89,9 +90,7 @@ keywords:
 - Si no sale ningún botón, la cita ya se completó, se canceló o se marcó *No se presentó*, o no tienes permiso de editar reservaciones (con el de cancelar, sólo sale *Cancelar*).
 - Si la cuenta de la cita sale con un descuento que nadie puso, o sin uno que esperabas: es el que el dueño marcó para la caja (en el panel, *Caja*). Entra solo al marcar la llegada, si el servicio participa y la hora de la cita cae en su día y su horario; llegar antes o tarde no lo cambia. Si el cliente ya pagó un anticipo, el descuento sólo baja la cuenta hasta lo que pagó: si pagó todo, no baja. Un servicio pagado con paquete no lleva descuento; sus extras, si se cobran aparte, sí.
 - Para quitar ese descuento (desde la versión 2.25.88): en *Más*, *Cuentas*, abre la cuenta «RES-…», toca *Quitar descuento* debajo del servicio y otra vez *Quitar descuento*. Ahí no se puede volver a poner. Si la cuenta ya está pagada (por ejemplo, con el anticipo), ese botón no sale. Si tu puesto no tiene permiso y el negocio tiene prendido el *PIN de gerente*, sale el teclado para que un gerente ponga el suyo; si lo tiene apagado, dice que no tienes permiso y lo quita alguien que sí lo tenga. Sale apagado, y dice por qué, sin internet o si el plan no lo incluye. Si dice «No sabemos si se quitó. Tócalo otra vez: no se quita dos veces.», hazlo así. En una versión anterior la cuenta sólo dice «Descuento −$…», sin botón. Si el cliente trae un cupón mejor, se cambia en *Mesas* si su cuenta está en una mesa y todavía no tiene ningún pago; si ya pagó algo, aunque sea su anticipo, no le quites el descuento: el cupón ya no entra.
-- *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*; si agrega «en un aparato que esté en ese modo», esta computadora no tiene *Mesas*: cóbrala en uno que sí. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
-- Si la pagó con su paquete, no hay nada que cobrar: desde la versión 2.25.88 la cita y su cuenta dicen «Pagada con paquete: no hay nada que cobrar.», y esa cuenta de $0 no sale en *Abiertas* ni en *Pendientes* de *Más*, *Cuentas*, ni cuenta como abierta en el *Cierre del día*. Si le agregas un producto, vuelve a salir con lo que debe. Para verla, elige *Todos* o búscala por su folio. En una versión anterior, si sale en $0.00 «Pendiente», no la cobres.
-- En *Más*, *Cuentas*, cada cuenta de una cita dice el nombre del cliente y la hora de su cita (desde la versión 2.25.88).
+- *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*; si agrega «en un aparato que esté en ese modo», esta computadora no tiene *Mesas*: cóbrala en uno que sí. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, no hay nada que cobrarle: su cuenta ya no debe, la cita no tiene cuenta o la pagó un paquete. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita, salvo que ya se haya pedido devolverlo. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
 - Si al deshacerla sale «Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la clienta sí vino: entonces la llegada está bien. Si ese cobro también fue un error, reembólsalo y vuelve a tocar *Deshacer llegada*. Si sale «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo a esa cuenta: ábrela en *Más*, *Cuentas*, para ver qué trae; si fue algo agregado por error, *Cancelar producto* lo quita y ya se puede deshacer. Si sale «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», no canceles ni reembolses esa cuenta para poder deshacerla: ahí puede haber cosas de otra persona. La cita se queda *Llegó* y se puede completar. En los tres casos no cambió nada.
@@ -107,6 +106,8 @@ keywords:
 - Ese aviso sale como «No se cobró» en cuanto tocas *Cobrar*, antes de elegir cómo pagar, y su único botón es *Volver al carrito*: no recibas el dinero ahí. Sin internet no sale y se cobra como siempre. En una versión anterior sale hasta después de elegir cómo pagar, como «Error en el pago».
 - Si además dice «Si ya recibiste el dinero, no quedó registrado.», ese dinero no entró a ninguna venta: si la cuenta del aviso todavía debe, cóbrala con él; si ya estaba pagada, regrésaselo.
 - Para cobrar un extra junto con la cita (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta que se abrió al llegar (empieza con «RES-») y toca *Agregar productos*. Toca o escanea lo que lleva y luego *Agregar $… a la cuenta*: *Cobrar* ya trae todo junto. Su comanda sale en ese momento; si la cocina usa pantalla, aparece ahí al cobrar. Lo que se vende por peso y los combos no salen: cóbralos aparte, en *Cobrar*. En una versión anterior no hay ese botón: cobra el extra en una venta nueva.
+- Si la cita va con un paquete y no lleva extras con costo, no hay nada que cobrar ni que cerrar: desde la versión 2.25.88 la cita y su cuenta dicen «Pagada con paquete: no hay nada que cobrar.». Su cuenta de $0.00 no sale en *Abiertas* ni en *Pendientes* de *Más*, *Cuentas*, ni cuenta como abierta en el *Cierre del día*; para verla, elige *Todos* o búscala por su folio. Si le agregas un producto, vuelve a salir con lo que debe. En una versión anterior puede decir «Pendiente»: no la cobres.
+- En *Más*, *Cuentas*, la cuenta de una cita dice el nombre del cliente y la hora de su cita (desde la versión 2.25.88; antes, búscala por su folio «RES-…»).
 - Si la clase o la cita es gratis y no lleva extras con costo, al marcar la llegada no se abre cuenta: no hay nada que cobrar. Lo que la clienta compre ese día se cobra aparte, como venta nueva.
 - *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada y mientras no esté pagada. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.
 - Si al agregar dice «Esta cuenta cambió: ahora dice $…. Revísala antes de agregar.», alguien le agregó o le quitó algo mientras elegías: mira lo que ya trae y, si todavía falta lo tuyo, toca *Agregar $… a la cuenta* otra vez. Si dice «No sabemos si se agregó. Toca «Agregar» otra vez: no se duplica.», hazlo así; si saliste sin hacerlo y el producto sí quedó en la cuenta, saca su comanda con *Reimprimir comanda*. Si dice «Esta cuenta ya se cobró. No se agregó: cóbralo en una venta nueva.», cobra el extra aparte.

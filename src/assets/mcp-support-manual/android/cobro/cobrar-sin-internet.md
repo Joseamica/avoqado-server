@@ -35,4 +35,4 @@ Sin conexión, arriba sale la banda «Sin conexión — las ventas se guardan en
 - Si dice «No se pudo sincronizar esta venta. Revísala en Pendientes.», esa venta no subió y alguien tiene que revisarla.
 - Si sale «Sin conexión: el premio necesita internet…», cobra cuando vuelva la conexión o quita el premio.
 - Si aparece «Sin conexión: el cupón necesita internet. Reintenta cuando vuelva la conexión, o quita el cupón para cobrar sin él.», ese cobro no quedó guardado: espera a que vuelva la conexión, o quita el cupón, revisa el nuevo total y cóbralo.
-- Sin conexión no se cobra con terminal: en *Seleccionar terminal* sale «Sin conexión: el cobro con tarjeta necesita internet…».
+- Sin conexión no se cobra con terminal: en *Seleccionar terminal* sale «Sin conexión: el cobro con tarjeta necesita internet…» o «Error de conexión».

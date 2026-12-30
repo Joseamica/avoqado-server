@@ -126,11 +126,25 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fecha": "2026-11-18",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/0-tras-regresar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/1-a-los-10-min-el-inicio-ya-no-avisa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/1-a-los-10-min-sigue-en-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/1-aviso-en-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/2-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/3-declarado-desde-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/3-pin-de-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/3-tras-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/sin-internet-2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/declarar-no-se-cobro-desde-el-aviso/sin-internet.png"
+    ],
     "filasCreadas": [],
-    "nota": "No se pudo provocar: el aviso de un cobro sin confirmar con *No se cobró* sólo sale cuando queda un cobro en duda, y en la jornada todos los cobros con tarjeta se confirmaron al instante. Falta el mismo recorrido que cobro-sin-confirmar-pax."
+    "nota": "Pasos 1 y 2, «Sin internet», el aviso que se quita a los 10 minutos y *Por revisar* en *Pagos*. El PIN del paso 3 no salió: sólo lo pide un cobro que mandó el punto de venta. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 1,

@@ -1,7 +1,7 @@
 {
   "pagina": "android/lealtad/premio-dice-agrega-producto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d6be70388216d16ade58f680c7bd53ab8da66ce6",
+  "sourceRef": "3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5",
   "version": "2.25.80 (develop, sin publicar; hz:ca384958:D3 y hz:a029cb6b:D26)",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3745,
+      "linea": 3747,
       "cita": "text = \"Buscar\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2870,
+      "linea": 2872,
       "cita": "message = \"Revisa el premio\""
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 745,
+      "linea": 747,
       "cita": "if (cartViewModel.comboDetieneElCobro()) return"
     },
     {
@@ -162,7 +162,7 @@
     {
       "ruta": "Si el aviso dice «Tiene un premio por cobrar, pero esta caja no lo puede leer. Avisa a soporte.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2160
+      "linea": 2162
     },
     {
       "ruta": "Antes de la 2.25.70 (o un premio sin producto elegido): «producto gratis» regala el artículo más caro de la venta",

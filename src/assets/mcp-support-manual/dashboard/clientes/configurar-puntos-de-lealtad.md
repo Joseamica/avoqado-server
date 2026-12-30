@@ -16,6 +16,7 @@ keywords:
   - puntos por compra
   - configurar puntos
   - no le suman puntos
+  - no le sumó puntos la compra
   - canjear puntos
   - puntos vencidos
   - se le borraron los puntos

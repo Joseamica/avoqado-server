@@ -1,61 +1,61 @@
 {
   "pagina": "windows/cobro/aplicar-cupon-o-promocion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c",
+  "version": "rama fix/hzafea9bc6-d11-promociones-refrescar (sin publicar): «Actualizar productos» también recarga las promociones (hz:afea9bc6:D11)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 133,
+      "linea": 146,
       "cita": "SHORTCUTS(\"Atajos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 289,
+      "linea": 296,
       "cita": "name = \"Cupones\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1026,
+      "linea": 1044,
       "cita": "label = { Text(\"Código de cupón\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1036,
+      "linea": 1054,
       "cita": "text = if (isValidating) \"Validando...\" else \"Validar cupón\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1128,
+      "linea": 1146,
       "cita": "text = \"Ahorro estimado: ${formatMoney(savings)}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1135,
+      "linea": 1153,
       "cita": "text = \"Aplicar cupón\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 140,
+      "linea": 153,
       "cita": "PROMOS(\"Promociones\"),"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
-      "linea": 361,
+      "linea": 346,
       "cita": "text = \"Elige una opción de cada grupo para agregar la promoción.\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
-      "linea": 345,
+      "linea": 330,
       "cita": "text = if (estimado != null) \"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\" else \"Agregar al carrito\","
     }
   ],
@@ -68,7 +68,7 @@
     {
       "permiso": "coupons:redeem",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 287
+      "linea": 294
     }
   ],
   "plan": [
@@ -92,12 +92,12 @@
     {
       "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 442
+      "linea": 452
     },
     {
       "afirmacion": "Cupón de Mesas: al salir sin respuesta, el plano dice «Mesa 5: No se pudo confirmar. Revisa la cuenta»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
-      "linea": 1496
+      "linea": 1500
     }
   ],
   "rutas": [
@@ -109,7 +109,17 @@
     {
       "ruta": "La pestaña Promociones sólo en modo TAB",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 130
+      "linea": 143
+    },
+    {
+      "ruta": "El botón «Actualizar productos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3772
+    },
+    {
+      "ruta": "Actualizar productos vuelve a pedir las promociones",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 315
     }
   ],
   "aparato": {
@@ -128,7 +138,7 @@
     "filasCreadas": [
       "Orden ORD-0000000000027 de $153.00 en efectivo: cupón WPHC55P7 (10 %) + OrderPromotion «Paquete QA dividir»"
     ],
-    "nota": "25-nov (D36): Atajos › Cupones → WPHC55P7 → Validar cupón → «FULLTEST-D38 9DSKI» y «10%», sin «Ahorro estimado» (igual que en ANDROID; se corrigió el paso 3) → Aplicar cupón. Promociones → «Paquete QA dividir» → Tamaño «Requerido 0/1» y «Falta elegir…» → Chico → «Agregar al carrito · $150.00» → cobro en efectivo. No se probó sin red."
+    "nota": "25-nov (D36): Atajos › Cupones → WPHC55P7 → Validar cupón → «FULLTEST-D38 9DSKI» y «10%», sin «Ahorro estimado» (igual que en ANDROID; se corrigió el paso 3) → Aplicar cupón. Promociones → «Paquete QA dividir» → Tamaño «Requerido 0/1» y «Falta elegir…» → Chico → «Agregar al carrito · $150.00» → cobro en efectivo. No se probó sin red. 30-dic (hz:afea9bc6:D11), sólo la viñeta de «Actualizar productos», con ddf459a28 (ZIP sha256 826ca5b66f91029834c9c5b14e4ebbb4158f732234bd51c84680395fa4e0188c): el paquete recién publicado sale y el retirado desaparece al tocarlo, sin reabrir; con la red a 3 s y con el servidor sin contestar, la lista se queda como estaba. Fotos w-01 a w-13 en docs/audit/2026-12-30-promociones-al-refrescar/fotos."
   },
   "codex": {
     "lote": 4,

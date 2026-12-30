@@ -32,6 +32,8 @@ keywords:
   - clase dada de alta como cita
   - quitar un lugar del mapa de la clase
   - máquina descompuesta con lugar reservado
+  - no me deja editar el servicio
+  - sólo puedes ver esta información
 ---
 
 ## Antes de empezar
@@ -40,7 +42,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Servicios* y toca *Crear servicio*.
+1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Servicios* y toca *Crear servicio*.
 2. Elige *Servicio con cita* o *Clase / Taller* y toca *Siguiente*.
 3. Escribe el *Nombre* y el *Precio* (pon 0 si es gratis: en la lista dirá «Gratis») y elige la *Categoría*. Si la categoría no existe, escríbela y elige la opción que termina en «(Crear categoría)».
 4. Toca *Crear*: sale «Servicio creado». Si todavía no lo quieres ofrecer, apaga *Disponible* antes de tocar *Crear*: sale en la lista como inactivo.
@@ -48,6 +50,8 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 
 ## Problemas frecuentes
 
+- Si arriba sale «Sólo puedes ver esta información. Para cambiarla, pídele el permiso a un administrador.», no hay *Guardar* y todo está en gris: a tu puesto le falta el permiso para editar. Te lo da tu administrador.
+- Si al cerrar la ventana sale «¿Descartar cambios?», escribiste algo sin guardar. *Seguir editando* te regresa con lo que llevabas; *Descartar* cierra y el servicio se queda como estaba. Si dice «No supimos si se guardó…» o «No supimos si se creó…», se cortó el internet al guardar: ábrelo otra vez, o búscalo en *Servicios* antes de crearlo de nuevo.
 - Si te agendan citas pegadas y necesitas un rato para limpiar o preparar, abre ⋯ › *Editar* en ese servicio con cita y escríbelo en *Tiempo de limpieza después (minutos)*, de 0 a 240. Ese rato queda apartado después de cada cita; al cliente se le muestra la hora en que termina su servicio.
 - Un taller, curso o evento con fecha y lugares va como *Clase / Taller*, y tus clientes lo reservan en su día y a su hora. Lo que diste de alta en *Productos* como *Boleto de evento* no sale en tu página de reservas.
 - A un servicio, una clase o un evento ya creado no se le puede cambiar el tipo: sus reservas dependen de él. En su ficha de *Productos*, *Tipo* sale en gris. Si te equivocaste, crea otro con el tipo correcto y apaga el anterior cuando ya no tenga reservas pendientes.
