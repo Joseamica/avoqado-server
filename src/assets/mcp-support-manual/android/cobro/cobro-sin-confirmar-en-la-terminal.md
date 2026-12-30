@@ -10,7 +10,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 0b3f024dc147a6b39fdad564d68022c69e21e011
+sourceRef: b752771fc1f97a483298c87070cfaba9b1c20bb6
 keywords:
   - cobro sin confirmar
   - terminal ocupada

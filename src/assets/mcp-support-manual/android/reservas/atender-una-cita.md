@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 0b3f024dc147a6b39fdad564d68022c69e21e011
+sourceRef: b752771fc1f97a483298c87070cfaba9b1c20bb6
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -109,7 +109,7 @@ keywords:
 - Ese aviso sale como «No se cobró» en cuanto tocas *Cobrar*, antes de elegir cómo pagar, y su único botón es *Volver al carrito*: no recibas el dinero ahí. Sin internet no sale y se cobra como siempre. En una versión anterior sale hasta después de elegir cómo pagar, como «Error en el pago».
 - Si además dice «Si ya recibiste el dinero, no quedó registrado.», ese dinero no entró a ninguna venta: si la cuenta del aviso todavía debe, cóbrala con él; si ya estaba pagada, regrésaselo.
 - Para cobrar un extra junto con la cita (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta que se abrió al llegar (empieza con «RES-») y toca *Agregar productos*. Toca o escanea lo que lleva y luego *Agregar $… a la cuenta*: *Cobrar* ya trae todo junto. Su comanda sale en ese momento; si la cocina usa pantalla, aparece ahí al cobrar. Lo que se vende por peso y los combos no salen: cóbralos aparte, en *Cobrar*. En una versión anterior no hay ese botón: cobra el extra en una venta nueva.
-- Si el paquete pagó la cita completa y no se le agregó nada, no hay nada que cobrar ni que cerrar: desde la versión 2.25.88 la cita y su cuenta lo dicen («Pagada con paquete: no hay nada que cobrar.»). Si no lo dicen, revísala en *Más*, *Cuentas*: cobra lo que falte (otra persona sin crédito, un extra) y, si queda en $0.00 con algo agregado, ciérrala con *Cerrar cuenta ($0.00)*. Su cuenta de $0.00 no sale en *Abiertas* ni en *Pendientes* de *Más*, *Cuentas*, ni frena el cierre del día; para verla, elige *Todos* o búscala por su folio. Si le agregas algo, vuelve a salir. En una versión anterior puede decir «Pendiente» en $0.00: no la cobres otra vez.
+- Si el paquete pagó la cita, mira lo que dice su cuenta (desde la versión 2.25.88). «Pagada con paquete: no hay nada que cobrar.»: ahí termina, no se cobra ni se cierra. Si ofrece *Cobrar*, cobra lo que falte (otra persona sin crédito, un extra). Si ofrece *Cerrar cuenta ($0.00)*, ciérrala aunque no le hayas agregado nada: así se descuenta lo que el servicio gasta de tu inventario. La que dice «Pagada con paquete» no sale en *Abiertas* ni en *Pendientes* de *Más*, *Cuentas*, ni frena el cierre del día; para verla, elige *Todos* o búscala por su folio. Si le agregas algo, vuelve a salir. En una versión anterior puede decir «Pendiente» en $0.00: no la cobres otra vez.
 - En *Más*, *Cuentas*, la cuenta de una cita dice el nombre del cliente y la hora de su cita (desde la versión 2.25.88; antes, búscala por su folio «RES-…»).
 - Si la clase o la cita es gratis y no lleva extras con costo, al marcar la llegada no se abre cuenta: no hay nada que cobrar. Lo que la clienta compre ese día se cobra aparte, como venta nueva.
 - *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada y mientras no esté pagada. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.

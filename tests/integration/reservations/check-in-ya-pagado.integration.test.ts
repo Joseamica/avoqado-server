@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
-import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, voidItems } from '@/services/tpv/order.tpv.service'
 import { getOrder, listOrders } from '@/services/mobile/order.mobile.service'
 import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 import { getReservationById } from '@/services/dashboard/reservation.dashboard.service'
@@ -428,6 +428,22 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
       expect(fila).toBeDefined()
       expect(fila!.pagadaConPaquete).toBeUndefined()
       expect((await getOrder(venueId!, id)).pagadaConPaquete).toBeUndefined()
+    })
+
+    it('al cancelar lo que se le agregó, vuelve a quedar pagada (Codex r2)', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const antes = await abiertasDelCierre()
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await addItemsToOrder(venueId!, id, [{ customName: 'Agua', customUnitPriceCents: 2500, quantity: 1 }] as any, version, true)
+      expect(await abiertasDelCierre()).toBe(antes + 1)
+
+      const conAgua = await prisma.order.findUniqueOrThrow({ where: { id }, include: { items: true } })
+      const agua = conAgua.items.find(i => i.productName === 'Agua')!
+      await voidItems(venueId!, id, { itemIds: [agua.id], reason: 'por error', staffId, expectedVersion: conAgua.version } as any)
+      expect(await abiertasDelCierre()).toBe(antes)
+      expect(await enLaLista(id)).toEqual(expect.objectContaining({ pagadaConPaquete: true, saldoPendienteCents: 0 }))
     })
 
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, number]>([

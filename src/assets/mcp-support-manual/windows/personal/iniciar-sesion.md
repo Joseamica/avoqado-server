@@ -6,7 +6,7 @@ category: personal
 task: iniciar-sesion
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 0b3f024dc147a6b39fdad564d68022c69e21e011
+sourceRef: b752771fc1f97a483298c87070cfaba9b1c20bb6
 keywords:
   - iniciar sesión
   - entrar al POS
@@ -52,7 +52,7 @@ En Windows no hay huella ni rostro. Si pasan 3 minutos sin respuesta sale «No r
 - «Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.»: la cuenta se creó con contraseña y su correo no es de Gmail ni de Google Workspace. Entra con correo y contraseña.
 - «Las reglas de Edge en esta computadora no dejan entrar con Google sin guardar la sesión. Entra con tu correo y contraseña.»: la computadora es administrada por una empresa y sus reglas de Edge no permiten la ventana de invitado. Entra con correo y contraseña.
 - Entraste y no aparece tu menú, o dice «No hay productos»: puede que estés en otra de tus sucursales. Ve a *Más* › *Sucursal*, revisa cuál está marcada y toca la correcta. Desde ahí, ese aparato entra directo a ella.
-- *Sucursal*, en *Más*, no abre la lista: entraste con PIN, y el PIN sólo abre la sucursal de esa caja. Desde la versión 2.25.88 lo dice ahí («Con PIN sólo abres esta sucursal. Para cambiar, cierra sesión y entra con tu correo.»).
+- *Sucursal*, en *Más*, no abre la lista: si entraste con PIN, el PIN sólo abre la sucursal de esa caja: cierra sesión y entra con tu correo (desde la versión 2.25.88, al tocarla te lo dice: «Con PIN sólo abres esta sucursal»). Si entraste con tu correo, ese usuario sólo tiene una sucursal.
 - Tocaste la sucursal equivocada: mientras dice *Entrando…*, toca la flecha de regresar y vuelves a la lista. Si ya entraste, cámbiala en *Más* › *Sucursal*. Para saber en cuál estás, mira *Sucursal: …* junto a *Vendiendo*, en *Cobrar*.
 - No te preguntó a qué sucursal entrar: sólo pregunta la primera vez en ese aparato, y desde la versión 2.25.85 de la app. En una anterior, cámbiala en *Más* › *Sucursal*.
 - «Tu sesión venció. Vuelve a iniciar sesión.» al tocar la sucursal: pasó mucho tiempo en esa pantalla. Escribe otra vez tu contraseña.
