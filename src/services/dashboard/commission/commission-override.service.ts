@@ -164,6 +164,49 @@ export async function getOverrideById(overrideId: string, venueId: string): Prom
 // Create Operations
 // ============================================
 
+/** El porcentaje propio o la exclusión de UNA persona; lo mismo al agregarla después que al crear la regla. */
+function validarExcepcion(data: Pick<CreateCommissionOverrideInput, 'customRate' | 'excludeFromCommissions'>): void {
+  if (data.customRate !== undefined && data.customRate !== null) {
+    validateRate(data.customRate, 'La tasa propia de una persona')
+  }
+  // 0 % sí es una tasa: con `!customRate` se rechazaba y la regla quedaba activa sin su excepción (hz:15ec4b14:D15).
+  if (data.customRate == null && !data.excludeFromCommissions) {
+    throw new BadRequestError('Escribe el porcentaje de esta persona o exclúyela de la comisión.')
+  }
+}
+
+/**
+ * Las excepciones de una regla que se CREA: nacen con ella, en la misma transacción. Aparte, un cobro en ese hueco pagaba la tasa general a
+ * quien se dejó en 0 % o fuera (hz:15ec4b14:D15). Devuelve cómo escribirlas, o `undefined` si no vienen.
+ */
+export async function excepcionesAlCrear(
+  excepciones: unknown,
+  venueId: string,
+  createdById: string,
+): Promise<((tx: Prisma.TransactionClient, config: { id: string; effectiveFrom: Date }) => Promise<unknown>) | undefined> {
+  if (excepciones === undefined || excepciones === null) return undefined
+  if (!Array.isArray(excepciones) || excepciones.some(e => !e || typeof e !== 'object' || typeof e.staffId !== 'string' || !e.staffId)) {
+    throw new BadRequestError('Cada excepción debe decir de qué persona es.')
+  }
+  const lista = excepciones as CreateCommissionOverrideInput[]
+  const staffIds = lista.map(e => e.staffId)
+  if (new Set(staffIds).size !== staffIds.length) throw new BadRequestError('Hay una persona repetida en las excepciones.')
+  lista.forEach(validarExcepcion)
+  await asegurarIdsDelNegocio({ venueId }, { staffIds })
+  return (tx, config) =>
+    tx.commissionOverride.createMany({
+      data: lista.map(e => ({
+        configId: config.id,
+        venueId,
+        staffId: e.staffId,
+        customRate: e.customRate ?? 0,
+        excludeFromCommissions: e.excludeFromCommissions ?? false,
+        effectiveFrom: config.effectiveFrom,
+        createdById,
+      })),
+    })
+}
+
 /**
  * Create a new commission override for a staff member
  */
@@ -185,15 +228,7 @@ export async function createCommissionOverride(
   // La persona tiene que ser del equipo ACTIVO de esta sede; 400 en español (FT-GRAVES T1-hermanos, `idsDelNegocio.ts`).
   await asegurarIdsDelNegocio({ venueId }, { staffIds: [data.staffId] })
 
-  // Validate rate if provided
-  if (data.customRate !== undefined && data.customRate !== null) {
-    validateRate(data.customRate, 'La tasa propia de una persona')
-  }
-
-  // 0 % sí es una tasa: con `!customRate` se rechazaba y la regla quedaba activa sin su excepción (hz:15ec4b14:D15).
-  if (data.customRate == null && !data.excludeFromCommissions) {
-    throw new BadRequestError('Escribe el porcentaje de esta persona o exclúyela de la comisión.')
-  }
+  validarExcepcion(data)
 
   // Check for overlapping active overrides
   const effectiveFrom = data.effectiveFrom ?? new Date()

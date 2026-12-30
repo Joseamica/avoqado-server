@@ -37,6 +37,23 @@ export function nivelesAlPasarANiveles(
   return nivelesAlCrear('TIERED', tiers, metaComoNivel) ?? []
 }
 
+/**
+ * Cómo se miden los niveles: igual todos, porque el avance y la meta salen del periodo y tipo del primero (`getStaffTierProgress`). Uno
+ * «Semanal» junto a uno «Mensual» pagaba con la meta equivocada (hz:15ec4b14:D21). Lo que no se dice lo pone `hermano`, un nivel que la
+ * regla ya tiene.
+ */
+export function medidaDeLosNiveles(
+  niveles: Array<Pick<CreateCommissionTierInput, 'tierType' | 'period'>>,
+  hermano?: { tierType: TierType; tierPeriod: TierPeriod } | null,
+): { tierType: TierType; tierPeriod: TierPeriod } {
+  const tipos = new Set(niveles.map(t => t.tierType ?? hermano?.tierType ?? TierType.BY_AMOUNT))
+  const periodos = new Set(niveles.map(t => t.period ?? hermano?.tierPeriod ?? TierPeriod.MONTHLY))
+  if (tipos.size > 1 || periodos.size > 1) {
+    throw new BadRequestError('Todos los niveles se miden igual: usa el mismo tipo y el mismo periodo en cada uno.')
+  }
+  return { tierType: [...tipos][0], tierPeriod: [...periodos][0] }
+}
+
 /** Valida los niveles del esquema que se crea. Devuelve los niveles listos, o `undefined` si no es por niveles ni los trae. */
 export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?: unknown): CreateCommissionTierInput[] | undefined {
   const porNiveles = calcType === 'TIERED'
@@ -68,6 +85,7 @@ export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?
     if (vistos.has(nivel)) throw new BadRequestError(`El nivel ${nivel} está repetido.`)
     vistos.add(nivel)
   }
+  medidaDeLosNiveles(tiers as CreateCommissionTierInput[])
 
   // Los rangos no se enciman: la MISMA regla (y el mismo texto) que `/tiers/batch`.
   const ordenados = [...(tiers as CreateCommissionTierInput[])].sort((a, b) => a.tierLevel - b.tierLevel)

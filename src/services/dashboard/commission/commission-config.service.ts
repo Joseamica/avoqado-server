@@ -21,6 +21,7 @@ import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia } from './cambiosConComisiones'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
+import { excepcionesAlCrear } from './commission-override.service'
 import { conReemplazadoPor } from './reemplazadoPor'
 import { logAction } from '../activity-log.service'
 import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
@@ -71,6 +72,8 @@ export interface CreateCommissionConfigInput {
   attendanceLatePenaltyRate?: number | null
   /** S-NIVELES-ATÓMICO: los niveles de un esquema TIERED, con el formato del cuerpo de `/tiers/batch` (`nivelesDelEsquema.ts`). */
   tiers?: unknown
+  /** Las excepciones con que nace la regla, con el formato del cuerpo de `/overrides` (`excepcionesAlCrear`). */
+  overrides?: unknown
 }
 
 export interface UpdateCommissionConfigInput {
@@ -243,6 +246,7 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
   exigirCategorias(data)
   const elegidos = await personasElegidasAGuardar(data, { venueId })
   await asegurarIdsDelNegocio({ venueId }, { categoryIds: data.categoryIds }) // las categorías, de ESTA sede (T1-hermanos)
+  const crearExcepciones = await excepcionesAlCrear(data.overrides, venueId, createdById)
 
   // Validate date range
   if (data.effectiveTo && data.effectiveFrom) {
@@ -293,6 +297,7 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
       },
       include: { createdBy: { select: { id: true, firstName: true, lastName: true } } },
     })
+    await crearExcepciones?.(tx, creado)
     if (!niveles) return creado
     await tx.commissionTier.createMany({ data: nivelesParaGuardar(creado.id, niveles) })
     return {
@@ -315,7 +320,12 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
     action: 'COMMISSION_CONFIG_CREATED',
     entity: 'CommissionConfig',
     entityId: config.id,
-    data: { name: config.name, defaultRate: config.defaultRate, ...(niveles ? { niveles: niveles.length } : {}) },
+    data: {
+      name: config.name,
+      defaultRate: config.defaultRate,
+      ...(niveles ? { niveles: niveles.length } : {}),
+      ...(crearExcepciones ? { excepciones: data.overrides as Prisma.InputJsonValue } : {}),
+    },
   })
 
   return config

@@ -71,9 +71,9 @@ const esquema = (extra: object = {}) => ({
   ...extra,
 })
 
-/** Ana cobra una venta de hoy por el camino de la terminal; devuelve la tasa con que se le calculó. */
-async function tasaDeLaSiguienteVenta(monto: number): Promise<number> {
-  const pago = await cobro(m, await orden(m, { subtotal: monto }), monto, { createdAt: new Date() })
+/** Ana cobra una venta (de hoy, si no se dice) por el camino de la terminal; devuelve la tasa con que se le calculó. */
+async function tasaDeLaSiguienteVenta(monto: number, createdAt = new Date()): Promise<number> {
+  const pago = await cobro(m, await orden(m, { subtotal: monto }), monto, { createdAt })
   await planear(pago)
   await procesarEfectos(m)
   const fila = await prisma.commissionCalculation.findFirstOrThrow({ where: { paymentId: pago }, select: { effectiveRate: true } })
@@ -118,13 +118,19 @@ describe('D10 · «sólo unas categorías» sin ninguna elegida no se guarda', (
     const cat = await categoria(m)
     for (let vuelta = 0; vuelta < 5; vuelta++) {
       expect((await put(`/configs/${m.configId}`, { filterByCategories: false, categoryIds: [cat] })).status).toBe(200)
-      await Promise.all([put(`/configs/${m.configId}`, { filterByCategories: true }), put(`/configs/${m.configId}`, { categoryIds: [] })])
+      const vacias = vuelta % 2 ? [] : ['']
+      await Promise.all([
+        put(`/configs/${m.configId}`, { filterByCategories: true }),
+        put(`/configs/${m.configId}`, { categoryIds: vacias }),
+      ])
       const quedo = await prisma.commissionConfig.findUniqueOrThrow({ where: { id: m.configId } })
-      expect(quedo.filterByCategories && quedo.categoryIds.length === 0).toBe(false)
+      expect(quedo.filterByCategories && !quedo.categoryIds.some(Boolean)).toBe(false)
     }
-    await expect(
-      prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [] } }),
-    ).rejects.toThrow('CommissionConfig_filtro_con_categorias')
+    for (const categoryIds of [[], ['']]) {
+      await expect(
+        prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds } }),
+      ).rejects.toThrow('CommissionConfig_filtro_con_categorias')
+    }
   })
 })
 
@@ -135,6 +141,47 @@ describe('D15 · 0 % es una tasa, no «sin tasa»', () => {
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0)
     const vacia = await post(`/configs/${m.configId}/overrides`, { staffId: m.bea, customRate: null })
     expect([vacia.status, vacia.body.message]).toEqual([400, 'Escribe el porcentaje de esta persona o exclúyela de la comisión.'])
+  })
+
+  it('🔴 la regla nace con sus excepciones: el primer cobro ya las respeta, y si una está mal no se crea nada', async () => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
+    const antes = await prisma.commissionConfig.count({ where: { venueId: m.venueId } })
+    for (const [overrides, message] of [
+      [[{ staffId: m.ana }], 'Escribe el porcentaje de esta persona o exclúyela de la comisión.'],
+      [[{ staffId: 'de-otro-negocio', customRate: 0 }], 'Una de las personas elegidas no es del equipo de este negocio.'],
+      [[{ customRate: 0 }], 'Cada excepción debe decir de qué persona es.'],
+      [
+        [
+          { staffId: m.ana, customRate: 0 },
+          { staffId: m.ana, excludeFromCommissions: true },
+        ],
+        'Hay una persona repetida en las excepciones.',
+      ],
+    ] as const) {
+      const res = await post('/configs', esquema({ overrides }))
+      expect([res.status, res.body.message]).toEqual([400, message])
+    }
+    expect(await prisma.commissionConfig.count({ where: { venueId: m.venueId } })).toBe(antes)
+
+    const res = await post(
+      '/configs',
+      esquema({
+        overrides: [
+          { staffId: m.ana, customRate: 0 },
+          { staffId: m.bea, customRate: null, excludeFromCommissions: true },
+        ],
+      }),
+    )
+    expect([res.status, res.body.message]).toEqual([201, undefined])
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0)
+    const guardadas = await prisma.commissionOverride.findMany({
+      where: { configId: res.body.id },
+      orderBy: { excludeFromCommissions: 'asc' },
+    })
+    expect(guardadas.map(e => [e.staffId, Number(e.customRate), e.excludeFromCommissions])).toEqual([
+      [m.ana, 0, false],
+      [m.bea, 0, true],
+    ])
   })
 
   it('🔴 un puesto en 0 % no cobra la tasa general', async () => {
@@ -253,4 +300,68 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
     expect(copia.status).toBe(201)
     expect(await niveles(copia.body.id ?? copia.body.data.id)).toEqual(semanales)
   })
+
+  it('🔴 ninguna alta deja niveles que se miden distinto; en lote, sin decirlo, toman los de la regla', async () => {
+    const DISTINTOS = 'Todos los niveles se miden igual: usa el mismo tipo y el mismo periodo en cada uno.'
+    const nivel = (tierLevel: number, extra: object = {}) => ({
+      tierLevel,
+      name: `N${tierLevel}`,
+      minThreshold: (tierLevel - 1) * 100,
+      maxThreshold: tierLevel * 100,
+      rate: 0.1,
+      ...extra,
+    })
+    for (const distinto of [{ period: 'WEEKLY' }, { tierType: 'BY_QUANTITY' }]) {
+      const tiers = [nivel(1), nivel(2, distinto)]
+      const alta = await post('/configs', esquema({ calcType: 'TIERED', tiers }))
+      const deLaOrg = await post('/org-configs', esquema({ calcType: 'TIERED', tiers }))
+      const reemplazo = await post(`/configs/${m.configId}/copy`, { replace: true, calcType: 'TIERED', tiers })
+      for (const res of [alta, deLaOrg, reemplazo]) expect([res.status, res.body.message]).toEqual([400, DISTINTOS])
+    }
+    const { body } = await post('/configs', esquema({ calcType: 'TIERED', tiers: [nivel(1, { period: 'WEEKLY' })] }))
+    const mezclado = await post(`/configs/${body.id}/tiers/batch`, { tiers: [nivel(2), nivel(3, { period: 'DAILY' })] })
+    expect([mezclado.status, mezclado.body.message]).toEqual([400, DISTINTOS])
+    expect((await post(`/configs/${body.id}/tiers/batch`, { tiers: [nivel(2), nivel(3)] })).status).toBe(201)
+    expect((await post(`/configs/${body.id}/tiers`, nivel(4))).status).toBe(201)
+    const periodos = await prisma.commissionTier.findMany({ where: { configId: body.id }, select: { tierPeriod: true } })
+    expect(periodos.map(t => t.tierPeriod)).toEqual(['WEEKLY', 'WEEKLY', 'WEEKLY', 'WEEKLY'])
+  })
+
+  it('🔴 agregar un nivel mientras otro cambia el periodo: todos quedan con el nuevo', async () => {
+    await nivelesHastaLaMeta('MONTHLY')
+    const [bajo, alto] = await prisma.commissionTier.findMany({ where: { configId: m.configId }, orderBy: { tierLevel: 'asc' } })
+    await prisma.commissionTier.update({ where: { id: bajo.id }, data: { maxThreshold: 500 } })
+    await prisma.commissionTier.update({ where: { id: alto.id }, data: { minThreshold: 500, maxThreshold: 1000 } })
+    for (let nivel = 3; nivel < 8; nivel++) {
+      const period = nivel % 2 ? 'WEEKLY' : 'MONTHLY'
+      const [agrega, cambia] = await Promise.all([
+        post(`/configs/${m.configId}/tiers`, {
+          tierLevel: nivel,
+          name: `N${nivel}`,
+          minThreshold: nivel * 1000,
+          maxThreshold: nivel * 1000 + 999,
+          rate: 0.3,
+        }),
+        put(`/tiers/${bajo.id}`, { period }),
+      ])
+      expect([agrega.status, cambia.status]).toEqual([201, 200])
+      const distintos = await prisma.commissionTier.count({ where: { configId: m.configId, tierPeriod: { not: period } } })
+      expect(distintos).toBe(0)
+    }
+  })
+
+  it.each(['meta como escalón', 'niveles hasta la meta'])(
+    '🔴 %s: una venta de fin de mes que se calcula al mes siguiente cuenta en SU mes',
+    async caso => {
+      if (caso === 'meta como escalón') await metaComoEscalon()
+      else await nivelesHastaLaMeta('MONTHLY')
+      await meta(m.ana, 200, 'MONTHLY')
+      const hoy = new Date()
+      const finDelMesPasado = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 0, 18)) // mediodía del último día
+      expect(await tasaDeLaSiguienteVenta(100, finDelMesPasado)).toBe(0.1)
+      await tasaDeLaSiguienteVenta(100, finDelMesPasado)
+      expect(await tasaDeLaSiguienteVenta(100, finDelMesPasado)).toBe(0.2) // van $200 de ESE mes
+      expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1) // el mes nuevo empieza en cero
+    },
+  )
 })

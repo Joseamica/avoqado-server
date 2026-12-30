@@ -17,6 +17,7 @@ import logger from '../../../config/logger'
 import { Prisma, TierType, TierPeriod, CommissionCalcType, ThresholdType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, CommissionConfigWithRelations } from './commission-utils'
+import { medidaDeLosNiveles } from './nivelesDelEsquema'
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
@@ -130,11 +131,23 @@ export async function getTierById(tierId: string, venueId: string): Promise<any>
 // ============================================
 
 /**
- * Todos los niveles de una regla se miden igual: el avance y la meta salen del periodo y tipo del primero (`getStaffTierProgress`). Uno
- * «Semanal» junto a uno «Mensual» pagaba con la meta equivocada (hz:15ec4b14:D21), así que el cambio de uno llega a todos.
+ * Todos los niveles de una regla se miden igual (`medidaDeLosNiveles`), así que el cambio de uno llega a todos. Con la regla tomada: quien
+ * agrega un nivel mientras otro cambia el periodo espera y lee el nuevo.
  */
-const mismaMedida = (configId: string, medida: { tierType?: TierType; tierPeriod?: TierPeriod }) =>
-  prisma.commissionTier.updateMany({ where: { configId }, data: medida })
+function conSusNiveles<T>(
+  configId: string,
+  escribir: (tx: Prisma.TransactionClient, hermano: { tierType: TierType; tierPeriod: TierPeriod } | null) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "CommissionConfig" WHERE id = ${configId} FOR UPDATE`)
+    const hermano = await tx.commissionTier.findFirst({
+      where: { configId, active: true },
+      orderBy: { tierLevel: 'asc' },
+      select: { tierType: true, tierPeriod: true },
+    })
+    return escribir(tx, hermano)
+  })
+}
 
 /**
  * Create a new commission tier
@@ -184,25 +197,23 @@ export async function createCommissionTier(configId: string, venueId: string, da
     )
   }
 
-  // Quien no dice cómo se mide toma lo de los niveles que ya tiene la regla.
-  const hermano = await prisma.commissionTier.findFirst({ where: { configId, active: true }, select: { tierType: true, tierPeriod: true } })
-  const tierType = data.tierType ?? hermano?.tierType ?? TierType.BY_AMOUNT
-  const tierPeriod = data.period ?? hermano?.tierPeriod ?? TierPeriod.MONTHLY
-  const crear = prisma.commissionTier.create({
-    data: {
-      configId,
-      tierLevel: data.tierLevel,
-      tierName: data.name,
-      tierType,
-      minThreshold: data.minThreshold,
-      maxThreshold: data.maxThreshold,
-      minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
-      maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
-      rate: data.rate,
-      tierPeriod,
-    },
+  const tier = await conSusNiveles(configId, async (tx, hermano) => {
+    const medida = medidaDeLosNiveles([data], hermano)
+    await tx.commissionTier.updateMany({ where: { configId }, data: medida })
+    return tx.commissionTier.create({
+      data: {
+        configId,
+        tierLevel: data.tierLevel,
+        tierName: data.name,
+        minThreshold: data.minThreshold,
+        maxThreshold: data.maxThreshold,
+        minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
+        maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
+        rate: data.rate,
+        ...medida,
+      },
+    })
   })
-  const [, tier] = await prisma.$transaction([mismaMedida(configId, { tierType, tierPeriod }), crear])
 
   logger.info('Commission tier created', {
     tierId: tier.id,
@@ -268,24 +279,29 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
   }
 
   // Create all tiers in transaction
-  const createdTiers = await prisma.$transaction(
-    tiers.map(tier =>
-      prisma.commissionTier.create({
-        data: {
-          configId,
-          tierLevel: tier.tierLevel,
-          tierName: tier.name,
-          tierType: tier.tierType ?? TierType.BY_AMOUNT,
-          minThreshold: tier.minThreshold,
-          maxThreshold: tier.maxThreshold,
-          minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
-          maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
-          rate: tier.rate,
-          tierPeriod: tier.period ?? TierPeriod.MONTHLY,
-        },
-      }),
-    ),
-  )
+  const createdTiers = await conSusNiveles(configId, async (tx, hermano) => {
+    const medida = medidaDeLosNiveles(tiers, hermano)
+    await tx.commissionTier.updateMany({ where: { configId }, data: medida })
+    const creados = []
+    for (const tier of tiers) {
+      creados.push(
+        await tx.commissionTier.create({
+          data: {
+            configId,
+            tierLevel: tier.tierLevel,
+            tierName: tier.name,
+            minThreshold: tier.minThreshold,
+            maxThreshold: tier.maxThreshold,
+            minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
+            maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
+            rate: tier.rate,
+            ...medida,
+          },
+        }),
+      )
+    }
+    return creados
+  })
 
   logger.info('Commission tiers batch created', {
     configId,
@@ -353,19 +369,20 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   const updateData: Prisma.CommissionTierUpdateInput = {}
 
   if (data.name !== undefined) updateData.tierName = data.name
-  if (data.tierType !== undefined) updateData.tierType = data.tierType
   if (data.minThreshold !== undefined) updateData.minThreshold = data.minThreshold
   if (data.maxThreshold !== undefined) updateData.maxThreshold = data.maxThreshold
   if (data.minThresholdType !== undefined) updateData.minThresholdType = data.minThresholdType
   if (data.maxThresholdType !== undefined) updateData.maxThresholdType = data.maxThresholdType
   if (data.rate !== undefined) updateData.rate = data.rate
-  if (data.period !== undefined) updateData.tierPeriod = data.period
   if (data.active !== undefined) updateData.active = data.active
 
-  const [, tier] = await prisma.$transaction([
-    mismaMedida(existing.configId, { tierType: data.tierType, tierPeriod: data.period }),
-    prisma.commissionTier.update({ where: { id: tierId }, data: updateData }),
-  ])
+  const tier = await conSusNiveles(existing.configId, async tx => {
+    await tx.commissionTier.updateMany({
+      where: { configId: existing.configId },
+      data: { tierType: data.tierType, tierPeriod: data.period },
+    })
+    return tx.commissionTier.update({ where: { id: tierId }, data: updateData })
+  })
 
   logger.info('Commission tier updated', {
     tierId,
@@ -460,13 +477,15 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
 // ============================================
 
 /**
- * Get staff's current tier progress for a config
+ * Get staff's current tier progress for a config. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
+ * medianoche cuenta en SU mes (hz:15ec4b14:D21).
  */
 export async function getStaffTierProgress(
   configId: string,
   staffId: string,
   venueId: string,
   db: Prisma.TransactionClient = prisma,
+  fecha: Date = new Date(),
 ): Promise<StaffTierProgress | null> {
   // Get config with tiers
   const config = await db.commissionConfig.findFirst({
@@ -485,7 +504,7 @@ export async function getStaffTierProgress(
 
   const firstTier = config.tiers[0]
   const timezone = await getVenueTimezone(venueId, db)
-  const { start, end } = getPeriodDateRange(firstTier.tierPeriod, new Date(), timezone)
+  const { start, end } = getPeriodDateRange(firstTier.tierPeriod, fecha, timezone)
 
   // Calculate current period value
   let currentValue: number
@@ -593,8 +612,9 @@ export async function getApplicableTierRate(
   staffId: string,
   venueId: string,
   db: Prisma.TransactionClient = prisma,
+  fecha?: Date,
 ): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
-  const progress = await getStaffTierProgress(configId, staffId, venueId, db)
+  const progress = await getStaffTierProgress(configId, staffId, venueId, db, fecha)
 
   if (!progress || progress.currentTier === null) {
     return null
