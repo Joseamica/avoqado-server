@@ -25,9 +25,6 @@ export async function cambiarLugarEnLaClase(args: {
   procedencia?: Record<string, string>
 }): Promise<{ id: string; spotIds: string[]; previousSpotIds: string[] }> {
   const { venueId, reservationId, spotIds } = args
-  if (new Set(spotIds).size !== spotIds.length) {
-    throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
-  }
   // Una reserva vive en una sola clase para siempre: su clase se puede leer antes de los candados.
   const vista = await prisma.reservation.findFirst({ where: { id: reservationId, venueId }, select: { classSessionId: true } })
   if (!vista) throw new NotFoundError('Reservación no encontrada')
@@ -50,6 +47,14 @@ export async function cambiarLugarEnLaClase(args: {
         throw new ConflictError('Alguien más ya le cambió el lugar. Revisa el de ahora y vuelve a elegir.', 'SPOTS_CHANGED', {
           spotIds: antes,
         })
+      }
+
+      // Está en la página del banco: si se le pierde la respuesta, su reintento se reconoce por los lugares que eligió (`mismoEnvio.service`).
+      if (reserva.depositStatus === 'PENDING' && !reserva.depositRequestedAt) {
+        throw new ConflictError(
+          'Está terminando de pagar en línea. Cámbiale el lugar cuando su reserva quede pagada.',
+          'ONLINE_PAYMENT_PENDING',
+        )
       }
 
       const servicio = await tx.product.findFirst({ where: { id: clase.productId, venueId }, select: { layoutConfig: true } })

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { ConflictError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 
 /**
  * Primitivas de reserva de clase compartidas por el widget público, el dashboard y el conector de pases.
@@ -73,9 +73,12 @@ export async function lugaresNoDisponibles(tx: Prisma.TransactionClient, p: Luga
 
 /**
  * Los rechaza con 409 `SPOTS_TAKEN`. Un lugar que la dueña quitó con la pantalla abierta va igual que uno ocupado: la página de reservas ya
- * sabe regresar al mapa sin él.
+ * sabe regresar al mapa sin él. El mismo lugar para dos personas es un 400.
  */
 export async function exigirLugaresLibres(tx: Prisma.TransactionClient, p: LugaresPedidos): Promise<void> {
+  if (new Set(p.spotIds).size !== p.spotIds.length) {
+    throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
+  }
   const takenSpotIds = await lugaresNoDisponibles(tx, p)
   if (takenSpotIds.length === 0) return
   const nombres = takenSpotIds.flatMap(id => p.mapa.get(id) ?? [])

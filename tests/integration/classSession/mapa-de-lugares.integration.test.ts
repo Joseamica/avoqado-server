@@ -178,9 +178,25 @@ describe('D1 · cambiar de lugar en la misma clase', () => {
     })
     const falto = await persona('Faltó', ['0-2'], { status: 'NO_SHOW' })
     await expect(cambiar(falto.id, ['0-3'])).rejects.toMatchObject({ statusCode: 400 })
+    const dos = await persona('Dos', ['0-3', '0-4'])
+    await expect(cambiar(dos.id, ['0-5', '0-5'])).rejects.toMatchObject({ code: 'SPOT_REPEATED' })
     await ponMapa(null)
     await expect(cambiar(ana.id, ['0-1'])).rejects.toMatchObject({ code: 'CLASS_WITHOUT_MAP' })
     expect(await lugaresDe(ana.id)).toEqual(['0-0'])
+  })
+})
+
+describe('lo que se cruza con cambiar de lugar (Codex r1)', () => {
+  it('🔴 mientras paga en línea no se le cambia: su reintento se reconoce por los lugares que eligió; un anticipo pedido por el personal no estorba', async () => {
+    const pagando = await persona('Pagando', ['0-0'], { status: 'PENDING', depositStatus: 'PENDING', depositAmount: 200 })
+    await expect(cambiar(pagando.id, ['0-4'], ['0-0'])).rejects.toMatchObject({ code: 'ONLINE_PAYMENT_PENDING' })
+    expect(await lugaresDe(pagando.id)).toEqual(['0-0'])
+    const pedido = await persona('Anticipo', ['0-1'], { depositStatus: 'PENDING', depositAmount: 100, depositRequestedAt: new Date() })
+    await expect(cambiar(pedido.id, ['0-5'], ['0-1'])).resolves.toMatchObject({ spotIds: ['0-5'] })
+  })
+
+  it('en línea, el mismo lugar para dos personas se rechaza', async () => {
+    await expect(reservarEnLinea({ spotIds: ['0-1', '0-1'] })).rejects.toMatchObject({ code: 'SPOT_REPEATED' })
   })
 })
 

@@ -3663,6 +3663,7 @@ describe('reservation availability controller boundaries', () => {
           spots: [
             { id: 'A1', enabled: true },
             { id: 'A2', enabled: true },
+            { id: 'A3', enabled: true },
           ],
         },
         taken: [{ spotIds: ['A1', 'B9'] }],

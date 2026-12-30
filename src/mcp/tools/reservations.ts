@@ -979,13 +979,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // hz:02940462:D1: otro lugar en la MISMA clase (como «Cambiar lugar» del panel). Un paso: no avisa a nadie, no mueve dinero y se deshace igual.
   server.tool(
     'change_reservation_seat',
-    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person, plus currentSeats: the seats it has now. If you do not know them, call it without currentSeats: NOTHING changes and you get currentSeats and freeSeats. If the reservation is no longer in currentSeats (someone else moved it), NOTHING changes and you get SPOTS_CHANGED: tell the operator before trying again. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       seats: z.array(z.string().trim().min(1).max(64)).min(1).max(100).describe('New seat names as shown on the map, one per person'),
+      currentSeats: z
+        .array(z.string().trim().min(1).max(64))
+        .max(100)
+        .optional()
+        .describe('Seats the reservation has now, as this tool last told you; [] when it has none. Omit it to read them first'),
     },
-    async ({ venueId, confirmationCode, seats }) => {
+    async ({ venueId, confirmationCode, seats, currentSeats }) => {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('reservations:update', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
@@ -1020,11 +1025,27 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           freeSeats: await libres(),
         })
       }
+      const spotIds = elegidos.map(([[id]]) => id)
+      const iguales = (a: string[], b: string[]) => [...a].sort().join('|').toLowerCase() === [...b].sort().join('|').toLowerCase()
+      const deAhora = nombres(reservation.spotIds)
+      // El asistente repite la llamada si se le pierde la respuesta: sin decir de dónde la mueve, desharía el cambio que otra persona hizo
+      // después (Codex r1 #2). Si ya está en los lugares pedidos, el servicio contesta «listo».
+      if (!iguales(reservation.spotIds, spotIds) && (!currentSeats || !iguales(deAhora, currentSeats))) {
+        return text({
+          ok: false,
+          code: currentSeats ? 'SPOTS_CHANGED' : 'CURRENT_SEATS_REQUIRED',
+          error: currentSeats
+            ? 'Alguien más ya le cambió el lugar. No se cambió nada: revisa el de ahora.'
+            : 'No se cambió nada: vuelve a llamar con currentSeats.',
+          currentSeats: deAhora,
+          freeSeats: await libres(),
+        })
+      }
       try {
         const hecho = await cambiarLugarEnLaClase({
           venueId: reservation.venueId,
           reservationId: reservation.id,
-          spotIds: elegidos.map(([[id]]) => id),
+          spotIds,
           previousSpotIds: reservation.spotIds,
           staffId: scope.staffId,
           procedencia: await mcpProvenance(scope),

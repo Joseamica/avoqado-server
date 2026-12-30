@@ -25,8 +25,10 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async
 
 const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
-const llamar = async (seats: string[]) =>
-  JSON.parse((await handlers.get('change_reservation_seat')!({ venueId: 'v1', confirmationCode: 'RES-1', seats }, {})).content[0].text)
+const llamar = async (seats: string[], currentSeats: string[] | undefined = ['1']) =>
+  JSON.parse(
+    (await handlers.get('change_reservation_seat')!({ venueId: 'v1', confirmationCode: 'RES-1', seats, currentSeats }, {})).content[0].text,
+  )
 
 const spots = [
   { id: 'a', label: '1', enabled: true },
@@ -64,6 +66,20 @@ it('un lugar apagado o que no existe no se adivina: dice cuáles están libres',
 it('ocupado: el error del servicio y los libres', async () => {
   mockCambiar.mockRejectedValue(new ConflictError('El lugar 2 ya está ocupado: elige otro.', 'SPOTS_TAKEN', { takenSpotIds: ['b'] }))
   await expect(llamar(['2'])).resolves.toMatchObject({ ok: false, code: 'SPOTS_TAKEN', freeSeats: ['Ventana'] })
+})
+
+it('sin decir de dónde la mueve no cambia nada, y se lo contesta', async () => {
+  const { content } = await handlers.get('change_reservation_seat')!({ venueId: 'v1', confirmationCode: 'RES-1', seats: ['Ventana'] }, {})
+  expect(JSON.parse(content[0].text)).toMatchObject({ code: 'CURRENT_SEATS_REQUIRED', currentSeats: ['1'], freeSeats: ['Ventana'] })
+  expect(mockCambiar).not.toHaveBeenCalled()
+})
+
+it('repetir la llamada no deshace el cambio que otra persona hizo después; si ya quedó, es «listo»', async () => {
+  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: ['b'], product: { layoutConfig: { spots } } })
+  await expect(llamar(['Ventana'])).resolves.toMatchObject({ ok: false, code: 'SPOTS_CHANGED', currentSeats: ['2'] })
+  expect(mockCambiar).not.toHaveBeenCalled()
+  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: ['c'], product: { layoutConfig: { spots } } })
+  await expect(llamar(['Ventana'])).resolves.toMatchObject({ ok: true })
 })
 
 it('una clase sin mapa y una cita se dicen', async () => {
