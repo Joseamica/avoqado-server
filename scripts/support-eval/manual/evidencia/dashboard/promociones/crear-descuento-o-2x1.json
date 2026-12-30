@@ -1,0 +1,276 @@
+{
+  "pagina": "dashboard/promociones/crear-descuento-o-2x1",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 355,
+      "cita": "title: t('sidebar:routes.bundles'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 539,
+      "cita": "\"create\": \"Nuevo combo o paquete\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 537,
+      "cita": "\"title\": \"Combos y paquetes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 162,
+      "cita": "\"QUANTITY\": \"Compra X, lleva Y\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 601,
+      "cita": "\"pricingMode\": \"¿Cómo se cobra?\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 603,
+      "cita": "\"modePerUnit\": \"2x1 / paga menos unidades\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 607,
+      "cita": "\"groups\": \"Qué incluye\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 613,
+      "cita": "\"quantity\": \"Entran\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 614,
+      "cita": "\"chargedQuantity\": \"Se cobran\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 617,
+      "cita": "2x1 = entran 2, se cobra 1."
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 619,
+      "cita": "\"schedule\": \"Vigencia (opcional)\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 168,
+      "cita": "\"2\": \"Mar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 623,
+      "cita": "\"timeFrom\": \"Hora inicio\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 624,
+      "cita": "\"timeUntil\": \"Hora fin\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 625,
+      "cita": "\"daysHelp\": \"Sin días marcados aplica todos los días.\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 588,
+      "cita": "\"save\": \"Guardar borrador\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 590,
+      "cita": "\"savedNew\": \"Borrador guardado. Publícalo cuando esté listo.\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 183,
+      "cita": "<DropdownMenuItem onClick={() => publishMutation.mutate(promo.id)}>"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 559,
+      "cita": "\"publish\": \"Publicar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 565,
+      "cita": "\"published\": \"Promoción publicada: ya aparece en el POS\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 296,
+      "cita": "<PanelSettingsCard venueId={venueId!} />"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 628,
+      "cita": "\"title\": \"Dónde se ven en el POS\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 630,
+      "cita": "\"cashier\": \"Pantalla del cajero\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 636,
+      "cita": "\"hidden\": \"Ocultas\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 131,
+      "cita": "PROMOS(\"Promociones\"),"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 338,
+      "cita": ") promocionEnEleccion = promo else agregarPromocion(promo, emptyMap(), emptyMap())"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 2638,
+      "cita": "_cartState.update { it.copy(items = it.items + nuevas) }"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
+      "linea": 345,
+      "cita": "\"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 72,
+      "cita": "\"noTimeRestrictions\": \"Siempre válido\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 102,
+      "cita": "\"daysOfWeek\": \"Días de la Semana\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "discounts:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 824
+    },
+    {
+      "permiso": "discounts:create",
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 239
+    },
+    {
+      "permiso": "discounts:update",
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 182
+    },
+    {
+      "permiso": "discounts:apply",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 131
+    },
+    {
+      "permiso": "discounts:create",
+      "archivo": "src/pages/Promotions/Discounts.tsx",
+      "linea": 359
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 12966
+    },
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 12507
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/bundles",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 823
+    },
+    {
+      "ruta": "/venues/:slug/promotions/discounts",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 790
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/1-combos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/10-descuento-4.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/11-descuento-creado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/11b-abrir-descuento.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/12-bogo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/13-donde-se-ven.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/14-no-se-puede-publicar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/15-sin-plan.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/2-nuevo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/3-2x1.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/4-borrador.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/5-publicado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/6-descuentos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/7-descuento-1.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/8-descuento-2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/9-descuento-3.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. El cobro del 2x1 se hizo por la API de la tableta. Sin ver: los toques en la tableta. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

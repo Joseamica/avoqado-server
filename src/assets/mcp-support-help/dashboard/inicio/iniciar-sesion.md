@@ -13,7 +13,7 @@ roles:
   - WAITER
   - HOST
   - VIEWER
-lastVerified: 2026-12-27
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -27,6 +27,7 @@ keywords:
   - código vencido
   - olvidé mi contraseña
   - la contraseña no funciona
+  - no puedo entrar al panel
   - no aparece ninguna sucursal
   - entro pero no veo una sección
 ---
@@ -52,19 +53,26 @@ Abre [el registro de Avoqado](https://dashboard.avoqado.io/signup). Escribe tu c
 
 ## Problemas frecuentes
 
+**No puedo entrar al panel.** Depende de lo que diga la pantalla:
+
+- «Correo electrónico o contraseña incorrectos.»: revisa el correo; si está bien, crea otra en **¿Olvidaste tu contraseña?**. Si entras con Google o con código, usa ese botón.
+- «Tu cuenta está bloqueada»: espera los minutos que dice o crea otra contraseña.
+- «No tienes acceso a ninguna sucursal»: pide al dueño o a un administrador que te active en tu sucursal.
+- «Tu cuenta está desactivada»: escríbenos.
+
 **No me llegó el código.** Revisa el correo no deseado y el destinatario que aparece en pantalla. Si te equivocaste al escribirlo, toca **Cambiar correo**. Si está bien, espera 30 segundos y toca **Reenviar código**.
 
 **El código venció o no funciona.** Dura 10 minutos. Si pediste otro, usa el más reciente. Si aparece un aviso de demasiados intentos, espera antes de volver a probar.
 
 **No aparece el botón de Google.** Si abriste Avoqado dentro de Facebook o Instagram, abre el Dashboard en tu navegador para usar **Continuar con Google**.
 
-Si la contraseña no funciona, usa recuperación de contraseña antes de pedir un nuevo usuario. Si entras pero no ves una sección, el problema normalmente es de permisos, no de inicio de sesión. Si no aparece ninguna sucursal, pide a un OWNER o ADMIN que revise que tu usuario esté asignado al local y que siga activo.
+Si la contraseña no funciona, usa recuperación de contraseña antes de pedir un nuevo usuario. Si entras pero no ves una sección, el problema normalmente es de permisos, no de inicio de sesión.
 
 ## Validaciones de acceso
 
 Después de entrar, confirma tres cosas: correo de usuario, sucursal activa y secciones visibles en el menú. Si el usuario trabaja en varias sucursales, cambia de local y revisa si el menú se actualiza. Esto ayuda a separar problemas de sesión de problemas de permisos.
 
-Si vas a compartir instrucciones con un nuevo miembro del equipo, dile que use siempre el dominio oficial del Dashboard y que no comparta contraseñas. Para roles operativos, conviene probar el acceso antes del turno para evitar bloqueos durante servicio.
+Si vas a compartir instrucciones con un nuevo miembro del equipo, dile que use siempre el dominio oficial del Dashboard y que no comparta contraseñas.
 
 ## Cuándo pedir ayuda
 

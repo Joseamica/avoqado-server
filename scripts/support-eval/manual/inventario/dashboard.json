@@ -363,7 +363,7 @@
       "nombre": "¿Olvidaste tu Contraseña?",
       "origen": "src/pages/Auth/ForgotPassword.tsx:88",
       "quienLaVe": "Todos, sin sesión: la ruta está fuera de ProtectedRoute (src/routes/router.tsx:154-157)",
-      "paginas": []
+      "paginas": ["dashboard/inicio/olvide-mi-contrasena"]
     },
     {
       "id": "accion:ruta:/auth/forgot-password/enviar-enlace",
@@ -371,7 +371,7 @@
       "nombre": "Enviar Enlace",
       "origen": "src/pages/Auth/ForgotPassword.tsx:108",
       "quienLaVe": "Todos, sin sesión: la ruta está fuera de ProtectedRoute (src/routes/router.tsx:154-157)",
-      "paginas": []
+      "paginas": ["dashboard/inicio/olvide-mi-contrasena"]
     },
     {
       "id": "ruta:/auth/google/callback",
@@ -393,7 +393,7 @@
       "nombre": "Restablecer Contraseña",
       "origen": "src/pages/Auth/ResetPassword.tsx:224",
       "quienLaVe": "Todos, sin sesión: la ruta está fuera de ProtectedRoute (src/routes/router.tsx:158-161); quien abre el enlace del correo (token en la ruta)",
-      "paginas": []
+      "paginas": ["dashboard/inicio/olvide-mi-contrasena"]
     },
     {
       "id": "accion:ruta:/auth/reset-password/:token/restablecer-contrasena",
@@ -401,7 +401,7 @@
       "nombre": "Restablecer Contraseña",
       "origen": "src/pages/Auth/ResetPassword.tsx:275",
       "quienLaVe": "Todos, sin sesión: la ruta está fuera de ProtectedRoute (src/routes/router.tsx:158-161); quien abre el enlace del correo (token en la ruta); en una cuenta nueva el botón dice «Crear contraseña y entrar» (src/pages/Auth/ResetPassword.tsx:284)",
-      "paginas": []
+      "paginas": ["dashboard/inicio/olvide-mi-contrasena"]
     },
     {
       "id": "ruta:/auth/verify-email",
@@ -1268,7 +1268,7 @@
       "nombre": "Sucursales",
       "origen": "src/pages/Organization/OrganizationVenues.tsx:128",
       "quienLaVe": "OWNER de una sucursal de esa organización o SUPERADMIN: OwnerProtectedRoute (src/routes/OwnerProtectedRoute.tsx:42-43,68,115-119; src/routes/router.tsx:587-589)",
-      "paginas": []
+      "paginas": ["dashboard/sucursal/agregar-otra-sucursal"]
     },
     {
       "id": "accion:ruta:/organizations/:orgId/venues/duplicar-tienda",
@@ -3656,7 +3656,7 @@
       "nombre": "Comisiones",
       "origen": "src/pages/Commissions/CommissionsPage.tsx:24",
       "quienLaVe": "Permiso commissions:read (src/routes/venueRoutes.tsx:587); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"COMMISSIONS\"> (src/pages/Commissions/CommissionsPage.tsx:64). En marca blanca, canWL('AVOQADO_COMMISSIONS') (src/components/Sidebar/app-sidebar.tsx:729).",
-      "paginas": []
+      "paginas": ["dashboard/equipo/comision-por-servicio"]
     },
     {
       "id": "accion:ruta:venue/commissions/crear-configuracion",
@@ -3664,7 +3664,7 @@
       "nombre": "Nueva Configuración",
       "origen": "src/pages/Commissions/CommissionsPage.tsx:168",
       "quienLaVe": "Permiso commissions:create (src/pages/Commissions/CommissionsPage.tsx:165); por omisión ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/equipo/comision-por-servicio"]
     },
     {
       "id": "ruta:venue/commissions/config/:configId",
@@ -4083,7 +4083,11 @@
       "nombre": "Clientes › (nombre del cliente)",
       "origen": "src/pages/Customers/CustomerDetail.tsx:64",
       "quienLaVe": "Permiso customers:read (src/routes/venueRoutes.tsx:605); por omisión VIEWER, HOST, WAITER, CASHIER, MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/clientes/gestionar-clientes", "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente"]
+      "paginas": [
+        "dashboard/clientes/gestionar-clientes",
+        "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
+        "dashboard/clientes/clases-que-le-quedan"
+      ]
     },
     {
       "id": "accion:ruta:venue/customers/:customerId/ajustar-puntos",
@@ -4258,9 +4262,7 @@
       "nombre": "Qué muestra cada aparato",
       "origen": "src/pages/Tpv/components/DeviceMenusTab.tsx:39",
       "quienLaVe": "Pestaña de Dispositivos (src/pages/Tpv/Tpvs.tsx:870) con plan DEVICE_MENUS (<FeatureGate>, src/pages/Tpv/components/DeviceMenusTab.tsx:41). Se guarda al elegir (src/pages/Tpv/components/DeviceMenusEditor.tsx:99); incluye «Nuevo menú» (src/pages/Tpv/components/DeviceMenusTab.tsx:88).",
-      "paginas": [
-        "dashboard/terminales/menu-de-cada-aparato"
-      ]
+      "paginas": ["dashboard/terminales/menu-de-cada-aparato"]
     },
     {
       "id": "accion:ruta:venue/devices/eliminar-dispositivo",
@@ -4333,9 +4335,7 @@
       "nombre": "Seguridad › Bloqueo de pantalla con PIN",
       "origen": "src/pages/Tpv/components/ScreenLockSection.tsx:133",
       "quienLaVe": "Pestaña «Seguridad» sólo para POS de ANDROID y de WINDOWS (src/pages/Tpv/TpvId.tsx:362); la ve quien entra a Dispositivos (tpv:read) y la cambia ADMIN para arriba (src/pages/Tpv/components/ScreenLockSection.tsx:45). Rama feat/bloqueo-con-pin (65187d1d).",
-      "paginas": [
-        "dashboard/aparatos/bloqueo-de-pantalla"
-      ]
+      "paginas": ["dashboard/aparatos/bloqueo-de-pantalla"]
     },
     {
       "id": "accion:ruta:venue/devices/:tpvId/cuentas-de-cobro-superadmin",
@@ -4753,10 +4753,7 @@
       "nombre": "Traslados entre sucursales",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:47",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:990, src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:123).",
-      "paginas": [
-        "dashboard/inventario/pedir-traslado",
-        "dashboard/inventario/ver-surtido-por-area"
-      ]
+      "paginas": ["dashboard/inventario/pedir-traslado", "dashboard/inventario/ver-surtido-por-area"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/crear-traslado",
@@ -4764,9 +4761,7 @@
       "nombre": "Nuevo traslado",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:133",
       "quienLaVe": "Permiso inventory-transfers:request (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:130); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/pedir-traslado"
-      ]
+      "paginas": ["dashboard/inventario/pedir-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/surtido-por-area",
@@ -4774,9 +4769,7 @@
       "nombre": "Surtido por área",
       "origen": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx:23",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1030); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/ver-surtido-por-area"
-      ]
+      "paginas": ["dashboard/inventario/ver-surtido-por-area"]
     },
     {
       "id": "ruta:venue/inventory/inter-venue-transfers/:transferId",
@@ -4785,10 +4778,7 @@
       "nombre": "Traslados entre sucursales › (detalle del traslado)",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:276",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:371).",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado",
-        "dashboard/inventario/recibir-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado", "dashboard/inventario/recibir-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/aprobar-traslado",
@@ -4796,9 +4786,7 @@
       "nombre": "Aprobar / Rechazar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:393",
       "quienLaVe": "Permiso inventory-transfers:approve (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:391); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/cancelar-traslado",
@@ -4806,9 +4794,7 @@
       "nombre": "Cancelar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:417",
       "quienLaVe": "Permiso inventory-transfers:approve en la sucursal de origen o inventory-transfers:request en la de destino (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:416); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/despachar-traslado",
@@ -4816,9 +4802,7 @@
       "nombre": "Despachar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:402",
       "quienLaVe": "Permiso inventory-transfers:dispatch (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:401); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/recibir-traslado",
@@ -4834,9 +4818,7 @@
       "nombre": "Descargar remisión",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:529",
       "quienLaVe": "Permiso inventory-transfers:read (src/routes/venueRoutes.tsx:1030), cuando el traslado ya salió; por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",
@@ -4876,7 +4858,7 @@
       "nombre": "Stock de productos",
       "origen": "src/pages/Inventory/ProductStock.tsx:104",
       "quienLaVe": "Permiso inventory:read (src/routes/venueRoutes.tsx:990); por omisión KITCHEN, WAITER, CASHIER, MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/inventario/por-que-no-descuenta-un-producto"]
     },
     {
       "id": "accion:ruta:venue/inventory/product-stock/ajustar-stock",
@@ -4884,7 +4866,7 @@
       "nombre": "Ajustar Stock",
       "origen": "src/pages/Inventory/ProductStock.tsx:277",
       "quienLaVe": "Permiso inventory:update (src/pages/Inventory/ProductStock.tsx:268); por omisión MANAGER, ADMIN y OWNER; en cada variante, no en la familia (src/pages/Inventory/ProductStock.tsx:264).",
-      "paginas": []
+      "paginas": ["dashboard/inventario/por-que-no-descuenta-un-producto"]
     },
     {
       "id": "ruta:venue/inventory/profitability",
@@ -5196,7 +5178,11 @@
       "nombre": "Programa de Lealtad",
       "origen": "src/pages/Loyalty/LoyaltySettings.tsx:104",
       "quienLaVe": "Permiso loyalty:read (src/routes/venueRoutes.tsx:693); por omisión VIEWER, HOST, WAITER, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"LOYALTY_PROGRAM\"> (src/pages/Loyalty/LoyaltySettings.tsx:238). En marca blanca, canWL('AVOQADO_LOYALTY') (src/components/Sidebar/app-sidebar.tsx:744).",
-      "paginas": ["dashboard/clientes/configurar-lealtad", "dashboard/clientes/configurar-puntos-de-lealtad", "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan"]
+      "paginas": [
+        "dashboard/clientes/configurar-lealtad",
+        "dashboard/clientes/configurar-puntos-de-lealtad",
+        "dashboard/clientes/lo-ya-ganado-sin-lealtad-en-el-plan"
+      ]
     },
     {
       "id": "accion:ruta:venue/loyalty/guardar-lealtad",
@@ -5247,7 +5233,7 @@
       "nombre": "Combos y paquetes",
       "origen": "src/pages/Promotions/Bundles.tsx:39",
       "quienLaVe": "Permiso discounts:read (src/routes/venueRoutes.tsx:787); por omisión VIEWER, WAITER, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"PROMOTIONS\"> (src/pages/Promotions/Bundles.tsx:214). En marca blanca, canWL('AVOQADO_PROMOTIONS') (src/components/Sidebar/app-sidebar.tsx:347).",
-      "paginas": []
+      "paginas": ["dashboard/promociones/crear-descuento-o-2x1"]
     },
     {
       "id": "accion:ruta:venue/menumaker/bundles/archivar-combo",
@@ -5255,7 +5241,7 @@
       "nombre": "Archivar",
       "origen": "src/pages/Promotions/Bundles.tsx:186",
       "quienLaVe": "Permiso discounts:update, en uno publicado (src/pages/Promotions/Bundles.tsx:184); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/promociones/crear-descuento-o-2x1"]
     },
     {
       "id": "accion:ruta:venue/menumaker/bundles/borrar-borrador",
@@ -5279,7 +5265,7 @@
       "nombre": "Nuevo combo o paquete",
       "origen": "src/pages/Promotions/Bundles.tsx:244",
       "quienLaVe": "Permiso discounts:create (src/pages/Promotions/Bundles.tsx:236) y plan con PROMOTIONS; por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/promociones/crear-descuento-o-2x1"]
     },
     {
       "id": "accion:ruta:venue/menumaker/bundles/desarchivar-combo",
@@ -5303,7 +5289,7 @@
       "nombre": "Publicar",
       "origen": "src/pages/Promotions/Bundles.tsx:181",
       "quienLaVe": "Permiso discounts:update, en un borrador (src/pages/Promotions/Bundles.tsx:179); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/promociones/crear-descuento-o-2x1"]
     },
     {
       "id": "ruta:venue/menumaker/categories",
@@ -5573,9 +5559,7 @@
       "nombre": "Importar Menú",
       "origen": "src/pages/Menu/MenuOverview.tsx:140",
       "quienLaVe": "Permiso menu:import (src/pages/Menu/MenuOverview.tsx:140); por omisión ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/menu/importar-menu"
-      ]
+      "paginas": ["dashboard/menu/importar-menu", "dashboard/menu/copiar-productos-a-otra-sucursal"]
     },
     {
       "id": "accion:ruta:venue/menumaker/overview/ordenar-menu",
@@ -5592,7 +5576,7 @@
       "nombre": "Opciones guardadas",
       "origen": "src/pages/Menu/ProductOptions/ProductOptions.tsx:20",
       "quienLaVe": "Permiso menu:read (src/routes/venueRoutes.tsx:207). Plan: <FeatureGate feature=\"PRODUCT_VARIANTS\"> (src/pages/Menu/ProductOptions/ProductOptions.tsx:38); sin el plan la pantalla sale bloqueada con su aviso. En el menú lleva la insignia del plan (src/components/Sidebar/app-sidebar.tsx:366).",
-      "paginas": []
+      "paginas": ["dashboard/menu/producto-con-tallas-y-colores"]
     },
     {
       "id": "accion:ruta:venue/menumaker/product-options/borrar-opcion",
@@ -5608,7 +5592,7 @@
       "nombre": "Nueva opción",
       "origen": "src/pages/Menu/ProductOptions/ProductOptions.tsx:33",
       "quienLaVe": "Permiso menu:create (src/pages/Menu/ProductOptions/ProductOptions.tsx:24) y plan con PRODUCT_VARIANTS (src/pages/Menu/ProductOptions/ProductOptions.tsx:38); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/menu/producto-con-tallas-y-colores"]
     },
     {
       "id": "accion:ruta:venue/menumaker/product-options/editar-opcion",
@@ -5641,7 +5625,7 @@
       "nombre": "Agrupar productos que ya tengo",
       "origen": "src/pages/Menu/Products/Products.tsx:229",
       "quienLaVe": "Permiso menu:update (src/pages/Menu/Products/Products.tsx:197) y plan con PRODUCT_VARIANTS (requierePlan, src/pages/Menu/Products/Products.tsx:229).",
-      "paginas": []
+      "paginas": ["dashboard/menu/producto-con-tallas-y-colores"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/agrupar-variantes",
@@ -5649,7 +5633,7 @@
       "nombre": "Elegir productos para agrupar",
       "origen": "src/pages/Menu/Products/Products.tsx:228",
       "quienLaVe": "Permiso menu:update (src/pages/Menu/Products/Products.tsx:197) y plan con PRODUCT_VARIANTS (requierePlan, src/pages/Menu/Products/Products.tsx:228); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/menu/producto-con-tallas-y-colores"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/ajustar-stock",
@@ -5657,7 +5641,7 @@
       "nombre": "Ajustar Stock",
       "origen": "src/pages/Menu/Products/Products.tsx:999",
       "quienLaVe": "Permiso menu:update (src/pages/Menu/Products/Products.tsx:989); por omisión MANAGER, ADMIN y OWNER; sólo en productos con inventario.",
-      "paginas": []
+      "paginas": ["dashboard/inventario/por-que-no-descuenta-un-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/convertir-a-servicio",
@@ -5689,7 +5673,7 @@
       "nombre": "Eliminar",
       "origen": "src/pages/Menu/Products/Products.tsx:1029",
       "quienLaVe": "Permiso menu:delete (src/pages/Menu/Products/Products.tsx:1019); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/menu/eliminar-producto"]
     },
     {
       "id": "ruta:venue/menumaker/products/:productId",
@@ -5698,7 +5682,7 @@
       "nombre": "Productos › (nombre del producto)",
       "origen": "src/pages/Menu/Products/productId.tsx:76",
       "quienLaVe": "Permiso menu:read (src/routes/venueRoutes.tsx:207); por omisión VIEWER, HOST, KITCHEN, WAITER, CASHIER, MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/gestionar-productos"]
+      "paginas": ["dashboard/menu/gestionar-productos", "dashboard/menu/cambiar-el-iva-de-un-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/:productId/cambiar-imagen",
@@ -5714,7 +5698,7 @@
       "nombre": "Configurar Inventario",
       "origen": "src/pages/Menu/Products/productId.tsx:507",
       "quienLaVe": "Todos los que abren el producto (menu:read): sin candado propio (src/pages/Menu/Products/productId.tsx:507). Desde la sección de inventario también: «Editar Receta» y «Agregar Ingrediente» (src/pages/Menu/Products/productId.tsx:1250, src/pages/Menu/Products/productId.tsx:1263).",
-      "paginas": []
+      "paginas": ["dashboard/inventario/por-que-no-descuenta-un-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/:productId/eliminar-producto",
@@ -5722,7 +5706,7 @@
       "nombre": "Eliminar producto",
       "origen": "src/pages/Menu/Products/productId.tsx:495",
       "quienLaVe": "Todos los que abren el producto (menu:read): sin candado propio en la pantalla (src/pages/Menu/Products/productId.tsx:256).",
-      "paginas": []
+      "paginas": ["dashboard/menu/eliminar-producto"]
     },
     {
       "id": "accion:ruta:venue/menumaker/products/:productId/guardar-producto",
@@ -5850,7 +5834,7 @@
       "nombre": "Interruptores por tipo y canal",
       "origen": "src/pages/Notifications/NotificationPreferences5.tsx:365",
       "quienLaVe": "Todos los que entran; se guarda al cambiar (src/pages/Notifications/NotificationPreferences5.tsx:239-245).",
-      "paginas": []
+      "paginas": ["dashboard/inventario/aviso-de-existencias-bajas"]
     },
     {
       "id": "ruta:venue/notifications/preferences/1",
@@ -6190,7 +6174,7 @@
       "nombre": "Transacciones",
       "origen": "src/pages/Payment/Payments.tsx:1131",
       "quienLaVe": "Permiso payments:read (src/routes/venueRoutes.tsx:249); por omisión VIEWER, HOST, KITCHEN, WAITER, CASHIER, MANAGER, ADMIN y OWNER; sin candado de KYC (src/routes/venueRoutes.tsx:251). En marca blanca, canWL('AVOQADO_PAYMENTS') (src/components/Sidebar/app-sidebar.tsx:596).",
-      "paginas": ["dashboard/ventas/ver-pagos"]
+      "paginas": ["dashboard/ventas/ver-pagos", "dashboard/reembolsos/le-cobraron-doble"]
     },
     {
       "id": "accion:ruta:venue/payments/crear-pago-manual",
@@ -6734,7 +6718,9 @@
         "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
         "dashboard/reportes/ver-ventas-por-canal",
         "dashboard/reportes/comparar-con-otro-periodo",
-        "dashboard/reportes/dia-de-negocio"
+        "dashboard/reportes/dia-de-negocio",
+        "dashboard/reportes/ventas-por-vendedor",
+        "dashboard/reportes/ver-ventas-desde-el-celular"
       ]
     },
     {
@@ -7864,7 +7850,7 @@
       "nombre": "Interruptores por tipo y canal",
       "origen": "src/pages/Notifications/NotificationPreferences5.tsx:365",
       "quienLaVe": "Todos los que entran; se guarda al cambiar (src/pages/Notifications/NotificationPreferences5.tsx:239-245).",
-      "paginas": []
+      "paginas": ["dashboard/inventario/aviso-de-existencias-bajas"]
     },
     {
       "id": "ruta:venue/settings/preferences",
@@ -7981,7 +7967,7 @@
       "nombre": "Roles y permisos",
       "origen": "src/pages/Settings/RolePermissions.tsx:48",
       "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:877, src/routes/AdminProtectedRoute.tsx:36).",
-      "paginas": ["dashboard/configuracion/asignar-permisos-roles"]
+      "paginas": ["dashboard/configuracion/asignar-permisos-roles", "dashboard/equipo/quitar-un-permiso-a-un-puesto"]
     },
     {
       "id": "accion:ruta:venue/settings/role-permissions/crear-conjunto",
@@ -7997,7 +7983,7 @@
       "nombre": "Guardar Cambios (permisos del rol)",
       "origen": "src/pages/Settings/components/PermissionEditorModal.tsx:450",
       "quienLaVe": "Los que entran (ADMIN o más); se abre tocando el rol (src/pages/Settings/RolePermissions.tsx:230). Incluye «Revertir a Predeterminados» (src/pages/Settings/components/PermissionEditorModal.tsx:425).",
-      "paginas": ["dashboard/configuracion/asignar-permisos-roles"]
+      "paginas": ["dashboard/configuracion/asignar-permisos-roles", "dashboard/equipo/quitar-un-permiso-a-un-puesto"]
     },
     {
       "id": "ruta:venue/settings/security",
@@ -8040,9 +8026,7 @@
       "nombre": "Cobros por servicio",
       "origen": "src/pages/Settings/ServiceCharges.tsx:43",
       "quienLaVe": "Permiso service-charges:read (src/routes/venueRoutes.tsx:1001); por omisión MANAGER, ADMIN y OWNER. Plan con TABLE_SERVICE (src/pages/Settings/ServiceCharges.tsx:185).",
-      "paginas": [
-        "dashboard/mesas/crear-cobro-por-servicio"
-      ]
+      "paginas": ["dashboard/mesas/crear-cobro-por-servicio"]
     },
     {
       "id": "accion:ruta:venue/settings/service-charges/crear-cobro-por-servicio",
@@ -8050,9 +8034,7 @@
       "nombre": "Nuevo cobro",
       "origen": "src/pages/Settings/ServiceCharges.tsx:195",
       "quienLaVe": "Permiso service-charges:manage (src/pages/Settings/ServiceCharges.tsx:49); por omisión ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/mesas/crear-cobro-por-servicio"
-      ]
+      "paginas": ["dashboard/mesas/crear-cobro-por-servicio"]
     },
     {
       "id": "accion:ruta:venue/settings/service-charges/editar-cobro-por-servicio",
@@ -8060,9 +8042,7 @@
       "nombre": "Editar, apagar o prender un cobro por servicio",
       "origen": "src/pages/Settings/ServiceCharges.tsx:163",
       "quienLaVe": "Permiso service-charges:manage (src/pages/Settings/ServiceCharges.tsx:49); por omisión ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/mesas/crear-cobro-por-servicio"
-      ]
+      "paginas": ["dashboard/mesas/crear-cobro-por-servicio"]
     },
     {
       "id": "ruta:venue/settings/tender-types",
@@ -8096,7 +8076,12 @@
       "nombre": "Turnos de caja",
       "origen": "src/pages/Shift/Shifts.tsx:490",
       "quienLaVe": "Permiso shifts:read (src/routes/venueRoutes.tsx:237); por omisión VIEWER, WAITER, CASHIER, MANAGER, ADMIN y OWNER. En el menú sólo aparece si el negocio tiene prendido enableShifts (src/components/Sidebar/app-sidebar.tsx:498) y, en marca blanca, canWL('AVOQADO_SHIFTS') (src/components/Sidebar/app-sidebar.tsx:599).",
-      "paginas": ["dashboard/turnos/ver-turnos-de-caja", "dashboard/caja/llego-despues-de-cerrar", "dashboard/caja/efectivo-sin-corte", "dashboard/caja/quien-abrio-el-cajon-sin-una-venta"]
+      "paginas": [
+        "dashboard/turnos/ver-turnos-de-caja",
+        "dashboard/caja/llego-despues-de-cerrar",
+        "dashboard/caja/efectivo-sin-corte",
+        "dashboard/caja/quien-abrio-el-cajon-sin-una-venta"
+      ]
     },
     {
       "id": "accion:ruta:venue/shifts/editar-turno",
@@ -8552,7 +8537,7 @@
       "nombre": "Guardar horario (Horario del profesionista)",
       "origen": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx:447",
       "quienLaVe": "Administrador o dueño (la pantalla, src/routes/venueRoutes.tsx:635); la sección pide teams:read para verse (ReservationStaffConfiguration.tsx:521) y el botón se apaga sin teams:update (ReservationStaffConfiguration.tsx:446, :522). El servidor pide teams:update (avoqado-server src/routes/dashboard/reservation.routes.ts:165).",
-      "paginas": []
+      "paginas": ["dashboard/reservaciones/horario-de-una-persona"]
     },
     {
       "id": "accion:ruta:venue/reservations/crear-cliente-desde-cita",
@@ -8632,10 +8617,7 @@
       "nombre": "Pedir anticipo — en el formulario de cita",
       "origen": "src/pages/Reservations/CreateReservation.tsx:793",
       "quienLaVe": "Quien abre Crear › Cita y tiene reservations:update, con un servicio de $10 o más (src/pages/Reservations/CreateReservation.tsx:614); sin cobros en línea sale en gris (src/pages/Reservations/CreateReservation.tsx:798).",
-      "paginas": [
-        "dashboard/reservaciones/pedir-anticipo-de-una-cita",
-        "dashboard/reservaciones/crear-cita"
-      ]
+      "paginas": ["dashboard/reservaciones/pedir-anticipo-de-una-cita", "dashboard/reservaciones/crear-cita"]
     },
     {
       "id": "accion:todo-el-panel/sigue-guardando",

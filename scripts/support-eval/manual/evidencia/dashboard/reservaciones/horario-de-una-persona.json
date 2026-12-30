@@ -1,0 +1,325 @@
+{
+  "pagina": "dashboard/reservaciones/horario-de-una-persona",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 679,
+      "cita": "title: t('sidebar:reservationsMenu.settingsGroup'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 684,
+      "cita": "title: t('sidebar:reservationsMenu.general'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 732,
+      "cita": "\"appointments\": \"Citas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/AjustesDeReservasRoute.tsx",
+      "linea": 11,
+      "cita": "return ['MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN'].includes(role ?? '') ? ("
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 935,
+      "cita": "const puedeConfigurar = can('reservations:configure')"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 880,
+      "cita": "\"soloVer\": \"Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones», que da el dueño en Roles y permisos.\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 534,
+      "cita": "\"reservations_configure\": \"Configurar reservaciones (horario en línea, depósito, cancelación y marca)\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 833,
+      "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 839,
+      "cita": "\"restrictStaff\": \"Limitar a profesionistas seleccionados\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 843,
+      "cita": "\"saveMapping\": \"Guardar asignación\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 846,
+      "cita": "\"mappingUpdatePermission\": \"Necesitas permiso para actualizar el menú y guardar esta asignación.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 795,
+      "cita": "\"capacityMode\": \"Capacidad para citas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 799,
+      "cita": "\"perStaff\": \"Personal disponible\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 1034,
+      "cita": "t('actions.saveChanges')"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 87,
+      "cita": "\"saveChanges\": \"Guardar Cambios\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/reservation/reservationStaffMode.ts",
+      "linea": 7,
+      "cita": "return settings.scheduling.capacityMode === 'per_staff' || settings.publicBooking.showStaffPicker === true"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 967,
+      "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 1721,
+      "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 449,
+      "cita": "throw new BadRequestError(`Los siguientes servicios de cita no tienen profesionistas asignados: ${serviceIds.join(', ')}`)"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 467,
+      "cita": "throw new ConflictError('Hay citas futuras sin profesionista asignado.', undefined, {"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 847,
+      "cita": "\"scheduleTitle\": \"Horario del profesionista\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 850,
+      "cita": "\"professional\": \"Profesionista\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 853,
+      "cita": "\"customWeekly\": \"Usar horario semanal propio\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/OperatingHoursEditor.tsx",
+      "linea": 77,
+      "cita": "<Switch checked={schedule.enabled} onCheckedChange={() => toggleDay(day)} />"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 769,
+      "cita": "\"tuesday\": \"Martes\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 762,
+      "cita": "\"closed\": \"Cerrado\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 857,
+      "cita": "\"addException\": \"Agregar excepción\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 858,
+      "cita": "\"startDate\": \"Fecha inicial\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 859,
+      "cita": "\"endDate\": \"Fecha final\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 861,
+      "cita": "\"exceptionOff\": \"Ausencia\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 862,
+      "cita": "\"exceptionHours\": \"Horario especial\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
+      "linea": 447,
+      "cita": "t('settings.staffing.saveSchedule')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 869,
+      "cita": "\"saveSchedule\": \"Guardar horario\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 870,
+      "cita": "\"scheduleSaved\": \"Horario del profesionista guardado\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 664
+    },
+    {
+      "permiso": "reservations:configure",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 83
+    },
+    {
+      "permiso": "teams:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 178
+    },
+    {
+      "permiso": "teams:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 184
+    },
+    {
+      "permiso": "menu:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 190
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 196
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1249
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4962
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/reservations/settings",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 674
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/1-citas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/10-guardar-en-dia-libre.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/11-guardar-asi.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/2-horario-propio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/3-martes-cerrado-y-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/4-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/5-profesionistas-por-servicio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/6-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/7-calendario.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/8-crear-cita.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9-ana-en-martes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9b-horas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/1-prender-antes-de-asignar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/10-servicio-nuevo-dice-todo-el-equipo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/11-guardado-sin-limitar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/12-citas-sin-profesionista.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/13-detalle-de-la-cita.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/14-reagendar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/15-calendario-por-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/16-calendario-semana-por-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/17-crear-cita-servicio-sin-asignar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/18-crear-cita-con-personal-asignado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/19-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/20-gerente-paso2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/3-limitar-todos-marcados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/4-solo-ana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/5-falta-un-servicio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/6-paso2-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/7-martes-cerrado-y-vacaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/8-horario-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/0-activar-reservas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/1-mas-agenda-reservaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/10-tras-cerrar-sesion-pide-activar-otra-vez.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/2-calendario.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/3-la-cita-sin-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/4-editar-reserva.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/5-detalles-staff-asignado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/6-elegida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/7-guardada-con-personal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/8-gerente-tambien-puede.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/9-gerente-guardada.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día, en un negocio sin nada asignado de antemano (la primera lo traía por los datos de prueba): el orden nuevo se guardó completo y la página dejó de ofrecer su día libre y sus vacaciones. Asignar una cita desde el punto de venta se vio en WINDOWS 2.25.87, como dueña y como gerente."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
