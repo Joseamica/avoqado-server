@@ -3043,6 +3043,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             group: { active: true },
           },
           select: { productId: true, groupId: true },
+          take: 500 * incomingProducts.length, // 500 por producto, como en `suyos`
         })
         for (const { productId, groupId } of vinculos) gruposDeAntes.set(productId, [...(gruposDeAntes.get(productId) ?? []), groupId])
         await tx.productModifierGroup.deleteMany({ where: { product: { venueId, productGroupId: null } } })
