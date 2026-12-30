@@ -50,11 +50,12 @@ async function responderPedido(
 ): Promise<void> {
   const { venueId, staffId } = ctx(req)
   const veContacto = await veElContacto(req)
-  const visibles = new Set(columnasQueVe(exp.columnas, await veLosCostos(req)).map(c => c.id))
+  const veCostos = await veLosCostos(req)
+  const visibles = new Set(columnasQueVe(exp.columnas, veCostos).map(c => c.id))
   const columnas = i.columnas.filter(c => visibles.has(c))
   if (columnas.length === 0) throw new ForbiddenError('Tu puesto no puede ver costos. Elige otras columnas.', 'COSTOS_OCULTOS')
-  // Lo que diga la petición de `sinContacto` se pisa: manda el permiso de quien pide (o de quien reintenta).
-  const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
+  // Lo que diga la petición de `sinContacto` y `sinCostos` se pisa: manda el permiso de quien pide (o de quien reintenta).
+  const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto, sinCostos: !veCostos }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
   const bloqueo = await exp.autorizar(
     { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto },
     filtros,
@@ -176,7 +177,8 @@ export async function descargarExporte(req: Request, res: Response, next: NextFu
     if (!exp) throw new AppError('Exporte no encontrado', 404, true, 'EXPORT_KIND_DESCONOCIDO')
     const { venueId, staffId } = ctx(req)
     // El archivo se armó cuando veía costos y ya no los ve.
-    if (exp.columnas.some(c => c.costo && run.columns.includes(c.id)) && !(await veLosCostos(req)))
+    const traeCostos = exp.columnas.some(c => c.costo) && (run.params as { sinCostos?: unknown } | null)?.sinCostos !== true
+    if (traeCostos && !(await veLosCostos(req)))
       throw new ForbiddenError('Este archivo trae costos y tu puesto ya no los ve. Vuelve a exportarlo.', 'COSTOS_OCULTOS')
     const bloqueo = await exp.autorizar(
       { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto: await veElContacto(req) },

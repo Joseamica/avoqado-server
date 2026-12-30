@@ -18,6 +18,7 @@ import * as supplierService from '../../../services/dashboard/supplier.service'
 import { etiquetaDelEstadoDeLaOrden } from '../../../services/shared/etiquetasDeCompra'
 import { fechaEnElArchivo, zonaDelNegocio } from '../../../services/exports/horaDelNegocio'
 import { zonaDeLaOrden } from '../../../utils/datetime'
+import { taparCostos } from '../../../lib/costosOcultos'
 import { veLosCostos } from '../../../middlewares/ocultarCostos.middleware'
 import {
   columnasQueVe,
@@ -225,12 +226,13 @@ export async function exportStockMovements(req: Request, res: Response, next: Ne
       { id: 'wasteReasonCode', label: 'Código de motivo', value: r => r.wasteReasonCode ?? '' },
       { id: 'wasteUnrecorded', label: 'Sin existencia', value: r => r.wasteUnrecorded ?? '' },
     ]
-    const allColumns = columnasQueVe(columnas, await veLosCostos(req))
+    const veCostos = await veLosCostos(req)
+    const allColumns = columnasQueVe(columnas, veCostos)
 
     const encoded = await encodeExport(format, {
       allColumns,
       requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : allColumns.map(c => c.id),
-      rows,
+      rows: veCostos ? rows : taparCostos(rows, ''), // el «Motivo» también puede decir un costo
       title: 'Kardex',
     })
 

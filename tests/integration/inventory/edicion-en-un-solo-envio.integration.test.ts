@@ -6,7 +6,7 @@ import { EditProductWithInventorySchema, UpdateRecipeSchema } from '@/schemas/da
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
-import { editProductWithInventory, setupSimpleStockStep3 } from '@/services/dashboard/productWizard.service'
+import { editProductWithInventory, setupSimpleStockStep3, switchInventoryMethod } from '@/services/dashboard/productWizard.service'
 import {
   configureVariableIngredient,
   createRecipe,
@@ -66,12 +66,13 @@ async function caso() {
       })),
     }
   }
-  const guardar = (product: object, inventory: object, expectedRecipe: unknown) =>
+  const guardar = (product: object, inventory: object, expectedRecipe: unknown, veCostos = true) =>
     editProductWithInventory(
       venueId,
       productId,
       EditProductWithInventorySchema.parse({ params: { venueId, productId }, body: { product, inventory, expectedRecipe } }).body as any,
       actor,
+      veCostos,
     )
   const conReceta = async (lines: object[] = [linea(cafe, 0.02)], mas = {}) => {
     await createRecipe(venueId, productId, { portionYield: 1, lines, ...mas } as any)
@@ -393,5 +394,34 @@ describe('dos a la vez, con dos conexiones', () => {
     }
     expect(await c.quedo()).toMatchObject({ existencias: [10, 3] })
     expect((await c.quedo()).producto[0]).toBe('Café 3')
+  })
+})
+
+describe('quien no ve costos no se lleva una receta que acaba de recibir su primer costo (hz:e255fb63:D1, Codex r3 #2)', () => {
+  const GUARDADO = { statusCode: 409, code: 'COSTO_GUARDADO' }
+  const aPiezas = [{ expectedInventoryMethod: 'RECIPE' }, { method: 'QUANTITY', initialStock: 4, reorderPoint: 1 }] as const
+
+  it('🔴 por la ventana del producto y por el cambio de método: 409 y la receta sigue; quien los ve, sí', async () => {
+    const c = await caso()
+    await c.conReceta()
+    const vista = await c.receta()
+    await expect(c.guardar(...aPiezas, vista, false)).rejects.toMatchObject(GUARDADO)
+    await expect(switchInventoryMethod(c.venueId, c.productId, 'QUANTITY', undefined, false)).rejects.toMatchObject(GUARDADO)
+    expect(await c.quedo()).toMatchObject({ receta: { Café: 0.02 }, producto: expect.arrayContaining(['RECIPE']) })
+    await c.guardar(...aPiezas, vista)
+    expect((await c.quedo()).receta).toBeNull()
+  })
+
+  it('una receta en $0 se cambia sin la casilla, por los dos caminos', async () => {
+    for (const cambiar of [
+      async (c: Awaited<ReturnType<typeof caso>>) => c.guardar(...aPiezas, await c.receta(), false),
+      (c: Awaited<ReturnType<typeof caso>>) => switchInventoryMethod(c.venueId, c.productId, 'QUANTITY', undefined, false),
+    ]) {
+      const c = await caso()
+      await prisma.rawMaterial.updateMany({ where: { venueId: c.venueId }, data: { costPerUnit: 0, avgCostPerUnit: 0 } })
+      await c.conReceta()
+      await cambiar(c)
+      expect((await c.quedo()).receta).toBeNull()
+    }
   })
 })

@@ -4,6 +4,7 @@
  * entra sola. La misma vuelta con el permiso prueba que la siembra sí llega a las pantallas.
  */
 import type { Server } from 'http'
+import { inflateSync } from 'zlib'
 import request from 'supertest'
 import * as XLSX from 'xlsx'
 import { StaffRole } from '@prisma/client'
@@ -179,6 +180,13 @@ beforeAll(async () => {
   })
   await prisma.rawMaterialMovement.createMany({
     data: [
+      // Lo que el sistema anota solo al corregir un costo, y lo que escribe una persona con un precio de venta.
+      ...[`Corrección de costo: lo que había valía $${COSTOS.insumo} y ahora vale $${COSTOS.compra}`, 'Promoción de $350 a $280'].map(
+        reason => ({
+          ...{ rawMaterialId: insumo.id, venueId, batchId: lote.id, type: 'ADJUSTMENT' as const, quantity: 0, unit: 'LITER' as const },
+          ...{ previousStock: 80, newStock: 80, reason },
+        }),
+      ),
       {
         rawMaterialId: insumo.id,
         venueId,
@@ -448,7 +456,7 @@ const DE_COMPRA = /purchase-orders|\/suppliers|supplier/
 /** Lo que cambia solo de una vuelta a la otra, y los permisos de quien pide, que es lo que se cambió. */
 const DEL_MOMENTO =
   /(At|Time|correlationId|asOf|\.to|\.date|\.version)$|costosOcultos$|(permisosAbiertos|permisosDeLaSesion|corePermissions|permissions)(\.\d+)?$/
-/** Archivos: las mismas filas sin las columnas de costo; los prueba `exportesSinCostos.test.ts`. La bitácora crece con cada negativa. */
+/** Archivos: las mismas filas sin las columnas de costo; se comparan abajo, en los tres formatos. La bitácora crece con cada negativa. */
 const APARTE = /\/export(\?|$)|\/activity-log/
 /**
  * Lo único de inventario que aquí no contesta. Las dos primeras se niegan enteras (`SOLO_DINERO`): piden un mapa y una factura del SAT.
@@ -548,8 +556,9 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
     .flatMap(p =>
       cambios(con.datos[p], sin.datos[p])
         .filter(
-          ([camino, , ahora]) =>
+          ([camino, a, ahora]) =>
             !DEL_MOMENTO.test(camino) &&
+            !(ahora === 'Corrección de costo' && String(a).startsWith('Corrección de costo: ')) &&
             !(ahora === null && (SALE_VACIO.test(camino) || (DE_COMPRA.test(p + camino) && EN_UNA_COMPRA.test(camino)))),
         )
         .map(([camino, a, b]) => `${p} ${camino}: ${JSON.stringify(a)?.slice(0, 60)} → ${JSON.stringify(b)?.slice(0, 60)}`),
@@ -558,3 +567,74 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
   const pdfs = Object.keys(sin.datos).filter(p => String(sin.datos[p]) === 'PDF')
   expect([...new Set(pdfs.map(p => p.split('?')[0]))]).toEqual(SON_PDF)
 }, 800_000)
+
+/** Las celdas de un PDF nuestro, en su orden: PDFKit escribe cada una como letras en hexadecimal dentro de un bloque comprimido. */
+function celdasDelPdf(b: Buffer): string[] {
+  const crudo = b.toString('latin1')
+  return [...crudo.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap(([, bloque]) => {
+    let texto: string
+    try {
+      texto = inflateSync(Buffer.from(bloque, 'latin1')).toString('latin1')
+    } catch {
+      return []
+    }
+    return [...texto.matchAll(/\[([^\]]*)\] TJ/g)].map(([, letras]) =>
+      Buffer.from([...letras.matchAll(/<([0-9a-f]*)>/g)].map(m => m[1]).join(''), 'hex').toString('latin1'),
+    )
+  })
+}
+
+describe('los archivos: Excel, CSV y PDF (Codex r3 #4)', () => {
+  const INV = '/api/v1/dashboard/venues/:venueId/inventory'
+  const ARCHIVOS: [nombre: string, ruta: string, deCosto: string[]][] = [
+    ['Existencias', `${INV}/raw-materials/export`, ['Costo unitario', 'Valor']],
+    ['Kardex', `${INV}/raw-materials/:rawMaterialId/movements/export`, ['Impacto en costo']],
+    ['Órdenes de compra', `${INV}/purchase-orders/export`, ['Precio unitario', 'Importe del renglón', 'Total de la orden']],
+    ['Proveedores', `${INV}/suppliers/export`, []],
+  ]
+  /** Las filas del archivo por el nombre de su columna. En el PDF una celda vacía no se escribe: ahí sólo se comparan sus letras. */
+  async function bajar(ruta: string, format: string) {
+    const r = await request(server)
+      .get(`${direccion(ruta)}?format=${format}`)
+      .set({ Authorization: `Bearer ${token}`, 'X-Forwarded-For': `10.9.${Math.floor(Math.random() * 250)}.7` })
+      .buffer(true)
+      .parse((res, listo) => {
+        const partes: Buffer[] = []
+        res.on('data', (parte: Buffer) => partes.push(parte))
+        res.on('end', () => listo(null, Buffer.concat(partes)))
+      })
+    expect(r.status).toBe(200)
+    expect(r.type).toContain({ csv: 'text/csv', pdf: 'application/pdf', xlsx: 'spreadsheetml' }[format])
+    if (format === 'pdf') return celdasDelPdf(r.body).filter(c => !c.startsWith('Generado:'))
+    const libro = XLSX.read(r.body)
+    return XLSX.utils.sheet_to_json<Record<string, unknown>>(libro.Sheets[libro.SheetNames[0]], { defval: '', raw: false })
+  }
+  const sinColumnas = (filas: unknown[], fuera: string[]) =>
+    filas.map(f => Object.fromEntries(Object.entries(f as object).filter(([k]) => !fuera.includes(k))))
+  const sinCorreccion = (filas: unknown[]) => JSON.parse(JSON.stringify(filas).replace(/(Corrección de costo): [^"]*/g, '$1'))
+
+  it.each(ARCHIVOS.flatMap(([n, r, c]) => ['csv', 'xlsx', 'pdf'].map(f => [n, f, r, c] as const)))(
+    '🔴 %s en %s: con la casilla, el de hoy; sin ella, las mismas filas sin sus columnas de costo',
+    async (_, formato, ruta, deCosto) => {
+      await ponerPermisos(true)
+      process.env.COSTOS_SE_PUEDEN_OCULTAR = '0'
+      const hoy = await bajar(ruta, formato)
+      process.env.COSTOS_SE_PUEDEN_OCULTAR = '1'
+      expect(hoy.length).toBeGreaterThan(0)
+      expect(await bajar(ruta, formato)).toEqual(hoy)
+      await ponerPermisos(false)
+      const sin = await bajar(ruta, formato)
+      expect(APARECE.filter(([, patron]) => patron.test(JSON.stringify(sin))).map(([n]) => n)).toEqual([])
+      if (formato !== 'pdf') {
+        for (const c of deCosto) expect(hoy[0]).toHaveProperty([c])
+        return expect(sin).toEqual(sinCorreccion(sinColumnas(hoy, deCosto)))
+      }
+      // El encabezado del PDF dice qué columnas trae.
+      for (const c of deCosto) {
+        expect(hoy).toContainEqual(expect.stringContaining(c.slice(0, 6)))
+        expect(sin).not.toContainEqual(expect.stringContaining(c))
+      }
+      expect(sin[0]).toBe(hoy[0])
+    },
+  )
+})

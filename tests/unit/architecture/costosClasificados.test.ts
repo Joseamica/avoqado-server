@@ -46,6 +46,7 @@ const AJENAS: Record<string, string[]> = {
       'conCosto',
       'costosOcultos',
       'costosSinUsar',
+      'sinCostos',
     ],
   ],
   'venta, con su propio permiso': ['netProfit', 'uncostedAmount', 'serviceCosts', 'service_costs', 'profitCoefficient'],

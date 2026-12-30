@@ -74,7 +74,16 @@ export const LLAVES_DE_COSTO: ReadonlySet<string> = new Set([
   ...['oldRecipeCost', 'newRecipeCost', 'estimatedNewRecipeCost', 'oldCostPerServing', 'newCostPerServing', 'costPerServingRemoved'],
   ...['oldCostPerUnit', 'newCostPerUnit', 'oldFoodCostPercentage', 'newFoodCostPercentage'],
   // Precio de compra y valor de lo que hay
-  ...['pricePerUnit', 'estimatedCost', 'costoSugeridoDeCompra', 'remainingValue', 'stockValue', 'totalCostValue', 'potentialMargin'],
+  ...[
+    'pricePerUnit',
+    'estimatedCost',
+    'costoSugeridoDeCompra',
+    'remainingValue',
+    'valeHoy',
+    'stockValue',
+    'totalCostValue',
+    'potentialMargin',
+  ],
   ...['cogsCredit', 'costCleared', 'stockCostCorrection', 'costs', 'foodCostPercentages', 'expectedCost', 'actualCost'],
   // Ganancia
   ...['margin', 'marginAmount', 'marginPercent', 'marginPercentage', 'marginPct', 'averageMargin', 'overallMargin', 'totalMargin'],
@@ -106,7 +115,11 @@ const esImporte = (v: unknown): boolean =>
   (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) ||
   (typeof v === 'object' && v !== null && 'toFixed' in v)
 
+/** El motivo que el sistema anota solo al corregir un costo («Corrección de costo: lo que había valía $16.00 y ahora vale $10.00»). */
+const CORRECCION_CON_IMPORTES = /^(Corrección de costo): .*\$/
+
 function recorrer(v: unknown, deCompra: boolean, bajoCosto: boolean, hondo: number): unknown {
+  if (typeof v === 'string' && v.startsWith('Corrección') && CORRECCION_CON_IMPORTES.test(v)) return 'Corrección de costo'
   if (bajoCosto && esImporte(v)) return null
   if (typeof v !== 'object' || v === null || hondo > HONDO) return v
   const lista = Array.isArray(v)

@@ -81,8 +81,12 @@ export function costoNegado(scope: McpScope, tool: string, args: unknown): strin
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 const PESOS = /-?\$\s?-?\d[\d,]*(\.\d+)?/g
-/** «Vale $100» es como se llama el producto, no lo que cuesta: aquí y dentro de la frase que lo nombra (Codex r2 #2). */
-const SON_NOMBRES = /name$|^(nombre|matches|product|producto|item|ingredient|insumo|rawMaterial|material|articulo|supplier|proveedor)$/i
+/**
+ * «Vale $100» es como se llama el producto, no lo que cuesta, y «Promoción de $350 a $280» es el motivo que escribió una persona: se quedan, aquí
+ * y dentro de la frase que los repite (Codex r2 #2, r3 #3). El motivo que anota solo el sistema ya lo limpió `taparCostos`.
+ */
+const SE_QUEDAN =
+  /name$|^(nombre|matches|product|producto|item|ingredient|insumo|rawMaterial|material|articulo|supplier|proveedor|reason|motivo|notes?|notas?)$/i
 const sinImportes = (texto: string, [nombre, ...otros]: string[]): string =>
   nombre === undefined
     ? texto.replace(PESOS, '(oculto)')
@@ -101,7 +105,7 @@ export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, ar
   // Sin negocio en el pedido, cada renglón que dice el suyo se decide por ése; lo que no lo dice se tapa.
   const porRenglon = (_: string, v: any) => (typeof v?.venueId === 'string' && ve(v.venueId) ? new Visible(v) : v)
   const enFrases = (texto: string, llave = '', nombres: string[] = []) =>
-    LO_DICEN_EN_UNA_FRASE.has(tool) && !SON_NOMBRES.test(llave) ? sinImportes(texto, nombres) : texto
+    LO_DICEN_EN_UNA_FRASE.has(tool) && !SE_QUEDAN.test(llave) ? sinImportes(texto, nombres) : texto
   const content = r.content.map(item => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item
     let datos: unknown
@@ -110,13 +114,14 @@ export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, ar
     } catch {
       return { ...item, text: enFrases(item.text) } // prosa
     }
+    const tapado = taparCostos(datos, SON_DE_COMPRA.has(tool) ? '/purchase-orders/' : '')
     const nombres = new Set<string>()
-    conTextos(datos, (texto, llave) => {
-      if (SON_NOMBRES.test(llave) && texto.includes('$')) nombres.add(texto)
+    conTextos(tapado, (texto, llave) => {
+      if (SE_QUEDAN.test(llave) && texto.includes('$')) nombres.add(texto)
       return texto
     })
     const frase = (texto: string, llave: string) => enFrases(texto, llave, [...nombres])
-    const nuevo = JSON.stringify(conTextos(taparCostos(datos, SON_DE_COMPRA.has(tool) ? '/purchase-orders/' : ''), frase), null, 2)
+    const nuevo = JSON.stringify(conTextos(tapado, frase), null, 2)
     return nuevo === item.text ? item : { ...item, text: nuevo }
   })
   return { ...r, content }

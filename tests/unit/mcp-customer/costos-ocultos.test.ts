@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import { CON_SU_PROPIO_PERMISO, LO_DICEN_EN_UNA_FRASE, PIDEN_VER_COSTOS } from '@/mcp/costosOcultos'
+import { LLAVES_DE_COSTO } from '@/lib/costosOcultos'
 import { text } from '@/mcp/respond'
 import type { McpScope } from '@/mcp/scope'
 
@@ -88,6 +89,45 @@ it('🔴 el nombre de un producto que trae un importe se queda: con él se disti
     change: confirma.change,
     message: 'Esto ajustará el stock de "Vale $100": 4 + 2 → 6. Cuesta (oculto).',
   })
+})
+
+it('🔴 el valor de lo que queda de un lote también es costo (Codex r3 #1)', async () => {
+  const lotes = { ok: true, lotes: [{ lote: 'B1', remanente: 3, costoUnitario: 12.5, valeHoy: 37.5 }] }
+  expect(await contesta('stock_batches', lotes, { venueId: NO_VE })).toEqual({
+    ok: true,
+    lotes: [{ lote: 'B1', remanente: 3, costoUnitario: null, valeHoy: null }],
+  })
+})
+
+it('🔴 el motivo que escribió una persona se queda; el que anota solo el sistema al corregir un costo, no (Codex r3 #3)', async () => {
+  const movimientos = [
+    { reason: 'Promoción de venta de $350 a $280' },
+    { reason: 'Corrección de costo: lo que había valía $16.00 y ahora vale $10.00' },
+  ]
+  expect(await contesta('get_inventory_movements', { movimientos }, { venueId: NO_VE })).toEqual({
+    movimientos: [movimientos[0], { reason: 'Corrección de costo' }],
+  })
+  expect(await contesta('get_inventory_movements', { movimientos }, { venueId: VE })).toEqual({ movimientos })
+})
+
+/** Una llave nueva que lee un costo con otro nombre (`valeHoy: b.remainingValue`) no suena a costo: aquí truena. */
+it('🔴 ninguna herramienta entrega un costo con una llave que no se tapa', () => {
+  const lee = new RegExp(`\\.(${[...LLAVES_DE_COSTO].join('|')})\\b`)
+  // Traen el costo adentro, con su nombre o en una frase que ya se limpia.
+  const DENTRO = ['procurement:from', 'recipes:rawMaterial', 'recipes:mensaje', 'recipes:receta']
+  const dir = path.join(__dirname, '../../../src/mcp/tools')
+  const sueltas = fs
+    .readdirSync(dir)
+    .filter(f => !/accounting|masterCatalog|merchant|fiscal|crm/.test(f))
+    .flatMap(f =>
+      fs
+        .readFileSync(path.join(dir, f), 'utf8')
+        .split('\n')
+        .map(linea => /^\s*([A-Za-z_]\w*): (.+)/.exec(linea))
+        .filter(m => m && lee.test(m[2]) && !LLAVES_DE_COSTO.has(m[1]))
+        .map(m => `${f.replace('.ts', '')}:${m![1]}`),
+    )
+  expect(sueltas.filter(x => !DENTRO.includes(x))).toEqual([])
 })
 
 it('🔴 en una orden de compra el total es costo; en una venta, no', async () => {

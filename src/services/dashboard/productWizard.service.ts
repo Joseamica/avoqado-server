@@ -8,7 +8,7 @@ import { createRecipe, createRecipeEnTx, findAndLockRecipeGraphByProductV1, upda
 import { acquireRecipeCostGraphVenueLockV1 } from './recipe-cost-graph-lock'
 import type { CreateRecipeDto, EditProductWithInventoryDto, UpdateRecipeDto } from '@/schemas/dashboard/inventory.schema'
 import { setProductInventoryMethod, InventoryMethod } from './productInventoryIntegration.service'
-import { ensureQuantityInventoryRow, isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from './quantityInventoryRow'
+import { costoGuardadoError, ensureQuantityInventoryRow, isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from './quantityInventoryRow'
 import { productoLlevaInventario } from './productoLlevaInventario'
 import logger from '@/config/logger'
 import { logAction } from './activity-log.service'
@@ -585,6 +585,8 @@ export async function editProductWithInventory(
                 const datos = ({ id, portionYield, prepTime, cookTime, notes, lines }: NonNullable<typeof expectedRecipe> | typeof hoy) =>
                   JSON.stringify([id, portionYield, prepTime, cookTime, notes, firmaDeRenglones(lines)])
                 if (!expectedRecipe || datos(hoy) !== datos(expectedRecipe)) throw productoCambioError()
+                // El primer costo pudo llegar mientras se guardaba (Codex r3 #2).
+                if (!veCostos && Number(hoy.totalCost) !== 0) throw costoGuardadoError()
                 await tx.recipe.delete({ where: { id: hoy.id } })
                 receta = { accion: 'RECIPE_DELETED', id: hoy.id }
               }
@@ -838,10 +840,11 @@ export async function switchInventoryMethod(
   productId: string,
   newMethod: InventoryMethod,
   db?: Prisma.TransactionClient,
+  veCostos = true,
 ): Promise<{ success: true; newMethod: InventoryMethod; message: string }> {
   // Con `db`, dentro de la transacción del llamador (el paso 3 del asistente): si algo falla después,
   // la receta sigue ahí.
-  if (!db) return prisma.$transaction(tx => switchInventoryMethod(venueId, productId, newMethod, tx))
+  if (!db) return prisma.$transaction(tx => switchInventoryMethod(venueId, productId, newMethod, tx, veCostos))
 
   const product = await db.product.findUnique({ where: { id: productId }, select: { venueId: true } })
   if (!product) {
@@ -873,7 +876,9 @@ export async function switchInventoryMethod(
     await pedirCuadreAlVolverACantidad(db, productId)
     // Switching TO QUANTITY: Remove existing recipe (lines first: foreign key)
     await db.recipeLine.deleteMany({ where: { recipe: { productId } } })
-    await db.recipe.deleteMany({ where: { productId } })
+    // Quien no ve costos sólo se lleva una receta en $0: el primer costo pudo llegar mientras se guardaba (Codex r3 #2).
+    await db.recipe.deleteMany({ where: { productId, ...(veCostos ? {} : { totalCost: 0 }) } })
+    if (!veCostos && (await db.recipe.count({ where: { productId } })) > 0) throw costoGuardadoError()
   }
   await ensureQuantityInventoryRow(db, updated)
 

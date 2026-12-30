@@ -392,7 +392,7 @@ export async function switchInventoryMethod(req: Request, res: Response, next: N
       })
     }
 
-    const result = await productWizardService.switchInventoryMethod(venueId, productId, inventoryMethod)
+    const result = await productWizardService.switchInventoryMethod(venueId, productId, inventoryMethod, undefined, await veLosCostos(req))
 
     res.json({
       success: true,
