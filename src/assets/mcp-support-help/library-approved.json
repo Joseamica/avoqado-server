@@ -1272,7 +1272,7 @@
       ]
     },
     "dashboard/menu/gestionar-productos": {
-      "sha256": "1fd2c4b450bf94c6c5292ffac191f23f1bd16a3be1d3728a044985e45087fa18",
+      "sha256": "47a17e1469206f0a36562dd1b3f10015d9f0fd0aa177ecf6f974d20c24043917",
       "requiredPermissions": [
         "menu:create"
       ]
