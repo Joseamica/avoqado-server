@@ -4177,6 +4177,26 @@ async function reciboParaElCliente(payment: { id: string; receiptUrl: string | n
 }
 
 /**
+ * Lo que ve quien acaba de pagar: su recibo y su tarjeta (sólo los últimos 4), en una liga y en la página de cobro del negocio
+ * (hz:3e3883b6:D6). Antes de COMPLETED, `null`: no se enseña la tarjeta de un cobro que sigue en camino.
+ */
+export async function pagoParaElCliente(session: Pick<CheckoutSession, 'sessionId' | 'paymentId' | 'status'>) {
+  if (session.status !== 'COMPLETED') return null
+  const p = await prisma.payment.findFirst({
+    where: pagoDeLaSesion(session),
+    select: { id: true, receiptUrl: true, cardBrand: true, maskedPan: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return (
+    p && {
+      receiptUrl: await reciboParaElCliente(p),
+      cardBrand: p.cardBrand,
+      last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
+    }
+  )
+}
+
+/**
  * Gets the status of a checkout session (for polling after 3DS)
  */
 export async function getSessionStatus(shortCode: string, sessionId: string) {
@@ -4206,29 +4226,6 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     throw new BadRequestError('Sesión no pertenece a esta liga de pago')
   }
 
-  // After completion, look up the Payment that finalize created — gives the
-  // customer-checkout success page the data it needs for the "Ver recibo"
-  // link + the masked card line ("Visa •••• 4242"). We don't expose it
-  // before status === COMPLETED to avoid leaking partial card details from
-  // an in-flight charge.
-  let payment: { receiptUrl: string | null; cardBrand: string | null; last4: string | null } | null = null
-  if (session.status === 'COMPLETED') {
-    const p = await prisma.payment.findFirst({
-      where: pagoDeLaSesion(session),
-      select: { id: true, receiptUrl: true, cardBrand: true, maskedPan: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    if (p) {
-      payment = {
-        receiptUrl: await reciboParaElCliente(p),
-        cardBrand: p.cardBrand,
-        // maskedPan is stored as ************4242 — extract the last 4 for
-        // the UI so the customer-facing page doesn't have to parse it.
-        last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
-      }
-    }
-  }
-
   return {
     sessionId: session.sessionId,
     status: session.status,
@@ -4237,7 +4234,7 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
     redirectUrl: session.paymentLink?.redirectUrl,
-    payment,
+    payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
     variant: await tallaDeLaSesion(session),
   }

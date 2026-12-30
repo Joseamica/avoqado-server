@@ -1651,6 +1651,22 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     })
   })
 
+  it('🔴 ya pagó: la página le da su recibo, el mismo cada vez que consulta (hz:3e3883b6:D6)', async () => {
+    const antes = process.env.FRONTEND_URL
+    process.env.FRONTEND_URL = 'https://dashboard.test'
+    try {
+      const id = await abrir()
+      await pagar(id)
+      const recibos = [await getVenueCheckoutSessionStatus(slug, id), await getVenueCheckoutSessionStatus(slug, id)].map(
+        r => r.payment?.receiptUrl,
+      )
+      const { accessKey } = await prisma.digitalReceipt.findFirstOrThrow({ where: { paymentId: (await sesion(id)).paymentId! } })
+      expect(recibos).toEqual(Array(2).fill(`https://dashboard.test/receipts/public/${accessKey}`))
+    } finally {
+      process.env.FRONTEND_URL = antes
+    }
+  })
+
   it('🔴 al consultar su pago, el cliente recupera la ficha que el SERVIDOR encontró después; ya cobrado, no se enseña el número', async () => {
     const id = await enDuda()
     const consultar = async () => (await getVenueCheckoutSessionStatus(slug, id)) as { status: string; mpPaymentId?: string | null }

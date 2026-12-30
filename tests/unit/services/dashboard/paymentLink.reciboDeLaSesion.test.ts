@@ -21,6 +21,7 @@ import {
   sendPaymentLinkReceiptEmail,
   sendPaymentLinkReceiptWhatsapp,
 } from '../../../../src/services/dashboard/paymentLink.service'
+import { getVenueCheckoutSessionStatus } from '../../../../src/services/dashboard/venueCheckout.service'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { sendReceiptWhatsApp } from '@/services/whatsapp.service'
 import emailService from '@/services/email.service'
@@ -90,6 +91,35 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
     expect(prismaMock.payment.findFirst.mock.calls[0][0]?.where).toEqual({ processorId: 'pi_123' })
     expect(mockGenerar).not.toHaveBeenCalled()
     expect(r.payment).toEqual({ receiptUrl: 'https://pay.stripe.com/receipts/x', cardBrand: 'visa', last4: '4242' })
+  })
+
+  // hz:3e3883b6:D6: la página de cobro del negocio (sin liga) buscaba el pago como si siempre fuera de Stripe.
+  describe('la página de cobro del negocio', () => {
+    const consultar = (session: Partial<typeof sesionMP> | { paymentId: null; sessionId: string }, pago: object) => {
+      prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-1' } as any)
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce({
+        ...sesionMP,
+        ecommerceMerchant: { venueId: 'venue-1' },
+        ...session,
+      } as any)
+      prismaMock.payment.findFirst.mockResolvedValueOnce({ ...pagoMP, ...pago } as any)
+      return getVenueCheckoutSessionStatus('estetica', session.sessionId ?? sesionMP.sessionId)
+    }
+
+    it('🔴 Mercado Pago: encuentra el pago por la sesión y da el recibo de Avoqado', async () => {
+      mockGenerar.mockResolvedValueOnce({ accessKey: 'ak-5' })
+      const r = await consultar({}, {})
+      expect(prismaMock.payment.findFirst.mock.calls[0][0]?.where).toEqual({ id: 'pay-mp-1' })
+      expect(r.payment).toEqual({ receiptUrl: `${FRONTEND}/receipts/public/ak-5`, cardBrand: null, last4: null })
+    })
+
+    it('Stripe: conserva su recibo y su tarjeta', async () => {
+      const deStripe = { receiptUrl: 'https://pay.stripe.com/receipts/x', cardBrand: 'visa', maskedPan: '************4242' }
+      const r = await consultar({ sessionId: 'pi_123', paymentId: null }, deStripe)
+      expect(prismaMock.payment.findFirst.mock.calls[0][0]?.where).toEqual({ processorId: 'pi_123' })
+      expect(mockGenerar).not.toHaveBeenCalled()
+      expect(r.payment).toEqual({ receiptUrl: 'https://pay.stripe.com/receipts/x', cardBrand: 'visa', last4: '4242' })
+    })
   })
 
   it('si el recibo no se puede generar, el estado no falla: el recibo queda «no disponible»', async () => {

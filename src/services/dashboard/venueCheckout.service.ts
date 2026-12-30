@@ -36,6 +36,7 @@ import {
   mapStripeCardBrandToEnum,
   enviarCobroDeMercadoPago,
   fichaPorPagar,
+  pagoParaElCliente,
   type PagoDeMercadoPago,
 } from '@/services/dashboard/paymentLink.service'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
@@ -377,6 +378,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     where: { sessionId },
     select: {
       sessionId: true,
+      paymentId: true,
       mpPaymentId: true,
       status: true,
       amount: true,
@@ -391,22 +393,6 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     throw new NotFoundError('Sesión de pago no encontrada')
   }
 
-  let payment: { receiptUrl: string | null; cardBrand: string | null; last4: string | null } | null = null
-  if (session.status === 'COMPLETED') {
-    const p = await prisma.payment.findFirst({
-      where: { processorId: sessionId },
-      select: { receiptUrl: true, cardBrand: true, maskedPan: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    if (p) {
-      payment = {
-        receiptUrl: p.receiptUrl,
-        cardBrand: p.cardBrand,
-        last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
-      }
-    }
-  }
-
   return {
     sessionId: session.sessionId,
     status: session.status,
@@ -414,7 +400,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     currency: session.currency,
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
-    payment,
+    payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
   }
 }
