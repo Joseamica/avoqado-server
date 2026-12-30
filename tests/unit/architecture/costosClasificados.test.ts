@@ -2,8 +2,7 @@
  * «Ver costos y márgenes» (hz:e255fb63:D1): todo nombre de campo que suene a costo o ganancia está tapado o dicho aquí por qué no. Si truena:
  * ¿sale en una respuesta y dice lo que cuesta algo o lo que se le gana? A `LLAVES_DE_COSTO` (`src/lib/costosOcultos.ts`). ¿No? Aquí, con su razón.
  */
-import { execFileSync } from 'child_process'
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { IMPORTES_DE_COMPRA, LLAVES_DE_COSTO, taparCostos } from '@/lib/costosOcultos'
 
 const AJENAS: Record<string, string[]> = {
@@ -95,6 +94,12 @@ const FUERA =
 const SUENA = /[Cc]ost(?!umer)|[Cc]osto|[Mm]argin|[Pp]rofit|[Mm]arkup|[Cc]ogs|COGS/
 const conMayusculas = (k: string) => k.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase())
 
+/** Sin `git`: donde corren las pruebas no siempre está el repositorio. */
+const fuentes = (carpeta: string) =>
+  readdirSync(carpeta, { recursive: true, encoding: 'utf8' })
+    .filter(f => f.endsWith('.ts'))
+    .map(f => `${carpeta}/${f}`)
+
 function nombres(): Map<string, string> {
   const vistos = new Map<string, string>()
   const anotar = (k: string, donde: string) => {
@@ -104,8 +109,7 @@ function nombres(): Map<string, string> {
     const campo = /^ {2}(\w+)\s+(Decimal|Int|Float|Json)\b/.exec(linea)
     if (campo) anotar(campo[1], 'prisma/schema.prisma')
   }
-  const archivos = execFileSync('git', ['ls-files', 'src/services', 'src/controllers', 'src/mcp/tools'], { encoding: 'utf8' })
-  for (const f of archivos.split('\n').filter(x => x.endsWith('.ts') && !FUERA.test(x)))
+  for (const f of ['src/services', 'src/controllers', 'src/mcp/tools'].flatMap(fuentes).filter(x => !FUERA.test(x)))
     for (const m of readFileSync(f, 'utf8').matchAll(/\b([a-zA-Z_]\w*)\??:/g)) anotar(m[1], f)
   return vistos
 }
@@ -124,7 +128,7 @@ it('🔴 cada frase del sistema que dice un costo sale sin él', () => {
   ]
   expect(motivos).toHaveLength(4)
   for (const reason of motivos) expect(taparCostos({ reason }, '')).toEqual({ reason: 'Corrección de costo' })
-  const enOtroLado = execFileSync('git', ['grep', '-lF', '`Corrección de costo:', '--', 'src'], { encoding: 'utf8' }).trim().split('\n')
+  const enOtroLado = fuentes('src').filter(f => readFileSync(f, 'utf8').includes('`Corrección de costo:'))
   expect(enOtroLado.filter(f => f !== 'src/lib/costosOcultos.ts').sort()).toEqual([
     'src/services/dashboard/fifoBatch.service.ts',
     'src/services/inventory/deudaConValor.ts',
@@ -154,6 +158,7 @@ it('🔴 todo importe que contestan las compras está tapado, o se dice aquí qu
     ],
     ...['liveRemainingTotal', 'receivedTotal', 'retainedRemainingTotal', 'priceScore', 'priceWeight', 'totalScore'],
     'valorPagado', // interno: corrige la deuda
+    'variantValues', // la talla y el color de la etiqueta (D14)
     ...['pricing', 'pricingId', 'replacesPricingId', 'price', 'precio'], // `price`: de venta en la etiqueta (D11 aparte), o una huella interna; `precio`: `set_supplier_price` la pide
   ]
   const archivos = ['purchaseOrder', 'purchaseOrderOnOrder', 'purchaseOrderWorkflow', 'supplier']
