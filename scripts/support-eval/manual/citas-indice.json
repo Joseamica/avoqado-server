@@ -5899,6 +5899,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
         "pagina": "windows/cobro/agregar-propina",
         "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
@@ -5917,6 +5921,10 @@
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
         "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/WaitingForCustomerScreen.kt": [
@@ -12047,6 +12055,16 @@
         "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/loYaPagadoDeLaReserva.ts": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/preguntaDelAnticipo.ts": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
@@ -13423,6 +13441,10 @@
         "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
         "pagina": "tpv/cobro/terminal-ocupada",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       },
@@ -13717,6 +13739,10 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
       {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
         "pagina": "tpv/cobro/terminal-ocupada",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       }
@@ -13956,6 +13982,10 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cobropropio/TextosDelChip.kt": [
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
         "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       }
     ],
@@ -14219,12 +14249,6 @@
         "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
-    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonDeclineDetection.kt": [
-      {
-        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
-      }
-    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonRecoveryContent.kt": [
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14232,11 +14256,17 @@
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
         "pagina": "tpv/cobro/terminal-ocupada",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CancelarDesdeElError.kt": [
+      {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
@@ -14249,6 +14279,10 @@
         "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
         "pagina": "tpv/cobro/terminal-ocupada",
         "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       }
@@ -14256,7 +14290,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt": [
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt": [
@@ -14278,6 +14312,10 @@
       },
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
+        "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
         "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       }
     ],
@@ -14322,7 +14360,7 @@
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
         "pagina": "tpv/cobro/terminal-ocupada",
@@ -15204,7 +15242,7 @@
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
         "pagina": "tpv/cobro/terminal-ocupada",
@@ -15350,7 +15388,7 @@
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
       },
       {
         "pagina": "tpv/cobro/terminal-ocupada",
