@@ -225,10 +225,15 @@ export async function processorDataDeDevoluciones(venueId: string, ids: string[]
 }
 
 /**
- * hz:42319dbd:D4: la devolución de un cobro en línea no guarda su comercio, así que su alcance contable (`includeInAccounting`) es el de
- * su cobro: la raíz de la cadena o el original, como en `sqlDeLasDevoluciones` de los libros. Devolución → interruptor, sólo si lo hay.
+ * hz:42319dbd:D2: las devoluciones de cobros de Mercado Pago, que traen la comisión que regresó. Devolución → ¿entra a las pólizas?: sigue
+ * a su venta. La fila no guarda el comercio, así que se lee en su cobro; si el dueño lo excluyó pero la venta ya está en el libro, la
+ * devolución entra para anularla. Las de otros procesadores no salen aquí (hz:42319dbd:D4).
  */
-export async function alcanceDelCobroOriginal(venueId: string, processorDataDe: Map<string, unknown>): Promise<Map<string, boolean>> {
+export async function devolucionesDeMercadoPago(
+  venueId: string,
+  { organizationId, rfc }: { organizationId: string; rfc: string },
+  processorDataDe: Map<string, unknown>,
+): Promise<Map<string, boolean>> {
   const cobroDe = new Map<string, string>()
   for (const [id, pd] of processorDataDe) {
     const { rootPaymentId, originalPaymentId } = (pd ?? {}) as { rootPaymentId?: unknown; originalPaymentId?: unknown }
@@ -238,17 +243,21 @@ export async function alcanceDelCobroOriginal(venueId: string, processorDataDe: 
   if (cobroDe.size === 0) return new Map()
   const ids = [...new Set(cobroDe.values())]
   const cobros = await prisma.payment.findMany({
-    where: { venueId, id: { in: ids } },
-    select: {
-      id: true,
-      merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-      ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-    },
+    where: { venueId, id: { in: ids }, processor: 'mercadopago' },
+    select: { id: true, ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } } },
     take: ids.length,
     orderBy: { id: 'asc' },
   })
-  const incluir = new Map(
-    cobros.map(c => [c.id, c.merchantAccount?.fiscalConfig?.includeInAccounting ?? c.ecommerceMerchant?.fiscalConfig?.includeInAccounting]),
-  )
-  return new Map([...cobroDe].flatMap(([id, cobro]) => (typeof incluir.get(cobro) === 'boolean' ? [[id, incluir.get(cobro)!]] : [])))
+  const entra = new Map(cobros.map(c => [c.id, c.ecommerceMerchant?.fiscalConfig?.includeInAccounting !== false]))
+  const excluidos = cobros.filter(c => !entra.get(c.id)).map(c => `pay:${c.id}:v1`)
+  if (excluidos.length > 0) {
+    const yaContabilizadas = await prisma.journalEntry.findMany({
+      where: { organizationId, rfc, idempotencyKey: { in: excluidos }, status: 'POSTED' },
+      select: { sourceId: true },
+      take: excluidos.length,
+      orderBy: { id: 'asc' },
+    })
+    for (const { sourceId } of yaContabilizadas) if (sourceId) entra.set(sourceId, true)
+  }
+  return new Map([...cobroDe].filter(([, cobro]) => entra.has(cobro)).map(([id, cobro]) => [id, entra.get(cobro)!]))
 }

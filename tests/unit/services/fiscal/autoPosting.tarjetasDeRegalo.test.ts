@@ -90,11 +90,8 @@ describe('generatePoliciesForVenue · tarjetas de regalo', () => {
         },
       }),
     ]
-    // La página, sus `processorData` y el comercio del cobro original (hz:42319dbd:D4): el de efectivo no tiene.
-    p.payment.findMany
-      .mockResolvedValueOnce(refunds)
-      .mockResolvedValueOnce(refunds)
-      .mockResolvedValueOnce([{ id: 'cash', merchantAccount: null, ecommerceMerchant: null }])
+    // La página, sus `processorData` y cuáles son de un cobro de Mercado Pago (hz:42319dbd:D2): ninguna.
+    p.payment.findMany.mockResolvedValueOnce(refunds).mockResolvedValueOnce(refunds).mockResolvedValueOnce([])
     expect(await generatePoliciesForVenue('v1')).toMatchObject({ candidates: 2, posted: 0, skipped: 2, pendientesDeRevision: 0 })
     expect(postJournalEntry).not.toHaveBeenCalled()
   })

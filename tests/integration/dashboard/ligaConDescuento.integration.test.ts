@@ -588,6 +588,16 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       expect(fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0 })
       expect(revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 11600 })
     })
+
+    it('🔴 el dueño excluye el comercio con la venta ya en el libro: su devolución entra y la anula (Codex r3 #2)', async () => {
+      const cobro = await pagada('mercadopago')
+      expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218 })
+      await prisma.merchantFiscalConfig.updateMany({ where: { ecommerceMerchantId: w.canal }, data: { includeInAccounting: false } })
+      await devolver(cobro.id, 105000)
+      const { saldos } = await saldosDelLibro()
+      expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
+      expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
+    })
   })
 
   it('por Stripe no se calcula: ahí se lee, y sin leerla sigue en 0', async () => {

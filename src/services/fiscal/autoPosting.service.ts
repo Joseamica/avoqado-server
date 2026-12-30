@@ -12,7 +12,7 @@ import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, type OrdenParaIva, type RenglonParaIva } from './ivaDeOrden'
 import { esDevolucionASaldoAFavor, paymentInFiscalScope, metodoParaAlcanceFiscal } from './fiscalScope'
 import { generateCogsPolicyForVenue } from './cogs.service'
-import { alcanceDelCobroOriginal, ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
+import { devolucionesDeMercadoPago, ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
 import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } from './exclusionContable'
 import logger from '../../config/logger'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
@@ -164,6 +164,9 @@ export function buildRefundLines(
   p: PaymentRow,
   acct: (m: string) => string,
   processorData?: unknown,
+  // hz:42319dbd:D2: la devolución de un centavo que completa un cobro de Mercado Pago regresa más comisión que lo devuelto: el banco recibe
+  // la diferencia. En los demás sigue siendo una anomalía: su venta (comisión > cobro) tampoco se asienta.
+  bancoRecibe = false,
 ): { lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] } | null {
   const rG = Math.abs(toCents(p.amount))
   const rT = Math.abs(toCents(p.tipAmount))
@@ -174,9 +177,8 @@ export function buildRefundLines(
   // `ivaDeDevolucion` lea las dos formas del mapa congelado. Su respaldo usa la misma mezcla corregida de la venta.
   const { netCents, taxCents } = ivaDeDevolucion(p.id, rG, processorData, mezclaDesdeTasas(grossByRateFromOrder(p.order)))
   const isCash = p.method === PaymentMethod.CASH
-  // hz:42319dbd:D2: negativo en la devolución de un centavo que completa un cobro de Mercado Pago: regresa más comisión que lo devuelto y
-  // el banco recibe la diferencia.
   const refundCents = rG + rT - rF
+  if (refundCents < 0 && !bancoRecibe) return null
 
   const lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] = []
   if (netCents > 0) lines.push({ ledgerAccountId: acct('SALES_RETURN'), debitCents: netCents, creditCents: 0 })
@@ -382,7 +384,7 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
-    const incluirCobroOriginal = await alcanceDelCobroOriginal(venueId, processorDataDeAjustes)
+    const deMercadoPago = await devolucionesDeMercadoPago(venueId, scope, processorDataDeAjustes)
 
     const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
     for (const p of eligible) {
@@ -404,7 +406,7 @@ export async function generatePoliciesForVenue(
       const merchantFlag =
         p.merchantAccount?.fiscalConfig?.includeInAccounting ??
         p.ecommerceMerchant?.fiscalConfig?.includeInAccounting ??
-        incluirCobroOriginal.get(p.id)
+        deMercadoPago.get(p.id)
       // Una devolución es type=REFUND O cualquier pago con monto NEGATIVO (voids/ajustes legacy que el
       // read-model de ingresos también resta). Enrutar por SIGNO evita contar un negativo como venta positiva.
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
@@ -435,7 +437,9 @@ export async function generatePoliciesForVenue(
         if (comision === 'SIN_CALCULAR') base.costoSinCalcular++
         continue
       }
-      const built = isRefund ? buildRefundLines(p, acct, processorDataDeAjustes.get(p.id)) : buildSaleLines(p, acct)
+      const built = isRefund
+        ? buildRefundLines(p, acct, processorDataDeAjustes.get(p.id), deMercadoPago.has(p.id))
+        : buildSaleLines(p, acct)
       if (!built) {
         base.skipped++ // anomalía no balanceable (ej. comisión > cobro)
         continue

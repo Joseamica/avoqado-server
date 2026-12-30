@@ -248,7 +248,7 @@ describe('estado de resultados con el cargador de libros real', () => {
     const sql = (tx.$queryRaw.mock.calls.map(c => c[0] as Prisma.Sql).find(s => s.sql.includes('WITH ORDINALITY')) as Prisma.Sql).sql
     expect(sql).toContain(`COALESCE(p."processorData" ->> 'rootPaymentId', p."processorData" ->> 'originalPaymentId')`)
     expect(sql).toContain('"MerchantFiscalConfig"')
-    // Minor 13 (S10) y hz:42319dbd:D4: la subconsulta sólo se calcula para las devoluciones a saldo a favor o sin comercio propio.
+    // Minor 13 (S10) y hz:42319dbd:D2: la subconsulta sólo se calcula para las devoluciones a saldo a favor o sin comercio propio.
     expect(sql).toMatch(
       /CASE WHEN COALESCE\(p\."merchantAccountId", p\."ecommerceMerchantId"\) IS NOT NULL AND NOT EXISTS \(SELECT 1 FROM "VenueTenderType" sc_t [^)]*'STORE_CREDIT'\) THEN NULL ELSE \(SELECT coalesce\(mfc\."includeInAccounting"/,
     )
