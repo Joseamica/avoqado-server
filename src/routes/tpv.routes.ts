@@ -3644,6 +3644,35 @@ router.post(
 
 /**
  * @openapi
+ * /tpv/venues/{venueId}/payments/{paymentId}/customer:
+ *   get:
+ *     tags:
+ *       - TPV - Payments
+ *     summary: De quién es un cobro
+ *     description: >
+ *       El cliente de la venta, para mandarle su ticket sin volver a escribir su correo o su teléfono. `customer` es null si la venta no
+ *       tiene cliente o si este cobro no pagó la cuenta entera (se dividió o falta una parte): ahí el cliente de la cuenta puede no ser
+ *       quien pagó.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *       - { name: paymentId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: "{ success, customer }"
+ *       404:
+ *         description: El cobro no existe o no es de esta sucursal
+ */
+router.get(
+  '/venues/:venueId/payments/:paymentId/customer',
+  authenticateTokenMiddleware,
+  checkPermission('orders:read'),
+  paymentController.getPaymentCustomer,
+)
+
+/**
+ * @openapi
  * /tpv/venues/{venueId}/payments/{paymentId}/receipt:
  *   get:
  *     tags:

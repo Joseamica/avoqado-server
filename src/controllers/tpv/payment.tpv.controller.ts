@@ -4,6 +4,7 @@ import { customerAttributionActorForRecordedPayment } from '../../middlewares/cu
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 
 import * as paymentTpvService from '../../services/tpv/payment.tpv.service'
+import { clienteDelCobro } from '../../services/tpv/clienteDelCobro.service'
 import * as saleVerificationService from '../../services/tpv/sale-verification.service'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
@@ -344,6 +345,15 @@ export async function sendPaymentReceipt(req: Request, res: Response, next: Next
       receiptId: receipt.id,
       message: 'Recibo enviado exitosamente',
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** hz:20bf198f:D8 · De quién es este cobro, para mandarle su ticket sin volver a escribir su correo o su teléfono. `null` = no se sabe. */
+export async function getPaymentCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.status(200).json({ success: true, customer: await clienteDelCobro(req.params.venueId, req.params.paymentId) })
   } catch (error) {
     next(error)
   }
