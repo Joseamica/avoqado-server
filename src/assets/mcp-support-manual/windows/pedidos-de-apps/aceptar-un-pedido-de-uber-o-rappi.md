@@ -48,7 +48,7 @@ En esa misma pantalla, *Me saturé* deja de recibir pedidos de esa app por 20 o 
 - «No se pudo confirmar el pedido con la app de delivery. Intenta de nuevo.»: toca *Aceptar* otra vez. Mientras diga «Falta aceptarlo…», no está aceptado.
 - «… está desconectada para esta tienda; reconéctala desde el panel.»: lo hace el dueño o un administrador en el panel.
 - Para que se acepten solos: en el panel, *Ventas* › *Delivery* › *Modo de aceptación* › *Automático*. Sólo el dueño o un administrador.
-- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …*. Sólo llegan los pedidos desde ese momento.
+- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …* y confirma con *Prender pantalla*. Sólo llegan los pedidos desde ese momento.
 - «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.
 - Mientras dejas lista la pantalla, o si tu plan no la incluye, revisa en la app de Uber Eats o Rappi los pedidos que esperan respuesta.
 - El pedido no sale en la pantalla: revísalo en la app de Uber Eats o Rappi y, en el panel, que el canal diga *Activo*.

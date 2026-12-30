@@ -155,6 +155,16 @@
       "ruta": "Con un abono no se puede cancelar (servidor)",
       "archivo": "avoqado-server/src/services/shared/orderCancelGuard.ts",
       "linea": 185
+    },
+    {
+      "ruta": "Cancelar le regresa al cliente el premio de sellos y los puntos canjeados",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 11308
+    },
+    {
+      "ruta": "Un Pago rápido crea una venta sin productos: no descuenta existencias",
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 6227
     }
   ],
   "aparato": {

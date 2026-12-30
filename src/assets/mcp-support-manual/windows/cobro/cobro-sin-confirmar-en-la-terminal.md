@@ -42,7 +42,7 @@ Si la terminal no contesta, espera sin cobrar de otra forma: el POS deja de espe
 
 ## Problemas frecuentes
 
-- Si sale un aviso que termina en «Puedes volver a cobrar. Si el banco lo aprueba tarde, se registra solo y te avisamos.», no consta que se cobró, pero el banco todavía puede aprobarlo. Mira *Pagos* en la terminal y pregúntale al cliente si le llegó el cargo. Si sale aprobado o le llegó, no cobres otra vez, tampoco en efectivo; si no hay nada, toca *Reintentar*.
+- Si sale un aviso que termina en «Puedes volver a cobrar. Si el banco lo aprueba tarde, se registra solo y te avisamos.», no consta que se cobró, pero el banco todavía puede aprobarlo. Mira *Pagos* en la terminal y *Ventas* en la caja (si tu puesto tiene «Ventas»), y pregúntale al cliente si le llegó el cargo. Si sale aprobado o le llegó, no cobres otra vez, tampoco en efectivo; si no hay nada, toca *Reintentar*.
 - Si la terminal dice aprobado y pasan varios minutos sin que se registre, no lo cobres otra vez: una persona de soporte tiene que revisarlo.
 - Si aparece *Cancelar la venta* y ya no la vas a cobrar, tócalo: pide cancelar el cobro y, si la venta se creó en ese cobro, también la venta, lo que pide además el permiso de cancelar ventas sin cobrar. Puede quedar pendiente o resultar cobrado: no la cobres otra vez mientras no conste, y si queda pendiente, una persona tiene que revisarla. Si consta que no se cobró, una mesa o una cuenta que ya existía sigue abierta; si la terminal sí cobró, ese pago se queda en la cuenta: queda pagada o con lo que falte.
 - Si aparece «Esta venta tiene un cobro pendiente de confirmar.», otra terminal tampoco sirve: toca *Revisar ese cobro* si aparece.

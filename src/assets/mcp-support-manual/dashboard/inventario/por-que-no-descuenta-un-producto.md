@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - el inventario no se descuenta cuando vendo
   - no bajan las piezas
@@ -27,17 +27,17 @@ keywords:
 
 ## Antes de empezar
 
-Lo más común es que ese producto no esté contando piezas: en el panel lo ves en segundos y se puede prender. Esta guía es para productos que cuentas por pieza o por kilo. Si lleva receta, bajan sus ingredientes y no el producto: eso se revisa aparte, en la receta.
+Lo más común es que ese producto no esté contando piezas, y eso se prende. Esta guía es para lo que cuentas por pieza o por kilo. Si lleva receta, bajan sus ingredientes y no el producto: eso se revisa aparte, en la receta. Para prender el conteo en un producto que ya existe necesitas el plan Premium y los permisos *Editar productos y categorías* y *Editar productos e insumos del inventario*.
 
 Antes de escribir o corregir piezas, conecta a internet todas tus cajas y confirma en *Ventas* › *Historial de ventas* que ya subieron sus ventas: la que falte se descuenta al llegar y tu número queda mal. Cuenta cuando nadie esté vendiendo ese producto y no haya cuentas abiertas con él.
 
 ## Pasos
 
 1. En la barra lateral, abre el menú de tu catálogo (*Menú* o *Catálogo*, según tu giro), entra a *Productos* y toca el filtro *Inventario* › *Sin inventario*. Los que salgan no descuentan piezas propias.
-2. Para prenderlo, toca el producto, abre *Inventario* y elige *Seguimiento de Cantidad*. Hacerlo aquí en un producto que ya existe es del plan Premium.
-3. Escribe *Stock Inicial* (las piezas que tienes hoy) y *Costo por Unidad*, y toca *Guardar*. Lo que ya vendiste no se descuenta hacia atrás.
+2. Para prenderlo, toca el producto, abre *Inventario* y elige *Seguimiento de Cantidad*.
+3. Escribe *Stock Inicial* (las piezas que tienes hoy) y *Costo por Unidad*, y toca *Guardar*. Lo que ya vendiste no se descuenta. Si falla al guardar, abre otra vez el producto y revisa sus piezas antes de ajustarlas.
 4. Si el producto ya cuenta piezas (sale en *Por cantidad*), revisa la venta: sólo descuenta cuando la cuenta queda pagada completa.
-5. Para corregir el número, en los tres puntos del producto toca *Ajustar Stock*, escribe cuántas sumas o restas y su *Razón*, y toca *Guardar Ajuste*.
+5. Para corregir el número, en los tres puntos del producto toca *Ajustar Stock*, escribe cuántas sumas o restas y su *Razón*, y toca *Guardar Ajuste*. Si sale «Confirmar ajuste grande», revisa y toca *Confirmar y Guardar*.
 
 ## Problemas frecuentes
 

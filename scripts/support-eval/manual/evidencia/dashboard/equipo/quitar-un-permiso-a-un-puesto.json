@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-android/ es v2.25.87-157",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -31,13 +31,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/settings.json",
-      "linea": 643,
+      "linea": 644,
       "cita": "\"orders_cancel-unpaid\": \"Cancelar cuentas sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/settings.json",
-      "linea": 646,
+      "linea": 647,
       "cita": "\"orders_void\": \"Cancelar productos de una cuenta\","
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/lib/permissions.ts",
-      "linea": 144,
+      "linea": 145,
       "cita": "'orders:cancel-unpaid'"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/settings.json",
-      "linea": 645,
+      "linea": 646,
       "cita": "\"orders_comp\": \"Dar cortesía a una cuenta\","
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/prisma/schema.prisma",
-      "linea": 1339,
+      "linea": 1342,
       "cita": "managerPinOverrideEnabled"
     },
     {
@@ -129,12 +129,12 @@
     {
       "permiso": "settings:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 10547
+      "linea": 10583
     },
     {
       "permiso": "settings:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 10441
+      "linea": 10477
     }
   ],
   "plan": [],
@@ -143,7 +143,7 @@
     {
       "ruta": "/venues/:slug/settings/role-permissions",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 920
     }
   ],
   "aparato": {

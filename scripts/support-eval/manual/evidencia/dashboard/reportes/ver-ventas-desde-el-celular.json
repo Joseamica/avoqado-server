@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/ver-ventas-desde-el-celular",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 2,
       "archivo": "src/dashboard.tsx",
-      "linea": 461,
+      "linea": 474,
       "cita": "<SidebarTrigger className=\"-ml-1 shrink-0\" />"
     },
     {
       "paso": 2,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1192,
+      "linea": 1198,
       "cita": "title: t('sidebar:routes.home'),"
     },
     {
@@ -99,7 +99,7 @@
     {
       "permiso": "home:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 202
+      "linea": 203
     }
   ],
   "plan": [],
@@ -108,7 +108,7 @@
     {
       "ruta": "/venues/:slug/home",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 205
+      "linea": 206
     }
   ],
   "aparato": {

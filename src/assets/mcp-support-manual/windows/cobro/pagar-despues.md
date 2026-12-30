@@ -50,7 +50,7 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 
 ## Problemas frecuentes
 
-- No ves *Cuentas* en *Más*: puede estar escondida. Préndela en *Más* › *Ajustes* › *Personalizar menú*.
+- No ves *Cuentas* en *Más*: puede estar escondida. Préndela en *Más* › *Ajustes* › *Personalizar menú* y toca *Guardar*.
 - No puedes buscar al cliente, o sale «No tienes permiso para cobrar. Pídeselo a tu gerente.»: a tu puesto le falta ese permiso.
 - «Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente. …»: ya cobraste una parte desde el carrito, y lo que falta no se puede dejar a deber.
 - No encuentras la cuenta: *Buscar por folio...* sólo busca el número, no el nombre. En la terminal, *Cuentas por cobrar* sí busca por nombre o teléfono.

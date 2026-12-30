@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - le cobraron doble a un cliente con tarjeta
   - cobro doble
@@ -33,7 +33,7 @@ No devuelvas nada hasta ver en Avoqado dos cobros completos de la misma cuenta y
 
 ## Pasos
 
-1. En *Ventas* › *Transacciones*, toca las fechas y elige el día del cobro.
+1. En *Ventas* › *Transacciones*, toca las fechas y elige el día del cobro, a la hora de la sucursal. Si fue antes de las 4 a. m., búscalo en el día anterior.
 2. En la pestaña *Completadas*, busca los cobros de esa tarjeta: compara la hora, el *Total* y las cuatro últimas cifras, en *Forma de pago*.
 3. Abre la venta en *Ventas* › *Historial de ventas* y lee todo lo que sale en *Pagos*: tarjeta, efectivo, abonos y cualquier *Reembolso*.
 4. Compáralo con el total de la cuenta y las propinas. Si entre todos la pagaron, se dividió y no sobra nada. Si dos cobros la pagaron completa cada uno, sobra uno.

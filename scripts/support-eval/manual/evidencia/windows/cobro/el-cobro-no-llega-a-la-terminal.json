@@ -102,6 +102,11 @@
       "afirmacion": "La tarjeta necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
       "linea": 883
+    },
+    {
+      "afirmacion": "La venta ya mandada y sin confirmar no se cobra otra vez hasta confirmarla",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 172
     }
   ],
   "rutas": [
@@ -134,6 +139,11 @@
       "ruta": "Cuenta ya pagada: no se reintenta",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
       "linea": 243
+    },
+    {
+      "ruta": "«Estamos confirmando…» no es «Puedes volver a cobrar»: la caja sigue preguntando sola cada 5 s",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1179
     }
   ],
   "aparato": {

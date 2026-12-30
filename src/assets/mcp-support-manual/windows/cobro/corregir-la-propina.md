@@ -33,15 +33,16 @@ No se puede cambiar la propina de un cobro ya hecho, ni en el POS ni en el panel
 
 1. En *Ventas*, abre la venta, mira cuánto se cobró de propina y calcula la diferencia.
 2. Toca *Emitir reembolso*. Si dice *Este cobro fue con tarjeta*, brinca al paso 5. Si no, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
-3. Deja marcado *Incluir propina en el reembolso* y elige el *Motivo del reembolso*. Si sale *Reembolsar con*, mira qué está elegido: «Saldo a favor» se le abona al cliente y no se le da dinero.
-4. Toca *Reembolsar*. Cuando la venta ya muestre el reembolso, y sólo si no fue «Saldo a favor», entrégale el dinero por el mismo medio con que pagó o el que elegiste. Aquí terminas.
-5. Con tarjeta de la terminal, toca *Abrir en la terminal*. En la PAX que cobró, toca *Reembolsar*, activa *Reembolso parcial*, borra el importe que ya aparece en *Monto* y escribe sólo la diferencia.
+3. Deja marcado *Incluir propina en el reembolso* y elige el *Motivo del reembolso*. Si sale *Reembolsar con*, mira qué dice: «Saldo a favor» y «Regresar a la tarjeta» (la de regalo) se abonan solos.
+4. Toca *Reembolsar*. Con «Saldo a favor» o «Regresar a la tarjeta» no entregues dinero. Si no, cuando la venta ya muestre el reembolso, dáselo por el medio con que pagó o el que elegiste. Aquí terminas.
+5. Si cobró una Nexgo, no sigas: sólo devuelve todo (lee abajo). Si fue una PAX, toca *Abrir en la terminal* y ahí *Reembolsar*, activa *Reembolso parcial*, borra lo que trae *Monto* y escribe sólo la diferencia.
 6. Antes de tocarlo, comprueba que el botón *Reembolsar* de la terminal diga exactamente la diferencia. Luego pide la tarjeta con la que pagó.
 
 ## Cuidado con la tarjeta
 
 - La caja no le pasa a la terminal el importe que escribiste, y *Monto* aparece con todo el cobro. Si no lo cambias, se devuelve todo.
 - La Nexgo sólo devuelve el cobro completo, en la misma terminal que cobró, con permiso para reembolsar y antes del corte de las 11 de la noche (hora del centro). Después, la devolución se gestiona con soporte de AngelPay.
+- Si en la terminal sale «Solo administradores pueden procesar reembolsos», te falta el permiso ahí: pídeselo a un gerente.
 - Si en la Nexgo devolviste todo, no cobres otra vez hasta confirmar que la devolución quedó y acordar con el cliente el nuevo importe.
 - No uses el botón *Reembolsar* de la caja para una tarjeta de la terminal: el dinero no regresa a la tarjeta.
 

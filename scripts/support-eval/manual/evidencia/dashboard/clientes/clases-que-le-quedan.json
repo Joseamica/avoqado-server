@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/clientes/clases-que-le-quedan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 759,
+      "linea": 765,
       "cita": "title: t('sidebar:customersMenu.all'), url: 'customers', permission: 'customers:read'"
     },
     {
@@ -25,13 +25,13 @@
     {
       "paso": 3,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 646,
+      "linea": 647,
       "cita": "{ path: ':customerId', element: <CustomerDetail /> },"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 505,
+      "linea": 507,
       "cita": "<span>{t('detail.tabs.credits')}</span>"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 640,
+      "linea": 642,
       "cita": "{t('detail.credits.purchasedAt', { date: formatDate(purchase.purchasedAt) })}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Customers/CustomerDetail.tsx",
-      "linea": 680,
+      "linea": 682,
       "cita": "{balance.product.name}</span>"
     },
     {
@@ -87,7 +87,7 @@
     {
       "permiso": "customers:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 642
+      "linea": 643
     },
     {
       "permiso": "creditPacks:read",
@@ -101,7 +101,7 @@
     {
       "ruta": "/venues/:slug/customers/:customerId",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 641
+      "linea": 642
     }
   ],
   "aparato": {

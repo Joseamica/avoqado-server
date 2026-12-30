@@ -41,17 +41,17 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 
 ## Problemas frecuentes
 
-- La pantalla está llena de comandas viejas: *Marcar todas listas* quita las que traen el botón *Listo*. Primero pregunta cuántas son.
+- La pantalla está llena de comandas viejas: *Marcar todas listas* quita las que traen el botón *Listo*, también los pedidos de Uber Eats o Rappi ya aceptados. Úsalo sólo si todos están preparados: *Deshacer* no retira el aviso que ya recibió la app. Primero pregunta cuántas son.
 - «Nada se marcó como listo en la última hora.»: ya pasó más de una hora y no se puede regresar. Busca lo que llevaba en la cuenta.
 - «La comanda cambió. Revisa el tablero.»: agregaron o quitaron algo mientras la terminabas. Léela otra vez antes de marcarla.
 - *Terminar comanda* sale en gris con «Espera a que se sincronice»: faltan avances por subir. Espera unos segundos.
-- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …*. Sólo llegan las comandas desde ese momento.
+- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …* y confirma con *Prender pantalla*. Sólo llegan las comandas desde ese momento.
 - «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.
-- No ves *Pantalla de cocina* en *Más*: puede estar escondida en *Más* › *Ajustes* › *Personalizar menú*. Si ahí está prendida, tu puesto no la tiene: pídesela al dueño o a un administrador.
+- No ves *Pantalla de cocina* en *Más*: puede estar escondida en *Más* › *Ajustes* › *Personalizar menú*: préndela y toca *Guardar*. Si ya estaba prendida, tu puesto no la tiene: pídesela al dueño o a un administrador.
 - En un pedido de Uber Eats o Rappi, *Listo* también le avisa a la app que ya está preparado: no lo toques antes.
 
 ## Sin internet
 
-*Listo* funciona y se sincroniza después. *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet: «Sin conexión: márcala producto por producto o espera a que regrese la red».
+*Listo* funciona y se sincroniza después. Si la comanda regresa a la pantalla, como puede pasar con un pedido de Uber Eats, márcala otra vez cuando vuelva la conexión. *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet: «Sin conexión: márcala producto por producto o espera a que regrese la red».
 
 Si dice «Llegó tarde · revisa si ya se preparó», mira primero si ya salió con el papel. Ésa sí la puedes terminar sin internet, y lo que falta liberar se queda en espera.

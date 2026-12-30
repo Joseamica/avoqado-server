@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/ventas-por-vendedor",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -19,31 +19,31 @@
     {
       "paso": 2,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 178,
+      "linea": 179,
       "cita": "const rangoPorDefecto = useUltimos12Meses(venueTimezone)"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 284,
+      "linea": 269,
       "cita": "\"today\": \"Hoy\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 290,
+      "linea": 332,
       "cita": "\"thisWeek\": \"Esta semana\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 293,
+      "linea": 335,
       "cita": "\"lastMonth\": \"Mes pasado\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1392,
+      "linea": 1393,
       "cita": "label={term('waiter')}"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 167,
+      "linea": 168,
       "cita": "const [activeStatusTab, setActiveStatusTab] = useState<PaymentStatusTab>('all')"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/order.dashboard.service.ts",
-      "linea": 306,
+      "linea": 312,
       "cita": "whereClause.servedById = { in: filters.staffIds }"
     },
     {
@@ -139,7 +139,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1410,
+      "linea": 1411,
       "cita": "selectedValues={waiterFilter}"
     }
   ],
@@ -147,7 +147,7 @@
     {
       "permiso": "payments:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 265
+      "linea": 266
     }
   ],
   "plan": [],
@@ -156,7 +156,7 @@
     {
       "ruta": "/venues/:slug/payments",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 270
+      "linea": 271
     }
   ],
   "aparato": {

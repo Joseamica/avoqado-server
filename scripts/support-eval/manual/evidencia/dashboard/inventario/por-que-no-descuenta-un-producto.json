@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/por-que-no-descuenta-un-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -37,38 +37,44 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 936,
+      "linea": 938,
       "cita": "\"title\": \"Inventario\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 849,
+      "linea": 851,
       "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 822,
+      "linea": 824,
       "cita": "\"editQuantityPremium\": \"Cambiar aquí el inventario de un producto que ya existe es parte del plan {{plan}}.\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 866,
+      "linea": 868,
       "cita": "\"initialStock\": \"Stock Inicial\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 871,
+      "linea": 873,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1698,
+      "linea": 1699,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/services/inventory.service.ts",
+      "linea": 783,
+      "cita": "configureSimpleStock: (venueId: string, productId: string, data: ProductWizardStep3SimpleStockData"
     },
     {
       "paso": 4,
@@ -79,13 +85,13 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
-      "linea": 2231,
+      "linea": 2233,
       "cita": "El vale nace aquí dentro: mismo commit que la transición a PAID"
     },
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
-      "linea": 357,
+      "linea": 344,
       "cita": "El stock PUEDE quedar negativo, y es a propósito"
     },
     {
@@ -103,13 +109,13 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
-      "linea": 2952,
+      "linea": 2956,
       "cita": "const payment = await orderMobileService.payCashOrder(venueId, orderId, {"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 8088,
+      "linea": 8331,
       "cita": "const posting = await createSalePostingInTx(tx, {"
     },
     {
@@ -141,18 +147,51 @@
       "archivo": "src/locales/es/menu.json",
       "linea": 537,
       "cita": "\"save\": \"Guardar Ajuste\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 539,
+      "cita": "\"confirmAndSave\": \"Confirmar y Guardar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 540,
+      "cita": "\"confirmLargeAdjustment\": \"Confirmar ajuste grande:\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/components/AdjustStockDialog.tsx",
+      "linea": 66,
+      "cita": "const isLargeAdjustment = currentStock > 0 && Math.abs(adjustmentNum) > (currentStock * 0.5)"
     }
   ],
   "permisos": [
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "menu:update",
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 1009
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1650
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 482
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 515
     },
     {
       "permiso": "inventory:adjust",
@@ -172,7 +211,7 @@
     {
       "ruta": "/venues/:slug/menumaker/products",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     }
   ],
   "aparato": {

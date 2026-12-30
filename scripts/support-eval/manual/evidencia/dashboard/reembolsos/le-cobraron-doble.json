@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reembolsos/le-cobraron-doble",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-tpv/ es main en 3dbe87a02",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-tpv/ es v2.25.1, la publicada, en d0943783a",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1260,
+      "linea": 1261,
       "cita": "<DateRangePicker"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1266,
+      "cita": "horaDeCorte={HORA_DE_CORTE}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 6,
+      "cita": "export const HORA_DE_CORTE = 4"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 508,
+      "linea": 509,
       "cita": "{ value: 'completed', label: t('statusTabs.completed'), count: statusTabCounts.completed },"
     },
     {
@@ -31,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 752,
+      "linea": 753,
       "cita": "<span className=\"text-sm text-muted-foreground dark:text-foreground\">{maskedLast4}</span>"
     },
     {
@@ -103,7 +115,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
-      "linea": 773,
+      "linea": 758,
       "cita": "Hay un reembolso por confirmar. No vuelvas a reembolsar este pago."
     },
     {
@@ -121,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-tpv/app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6134,
+      "linea": 6030,
       "cita": "El reembolso se hace con la MISMA tarjeta con la que se cobró."
     },
     {
@@ -145,13 +157,13 @@
     {
       "paso": 6,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt",
-      "linea": 801,
+      "linea": 800,
       "cita": "hecho en la terminal y todavía sin registrar en Avoqado."
     },
     {
       "paso": 6,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt",
-      "linea": 206,
+      "linea": 205,
       "cita": "El reembolso SÍ se hizo — NO lo repitas."
     }
   ],
@@ -159,17 +171,17 @@
     {
       "permiso": "payments:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 265
+      "linea": 266
     },
     {
       "permiso": "orders:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 287
+      "linea": 288
     },
     {
       "permiso": "payments:refund",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 382
+      "linea": 385
     }
   ],
   "plan": [],
@@ -178,12 +190,12 @@
     {
       "ruta": "/venues/:slug/payments",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 270
+      "linea": 271
     },
     {
       "ruta": "/venues/:slug/orders",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 290
+      "linea": 291
     }
   ],
   "aparato": {

@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:delete
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - cómo borro un producto
   - eliminar producto
@@ -45,5 +45,5 @@ Sí, puedes borrar un producto. Si quizá lo vuelvas a vender, mejor ocúltalo: 
 
 - ¿No te sale *Eliminar*? A tu usuario le falta el permiso para eliminar en el menú: te lo da quien administra el negocio. Mientras, puedes ocultarlo.
 - ¿Sale «No se puede borrar «…»: viene en la orden …»? Está en una orden de compra abierta. Ocúltalo mientras y bórralo cuando recibas esa mercancía. Cancela la orden sólo si de verdad cancelaste el pedido con tu proveedor.
-- ¿Tiene tallas o colores? Los tres puntos de su renglón son otros: abre el producto y usa *Más acciones* › *Archivar producto y variantes*.
-- ¿Sale un error al mover el interruptor, como «No se pudo cambiar el estado del producto.»? El cambio pudo guardarse. Revisa tu internet, actualiza la página, busca el producto y mira cómo quedó. Si ya está como querías, no lo toques; si no, muévelo una vez.
+- ¿Tiene tallas o colores? Abre el producto. Para quitar sólo una talla, en los tres puntos de esa talla elige *Archivar variante* y toca *Confirmar*. Para quitarlas todas, usa *Más acciones* › *Archivar producto y variantes*.
+- ¿Sale un error al mover el interruptor, como «No se pudo cambiar el estado del producto.»? El cambio pudo guardarse. Si se cortó el internet, el panel te avisa en cuanto sepa si tu cambio llegó. Actualiza la página, busca el producto y mira cómo quedó: si ya está como querías, no lo toques; si no, muévelo una vez.

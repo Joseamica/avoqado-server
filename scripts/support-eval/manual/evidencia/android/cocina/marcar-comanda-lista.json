@@ -116,6 +116,11 @@
       "afirmacion": "El aviso de la que llegó tarde",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
       "linea": 335
+    },
+    {
+      "afirmacion": "Sin folio (Uber, filas viejas) la comanda regresa a la pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
+      "linea": 929
     }
   ],
   "rutas": [
@@ -153,6 +158,26 @@
       "ruta": "No aparece en Más: escondida en Personalizar menú",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
       "linea": 214
+    },
+    {
+      "ruta": "Problema: confirmar Prender pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 328
+    },
+    {
+      "ruta": "Personalizar menú sólo se aplica con Guardar",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema: Marcar todas listas incluye los pedidos de reparto ya aceptados",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 93
+    },
+    {
+      "ruta": "Problema: y le avisa «listo» a la app",
+      "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
+      "linea": 499
     }
   ],
   "aparato": {

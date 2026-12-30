@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-android/ es v2.25.87-157",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -21,6 +21,12 @@
       "archivo": "src/locales/es/promotions.json",
       "linea": 537,
       "cita": "\"title\": \"Combos y paquetes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 162,
+      "cita": "\"QUANTITY\": \"Compra X, lleva Y\","
     },
     {
       "paso": 2,
@@ -171,7 +177,7 @@
     {
       "permiso": "discounts:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 826
+      "linea": 824
     },
     {
       "permiso": "discounts:create",
@@ -198,12 +204,12 @@
     {
       "featureCode": "PROMOTIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 12904
+      "linea": 12966
     },
     {
       "featureCode": "PROMOTIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 12470
+      "linea": 12507
     }
   ],
   "sinInternet": [],
@@ -211,12 +217,12 @@
     {
       "ruta": "/venues/:slug/menumaker/bundles",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 825
+      "linea": 823
     },
     {
       "ruta": "/venues/:slug/promotions/discounts",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 792
+      "linea": 790
     }
   ],
   "aparato": {

@@ -36,20 +36,20 @@ keywords:
 ## Pasos
 
 1. En *Ventas*, toca la venta y luego *Emitir reembolso*.
-2. Elige *Reembolsar productos* (antes *Reembolsar artículos*) y marca los productos (si uno tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escríbelo.
+2. Elige *Reembolsar productos* y marca los productos (si uno tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escríbelo.
 3. Si sale *Reabastecer existencias*, marca sólo los productos que sí regresaron al inventario.
 4. Si sale *Incluir propina en el reembolso*, revísala: marcada, también se devuelve propina, y puede venir ya marcada. En *Motivo del reembolso*, elige el motivo.
-5. Si sale *Reembolsar con* (antes *Devolver con*), elige cómo devuelves el dinero. Si dice *Este cobro fue con tarjeta*, toca *Abrir en la terminal* y termínalo ahí con la tarjeta: sale el total, no lo que escribiste aquí.
+5. Si sale *Reembolsar con*, elige el medio. Si dice *Este cobro fue con tarjeta*, se termina en la terminal, y ahí sale todo el cobro: para devolver sólo una parte, lee antes cómo, abajo. Toca *Abrir en la terminal*.
 6. Si no, toca *Reembolsar* con el importe. Al ver «Reembolso completado» o «registrado», toca *Listo*.
 
 ## Problemas frecuentes
 
 - El importe del producto ya trae su parte del cobro por servicio en porcentaje. El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», escribe uno menor.
 - Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, completo y con su propina: toca *Abrir en la terminal*, una a la vez. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
-- Para devolver sólo una parte a la tarjeta, en la PAX activa *Reembolso parcial*, borra el importe que ya aparece en *Monto*, escribe el correcto y revisa que *Reembolsar* diga eso. La Nexgo sólo devuelve todo, en el mismo equipo y antes del corte de las 11 pm (hora del centro); después, con soporte de AngelPay.
-- Si el botón no se prende, arriba dice por qué.
+- Para devolver una parte a la tarjeta, en la PAX activa *Reembolso parcial*, borra el importe que ya aparece en *Monto*, escribe el correcto y revisa que *Reembolsar* diga eso. La Nexgo sólo devuelve todo, en el mismo equipo y antes del corte de las 11 pm (hora del centro); después, con soporte de AngelPay.
+- Si la terminal dice «Solo administradores pueden procesar reembolsos», pídeselo a un gerente.
 - Si dice «Esto sólo lo registra…» o «…aquí sólo queda registrado.», el dinero lo devuelves tú por ese medio. Lo pagado en Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
-- Un pedido en línea pagado con tarjeta se reembolsa en el panel, en *Ventas* › *Historial de ventas*.
+- Un pedido en línea con tarjeta se reembolsa en el panel, en *Ventas* › *Historial de ventas*.
 - En un pedido de Uber Eats, si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, reintenta. Si descontó otro producto, elígelo en *Reembolsar productos*; si no se puede, escribe *persona*.
 - Reembolsar en efectivo lo que no se pagó así pide otro permiso: debajo de *Reembolsar con* dice cómo lo autoriza un gerente.
 

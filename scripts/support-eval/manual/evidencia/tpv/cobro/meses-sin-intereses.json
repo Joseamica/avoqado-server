@@ -54,9 +54,21 @@
     },
     {
       "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 422,
+      "cita": "if (aceptaToque()) onStartPaymentWithMsi(null)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 592,
+      "cita": "SalirSolaSiNoHayNadaQueElegir("
+    },
+    {
+      "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cobropropio/TextosDelChip.kt",
       "linea": 84,
-      "cita": "else -> \"Acerca o inserta la tarjeta\""
+      "cita": "\"Acerca o inserta la tarjeta\""
     }
   ],
   "permisos": [

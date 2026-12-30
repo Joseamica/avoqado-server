@@ -32,9 +32,9 @@ Por ahora no: la terminal cobra con tarjeta en un solo pago. Díselo a tu client
 1. Avanza el cobro como siempre y toca *Tarjeta*.
 2. Si en la PAX se abre *Elige tu promoción* (en versiones anteriores, *Seleccione su promocion*), toca *Meses sin intereses* y elige los meses que aceptó tu cliente.
 3. *Pago directo* cobra todo de una vez. Tócalo sólo si tu cliente lo acepta; si sólo quiere a meses, no lo elijas.
-4. Pide al cliente que acerque o inserte su tarjeta. Si no salió esa pantalla, se cobra el total en un solo pago.
+4. Si no salió esa pantalla, se va a cobrar todo de una vez. Si tu cliente sólo acepta a meses, no acerquen ni inserten la tarjeta: acuerden otra forma de pago.
+5. Si ya elegiste los meses, o acepta pagar todo de una vez, pide que acerque o inserte su tarjeta.
 
 ## Problemas frecuentes
 
 - No te sale ninguna opción de meses al tocar *Tarjeta*: es lo normal, no le falta nada a tu terminal ni a tus permisos.
-- Tu cliente sólo quiere pagar a meses y no te sale la opción: acuerda con él otra forma de pago antes de cobrar.

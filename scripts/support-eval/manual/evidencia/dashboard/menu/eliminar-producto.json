@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/eliminar-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
-      "linea": 1260,
+      "linea": 1277,
       "cita": "ARCHIVAR = deja de venderse y de verse"
     },
     {
@@ -53,10 +53,40 @@
       "cita": "description: textoDelServidor(error) ?? t('products.toasts.statusError'),"
     },
     {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 284,
+      "cita": "\"porConfirmarDescripcion_one\": \"Te avisamos aquí en cuanto lo sepamos.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/lib/avisosDeGuardado.tsx",
+      "linea": 24,
+      "cita": "export function avisarDeGuardados() {"
+    },
+    {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 1039,
       "cita": "<PermissionGate permission=\"menu:delete\">"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 243,
+      "cita": "\"archivar\": \"Archivar variante\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/VariantRowActions.tsx",
+      "linea": 58,
+      "cita": "else if (a.tipo === 'archivar') await deleteProduct(venueId, variante.id)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 255,
+      "cita": "\"archivar\": \"Archivar producto y variantes\","
     },
     {
       "paso": 3,
@@ -67,7 +97,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/common.json",
-      "linea": 51,
+      "linea": 62,
       "cita": "\"delete\": \"Eliminar\","
     },
     {
@@ -91,7 +121,7 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
-      "linea": 1375,
+      "linea": 1392,
       "cita": "await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)"
     }
   ],
@@ -99,7 +129,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "menu:delete",
@@ -109,12 +139,12 @@
     {
       "permiso": "menu:delete",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8240
+      "linea": 8269
     },
     {
       "permiso": "menu:update",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8215
+      "linea": 8244
     }
   ],
   "plan": [],
@@ -123,7 +153,7 @@
     {
       "ruta": "/venues/:slug/menumaker/products",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     }
   ],
   "aparato": {

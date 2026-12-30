@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - como cambio el horario de una estilista
   - ella no trabaja los martes que no le agenden
@@ -31,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-Sí: cada persona puede tener sus propios días y horas para citas. La pantalla sólo le abre al dueño o a un administrador. Las citas que ya tenía agendadas no se mueven solas: reagéndalas tú. Este horario es el de las citas, no el del reloj checador ni el de su turno de trabajo.
+Sí: cada persona puede tener sus propios días y horas para citas. La pantalla le abre al dueño, a los administradores, a los gerentes y a quien tenga el permiso *Configurar reservaciones*, que hace falta para cambiar *Capacidad para citas* (paso 2). Las citas que ya tenía agendadas no se mueven solas: reagéndalas tú. Este horario es el de las citas, no el del reloj checador ni el de su turno de trabajo.
 
 ## Pasos
 
@@ -50,6 +50,7 @@ Sí: cada persona puede tener sus propios días y horas para citas. La pantalla 
 
 ## Problemas frecuentes
 
+- ¿Dice «Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones»…»? Te falta ese permiso: te lo da el dueño en *Configuración* › *Roles y permisos*. Si el paso 2 ya está como debe, no lo necesitas: pon el horario.
 - ¿Le siguen agendando en su día libre? Revisa el paso 2 y que hayas tocado los dos botones: *Guardar Cambios* y *Guardar horario*.
 - ¿Al agendar sale «El profesionista no está disponible en ese horario»? Esa persona no trabaja a esa hora o ya está ocupada: elige otra hora u otra persona.
 - ¿Sale «Necesitas permiso para actualizar el equipo y guardar este horario.»? Pídele a quien administra el negocio que te dé el permiso para editar al equipo.

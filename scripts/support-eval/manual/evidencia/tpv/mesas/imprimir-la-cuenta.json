@@ -35,6 +35,12 @@
       "cita": "SummaryRow(label = \"Total\", amount = check.total, emphasized = true)"
     },
     {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 322,
+      "cita": "text = \"Toca la cuenta que quieres ver o cobrar.\","
+    },
+    {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
       "linea": 985,
@@ -87,6 +93,12 @@
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
       "linea": 258,
       "cita": "text = if (papel.imprimiendo) \"Imprimiendo…\" else \"Imprimir ticket\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
+      "linea": 256,
+      "cita": "if (papel.hayImpresora && papel.conTicket) {"
     }
   ],
   "permisos": [],
@@ -123,6 +135,21 @@
       "ruta": "«El total todavía no incluye la última ronda.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
       "linea": 775
+    },
+    {
+      "ruta": "Una mesa abierta sin red no trae el desglose hasta que sube",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1361
+    },
+    {
+      "ruta": "Cobrar pide el permiso de cobrar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 21
+    },
+    {
+      "ruta": "Opciones de ticket, en los ajustes de la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/settings/presentation/SettingsScreen.kt",
+      "linea": 304
     }
   ],
   "aparato": {

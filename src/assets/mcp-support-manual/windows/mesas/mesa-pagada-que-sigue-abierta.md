@@ -40,18 +40,20 @@ No la cobres otra vez. El POS no tiene un botón para liberar la mesa: se libera
 3. Si dice *Por pagar*, eso es lo que falta registrar en esta cuenta. Si el cliente dice que ya pagó, aunque haya un abono, haz el paso 4 antes de cobrarle. Si no, cobra sólo *Por pagar*.
 4. Un gerente compara el comprobante del cliente con *Ventas* (si su puesto tiene «Ventas») y con *Pagos* de la terminal: folio, importe y terminal. Que coincidan la hora y el importe no basta.
 5. Si lo cobraron aparte, por ejemplo con *Pago rápido* en la terminal, no lo registres también en la mesa: saldría dos veces. Si sale «¿Lo cobraste en una terminal de Avoqado?», toca *No registrar*.
-6. Para desocupar la mesa, sólo el gerente que ya comprobó ese cobro, y después de leer lo de abajo: *Acciones* › *Cancelar cuenta*, elige el motivo y toca *Sí, cancelar cuenta*.
+6. Sólo si ese cobro cubrió toda la cuenta y no se usaron puntos ni premios, el gerente que lo comprobó lee lo de abajo, toca *Acciones* › *Cancelar cuenta*, elige el motivo y confirma. Si no, escribe *persona*.
 
 ## Antes de cancelar la cuenta
 
-El dinero queda bien: cancelarla no devuelve ni cambia el cobro que se hizo aparte. Pero los productos de esa mesa quedan como cancelados: no salen en tus ventas por producto y sus existencias no bajan, hay que ajustarlas a mano.
+No la canceles ni la cobres, y escribe *persona* en este chat, con el número de la mesa y el folio a la mano, si:
 
-Si no estás seguro de que ese cobro es de esta mesa, no la canceles ni la cobres: escribe *persona* en este chat y ten a la mano el número de la mesa y el folio.
+- El cobro aparte no cubrió toda la cuenta, o no estás seguro de que sea de esta mesa.
+- El cliente usó puntos o un premio: al cancelar se le regresan, aunque ya los haya usado.
+
+Cancelarla no devuelve ni cambia el cobro que se hizo aparte. Sus productos quedan cancelados y no salen en tus ventas por producto. Para confirmar, toca *Sí, cancelar cuenta*. Después revisa si la otra venta ya descontó las existencias (un *Pago rápido* no lo hace) y ajusta a mano sólo lo que falte.
 
 ## Problemas frecuentes
 
 - «Esta cuenta ya está pagada. Libera la mesa o cámbiate a otra cuenta.»: no la cobres. Regresa a *Mesas*, espera unos segundos y vuelve a entrar. Si con internet sigue ocupada, avisa a soporte con el número de la mesa.
-- «Esta cuenta ya está pagada y la mesa ya quedó libre. Regresa al plano.»: ya quedó.
 - «Esta mesa ya se pagó: no la cobres otra vez.»: otro aparato la cobró. Regresa a *Mesas*.
 - «Esperando que suba el pago anterior»: hay un pago en camino; espera.
 - «Esta mesa tiene un cobro por revisar: no la vuelvas a cobrar todavía. …»: un gerente lo ve en *Operaciones por revisar*.

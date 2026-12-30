@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/sucursal/agregar-otra-sucursal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1178,
+      "linea": 1192,
       "cita": "Es el primer producto de tu negocio con un IVA distinto de 16 %."
     },
     {
@@ -57,6 +57,24 @@
       "archivo": "src/locales/es/menu.json",
       "linea": 14,
       "cita": "\"importMenu\": \"Importar Menú\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 637,
+      "cita": "export async function exportCurrentMenu("
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3220,
+      "cita": "product = await tx.product.create({"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 2431,
+      "cita": "taxRate"
     }
   ],
   "permisos": [],
@@ -66,7 +84,7 @@
     {
       "ruta": "/venues/:slug/home",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 205
+      "linea": 206
     }
   ],
   "aparato": {

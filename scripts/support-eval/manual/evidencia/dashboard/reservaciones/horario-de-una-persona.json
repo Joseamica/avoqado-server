@@ -1,49 +1,73 @@
 {
   "pagina": "dashboard/reservaciones/horario-de-una-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 674,
+      "linea": 679,
       "cita": "title: t('sidebar:reservationsMenu.settingsGroup'"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 678,
+      "linea": 684,
       "cita": "title: t('sidebar:reservationsMenu.general'"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 715,
+      "linea": 732,
       "cita": "\"appointments\": \"Citas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/AjustesDeReservasRoute.tsx",
+      "linea": 11,
+      "cita": "return ['MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN'].includes(role ?? '') ? ("
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 935,
+      "cita": "const puedeConfigurar = can('reservations:configure')"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 778,
+      "linea": 880,
+      "cita": "\"soloVer\": \"Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones», que da el dueño en Roles y permisos.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 534,
+      "cita": "\"reservations_configure\": \"Configurar reservaciones (horario en línea, depósito, cancelación y marca)\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 795,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 782,
+      "linea": 799,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 895,
+      "linea": 1034,
       "cita": "t('actions.saveChanges')"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 86,
+      "linea": 87,
       "cita": "\"saveChanges\": \"Guardar Cambios\","
     },
     {
@@ -55,31 +79,31 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 926,
+      "linea": 967,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1560,
+      "linea": 1721,
       "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 807,
+      "linea": 847,
       "cita": "\"scheduleTitle\": \"Horario del profesionista\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 810,
+      "linea": 850,
       "cita": "\"professional\": \"Profesionista\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 813,
+      "linea": 853,
       "cita": "\"customWeekly\": \"Usar horario semanal propio\","
     },
     {
@@ -91,43 +115,43 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 752,
+      "linea": 769,
       "cita": "\"tuesday\": \"Martes\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 745,
+      "linea": 762,
       "cita": "\"closed\": \"Cerrado\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 817,
+      "linea": 857,
       "cita": "\"addException\": \"Agregar excepción\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 818,
+      "linea": 858,
       "cita": "\"startDate\": \"Fecha inicial\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 819,
+      "linea": 859,
       "cita": "\"endDate\": \"Fecha final\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 821,
+      "linea": 861,
       "cita": "\"exceptionOff\": \"Ausencia\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 822,
+      "linea": 862,
       "cita": "\"exceptionHours\": \"Horario especial\","
     },
     {
@@ -139,13 +163,13 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 829,
+      "linea": 869,
       "cita": "\"saveSchedule\": \"Guardar horario\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 830,
+      "linea": 870,
       "cita": "\"scheduleSaved\": \"Horario del profesionista guardado\","
     }
   ],
@@ -153,29 +177,34 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 663
+      "linea": 664
+    },
+    {
+      "permiso": "reservations:configure",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 83
     },
     {
       "permiso": "teams:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 175
+      "linea": 178
     },
     {
       "permiso": "teams:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 181
+      "linea": 184
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1243
+      "linea": 1249
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4933
+      "linea": 4962
     }
   ],
   "sinInternet": [],
@@ -183,7 +212,7 @@
     {
       "ruta": "/venues/:slug/reservations/settings",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 673
+      "linea": 674
     }
   ],
   "aparato": {

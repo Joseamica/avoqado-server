@@ -125,6 +125,11 @@
       "afirmacion": "El aviso que sale debajo de los botones apagados",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
       "linea": 2597
+    },
+    {
+      "afirmacion": "El efectivo de una mesa sin conexión se guarda y sube solo, sin QR",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
+      "linea": 231
     }
   ],
   "rutas": [
@@ -187,6 +192,16 @@
       "ruta": "El efectivo de una mesa: Imprimir ticket, sin Email ni WhatsApp",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
       "linea": 258
+    },
+    {
+      "ruta": "Nexgo: el cobro en cola no se cobra otra vez",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
+      "linea": 1075
+    },
+    {
+      "ruta": "Nexgo: en cola, sin QR ni botones",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
+      "linea": 437
     }
   ],
   "aparato": {

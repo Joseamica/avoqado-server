@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: PRODUCT_VARIANTS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - como meto las tallas y colores de una blusa
   - producto con tallas

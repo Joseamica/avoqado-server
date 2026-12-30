@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/producto-con-tallas-y-colores",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -25,13 +25,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 932,
+      "linea": 934,
       "cita": "\"title\": \"Tallas o colores\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 924,
+      "linea": 926,
       "cita": "\"more\": \"Más opciones\","
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 754,
+      "linea": 756,
       "cita": "\"finish\": \"Finalizar\","
     },
     {
@@ -117,7 +117,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "menu:create",
@@ -167,7 +167,7 @@
     {
       "ruta": "/venues/:slug/menumaker/products",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     }
   ],
   "aparato": {

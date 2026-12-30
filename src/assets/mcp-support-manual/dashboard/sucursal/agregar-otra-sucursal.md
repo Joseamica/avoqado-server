@@ -6,7 +6,7 @@ category: sucursal
 task: agregar-otra-sucursal
 requiredPermissions: []
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - abri otra sucursal como la agrego a mi cuenta
   - agregar otra sucursal
@@ -31,7 +31,7 @@ No puedes darla de alta tú desde el panel: la agrega el equipo de Avoqado a tu 
 1. Escribe *persona* en este chat y di que quieres agregar una sucursal. Ten a la mano su nombre y su dirección.
 2. Cuando te avisen que ya está, toca el nombre de tu sucursal, arriba del menú del panel, y elige la nueva de la lista.
 3. Revisa que arriba salga el nombre de la sucursal nueva: desde ahí manejas sus ventas, sus productos y sus existencias.
-4. Pasa tus productos: en la sucursal de antes, en *Resumen*, dentro del menú de tu catálogo, toca *Importar Menú* y descarga tu menú; luego sube ese archivo en la nueva.
+4. Pasa tus productos con un archivo: pregúntame «cómo copio mis productos a otra sucursal» y te doy los pasos, qué se copia y qué vuelves a poner. Antes de vender, revisa el IVA: ahí todos llegan con 16 %.
 
 ## Cuidado con lo que comparten
 

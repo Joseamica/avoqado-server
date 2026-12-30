@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: COMMISSIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - como le pongo comision a las muchachas por cada servicio
   - comisión por servicio
@@ -54,6 +54,7 @@ En *Comisiones*, abre la pestaña *Ranking* y elige *Esta semana*, *Esta quincen
 ## Problemas frecuentes
 
 - ¿No salen las categorías? No la crees así: pagaría comisión por todo lo que vendas. A tu usuario le falta el permiso para ver el menú, o falló el internet.
+- ¿Sale «No sabemos si se guardó»? Sin cambiar nada, toca *Crear Configuración* otra vez: si ya se había guardado, no se duplica.
 - ¿Sale «Error al crear»? La configuración pudo quedar hecha sin sus excepciones: búscala en la lista antes de crear otra.
 - ¿A alguien no le sale comisión? Revisa a nombre de quién quedó la venta: con *Quien atendió*, si nadie quedó como quien atendió, va para quien la capturó o la cobró.
 - ¿Ya no te deja cambiar la tasa? Cuando ya calculó comisiones queda bloqueada: usa *Duplicar con cambios*.

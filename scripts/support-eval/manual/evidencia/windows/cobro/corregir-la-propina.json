@@ -53,6 +53,12 @@
       "cita": "const val SALDO_A_FAVOR = \"Saldo a favor\""
     },
     {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
+      "linea": 245,
+      "cita": "\"Regresar a la tarjeta\""
+    },
+    {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 1003,
@@ -63,6 +69,12 @@
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 976,
       "cita": "text = \"Esto sólo lo registra: devuélvele el dinero por el mismo medio con que pagó.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
+      "linea": 245,
+      "cita": "\"Regresar a la tarjeta\""
     },
     {
       "paso": 5,
@@ -174,6 +186,16 @@
       "ruta": "Saldo a favor sin confirmar: Confirmar estado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 154
+    },
+    {
+      "ruta": "Pagado con tarjeta de regalo: el reembolso regresa solo a su saldo",
+      "archivo": "avoqado-server/src/services/giftCards/giftCardCancel.service.ts",
+      "linea": 220
+    },
+    {
+      "ruta": "En la terminal, sin el permiso de reembolsar",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
+      "linea": 338
     }
   ],
   "aparato": {

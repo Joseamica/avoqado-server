@@ -153,6 +153,11 @@
       "ruta": "Con un cobro parcial no se difiere",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
       "linea": 768
+    },
+    {
+      "ruta": "Personalizar menú sólo se aplica con Guardar",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt",
+      "linea": 103
     }
   ],
   "aparato": {

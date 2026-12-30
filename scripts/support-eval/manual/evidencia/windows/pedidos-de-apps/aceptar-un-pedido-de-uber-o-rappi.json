@@ -107,6 +107,11 @@
       "ruta": "Problema: no hay estaciones",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
       "linea": 303
+    },
+    {
+      "ruta": "Problema: confirmar Prender pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 328
     }
   ],
   "aparato": {

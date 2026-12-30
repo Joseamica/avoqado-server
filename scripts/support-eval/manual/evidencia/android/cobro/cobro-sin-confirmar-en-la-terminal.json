@@ -165,7 +165,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1978
+      "linea": 2543
     }
   ],
   "plan": [],
@@ -195,12 +195,12 @@
     {
       "ruta": "Antes: cobrar con la terminal pasa por /terminal-payment (payments:create)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1976
+      "linea": 2541
     },
     {
       "ruta": "Antes: declarar «no se cobró» pide payments:reconcile-uncharged (si no, PIN de gerente)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2037
+      "linea": 2600
     },
     {
       "ruta": "Antes: el permiso de declarar que conoce la app",
@@ -250,7 +250,7 @@
     {
       "ruta": "Si aparece: cancelar la orden pide orders:cancel-unpaid",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1024
+      "linea": 1262
     },
     {
       "ruta": "Si aparece: sin el permiso (403) el borrado se reintenta y queda pendiente",
@@ -401,6 +401,11 @@
       "ruta": "Problema: dónde se mira si pasó: Pagos, en el inicio de la terminal",
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
       "linea": 964
+    },
+    {
+      "ruta": "Problema: dónde se mira si ya quedó en la caja: Ventas",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43
     }
   ],
   "aparato": {

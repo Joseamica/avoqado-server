@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/aviso-de-existencias-bajas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -61,19 +61,19 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 112,
+      "linea": 114,
       "cita": "\"reorderPoint\": \"Punto de Reorden\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 118,
+      "linea": 120,
       "cita": "\"notifyOnLowStock\": \"Notificar cuando el stock sea bajo\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
-      "linea": 997,
+      "linea": 999,
       "cita": "checked={watch('notifyOnLowStock') ?? true}"
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/common.json",
-      "linea": 48,
+      "linea": 59,
       "cita": "\"save\": \"Guardar\","
     },
     {
@@ -141,12 +141,12 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1044
+      "linea": 1042
     },
     {
       "permiso": "inventory:update",
@@ -163,7 +163,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1219
+      "linea": 1225
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -176,12 +176,12 @@
     {
       "ruta": "/venues/:slug/menumaker/products",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     },
     {
       "ruta": "/venues/:slug/inventory/raw-materials",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1054
+      "linea": 1052
     }
   ],
   "aparato": {

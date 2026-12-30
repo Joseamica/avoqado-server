@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 470,
+      "linea": 515,
       "cita": "{t('export.advancedButton')}"
     },
     {
@@ -49,8 +49,26 @@
     {
       "paso": 2,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 555,
+      "linea": 697,
       "cita": "'modifier_groups',"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 692,
+      "cita": "'allergens',"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 700,
+      "cita": "...(conDuracion ? ['duration'] : []),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 744,
+      "cita": "product.type || 'FOOD',"
     },
     {
       "paso": 3,
@@ -67,73 +85,139 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 96,
+      "linea": 134,
       "cita": "\"next\": \"Siguiente\","
     },
     {
       "paso": 4,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 200,
+      "linea": 261,
       "cita": "export const SYSTEM_FIELDS = ["
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 41,
+      "cita": "\"sinAsignar\": \"Estas columnas de tu archivo no se van a importar: {{columnas}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 22,
+      "cita": "const tipoDeLaFila = (type?: string): TipoDeProducto | null => {"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 546,
+      "cita": "Transform CSV data to structured categories and products. Lo que la fila no trae"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 72,
+      "linea": 124,
+      "cita": "\"noViaja\": \"El archivo no trae el cupo, el anticipo, la fecha del evento ni si sólo se reservan con paquete."
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 78,
       "cita": "\"replace\": \"Reemplazar Todo\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 92,
+      "linea": 130,
       "cita": "\"import\": \"Importar Menú\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 100,
+      "linea": 138,
       "cita": "\"title\": \"¡Menú importado exitosamente!\","
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3205,
+      "linea": 3220,
       "cita": "product = await tx.product.create({"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/prisma/schema.prisma",
-      "linea": 2423,
+      "linea": 2431,
       "cita": "taxRate"
     },
     {
       "paso": 5,
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 2552,
+      "cita": "soldByWeight Boolean @default(false)"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 691,
+      "cita": "\"soldByWeight\": \"Se vende por peso\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 570,
+      "cita": "\"gtin\": \"GTIN\","
+    },
+    {
+      "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3111,
+      "linea": 3117,
       "cita": "where: { venueId, sku: productData.sku },"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3192,
+      "linea": 2430,
+      "cita": "// Sin valor (undefined) la columna no se toca: el archivo básico no trae costo, etiquetas ni alérgenos"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3126,
+      "cita": "const conservaTipo = Boolean(existingProduct) && !deGrupo && !puedeCambiarDeTipo(existingProduct!.type, tipoDelArchivo)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3123,
+      "cita": "// Variantes: su tipo, nombre, categoría, foto y extras vienen del padre; el archivo no los pisa."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3174,
+      "cita": "restaurar = !reemplazada && vivas < MAX_VARIANTS_PER_GROUP"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3207,
       "cita": "...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3246,
+      "linea": 3261,
       "cita": "// Remove existing modifier group assignments for this product"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3351,
+      "linea": 3366,
       "cita": "// Merge keeps today's behaviour (a live extra is not overwritten)"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 2483,
+      "linea": 2489,
       "cita": "El re-import NUNCA toca `currentStock` de un inventario existente"
     }
   ],
@@ -141,7 +225,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "menu:import",
@@ -155,7 +239,7 @@
     {
       "ruta": "/venues/:slug/menumaker/overview",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     }
   ],
   "aparato": {

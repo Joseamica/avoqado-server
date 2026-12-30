@@ -7,7 +7,7 @@ task: aviso-de-existencias-bajas
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
 keywords:
   - como hago q me avise cuando ya casi no hay de algo
   - aviso de existencias bajas

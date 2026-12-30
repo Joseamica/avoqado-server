@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/cambiar-el-iva-de-un-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -25,7 +25,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1917,
+      "linea": 1918,
       "cita": "{mode === 'edit' && ("
     },
     {
@@ -37,49 +37,49 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1157,
+      "linea": 1171,
       "cita": "\"IVA_16\": \"16 % (normal)\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1158,
+      "linea": 1172,
       "cita": "\"IVA_0\": \"0 % — alimentos sin preparar"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1159,
+      "linea": 1173,
       "cita": "\"EXENTO\": \"Exento — p. ej."
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1698,
+      "linea": 1699,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 48,
+      "linea": 59,
       "cita": "\"save\": \"Guardar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1177,
+      "linea": 1191,
       "cita": "\"titulo\": \"¿Encender el IVA por producto?\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1178,
+      "linea": 1192,
       "cita": "en pausa y hoy no se puede reanudar desde el dashboard"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 1179,
+      "linea": 1193,
       "cita": "\"continuar\": \"Continuar\","
     },
     {
@@ -93,12 +93,12 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 216
     },
     {
       "permiso": "menu:update",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8215
+      "linea": 8244
     }
   ],
   "plan": [],
@@ -107,7 +107,7 @@
     {
       "ruta": "/venues/:slug/menumaker/products",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 214
+      "linea": 215
     }
   ],
   "aparato": {

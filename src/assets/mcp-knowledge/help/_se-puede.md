@@ -54,7 +54,7 @@ lastVerified: 2026-12-29
 
 - **¿Aceptan American Express?** Sí, además de Visa y Mastercard. Confirma antes tu comisión, que no es la misma: pregúntala a soporte (en WhatsApp, escribe **persona**).
 - **¿Pasan tarjetas extranjeras?** Sí. Confirma antes tu comisión, que no es la de una tarjeta mexicana: pregúntala a soporte (en WhatsApp, escribe **persona**).
-- **¿Puedo cobrar a meses sin intereses?** Por ahora no. Si en tu PAX sale **Elige tu promoción** con **Meses sin intereses** al cobrar, tu cuenta sí los tiene.
+- **¿Puedo cobrar a meses sin intereses?** Sólo si al cobrar con tarjeta tu PAX enseña **Elige tu promoción** con **Meses sin intereses**; por ahora lo normal es que no salga. Si no sale, se cobra en un solo pago: díselo antes a tu cliente.
 - **¿Puedo recibir vales de despensa (Edenred, Sí Vale, Up)?** Para anotarlos, sí: en **Configuración > Formas de pago**, **Nueva forma de pago**. Avoqado no procesa ese dinero. Para pasar la tarjeta en la terminal, pregunta antes.
 - **¿Me pueden pagar con transferencia?** Sí. En la tablet o la computadora la registras con **Ya pagó de otra forma**. Antes de entregar, revisa en tu banco que llegó: Avoqado sólo la anota.
 - **¿Pueden pagarme con un código QR?** Sí, con tarjeta. Conecta antes Stripe o Mercado Pago, crea una liga en **Ventas > Ligas de Pago** y toca **Compartir** y **Descargar QR**. Tu cliente lo escanea y paga en su celular.
@@ -74,7 +74,7 @@ lastVerified: 2026-12-29
 - **¿Se puede usar sin tener la terminal de ustedes?** Sí. Cobras en efectivo, mandas ligas de pago (conecta antes Stripe o Mercado Pago) y anotas lo que cobres en otra terminal con **Ya pagó de otra forma**.
 - **¿Qué impresora me sirve? ¿Puedo usar la que ya tengo?** Sí, si es de tickets (58 u 80 mm), compatible con ESC/POS y va por red, USB o Bluetooth. Las de hojas no. Antes de comprar, confirma marca y modelo con soporte.
 - **¿Puedo conectar un cajón de dinero?** Sí. Se conecta a la impresora de tickets, y ella lo abre. Se configura en **Más > Ajustes > Impresoras y cajón**.
-- **¿Sirve mi lector de códigos de barras?** Sí. En Android puedes usar pistola o la cámara del aparato; en Windows, sólo un lector USB (ahí no se usa la cámara). El producto debe traer su código en el SKU o el GTIN.
+- **¿Sirve mi lector de códigos de barras?** Sí: una pistola USB o Bluetooth que escriba como teclado, en Android y Windows. En Android también sirve la cámara; en Windows, no. El producto debe traer su código en el SKU o el GTIN.
 - **¿Se puede conectar una báscula?** Sí, pero no cualquiera: va por USB, viene en el plan Premium y soporte confirma antes si tu modelo sirve (en WhatsApp, escribe **persona**). Sin ella, tecleas el peso.
 - **¿Hay pantalla de cocina?** Sí, en una tablet con la app de Avoqado: cada estación ve sólo lo suyo. La tienes si tu plan la incluye. También puedes imprimir las comandas.
 
@@ -91,7 +91,7 @@ lastVerified: 2026-12-29
 ## Clientes, citas y clases
 
 - **¿Mis clientes pueden reservar su cita en línea?** Sí: desde tu página de reservas eligen servicio y horario y, si lo permites, con quién. Lo tienes si tu plan incluye Reservaciones.
-- **¿Manda recordatorios de cita por WhatsApp?** Sí, solos, por WhatsApp o correo. Se eligen en **Reservaciones > Ajustes**. El cliente debe tener teléfono y haber aceptado tus mensajes.
+- **¿Manda recordatorios de cita por WhatsApp?** Sí, solos, para las citas confirmadas. Se eligen en **Reservaciones > Ajustes**. Por WhatsApp, el cliente necesita teléfono y haber aceptado tus mensajes; por correo, basta su correo.
 - **¿Puedo vender paquetes de clases?** Sí, por número de clases o ilimitado por tiempo, en la caja o en línea. Se crean en tu catálogo, en **Paquetes de Créditos**.
 - **¿Puedo cobrar la mensualidad automática a mis socios?** Todavía no: el paquete no se renueva ni se cobra solo. Cuando vence, le vendes otro en la caja, o lo compra en tu página de reservas.
 - **¿Hay puntos o tarjeta de sellos para mis clientes?** Sí, las dos. Los puntos se prenden en **Clientes > Programa de Lealtad** y los sellos en **Clientes > Tarjeta digital**, si tu plan trae lealtad.
@@ -102,7 +102,7 @@ lastVerified: 2026-12-29
 
 - **¿Puedo ver mis ventas desde el celular?** Sí. Abre el panel en el navegador de tu celular y entra con tu cuenta. En **Inicio** ves cómo va el día.
 - **¿Puedo tener varias sucursales?** Sí. Como dueño ves las ventas de todas juntas o de una por una, en cualquier plan. El inventario y los permisos son de cada sucursal.
-- **¿Puedo darles factura a mis clientes?** Sí, con el plan Premium y tus datos fiscales dados de alta. Tu cliente se factura solo con su ticket, o se la haces tú. Si reservó con anticipo pagado en línea, todavía no se puede.
+- **¿Puedo darles factura a mis clientes?** Sí, con el plan Premium, tus datos fiscales y la facturación prendida. Se la haces tú, o se factura solo con su ticket si prendes la autofactura. Si reservó con anticipo pagado en línea, todavía no.
 - **¿Puedo manejar tallas y colores?** Sí, cada talla y color con su precio, su código y sus existencias. Viene en los planes Pro y Premium.
 - **¿Puedo subir mis productos de un archivo?** Sí, con un archivo CSV. En el resumen de tu catálogo, toca **Importar Menú**: ahí descargas la plantilla y subes tu archivo.
 - **¿Descuenta los ingredientes de cada platillo?** Sí, con recetas, en **Inventario > Recetas**. Las recetas son del plan Premium; contar piezas está en todos los planes.

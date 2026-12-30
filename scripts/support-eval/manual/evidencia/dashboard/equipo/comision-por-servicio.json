@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/comision-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
-      "linea": 171,
+      "linea": 174,
       "cita": "<RateCard state={state} dispatch={dispatch} />"
     },
     {
@@ -126,14 +126,26 @@
     },
     {
       "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 532,
+      "cita": "\"uncertain\": \"Vuelve a intentar: si ya se guardó, no se duplica.\","
+    },
+    {
+      "paso": 6,
       "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
       "linea": 135,
+      "cita": "if (noSeSupo(err)) return void toast({ title: t('errors.uncertainTitle'), description: t('errors.uncertain'), variant: 'destructive' })"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
+      "linea": 137,
       "cita": "title: !esquemaCreado.current && !quedoEnDuda(err) ? t('errors.notCreated') : t('errors.createError'),"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 538,
+      "linea": 540,
       "cita": "\"configCreated\": \"Configuración creada exitosamente\","
     }
   ],
@@ -141,7 +153,7 @@
     {
       "permiso": "commissions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 624
+      "linea": 625
     },
     {
       "permiso": "commissions:create",
@@ -151,12 +163,12 @@
     {
       "permiso": "menu:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 1388
+      "linea": 1415
     },
     {
       "permiso": "teams:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8457
+      "linea": 8486
     }
   ],
   "plan": [
@@ -176,7 +188,7 @@
     {
       "ruta": "/venues/:slug/commissions",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 623
+      "linea": 624
     }
   ],
   "aparato": {
