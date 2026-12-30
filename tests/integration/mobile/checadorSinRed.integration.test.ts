@@ -961,6 +961,39 @@ describe('iniciar un descanso sin internet', () => {
     expect(dicho).toEqual(['195 sin regreso 0 CLOCKED_OUT', ' 0 CLOCKED_IN'])
   })
 
+  it.each([
+    ['con su llave', true],
+    ['sin llave, de una app de antes', false],
+  ])(
+    'el que corrigió el gerente no se descuenta dos veces aunque haya quedado dos turnos después, %s (Codex, código r3 #1)',
+    async (_como, conLlave) => {
+      const e = await turno({ clockInTime: alas(9) })
+      const [uno, dos] = [inicia(alas(10)), inicia(alas(11))]
+      for (const t of [uno, regresa(alas(10, 15), uno.llave)]) await registrar(t)
+      if (conLlave) await registrar(dos)
+      else await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(11) } })
+      const [ana] = await lasDeAna()
+      const porError = ana.breaks.find(b => !b.endTime)!
+      await corregido(ana, porError, { startTime: alas(15, 30), endTime: alas(16) })
+      for (const t of [sale(alas(13)), entra(alas(14)), sale(alas(14, 30)), entra(alas(15)), sale()]) await registrar(t)
+
+      expect((await registrar(regresa(alas(10, 16)))).status).toBe(201)
+      const dicho = (await lasDeAna()).map(x => [renglones(x), x.breakMinutes, Number(x.totalHours)].join(' · '))
+      expect(dicho).toEqual(['60-75 · 15 · 3.75', ' · 0 · 0.5', '390-420 · 30 · 2.5'])
+    },
+  )
+
+  it('al subir un regreso dice cuál descanso terminó, también al repetirlo (Codex, código r3 #2)', async () => {
+    const e = await turno({ clockInTime: alas(9) })
+    const viejo = await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(10) } })
+    const uno = inicia(alas(12))
+    const [deViejo, sinSaberCual, deNada] = [regresa(alas(10, 30)), regresa(alas(12, 30)), regresa(alas(12, 40))]
+    const dicho = async (x: ReturnType<typeof regresa>) => (await registrar(x)).body.descanso
+    expect([await dicho(deViejo), await dicho(deViejo)]).toEqual([viejo.id, viejo.id])
+    await registrar(uno)
+    expect([await dicho(sinSaberCual), await dicho(sinSaberCual), await dicho(deNada)]).toEqual([uno.llave, uno.llave, undefined])
+  })
+
   it('la llave de otra persona o de otra sucursal no se usa', async () => {
     const toque = inicia(alas(13))
     await registrar(toque)

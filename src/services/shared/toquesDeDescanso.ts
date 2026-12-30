@@ -198,7 +198,17 @@ async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuar
   return [...toques, ...faltan]
 }
 
-const delGerente = (turnos: Turno[]) => new Set(turnos.flatMap(t => t.breaks.filter(b => b.corregidoAt).map(llaveDe)))
+/** De esos inicios, los que ya corrigió el gerente. Se busca por su llave: al irse con la hora que él le puso, pudo quedar varios turnos después. */
+async function delGerente(tx: Tx, toques: Toque[]): Promise<Set<string>> {
+  const llaves = toques.filter(t => t.tipo === 'INICIO').map(t => t.llave)
+  const ids = llaves.filter(l => l.startsWith(PREFIJO)).map(l => l.slice(PREFIJO.length))
+  const suyos = await tx.timeEntryBreak.findMany({
+    where: { corregidoAt: { not: null }, OR: [{ llaveInicio: { in: llaves } }, { id: { in: ids } }] },
+    select: { id: true, llaveInicio: true },
+    take: llaves.length,
+  })
+  return new Set(suyos.map(llaveDe))
+}
 
 export interface ToqueNuevo {
   tipo: 'INICIO' | 'REGRESO'
@@ -307,7 +317,7 @@ export async function rehacerDescansos(
     if (t === turno && intocable(t)) throw yaTieneSalida(t)
     if (!fijo(t, r.inicio) && !(de && fijo(de.t, de.b.startTime))) cambios.push({ t, de, r, fin })
   }
-  const suyos = delGerente(turnos)
+  const suyos = await delGerente(tx, toques)
   const quedan = new Map([...afectados].map(t => [t, renglonesDe(toques, t.clockInTime, t.hasta, suyos)]))
   for (const [t, renglones] of quedan) for (const r of renglones) dejar(t, r)
   // El que no es de ningún turno (empezó después de la salida real) queda a la vista en el de antes, en cero. Sin una entrada después todavía
@@ -391,7 +401,8 @@ export async function guardarLoQueDicen(tx: Tx, q: Quien, turno: { id: string; c
   const turnos = await turnosAlrededor(tx, q, [turno.clockInTime])
   const t = turnos.find(x => x.id === turno.id)
   if (!t) return [] // agregada a mano
-  return renglonesDe(await toquesDe(tx, q, [t], []), t.clockInTime, t.hasta, delGerente(turnos))
+  const toques = await toquesDe(tx, q, [t], [])
+  return renglonesDe(toques, t.clockInTime, t.hasta, await delGerente(tx, toques))
 }
 
 /**
