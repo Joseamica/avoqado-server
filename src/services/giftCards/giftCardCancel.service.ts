@@ -25,7 +25,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { avisarOrdenCancelada, findLiveTerminalCharge } from '../shared/orderCancelGuard'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { recordGiftCardAnomaly } from './giftCardAnomaly'
-import { GiftCardError } from './giftCardErrors'
+import { GiftCardError, ventaDeTarjetasSeDevuelveCompleta } from './giftCardErrors'
 import {
   desactivarSobresDeCuentaEnTx,
   desactivarSobresPendientesDeCuentaEnTx,
