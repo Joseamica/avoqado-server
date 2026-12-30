@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import crypto from 'crypto'
 import { z } from 'zod'
+import { calendarioEnLaCaja } from '@/services/reservation/calendarioEnLaCaja'
 import { cuentaPrevista } from '@/services/reservation/cuentaDeLaLlegada'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
@@ -199,6 +200,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
   waitlistNotifyWindow: 'Ventana de notificación (min; hoy no se usa)',
+  calendarInPos: 'Calendario en la caja (todas las de la sucursal)',
   publicBookingEnabled: 'Reservaciones online habilitadas',
   requirePhone: 'Requerir teléfono',
   requireEmail: 'Requerir email',
@@ -1623,7 +1625,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const settings = await getReservationSettings(venueId)
-      return text({ venueId, settings })
+      return text({ venueId, settings: { ...settings, calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } })
     },
   )
 
@@ -1781,6 +1783,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .positive()
         .optional()
         .describe('Stored but NOT used today: Avoqado does not notify the waitlist when a spot opens; the staff contacts them'),
+      calendarInPos: z
+        .boolean()
+        .optional()
+        .describe('Show the Calendar tab in every POS device (tablet or PC) of this branch. It does not change online booking'),
       // Public online booking
       publicBookingEnabled: z.boolean().optional().describe('Enable online (public) booking'),
       requirePhone: z.boolean().optional().describe('Require phone for online booking'),
@@ -1852,10 +1858,11 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // Show each change as label + CURRENT → NEW so the operator can catch a
         // misread instruction before anything is written. Read the current row flat
         // (same column names as the update keys); null/absent → '(predeterminado)'.
+        const calendarInPos = 'calendarInPos' in update ? { calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } : {}
         const changes = Object.entries(update).map(([field, to]) => ({
           field,
           label: RESERVATION_FIELD_LABELS[field] ?? field,
-          from: current ? (displayValue(current[field]) ?? null) : null,
+          from: displayValue({ ...current, ...calendarInPos }[field]) ?? null,
           to,
         }))
         return text({
@@ -1878,7 +1885,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           data: { fields: Object.keys(update) },
         })
         const settings = await getReservationSettings(venueId) // return the fresh, full config
-        return text({ ok: true, changed: Object.keys(update), settings })
+        const calendarInPos = 'calendarInPos' in update ? { calendarInPos: update.calendarInPos } : {}
+        return text({ ok: true, changed: Object.keys(update), settings: { ...settings, ...calendarInPos } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

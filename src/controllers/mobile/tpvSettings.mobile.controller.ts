@@ -30,6 +30,7 @@ import { screenLockChangeFrom, setScreenLock } from '../../services/devices/scre
 import { POS_TERMINAL_TYPES, TODO, resolveDeviceMenuFilter } from '../../services/devices/deviceMenus.service'
 import { effectiveExchangesEnabled } from '../../services/exchanges/exchangeRules'
 import { storeCreditAvailable } from '../../services/storeCredit/storeCreditTender'
+import { calendarioEnLaCaja } from '../../services/reservation/calendarioEnLaCaja'
 import { soloSaldoEfectivo } from '../../services/storeCredit/soloSaldoEfectivo'
 import type { UpdateDisplayModeInput, UpdateTerminalSettingsInput } from '../../schemas/mobile/tpvSettings.mobile.schema'
 import {
@@ -127,7 +128,7 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
     //    venue's plan-tier info (additive `plan` field — POS apps gate UI by plan).
     //    RESILIENT: a plan-lookup failure must NEVER break venue-select on the POS — log it
     //    and return the settings WITHOUT the plan field (apps fail open).
-    const [terminals, plan, venueSettingsLeido, recibo, pantalla, venue, sesion] = await Promise.all([
+    const [terminals, plan, venueSettingsLeido, recibo, pantalla, venue, sesion, calendarInPos] = await Promise.all([
       prisma.terminal.findMany({
         where: { venueId },
         select: {
@@ -199,6 +200,10 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
       customerDisplayBlockFor(venueId, huella),
       prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }).catch(() => null),
       vigenteDeLaSesion(venueId, (req as any).authContext?.userId),
+      calendarioEnLaCaja(venueId).catch(error => {
+        logger.warn('Failed to resolve calendarInPos for mobile venue settings — omitting it', { venueId, error })
+        return undefined
+      }),
     ])
     const venueSettings = venueSettingsLeido.fila
 
@@ -324,6 +329,8 @@ export const getVenueTpvSettings = async (req: Request, res: Response, next: Nex
         discountReasonRequired: venueSettings?.discountReasonRequired ?? false,
         discountReasons: venueSettings?.discountReasons ?? [],
         exchangesEnabled: effectiveExchangesEnabled(venueSettings?.exchangesEnabled, venue?.type),
+        // hz:d3f49dab:D1: el Calendario es de la sucursal. Se omite si nadie decidió y no se deduce, o si falló: la caja conserva lo suyo.
+        ...(calendarInPos === undefined ? {} : { calendarInPos }),
         // Saldo a favor (spec 2026-10-30 §5.1). Aditivo y opcional (mismo contrato que `plan`): un POS viejo lo ignora; uno nuevo sin
         // el campo cae a false. `storeCreditOnly` es de VENUE; `storeCreditAvailable` = el SERVIDOR sabe dar saldo (las dos llaves).
         // D-1: el valor EFECTIVO (el que hace cumplir el SERVIDOR): sin llaves no restringe, así la app no esconde el efectivo.

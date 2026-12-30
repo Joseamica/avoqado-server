@@ -641,6 +641,7 @@ export const updateReservationSettingsBodySchema = z
     waitlistMaxSize: z.number().int().min(1).max(5000).optional(),
     waitlistPriorityMode: waitlistPriorityModeSchema.optional(),
     waitlistNotifyWindow: z.number().int().min(1).max(1440).optional(),
+    calendarInPos: z.boolean({ invalid_type_error: '«Calendario en la caja» debe ser true o false' }).optional(),
     publicBookingEnabled: z.boolean().optional(),
     showStaffPicker: z.boolean().optional(),
     requirePhone: z.boolean().optional(),

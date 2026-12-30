@@ -169,6 +169,8 @@ type ReservationSettingsUpdateInput = Partial<{
   waitlistMaxSize: number
   waitlistPriorityMode: string
   waitlistNotifyWindow: number
+  /// ¿Sale el Calendario en las cajas de la sucursal? `calendarioEnLaCaja`.
+  calendarInPos: boolean
   publicBookingEnabled: boolean
   requirePhone: boolean
   requireEmail: boolean
@@ -550,6 +552,7 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
   if (data.waitlistMaxSize !== undefined) normalized.waitlistMaxSize = data.waitlistMaxSize
   if (data.waitlistPriorityMode !== undefined) normalized.waitlistPriorityMode = data.waitlistPriorityMode
   if (data.waitlistNotifyWindow !== undefined) normalized.waitlistNotifyWindow = data.waitlistNotifyWindow
+  if (data.calendarInPos !== undefined) normalized.calendarInPos = data.calendarInPos
   if (data.publicBookingEnabled !== undefined) normalized.publicBookingEnabled = data.publicBookingEnabled
   if (data.requirePhone !== undefined) normalized.requirePhone = data.requirePhone
   if (data.requireEmail !== undefined) normalized.requireEmail = data.requireEmail

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getDeviceReceiptPayload } from '@/services/dashboard/receiptLayout/devicePayload.service'
 import { ORDEN_DE_EMISORES, readVenueSignatures, venueSignaturesSql } from '@/services/customer-display/venueSignatures'
+import { updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { retener } from './barrera'
 
 /**
@@ -117,6 +118,17 @@ describe('readVenueSignatures', () => {
     const antes = await firma()
     await prisma.venueSettings.update({ where: { venueId }, data: { promotionsPanelCustomer: 'HIDDEN' } })
     expect((await firma()).settingsAt).not.toBe(antes.settingsAt)
+  })
+
+  it('«Calendario en la caja» sólo mueve la firma cuando alguien lo decide: tener ajustes de reservas sin decidirlo da la de siempre', async () => {
+    const antes = await firma()
+    await prisma.reservationSettings.create({ data: { venueId } })
+    expect(await firma()).toEqual(antes)
+    await updateReservationSettings(venueId, { calendarInPos: true })
+    expect(await firma()).toEqual({ ...antes, calendarInPos: true })
+    await updateReservationSettings(venueId, { calendarInPos: false })
+    expect(await firma()).toEqual({ ...antes, calendarInPos: false })
+    await prisma.reservationSettings.delete({ where: { venueId } })
   })
 
   it('el ticket: la revisión cambia la firma, y restablecerlo (fila nueva, revisión 1 otra vez) también', async () => {

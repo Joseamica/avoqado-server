@@ -21,6 +21,7 @@ import {
   deriveCheckInSource,
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
+import { calendarioEnLaCaja } from '../../services/reservation/calendarioEnLaCaja'
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
@@ -765,7 +766,9 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const mesasEnLinea = recibeMesas(venue?.type) ? await resumenDeMesas(prisma, venueId) : undefined
     // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
     const depositRequestsOffered = SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline
-    res.json({ ...settings, canChargeOnline, depositRequestsOffered, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
+    // hz:d3f49dab:D1: lo que hoy ven las cajas, lo haya decidido alguien o no.
+    const calendarInPos = (await calendarioEnLaCaja(venueId)) ?? false
+    res.json({ ...settings, canChargeOnline, depositRequestsOffered, calendarInPos, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
   } catch (error) {
     next(error)
   }
