@@ -26,10 +26,11 @@ keywords:
 
 1. Para encontrar al cliente, escribe en *Buscar* su nombre, su teléfono completo, sus últimos 4 dígitos o su correo completo.
 2. Para mandarle su recibo, toca *Enviar al correo del cliente* o *Enviar al teléfono del cliente*: le llega sin que veas el dato.
-3. Si necesitas verlo, pídele al dueño o al administrador que marque *Ver teléfono y correo del cliente* para tu puesto, en el panel, en *Configuración › Roles y permisos*. Después vuelve a buscar al cliente.
+3. Si necesitas verlo, pídele al dueño o al administrador que marque *Ver teléfono y correo del cliente* en tu puesto (panel, *Configuración › Roles y permisos*). Después vuelve a buscar al cliente.
 
 ## Problemas frecuentes
 
+- Si ya lo marcaron en tu puesto y no cambia, tienes un conjunto de permisos: ahí hay que marcar la casilla.
 - Si buscas sólo un pedazo del teléfono o del correo, no aparece: escríbelo completo o sus últimos 4 dígitos.
 - Si sale «Hay otra persona con este nombre: pide su teléfono o correo completo», pídeselo al cliente y búscalo así, para no ligar a otra persona.
 - En *Editar cliente* el campo sale vacío y dice «Oculto. Pídele a un gerente si hay que cambiarlo»: puedes corregir su nombre sin borrar su teléfono ni su correo.

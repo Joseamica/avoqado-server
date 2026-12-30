@@ -26,11 +26,12 @@ keywords:
 
 1. Para encontrar al cliente, escribe su nombre, su teléfono completo, sus últimos 4 dígitos o su correo completo.
 2. Para mandarle su ticket, elige al cliente y manda el correo o el WhatsApp sin escribir nada: dice «Se manda al correo de …» o «Se manda al teléfono de …» con su nombre.
-3. Si necesitas verlo, pídele al dueño o al administrador que marque *Ver teléfono y correo del cliente* para tu puesto, en el panel, en *Configuración › Roles y permisos*. Después vuelve a buscar al cliente.
+3. Si necesitas verlo, pídele al dueño o al administrador que marque *Ver teléfono y correo del cliente* en tu puesto (panel, *Configuración › Roles y permisos*). Después vuelve a buscar al cliente.
 
 ## Problemas frecuentes
 
-- Si buscas sólo un pedazo del teléfono o del correo, no aparece. La terminal lo dice: «Escribe el teléfono completo, sus últimos 4 dígitos o el correo completo.»
+- Si ya lo marcaron en tu puesto y no cambia, tienes un conjunto de permisos: ahí hay que marcar la casilla.
+- Si buscas sólo un pedazo del teléfono o del correo, no aparece y puede salir «Sin resultados»: escríbelo completo o sus últimos 4 dígitos.
 - Si sale «Hay otra persona con este nombre: pide su teléfono o correo completo», pídeselo al cliente y búscalo así, para no elegir a otra persona.
 - Si dice que el cliente no tiene correo o teléfono guardado, ése sí falta: escríbelo ahí para mandarle el ticket.
 - Si el cliente quiere el ticket en otro lado, escribe el otro correo o teléfono: se manda a ése.
