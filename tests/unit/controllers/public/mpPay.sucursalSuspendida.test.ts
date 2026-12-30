@@ -11,7 +11,7 @@ jest.mock('@/services/dashboard/venueCheckout.service', () => ({
 
 import { executeMercadoPagoPayment as pagarLiga } from '@/controllers/public/paymentLink.public.controller'
 import { executeMercadoPagoPayment as pagarSucursal } from '@/controllers/public/venueCheckout.public.controller'
-import { BadRequestError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 
 describe.each([
   ['liga', pagarLiga, mockLiga],
@@ -34,5 +34,20 @@ describe.each([
   it.each(['P2028', 'cc_rejected_other_reason'])('regresión · el código interno %s no se publica', async code => {
     const { body } = await responder(Object.assign(new Error('falló'), { code }))
     expect(body).toEqual({ success: false, error: 'falló' })
+  })
+
+  // hz:57ef22f9:D4 — la página que ya está abierta sólo entiende este código; con otro diría «no se pudo confirmar» de un pago que no se envió.
+  it('🔴 un pago que ya no se puede cobrar sale con el código que las páginas abiertas entienden', async () => {
+    expect(await responder(new ConflictError('Esta liga de pago ya fue utilizada', 'PAYMENT_NOT_CHARGED'))).toEqual({
+      status: 409,
+      body: { success: false, error: 'Esta liga de pago ya fue utilizada', code: 'VENUE_NOT_OPERATIONAL' },
+    })
+  })
+
+  it('🔴 un pago que ya se está revisando sale con su código: con él la página sabe que no debe ofrecer otro envío', async () => {
+    expect(await responder(new ConflictError('Hay un pago en proceso', 'PAYMENT_IN_FLIGHT'))).toEqual({
+      status: 409,
+      body: { success: false, error: 'Hay un pago en proceso', code: 'PAYMENT_IN_FLIGHT' },
+    })
   })
 })

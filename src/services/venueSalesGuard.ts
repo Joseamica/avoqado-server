@@ -52,7 +52,7 @@ export function assertVenueOperational(status: VenueStatus | undefined): void {
 export async function assertVenueTakesOnlinePayments(
   venueId: string,
   canalId?: string,
-  siEstaApagado = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.',
+  siEstaApagado = 'Este pago ya no está disponible. Comunícate con el negocio.',
 ): Promise<void> {
   await assertVenueSalesEnabled(venueId)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })

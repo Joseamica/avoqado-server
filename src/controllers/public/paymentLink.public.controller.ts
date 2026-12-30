@@ -182,10 +182,18 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
     res.status(error.statusCode || 500).json({
       success: false,
       error: error.message || 'Error al procesar pago con Mercado Pago',
-      // hz:77a30fe8:D1: sólo este código nuestro: con él la página sabe que ESTE envío no cobró. Uno interno nunca se publica.
-      ...(error.code === 'VENUE_NOT_OPERATIONAL' ? { code: error.code } : {}),
+      ...codigoDeMpPay(error),
     })
   }
+}
+
+/** Lo que la página de pago entiende de un `mp-pay` que falló, sea de una liga o del cobro directo del negocio. Uno interno nunca se publica. */
+export function codigoDeMpPay(error: { code?: string }): { code?: string } {
+  // Ese pago ya se está revisando: la página deja de ofrecer que se repita.
+  if (error.code === 'PAYMENT_IN_FLIGHT') return { code: error.code }
+  // hz:77a30fe8:D1: con éste la página sabe que ESTE envío no cobró. Un pago que ya no se puede cobrar (hz:57ef22f9:D4) sale con el mismo:
+  // es el que entienden las páginas que ya están abiertas.
+  return ['VENUE_NOT_OPERATIONAL', 'PAYMENT_NOT_CHARGED'].includes(error.code ?? '') ? { code: 'VENUE_NOT_OPERATIONAL' } : {}
 }
 
 /**

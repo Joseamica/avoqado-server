@@ -48,15 +48,15 @@ Avoqado es una plataforma todo-en-uno para operar un negocio físico en México:
 clientes, reservaciones, facturación CFDI y contabilidad**, con un asistente de IA conectado a los datos reales del negocio. Sirve para
 restaurantes, bares y cafeterías, estéticas y salones, gimnasios y estudios, retail y tiendas, y negocios de servicios con citas.
 
-Todo se administra desde el **Dashboard** (`dashboard.avoqado.io`) y se opera en el piso con las apps **Avoqado POS** (iOS / Android) y la
+Todo se administra desde el **Dashboard** (`dashboard.avoqado.io`) y se opera en el piso con las apps **Avoqado POS** (Android, Windows, iPad y iPhone) y la
 **terminal TPV** para cobrar con tarjeta.
 
 ## Módulos principales
 
 - **Punto de venta (POS)** — menú y catálogo con modificadores, órdenes, mesas con plano del local, para llevar, delivery y recoger en
   mostrador. Funciona sin internet y sincroniza al reconectar.
-- **Cobros** — terminal TPV (tarjeta contactless, chip, banda, efectivo, transferencia), ligas de pago para cobrar a distancia, pago por QR
-  en mesa con propina sugerida, widget de pedidos y citas para tu propio sitio web. Cada pago se reconcilia en varias capas (terminal,
+- **Cobros** — terminal TPV (tarjeta contactless, chip o banda, y efectivo), ligas de pago para cobrar a distancia o con un
+  código QR, widget de pedidos y citas para tu propio sitio web. Cada pago se reconcilia en varias capas (terminal,
   procesador, backend) para que no haya discrepancias.
 - **Reportes y analítica** — ventas por periodo, método de pago, canal y empleado; productos más vendidos; cierre diario y corte de caja;
   saldo disponible por depositar.
@@ -85,7 +85,7 @@ El precio vigente de tu plan está en «Tu plan», en Facturación. Aquí no se 
 | **Free**       | POS, menú y órdenes, inventario básico, reportes diarios, asistente de IA (beta), 2 asientos.                                                                                                                                                                                                                                                  |
 | **Básico**     | Todo Free + arqueo de caja, servicio de mesas y comandas, pantalla de cocina, reservaciones y citas, lealtad. Cuántos usuarios permite lo dice la tabla «Planes», en «Tu plan».                                                                                                                                                                |
 | **Pro**        | Todo Free + reportes históricos y avanzados, bitácora de auditoría, IA y conexión MCP, lealtad y referidos, promociones, reservaciones y pedidos en línea, conciliación bancaria y saldo disponible, arqueo de caja, servicio de mesas, menú de cada aparato (cada caja o tablet muestra sólo sus menús), upsell, asientos ilimitados.                                                                           |
-| **Premium**    | Todo Pro + **facturación CFDI 4.0**, contabilidad fiscal completa, inventario con costeo FIFO e inventario serializado, reorden automático, comisiones, control de asistencia, canales de delivery (Uber Eats, Rappi, DiDi), reglas de ruteo de terminales, hub LAN offline, upsell con IA, exportación de transacciones, soporte prioritario. |
+| **Premium**    | Todo Pro + **facturación CFDI 4.0**, contabilidad fiscal completa, inventario con costeo FIFO e inventario serializado, reorden automático, comisiones, control de asistencia, pedidos de Rappi en tu punto de venta (Uber Eats, todavía no), reglas de ruteo de terminales, hub LAN offline, upsell con IA, exportación de transacciones, soporte prioritario. |
 | **Enterprise** | Todo Premium + marca blanca, integraciones por API y SLA de soporte; a la medida.                                                                                                                                                                                                                                                              |
 
 La vista gerencial de ingresos y el resumen del negocio están en todos los planes; la contabilidad **fiscal** (pólizas, balanza, estados

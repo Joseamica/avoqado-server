@@ -58,6 +58,40 @@ it('an execution permit is replayable only by the same app session', async () =>
   expect(prismaMock.tpvCommandQueue.updateMany).not.toHaveBeenCalled()
 })
 
+// hz:f41aa8e2:D2: se perdió la respuesta del permiso y la app se reinició. La terminal ya está en la sucursal nueva y sólo vuelve a pedirlo si no
+// empezó a borrarse; negárselo dejaba la orden EXECUTING para siempre, y con ella ninguna otra orden ni migración entraba a esa terminal.
+it('el permiso de un traslado que ya movió la terminal se repite también para la app reiniciada', async () => {
+  const traslado = (venueId: string, commandSessionId = 'boot2') => ({
+    ...command,
+    venueId: 'v2',
+    status: 'EXECUTING',
+    commandType: 'FACTORY_RESET',
+    payload: { _deliveryProtocol: 2, _migrationIntent: { toVenueId: 'v2', assignedMerchantIds: [] } },
+    resultPayload: { executionSessionId: 'boot1' },
+    terminal: { ...command.terminal, venueId, commandSessionId },
+  })
+  const pide = (sesion: string, resumeMigration = true) =>
+    service.updateCommandStatus('c1', 'EXECUTING', undefined, undefined, 't1', { executionSessionId: sesion, resumeMigration })
+
+  prismaMock.tpvCommandQueue.findUnique.mockResolvedValue(traslado('v2') as any)
+  expect(await pide('boot2')).toBe(true)
+  // Una terminal anterior no lo pide así: su borrado puede llevarse una venta en efectivo que no ha subido. Le sigue contestando que no.
+  expect(await pide('boot2', false)).toBe(false)
+  // Sólo la app que está viva: la sesión anterior no.
+  expect(await pide('boot1')).toBe(false)
+  // No se vuelve a mover ni a escribir nada.
+  expect(prismaMock.terminal.updateMany).not.toHaveBeenCalled()
+  expect(prismaMock.tpvCommandQueue.updateMany).not.toHaveBeenCalled()
+
+  // Si después la movieron a otra, ese permiso ya no vale.
+  prismaMock.tpvCommandQueue.findUnique.mockResolvedValue(traslado('v3') as any)
+  expect(await pide('boot2')).toBe(false)
+
+  // Sólo un traslado: cualquier otra orden sigue siendo de una sola sesión.
+  prismaMock.tpvCommandQueue.findUnique.mockResolvedValue({ ...traslado('v2'), commandType: 'RESTART', payload: {} } as any)
+  expect(await pide('boot2')).toBe(false)
+})
+
 it('commits a server-owned migration intent only inside the safe execution permit', async () => {
   const sessionId = 'boot1'
   prismaMock.tpvCommandQueue.findUnique.mockResolvedValue({

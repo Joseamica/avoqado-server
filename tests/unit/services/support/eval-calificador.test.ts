@@ -258,6 +258,10 @@ describe('grader: the call and its spending', () => {
     expect(await calificarCondicion(incompleta.client, input, gastoNuevo())).toEqual({ veredicto: 'tecnico', cita: '' })
   })
 
+  it('el certificado del repo sigue vigente: un cambio de palabras en sus archivos deja al examen sin correr', () => {
+    expect(certificadoVigente()).toBeNull()
+  })
+
   it('an input over CALIFICADOR_MAX_ENTRADA_BYTES, multibyte and with the contradiction after where a cut would fall, is not sent and is tecnico; the run and the meta-exam are INCOMPLETO', async () => {
     const respuesta = `${'ñ'.repeat(3000)} El cobro con tarjeta no funciona sin internet.`
     // In characters it would fit: only the UTF-8 bytes go over, and the contradiction sits past any cut.

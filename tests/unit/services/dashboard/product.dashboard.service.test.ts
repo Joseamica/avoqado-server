@@ -528,11 +528,18 @@ describe('updateProduct — cambiar pieza ↔ peso sin costo nuevo vacía el cos
     expect(escrituras()).toHaveLength(1)
   })
 
-  it('REGRESIÓN — sin costo guardado, o si no se cuenta por cantidad, no hay nada que vaciar', async () => {
+  it('REGRESIÓN — sin costo guardado no hay nada que vaciar', async () => {
     await guardar({ soldByWeight: true }, leido({ cost: null }))
-    await guardar({ soldByWeight: true }, leido(), { trackInventory: false, inventoryMethod: null, soldByWeight: true })
-    await guardar({ soldByWeight: true }, leido(), { trackInventory: true, inventoryMethod: 'RECIPE', soldByWeight: true })
-    expect(escrituras()).toHaveLength(3)
+    expect(escrituras()).toHaveLength(1)
+  })
+
+  // hz:2cf27d4c:D3 (Codex r2 #8): el costo por pieza seguía guardado y, al volver a llevar existencias, salía como «Costo por kilo».
+  it.each([
+    { trackInventory: false, inventoryMethod: null },
+    { trackInventory: true, inventoryMethod: 'RECIPE' },
+  ])('🔴 aunque no se cuente por cantidad, el costo de la otra forma de venta se vacía: %o', async estado => {
+    await guardar({ soldByWeight: true }, leido(), { ...estado, soldByWeight: true })
+    expect(escrituras()[1]).toEqual({ cost: null })
   })
 
   // Codex r1 #1: el asistente manda primero la forma de venta (el producto sigue por cantidad) y después la receta.

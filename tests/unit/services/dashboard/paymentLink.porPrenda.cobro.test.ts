@@ -75,7 +75,10 @@ import {
 import { venueHasFeatureAccess } from '../../../../src/services/access/basePlan.service'
 import { ConflictError } from '../../../../src/errors/AppError'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import { Decimal } from '@prisma/client/runtime/library'
+
+ligaTomadaPorDefault()
 
 const VENUE = 'cvenue0000000000000000001'
 const GROUP = 'cgroup0000000000000000001'

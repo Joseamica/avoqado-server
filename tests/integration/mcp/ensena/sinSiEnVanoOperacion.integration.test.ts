@@ -389,6 +389,19 @@ sinSiEnVano(
 )
 sinSiEnVano(
   mundo,
+  'add_break',
+  'cae después de su salida',
+  { error: 'El descanso tiene que quedar entre la entrada (09:00) y la salida (18:00).', code: 'DESCANSO_FUERA_DEL_TURNO' },
+  async () => {
+    const { id: timeEntryId } = await checada('2026-12-06')
+    return {
+      pide: { timeEntryId, start: '2026-12-06T18:00', end: '2026-12-06T18:30', reason: 'No lo marcó' },
+      corregido: { start: '2026-12-06T14:00', end: '2026-12-06T14:30' },
+    }
+  },
+)
+sinSiEnVano(
+  mundo,
   'remove_added_time_entry',
   'ya está aprobada',
   { error: 'Esa checada ya está aprobada: regrésala a pendiente antes de quitarla.', code: 'CHECADA_APROBADA' },

@@ -200,6 +200,11 @@
       "ruta": "Desde la 2.25.88 (hz:9934d7f6:D2): con «No hay terminales conectadas» a la vista, el POS la vuelve a buscar solo cada 5 s, hasta 5 minutos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
       "linea": 6337
+    },
+    {
+      "ruta": "Desde la 2.25.88 (hz:afea9bc6:D5): si la venta nació más cara de lo que enseñaba la caja, no se manda a la terminal; sale el aviso y se vuelve a elegir la forma de pago",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 608
     }
   ],
   "aparato": {

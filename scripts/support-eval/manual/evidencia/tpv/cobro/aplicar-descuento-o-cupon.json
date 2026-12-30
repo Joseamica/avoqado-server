@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0",
-  "version": "2.25.3 + hz:717fda70:D1 y hz:ec8ddb18:D2 (sin publicar)",
+  "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0",
+  "version": "2.25.4 (en su rama, sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,49 +13,49 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 227,
+      "linea": 229,
       "cita": "label = \"Descuento\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 165,
+      "linea": 167,
       "cita": "ModeChip(label = \"Porcentaje\", selected = mode == DiscountMode.PERCENT, modifier = Modifier.weight(1f)) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 169,
+      "linea": 171,
       "cita": "ModeChip(label = \"Monto fijo\", selected = mode == DiscountMode.AMOUNT, modifier = Modifier.weight(1f)) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 203,
+      "linea": 205,
       "cita": "label = { Text(\"Motivo (opcional)\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 213,
+      "linea": 215,
       "cita": "text = \"Descuento: −$${String.format(java.util.Locale.US, \"%,.2f\", computedCents / 100.0)}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 232,
+      "linea": 234,
       "cita": "Text(if (cartState.hayDescuentoAMano) \"Reemplazar descuento\" else \"Aplicar\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 249,
+      "linea": 251,
       "cita": "Text(\"Quitar descuento\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 235,
+      "linea": 237,
       "cita": "label = \"Cupón\","
     },
     {
@@ -85,13 +85,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 509,
+      "linea": 528,
       "cita": "text = \"Total\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 78,
+      "linea": 80,
       "cita": "text = if (soloQuitar) \"Sin internet sólo puedes quitarlo\" else \"Al cobrar, un gerente lo autoriza con su PIN\","
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1838,
+      "linea": 1972,
       "cita": "motivo = if (d.etiqueta == \"cupon\") \"Cupón de $importe\" else \"Descuento de $importe\","
     }
   ],
@@ -111,12 +111,12 @@
     {
       "permiso": "discounts:apply",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 938
+      "linea": 991
     },
     {
       "permiso": "coupons:redeem",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 939
+      "linea": 992
     }
   ],
   "plan": [
@@ -130,39 +130,54 @@
     {
       "afirmacion": "Cupón sin red: Necesita internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 293
+      "linea": 295
     },
     {
       "afirmacion": "Descuento sin permiso y sin red: Necesita internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 295
+      "linea": 299
     },
     {
       "afirmacion": "Cobrar sin red con el descuento sin autorizar: Necesitas conexión para pedir autorización",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 2123
+      "linea": 2262
     },
     {
       "afirmacion": "Descuento ya puesto, sin permiso y sin red: se abre sólo para quitarlo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 249
+      "linea": 251
     }
   ],
   "rutas": [
     {
       "ruta": "Un descuento nuevo reemplaza al actual",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
-      "linea": 151
+      "linea": 153
     },
     {
       "ruta": "El gerente cancela el PIN: «Descuento sin autorizar» o «Cupón sin autorizar», sin crear la venta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1767
+      "linea": 1888
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Cupón» se desliza para llegar a «Aplicar cupón»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
       "linea": 88
+    },
+    {
+      "ruta": "Antes (hz:2eb4740a:D13): el que se puso solo va aparte; el descuento de la venta se calcula sobre lo que queda",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/model/CartState.kt",
+      "linea": 72
+    },
+    {
+      "ruta": "Antes (hz:2eb4740a:D13): se quita o se vuelve a poner en el carrito, bajo su producto",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 437
+    },
+    {
+      "ruta": "Antes (hz:2eb4740a:D13): el botón dice «Quitar» o «Volver a poner»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DescuentoAutomatico.kt",
+      "linea": 69
     }
   ],
   "aparato": {
@@ -208,7 +223,7 @@
       "Order cmxpt7rzv001agty530hgijxe (cupón, PIN del gerente)",
       "Order cmxpvly3x0002gtpjc5th2j01 (descuento reemplazado, PIN del gerente, N86)"
     ],
-    "nota": "hz:717fda70:D1 y hz:ec8ddb18:D2 (2026-12-28): el porcentaje sigue a la venta al agregar o quitar piezas; con un puesto sin «Aplicar descuentos» y sin internet, «Cobrar» pide quitar el descuento o el cupón y «Descuento» se abre sólo para quitarlo; con un cupón encima y con PIN del gerente se cobró el importe exacto. Reporte: docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/report.md del workspace. Antes: Cajera sin «Aplicar descuentos» ni «Canjear cupones»; el PIN del gerente se pide al tocar Cobrar con el importe exacto. Sin red: «Necesita internet». Reporte: docs/audit/2026-12-15-permisos-4d-tpv/full-testing/report.md del workspace. hz:0e9fdf20:D1 (2026-12-25): «Cupón» con el aviso del anticipo y un descuento puestos se volvió a ver en la PAX A910S con el texto que está en main (docs/audit/2026-12-24-anticipo-al-agendar/full-testing/tpv.md, caso 19)."
+    "nota": "hz:717fda70:D1 y hz:ec8ddb18:D2 (2026-12-28): el porcentaje sigue a la venta al agregar o quitar piezas; con un puesto sin «Aplicar descuentos» y sin internet, «Cobrar» pide quitar el descuento o el cupón y «Descuento» se abre sólo para quitarlo; con un cupón encima y con PIN del gerente se cobró el importe exacto. Reporte: docs/audit/2026-12-28-descuento-porcentaje-tpv/full-testing/report.md del workspace. Antes: Cajera sin «Aplicar descuentos» ni «Canjear cupones»; el PIN del gerente se pide al tocar Cobrar con el importe exacto. Sin red: «Necesita internet». Reporte: docs/audit/2026-12-15-permisos-4d-tpv/full-testing/report.md del workspace. hz:0e9fdf20:D1 (2026-12-25): «Cupón» con el aviso del anticipo y un descuento puestos se volvió a ver en la PAX A910S con el texto que está en main (docs/audit/2026-12-24-anticipo-al-agendar/full-testing/tpv.md, caso 19). hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
   },
   "codex": {
     "lote": 4,

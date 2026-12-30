@@ -468,6 +468,11 @@
       "ruta": "Problema (hz:3b3000c9:D4): el tipo de un servicio, una clase o un evento ya creado no cambia",
       "archivo": "avoqado-server/src/services/reservation/tipoFijo.ts",
       "linea": 18
+    },
+    {
+      "ruta": "Problema (hz:3558a552:D6): un lugar del mapa con reservas próximas no se quita sin decir de quién es",
+      "archivo": "avoqado-server/src/services/reservation/lugaresReservados.ts",
+      "linea": 50
     }
   ],
   "aparato": {

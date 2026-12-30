@@ -164,7 +164,9 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     expect(o.remainingBalance.toFixed(2)).toBe('0.00')
     expect(o.paymentStatus).toBe('PAID')
     expect(o.items.map(i => i.productName).sort()).toEqual(['Agua Mineral 1L', 'Envío'].sort())
-    expect(o.payments.map(p => [p.amount.toFixed(2), p.tipAmount.toFixed(2)])).toEqual([['55.00', '20.00']])
+    expect(o.payments.map(p => [p.amount.toFixed(2), p.tipAmount.toFixed(2), p.netAmount.toFixed(2)])).toEqual([
+      ['55.00', '20.00', '75.00'],
+    ])
   })
 
   it('#7 un producto ajeno con SKU «delivery-envio» y existencias NO se usa como envío ni se toca', async () => {

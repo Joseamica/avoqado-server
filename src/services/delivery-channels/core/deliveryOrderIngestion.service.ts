@@ -509,8 +509,8 @@ export async function ingestDeliveryOrder(
           // 🔴 El bug que este cambio mata: antes `Payment.amount` era `normalized.total`
           // (que YA incluía la propina) y `Payment.tipAmount` la volvía a sumar aparte. Ahora
           // el reparto es explícito: `amount` = la venta liquidada por la plataforma, SIN
-          // propina; `tipAmount` = la propina liquidada, aparte. `netAmount` se ajusta igual
-          // (Avoqado no cobra fee sobre este dinero, así que netAmount == amount).
+          // propina; `tipAmount` = la propina liquidada, aparte. `netAmount` = las dos: Avoqado no
+          // cobra fee sobre este dinero, y toda devolución resta venta + propina (hz:42319dbd:D1).
           if (pagadoExterno.greaterThan(0)) {
             const existingPayments = await tx.payment.count({ where: { orderId: order.id } })
             if (existingPayments === 0) {
@@ -547,11 +547,11 @@ export async function ingestDeliveryOrder(
                   status: TransactionStatus.COMPLETED,
                   splitType: SplitType.FULLPAYMENT,
                   processor: link.provider.toLowerCase(),
-                  // Avoqado NO procesó este dinero: fee 0, neto = monto. La comisión de la
+                  // Avoqado NO procesó este dinero: fee 0, neto = venta + propina. La comisión de la
                   // plataforma es entre restaurante y plataforma (fuera de Avoqado).
                   feePercentage: new Prisma.Decimal(0),
                   feeAmount: new Prisma.Decimal(0),
-                  netAmount: D(p.externallyPaidSale),
+                  netAmount: pagadoExterno,
                   originSystem: OriginSystem.DELIVERY_PLATFORM,
                   externalId: `${externalIdNamespaceado}-platform`,
                   posRawData: normalized.raw as Prisma.InputJsonValue,

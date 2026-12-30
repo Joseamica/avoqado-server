@@ -222,6 +222,25 @@ export async function corregirDescanso(req: Request, res: Response, next: NextFu
   }
 }
 
+/** POST /venues/:venueId/time-entries/:timeEntryId/breaks — agregar el descanso que faltó. */
+export async function agregarDescanso(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).authContext
+    const { llave, despues, motivo } = req.body
+    const result = await descansoCorregidoService.agregarDescanso({
+      venueId: req.params.venueId,
+      timeEntryId: req.params.timeEntryId,
+      llave,
+      despues: { startTime: new Date(despues.startTime), endTime: new Date(despues.endTime) },
+      motivo,
+      actorStaffId: userId,
+    })
+    res.status(result.repetida ? 200 : 201).json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
 /** POST /venues/:venueId/time-entries — agregar una checada que faltó. */
 export async function agregarChecada(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

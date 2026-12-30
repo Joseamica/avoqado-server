@@ -469,6 +469,14 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
     expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(49.5)
   })
 
+  it('🔴 500 bebidas rebajadas solas y 50 % sólo al postre: el postre comisiona $50 (daba $98.78; hz:2eb4740a:D13, Codex código r2 #1)', async () => {
+    const bebidas = Array.from({ length: 500 }, (_, i) => r(`b${i}`, 10, 10, 2, 'bebidas'))
+    const espejos = bebidas.map(b => fila(2, { [b.id]: 200 }, true))
+    montar([...bebidas, r('postre', 100, 100, 0, 'postres')], 1050, [...espejos, fila(50, { postre: 5000 })])
+    expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(50)
+    expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(4000)
+  })
+
   it('🔴 por categoría, las dos formas dan lo mismo: bebidas $22.50 y cafés $27 (suman $49.50)', async () => {
     for (const [renglones, cabecera, filas] of [
       [mesas(), 5.5, [DIEZ_POR_CIENTO]],

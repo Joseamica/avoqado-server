@@ -192,6 +192,7 @@ import {
   VenueTimeEntriesQuerySchema,
   AttendanceReportSchema,
   ApproveOvertimeSchema,
+  AgregarDescansoSchema,
   CorregirDescansoSchema,
   CorregirSalidaOlvidadaSchema,
   AgregarChecadaSchema,
@@ -9061,6 +9062,15 @@ router.put(
   checkPermission('attendance:manage'),
   validateRequest(CorregirDescansoSchema),
   attendanceController.corregirDescanso,
+)
+
+// Agregar el descanso que la persona nunca marcó (hz:47a60776:D7). Mismo permiso y mismas reglas; nadie el suyo.
+router.post(
+  '/venues/:venueId/time-entries/:timeEntryId/breaks',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(AgregarDescansoSchema),
+  attendanceController.agregarDescanso,
 )
 
 // Agregar la checada que faltó, y quitar la que se agregó por error (hz:47a60776:D3). Mismo permiso que corregir una salida
