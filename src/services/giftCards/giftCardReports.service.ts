@@ -32,7 +32,6 @@ import {
   sqlDeContactoCompleto,
   clientesDelContacto,
   LIMITE_DE_COINCIDENCIAS,
-  nombreSinContacto,
   sinCallarLoQueFalta,
 } from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
@@ -326,11 +325,10 @@ async function busquedaSinContactoWhere(venueId: string, termino: string): Promi
   const porCodigo = /^[0-9A-Za-z]{4}$/.test(termino) ? [{ codeLast4: termino.toUpperCase() }] : []
   const clientes = await clientesDelContacto(venueId, termino)
   if (!clientes) {
+    const con = (texto: string) => ({ contains: texto, mode: 'insensitive' as const })
     const palabras = termino.split(/\s+/).filter(Boolean)
-    const customer = { is: { AND: palabras.map(p => ({ OR: [nombreSinContacto('firstName', p), nombreSinContacto('lastName', p)] })) } }
-    return {
-      OR: [nombreSinContacto('recipientName', termino), nombreSinContacto('purchaserName', termino), { customer }, ...porCodigo],
-    }
+    const customer = { is: { AND: palabras.map(p => ({ OR: [{ firstName: con(p) }, { lastName: con(p) }] })) } }
+    return { OR: [{ recipientName: con(termino) }, { purchaserName: con(termino) }, { customer }, ...porCodigo] }
   }
   const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })!
   const texto = (columna: string) => Prisma.raw(`"${columna}"`)

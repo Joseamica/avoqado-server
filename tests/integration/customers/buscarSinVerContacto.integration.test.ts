@@ -266,42 +266,42 @@ it('🔴 con más de 5,000 clientes y tarjetas que coinciden, ni la venta ni la 
   }
 }, 60_000)
 
-it('ventas: un cliente que se llama como su teléfono o su correo no se descubre por pedazos', async () => {
-  const extra = await prisma.customer.create({ data: { venueId, firstName: 'maria.luz@correo.mx', lastName: '5588887777' } })
-  const venta = await prisma.order.create({
-    data: { venueId, orderNumber: `V-${RUN}-pedazos`, subtotal: 31, taxAmount: 0, total: 31, status: 'COMPLETED', customerId: extra.id },
-  })
-  const trae = async (search: string, sin: boolean) => {
-    const f = sin ? await buscandoSinContacto(venueId, { search }) : { search }
+it('🔴 por nombre, quien no ve el contacto encuentra las mismas ventas y tarjetas que quien sí, también con números y espacios raros (Codex código r3 a r5)', async () => {
+  const fichas = [
+    { firstName: 'Estudio 54' },
+    { firstName: 'Estudio', lastName: '54' },
+    { firstName: 'Estudio\u00a054' },
+    { firstName: 'Estudio 540' },
+    { firstName: 'Estudio', lastName: '540' },
+    { firstName: 'Academia de Danza del Centro 55' },
+  ]
+  const tarjeta = { venueId, organizationId: orgId!, codeEnc: 'x', codeLast4: 'ZZ99', initialAmount: 1, balance: 1, termsVersion: '1' }
+  // El folio también se busca: sin números en él (Codex código r4 #5).
+  for (const [i, ficha] of fichas.entries()) {
+    const { id: customerId } = await prisma.customer.create({ data: { venueId, ...ficha } })
+    const suya = `e-${RUN}-${i}`
+    await prisma.order.create({
+      data: { venueId, orderNumber: `ESTUDIO-${'ABCDEF'[i]}`, subtotal: 33, taxAmount: 0, total: 33, status: 'COMPLETED', customerId },
+    })
+    await prisma.giftCard.create({ data: { ...tarjeta, codeHash: suya, pageToken: suya, deliveryChannel: 'PRINTED', customerId } })
+  }
+  const ventas = async (f: object) => {
     const [{ data }, resumen] = await Promise.all([getOrders(venueId, 1, 50, f), getOrdersSummary(venueId, f)])
     expect(resumen.total).toBe(data.length)
-    return data.some((o: any) => o.id === venta.id)
+    return data.map((o: any) => o.orderNumber).sort()
   }
-  for (const q of ['maria', '558', 'maria 558', 'luz@correo']) expect([q, await trae(q, true)]).toEqual([q, false])
-  expect(await trae('maria', false)).toBe(true)
-})
-
-it('🔴 un nombre con números («Estudio 54») se encuentra igual esté en el nombre o en el apellido, en ventas y en tarjetas (Codex código r3 #1)', async () => {
-  const fichas = [{ firstName: 'Estudio 54' }, { firstName: 'Estudio', lastName: '54' }, { firstName: '55 5400 1122' }]
-  const ids = await Promise.all(fichas.map(async f => (await prisma.customer.create({ data: { venueId, ...f } })).id))
-  // El folio también se busca: sin «54» en él ni en el resto de la siembra (Codex código r4 #5).
-  for (const [i, customerId] of ids.entries())
-    await prisma.order.create({
-      data: { venueId, orderNumber: `ESTUDIO-${'ABC'[i]}`, subtotal: 33, taxAmount: 0, total: 33, status: 'COMPLETED', customerId },
-    })
-  for (const search of ['Estudio 54', '54']) {
-    const f = await buscandoSinContacto(venueId, { search })
-    const { data } = await getOrders(venueId, 1, 50, f)
-    const folios = data.map((o: any) => o.orderNumber)
-    expect(folios.filter((n: string) => n.startsWith('ESTUDIO')).sort()).toEqual(['ESTUDIO-A', 'ESTUDIO-B']) // la que se llama como su teléfono, no
-    expect((await getOrdersSummary(venueId, f)).total).toBe(data.length)
+  const tarjetas = async (f: object) => (await listGiftCards(venueId, f as any)).items.map((t: any) => t.id).sort()
+  try {
+    for (const search of ['Estudio 54', 'estudio 540', 'Academia de Danza del Centro 54', 'Danza 55']) {
+      const con = await ventas({ search })
+      expect([search, await ventas(await buscandoSinContacto(venueId, { search }))]).toEqual([search, con])
+      expect(await tarjetas({ search, sinContacto: true })).toEqual(await tarjetas({ search }))
+    }
+    expect(await ventas(await buscandoSinContacto(venueId, { search: 'Estudio 54' }))).toHaveLength(5)
+    expect(await ventas(await buscandoSinContacto(venueId, { search: 'Danza 55' }))).toEqual(['ESTUDIO-F'])
+  } finally {
+    await prisma.giftCard.deleteMany({ where: { venueId } })
   }
-  const tarjeta = { venueId, organizationId: orgId!, codeEnc: 'x', codeLast4: 'ZZ99', initialAmount: 1, balance: 1, termsVersion: '1' }
-  await prisma.giftCard.create({
-    data: { ...tarjeta, codeHash: `e-${RUN}`, pageToken: `e-${RUN}`, deliveryChannel: 'PRINTED', recipientName: 'Estudio 54' },
-  })
-  for (const search of ['Estudio 54', '54']) expect((await listGiftCards(venueId, { search, sinContacto: true })).items).toHaveLength(1)
-  await prisma.giftCard.deleteMany({ where: { venueId } })
 })
 
 it('pasarse del límite se dice, no se calla (Codex código r3 #2 y #3)', () => {

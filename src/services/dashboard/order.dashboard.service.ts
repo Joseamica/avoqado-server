@@ -1,5 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
-import { clientesDelContacto, nombreSinContacto } from '@/services/shared/customerSearch'
+import { clientesDelContacto } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -322,8 +322,6 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const searchNumber = parseFloat(searchTerm)
     const palabras = palabrasDeBusqueda(searchTerm)
     const delContacto = filters.sinVerContacto?.clientes
-    const nombre = (campo: 'firstName' | 'lastName', texto: string): Prisma.CustomerWhereInput =>
-      filters.sinVerContacto ? nombreSinContacto(campo, texto) : { [campo]: { contains: texto, mode: 'insensitive' } }
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
@@ -333,8 +331,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
           ? { id: { in: delContacto } }
           : {
               OR: [
-                nombre('firstName', searchTerm),
-                nombre('lastName', searchTerm),
+                { firstName: { contains: searchTerm, mode: 'insensitive' as const } },
+                { lastName: { contains: searchTerm, mode: 'insensitive' as const } },
                 ...(filters.sinVerContacto ? [] : [{ phone: { contains: searchTerm, mode: 'insensitive' as const } }]),
               ],
             },
@@ -343,7 +341,13 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
     if (palabras.length > 1 && !delContacto) {
-      whereClause.OR.push(...porCliente({ AND: palabras.map(p => ({ OR: [nombre('firstName', p), nombre('lastName', p)] })) }))
+      whereClause.OR.push(
+        ...porCliente({
+          AND: palabras.map(p => ({
+            OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
+          })),
+        }),
+      )
     }
   }
   return whereClause

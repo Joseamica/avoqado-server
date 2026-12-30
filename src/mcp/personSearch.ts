@@ -1,4 +1,3 @@
-import { nombreSinContacto } from '@/services/shared/customerSearch'
 import { sinComodines } from '@/utils/mismoNombre'
 
 /**
@@ -10,20 +9,16 @@ import { sinComodines } from '@/utils/mismoNombre'
  * herramienta escribe en esa ficha, y «j_doe@…» no debe caer sobre «jxdoe@…» (hz:4f44541a:D14). Que un correo
  * completo caiga en otro que lo contiene («ana@…» en «mariana@…») es de la búsqueda por pedazo, no del comodín: hz:a6cda48e:D2.
  */
-export function personSearchWhere(term: string, opts: { contact?: boolean; sinContacto?: boolean } = {}) {
+export function personSearchWhere(term: string, opts: { contact?: boolean } = {}) {
   const trimmed = term.trim()
   const words = trimmed.split(/\s+/).filter(Boolean)
   if (words.length === 0) return { id: { in: [] as string[] } }
-  if (opts.sinContacto)
-    return {
-      AND: words.map(word => ({
-        OR: [nombreSinContacto('firstName', sinComodines(word)), nombreSinContacto('lastName', sinComodines(word))],
-      })),
-    }
-  const nombre = (word: string) => ({ contains: sinComodines(word), mode: 'insensitive' as const })
   const byName = {
     AND: words.map(word => ({
-      OR: [{ firstName: nombre(word) }, { lastName: nombre(word) }],
+      OR: [
+        { firstName: { contains: sinComodines(word), mode: 'insensitive' as const } },
+        { lastName: { contains: sinComodines(word), mode: 'insensitive' as const } },
+      ],
     })),
   }
   if (!opts.contact) return byName

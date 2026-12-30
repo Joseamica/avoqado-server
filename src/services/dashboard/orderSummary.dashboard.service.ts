@@ -13,7 +13,6 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { NotFoundError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
-import { sqlNombreQueContiene } from '../shared/customerSearch'
 import { FAST_ORDER_NUMBER_PREFIX, FAST_TYPE_FILTER, OrderFilters } from './order.dashboard.service'
 import { AmountFilter, amountPredicate, andAll, decimalBind, ilikeContains, orAny, palabrasDeBusqueda } from './listSummary.shared'
 
@@ -105,23 +104,22 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
       Prisma.sql`EXISTS (SELECT 1 FROM "Customer" c WHERE c."id" = ${O}."customerId" AND ${condicion})`,
     ]
     const delContacto = filters.sinVerContacto?.clientes
-    const nombre = (campo: 'firstName' | 'lastName', texto: string) =>
-      (filters.sinVerContacto ? sqlNombreQueContiene : ilikeContains)(Prisma.raw(`c."${campo}"`), texto)
+    const campos = filters.sinVerContacto ? ['firstName', 'lastName'] : ['firstName', 'lastName', 'phone']
     or.push(
       ...porCliente(
         delContacto
           ? Prisma.sql`c."id" = ANY(${delContacto}::text[])`
-          : orAny([
-              nombre('firstName', term),
-              nombre('lastName', term),
-              ...(filters.sinVerContacto ? [] : [ilikeContains(Prisma.sql`c."phone"`, term)]),
-            ]),
+          : orAny(campos.map(campo => ilikeContains(Prisma.raw(`c."${campo}"`), term))),
       ),
     )
     // Espejo de la rama «nombre completo» de `buildOrdersWhereClause` (D2): cada palabra en el nombre o en el apellido del mismo cliente.
     const palabras = palabrasDeBusqueda(term)
     if (palabras.length > 1 && !delContacto) {
-      or.push(...porCliente(andAll(palabras.map(p => orAny([nombre('firstName', p), nombre('lastName', p)])))))
+      or.push(
+        ...porCliente(
+          andAll(palabras.map(p => orAny([ilikeContains(Prisma.sql`c."firstName"`, p), ilikeContains(Prisma.sql`c."lastName"`, p)]))),
+        ),
+      )
     }
     parts.push(orAny(or))
   }

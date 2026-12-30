@@ -380,12 +380,16 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
   // Un 500 en las tres también esconde lo que la pantalla enseña (Codex código r3 #4 y r4 #4). Éstas ya lo daban: no esperan una fecha con hora o un
   // `limit` en texto, que ninguna app les manda.
-  const YA_TRONABAN = /\/(activity-log\/(export)?|credit-packs\/purchases\/:customerId)\?page=1/
-  expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 500 && !YA_TRONABAN.test(p))).toEqual([])
+  // `provider-status` le pregunta al PAC, que aquí no está.
+  const YA_TRONABAN = /\/(activity-log\/(export)?|credit-packs\/purchases\/:customerId)\?page=1|\/emisores\/:emisorId\/provider-status/
+  expect(Object.keys(sin.estados).filter(p => sin.estados[p] >= 500 && !YA_TRONABAN.test(p))).toEqual([])
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
   // Con la casilla se ve exactamente donde se ve hoy, petición por petición y dato por dato; y son bastantes: la siembra llegó.
   expect(con.ensenan).toEqual(apagado.ensenan)
-  expect(con.ensenan.length).toBeGreaterThan(30)
+  const pantallas = new Set(con.ensenan.map(r => r.split(/[? ]/)[0]))
+  if (process.env.VER_RUTAS)
+    console.log('PANTALLAS', pantallas.size, 'CONTESTAN', rutas.filter(r => FILTROS.some(f => con.estados[r + f] === 200)).length)
+  expect(pantallas.size).toBeGreaterThan(30)
 }, 300_000)
 
 describe('el recorrido de una cajera sin la casilla', () => {

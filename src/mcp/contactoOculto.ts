@@ -30,7 +30,7 @@ export const nombreVisible = <T extends string | null | undefined>(guard: Guard,
 export async function clientesQueCoinciden(guard: Guard, venueId: string, texto: string): Promise<Prisma.CustomerWhereInput> {
   if (veContacto(guard, venueId)) return personSearchWhere(texto, { contact: true })
   const ids = await clientesDelContacto(venueId, texto)
-  return ids ? { id: { in: ids } } : personSearchWhere(texto, { sinContacto: true })
+  return ids ? { id: { in: ids } } : personSearchWhere(texto)
 }
 
 /** Reservas, clases y pedidos en línea: hay que poder llamarle a quien reservó o pidió. Las mismas exentas del panel. */
