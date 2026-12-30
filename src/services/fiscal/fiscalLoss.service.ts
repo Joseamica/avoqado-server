@@ -48,22 +48,22 @@ export async function getFiscalLoss(venueId: string): Promise<FiscalLoss> {
   return { ...empty, pendingCents: row.pendingCents, note: row.note, hasEntry: true }
 }
 
-/** Alta/actualización del saldo de pérdidas pendientes de amortizar. Audita. */
+/** Alta/actualización del saldo de pérdidas pendientes de amortizar: lo que no viene se conserva. Audita. */
 export async function setFiscalLoss(
   venueId: string,
   input: { pendingCents?: number; note?: string | null },
   actorStaffId: string | null = null,
 ): Promise<FiscalLoss> {
-  const pending = Math.round(input.pendingCents ?? 0)
-  if (pending < 0) throw new BadRequestError('El saldo de pérdidas no puede ser negativo.')
+  const pending = input.pendingCents && Math.round(input.pendingCents)
+  if ((pending ?? 0) < 0) throw new BadRequestError('El saldo de pérdidas no puede ser negativo.')
 
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor configurado.')
 
   const row = await prisma.fiscalLossCarryforward.upsert({
     where: { organizationId_rfc: { organizationId: scope.organizationId, rfc: scope.rfc } },
-    create: { organizationId: scope.organizationId, rfc: scope.rfc, pendingCents: pending, note: input.note ?? null },
-    update: { pendingCents: pending, note: input.note ?? null },
+    create: { organizationId: scope.organizationId, rfc: scope.rfc, pendingCents: pending ?? 0, note: input.note ?? null },
+    update: { pendingCents: pending, note: input.note },
   })
 
   void logAction({
@@ -72,7 +72,7 @@ export async function setFiscalLoss(
     action: 'FISCAL_LOSS_SET',
     entity: 'FiscalLossCarryforward',
     entityId: row.id,
-    data: { pendingCents: pending },
+    data: { pendingCents: row.pendingCents },
   })
 
   return {

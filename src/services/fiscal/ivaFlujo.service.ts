@@ -30,10 +30,10 @@ import { getSalesRetentionCents } from './salesRetention.service'
  *  - **IVA por el tratamiento de CADA renglón** (sellado > producto > 16 %): `baseGravableCents` =
  *    16 % + 8 % + 0 %; exento y no objeto aparte.
  *  - **IVA acreditable pagado = DISPONIBLE** (Fase 2 / Buzón de CFDIs): `getAcreditablePagado` suma el
- *    `ivaCents` de los gastos PAGADOS, deducibles y acreditables del periodo (lado proveedores). Ya
- *    resta al IVA a cargo. El IVA que NOSOTROS retuvimos a proveedores (`ivaRetenidoTerceros`) se
+ *    `ivaCents` de los gastos PAGADOS, deducibles y acreditables del periodo (lado proveedores); lo que se
+ *    le retuvo al proveedor entra un mes después (LIVA 5-IV). Ya resta al IVA a cargo. El IVA que NOSOTROS retuvimos a proveedores (`ivaRetenidoTerceros`) se
  *    reporta APARTE (obligación a enterar, no resta). La **retención AL contribuyente** (lado ventas,
- *    cuando un cliente nos retiene) sigue `null` (no se captura aún) — NUNCA 0 silencioso.
+ *    cuando un cliente nos retiene) resta si se capturó (`SalesRetention`); si no, `null` — NUNCA 0 silencioso.
  *  - El número grande es **"IVA trasladado cobrado (causado)"**, NUNCA "IVA a cargo a enterar"; el
  *    `ivaAPagarPreliminar` ya descuenta el acreditable, pero sigue siendo preliminar por la retención
  *    de ventas que el contador aún no haya capturado.
@@ -82,15 +82,19 @@ export interface IvaCashflowResult {
   ivaAmparadoPorCfdiCents: number
   cfdiCount: number
   // ── Lado ENTRADAS (Fase 2 / Buzón de CFDIs) ──
-  /** IVA acreditable PAGADO a proveedores en el periodo (resta al IVA a cargo). */
+  /** IVA de proveedores que se acredita en el periodo (resta al IVA a cargo). Ya trae `retenidoMesAnteriorCents`. */
   acreditablePagadoCents: number | null
-  /** Retención de IVA AL contribuyente (lado ventas: un cliente nos retuvo). Aún no capturado → null. */
+  /** De lo acreditable, el IVA retenido a proveedores el mes anterior (LIVA 5-IV). */
+  retenidoMesAnteriorCents?: number
+  /** IVA retenido a proveedores este mes: se acredita el mes siguiente. */
+  retenidoPorAcreditarCents?: number
+  /** Retención de IVA AL contribuyente (lado ventas: un cliente nos retuvo). Ya restada; sin capturar → null. */
   retencionesCents: number | null
   /** IVA que el contribuyente RETUVO a proveedores — obligación SEPARADA a enterar (no resta aquí). */
   ivaRetenidoTercerosCents: number | null
   saldoAFavorAplicadoCents: number | null
-  // ── Derivados (PRELIMINARES — solo lado ventas) ──
-  /** Techo preliminar: trasladado − (acreditable||0) − (retenciones||0) − (saldoAplicado||0), sin negativos. */
+  // ── Derivados (PRELIMINARES) ──
+  /** Trasladado − (acreditable||0) − (retenciones||0) − (saldoAplicado||0), sin negativos. */
   ivaAPagarPreliminarCents: number
   /** Saldo a favor del periodo (magnitud positiva) si el neto fuera negativo. */
   saldoAFavorDelPeriodoCents: number
@@ -102,7 +106,7 @@ export interface IvaCashflowResult {
   incompletoPorFaltaDeGastos: boolean
   /** El RFC opera en venues de más de una organización Avoqado (igual se suman). */
   rfcSpansMultipleOrgs: boolean
-  /** Sin ventas cobradas NI devoluciones en el periodo → recordar declaración en ceros (B4b, R5-10). */
+  /** Nada que declarar en el periodo: ni ventas ni devoluciones (B4b, R5-10), ni gastos pagados, ni retenciones → recordar declarar en ceros. */
   zeroActivity: boolean
   /** B4b (R5-10) · devoluciones del periodo en todos los locales del RFC. */
   refundCount?: number
@@ -249,6 +253,8 @@ export async function getIvaCashflow(venueId: string, period: string): Promise<I
     ivaAmparadoPorCfdiCents,
     cfdiCount,
     acreditablePagadoCents,
+    retenidoMesAnteriorCents: acreditable?.retenidoMesAnteriorCents ?? 0,
+    retenidoPorAcreditarCents: acreditable?.retenidoPorAcreditarCents ?? 0,
     retencionesCents,
     ivaRetenidoTercerosCents,
     saldoAFavorAplicadoCents,
@@ -261,7 +267,16 @@ export async function getIvaCashflow(venueId: string, period: string): Promise<I
     incompletoPorFaltaDeGastos: false,
     rfcSpansMultipleOrgs,
     // B4b (R5-10): «sin ventas» no es «sin movimientos». Un mes sólo con devoluciones tiene su flujo (negativo) y no es actividad cero.
-    zeroActivity: totalSalesCount === 0 && totalRefundCount === 0,
+    // hz:f2a864fc:D3: tampoco lo es un mes con gastos pagados (también los que no se acreditan: van en la DIOT) o con retenciones; en
+    // ceros se pierde ese saldo a favor o falta enterar lo retenido.
+    zeroActivity:
+      totalSalesCount === 0 &&
+      totalRefundCount === 0 &&
+      !acreditable?.gastosPagados &&
+      !acreditablePagadoCents &&
+      !retencionesCents &&
+      !salesRet?.isrRetenidoCents && // si le retuvieron ISR, hubo un ingreso que no está aquí
+      !rfcSpansMultipleOrgs, // las retenciones que capturó el otro negocio del RFC no se ven desde éste
     refundCount: totalRefundCount,
     diot: { disponible: true, motivo: DIOT_DISPONIBLE_MOTIVO },
   }

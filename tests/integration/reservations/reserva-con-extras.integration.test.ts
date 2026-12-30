@@ -10,6 +10,7 @@ import prisma from '@/utils/prismaClient'
 import { conceptosDesdeRenglon, importeConceptoCents, issueCfdiForOrder } from '@/services/fiscal/cfdi.service'
 import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
+import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
 import { addItemsToOrder, applyDiscount, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import {
@@ -78,6 +79,68 @@ async function agregaBebida(orderId: string): Promise<string> {
   return (await cuenta(orderId)).items.find(i => i.productId === bebida)!.id
 }
 
+/** La cuenta pagada se factura por los $230 cobrados: 2 cortes de $100 y 2 esmaltes de $15, y la global también la lleva así. */
+async function seFactura(orderId: string) {
+  await prisma.fiscalEmisor.create({
+    data: {
+      venueId: m.venueId,
+      rfc: 'AAA010101AAA',
+      legalName: m.key,
+      regimenFiscal: '601',
+      lugarExpedicion: '01000',
+      csdStatus: 'ACTIVE',
+      invoiceCashSales: true,
+    },
+  })
+  expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: ORDER_SELECT }))).toMatchObject({
+    ok: true,
+    motivoReales: null,
+    // De estos conceptos sale la factura del cliente si la pide después de la global.
+    orden: {
+      conceptosReales: [
+        { descripcion: 'Corte', cantidad: 2, precio: '100.000000' },
+        { descripcion: 'Esmalte (Corte)', cantidad: 2, precio: '15.000000' },
+      ],
+    },
+  })
+
+  // El PAC es SIEMPRE un doble: nada se timbra de verdad.
+  const timbre = {
+    providerInvoiceId: m.key,
+    uuid: m.key,
+    serie: 'F',
+    folio: '1',
+    totalCents: 23000,
+    stampedAt: new Date(),
+    status: 'valid',
+  }
+  const pac = {
+    name: 'facturapi',
+    createInvoice: jest.fn(async (_factura: any) => timbre),
+    findByExternalId: jest.fn(async () => null),
+    getInvoice: jest.fn(async () => timbre),
+    downloadXml: jest.fn(async () => Buffer.from('<xml/>')),
+    downloadPdf: jest.fn(async () => Buffer.from('%PDF')),
+  }
+  const receptor = {
+    rfc: 'EKU9003173C9',
+    razonSocial: 'ESCUELA KEMPER URGATE',
+    regimenFiscal: '601',
+    codigoPostal: '64000',
+    usoCfdi: 'G03',
+  }
+  const { status, reasons } = await issueCfdiForOrder(
+    { orderId, receptor, sandbox: true, expectedVenueId: m.venueId },
+    { resolveProvider: () => pac as any, storeArtifact: async () => 'https://test/file' },
+  )
+  expect([status, reasons ?? []]).toEqual(['STAMPED', []])
+  expect(pac.createInvoice.mock.calls[0][0].items.map((i: any) => [i.description, i.quantity, i.unitPriceCents])).toEqual([
+    ['Corte', 2, 10000],
+    ['Esmalte (Corte)', 2, 1500],
+  ])
+  expect(await prisma.cfdi.findFirstOrThrow({ where: { orderId } })).toMatchObject({ status: 'STAMPED', totalCents: 23000 })
+}
+
 describe('la cuenta de una reserva con extras los sigue cobrando (hz:e0a0a18d:D2)', () => {
   it.each([
     [1, '115.00', '165.00'],
@@ -131,65 +194,30 @@ describe('la cuenta de una reserva con extras los sigue cobrando (hz:e0a0a18d:D2
   it('la factura de dos personas sale por los $230 cobrados: 2 cortes de $100 y 2 esmaltes de $15, y la global también la lleva', async () => {
     const orderId = await llega(2)
     await cobro(m, orderId, 230)
-    await prisma.fiscalEmisor.create({
-      data: {
-        venueId: m.venueId,
-        rfc: 'AAA010101AAA',
-        legalName: m.key,
-        regimenFiscal: '601',
-        lugarExpedicion: '01000',
-        csdStatus: 'ACTIVE',
-        invoiceCashSales: true,
-      },
-    })
-    expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: ORDER_SELECT }))).toMatchObject({
-      ok: true,
-      motivoReales: null,
-      // De estos conceptos sale la factura del cliente si la pide después de la global.
-      orden: {
-        conceptosReales: [
-          { descripcion: 'Corte', cantidad: 2, precio: '100.000000' },
-          { descripcion: 'Esmalte (Corte)', cantidad: 2, precio: '15.000000' },
-        ],
-      },
-    })
-
-    // El PAC es SIEMPRE un doble: nada se timbra de verdad.
-    const timbre = {
-      providerInvoiceId: m.key,
-      uuid: m.key,
-      serie: 'F',
-      folio: '1',
-      totalCents: 23000,
-      stampedAt: new Date(),
-      status: 'valid',
-    }
-    const pac = {
-      name: 'facturapi',
-      createInvoice: jest.fn(async (_factura: any) => timbre),
-      findByExternalId: jest.fn(async () => null),
-      getInvoice: jest.fn(async () => timbre),
-      downloadXml: jest.fn(async () => Buffer.from('<xml/>')),
-      downloadPdf: jest.fn(async () => Buffer.from('%PDF')),
-    }
-    const receptor = {
-      rfc: 'EKU9003173C9',
-      razonSocial: 'ESCUELA KEMPER URGATE',
-      regimenFiscal: '601',
-      codigoPostal: '64000',
-      usoCfdi: 'G03',
-    }
-    const { status, reasons } = await issueCfdiForOrder(
-      { orderId, receptor, sandbox: true, expectedVenueId: m.venueId },
-      { resolveProvider: () => pac as any, storeArtifact: async () => 'https://test/file' },
-    )
-    expect([status, reasons ?? []]).toEqual(['STAMPED', []])
-    expect(pac.createInvoice.mock.calls[0][0].items.map((i: any) => [i.description, i.quantity, i.unitPriceCents])).toEqual([
-      ['Corte', 2, 10000],
-      ['Esmalte (Corte)', 2, 1500],
-    ])
-    expect(await prisma.cfdi.findFirstOrThrow({ where: { orderId } })).toMatchObject({ status: 'STAMPED', totalCents: 23000 })
+    await seFactura(orderId)
     // El precio guardado no cambia: los reportes lo leen ya por todos los lugares.
     expect((await cuenta(orderId)).items[0].modifiers.map(x => [x.quantity, x.price.toFixed(2)])).toEqual([[1, '30.00']])
+  })
+
+  // hz:08bf421d:D1 · la cuenta separada (o la que lo recibe al juntar) no es de la reserva: quien lo dice es el renglón, con su marca.
+  it('separada en otra cuenta, también se factura', async () => {
+    const orderId = await llega(2)
+    await agregaBebida(orderId)
+    const servicio = (await cuenta(orderId)).items.find(i => i.productId === corte)!.id
+    const { created } = await splitOrderItems(m.venueId, orderId, [servicio], m.owner)
+    expect(await cuenta(created.id)).toMatchObject({ reservationId: null })
+    expect(await debe(created.id)).toBe('230.00')
+    await cobro(m, created.id, 230)
+    await seFactura(created.id)
+  })
+
+  it('juntada con la cuenta de otra mesa, también se factura', async () => {
+    const origen = await llega(2)
+    const { id: destino } = await prisma.order.create({ data: { venueId: m.venueId, subtotal: 0, taxAmount: 0, total: 0 } })
+    await mergeOrders(m.venueId, destino, origen, m.owner)
+    expect(await cuenta(destino)).toMatchObject({ reservationId: null })
+    expect(await debe(destino)).toBe('230.00')
+    await cobro(m, destino, 230)
+    await seFactura(destino)
   })
 })

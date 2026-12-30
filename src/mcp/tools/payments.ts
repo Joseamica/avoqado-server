@@ -15,6 +15,7 @@ import { fmtTime } from '@/services/support/data/format'
 import { planGateMessage } from '../planGate'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { nombreVisible } from '../contactoOculto'
 import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -302,7 +303,7 @@ export function laCuenta(guard: ReturnType<typeof createGuard>, venueId: string,
   if (!cuenta) return 'una venta sin cuenta'
   const duena =
     guard.tienePermiso('customers:read', venueId) &&
-    nombreDeLaClienta(beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer))
+    nombreVisible(guard, venueId, nombreDeLaClienta(beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)))
   return `la cuenta ${cuenta.orderNumber}${duena ? ` de ${duena}` : ''}`
 }
 
@@ -2165,7 +2166,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       // Con otro puesto se dice qué pasa con el cliente, sin decir quién es (el equipo sí: este mismo permiso ya lo enlista en el panel).
       const verClientes = guard.tienePermiso('customers:read', venueId)
       const quien = (p: ConNombre) =>
-        verClientes ? (nombreDeLaClienta(p) ?? 'una ficha sin nombre') : 'un cliente (tu puesto no puede ver quién)'
+        verClientes
+          ? (nombreVisible(guard, venueId, nombreDeLaClienta(p)) ?? 'una ficha sin nombre')
+          : 'un cliente (tu puesto no puede ver quién)'
       const [cuenta, cliente, atendio, recomendado] = await Promise.all([
         orderId
           ? prisma.order.findFirst({

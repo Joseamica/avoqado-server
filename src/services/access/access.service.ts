@@ -260,7 +260,7 @@ export async function getUserAccess(
   )
 
   const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
-  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || !!customPerms)
+  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || (!!customPerms && !customPerms.fabricaConContacto))
 
   // Resolve white-label module with organization-level inheritance
   // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled (`moduloDeMarcaBlanca`)

@@ -8,6 +8,8 @@ export interface ContextoExporte {
   venueId: string
   staffId: string
   esSuperadmin: boolean
+  /** ¿Ve el teléfono y el correo de los clientes? (`veElContacto`, hz:e255fb63:D1) */
+  veContacto: boolean
 }
 /** 403 listo para mandar, con el MISMO cuerpo que el GET viejo de ese exporte. */
 export interface Bloqueo {

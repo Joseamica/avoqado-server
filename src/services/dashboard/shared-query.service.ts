@@ -53,6 +53,8 @@ import {
 } from './chatbot-conversation/commission-answers'
 import * as creditPackDashboardService from './creditPack.dashboard.service'
 import * as customerDashboardService from './customer.dashboard.service'
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
+import { nombreDelCliente } from '@/services/customers/contactoOculto'
 import * as paymentDashboardService from './payment.dashboard.service'
 import * as paymentLinkService from './paymentLink.service'
 import * as reservationService from './reservation.dashboard.service'
@@ -2129,7 +2131,7 @@ export class SharedQueryService {
    * - Dashboard customer stats endpoint
    * - AI Chatbot for "resumen de clientes" queries
    */
-  static async getCustomerSummary(venueId: string): Promise<CustomerSummary> {
+  static async getCustomerSummary(venueId: string, sinContacto = false): Promise<CustomerSummary> {
     const stats = await customerDashboardService.getCustomerStats(venueId)
 
     return {
@@ -2140,7 +2142,7 @@ export class SharedQueryService {
       averageLifetimeValue: stats.averageLifetimeValue,
       averageVisitsPerCustomer: stats.averageVisitsPerCustomer,
       topSpenders: stats.topSpenders.map(customer => ({
-        name: customer.name,
+        name: sinContacto && esContacto(customer.name) ? NOMBRE_DE_QUIEN_NO_TIENE : customer.name,
         totalSpent: customer.totalSpent,
         totalVisits: customer.totalVisits,
       })),
@@ -2153,9 +2155,9 @@ export class SharedQueryService {
    * Used by:
    * - AI Chatbot for "detalle del cliente ..." queries
    */
-  static async getCustomerDetail(venueId: string, customerId: string): Promise<CustomerDetailSummary> {
+  static async getCustomerDetail(venueId: string, customerId: string, sinContacto = false): Promise<CustomerDetailSummary> {
     const customer = await customerDashboardService.getCustomerById(venueId, customerId)
-    const name = `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Sin nombre'
+    const name = nombreDelCliente(customer, sinContacto) || 'Sin nombre'
 
     return {
       name,
@@ -2187,7 +2189,8 @@ export class SharedQueryService {
    */
   static async searchCustomers(
     venueId: string,
-    filters: { search?: string; limit?: number; hasPendingBalance?: boolean } = {},
+    /** `sinContacto` (hz:e255fb63:D1): quien pregunta no ve teléfonos ni correos: la búsqueda es exacta. */
+    filters: { search?: string; limit?: number; hasPendingBalance?: boolean; sinContacto?: boolean } = {},
   ): Promise<CustomerSearchSummary> {
     const limit = Math.min(Math.max(Math.trunc(Number(filters.limit) || 5), 1), 10)
     const search = typeof filters.search === 'string' && filters.search.trim() ? filters.search.trim() : undefined
@@ -2202,13 +2205,14 @@ export class SharedQueryService {
       'lastVisit',
       'desc',
       filters.hasPendingBalance,
+      ...(filters.sinContacto ? [{ sinContacto: true }] : []),
     )
 
     return {
       total: result.meta.totalCount,
       limit: result.meta.pageSize,
       customers: result.data.map(customer => ({
-        name: `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Sin nombre',
+        name: nombreDelCliente(customer, filters.sinContacto) || 'Sin nombre',
         active: Boolean(customer.active),
         loyaltyPoints: Number(customer.loyaltyPoints || 0),
         totalVisits: Number(customer.totalVisits || (customer as any).visitCount || 0),
@@ -2271,12 +2275,10 @@ export class SharedQueryService {
   /**
    * Get a customer's credit-pack availability with contact/internal fields removed.
    */
-  static async getCreditPackBalance(venueId: string, customerId: string): Promise<CreditPackBalanceSummary> {
+  static async getCreditPackBalance(venueId: string, customerId: string, sinContacto = false): Promise<CreditPackBalanceSummary> {
     const result = await creditPackDashboardService.getCustomerPurchases(venueId, { customerId, limit: 20 })
     const firstCustomer = result.purchases[0]?.customer
-    const customerName = firstCustomer
-      ? `${firstCustomer.firstName || ''} ${firstCustomer.lastName || ''}`.trim() || 'Sin nombre'
-      : 'Cliente'
+    const customerName = firstCustomer ? nombreDelCliente(firstCustomer, sinContacto) || 'Sin nombre' : 'Cliente'
 
     const balances = result.purchases.flatMap(purchase =>
       (purchase.itemBalances || []).map(balance => ({

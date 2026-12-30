@@ -2682,6 +2682,8 @@ export const ORDER_SELECT = {
       giftCardId: true,
       // Paquete en el folio: sus claves SAT van en el detalle del ticket (`conceptosReales`); el XML sigue con las genéricas.
       creditPackSnapshot: true,
+      // hz:08bf421d:D1: si nació con la llegada de una reserva, como la individual (`examinarRenglon`).
+      externalId: true,
       modifiers: { select: { name: true, price: true, quantity: true } },
       // Ronda 1 (I1): `name`, como la individual: un renglón sin `productName` toma el nombre del producto (`examinarRenglon`), no «Producto».
       product: {

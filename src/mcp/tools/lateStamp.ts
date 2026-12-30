@@ -7,6 +7,7 @@ import prisma from '@/utils/prismaClient'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { nombreVisible } from '../contactoOculto'
 import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -283,7 +284,11 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
             })
           : null
         if (!cliente) return text({ ok: false, error: NO_EXISTE_EL_CLIENTE })
-        const nombre = `${cliente.firstName ?? ''} ${cliente.lastName ?? ''}`.trim() || cliente.phone || '(sin nombre)'
+        const nombre = nombreVisible(
+          guard,
+          venueId,
+          `${cliente.firstName ?? ''} ${cliente.lastName ?? ''}`.trim() || cliente.phone || '(sin nombre)',
+        )
         const otro = cayoEnOtro([venta.id, cliente.id])
         if (otro) return otro
 
@@ -307,7 +312,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           const vista = await previewSaleStamp({ venueId, orderId: venta.id, customerId: cliente.id })
           const { respuesta, porque } = sumaSello(vista)
           const entrada = { venueId, orderNumber, paymentId, customerId }
-          const traia = current.customerName?.trim()
+          const traia = nombreVisible(guard, venueId, current.customerName?.trim())
           const otrosDatos = [
             [current.customerPhone, cliente.phone],
             [current.customerEmail, cliente.email],

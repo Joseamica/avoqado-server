@@ -9,6 +9,7 @@ import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
+import { clientesQueCoinciden } from '../contactoOculto'
 import { noSePuede, text } from '../respond'
 import { cayoEnOtro, saleAparte, YA_CAMBIO } from '../loQueSeVio'
 import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_APARTE } from './payments'
@@ -2309,7 +2310,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           where: {
             active: true,
             ...base,
-            ...personSearchWhere(search, { contact: true }),
+            ...(await clientesQueCoinciden(guard, venueId, search)),
           },
           select: { id: true, firstName: true, lastName: true },
           orderBy: { totalSpent: 'desc' },

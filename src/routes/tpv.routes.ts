@@ -3597,9 +3597,10 @@ router.get(
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - recipientEmail
  *             properties:
+ *               recipientCustomerId:
+ *                 type: string
+ *                 description: Ficha a la que se le manda, en lugar de recipientEmail (hz:e255fb63:D1). Hace falta uno de los dos.
  *               recipientEmail:
  *                 type: string
  *                 format: email
@@ -4056,9 +4057,10 @@ router.post(
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - recipientPhone
  *             properties:
+ *               recipientCustomerId:
+ *                 type: string
+ *                 description: Ficha a la que se le manda, en lugar de recipientPhone (hz:e255fb63:D1). Hace falta uno de los dos.
  *               recipientPhone:
  *                 type: string
  *                 description: Phone number with country code (e.g., "5215512345678")

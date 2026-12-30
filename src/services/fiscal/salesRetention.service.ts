@@ -82,7 +82,7 @@ export async function getSalesRetention(venueId: string, period: string): Promis
   }
 }
 
-/** Alta/actualización (upsert) del renglón de retención en ventas del periodo. Audita. */
+/** Alta/actualización (upsert) del renglón de retención en ventas del periodo: lo que no viene se conserva. Audita. */
 export async function setSalesRetention(
   venueId: string,
   period: string,
@@ -90,9 +90,9 @@ export async function setSalesRetention(
   actorStaffId: string | null = null,
 ): Promise<SalesRetention> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
-  const isr = Math.round(input.isrRetenidoCents ?? 0)
-  const iva = Math.round(input.ivaRetenidoCents ?? 0)
-  if (isr < 0 || iva < 0) throw new BadRequestError('Los montos de retención no pueden ser negativos.')
+  const isr = input.isrRetenidoCents && Math.round(input.isrRetenidoCents)
+  const iva = input.ivaRetenidoCents && Math.round(input.ivaRetenidoCents)
+  if ((isr ?? 0) < 0 || (iva ?? 0) < 0) throw new BadRequestError('Los montos de retención no pueden ser negativos.')
 
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) throw new BadRequestError('La sucursal no tiene RFC/emisor configurado.')
@@ -103,11 +103,11 @@ export async function setSalesRetention(
       organizationId: scope.organizationId,
       rfc: scope.rfc,
       period,
-      isrRetenidoCents: isr,
-      ivaRetenidoCents: iva,
+      isrRetenidoCents: isr ?? 0,
+      ivaRetenidoCents: iva ?? 0,
       note: input.note ?? null,
     },
-    update: { isrRetenidoCents: isr, ivaRetenidoCents: iva, note: input.note ?? null },
+    update: { isrRetenidoCents: isr, ivaRetenidoCents: iva, note: input.note },
   })
 
   void logAction({
@@ -116,7 +116,7 @@ export async function setSalesRetention(
     action: 'SALES_RETENTION_SET',
     entity: 'SalesRetention',
     entityId: row.id,
-    data: { period, isrRetenidoCents: isr, ivaRetenidoCents: iva },
+    data: { period, isrRetenidoCents: row.isrRetenidoCents, ivaRetenidoCents: row.ivaRetenidoCents },
   })
 
   return {

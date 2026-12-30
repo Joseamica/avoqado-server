@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/importar-menu",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824",
+  "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f",
   "version": "main",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 506,
+      "linea": 591,
       "cita": "{t('export.basicButton')}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 438,
+      "linea": 523,
       "cita": "{t('download.button')}"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 540,
+      "linea": 625,
       "cita": "accept=\".csv\""
     },
     {
@@ -91,13 +91,13 @@
     {
       "paso": 3,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 321,
+      "linea": 332,
       "cita": "export function adivinarMapeo("
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 134,
+      "linea": 147,
       "cita": "\"next\": \"Siguiente\""
     },
     {
@@ -109,20 +109,38 @@
     {
       "paso": 4,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 391,
+      "linea": 402,
       "cita": "export function validateCSV("
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 96,
+      "linea": 103,
       "cita": "\"valid\": \"✓ El CSV es válido y está listo para importar\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 130,
+      "linea": 141,
       "cita": "\"import\": \"Importar Menú\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 91,
+      "cita": "\"precios_one\": \"Cambia el precio de {{count}} modificador que ya tienes\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 143,
+      "cita": "\"importPrecios_other\": \"Importar y cambiar {{count}} precios\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 140,
+      "cita": "\"cancel\": \"Cancelar\""
     }
   ],
   "permisos": [
@@ -148,17 +166,17 @@
     {
       "ruta": "Lo que la fila no trae no se manda",
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 549
+      "linea": 586
     },
     {
       "ruta": "Celda vacía de etiquetas o alérgenos: no se toca",
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 486
+      "linea": 507
     },
     {
       "ruta": "El SERVIDOR deja lo que no llega",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 2424
+      "linea": 2427
     },
     {
       "ruta": "Las existencias no se importan",
@@ -178,12 +196,12 @@
     {
       "ruta": "Problema: número dudoso",
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 256
+      "linea": 267
     },
     {
       "ruta": "Problema: su texto",
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 106
+      "linea": 114
     },
     {
       "ruta": "Problema: columnas que no entran",
@@ -193,12 +211,62 @@
     {
       "ruta": "Problema: SKU repetido",
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 105
+      "linea": 113
     },
     {
       "ruta": "Problema: columnas de más o de menos",
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 102
+      "linea": 110
+    },
+    {
+      "ruta": "El SERVIDOR pregunta antes de cambiar el precio de un modificador",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3640
+    },
+    {
+      "ruta": "La pantalla enseña la lista",
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 429
+    },
+    {
+      "ruta": "Problema: dos precios para el mismo modificador",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 165
+    },
+    {
+      "ruta": "Problema: su texto con los dos productos",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3498
+    },
+    {
+      "ruta": "Problema: una sola de las dos columnas",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 108
+    },
+    {
+      "ruta": "Problema: grupo sólo en una columna",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: grupo dos veces",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 118
+    },
+    {
+      "ruta": "Problema: grupo sin modificadores",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: alguien cambió un precio en medio",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 94
+    },
+    {
+      "ruta": "Problema: se salió de la página sin confirmar los precios",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 160
     }
   ],
   "aparato": {
@@ -210,13 +278,17 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "browse",
-    "servidor": "local, base av-db-25-importar-d1",
+    "servidor": "local, base av-db-25-importar-d1 y av-db-25-menu-extras",
     "fecha": "2026-12-29",
     "fotos": [
       "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-columnas.png",
       "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-previa.png",
       "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/31-bueno-columnas.png",
-      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/32-ida-vuelta-previa.png"
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/32-ida-vuelta-previa.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/4-pregunta.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/5-alguien-lo-cambio.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/1-plantilla-de-antes.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/8-una-columna.png"
     ],
     "filasCreadas": [],
     "nota": "restaurante y spa; archivo exportado y vuelto a subir idéntico, números dudosos, columnas desconocidas"

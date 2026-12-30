@@ -149,16 +149,26 @@ export const sendReceiptParamsSchema = z.object({
   }),
 })
 
+/** `recipientCustomerId` (hz:e255fb63:D1): «mándaselo a este cliente», sin que la app conozca su contacto. Hace falta uno de los dos. */
+const conDestino = (campo: string) => (b: Record<string, unknown>, ctx: z.RefinementCtx) => {
+  if (b[campo] === undefined && !b.recipientCustomerId)
+    ctx.addIssue({ code: z.ZodIssueCode.invalid_type, expected: 'string', received: 'undefined', path: [campo] })
+}
+const recipientCustomerId = z.string().min(1).max(64).optional()
+
 export const sendReceiptBodySchema = z.object({
-  body: z.object({
-    recipientEmail: z.string().email({ message: 'El email debe ser válido.' }),
-  }),
+  body: z
+    .object({ recipientEmail: z.string().email({ message: 'El email debe ser válido.' }).optional(), recipientCustomerId })
+    .superRefine(conDestino('recipientEmail')),
 })
 
 export const sendWhatsAppReceiptBodySchema = z.object({
-  body: z.object({
-    recipientPhone: z.string().min(10, { message: 'El teléfono debe tener al menos 10 dígitos.' }),
-  }),
+  body: z
+    .object({
+      recipientPhone: z.string().min(10, { message: 'El teléfono debe tener al menos 10 dígitos.' }).optional(),
+      recipientCustomerId,
+    })
+    .superRefine(conDestino('recipientPhone')),
 })
 
 /** Los campos del cuerpo de un cobro de `/tpv/…` y `/mobile/…/fast`. Las reglas entre campos van en `conReglasDelCobro`. */
@@ -573,6 +583,8 @@ export const addOrderItemsSchema = z.object({
           displayedUnitPrice: z.unknown().optional(),
           displayedModifierPrices: z.unknown().optional(),
           catalogAt: z.unknown().optional(),
+          // El descuento que la terminal puso sola (hz:2eb4740a:D13): `{ firma, addedAt }`. Su forma y su firma las revisa el servicio.
+          autoDiscount: z.unknown().optional(),
         }),
       )
       .min(1, { message: 'Debe proporcionar al menos un producto.' }),
@@ -598,6 +610,8 @@ const createOrderWithItemsItemSchema = z
     displayedUnitPrice: z.unknown().optional(),
     displayedModifierPrices: z.unknown().optional(),
     catalogAt: z.unknown().optional(),
+    // El descuento que la terminal puso sola (hz:2eb4740a:D13): `{ firma, addedAt }`. Su forma y su firma las revisa el servicio.
+    autoDiscount: z.unknown().optional(),
   })
   .refine(data => !!data.productId || (!!data.name && data.unitPrice != null), {
     message: 'Cada producto debe tener productId o name + unitPrice.',

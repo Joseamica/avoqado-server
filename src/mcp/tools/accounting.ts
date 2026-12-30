@@ -10,14 +10,14 @@ import { getAccountingReports } from '@/services/fiscal/accountingReports.servic
 import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { getAccountLedger } from '@/services/fiscal/accountLedger.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
-import { createExpense, importExpenseFromXml, listExpenses } from '@/services/fiscal/expense.service'
+import { createExpense, importExpenseFromXml, listExpenses, compradoCents } from '@/services/fiscal/expense.service'
 import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import { getDiot } from '@/services/fiscal/diot.service'
 import { getAccountsPayableAging } from '@/services/fiscal/accountsPayable.service'
 import { getCatalogoXml, getBalanzaXml, getPolizasXml } from '@/services/fiscal/contabilidadElectronica.service'
 import { getIsrProvisional } from '@/services/fiscal/isr.service'
-import { setSalesRetention } from '@/services/fiscal/salesRetention.service'
+import { getSalesRetention, setSalesRetention } from '@/services/fiscal/salesRetention.service'
 import { setFiscalLoss } from '@/services/fiscal/fiscalLoss.service'
 import {
   getProfitCoefficient,
@@ -127,6 +127,14 @@ const FALTA_FORMA_DE_PAGO = {
   faltaFormaDePago: true,
   error:
     'No se guardó nada: falta con qué se pagó (formaPago). Pregúntaselo al usuario, no lo supongas: el efectivo sale de la caja y lo demás, del banco. En efectivo, si pasa de $2,000 o es combustible, dile antes de guardarlo que no es deducible y que su IVA no se acredita.',
+}
+const compradoA = (tasa: string) =>
+  z.number().int().min(0).optional().describe(`Cuánto se compró ${tasa}, sin IVA, en centavos enteros (la DIOT lo pide)`)
+const FALTA_TASA_DE_IVA = {
+  ok: false,
+  faltaTasaDeIva: true,
+  error:
+    'No se guardó nada: el IVA no es el 16 % de toda la compra. Pregúntale al usuario cuánto compró a cada tasa, no lo supongas, y mándalo sin IVA en iva16BaseCents, iva8BaseCents (frontera), iva0BaseCents (alimentos, medicinas), exentoBaseCents y noObjetoBaseCents (no causa IVA). Entre todas suman la compra: subtotal − descuento + IEPS. En gasolina, la base del IVA que trae la factura va en iva16BaseCents (o en iva8BaseCents si es de frontera) y el resto en noObjetoBaseCents, porque parte del IEPS no causa IVA.',
 }
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
@@ -650,7 +658,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'accounting_iva_cashflow',
-    'IVA en flujo de efectivo de un contribuyente (Capa B, PREMIUM): el IVA del mes calculado sobre flujo (LIVA art 1-B), sumando TODOS los locales del mismo RFC. Da el IVA TRASLADADO COBRADO (ventas) MENOS el IVA ACREDITABLE PAGADO (gastos del Buzón de CFDIs) = IVA a pagar (o saldo a favor). Responde "¿cuánto IVA debo este mes?". Reporta APARTE el IVA que retuviste a proveedores (obligación a enterar). ⚠️ Sigue siendo preliminar: NO incluye retenciones de IVA que clientes te hayan hecho en ventas. El IVA sale de la tasa de cada venta (16 %, 8 %, 0 %); lo exento y lo no objeto no llevan IVA y se reportan aparte. Si una venta o devolución mezcla productos de distinto IVA y no se sabe a qué producto le tocó un descuento o una devolución, o viene de un sistema que no dice si su precio ya incluía el IVA, su IVA se calcula en proporción; movimientosConIvaAproximado dice cuántos fueron (0 = todo se pudo atribuir; null = no se sabe). El IVA se calcula por tasa sobre lo cobrado y puede diferir por centavos del desglose de las facturas. devoluciones dice cuántas devoluciones hubo en el periodo (un conteo, no pesos; null = no se sabe). Pasa venueId y opcionalmente period (YYYY-MM; default = mes actual).',
+    'IVA en flujo de efectivo de un contribuyente (Capa B, PREMIUM): el IVA del mes calculado sobre flujo (LIVA art 1-B), sumando TODOS los locales del mismo RFC. Da el IVA TRASLADADO COBRADO (ventas) MENOS el IVA ACREDITABLE (gastos pagados del Buzón de CFDIs) MENOS el IVA que le RETUVIERON sus clientes = IVA a pagar (o saldo a favor). Responde "¿cuánto IVA debo este mes?". Reporta APARTE el IVA que retuviste a proveedores (obligación a enterar): ese IVA no se acredita en el mes del pago, sino en el siguiente, cuando ya se enteró (LIVA 5-IV), y sólo el de gastos deducibles: lo que sí se acreditará es retenidoQueSeAcreditaElMesSiguiente. ivaAcreditablePagado ya incluye incluyeRetenidoDelMesAnterior y no incluye retenidoQueSeAcreditaElMesSiguiente; supone que las retenciones se enteraron a tiempo, dilo si no es 0. ⚠️ Sigue siendo preliminar: ivaRetenidoPorClientes es lo capturado en ESTE negocio (null = no se ha capturado y no se restó nada; se captura con set_sales_retention): si el RFC opera más de un negocio de Avoqado, las de los otros no están aquí. El IVA sale de la tasa de cada venta (16 %, 8 %, 0 %); lo exento y lo no objeto no llevan IVA y se reportan aparte. Si una venta o devolución mezcla productos de distinto IVA y no se sabe a qué producto le tocó un descuento o una devolución, o viene de un sistema que no dice si su precio ya incluía el IVA, su IVA se calcula en proporción; movimientosConIvaAproximado dice cuántos fueron (0 = todo se pudo atribuir; null = no se sabe). El IVA se calcula por tasa sobre lo cobrado y puede diferir por centavos del desglose de las facturas. devoluciones dice cuántas devoluciones hubo en el periodo (un conteo, no pesos; null = no se sabe). sinVentasRecuerdaDeclararEnCeros es true sólo si Avoqado no tiene nada de ese mes: ni ventas, ni devoluciones, ni gastos pagados, ni retenciones; antes de decirle que declare en ceros, pregúntale si tuvo algo por fuera. Pasa venueId y opcionalmente period (YYYY-MM; default = mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -680,6 +688,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         baseNoObjeto: pesos(r.noObjetoBaseCents ?? 0),
         ivaAmparadoPorCfdiContraste: pesos(r.ivaAmparadoPorCfdiCents),
         ivaAcreditablePagado: r.acreditablePagadoCents === null ? null : pesos(r.acreditablePagadoCents),
+        incluyeRetenidoDelMesAnterior: pesos(r.retenidoMesAnteriorCents ?? 0), // ya sumado en ivaAcreditablePagado
+        retenidoQueSeAcreditaElMesSiguiente: pesos(r.retenidoPorAcreditarCents ?? 0), // aún no sumado
+        ivaRetenidoPorClientes: r.retencionesCents === null ? null : pesos(r.retencionesCents), // null = sin capturar, no se restó
         ivaRetenidoAProveedores: r.ivaRetenidoTercerosCents === null ? null : pesos(r.ivaRetenidoTercerosCents),
         ivaAPagarPreliminar: pesos(r.ivaAPagarPreliminarCents),
         saldoAFavorDelPeriodo: pesos(r.saldoAFavorDelPeriodoCents),
@@ -690,7 +701,11 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         acreditableDisponible: r.acreditableDisponible,
         sinVentasRecuerdaDeclararEnCeros: r.zeroActivity,
         diotDisponible: r.diotDisponible,
-        nota: 'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs). El IVA retenido a proveedores se entera APARTE (no resta aquí). Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte) y no incluye IVA que clientes te hayan retenido en ventas. No lo uses como pago final sin tu contador.',
+        nota:
+          'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs) y el IVA que te retuvieron tus clientes, si se capturó. El IVA retenido a proveedores se entera APARTE. De ése, sólo retenidoQueSeAcreditaElMesSiguiente se acredita el mes que sigue; lo retenido en gastos no deducibles, nunca. Lo del mes anterior que ya se sumó está en incluyeRetenidoDelMesAnterior. El libro diario y la DIOT llevan todo el IVA en el mes del pago, por eso pueden no ser iguales a este acreditable. Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte). No lo uses como pago final sin tu contador.' +
+          (r.rfcSpansMultipleOrgs
+            ? ' Este RFC opera más de un negocio de Avoqado: el IVA que te retuvieron es sólo el capturado en éste.'
+            : ''),
       })
     },
   )
@@ -763,7 +778,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'register_expense',
-    'Registra un GASTO / CFDI recibido de un proveedor en el Buzón (Capa B fiscal, PREMIUM, escritura). Habilita tu IVA acreditable (cuando lo pagas), la DIOT y tus costos/gastos reales. En efectivo, si pasa de $2,000 o es combustible, no es deducible y su IVA no se acredita (LISR 27-III): díselo al usuario ANTES de registrarlo. Valida que el comprobante cuadre (subtotal − descuento + IVA + IEPS − retenciones = total) y deduplica por folio fiscal (UUID). Montos en CENTAVOS de PESOS mexicanos, enteros. Por defecto un PUE se marca pagado y entonces formaPago es obligatoria (con qué se pagó); pasa paid=false si aún no lo desembolsas, o metodoPago=PPD (se acredita al pagarlo). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, proveedorRfc, proveedorNombre, fechaEmision (AAAA-MM-DD), subtotalCents, ivaCents y totalCents; opcional el resto.',
+    'Registra un GASTO / CFDI recibido de un proveedor en el Buzón (Capa B fiscal, PREMIUM, escritura). Habilita tu IVA acreditable (cuando lo pagas), la DIOT y tus costos/gastos reales. En efectivo, si pasa de $2,000 o es combustible, no es deducible y su IVA no se acredita (LISR 27-III): díselo al usuario ANTES de registrarlo. Valida que el comprobante cuadre (subtotal − descuento + IVA + IEPS − retenciones = total) y deduplica por folio fiscal (UUID). Montos en CENTAVOS de PESOS mexicanos, enteros. Por defecto un PUE se marca pagado y entonces formaPago es obligatoria (con qué se pagó); pasa paid=false si aún no lo desembolsas, o metodoPago=PPD (se acredita al pagarlo). Si no todo se compró al 16 %, di cuánto a cada tasa (iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents, noObjetoBaseCents). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, proveedorRfc, proveedorNombre, fechaEmision (AAAA-MM-DD), subtotalCents, ivaCents y totalCents; opcional el resto.',
     {
       venueId: z.string().describe('Local que registra el gasto (debe estar en tu alcance)'),
       proveedorRfc: z.string().describe('RFC del proveedor (emisor del CFDI)'),
@@ -777,6 +792,23 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       totalCents: z.number().int().min(0).describe('Total del comprobante en centavos enteros'),
       descuentoCents: z.number().int().min(0).optional().describe('Descuento en centavos'),
       iepsCents: z.number().int().min(0).optional().describe('IEPS en centavos'),
+      iva16BaseCents: compradoA('al 16 %'),
+      iva8BaseCents: compradoA('al 8 % (frontera)'),
+      iva0BaseCents: compradoA('a tasa 0 %'),
+      exentoBaseCents: compradoA('exento'),
+      noObjetoBaseCents: compradoA('que no causa IVA'),
+      iva8Cents: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe('Sólo si la misma factura trae compras al 16 % y al 8 %: cuánto del IVA fue al 8 %, en centavos'),
+      ivaComoEnLaFactura: z
+        .boolean()
+        .optional()
+        .describe(
+          'true sólo si el IVA no salió de lo comprado a cada tasa, o las compras no suman por centavos, y el usuario te confirmó que así viene en su factura; nunca lo supongas',
+        ),
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),
       metodoPago: z.enum(['PUE', 'PPD']).optional().describe('PUE (pago en una exhibición) o PPD (parcialidades/diferido)'),
@@ -811,8 +843,14 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
 
       if ((args.paid ?? args.metodoPago !== 'PPD') && !args.formaPago) return text(FALTA_FORMA_DE_PAGO)
+      const dijoLaTasa = [args.iva16BaseCents, args.iva8BaseCents, args.iva0BaseCents, args.exentoBaseCents, args.noObjetoBaseCents].some(
+        n => n !== undefined,
+      )
+      const comprado = compradoCents(args)
+      if (!dijoLaTasa && Math.abs(args.ivaCents - Math.round(comprado * 0.16)) > 1) return text(FALTA_TASA_DE_IVA)
+      const iva16BaseCents = dijoLaTasa ? (args.iva16BaseCents ?? 0) : comprado
 
-      const e = await createExpense(venueId, args, { staffId: scope.staffId })
+      const e = await createExpense(venueId, { ...args, iva16BaseCents }, { staffId: scope.staffId })
       return text({
         ok: true,
         gasto: {
@@ -821,6 +859,12 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           fechaEmision: e.fechaEmision,
           subtotal: pesos(e.subtotalCents),
           iva: pesos(e.ivaCents),
+          compradoPorTasa: {
+            '16%': pesos(e.iva16BaseCents ?? 0),
+            '8%': pesos(e.iva8BaseCents ?? 0),
+            '0%': pesos(e.iva0BaseCents),
+            exento: pesos(e.exentoBaseCents),
+          },
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
           formaPago: e.formaPago,
@@ -837,7 +881,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           : {}),
         nota: `${
           e.deducible && e.ivaAcreditable
-            ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis).'
+            ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis); lo que se le retuvo al proveedor, el mes siguiente al del pago.'
             : 'El IVA de este gasto no se acredita.'
         } Corre generate_expense_policies para postear su póliza.`,
       })
@@ -866,6 +910,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           fechaEmision: e.fechaEmision,
           subtotal: pesos(e.subtotalCents),
           iva: pesos(e.ivaCents),
+          impuestosLocales: pesos(e.impuestosLocalesCents), // hospedaje: va al costo, no es IVA
+          retencionesLocales: pesos(e.retencionesLocalesCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
           formaPago: e.formaPago,
@@ -881,7 +927,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           e.metodoPago === 'PUE' &&
             e.paymentStatus !== 'PAID' &&
             'La factura no dice con qué se pagó, así que quedó pendiente: pregúntaselo al usuario y márcalo con mark_expense_paid.',
-          'Corre generate_expense_policies para postear su póliza.',
+          e.comprobanteTipo === 'EGRESO'
+            ? 'Es una nota de crédito: quedó registrada, pero Avoqado no le hace póliza ni la resta de tu IVA o tu ISR; díselo al usuario para que lo vea con su contador.'
+            : 'Corre generate_expense_policies para postear su póliza.',
         ]
           .filter(Boolean)
           .join(' '),
@@ -975,7 +1023,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_expense_paid',
-    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo, y si no será deducible avísale antes de guardarlo.',
+    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis; lo que se le retuvo al proveedor, en el mes siguiente) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo, y si no será deducible avísale antes de guardarlo.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       expenseId: z.string().describe('Id del gasto a marcar pagado'),
@@ -1007,7 +1055,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         nota: !r.marked
           ? 'NO se marcó como pagado: le falta una cuenta en Configuración contable.'
           : r.ivaAcreditable
-            ? 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.'
+            ? 'El IVA de este gasto ya es acreditable en el mes del pago (lo que le hayas retenido al proveedor, en el siguiente) y entra a la DIOT.'
             : r.deducible
               ? 'Quedó pagado y es deducible, pero su IVA no se acredita.'
               : 'Quedó pagado, pero no es deducible: no baja el ISR y su IVA no se acredita.',
@@ -1017,7 +1065,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. A un gasto capturado sin desglose por tasa se le supone 16%. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. ivaAcreditable va completo en el mes del pago, con ivaRetenido aparte; accounting_iva_cashflow acredita lo retenido un mes después, por eso pueden no ser iguales. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. comprobantesSinTasa cuenta los que no dicen cuánto se compró a cada tasa: su compra se calcula del IVA (al 16 % si tampoco dicen la tasa) y lo comprado sin IVA puede faltar. Si hay alguno, dilo. cuadraConIvaFlujo dice si el IVA por tasa suma todo el IVA de las facturas (no compara las bases ni el mes en que se acredita). Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1044,6 +1092,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           ivaAcreditable: pesos(r.totals.ivaAcreditableCents),
           ivaNoAcreditable: pesos(r.totals.ivaNoAcreditableCents),
           ivaRetenido: pesos(r.totals.ivaRetenidoCents),
+          comprobantesSinTasa: r.totals.comprobantesSinTasa,
         },
         cuadraConIvaFlujo: r.cuadraConIvaFlujo,
         proveedores: r.rows.map(row => ({
@@ -1203,15 +1252,23 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_sales_retention',
-    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
+    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Manda SÓLO lo que el usuario dijo: si el mes ya estaba capturado, lo que omitas (el otro impuesto, la nota) se conserva y 0 lo borra; si es la primera vez del mes, pregunta los dos. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
         .string()
         .regex(/^\d{4}-\d{2}$/)
         .describe('Periodo YYYY-MM'),
-      isrRetenido: z.number().min(0).describe('ISR que te retuvieron en el periodo, en pesos (0 si ninguno)'),
-      ivaRetenido: z.number().min(0).describe('IVA que te retuvieron en el periodo, en pesos (0 si ninguno)'),
+      isrRetenido: z
+        .number()
+        .min(0)
+        .optional()
+        .describe('ISR que te retuvieron en el periodo, en pesos (0 si dijo que ninguno; omítelo si no lo dijo)'),
+      ivaRetenido: z
+        .number()
+        .min(0)
+        .optional()
+        .describe('IVA que te retuvieron en el periodo, en pesos (0 si dijo que ninguno; omítelo si no lo dijo)'),
       nota: z.string().optional().describe('Nota opcional (p.ej. de qué cliente)'),
     },
     async ({ venueId, period, isrRetenido, ivaRetenido, nota }) => {
@@ -1219,10 +1276,25 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('accounting:manage', venueId) // write gate
       const gate = await planGateMessage(venueId, 'CFDI', 'La retención en ventas')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
+      // La primera vez del mes van los dos: el que falte quedaría en $0, como si no hubiera, y dejaría de salir «Sin capturar».
+      const falta = [isrRetenido === undefined && 'el ISR', ivaRetenido === undefined && 'el IVA'].filter(Boolean)
+      const antes = falta.length === 1 && (await getSalesRetention(venueId, period))
+      // Se contesta aquí: si alguien lo configura en este instante, guardar crearía la captura con el otro en $0.
+      if (antes && antes.needsFiscalSetup)
+        return text({
+          ok: false,
+          error: 'No se guardó: esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.',
+        })
+      if (falta.length === 2 || (antes && !antes.hasEntry))
+        return text({
+          ok: false,
+          error: `No se guardó: falta cuánto le retuvieron en ese mes; pregunta ${falta.join(' y ')} (0 si ninguno).`,
+        })
+      const cents = (pesos?: number) => pesos && Math.round(pesos * 100) // lo que no dijo se queda sin mandar
       const r = await setSalesRetention(
         venueId,
         period,
-        { isrRetenidoCents: Math.round(isrRetenido * 100), ivaRetenidoCents: Math.round(ivaRetenido * 100), note: nota ?? null },
+        { isrRetenidoCents: cents(isrRetenido), ivaRetenidoCents: cents(ivaRetenido), note: nota },
         scope.staffId,
       )
       return text({
@@ -1241,14 +1313,14 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       saldo: z.number().min(0).describe('Saldo de pérdidas pendiente de amortizar, en pesos (0 si ninguno)'),
-      nota: z.string().optional().describe('Nota opcional (p.ej. de qué ejercicios)'),
+      nota: z.string().optional().describe('Nota opcional (p.ej. de qué ejercicios); si la omites se conserva la que había'),
     },
     async ({ venueId, saldo, nota }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('accounting:manage', venueId)
       const gate = await planGateMessage(venueId, 'CFDI', 'Las pérdidas fiscales')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
-      const r = await setFiscalLoss(venueId, { pendingCents: Math.round(saldo * 100), note: nota ?? null }, scope.staffId)
+      const r = await setFiscalLoss(venueId, { pendingCents: Math.round(saldo * 100), note: nota }, scope.staffId)
       return text({
         ok: true,
         saldoPendiente: pesos(r.pendingCents),

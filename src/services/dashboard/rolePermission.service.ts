@@ -131,7 +131,9 @@ export async function getRolePermissions(venueId: string, role: StaffRole) {
 function camposDelEditor(role: StaffRole, fila: Parameters<typeof efectivosDeFila>[1], escrituraAbierta: boolean) {
   const efectivos = efectivosDeFila(role, fila).filter(p => p !== SIN_PERMISOS)
   return {
-    listaExacta: !!fila,
+    listaExacta: !!fila && !fila.fabricaConContacto,
+    /** ¿Hay algo que «Restablecer»? Aparte de `isCustom`: un puesto con la fábrica de antes no está personalizado y sí se restablece. */
+    puedeRestablecer: !!fila,
     admiteCambios: escrituraAbierta && role !== StaffRole.SUPERADMIN,
     accesoTotal: efectivos.includes('*:*'),
     /** Los comodines ya abiertos en permisos concretos: con esto el editor pinta las casillas (`*:refund` marca «Reembolsar»). */
@@ -234,7 +236,7 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
       permissions: expandedPermissions,
       // Campo de compatibilidad: con lista exacta no hay negados, pero el panel ya instalado lo lee.
       deniedPermissions: [] as string[],
-      isCustom: !!custom,
+      isCustom: !!custom && !custom.fabricaConContacto,
       modifiedBy: custom?.modifier || null,
       modifiedAt: custom?.updatedAt || null,
       staffCount: staffCountMap.get(role) || 0,
@@ -293,10 +295,11 @@ export function versionDeFabrica(role: StaffRole): string {
 /**
  * La `version` que el GET le da al editor. Un puesto CON fila lleva su `updatedAt` y la huella del catálogo (Codex r3 #8): una
  * pestaña abierta antes de publicar permisos o dependencias nuevas recibe el 409 aunque la migración no haya tocado su fila (p. ej.
- * una lista con `*:*`), en vez de guardar con un mapa de dependencias viejo.
+ * una lista con `*:*`), en vez de guardar con un mapa de dependencias viejo. Con `fabricaConContacto` lo que se ve sale de la fábrica:
+ * lleva también su huella.
  */
-export const versionDelPuesto = (fila: { updatedAt: Date } | null, role: StaffRole) =>
-  fila ? `${fila.updatedAt.toISOString()}|${catalogoCanonico()}` : versionDeFabrica(role)
+export const versionDelPuesto = (fila: { updatedAt: Date; fabricaConContacto?: boolean } | null, role: StaffRole) =>
+  fila ? `${fila.updatedAt.toISOString()}|${fila.fabricaConContacto ? versionDeFabrica(role) : catalogoCanonico()}` : versionDeFabrica(role)
 
 /** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
 const SENSIBLES = [
@@ -443,7 +446,7 @@ export async function guardarCambiosDelPuesto(p: {
           modifiedBy: modifiedById,
           updatedAt,
         },
-        update: { exactPermissions: lista, modifiedBy: modifiedById, updatedAt },
+        update: { exactPermissions: lista, fabricaConContacto: false, modifiedBy: modifiedById, updatedAt },
         select: { updatedAt: true },
       })
       versionNueva = versionDelPuesto(escrita, role)
@@ -593,7 +596,8 @@ export async function deleteRolePermissions(
     const lista = efectivosDeFila(role, null).sort()
     const antes = efectivosDeFila(role, fila).filter(x => x !== SIN_PERMISOS)
     // Ya es su fábrica como lista exacta: nada que escribir ni que auditar (Codex f3-código r1). Contesta éxito con su versión.
-    const yaEsLaFabrica = fila !== null && new Set(antes).size === lista.length && lista.every(x => antes.includes(x))
+    const yaEsLaFabrica =
+      fila !== null && !fila.fabricaConContacto && new Set(antes).size === lista.length && lista.every(x => antes.includes(x))
     if (yaEsLaFabrica) return { lista, version: versionDelPuesto(fila, role), cambio: false }
     await exigirQueQuienEditaTengaLoSensible(tx, performedBy, venueId, antes, lista)
     const updatedAt = siguienteVersion(fila)
@@ -606,7 +610,7 @@ export async function deleteRolePermissions(
         modifiedBy: performedBy,
         updatedAt,
       },
-      update: { exactPermissions: lista, modifiedBy: performedBy, updatedAt },
+      update: { exactPermissions: lista, fabricaConContacto: false, modifiedBy: performedBy, updatedAt },
       select: { updatedAt: true },
     })
     return { lista, version: versionDelPuesto(r, role), cambio: true }

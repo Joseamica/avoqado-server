@@ -409,7 +409,7 @@ export async function processUberEvent(eventRowId: string, deps: UberProcessDeps
         orderId: order.id,
         orderNumber: order.orderNumber,
       })
-      const c = await uberAdapter.cancelOrder(identidad.orderId, link.externalLocationId, 'OUT_OF_ITEMS')
+      const c = await uberAdapter.cancelOrder(identidad.orderId, link.externalLocationId, 'INSTRUCTIONS')
       await cancelDeliveryOrder(identidad.orderId, DeliveryProvider.UBER_EATS, 'no se pudieron transmitir las instrucciones a la cocina')
       await markEventResult(eventRowId, DeliveryOrderEventStatus.FAILED, order.id, 'INSTRUCCIONES_NO_TRANSMITIDAS')
       return {

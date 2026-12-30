@@ -3108,9 +3108,11 @@ export async function finalizePaymentLinkCheckout(args: {
       // Decimal column. feePercentage is Decimal(5,4) so 0.0116 = 1.16%.
       const feeAmount = session.applicationFeeCents ? new Prisma.Decimal(session.applicationFeeCents).div(100) : new Prisma.Decimal(0)
       const grossForPayment = subtotal.lt(0) ? new Prisma.Decimal(0) : subtotal
-      const netAmount = grossForPayment.sub(feeAmount).gte(0) ? grossForPayment.sub(feeAmount) : new Prisma.Decimal(0)
-      // feePercentage = feeAmount / gross (when gross>0). Keep 4 decimal precision.
-      const feePercentage = grossForPayment.gt(0) ? feeAmount.div(grossForPayment).toDecimalPlaces(4) : new Prisma.Decimal(0)
+      // hz:37752219:D3: la comisión se cobró sobre venta + propina, y el neto es lo que queda de TODO eso (como la terminal y la devolución).
+      const cobrado = grossForPayment.add(tipAmount)
+      const netAmount = cobrado.sub(feeAmount).gte(0) ? cobrado.sub(feeAmount) : new Prisma.Decimal(0)
+      // feePercentage = feeAmount / cobrado (when cobrado>0). Keep 4 decimal precision.
+      const feePercentage = cobrado.gt(0) ? feeAmount.div(cobrado).toDecimalPlaces(4) : new Prisma.Decimal(0)
 
       // Stripe's payment_method.type → nuestro método y forma SAT (OXXO = OTHER + '01', SPEI = BANK_TRANSFER…), en vez de
       // que todo caiga en CREDIT_CARD. Ver `metodoDeStripe`.
@@ -4028,7 +4030,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
             processorId: chargeResult.transactionId,
             feePercentage: 0,
             feeAmount: 0,
-            netAmount: neto,
+            netAmount: total, // con la propina (hz:37752219:D3)
             // Card details captured at tokenize time + persisted in
             // CheckoutSession.metadata (see createCheckoutSession).
             cardBrand: mapBlumonCardBrandToEnum(metadata.cardBrand),
@@ -4975,8 +4977,9 @@ export async function finalizeMercadoPagoCheckout(args: {
   // Con descuento: la orden lleva la base y el descuento; el cobro, la lealtad y la comisión siguen sobre `subtotal` (el neto).
   const descuentoDeLiga = isLink ? descuentoDeLaSesion(metadata, subtotal, session.sessionId) : null
   const feeAmount = session.applicationFeeCents ? new Prisma.Decimal(session.applicationFeeCents).div(100) : new Prisma.Decimal(0)
-  const netAmount = subtotal.sub(feeAmount).gte(0) ? subtotal.sub(feeAmount) : new Prisma.Decimal(0)
-  const feePercentage = subtotal.gt(0) ? feeAmount.div(subtotal).toDecimalPlaces(4) : new Prisma.Decimal(0)
+  // hz:37752219:D3: neto y tasa sobre todo lo cobrado (venta + propina), igual que la liga por Stripe.
+  const netAmount = gross.sub(feeAmount).gte(0) ? gross.sub(feeAmount) : new Prisma.Decimal(0)
+  const feePercentage = gross.gt(0) ? feeAmount.div(gross).toDecimalPlaces(4) : new Prisma.Decimal(0)
   const processorId = String(args.mpPaymentId)
   // Snapshot de renglones congelado al crear la intención de pago — el mismo
   // que usan los caminos Stripe y Blumon. Sin esto, una liga de PRODUCTOS

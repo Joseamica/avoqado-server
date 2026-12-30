@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
+import { veElContacto } from '@/middlewares/veElContacto'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
 import { anticiposSinUsarDeLaClienta } from '@/services/reservation/anticipoDelPersonal.service'
 import { descuentosDeLosClientes } from '@/services/shared/descuentoDelCliente.service'
@@ -26,6 +27,7 @@ export async function getCustomers(req: Request, res: Response, next: NextFuncti
       sortBy as 'createdAt' | 'totalSpent' | 'visitCount' | 'lastVisit' | undefined,
       sortOrder as 'asc' | 'desc' | undefined,
       hasPendingBalance as boolean | undefined,
+      { sinContacto: !(await veElContacto(req)) },
     )
 
     let descuentos = new Map<string, unknown>()
@@ -59,7 +61,9 @@ export async function updateCustomerContact(req: Request, res: Response, next: N
     const { venueId, customerId } = req.params
     const { userId } = (req as any).authContext
 
-    const customer = await customerService.updateCustomer(venueId, customerId, req.body, userId)
+    const customer = await customerService.updateCustomer(venueId, customerId, req.body, userId, {
+      sinContacto: !(await veElContacto(req)),
+    })
 
     res.status(200).json({
       message: 'Cliente actualizado',

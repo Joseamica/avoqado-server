@@ -5,7 +5,7 @@ import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { personSearchWhere } from '../personSearch'
+import { clientesQueCoinciden, nombreVisible, veContacto } from '../contactoOculto'
 import { cayoEnOtro } from '../loQueSeVio'
 import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -20,6 +20,7 @@ import {
 } from '@/services/dashboard/customer.dashboard.service'
 import { venueRequiresApproval } from '@/services/public/customerBookingAccess.service'
 import { MobileUpdateCustomerSchema } from '@/schemas/dashboard/customer.schema'
+import { sinPisarLoOculto } from '@/services/customers/contactoOculto'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -64,7 +65,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
           ...where,
           ...(search
             ? {
-                ...personSearchWhere(search, { contact: true }),
+                ...(await clientesQueCoinciden(guard, venueId, search)),
               }
             : {}),
         },
@@ -114,7 +115,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: {
           id: true,
@@ -193,7 +194,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true, tags: true },
         orderBy: { totalSpent: 'desc' },
@@ -257,7 +258,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
@@ -387,7 +388,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const base = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('customers:update', venueId) // write gate (per-venue role; custom roles honored)
 
-      const pedido = {
+      let pedido: { firstName?: string; lastName?: string; phone?: string; email?: string } = {
         firstName: firstName?.trim() || undefined,
         lastName: lastName?.trim() || undefined,
         phone: phone ? normalizarTelefono(phone) || undefined : undefined,
@@ -409,7 +410,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const matches = await prisma.customer.findMany({
         where: expectedCustomerId
           ? { ...base, active: true, id: expectedCustomerId }
-          : { ...base, active: true, ...personSearchWhere(search!, { contact: true }) },
+          : { ...base, active: true, ...(await clientesQueCoinciden(guard, venueId, search!)) },
         select: { id: true, firstName: true, lastName: true, phone: true, email: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -429,13 +430,19 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         })
       }
       const c = matches[0]
+      // Quien no ve el contacto puede llenarlo si falta, nunca reemplazarlo (hz:e255fb63:D1): se niega antes de enseñar el que hay.
+      const sinContacto = !veContacto(guard, venueId)
+      if (sinContacto) {
+        const no = await noSePuede(() => (pedido = sinPisarLoOculto(c, pedido)))
+        if (no) return no
+      }
 
       // Sólo lo que cambia de verdad: no se pisa lo que otro editó en los demás campos.
       const cambios: Record<string, string> = {}
       const preview: string[] = []
       const campos = [
-        ['firstName', 'Nombre', c.firstName],
-        ['lastName', 'Apellido', c.lastName],
+        ['firstName', 'Nombre', nombreVisible(guard, venueId, c.firstName)],
+        ['lastName', 'Apellido', nombreVisible(guard, venueId, c.lastName)],
         ['phone', 'Teléfono', c.phone],
         ['email', 'Correo', c.email],
       ] as const
@@ -467,7 +474,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       }
 
       try {
-        const updated = await updateCustomer(venueId, c.id, cambios, scope.staffId)
+        const updated = await updateCustomer(venueId, c.id, cambios, scope.staffId, ...(sinContacto ? [{ sinContacto }] : []))
         await auditMcpWrite(scope, {
           action: 'CUSTOMER_CONTACT_UPDATED',
           entity: 'Customer',
@@ -589,12 +596,22 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
                 ? `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea.`
                 : 'Hoy el negocio no pide aprobación: puede reservar en línea con esta decisión o sin ella.',
               // El aviso sale segundos después y lee la ficha en ese momento (`customerApprovalOutbox`): se dice la de hoy, no se promete.
-              correo ? `Le llega un correo; hoy su ficha tiene ${correo}.` : 'Le llegaría un correo, pero hoy su ficha no tiene.',
+              correo
+                ? veContacto(guard, venueId)
+                  ? `Le llega un correo; hoy su ficha tiene ${correo}.`
+                  : 'Le llega un correo al que hoy tiene su ficha.'
+                : 'Le llegaría un correo, pero hoy su ficha no tiene.',
             ].join(' ')
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
+          preview: {
+            customer: nombre,
+            from: customer.approvalStatus,
+            to: decision,
+            reason: reason ?? null,
+            correo: veContacto(guard, venueId) ? correo : null,
+          },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
             // La plantilla de aprobación no lleva el motivo; la de rechazo, sí. Si ya estaba decidido así, ni se guarda.

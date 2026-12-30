@@ -10,8 +10,10 @@ import request from 'supertest'
 
 import { generateAccessToken } from '@/jwt.service'
 import mobileRoutes from '@/routes/mobile.routes'
+import tpvRoutes from '@/routes/tpv.routes'
 import { leerFirmaDeReglaDeCaja, StaffRole } from '@/security'
 import { createDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
+import { automaticosDeLaCaja } from '@/services/mobile/automaticosDeLaCaja.service'
 import { catalogoMovilCacheado, vaciarCacheDelCatalogoMovil, versionDelCatalogoMovil } from '@/services/mobile/catalogoMovil.cache'
 import prisma from '@/utils/prismaClient'
 
@@ -27,13 +29,14 @@ let productoId: string
 
 const pos = express()
 pos.use('/m', mobileRoutes)
+pos.use('/t', tpvRoutes)
 
 const MARCADO = { name: 'Martes', type: 'PERCENTAGE' as const, value: 20, scope: 'ITEM' as const, autoApplyInPos: true }
 const guardar = (cambio: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =>
   prisma.discount.create({ data: { ...MARCADO, venueId, ...cambio }, select: { id: true } })
 
-const pedir = (ruta: string, token = generateAccessToken(cajeraId, orgId, venueId, StaffRole.CASHIER)) =>
-  request(pos).get(`/m/venues/${venueId}/${ruta}`).set('Authorization', `Bearer ${token}`)
+const pedir = (ruta: string, token = generateAccessToken(cajeraId, orgId, venueId, StaffRole.CASHIER), app = 'm') =>
+  request(pos).get(`/${app}/venues/${venueId}/${ruta}`).set('Authorization', `Bearer ${token}`)
 /** El texto de `data` tal como salió por la red. */
 const datos = (r: request.Response) => r.text.match(/^\{"success":true,"data":(\[.*\]),"catalogAt":"/s)![1]
 const nombres = async () => (await pedir('products').expect(200)).body.automaticos.map((r: { name: string }) => r.name)
@@ -159,4 +162,16 @@ it('🔴 la firma no abre sesión: como pase de acceso, 401', async () => {
   await guardar()
   const { firma } = (await pedir('products').expect(200)).body.automaticos[0]
   expect((await pedir('products', firma)).status).toBe(401)
+})
+
+it('hz:2eb4740a:D13 · la terminal lee la misma firma que la caja, para la misma regla y a la misma hora; al apagarla deja de bajarle', async () => {
+  const { id } = await createDiscount(venueId, { ...MARCADO, targetItemIds: [productoId] })
+  const enLaTerminal = () => pedir('products', undefined, 't').expect(200)
+  const [caja, terminal] = [await pedir('products').expect(200), await enLaTerminal()]
+  expect(terminal.body.automaticos).toMatchObject([{ id, value: 20, productIds: [productoId] }])
+  // La firma lleva la hora: cada bajada trae, idéntico, lo que se firma a SU `catalogAt`.
+  for (const { body } of [caja, terminal]) expect(body.automaticos).toEqual(await automaticosDeLaCaja(venueId, new Date(body.catalogAt)))
+
+  await updateDiscount(venueId, id, { active: false })
+  expect((await enLaTerminal()).body.automaticos).toEqual([]) // con el catálogo ya guardado
 })
