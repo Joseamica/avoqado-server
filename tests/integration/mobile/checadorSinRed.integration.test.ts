@@ -1668,13 +1668,14 @@ describe('desde la terminal de cobro', () => {
     it('si el de la mañana sigue abierto, su entrada era repetida: lo cierra', async () => {
       expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
       expect((await enTerminal({ ...salida, timeEntryId: manana })).body).toMatchObject({ timeEntryId: manana, totalHours: 9 })
-      expect((await enTerminal(entrada)).body.code).toBe('ENTRADA_SE_ENCIMA')
+      expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
       expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
     })
 
     it.each([
       ['a los segundos de su entrada', -20_000],
       ['y la petición de su entrada tardó más que la de la salida', 5_000],
+      ['y la terminal, con la hora adelantada, se reinició antes de repetir su entrada (Codex r14 #5)', 140_000],
     ])('Codex dirección r4 #1: si marcó la salida %s, la repetida no abre otro turno después de haber salido', async (_caso, ms) => {
       const repetida = { ...entrada, hora: new Date(salida.hora.getTime() + ms) }
       expect((await enTerminal({ ...repetida, hora: a(28) })).body.code).toBe('YA_TIENE_ENTRADA')

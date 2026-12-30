@@ -197,8 +197,8 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         })
       }
     }
-    // Tocada menos de un minuto antes de esa salida, caería pegada a ella (aquí abajo, o justo después si tardó en llegar) y abriría otro turno.
-    if (delPos && anterior?.clockOutTime && Math.abs(hora.getTime() - anterior.clockOutTime.getTime()) <= 60_000) {
+    // La salida que tocó después en ese aparato ya la dejó anotada como repetida: no abre otro turno, aunque llegue con otra hora.
+    if (delPos && anterior?.clockOutTime) {
       const repetida = await tx.activityLog.findFirst({
         where: { ...eraRepetida(q, anterior.id), data: { path: ['llave'], equals: v.llave } },
         select: { id: true },
