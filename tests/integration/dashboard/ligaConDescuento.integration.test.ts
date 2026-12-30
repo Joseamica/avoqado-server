@@ -26,6 +26,7 @@ import { issueRefund, type AbonarSaldoAFavor } from '@/services/dashboard/refund
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
 import { seedDefaultMappings } from '@/services/fiscal/accountMapping.service'
+import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
@@ -584,11 +585,10 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       await incluir(false)
       const cobro = await pagada('mercadopago')
       await devolver(cobro.id, 5000, { tipRefundCents: 5000 })
-      // Que esa devolución entre sin su venta es de antes (hz:42319dbd:D4): sale igual que antes de D2, sin tocar el resultado.
-      const sinSuVenta = { 'Bancos nacionales': -5000, 'Otros acreedores diversos a corto plazo': 5000 }
-      expect((await saldosDelLibro()).saldos).toEqual(sinSuVenta)
+      expect((await saldosDelLibro()).movimientos).toBe(0) // su venta no está en el libro (hz:42319dbd:D4)
 
       await prisma.payment.update({ where: { id: cobro.id }, data: { createdAt: subMonths(new Date(), 1) } })
+      // Al volver a incluirlo entran las dos devoluciones sin su venta: límite aceptado en hz:42319dbd:D4.
       await incluir(true)
       await devolver(cobro.id, 11600, { tipRefundCents: 0 })
       const { saldos } = await saldosDelLibro()
@@ -635,6 +635,38 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       const { saldos } = await saldosDelLibro()
       expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
       expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
+    })
+
+    it.each(CAMINOS)(
+      '🔴 hz:42319dbd:D4 · comercio excluido (%s): ni la venta ni su devolución entran a las pólizas ni al reporte',
+      async camino => {
+        await incluir(false)
+        const cobro = await pagada(camino)
+        await devolver(cobro.id, 52500)
+        expect((await saldosDelLibro()).movimientos).toBe(0)
+        const hoy = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM-dd')
+        const r = await getIncomeStatement(m.venueId, { from: hoy, to: hoy })
+        expect(r.fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0, netRevenueCents: 0, ivaCents: 0 })
+        // «¿Cuánto gané?» lo sigue viendo todo.
+        expect(r.revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 50000 })
+      },
+    )
+
+    it('🔴 hz:42319dbd:D4 · lo excluye mientras se generan: entran las dos o ninguna, nunca la venta sola', async () => {
+      const cobro = await pagada('stripe')
+      await devolver(cobro.id, 105000)
+      const leer = prisma.payment.findMany.bind(prisma.payment)
+      const espia = jest.spyOn(prisma.payment, 'findMany').mockImplementationOnce((async (a: Prisma.PaymentFindManyArgs) => {
+        const cobros = await leer(a)
+        await incluir(false)
+        return cobros
+      }) as never)
+      const { movimientos, saldos } = await saldosDelLibro()
+      espia.mockRestore()
+      expect(movimientos).toBeGreaterThan(0)
+      // La comisión de Stripe no regresó: se queda como gasto. Lo demás se cancela.
+      expect(saldos).toMatchObject({ 'Comisiones bancarias': 1218, 'Bancos nacionales': -1218 })
+      expect(saldos).not.toHaveProperty('Otros acreedores diversos a corto plazo')
     })
 
     it('🔴 el dueño excluye el comercio con la venta ya en el libro: su devolución entra y la anula (Codex r3 #2)', async () => {
