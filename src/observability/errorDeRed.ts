@@ -18,10 +18,13 @@ const esObjeto = (v: unknown): v is Objeto => typeof v === 'object' && v !== nul
 /** El error, su respuesta, o la línea donde winston ya copió sus campos: los tres llevan `config` con sus encabezados. */
 const esDeRed = (o: Objeto): boolean => esObjeto(o.config) && esObjeto(o.config.headers)
 
+/** De un Error también cuentan los campos que JSON no ve (`message`, `stack`, `cause`): `%o` y la consola sí los escriben. */
+const claves = (o: Objeto): string[] => (o instanceof Error ? Object.getOwnPropertyNames(o) : Object.keys(o))
+
 function contieneErrorDeRed(v: unknown, vistos = new Set<unknown>()): boolean {
   if (!esObjeto(v) || vistos.has(v)) return false
   vistos.add(v)
-  return esDeRed(v) || Object.keys(v).some(k => contieneErrorDeRed(v[k], vistos))
+  return esDeRed(v) || claves(v).some(k => contieneErrorDeRed(v[k], vistos))
 }
 
 /** Sin parámetros ni usuario: ahí también viajan llaves (`?key=`). */
@@ -46,20 +49,25 @@ function recortar(data: unknown): unknown {
   return texto.length <= TOPE_DE_LA_RESPUESTA ? data : texto.slice(0, TOPE_DE_LA_RESPUESTA)
 }
 
-const deUnError = (v: Objeto): Objeto => (v instanceof Error ? { name: v.name, message: v.message, stack: v.stack } : {})
+/** gaxios escribe la dirección completa en el mensaje del error, y ahí también viajan llaves. */
+const sinParametros = (texto: unknown): unknown =>
+  typeof texto === 'string' ? texto.replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/gi, '$1') : texto
 
 function sinPeticion(v: unknown, arriba: unknown[] = []): unknown {
   if (!esObjeto(v) || !contieneErrorDeRed(v)) return v
   if (arriba.includes(v)) return '[Circular]'
   const camino = [...arriba, v]
   if (Array.isArray(v)) return v.map(x => sinPeticion(x, camino))
+  const limpiar = (o: Objeto): Objeto => Object.fromEntries(Object.keys(o).map(k => [k, sinPeticion(o[k], camino)]))
 
-  const { config, request, response, headers, data, ...resto } = { ...deUnError(v), ...v } as Objeto
-  const deRed = esDeRed(v)
-  // Un objeto cualquiera que sólo CONTIENE el error conserva todos sus campos, también si se llaman así.
-  const campos: Objeto = deRed ? resto : { ...deUnError(v), ...v }
-  const limpio: Objeto = Object.fromEntries(Object.keys(campos).map(k => [k, sinPeticion(campos[k], camino)]))
-  if (!deRed) return limpio
+  const campos: Objeto = Object.fromEntries(claves(v).map(k => [k, v[k]]))
+  if (v instanceof Error) campos.name = v.name
+  if (!esDeRed(v)) return limpiar(campos)
+
+  // `cause` y `error` son el error original: el mismo mensaje y código, otra vez con la dirección completa.
+  const { config, request, response, headers, cause, error, data, ...resto } = campos
+  const limpio = limpiar(resto)
+  for (const k of ['message', 'stack']) if (k in limpio) limpio[k] = sinParametros(limpio[k])
   limpio.peticion = destino(config as Objeto)
   if (data !== undefined) limpio.data = recortar(data)
   if (esObjeto(response)) limpio.respuesta = { status: response.status, data: recortar(response.data) }

@@ -56,6 +56,10 @@ const CAMINOS: [string, (l: winston.Logger, e: AxiosError) => void][] = [
   ['dentro de un objeto', (l, e) => l.error('No se pudo cobrar', { venueId: 'v1', error: e })],
   ['más adentro, como causa', (l, e) => l.error('No se pudo cobrar', { error: { paso: 'mp', cause: e }, intentos: [1, { err: e }] })],
   ['causa de un Error propio', (l, e) => l.error('No se pudo cobrar', Object.assign(new Error('fuera'), { cause: e }))],
+  [
+    'causa oculta (`new Error(texto, { cause })`) mezclada en el texto',
+    (l, e) => l.error('No se pudo cobrar: %o', new Error('fuera', { cause: e })),
+  ],
   ['mezclado en el texto', (l, e) => l.error('No se pudo cobrar: %o', e)],
   ['con dos datos', (l, e) => l.error('No se pudo cobrar', { venueId: 'v1' }, e)],
   ['en un hijo del logger', (l, e) => l.child({ modulo: 'mp' }).error('No se pudo cobrar', { error: e })],
@@ -93,6 +97,24 @@ it('lo útil se queda: qué pasó, a dónde iba y qué contestó', () => {
     code: 'ERR_BAD_REQUEST',
     respuesta: { status: 401, data: { message: 'invalid access token' } },
   })
+})
+
+it('🔴 el error de Google (gaxios) trae la dirección en su texto: sale sin parámetros', async () => {
+  const deGoogle = await jest
+    .requireActual('gaxios')
+    .request({
+      url: `https://www.googleapis.com/calendar/v3/events?key=${LLAVE}`,
+      headers: { Authorization: `Bearer ${LLAVE}` },
+      retry: false,
+      fetchImplementation: async (u: unknown) => Promise.reject(new Error(`request to ${u} failed, reason: socket hang up`)),
+    })
+    .catch((e: unknown) => e)
+  expect(deGoogle.message).toContain(LLAVE)
+  for (const [, registrar] of CAMINOS) {
+    const linea = escribir(l => registrar(l, deGoogle))
+    expect(linea).not.toContain(LLAVE)
+    expect(linea).toContain('www.googleapis.com/calendar/v3/events')
+  }
 })
 
 it('no toca el error: quien lo registró lo sigue usando igual', () => {
