@@ -86,6 +86,7 @@ export async function replaceProductStaff(
       const filas = await tx.productStaff.findMany({
         where: { productId, venueId, ...PROFESIONISTA_ACTIVO },
         select: { staffVenueId: true },
+        take: 501, // se guardan hasta 500: una más y ya no es la que se vio
       })
       const ahora = filas.map(fila => fila.staffVenueId)
       // Si ya quedó como se pide, es el mismo guardado repetido porque se perdió la respuesta.
