@@ -104,6 +104,12 @@ afterEach(async () => {
   if (m?.venueId) {
     await prisma.merchantFiscalConfig.deleteMany({ where: { fiscalEmisor: { venueId: m.venueId } } })
     await prisma.fiscalEmisor.deleteMany({ where: { venueId: m.venueId } })
+    // El sobre del saldo a favor: su libreta sólo se escribe.
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+      await tx.giftCardActivity.deleteMany({ where: { venueId: m.venueId } })
+      await tx.giftCard.deleteMany({ where: { venueId: m.venueId } })
+    })
   }
   await borrarMundoComisiones(m)
 })
