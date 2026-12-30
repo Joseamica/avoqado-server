@@ -61,7 +61,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "ac7a5cb8e9af97881747a20368941ca47b345b84272048de900814270eb37bee",
+      "sha256": "4f0b91bfdb2dd8c4fa1fca3b48111bfbd9c1a6538403ac10e65443d55cfd4127",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2464,7 +2464,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "c44ab357fe9434481ccf56fea56e3b4d97d23b7f366016053716912fdc1a50c7",
+      "sha256": "c345705e3617be3fa37e21e46726adf40e877d23e6967c4ebdd5415b6fd42471",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
