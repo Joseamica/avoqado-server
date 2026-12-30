@@ -20,7 +20,9 @@ import {
 } from '@/services/dashboard/paymentLink.service'
 import { ticketTotalsDelSnapshot } from '@/services/shared/ticketTotals'
 import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
-import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { issueRefund, type AbonarSaldoAFavor } from '@/services/dashboard/refund.dashboard.service'
+import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
+import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import logger from '@/config/logger'
@@ -470,5 +472,65 @@ describe('el neto del cobro de una liga lleva la propina', () => {
     const comisionCents = camino === 'blumon' ? 0 : 1160
     const { orden } = await ligaPagada(camino, { productos: false, descuento: false, propina: 0, comisionCents })
     expect(orden.payments.map(p => txt(p.netAmount))).toEqual([txt(new Prisma.Decimal(100000 - comisionCents).div(100))])
+  })
+})
+
+/** hz:42319dbd:D2: Mercado Pago le regresa al negocio la comisión de Avoqado en proporción a lo que se devuelve; se anota con la devolución. */
+describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión que regresa', () => {
+  const pagada = async (camino: Camino, comisionCents = 1218) =>
+    (await ligaPagada(camino, { productos: false, descuento: false, comisionCents })).orden.payments[0]
+  const devolver = (paymentId: string, amount: number, extra: Partial<Parameters<typeof issueRefund>[0]> = {}) =>
+    issueRefund({ venueId: m.venueId, paymentId, amount, reason: 'CANCELLED_ORDER', staffId: m.owner, ...extra })
+  const fila = async (id: string) => {
+    const p = await prisma.payment.findUniqueOrThrow({ where: { id } })
+    return [txt(p.amount), txt(p.tipAmount), txt(p.feeAmount), txt(p.netAmount)]
+  }
+
+  it('🔴 todo: regresa la comisión completa y cobro + devolución suman 0', async () => {
+    const cobro = await pagada('mercadopago')
+    const r = await devolver(cobro.id, 105000)
+    expect(await fila(r.refundId)).toEqual(['-1000.00', '-50.00', '-12.18', '-1037.82'])
+    const suma = await prisma.payment.aggregate({ where: { orderId: cobro.orderId }, _sum: { feeAmount: true, netAmount: true } })
+    expect([txt(suma._sum.feeAmount), txt(suma._sum.netAmount)]).toEqual(['0.00', '0.00'])
+  })
+
+  it('🔴 en partes: cada una su proporción, y la que completa el cobro se lleva el centavo que sobra', async () => {
+    const cobro = await pagada('mercadopago', 1000)
+    const comisiones: string[] = []
+    for (let i = 0; i < 3; i++) comisiones.push((await fila((await devolver(cobro.id, 35000)).refundId))[2])
+    expect(comisiones).toEqual(['-3.33', '-3.33', '-3.34'])
+  })
+
+  it('🔴 la misma llave otra vez contesta la misma devolución, sin sumar comisión', async () => {
+    const cobro = await pagada('mercadopago')
+    const idempotencyKey = `d2-${m.key}`.slice(0, 64)
+    const primera = await devolver(cobro.id, 52500, { idempotencyKey })
+    const segunda = await devolver(cobro.id, 52500, { idempotencyKey })
+    expect(segunda.refundId).toBe(primera.refundId)
+    expect((await fila(primera.refundId))[2]).toBe('-6.09')
+    expect(await prisma.payment.count({ where: { orderId: cobro.orderId, type: 'REFUND' } })).toBe(1)
+  })
+
+  it('🔴 una parte a saldo a favor: con ésa no regresa nada, y el resto por Mercado Pago lleva sólo su proporción', async () => {
+    const cobro = await pagada('mercadopago')
+    await prisma.customer.update({ where: { id: w.cliente }, data: { phone: '+525512345678' } })
+    await prepararMediosDeSaldoAFavor(m.venueId)
+    const abonar: AbonarSaldoAFavor = (tx, refundPaymentId, preparado, abono) =>
+      abonarSaldoAFavorEnTx(tx, {
+        preparado,
+        monto: new Prisma.Decimal(abono.montoCents).div(100),
+        staffId: m.owner,
+        origen: { orderId: abono.orderId, refundPaymentId },
+        folio: refundPaymentId.slice(-6),
+        tipo: 'REEMBOLSO',
+      })
+    const aSaldo = await devolver(cobro.id, 52500, { aSaldoAFavor: { customerId: w.cliente, abonar } })
+    const alMedio = await devolver(cobro.id, 52500)
+    expect([(await fila(aSaldo.refundId))[2], (await fila(alMedio.refundId))[2]]).toEqual(['0.00', '-6.09'])
+  })
+
+  it('por Stripe no se calcula: ahí se lee, y sin leerla sigue en 0', async () => {
+    const cobro = await pagada('stripe')
+    expect((await fila((await devolver(cobro.id, 105000)).refundId)).slice(2)).toEqual(['0.00', '-1050.00'])
   })
 })
