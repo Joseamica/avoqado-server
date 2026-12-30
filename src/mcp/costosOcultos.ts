@@ -85,6 +85,19 @@ export const costoVisible = (guard: Pick<ReturnType<typeof createGuard>, 'tieneP
   return importe => (loVe ? importe : '(oculto)')
 }
 
+/** Las que dicen un costo en una frase (`costoVisible`). `costos-ocultos.test.ts` truena si falta una. */
+export const DICEN_UN_COSTO: ReadonlySet<string> = new Set([
+  ...['adjust_raw_material_stock', 'quarantine_batch', 'log_waste', 'register_production', 'create_recipe'],
+  ...['dispatch_inter_venue_transfer', 'resolve_inter_venue_transfer_variance', 'close_purchase_order_remaining'],
+])
+/**
+ * Lo que contestó una vez y se guardó (`confirmationReceipt.ts`): si entonces sí veía costos y hoy no, su frase ya trae el importe escrito. Esa
+ * respuesta no se repite; el recibo sigue diciendo que ya se hizo y que consulte cómo está (Codex código r6 #1).
+ */
+export const loGuardadoDiceCostos = (scope: McpScope, tool: string, args: unknown): boolean =>
+  costoNegado(scope, tool, args) !== null ||
+  (costosSePuedenOcultar() && DICEN_UN_COSTO.has(tool) && !lugares(scope, args).every(losVe(scope)))
+
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */
 export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
   if (!costosSePuedenOcultar() || CON_SU_PROPIO_PERMISO.has(tool) || !r?.content) return r

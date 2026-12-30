@@ -103,6 +103,8 @@ export const IMPORTES_DE_COMPRA: ReadonlySet<string> = new Set([
 ])
 /** Un renglón de la bitácora dice de qué es: el `total` de una orden de compra es lo que costó, en la ruta que sea. */
 const ES_DE_COMPRA = /^(PurchaseOrder|Supplier)/
+/** La factura del proveedor guarda los suyos en centavos, con cinco nombres (`invoiceMatchVerdict.ts`; Codex código r6 #2). */
+const EN_CENTAVOS = /Cents$/
 /** Ahí `total` es cuántos hay. */
 const NO_ES_DINERO = new Set(['pagination', 'meta'])
 /** Más hondo que cualquier respuesta nuestra; corta un objeto que se apunte a sí mismo. */
@@ -151,7 +153,12 @@ function recorrer(v: unknown, deCompra: boolean, bajoCosto: boolean, hondo: numb
     const llave = lista ? '' : conMayusculas(k)
     const tapado = NO_ES_DINERO.has(llave)
       ? x
-      : recorrer(x, compra, bajoCosto || LLAVES_DE_COSTO.has(llave) || (compra && IMPORTES_DE_COMPRA.has(llave)), hondo + 1)
+      : recorrer(
+          x,
+          compra,
+          bajoCosto || LLAVES_DE_COSTO.has(llave) || (compra && (IMPORTES_DE_COMPRA.has(llave) || EN_CENTAVOS.test(llave))),
+          hondo + 1,
+        )
     if (tapado !== x) (copia ??= (lista ? [...v] : { ...v }) as Record<string, unknown>)[k] = tapado
   }
   return copia ?? v

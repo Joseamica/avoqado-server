@@ -11,7 +11,7 @@ import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
 import { directoryInputSchema } from './directory/input'
 import { sinContactoDeClientes } from './contactoOculto'
-import { costoNegado, sinCostos } from './costosOcultos'
+import { costoNegado, loGuardadoDiceCostos, sinCostos } from './costosOcultos'
 
 /** Explicit effects, never guessed from a name or permission suffix. New tools must declare one. */
 export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
@@ -692,6 +692,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         const visible = sinCostos(scope, name, args, sinContactoDeClientes(scope, name, args, r))
         return profile === 'directory' ? redactDirectoryResult(visible, name) : visible
       }
+    const filtrarLoGuardado = (args: unknown) => (r: Parameters<typeof redactDirectoryResult>[0]) =>
+      loGuardadoDiceCostos(scope, name, args) ? null : filtrarCon(args)(r)
     const ejecutar = async (...a: any[]) => {
       const negado = costoNegado(scope, name, a[0])
       return negado ? text({ ok: false, error: negado }) : filtrarCon(a[0])(await callback(...a))
@@ -707,7 +709,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                   args: pedido,
                   otroIgual: lastSeenCreationId,
                   ofreceOtro: profile === 'manual',
-                  filtrar: filtrarCon(pedido),
+                  filtrar: filtrarLoGuardado(pedido),
                 },
                 async () => structureToolResult(await ejecutar(pedido, ...resto)),
               )
@@ -762,7 +764,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
           const unaVez = await aplicarUnaVez(
-            { token: confirmationToken, scope, tool: name, vigente, filtrar: filtrarCon(input) },
+            { token: confirmationToken, scope, tool: name, vigente, filtrar: filtrarLoGuardado(input) },
             async () =>
               structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
           )

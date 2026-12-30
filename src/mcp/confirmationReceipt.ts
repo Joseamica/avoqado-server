@@ -41,6 +41,9 @@ type Resultado = {
   structuredContent?: { status: string; data: unknown }
 }
 
+/** `null`: quien pregunta ya no puede ver lo que contestó. */
+type Filtrar = (guardada: Resultado) => Resultado | null
+
 const huellaDe = (token: string) => createHash('sha256').update(token).digest('hex')
 
 /**
@@ -65,13 +68,7 @@ function descifrar(token: string, guardado: Uint8Array): Resultado | null {
  * El recibo es contabilidad, no trabajo de la herramienta: va fuera del freno de lecturas, para no contar como su primera escritura.
  */
 export async function aplicarUnaVez(
-  {
-    token,
-    scope,
-    tool,
-    vigente,
-    filtrar,
-  }: { token: string; scope: McpScope; tool: string; vigente: boolean; filtrar: (guardada: Resultado) => Resultado },
+  { token, scope, tool, vigente, filtrar }: { token: string; scope: McpScope; tool: string; vigente: boolean; filtrar: Filtrar },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado | null> {
   // La firma ya se revisó. Una de antes de publicar esto no es de las que se aplican una vez y pudo aplicarse sin dejar recibo: nunca se aplica, y vencida
@@ -183,7 +180,7 @@ export async function crearUnaVez(
     otroIgual?: string
     /** El MCP certificado no tiene ese campo: ahí, para otro igual se agrega un dato que lo distinga. */
     ofreceOtro: boolean
-    filtrar: (guardada: Resultado) => Resultado
+    filtrar: Filtrar
   },
   aplicar: () => Promise<Resultado>,
 ): Promise<Resultado> {
@@ -218,7 +215,8 @@ export async function crearUnaVez(
       error:
         'Esto mismo se acaba de pedir y todavía no hay una respuesta guardada: puede seguir en curso. Espera unos segundos y pídelo igual para ver cómo quedó: no se hace dos veces.',
     })
-  const guardada = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
+  const entera = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
+  const guardada = entera && filtrar(entera)
   return text({
     ok: false,
     needsInput: true,
@@ -226,13 +224,15 @@ export async function crearUnaVez(
     ...(ofreceOtro ? { lastSeenCreationId: anterior.id } : {}),
     question:
       `Esto mismo ya se hizo con el asistente (la última vez, hace ${haceCuanto(anterior.createdAt)}) y no se repitió. ` +
-      (guardada ? 'Lo que contestó esa última vez va en ultimaRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
+      (guardada
+        ? 'Lo que contestó esa última vez va en ultimaRespuesta. '
+        : `El detalle de lo que contestó ${entera ? 'ya no se puede enseñar' : 'no se guardó'}: consúltalo. `) +
       'Si lo pediste otra vez porque no llegó la respuesta, casi seguro es ése; si ya se habían pedido varios iguales, revisa cuál. ' +
       'Si la persona quiere OTRO igual, pregúntale primero y ' +
       (ofreceOtro
         ? 'llama otra vez con este lastSeenCreationId.'
         : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'),
-    ...(guardada ? { ultimaRespuesta: datosDe(filtrar(guardada)) } : {}),
+    ...(guardada ? { ultimaRespuesta: datosDe(guardada) } : {}),
   })
 }
 
@@ -309,10 +309,11 @@ const noSeSabe = (yaSeUso = '') =>
 function contestar(
   token: string,
   { outcome, response, createdAt }: { outcome: string | null; response: Uint8Array | null; createdAt: Date },
-  filtrar: (guardada: Resultado) => Resultado,
+  filtrar: Filtrar,
 ): Resultado {
-  const guardada = response && descifrar(token, response)
-  if (outcome === 'ok' || (outcome && guardada)) {
+  const entera = response && descifrar(token, response)
+  const guardada = entera && filtrar(entera)
+  if (outcome === 'ok' || (outcome && entera)) {
     return text({
       ok: outcome === 'ok',
       alreadyConfirmed: true,
@@ -320,9 +321,11 @@ function contestar(
         `Esta confirmación ya se usó hace ${haceCuanto(createdAt)}: no se aplicó otra vez. ` +
         (guardada
           ? 'Lo que contestó entonces va en primeraRespuesta: dice cómo salió aquella vez, no cómo está ahora. '
-          : 'Entonces contestó que sí, pero el detalle no se guardó. ') +
+          : entera
+            ? 'El detalle de lo que contestó entonces ya no se puede enseñar. '
+            : 'Entonces contestó que sí, pero el detalle no se guardó. ') +
         'Consulta cómo está hoy antes de decirle a la persona si quedó o qué falta, o de pedir otra vista previa.',
-      ...(guardada ? { primeraRespuesta: datosDe(filtrar(guardada)) } : {}),
+      ...(guardada ? { primeraRespuesta: datosDe(guardada) } : {}),
     })
   }
   if (outcome === null && Date.now() - createdAt.getTime() < EN_CURSO_MS) {

@@ -106,3 +106,18 @@ it('🔴 «Cerrar lo que falta» y la bitácora de una compra tampoco dicen cuá
     bitacora[1],
   ])
 })
+
+it('🔴 la factura del proveedor, en centavos, tampoco dice cuánto costó (Codex r6 #2)', () => {
+  const data = {
+    ...{ invoiceTotalCents: 58000, orderTotalCents: 116000, totalDifferenceCents: -58000 },
+    ...{ accumulatedInvoicedCents: 58000, accumulatedDifferenceCents: -58000, unmatchedConceptos: 1 },
+  }
+  const [de, venta] = [
+    { entity: 'PurchaseOrderInvoice', data },
+    { entity: 'Cfdi', data: { totalCents: 58000 } },
+  ]
+  expect(taparCostos([de, venta], '/venues/v1/activity-log')).toEqual([
+    { ...de, data: { ...Object.fromEntries(Object.keys(data).map(k => [k, null])), unmatchedConceptos: 1 } },
+    venta,
+  ])
+})

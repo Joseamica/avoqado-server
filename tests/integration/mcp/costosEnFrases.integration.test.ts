@@ -265,3 +265,18 @@ it('🔴 lo que escribió una persona se queda entero: descripción, producto si
   expect(detalle).toContain(NOTA)
   expect(detalle).not.toMatch(/\b150\b/)
 })
+
+it('🔴 si le quitan la casilla, repetir la confirmación no le enseña la frase de cuando la tenía (Codex r6 #1)', async () => {
+  const { venueId } = mundo.m
+  const r = await insumo(venueId, 'Limón')
+  const p = await producto('Limonada')
+  const pedido = { venueId, product: p.id, portionYield: 1, lines: [{ ingredient: r.id, quantity: 0.5, unit: 'KILOGRAM' }] }
+  const vista = await conCostos.call('create_recipe', pedido)
+  const confirma = { ...pedido, ...vista.confirmationArgs, confirm: true, confirmationToken: vista.confirmationToken }
+  expect(JSON.stringify(await conCostos.call('create_recipe', confirma))).toContain('$15')
+  expect(JSON.stringify(await conCostos.call('create_recipe', confirma))).toContain('$15') // quien los ve la recupera entera
+  const recupera = await sinCostos.call('create_recipe', confirma)
+  expect(recupera).toMatchObject({ ok: true, alreadyConfirmed: true })
+  expect(recupera.avisoDeRepeticion).toContain('ya no se puede enseñar')
+  expect(JSON.stringify(recupera)).not.toMatch(/\$15|\b15\b/)
+})

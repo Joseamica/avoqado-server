@@ -7,7 +7,7 @@ import path from 'path'
 import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
-import { CON_SU_PROPIO_PERMISO, costoVisible } from '@/mcp/costosOcultos'
+import { CON_SU_PROPIO_PERMISO, costoVisible, DICEN_UN_COSTO } from '@/mcp/costosOcultos'
 import { createGuard } from '@/mcp/guard'
 import { LLAVES_DE_COSTO } from '@/lib/costosOcultos'
 import { text } from '@/mcp/respond'
@@ -110,6 +110,19 @@ it('🔴 todo importe en una frase de inventario o compras pasa por `costoVisibl
   })
   expect(sueltos.filter(x => !NO_SON.includes(x))).toEqual([])
   expect(NO_SON.filter(x => !sueltos.includes(x))).toEqual([]) // la lista sólo dice lo que sigue ahí
+})
+
+it('🔴 toda herramienta que dice un costo en una frase está en la lista de las que no repiten lo guardado (Codex r6 #1)', () => {
+  const carpeta = path.join(process.cwd(), 'src/mcp/tools')
+  const dicen = fs.readdirSync(carpeta).flatMap(f => {
+    const codigo = fs.readFileSync(path.join(carpeta, f), 'utf8')
+    return codigo
+      .split(/server\.(?:tool|registerTool)\(\s*'/)
+      .slice(1)
+      .filter(x => x.includes('costoVisible('))
+      .map(x => x.slice(0, x.indexOf("'")))
+  })
+  expect(dicen.sort()).toEqual([...DICEN_UN_COSTO].sort())
 })
 
 it('🔴 el valor de lo que queda de un lote también es costo (Codex r3 #1)', async () => {
