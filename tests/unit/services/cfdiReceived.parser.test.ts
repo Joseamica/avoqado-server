@@ -5,7 +5,9 @@
  *  - retenciones (ISR/IVA), tipo de comprobante, namespaces con prefijo cfdi:.
  */
 import { BadRequestError } from '../../../src/errors/AppError'
-import { avisoSiNoEstaEnPesos } from '../../../src/services/fiscal/cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos, trasladosDesdeXml } from '../../../src/services/fiscal/cfdiReceived.parser'
+import type { CfdiItemInput } from '../../../src/services/fiscal/providers/fiscal-provider.interface'
+import { xmlDelPac } from '../../__helpers__/xml-del-pac'
 
 const OUR_RFC = 'EKU9003173C9'
 const parseCfdiXml = (xml: string, ourRfc: string) => parseCfdiReceived(xml, ourRfc).expense
@@ -43,6 +45,172 @@ describe('parseCfdiXml', () => {
     expect(r.uuid).toBe('A1B2C3D4-0001-0002-0003-ABCDEF123456')
     expect(r.folio).toBe('123')
     expect(r.source).toBe('XML_UPLOAD')
+  })
+
+  describe('impuestos locales (hospedaje) del complemento implocal (hz:f2a864fc:D1)', () => {
+    const conLocales = (nodo: string, total: string) =>
+      cfdi()
+        .replace('Total="1160.00"', `Total="${total}"`)
+        .replace(
+          'Importe="1000.00"/></cfdi:Conceptos>',
+          'Importe="1000.00"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="1000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="160.00"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto></cfdi:Conceptos>',
+        )
+        .replace('<cfdi:Complemento>', `<cfdi:Complemento>${nodo}`)
+    const HOTEL =
+      '<implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" version="1.0" TotaldeRetenciones="0.00" TotaldeTraslados="30.00">' +
+      '<implocal:TrasladosLocales ImpLocTrasladado="ISH" TasadeTraslado="3.00" Importe="30.00"/></implocal:ImpuestosLocales>'
+
+    it('🔴 si sus totales no son la suma de sus renglones, no entra aunque el total cuadre (Codex plan r1 #1)', () => {
+      const infla = HOTEL.replace('TotaldeTraslados="30.00"', 'TotaldeTraslados="50.00"').replace(
+        'TotaldeRetenciones="0.00"',
+        'TotaldeRetenciones="20.00"',
+      )
+      expect(() => parseCfdiXml(conLocales(infla, '1190.00'), OUR_RFC)).toThrow(/impuestos locales/)
+      expect(() => parseCfdiXml(conLocales(HOTEL.replace('Importe="30.00"', 'Importe="x"'), '1190.00'), OUR_RFC)).toThrow(/inválido/)
+    })
+
+    it('🔴 «.50» es un importe válido del SAT (sin el cero), y no detiene la factura (Codex código r1 #1)', () => {
+      const cincuenta = HOTEL.replace(/"30\.00"/g, '".50"')
+      expect(parseCfdiXml(conLocales(cincuenta, '1160.50'), OUR_RFC)).toMatchObject({ impuestosLocalesCents: 50, totalCents: 1160_50 })
+    })
+
+    it.each([
+      ['un total', HOTEL.replace(' TotaldeRetenciones="0.00"', '')],
+      ['el importe de un renglón', HOTEL.replace(' Importe="30.00"', '')],
+    ])('🔴 sin %s no se supone cero: no entra (Codex código r1 #2)', (_, nodo) => {
+      expect(() => parseCfdiXml(conLocales(nodo, '1190.00'), OUR_RFC)).toThrow(BadRequestError)
+    })
+
+    it('🔴 un timbre vacío antes del bueno no le quita su folio fiscal, y con dos folios distintos no entra (Codex código r1 #3)', () => {
+      const timbre = (uuid: string) =>
+        `<tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1"${uuid}/>`
+      expect(parseCfdiXml(conLocales(HOTEL + timbre(''), '1190.00'), OUR_RFC).uuid).toBe('A1B2C3D4-0001-0002-0003-ABCDEF123456')
+      const dos = conLocales(HOTEL + timbre(' UUID="B1B2C3D4-0001-0002-0003-ABCDEF123456"'), '1190.00')
+      expect(() => parseCfdiXml(dos, OUR_RFC)).toThrow(/más de un folio fiscal/)
+    })
+
+    it('🔴 con el timbre en otro nodo Complemento, el folio fiscal se lee igual: no se registra dos veces (Codex plan r1 #2)', () => {
+      const separado = conLocales(`${HOTEL}</cfdi:Complemento><cfdi:Complemento>`, '1190.00')
+      expect(parseCfdiXml(separado, OUR_RFC)).toMatchObject({ impuestosLocalesCents: 30_00, uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456' })
+    })
+
+    it('🔴 un hotel: $1,000 + IVA $160 + hospedaje $30 = $1,190', () => {
+      const r = parseCfdiXml(conLocales(HOTEL, '1190.00'), OUR_RFC)
+      expect(r).toMatchObject({
+        subtotalCents: 1000_00,
+        ivaCents: 160_00,
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 0,
+        totalCents: 1190_00,
+        uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456',
+      })
+      // No es base de IVA: la DIOT sigue con lo del hospedaje.
+      expect(r.iva16BaseCents).toBe(1000_00)
+    })
+
+    it('la retención local va aparte del impuesto que se paga', () => {
+      const nodo = HOTEL.replace('TotaldeRetenciones="0.00"', 'TotaldeRetenciones="20.00"').replace(
+        '<implocal:TrasladosLocales',
+        '<implocal:RetencionesLocales ImpLocRetenido="Cedular" TasadeRetencion="2.00" Importe="20.00"/><implocal:TrasladosLocales',
+      )
+      expect(parseCfdiXml(conLocales(nodo, '1170.00'), OUR_RFC)).toMatchObject({
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 20_00,
+      })
+    })
+
+    it('una factura sin ese complemento queda en cero, y un importe ilegible detiene la importación', () => {
+      expect(parseCfdiXml(cfdi(), OUR_RFC)).toMatchObject({ impuestosLocalesCents: 0, retencionesLocalesCents: 0 })
+      expect(() => parseCfdiXml(conLocales(HOTEL.replace('"30.00"', '"treinta"'), '1190.00'), OUR_RFC)).toThrow(BadRequestError)
+    })
+  })
+
+  describe('cuánto se compró a cada tasa, sumando los renglones de la factura (hz:45f9fb9c:D1)', () => {
+    const iva = (tasa: string, base?: string, importe = '0.00') =>
+      `<cfdi:Traslado ${base ? `Base="${base}" ` : ''}Impuesto="002" TipoFactor="${tasa === 'Exento' ? tasa : `Tasa" TasaOCuota="${tasa}" Importe="${importe}`}"/>`
+    const renglon = (importe: string, traslados = '') =>
+      `<cfdi:Concepto Cantidad="1" Descripcion="Algo" Importe="${importe}"><cfdi:Impuestos><cfdi:Traslados>${traslados}</cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto>`
+    const leer = (subtotal: string, renglones: string[], resumen: string) =>
+      parseCfdiXml(
+        cfdi()
+          .replace('SubTotal="1000.00"', `SubTotal="${subtotal}"`)
+          .replace(/<cfdi:Traslado Base="1000.00"[^>]*>/, resumen)
+          .replace(/<cfdi:Concepto .*?\/>/, renglones.join('')),
+        OUR_RFC,
+      )
+    const [DIECISEIS, OCHO, CERO] = ['0.160000', '0.080000', '0.000000']
+    const IEPS = '<cfdi:Traslado Base="100.00" Impuesto="003" TipoFactor="Cuota" TasaOCuota="1.270000" Importe="8.00"/>'
+
+    it('🔴 suma cada tasa, también las bases de 6 decimales; lo que no trae tasa no causa IVA', () => {
+      const r = leer(
+        '2890.58',
+        [
+          renglon('1250.24', iva(DIECISEIS, '1250.244000', '200.039040')),
+          renglon('1250.24', iva(DIECISEIS, '1250.236000', '200.037760') + IEPS), // la base del IEPS no es base de IVA
+          renglon('300.10', iva(OCHO, '300.10', '24.01')),
+          renglon('50.00', iva(CERO, '50.00')),
+          renglon('20.00', iva('Exento', '20.00')),
+          renglon('20.00'),
+        ],
+        iva(DIECISEIS, '2500.48', '400.08') + iva(OCHO, '300.10', '24.01') + iva(CERO, '50.00') + iva('Exento', '20.00') + IEPS,
+      )
+      expect(r).toMatchObject({
+        ...{ iva16Cents: 400_08, iva8Cents: 24_01, iepsCents: 8_00 },
+        ...{ iva16BaseCents: 2500_48, iva8BaseCents: 300_10, iva0BaseCents: 50_00, exentoBaseCents: 20_00 },
+      })
+    })
+
+    it.each([
+      ['el resumen no trae la base (CFDI 3.3)', iva(CERO)],
+      ['el resumen dice otra base', iva(CERO, '100.00')],
+    ])('🔴 mandan los renglones si %s', (_caso, resumen) => {
+      expect(leer('1000.00', [renglon('1000.00', iva(CERO, '1000.00'))], resumen)).toMatchObject({
+        iva16BaseCents: 0,
+        iva0BaseCents: 1000_00,
+      })
+    })
+
+    it.each([
+      ['los renglones no traen sus impuestos', [renglon('1000.00')], iva(DIECISEIS, '1000.00', '160.00')],
+      ['a un renglón le falta su base', [renglon('1000.00', iva(CERO))], iva(CERO, '1000.00')],
+      ['el resumen no trae la tasa de un renglón', [renglon('1000.00', iva(CERO, '1000.00'))], ''],
+      ['suman más que la compra', [renglon('1000.00', iva(DIECISEIS, '1009.00', '161.44'))], iva(DIECISEIS, '1009.00', '161.44')],
+    ])('🔴 no adivina, y se importa igual, si %s', (_caso, renglones, resumen) => {
+      const r = leer('1000.00', renglones, resumen)
+      expect([r.iva16BaseCents, r.iva8BaseCents, r.iva0BaseCents, r.exentoBaseCents]).toEqual([undefined, undefined, undefined, undefined])
+      expect(r.subtotalCents).toBe(1000_00)
+    })
+
+    it('🔴 con la forma medida de una factura timbrada, lo de cada tasa es lo que dice su resumen', () => {
+      const item = (unitPriceCents: number, tasa: string | null, mas: Partial<CfdiItemInput> = {}): CfdiItemInput => ({
+        ...{ satProductKey: '01010101', satUnitKey: 'H87', description: 'Algo', quantity: 3, unitPriceCents, discountCents: 0 },
+        ...{ objetoImp: tasa === null ? '01' : '02', taxIncluded: true },
+        taxes:
+          tasa === null
+            ? []
+            : [{ type: 'IVA', rate: Number(tasa) || 0, factor: tasa === 'Exento' ? 'Exento' : 'Tasa', withholding: false }],
+        ...mas,
+      })
+      const items = [
+        ...[item(33_33, '0.16', { discountCents: 7_77 }), item(9_99, '0.16'), item(12_35, '0.08'), item(50_01, '0')],
+        ...[item(20_00, 'Exento'), item(10_00, null)],
+      ]
+      const partes = `<cfdi:Emisor Rfc="CACO850101AB1"/><cfdi:Receptor Rfc="${OUR_RFC}"/><cfdi:Conceptos>`
+      const xml = xmlDelPac(items).replace('Version=', 'Fecha="2026-06-10T10:00:00" Version=').replace('<cfdi:Conceptos>', partes)
+      const base = Object.fromEntries(
+        trasladosDesdeXml(xml).map(t => [t['@_TasaOCuota'] ?? 'Exento', Math.round(Number(t['@_Base']) * 100)]),
+      )
+      expect(Object.keys(base).sort()).toEqual(['0.000000', '0.080000', '0.160000', 'Exento'])
+      expect(parseCfdiXml(xml, OUR_RFC)).toMatchObject({
+        ...{ iva16BaseCents: base['0.160000'], iva8BaseCents: base['0.080000'] },
+        ...{ iva0BaseCents: base['0.000000'], exentoBaseCents: base.Exento },
+      })
+    })
+
+    it('un centavo por renglón cabe: la factura redondea cada uno', () => {
+      const renglones = Array.from({ length: 100 }, () => renglon('1.004', iva(DIECISEIS, '1.01', '0.16')))
+      expect(leer('100.40', renglones, iva(DIECISEIS, '101.00', '16.00')).iva16BaseCents).toBe(101_00)
+    })
   })
 
   it('guard: si el RECEPTOR no es nuestro RFC → BadRequestError', () => {

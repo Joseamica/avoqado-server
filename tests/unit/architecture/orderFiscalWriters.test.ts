@@ -405,6 +405,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
       'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx',
       'src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx',
+      'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
@@ -737,6 +738,19 @@ const WRITERS: Record<string, Writer> = {
     class: 'PRIVATE_CREATION',
     creates: ['.order.create('],
     note: 'T4-R1: promotions and the reaffirmed money run inside the transaction that creates the order (no reader sees it without its combo)',
+  },
+  // hz:afea9bc6:D2: la fila «Cortesía» de una venta que nace en la misma transacción; la comparten «Cobrar» y la venta de vales.
+  'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout',
+      'src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx',
+    ],
+    proof: proof(
+      'tests/integration/area-tickets/area-ticket-v7-combo-en-la-venta.test.ts',
+      'isCortesia',
+      'cortesía de un producto suelto: no se cobra y deja su fila «Cortesía» fija y su bitácora',
+    ),
   },
   // ── Area tickets and KDS line marks (T5) ────────────────────────────────────────────────────
   'src/services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems': {
@@ -1096,6 +1110,7 @@ const OPTIONAL_TX: Array<{ callee: string; txIndex: number; lockedCallers: strin
     callee: 'applyPromotionToOrder',
     txIndex: 1,
     lockedCallers: [
+      'src/services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout',
       'src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
     ],
@@ -1281,9 +1296,9 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'contract confirmation: one CAS UPDATE of contratoDePrecio (orderContratoDePrecioWriters), no money or lines',
   },
   'src/services/tpv/order.tpv.service.ts#createOrder': { class: 'PRIVATE_CREATION', why: 'new empty order', markers: NEW_ORDER },
-  'src/services/tpv/order.tpv.service.ts#marcarComoPagarDespuesSiSigueAbierta': {
+  'src/services/shared/ventaDeCobrar.ts#dejarComoPagarDespues': {
     class: 'METADATA',
-    why: 'D36: an open, unpaid TPV order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
+    why: 'D36, hz:ec8ddb18:D3: an open, unpaid order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
     markers: ['data: { payLater: true }'],
   },
   'src/services/shared/ventaDeCobrar.ts#corregirElTipoDeCobrar': {
@@ -1982,6 +1997,8 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
     'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx',
     'src/services/tpv/order.tpv.service.ts#createOrderWithItems',
     'src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx',
+    // hz:afea9bc6:D2: la cortesía de una venta que nace en la misma transacción (Cobrar y vales).
+    'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx',
     'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
     // B2c T5: el vale nace en Avoqado (`openAreaTicket`): nunca es importado.
     'src/services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems',

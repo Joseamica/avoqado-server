@@ -6,6 +6,7 @@ import { llaveDeLaPeticion } from '../../services/credits/llaveDelMovimiento'
 import { clasesQueNoAceptanPaquetes } from '../../services/credits/paqueteVendible'
 import { BadRequestError, ForbiddenError } from '../../errors/AppError'
 import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middleware'
+import { veElContacto } from '@/middlewares/veElContacto'
 
 /**
  * La sucursal de la URL (`/venues/:venueId/...`), no la del token: con dos pestañas en sucursales distintas la cookie es una
@@ -86,7 +87,10 @@ export async function deactivateCreditPack(req: Request, res: Response, next: Ne
 // ---- Purchases & Transactions ----
 
 /** Lo devuelto de un paquete es dinero de los pagos: sale con su permiso, como en el folio (`creditPackFolio.controller.ts`). */
-const conImportes = async (req: Request, venueId: string) => ({ conImportes: await tienePermisoEnElVenue(req, venueId, 'payments:read') })
+const conImportes = async (req: Request, venueId: string) => ({
+  conImportes: await tienePermisoEnElVenue(req, venueId, 'payments:read'),
+  sinContacto: !(await veElContacto(req)),
+})
 
 export async function getPurchases(req: Request, res: Response, next: NextFunction) {
   try {
@@ -116,7 +120,7 @@ export async function getCustomerPurchases(req: Request, res: Response, next: Ne
 export async function getTransactions(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const result = await creditPackService.getTransactionHistory(venueId, req.query as any)
+    const result = await creditPackService.getTransactionHistory(venueId, req.query as any, { sinContacto: !(await veElContacto(req)) })
     res.json(result)
   } catch (error) {
     next(error)

@@ -103,10 +103,18 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
       )`,
       Prisma.sql`EXISTS (SELECT 1 FROM "Customer" c WHERE c."id" = ${O}."customerId" AND ${condicion})`,
     ]
-    or.push(...porCliente(orAny(['firstName', 'lastName', 'phone'].map(campo => ilikeContains(Prisma.raw(`c."${campo}"`), term)))))
+    const delContacto = filters.sinVerContacto?.clientes
+    const campos = filters.sinVerContacto ? ['firstName', 'lastName'] : ['firstName', 'lastName', 'phone']
+    or.push(
+      ...porCliente(
+        delContacto
+          ? Prisma.sql`c."id" = ANY(${delContacto}::text[])`
+          : orAny(campos.map(campo => ilikeContains(Prisma.raw(`c."${campo}"`), term))),
+      ),
+    )
     // Espejo de la rama «nombre completo» de `buildOrdersWhereClause` (D2): cada palabra en el nombre o en el apellido del mismo cliente.
     const palabras = palabrasDeBusqueda(term)
-    if (palabras.length > 1) {
+    if (palabras.length > 1 && !delContacto) {
       or.push(
         ...porCliente(
           andAll(palabras.map(p => orAny([ilikeContains(Prisma.sql`c."firstName"`, p), ilikeContains(Prisma.sql`c."lastName"`, p)]))),

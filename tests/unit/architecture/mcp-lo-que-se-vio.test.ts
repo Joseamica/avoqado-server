@@ -8,7 +8,7 @@ import { CONTESTAN_SU_RECIBO } from '../../../src/mcp/catalog'
  */
 const TOOLS = join(__dirname, '../../../src/mcp/tools')
 const BUSCA =
-  /personSearchWhere\(|name: \{ contains:|resolveProductV1\(|normalize\(m\.displayName|norm\(to(Supervisor|Promoter)Name|q: promoterName|categoryName\)|resolveStaffByCode\(/
+  /personSearchWhere\(|clientesQueCoinciden\(|name: \{ contains:|resolveProductV1\(|normalize\(m\.displayName|norm\(to(Supervisor|Promoter)Name|q: promoterName|categoryName\)|resolveStaffByCode\(/
 const ATA_LO_QUE_SE_VIO = /cayoEnOtro\(|\n\s+(resolved\w+Id: |expectedCustomerId: \w+\.id|purchaseId: )/
 
 const herramientas = readdirSync(TOOLS, { recursive: true, encoding: 'utf8' })

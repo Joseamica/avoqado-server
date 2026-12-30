@@ -42,7 +42,10 @@ const mockRes = () => {
 const getProductsMock = productService.getProducts as jest.Mock
 const getMenusServiceMock = menuCategoryService.getMenus as jest.Mock
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  prismaMock.discount.findMany.mockResolvedValue([])
+})
 
 describe('menu.tpv.controller — getProducts (mismo sobre que dashboard + catalogAt)', () => {
   // NEW FEATURE TESTS
@@ -75,9 +78,10 @@ describe('menu.tpv.controller — getProducts (mismo sobre que dashboard + catal
     await (controller.getProducts as any)(req, res, next)
 
     expect(res.status).toHaveBeenCalledWith(200)
-    // `catalogAt` es ADITIVO (Cobrar sin red, S1): lo demás queda idéntico al panel
-    const { catalogAt, ...resto } = res.json.mock.calls[0][0]
+    // `catalogAt` (Cobrar sin red, S1) y `automaticos` (hz:2eb4740a:D13) son ADITIVOS: lo demás queda idéntico al panel
+    const { catalogAt, automaticos, ...resto } = res.json.mock.calls[0][0]
     expect(typeof catalogAt).toBe('string')
+    expect(automaticos).toEqual([])
     expect(resto).toEqual({
       message: 'Products for venue venue-a',
       data: [product],
@@ -158,13 +162,13 @@ describe('menu.tpv.controller — getProducts · catalogAt (Cobrar sin red, S1)'
     expect(body.catalogAt).toBe('2026-10-20T18:00:00.007Z')
   })
 
-  it('la respuesta conserva message/data/correlationId: catalogAt sólo se SUMA en la raíz (aditivo)', async () => {
+  it('la respuesta conserva message/data/correlationId: catalogAt y automaticos sólo se SUMAN en la raíz (aditivo)', async () => {
     getProductsMock.mockResolvedValue([PRODUCTO])
 
     const { body, res } = await pedir()
 
     expect(res.status).toHaveBeenCalledWith(200)
-    expect(Object.keys(body).sort()).toEqual(['catalogAt', 'correlationId', 'data', 'message'])
+    expect(Object.keys(body).sort()).toEqual(['automaticos', 'catalogAt', 'correlationId', 'data', 'message'])
     expect(body.message).toBe('Products for venue venue-a')
     expect(body.correlationId).toBe('corr-1')
     expect(body.data).toHaveLength(1)

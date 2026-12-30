@@ -3291,11 +3291,19 @@
       "paginas": ["dashboard/equipo/agregar-checada"]
     },
     {
+      "id": "accion:ruta:venue/asistencia/agregar-descanso",
+      "tipo": "accion",
+      "nombre": "Agregar descanso",
+      "origen": "src/pages/Attendance/Descansos.tsx:65",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:322); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": ["dashboard/equipo/corregir-descanso"]
+    },
+    {
       "id": "accion:ruta:venue/asistencia/corregir-descanso",
       "tipo": "accion",
       "nombre": "Corregir descanso",
-      "origen": "src/pages/Attendance/Descansos.tsx:54",
-      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:321); por omisión MANAGER, ADMIN y OWNER.",
+      "origen": "src/pages/Attendance/Descansos.tsx:52",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:322); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/equipo/corregir-descanso"]
     },
     {
@@ -5565,7 +5573,9 @@
       "nombre": "Importar Menú",
       "origen": "src/pages/Menu/MenuOverview.tsx:140",
       "quienLaVe": "Permiso menu:import (src/pages/Menu/MenuOverview.tsx:140); por omisión ADMIN y OWNER.",
-      "paginas": []
+      "paginas": [
+        "dashboard/menu/importar-menu"
+      ]
     },
     {
       "id": "accion:ruta:venue/menumaker/overview/ordenar-menu",
@@ -5720,7 +5730,7 @@
       "nombre": "Guardar",
       "origen": "src/pages/Menu/Products/productId.tsx:518",
       "quienLaVe": "Todos los que abren el producto (menu:read): sin candado propio en la pantalla (src/pages/Menu/Products/productId.tsx:167).",
-      "paginas": ["dashboard/menu/gestionar-productos"]
+      "paginas": ["dashboard/menu/alergenos-y-etiquetas", "dashboard/menu/gestionar-productos"]
     },
     {
       "id": "ruta:venue/menumaker/products/create",

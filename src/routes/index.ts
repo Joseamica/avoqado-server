@@ -17,11 +17,14 @@ import googleCalendarRoutes from './google-calendar.routes'
 import mercadoPagoRoutes from './mercado-pago.routes'
 import deliveryChannelsRoutes from './delivery-channels.routes'
 import crmRoutes from './crm.routes'
+import { ocultarContacto } from '../middlewares/ocultarContacto.middleware'
 import { tpvVersionGate } from '../middlewares/tpv-version-gate.middleware'
 import { marcarRutaDeLaTpv } from '../services/shared/importePorPeso'
 
 const router = express.Router({ mergeParams: true })
 
+// Antes que las rutas del personal: tapa el contacto del cliente a quien no tiene la casilla (hz:e255fb63:D1).
+router.use(['/dashboard', '/organizations', '/tpv', '/mobile', '/me'], ocultarContacto)
 router.use('/dashboard', dashboardRoutes) // All dashboard routes under /api/v1/dashboard
 // (removed 2026-08-17) '/analytics' servía UN endpoint, `/overview`, que era un MOCK: cero consultas a
 // la DB y `Math.random()` sobre constantes (ARR 1,245,000 · MRR 103,750 · NPS 41 · churn 2.8%). Eran

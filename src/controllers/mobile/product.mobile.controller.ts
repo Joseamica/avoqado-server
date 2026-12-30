@@ -12,6 +12,7 @@ import {
   archivarProductos,
   computeInventoryAvailability,
   negarSiVieneEnCompraAbierta,
+  productoCambioError,
 } from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
@@ -402,6 +403,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     if (req.body?.priceType === 'VARIABLE') {
       return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
     }
+    if (req.body?.name !== undefined && !String(req.body.name ?? '').trim()) {
+      return res.status(400).json({ success: false, message: 'El nombre del producto es obligatorio' })
+    }
 
     // Verify the product belongs to this venue and is not deleted
     const existing = await prisma.product.findFirst({
@@ -482,6 +486,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     // cambio REAL responde 409. Una carrera con el agrupado la cierra el trigger (mapeado abajo).
     await assertNoGroupOwnedChanges(prisma, existing, { ...data, ivaTratamiento: req.body?.ivaTratamiento, taxRate: req.body?.taxRate })
 
+    // hz:e8fc64b1:D7: con qué forma de venta vio la app el precio, el costo o la unidad que manda. Si ya es otra, 409: $28 por pieza no
+    // puede quedar como $28 por kilo (igual que el panel). Opcional, y no es un campo del producto.
+    const esperado = req.body?.expectedSoldByWeight
+    const comoSeVio = typeof esperado === 'boolean' ? { soldByWeight: esperado } : null
+
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
     const edicion = prisma.$transaction(async tx => {
@@ -520,8 +529,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       )
       let updated
       try {
-        updated = await tx.product.update({ where: { id: productId }, data, include: productInclude })
+        updated = await tx.product.update({ where: { id: productId, ...comoSeVio }, data, include: productInclude })
       } catch (e) {
+        if (comoSeVio && (e as { code?: string }).code === 'P2025') throw productoCambioError()
         if (isGroupWriterViolation(e)) throw groupOwnedFieldError('con variantes')
         traducirErrorDeIva(e)
         throw e

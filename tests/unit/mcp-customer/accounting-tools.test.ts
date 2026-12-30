@@ -29,6 +29,10 @@ const mockGenExpensePolicies = jest.fn()
 const mockGetDiot = jest.fn()
 const mockRegisterFixedAsset = jest.fn()
 const mockDisposeFixedAsset = jest.fn()
+const mockSetRetention = jest.fn()
+let mockYaCapturada = true
+let mockSinRfc = false
+const mockSetLoss = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({ venueFilter: jest.fn(), requirePermission: (...a: unknown[]) => mockRequirePermission(...(a as [])) }),
@@ -64,11 +68,17 @@ jest.mock('@/services/fiscal/expense.service', () => ({
   importExpenseFromXml: (...a: unknown[]) => mockImportXml(...(a as [])),
   createExpense: (...a: unknown[]) => mockCreateExpense(...(a as [])),
   listExpenses: (...a: unknown[]) => mockListExpenses(...(a as [])),
+  compradoCents: jest.requireActual('@/services/fiscal/expense.service').compradoCents,
 }))
 jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
   markExpensePaid: (...a: unknown[]) => mockMarkExpensePaid(...(a as [])),
 }))
+jest.mock('@/services/fiscal/salesRetention.service', () => ({
+  getSalesRetention: async () => ({ hasEntry: mockYaCapturada, needsFiscalSetup: mockSinRfc }),
+  setSalesRetention: (...a: unknown[]) => mockSetRetention(...(a as [])),
+}))
+jest.mock('@/services/fiscal/fiscalLoss.service', () => ({ setFiscalLoss: (...a: unknown[]) => mockSetLoss(...(a as [])) }))
 jest.mock('@/services/fiscal/diot.service', () => ({
   getDiot: (...a: unknown[]) => mockGetDiot(...(a as [])),
 }))
@@ -495,6 +505,8 @@ describe('accounting_iva_cashflow (read) — gated CFDI + accounting:read', () =
       ivaAmparadoPorCfdiCents: 0,
       cfdiCount: 0,
       acreditablePagadoCents: 10000,
+      retenidoMesAnteriorCents: 300,
+      retenidoPorAcreditarCents: 500,
       retencionesCents: null,
       ivaRetenidoTercerosCents: 500,
       saldoAFavorAplicadoCents: null,
@@ -517,12 +529,25 @@ describe('accounting_iva_cashflow (read) — gated CFDI + accounting:read', () =
     expect(out.localesIncluidos).toBe(2)
     expect(out.ivaAcreditablePagado).toBeCloseTo(100) // 10000 centavos
     expect(out.ivaRetenidoAProveedores).toBeCloseTo(5) // obligación aparte
+    expect(out.incluyeRetenidoDelMesAnterior).toBeCloseTo(3) // hz:f2a864fc:D2 · ya sumado en el acreditable
+    expect(out.retenidoQueSeAcreditaElMesSiguiente).toBeCloseTo(5)
     expect(out.ivaAPagarPreliminar).toBeCloseTo(78.62) // 17862 − 10000
     expect(out.ivaTrasladadoPorTasa).toEqual({ '16%': 178.62 }) // desglose por tasa en pesos
     expect(out.estimadoAl16Pct).toBe(false) // IVA por tasa real
     expect(out.acreditableDisponible).toBe(true)
     expect(out.diotDisponible).toBe(true)
     expect(out.movimientosConIvaAproximado).toBe(3)
+  })
+
+  it.each([
+    ['lo capturó', 2500, 25],
+    ['no lo capturó: null, no 0', null, null],
+  ])('🔴 dice el IVA que le retuvieron sus clientes, que ya restó (hz:45f9fb9c:D2): %s', async (_caso, retencionesCents, esperado) => {
+    mockPlanGate.mockResolvedValue(null)
+    mockIva.mockResolvedValue({ needsFiscalSetup: false, venueIds: ['v1'], retencionesCents, ivaTrasladadoPorTasaCents: {} })
+    const out = parse(await call('accounting_iva_cashflow', { venueId: 'v1', period: '2026-06' }))
+    expect(out.ivaRetenidoPorClientes).toBe(esperado)
+    expect(out.nota).not.toContain('no incluye IVA que clientes')
   })
 
   it('sin period usa el mes actual (currentPeriod)', async () => {
@@ -901,6 +926,55 @@ describe('register_expense (write) — gated CFDI + accounting:manage', () => {
   })
 })
 
+describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
+  const GASTO = {
+    venueId: 'v1',
+    proveedorRfc: 'AAA010101AAA',
+    proveedorNombre: 'Abarrotes',
+    fechaEmision: '2026-06-10',
+    subtotalCents: 100000,
+    ivaCents: 8000,
+    totalCents: 108000,
+    formaPago: '03',
+  }
+  beforeEach(() => {
+    mockPlanGate.mockResolvedValue(null)
+    mockCreateExpense.mockImplementation(async (_v: string, g: object) => ({
+      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0 },
+      ...g,
+    }))
+  })
+
+  it.each([
+    ['el IVA no es el 16 % de todo: pudo ser 8 %, o la mitad al 0 %', {}],
+    ['sin IVA: pudo ser tasa 0 % o exento', { ivaCents: 0, totalCents: 100000 }],
+  ])('🔴 no lo supone, pregunta: %s', async (_caso, cambio) => {
+    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
+    expect(out).toMatchObject({ ok: false, faltaTasaDeIva: true })
+    expect(mockCreateExpense).not.toHaveBeenCalled()
+  })
+
+  it('con lo que compró a cada tasa, lo guarda y contesta cómo quedó', async () => {
+    const out = parse(await call('register_expense', { ...GASTO, iva8BaseCents: 100000 }))
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000, iva16BaseCents: 0 })
+    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
+  })
+
+  it('lo que el usuario confirmó de su factura llega al alta', async () => {
+    await call('register_expense', { ...GASTO, iva16BaseCents: 100000, ivaComoEnLaFactura: true })
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ ivaCents: 8000, iva16BaseCents: 100000, ivaComoEnLaFactura: true })
+  })
+
+  it.each([
+    ['todo al 16 %', { ivaCents: 16000, totalCents: 116000 }, 100000],
+    ['nada causa IVA', { ivaCents: 0, totalCents: 100000, noObjetoBaseCents: 100000 }, 0],
+  ])('no pregunta de más: %s', async (_caso, cambio, iva16BaseCents) => {
+    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
+    expect(out.ok).toBe(true)
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva16BaseCents })
+  })
+})
+
 describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
   const GASTO = {
     venueId: 'v1',
@@ -951,6 +1025,13 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
     expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false, ivaAcreditable: false })
     expect(out.nota).toMatch(/no es deducible/)
+  })
+
+  it('🔴 import_expense_xml de una nota de crédito no manda generar una póliza que no existe (hz:f2a864fc, Codex código r2 #3)', async () => {
+    mockImportXml.mockResolvedValue({ ...GASTO, comprobanteTipo: 'EGRESO', metodoPago: 'PUE', paymentStatus: 'PAID', deducible: true })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.nota).toMatch(/nota de crédito/)
+    expect(out.nota).not.toMatch(/generate_expense_policies/)
   })
 
   it('import_expense_xml de contado que no dice con qué se pagó → avisa que quedó pendiente', async () => {
@@ -1129,6 +1210,7 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
         iva16NoAcreditableCents: 40000,
         iva8NoAcreditableCents: 800,
         ivaNoAcreditableCents: 40800,
+        comprobantesSinTasa: 1,
       },
       cuadraConIvaFlujo: true,
     })
@@ -1139,6 +1221,7 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
     expect(out.cuadraConIvaFlujo).toBe(true)
     expect(out.proveedores[0].tipoTercero).toBe('04 NACIONAL')
     expect(out.totales.ivaNoAcreditable).toBeCloseTo(408)
+    expect(out.totales.comprobantesSinTasa).toBe(1)
     expect(out.proveedores[0]).toMatchObject({ ivaAcreditable: 160, iva16NoAcreditable: 400, iva8NoAcreditable: 8, ivaNoAcreditable: 408 })
   })
 
@@ -1341,5 +1424,46 @@ it('payroll_run sin empleados de esa periodicidad no dice que quedó (Codex r4 #
     ok: false,
     polizaPosteada: false,
     error: expect.stringContaining('no hay empleados activos con pago MENSUAL'),
+  })
+})
+
+describe('set_sales_retention y set_fiscal_loss: lo que el usuario no dijo no se manda, y se conserva', () => {
+  it('🔴 «me retuvieron $30 de ISR» no pone en $0 el IVA retenido ni borra la nota', async () => {
+    mockYaCapturada = true
+    mockSetRetention.mockResolvedValue({ period: '2026-12', isrRetenidoCents: 3000, ivaRetenidoCents: 8000, note: null })
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 }))
+    expect(mockSetRetention).toHaveBeenCalledWith('v1', '2026-12', { isrRetenidoCents: 3000 }, 'staff-1')
+    expect(esquemas.get('set_sales_retention')!.ivaRetenido.safeParse(undefined).success).toBe(true)
+    expect(out).toMatchObject({ ok: true, isrRetenido: 30, ivaRetenido: 80 })
+  })
+  it.each([
+    ['sin ningún importe', true, {}],
+    ['con sólo una nota', true, { nota: 'Falta la constancia' }],
+    ['la primera vez del mes con un solo impuesto: el otro no se da por $0', false, { isrRetenido: 30 }],
+  ])('🔴 %s pregunta y no guarda', async (_caso, yaCapturada, args) => {
+    mockYaCapturada = yaCapturada
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', ...args }))
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/pregunta/) })
+    expect(mockSetRetention).not.toHaveBeenCalled()
+  })
+  it('🔴 sin RFC configurado dice lo que falta y no intenta guardar: si lo configuran en ese instante, el IVA no queda en $0', async () => {
+    mockYaCapturada = false
+    mockSinRfc = true
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 }))
+    mockSinRfc = false
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/RFC/) })
+    expect(mockSetRetention).not.toHaveBeenCalled()
+  })
+  it('la primera vez del mes con los dos importes sí guarda', async () => {
+    mockYaCapturada = false
+    mockSetRetention.mockResolvedValue({ period: '2026-12', isrRetenidoCents: 3000, ivaRetenidoCents: 0, note: null })
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30, ivaRetenido: 0 }))
+    expect(out.ok).toBe(true)
+    expect(mockSetRetention).toHaveBeenCalledWith('v1', '2026-12', { isrRetenidoCents: 3000, ivaRetenidoCents: 0 }, 'staff-1')
+  })
+  it('un saldo de pérdidas sin nota conserva la que había', async () => {
+    mockSetLoss.mockResolvedValue({ pendingCents: 50_000_00 })
+    await call('set_fiscal_loss', { venueId: 'v1', saldo: 50000 })
+    expect(mockSetLoss).toHaveBeenCalledWith('v1', { pendingCents: 50_000_00 }, 'staff-1')
   })
 })

@@ -28,7 +28,7 @@ import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchan
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
 import { esLlaveDeRonda } from './llaveDeRonda'
-import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
+import { candadoDeLaLlave, dejarloComoFiado, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
@@ -698,6 +698,10 @@ export interface CreatedOrderResponse {
   orderNumber: string
   /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
   otherCustomer?: DeOtroCliente
+  /** Sólo al volver como «Pagar después» una venta que ya existía (hz:ec8ddb18:D3): ver `ComoQuedoElFiado`. */
+  saleTotal?: number
+  payLater?: boolean
+  juntadaCon?: { orderId: string; orderNumber: string }
   status: string
   paymentStatus: string
   subtotal: number
@@ -1330,6 +1334,7 @@ function avisarPrecioNoReconocido(venueId: string, input: CreateOrderInput, orde
     externalId: normalizeExternalId(input.externalId) ?? orden.id,
     orderId: orden.id,
     motivo: `${cambios.length === 1 ? 'un precio' : `${cambios.length} precios`} que vio el cliente no se reconoció y la orden quedó con el precio de hoy`,
+    pagarDespues: input.payLater === true,
   })
 }
 
@@ -1708,9 +1713,9 @@ function sinLlavesDeLineaRepetidas(items: CreateOrderItemInput[]): CreateOrderIt
  *   resuelve el SERVER desde `Terminal.fulfillmentAreaId`; `null`/undefined deja las
  *   líneas sin área ("se entrega en la caja, al momento"), que es el caso de todos
  *   los flujos que no son vales.
- * @param precioMostrado activa «se cobra el precio que vio el cliente» (sólo la creación de mostrador). SIN él, todo queda
- *   como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vales, presupuestos), no se consulta el
- *   historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
+ * @param precioMostrado activa «se cobra el precio que vio el cliente» (la venta de mostrador, emitir un vale y los sueltos de una venta de
+ *   vales). SIN él, todo queda como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vale de caja externa,
+ *   presupuestos), no se consulta el historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
  * @param db cliente de la transacción de quien llama; sin él, `prisma`. Quien lo pasa ya hizo el chequeo de preparación
  *   antes de abrir su transacción (ese chequeo consulta con su propio cliente).
  */
@@ -2034,7 +2039,14 @@ export async function buildOrderItemsData(
     } else if (appliedDiscount) {
       // «El centavo» (30-oct): también sin ajuste, el monto en centavos enteros como las apps ($21.35 al 10 %: 2.14, no 2.13);
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
+      // hz:2790c379:D8: en un VALE se juzga con los precios de HOY, como antes de respetar el que vio el cliente: el más bajo de cada parte
+      // puede quedar abajo del mínimo aunque ni lo visto ni lo de hoy lo estén, y un vale no se rechaza por precio.
+      const deHoy = () =>
+        (product.soldByWeight
+          ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg!) / 100
+          : Number(product.price) * item.quantity) +
+        itemModifierIds.reduce((sum, modifierId) => sum + Number(modifiers.find(m => m.id === modifierId)?.price ?? 0), 0) * item.quantity
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, esVale ? deHoy() : itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     } else if (automatico?.entra) {
       const { name, value } = automatico
@@ -2273,6 +2285,151 @@ export type VentaDeMostradorEnTx =
 /** La venta recién creada (no la de una llave que ya existía). */
 export type VentaDeMostradorCreada = Exclude<VentaDeMostradorEnTx, { existente: OrdenCreada }>
 
+/** Las reglas de una cortesía de producto en una venta nueva: razón, sin descuento ni combo, y el permiso de la sesión. También los vales. */
+export function validarCortesias(items: CreateOrderItemInput[], autoridad: Pick<CreateOrderInput, 'canCompItems' | 'performedBy'>): void {
+  for (const item of items) {
+    if (item.isCortesia !== undefined && typeof item.isCortesia !== 'boolean') {
+      throw new BadRequestError('isCortesia debe ser un booleano')
+    }
+    if (!item.isCortesia) continue
+    if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
+      throw new BadRequestError('La razón de cortesía es requerida')
+    }
+    if (item.externalId != null && (typeof item.externalId !== 'string' || !item.externalId || item.externalId.length > 256)) {
+      throw new BadRequestError('Identificador de producto inválido')
+    }
+    if (item.discountId) throw new BadRequestError('Un producto no puede tener cortesía y descuento al mismo tiempo')
+    if (item.promotionRef) throw new BadRequestError('Una promoción no puede darse de cortesía al crear la cuenta')
+    if (autoridad.canCompItems !== true || !autoridad.performedBy) throw new ForbiddenError('No tienes permiso para dar cortesías')
+  }
+}
+
+/**
+ * Pone la cortesía en los renglones de `buildOrderItemsData`, sobre el bruto ya calculado con peso y extras, y devuelve cuánto se regaló.
+ * `items` = los mismos que recibió el constructor (él pone primero los de producto y luego los importes libres).
+ */
+export function ponerCortesias(itemsData: any[], items: CreateOrderItemInput[]): Prisma.Decimal {
+  const enOrdenDeCreacion = [...items.filter(i => i.productId), ...items.filter(i => !i.productId)]
+  let regalado = new Prisma.Decimal(0)
+  itemsData.forEach((item, index) => {
+    const pedido = enOrdenDeCreacion[index]
+    if (!pedido.isCortesia) return
+    if (pedido.externalId) item.externalId = pedido.externalId
+    item.isCortesia = true
+    item.cortesiaReason = pedido.cortesiaReason!.trim()
+    item.discountAmount = item.total
+    regalado = regalado.plus(item.total)
+  })
+  return regalado
+}
+
+type RenglonRegalado = {
+  id: string
+  total: unknown
+  productId: string | null
+  productName: string | null
+  cortesiaReason: string | null
+}
+
+/** El rastro de las cortesías de una venta nueva, en su transacción: UNA fila «Cortesía», su `OrderAction` y su bitácora por renglón. */
+export async function registrarCortesiasEnTx(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    orderId: string
+    actor: string
+    /** De la cola sin red: el puesto (`StaffVenue`) de quien cobró, que firma «Lo aplicó» en vez de quien subió la venta. */
+    quienCobro?: string | null
+    renglones: RenglonRegalado[]
+    deValeV7?: boolean
+  },
+): Promise<void> {
+  if (p.renglones.length === 0) return
+  const enCortesia = (r: RenglonRegalado) => ({ id: r.id, brutoPesos: Number(r.total), motivo: r.cortesiaReason })
+  const actorStaffVenue = await tx.staffVenue.findFirst({
+    where: { staffId: p.actor, venueId: p.venueId, active: true },
+    select: { id: true },
+  })
+  await tx.orderDiscount.create({
+    data: filaDeCortesias({
+      orderId: p.orderId,
+      renglones: p.renglones.map(enCortesia),
+      appliedById: p.quienCobro ?? actorStaffVenue?.id ?? null,
+      deValeV7: p.deValeV7,
+    }),
+  })
+  await sincronizarRepartos(tx, p.orderId)
+  for (const r of p.renglones) {
+    const metadata = {
+      orderItemId: r.id,
+      productId: r.productId,
+      productName: r.productName,
+      lineSubtotalGivenAway: Number(r.total),
+      cortesiaReason: r.cortesiaReason,
+    }
+    await tx.orderAction.create({
+      data: accionDeCortesia({
+        orderId: p.orderId,
+        performedById: p.actor,
+        renglon: enCortesia(r),
+        productId: r.productId,
+        productName: r.productName ?? 'Otro importe',
+      }),
+    })
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: p.actor,
+      venueId: p.venueId,
+      action: 'ITEM_COMPED',
+      entity: 'OrderItem',
+      entityId: r.id,
+      data: { orderId: p.orderId, ...metadata },
+    })
+  }
+}
+
+/** 🔴 Un precio respetado nunca queda sin rastro: la fila va en la transacción de la venta y, si falla, la venta no se guarda. */
+export async function anotarPreciosRespetadosEnTx(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    staffId: string | null | undefined
+    order: { id: string; orderNumber: string }
+    source: string
+    enLaCola: boolean
+    horaDeLaVenta: Date
+    lineas: PrecioRespetado[]
+  },
+): Promise<void> {
+  if (p.lineas.length === 0) return
+  await writeLegacyActivityAuditTx(tx, {
+    staffId: p.staffId,
+    venueId: p.venueId,
+    action: 'ORDER_PREVIOUS_PRICE_HONORED',
+    entity: 'Order',
+    entityId: p.order.id,
+    data: {
+      orderNumber: p.order.orderNumber,
+      source: p.source,
+      enLaCola: p.enLaCola,
+      horaDeLaVenta: p.horaDeLaVenta.toISOString(),
+      lineas: p.lineas,
+    },
+  })
+}
+
+export type RefDePromocion = NonNullable<CreateOrderItemInput['promotionRef']>
+
+/** Dedupe defensivo por instancia: dos líneas con el mismo instanceId son la MISMA promoción (un doble tap del cajero), no dos combos. */
+export const promocionesUnicasDe = (items: CreateOrderItemInput[]): RefDePromocion[] => [
+  ...new Map(items.flatMap(it => (it.promotionRef ? [[it.promotionRef.promotionInstanceId, it.promotionRef] as const] : []))).values(),
+]
+
+/** Los componentes de un combo con tiempos de cocina llevan un id propio por instancia; sin tiempos, nada. */
+export const opcionesDePreparacion = (ref: RefDePromocion): [options?: { componentExternalIdPrefix: string }] =>
+  ref.selections.some(s => s.serviceCourse?.preparationVersion === 1)
+    ? [{ componentExternalIdPrefix: `combo:${ref.promotionInstanceId}` }]
+    : []
+
 /**
  * La parte de `createOrderWithItems` de ANTES de su transacción (extraída sin cambiarla, S2b): valida, resuelve el personal, la
  * terminal, el cliente y la reservación, y separa las promociones. `llegada` = la hora en que llegó la petición.
@@ -2307,21 +2464,7 @@ export async function prepararVentaDeMostrador(
     throw new BadRequestError('Se requiere al menos un producto o una promoción')
   }
 
-  for (const item of input.items) {
-    if (item.isCortesia !== undefined && typeof item.isCortesia !== 'boolean') {
-      throw new BadRequestError('isCortesia debe ser un booleano')
-    }
-    if (!item.isCortesia) continue
-    if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
-      throw new BadRequestError('La razón de cortesía es requerida')
-    }
-    if (item.externalId != null && (typeof item.externalId !== 'string' || !item.externalId || item.externalId.length > 256)) {
-      throw new BadRequestError('Identificador de producto inválido')
-    }
-    if (item.discountId) throw new BadRequestError('Un producto no puede tener cortesía y descuento al mismo tiempo')
-    if (item.promotionRef) throw new BadRequestError('Una promoción no puede darse de cortesía al crear la cuenta')
-    if (input.canCompItems !== true || !input.performedBy) throw new ForbiddenError('No tienes permiso para dar cortesías')
-  }
+  validarCortesias(input.items, input)
 
   if (!opciones.dineroYaRecibido) await assertVenueSalesEnabled(venueId)
 
@@ -2346,9 +2489,7 @@ export async function prepararVentaDeMostrador(
   // (`buildOrderItemsData` con `tx` ya no lo hace).
   await assertPreparationAuthoringAccess(venueId, input.items)
 
-  // Dedupe defensivo por instancia: dos líneas con el mismo instanceId son la
-  // MISMA promoción (un doble tap del cajero), no dos combos.
-  const promocionesUnicas = [...new Map(itemsConPromocion.map(it => [it.promotionRef!.promotionInstanceId, it.promotionRef!])).values()]
+  const promocionesUnicas = promocionesUnicasDe(itemsConPromocion)
 
   // D30: el folio ya no se arma aquí; lo pone la base al insertar la orden (`order_number_next()`).
 
@@ -2832,17 +2973,7 @@ export async function crearVentaDeMostradorEnTx(
       }
 
   // El helper también crea vales: sólo ESTE flujo aplica cortesías, sobre el bruto ya calculado con peso y extras.
-  const inputsEnOrdenDeCreacion = [...itemsNormales.filter(i => i.productId), ...itemsNormales.filter(i => !i.productId)]
-  let cortesiaTotal = new Prisma.Decimal(0)
-  itemsData.forEach((item, index) => {
-    const requested = inputsEnOrdenDeCreacion[index]
-    if (!requested.isCortesia) return
-    if (requested.externalId) item.externalId = requested.externalId
-    item.isCortesia = true
-    item.cortesiaReason = requested.cortesiaReason!.trim()
-    item.discountAmount = item.total
-    cortesiaTotal = cortesiaTotal.plus(item.total)
-  })
+  const cortesiaTotal = ponerCortesias(itemsData, itemsNormales)
   const itemDiscountTotal = catalogDiscountTotal + cortesiaTotal.toNumber()
 
   const remainingAfterItemDiscounts = Math.max(0, subtotal - itemDiscountTotal)
@@ -3281,63 +3412,23 @@ export async function crearVentaDeMostradorEnTx(
     await anotarSiEntroSinAprobacion(fila, true, true)
   }
 
-  const cortesiaItems = createdOrder.items.filter(item => item.isCortesia)
-  if (cortesiaItems.length > 0) {
-    const actor = input.performedBy!
-    const actorStaffVenue = await tx.staffVenue.findFirst({ where: { staffId: actor, venueId, active: true }, select: { id: true } })
-    await tx.orderDiscount.create({
-      data: filaDeCortesias({
-        orderId: createdOrder.id,
-        renglones: cortesiaItems.map(item => ({ id: item.id, brutoPesos: Number(item.total), motivo: item.cortesiaReason })),
-        appliedById: quienCobro ?? actorStaffVenue?.id ?? null,
-      }),
-    })
-    await sincronizarRepartos(tx, createdOrder.id)
-    for (const item of cortesiaItems) {
-      const metadata = {
-        orderItemId: item.id,
-        productId: item.productId,
-        productName: item.productName,
-        lineSubtotalGivenAway: Number(item.total),
-        cortesiaReason: item.cortesiaReason,
-      }
-      await tx.orderAction.create({
-        data: accionDeCortesia({
-          orderId: createdOrder.id,
-          performedById: actor,
-          renglon: { id: item.id, brutoPesos: Number(item.total), motivo: item.cortesiaReason },
-          productId: item.productId,
-          productName: item.productName ?? 'Otro importe',
-        }),
-      })
-      await writeLegacyActivityAuditTx(tx, {
-        staffId: actor,
-        venueId,
-        action: 'ITEM_COMPED',
-        entity: 'OrderItem',
-        entityId: item.id,
-        data: { orderId: createdOrder.id, ...metadata },
-      })
-    }
-  }
+  await registrarCortesiasEnTx(tx, {
+    venueId,
+    orderId: createdOrder.id,
+    actor: input.performedBy!,
+    quienCobro,
+    renglones: createdOrder.items.filter(item => item.isCortesia),
+  })
 
-  // 🔴 Un precio respetado nunca queda sin rastro: la fila va en ESTA transacción y, si falla, la venta no se guarda.
-  if (preciosRespetados.length > 0) {
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: validatedStaffId,
-      venueId,
-      action: 'ORDER_PREVIOUS_PRICE_HONORED',
-      entity: 'Order',
-      entityId: createdOrder.id,
-      data: {
-        orderNumber: createdOrder.orderNumber,
-        source: fuente,
-        enLaCola: input.isOfflineReplay === true,
-        horaDeLaVenta: precioMostrado.horaDeLaVenta.toISOString(),
-        lineas: preciosRespetados,
-      },
-    })
-  }
+  await anotarPreciosRespetadosEnTx(tx, {
+    venueId,
+    staffId: validatedStaffId,
+    order: createdOrder,
+    source: fuente,
+    enLaCola: input.isOfflineReplay === true,
+    horaDeLaVenta: precioMostrado.horaDeLaVenta,
+    lineas: preciosRespetados,
+  })
 
   if (promocionesUnicas.length === 0) {
     // B2 (founder, 27-sep): el descuento de CUENTA es su propia fila; la cabecera ya lo trae (`discountDecimal`). El de
@@ -3416,15 +3507,7 @@ export async function crearVentaDeMostradorEnTx(
     }
   }
 
-  // Mismo servicio que usa el reducer offline (applyAddItems), con ESTA transacción: crea sus líneas, reparte el
-  // descuento al centavo y recalcula los totales de la orden sin abrir otra transacción. Todo-o-nada: si la #2
-  // truena, la #1 se va con el rollback de la venta.
   for (const ref of promocionesUnicas) {
-    const preparationOptions: [options?: { componentExternalIdPrefix: string }] = ref.selections.some(
-      s => s.serviceCourse?.preparationVersion === 1,
-    )
-      ? [{ componentExternalIdPrefix: `combo:${ref.promotionInstanceId}` }]
-      : []
     await applyPromotionToOrder(
       {
         venueId,
@@ -3438,7 +3521,7 @@ export async function crearVentaDeMostradorEnTx(
         deLaCola: enLaCola,
       },
       tx,
-      ...preparationOptions,
+      ...opcionesDePreparacion(ref),
     )
   }
 
@@ -4243,7 +4326,9 @@ async function responderConOrdenExistente(
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
   const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
-  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
+  // hz:ec8ddb18:D3: la que vuelve como «Pagar después» queda como fiado y contesta cómo está AHORA; `orden` se leyó antes.
+  const fiado = input.payLater === true ? await dejarloComoFiado(prisma, venueId, orden.id) : null
+  return { ...respuesta, ...fiado, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**

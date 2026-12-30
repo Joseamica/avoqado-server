@@ -192,6 +192,7 @@ import {
   VenueTimeEntriesQuerySchema,
   AttendanceReportSchema,
   ApproveOvertimeSchema,
+  AgregarDescansoSchema,
   CorregirDescansoSchema,
   CorregirSalidaOlvidadaSchema,
   AgregarChecadaSchema,
@@ -497,6 +498,7 @@ import impersonationRoutes from './dashboard/impersonation.routes'
 // Referral Program routes (Phase C)
 import referralsRoutes from './dashboard/referrals.routes'
 import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../middlewares/fichaJuntada.middleware'
+import { descartarContactoVacio } from '../middlewares/veElContacto'
 
 const router = express.Router({ mergeParams: true })
 // hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
@@ -4235,11 +4237,13 @@ router.put(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [recipientEmail]
  *             properties:
  *               recipientEmail:
  *                 type: string
  *                 format: email
+ *               recipientCustomerId:
+ *                 type: string
+ *                 description: Ficha a la que se le manda, en lugar de recipientEmail (hz:e255fb63:D1). Hace falta uno de los dos.
  *     responses:
  *       201:
  *         description: Receipt created and email accepted for delivery
@@ -9056,6 +9060,15 @@ router.put(
   attendanceController.corregirDescanso,
 )
 
+// Agregar el descanso que la persona nunca marcó (hz:47a60776:D7). Mismo permiso y mismas reglas; nadie el suyo.
+router.post(
+  '/venues/:venueId/time-entries/:timeEntryId/breaks',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(AgregarDescansoSchema),
+  attendanceController.agregarDescanso,
+)
+
 // Agregar la checada que faltó, y quitar la que se agregó por error (hz:47a60776:D3). Mismo permiso que corregir una salida
 // olvidada; nadie agrega ni quita la suya (lo revisa el servicio).
 router.post(
@@ -11178,6 +11191,7 @@ router.put(
   authenticateTokenMiddleware,
   checkPermission('customers:update'),
   fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
+  descartarContactoVacio,
   validateRequest(UpdateCustomerSchema),
   customerController.updateCustomer,
 )

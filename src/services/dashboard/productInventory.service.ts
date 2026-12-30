@@ -162,7 +162,8 @@ export async function adjustInventoryStock(
   // producto antes de que este ajuste tome la fila de existencias, el ajuste caía sobre la fila que se conserva. Dentro de la
   // transacción se escribe PRIMERO la existencia (eso toma su fila, como la venta) y DESPUÉS se relee el producto, sin candado: si ya
   // no cuenta piezas o está archivado, todo se revierte. Un cambio que llega después de esa relectura queda detrás del ajuste (ajustar y
-  // luego apagar), que es un orden válido. Sin candado del producto no hay cruce con el asistente, que toma existencias y luego producto.
+  // luego apagar), que es un orden válido. La ventana del producto toma producto y luego existencias (`editProductWithInventory`): si se
+  // cruza con una compra, que aquí escribe el costo al final, las dos se repiten solas (40P01).
   // D2 (Codex r2 #2): la cantidad se redondea a los 3 decimales de la columna ANTES de sumar, para que el saldo anterior que se
   // reconstruye (nuevo − cantidad) sea el de verdad y la guardia anti-negativos no se engañe con lo que Postgres redondea.
   const ajuste = { ...data, quantity: new Prisma.Decimal(data.quantity).toDecimalPlaces(3) }

@@ -74,4 +74,14 @@ describe('setFiscalLoss', () => {
     )
     expect(mLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'FISCAL_LOSS_SET', staffId: 'staff1' }))
   })
+  it('🔴 lo que no viene se conserva: escribir sólo la nota no deja el saldo en $0', async () => {
+    p.fiscalLossCarryforward.upsert.mockResolvedValue({ id: 'fl1', pendingCents: 50_000_00, note: 'Según la anual' })
+    await setFiscalLoss('v1', { note: 'Según la anual' })
+    const { create, update } = p.fiscalLossCarryforward.upsert.mock.calls[0][0]
+    expect(update).toEqual({ pendingCents: undefined, note: 'Según la anual' }) // Prisma no toca un undefined
+    expect(create).toMatchObject({ pendingCents: 0, note: 'Según la anual' })
+    expect(mLog.mock.calls[0][0].data).toEqual({ pendingCents: 50_000_00 })
+    await setFiscalLoss('v1', { pendingCents: 0, note: null }) // así manda el panel de antes
+    expect(p.fiscalLossCarryforward.upsert.mock.calls[1][0].update).toEqual({ pendingCents: 0, note: null })
+  })
 })

@@ -137,6 +137,8 @@ const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
     'services/financial-connections/',
     // Liga por prenda: sin intento el barrido no llama a Stripe (el intento nace en el cobro público, 403 en un demo).
     'jobs/payment-link-hold-sweeper.job.ts',
+    // Liga de un solo uso: cancela intentos que nacieron en ese mismo cobro público.
+    'services/dashboard/ligaDeUnSoloUso.service.ts',
   ].map((p): [string, string] => [
     p,
     'cobro y dinero: un demo no cobra con tarjeta (cuentas de cobro, cripto, bancos y la TPV cerradas; los cobros públicos de un demo dan 403)',

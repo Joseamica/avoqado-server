@@ -43,6 +43,10 @@ beforeEach(() => {
   prismaMock.order.findUniqueOrThrow.mockResolvedValue({ id: 'order-1', orderNumber: 'ORD-1', table: null, items: [], payments: [] } as any)
 })
 
+/** La cuenta que ya existía, como está cuando se arma la respuesta. */
+const leida = (estado: Record<string, unknown>) =>
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({ id: 'order-1', table: null, items: [], payments: [], ...estado } as any)
+
 describe('createOrderWithItems — la venta declara si es «Pagar después» (D36)', () => {
   it('«Cobrar» de la TPV nueva: payLater = false (se creó para cobrarse en el momento)', async () => {
     await createOrderWithItems(VENUE, { ...input, payLater: false })
@@ -63,7 +67,7 @@ describe('createOrderWithItems — la venta declara si es «Pagar después» (D3
     beforeEach(() => {
       prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1' } as any)
       prismaMock.order.updateMany.mockResolvedValue({ count: 1 } as any)
-      prismaMock.order.findFirst.mockResolvedValue({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' } as any)
+      leida({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' })
     })
 
     it('ahora pide «Pagar después»: la venta recuperada queda como fiado, sólo si sigue abierta, sin cobrar y declarada false', async () => {
@@ -83,9 +87,14 @@ describe('createOrderWithItems — la venta declara si es «Pagar después» (D3
       })
     })
 
-    it('🔴 si la venta recuperada ya no puede ser fiado (se cobró o se anuló) NO contesta éxito (Codex r2 #2)', async () => {
-      prismaMock.order.updateMany.mockResolvedValue({ count: 0 } as any)
-      prismaMock.order.findFirst.mockResolvedValue({ payLater: false, status: 'COMPLETED', paymentStatus: 'PAID' } as any)
+    // Se juzga la MISMA lectura que se contesta: con dos, un cobro o una cancelación entre ellas salía como éxito (hz:ec8ddb18:D3, Codex código r4 #1).
+    it.each([
+      ['se cobró sin ser fiado', { payLater: false, status: 'COMPLETED', paymentStatus: 'PAID' }],
+      ['otra caja la cobró en ese instante', { payLater: true, status: 'COMPLETED', paymentStatus: 'PAID' }],
+      ['la cancelaron en ese instante', { payLater: true, status: 'CANCELLED', paymentStatus: 'PENDING' }],
+    ])('🔴 si la venta recuperada ya no es un fiado abierto NO contesta éxito: %s (Codex r2 #2)', async (_caso, estado) => {
+      leida(estado)
+      prismaMock.order.findFirst.mockResolvedValue({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' } as any)
 
       await expect(createOrderWithItems(VENUE, { ...input, externalId: 'llave-1', payLater: true })).rejects.toMatchObject({
         statusCode: 409,
@@ -135,7 +144,7 @@ describe('createOrderWithItems — la venta declara si es «Pagar después» (D3
     beforeEach(() => {
       prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1' } as any)
       prismaMock.order.updateMany.mockResolvedValue({ count: 1 } as any)
-      prismaMock.order.findFirst.mockResolvedValue({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' } as any)
+      leida({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' })
     })
 
     it('gana el tipo más nuevo, sólo si sigue abierta y sin cobrar; no se crea otra', async () => {

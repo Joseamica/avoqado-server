@@ -7,7 +7,7 @@ task: activar-la-terminal
 requiredPermissions: []
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee
 keywords:
   - activar terminal
   - código de activación
@@ -16,6 +16,7 @@ keywords:
   - terminal desactivada
   - activar la terminal sin código
   - activar la terminal a distancia
+  - hay algo pendiente de la sucursal anterior
 ---
 
 ## Antes de empezar
@@ -33,8 +34,9 @@ La terminal pide *Activar Terminal* mientras no está activada. El código se pi
 
 - Si no tienes el código, un dueño con varias sucursales puede activarla desde el panel, sin escribir nada: toca el nombre de la sucursal, elige *Todas mis sucursales* o su negocio, abre *Dispositivos*, toca la terminal y luego *Activación Remota*. La terminal pasa sola a *Ingresa tu PIN*; si está apagada, entra así al encenderla.
 - Si *Activación Remota* sale apagado, ahí mismo dice por qué. Si le falta su *Número de Serie*, agrégalo o usa un código.
-- Si aparece «Código de activación expirado. Solicite uno nuevo desde el dashboard.», pide un código nuevo.
-- Si aparece «Código de activación incorrecto. Verifique e intente nuevamente.», revisa el código y escríbelo otra vez.
+- Si aparece «Código de activación expirado. Solicita uno nuevo desde el dashboard.», pide un código nuevo.
+- Si aparece «Código de activación incorrecto. Verifica e intenta nuevamente.», revisa el código y escríbelo otra vez.
 - Si aparece «Este código QR es para otro terminal.», usa el código QR de esta terminal: debe traer su mismo *Número de Serie*.
-- Si aparece «Terminal no registrado. Contacte al administrador.», avisa al administrador del negocio.
-- Si aparece «Terminal bloqueado por demasiados intentos fallidos. Contacte soporte.», pide ayuda al equipo de Avoqado.
+- Si aparece «Terminal no registrada. Contacta al administrador.», avisa al administrador del negocio.
+- Si aparece «Terminal bloqueada por demasiados intentos fallidos. Contacta soporte.», pide ayuda al equipo de Avoqado.
+- Si sale «Hay algo pendiente de la sucursal anterior» (desde la versión 2.25.4), la terminal guarda cobros, devoluciones u otros movimientos de la otra sucursal. Toca *Ahora no* y lee el aviso. Si termina en «si en una hora dice lo mismo.», déjala prendida y con internet: lo sube y se pasa sola. Si no, avisa a Avoqado para resolverlo allá. Con *Activar de todas formas* se pasa y eso se queda guardado en la terminal: no lo cobres ni lo devuelvas otra vez.

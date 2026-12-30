@@ -526,7 +526,14 @@ describe('importMenu con variantes', () => {
                 sku: `POLO-M-${s}`,
                 price: 150,
                 modifierGroups: [
-                  { name: `Otro extra ${s}`, required: false, allowMultiple: false, minSelections: 0, maxSelections: 1, modifiers: [] },
+                  {
+                    name: `Otro extra ${s}`,
+                    required: false,
+                    allowMultiple: false,
+                    minSelections: 0,
+                    maxSelections: 1,
+                    modifiers: [{ name: 'Rojo', price: 0 }],
+                  },
                 ],
               } as any,
             ],

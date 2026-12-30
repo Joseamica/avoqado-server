@@ -3,6 +3,9 @@
  * (`createOrderFromReservation`) y el anticipo que pide el personal, que nunca puede pasar de lo que se le va a descontar (hz:0e9fdf20:D1).
  */
 import { Prisma } from '@prisma/client'
+import { zonaDelNegocio } from '@/services/exports/horaDelNegocio'
+import { elegirRegla, reglasDeCaja, type ReglaConAlcance } from '@/services/shared/reglasDeCaja'
+import { aCentavos, porcentajeEnCentavos, repartirConTopes } from '@/services/shared/repartoDescuento'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
 
@@ -11,6 +14,7 @@ export const SIN_IMPUESTO_SEPARADO = new Prisma.Decimal(0)
 
 type LineDraft = {
   productId: string
+  categoryId: string | null
   productName: string
   productSku: string
   categoryName: string | null
@@ -23,8 +27,11 @@ type LineDraft = {
   /** El del catálogo de hoy, si este renglón se cobra a otro (hz:0e9fdf20:D8). */
   precioDeHoy: Prisma.Decimal | null
 }
+/** hz:2eb4740a:D15 · el descuento que se le pone solo a un renglón: `total` sigue completo y la rebaja va aparte, como en la caja. */
+type ConSuAutomatico = LineDraft & { automatico: { regla: ReglaConAlcance; pesos: number } | null }
 
 interface ReservaParaSuCuenta {
+  startsAt: Date
   productId: string | null
   productIds: string[]
   partySize: number | null
@@ -111,6 +118,7 @@ export async function cuentaDeLaLlegada(
       sku: true,
       price: true,
       taxRate: true,
+      categoryId: true,
       category: { select: { name: true } },
     },
   })
@@ -197,6 +205,7 @@ export async function cuentaDeLaLlegada(
 
         lines.push({
           productId: product.id,
+          categoryId: product.categoryId,
           productName: product.name,
           productSku: product.sku,
           categoryName: product.category?.name ?? null,
@@ -215,9 +224,9 @@ export async function cuentaDeLaLlegada(
       }
     }
 
-    // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
+    // El subtotal de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
     const precios = new Map(products.map(p => [p.id, precioDe(p)]))
-    return { lines, subtotal, total: subtotal, lugaresPagados, seatCount, precios }
+    return { lines, subtotal, lugaresPagados, seatCount, precios }
   }
 
   // hz:0e9fdf20:D8 · Se cobra el más bajo entre el precio de cuando reservó y el de hoy (founder, 17-oct: docs/proyectos/
@@ -228,8 +237,42 @@ export async function cuentaDeLaLlegada(
   )
   const aceptado = (p: Servicio) => alReservar.get(p.id) ?? p.price
   const aceptada = cuentaCon(aceptado)
-  if (reservaTraeAnticipoPorAplicar(reservation) && reservation.depositAmount?.equals(aceptada.total)) return aceptada
-  return cuentaCon(p => Prisma.Decimal.min(aceptado(p), p.price))
+  const anticipo = reservaTraeAnticipoPorAplicar(reservation) ? reservation.depositAmount : null
+  const cuenta = anticipo?.equals(aceptada.subtotal) ? aceptada : cuentaCon(p => Prisma.Decimal.min(aceptado(p), p.price))
+  const { rebajados, descuento, descuentoQueNoCupo } = await ponerAutomaticos(tx, venueId, reservation.startsAt, cuenta, anticipo)
+  return { ...cuenta, lines: rebajados, descuento, descuentoQueNoCupo, total: cuenta.subtotal.sub(descuento) }
+}
+
+/**
+ * hz:2eb4740a:D15 · Los descuentos que el dueño marcó para que la caja los ponga sola, según la hora de la CITA: llegar antes o tarde no lo
+ * cambia. La rebaja nunca deja la cuenta por debajo del anticipo que se le va a descontar: lo que la clienta ya pagó de más no quedaría en
+ * ninguna cuenta (la misma razón de D8, arriba). Tampoco en $0 (un 99.99 % de $10 redondea a los $10): sin total no nace cuenta.
+ */
+async function ponerAutomaticos(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  horaDeLaCita: Date,
+  { lines, subtotal }: { lines: LineDraft[]; subtotal: Prisma.Decimal },
+  anticipo: Prisma.Decimal | null,
+) {
+  const reglas = await reglasDeCaja(tx, venueId, horaDeLaCita)
+  const zona = reglas.length > 0 ? await zonaDelNegocio(venueId, tx) : ''
+  const candidatos = lines.map(l => {
+    const regla = elegirRegla(reglas, { id: l.productId, categoryId: l.categoryId }, horaDeLaCita, zona)
+    return { regla, centavos: regla ? porcentajeEnCentavos(aCentavos(l.total), regla.value) : 0 }
+  })
+  const cabe = aCentavos(subtotal) - Math.max(1, aCentavos(anticipo))
+  const puestos = repartirConTopes(
+    cabe,
+    candidatos.map(c => ({ peso: c.centavos, tope: c.centavos })),
+  )
+  const rebajados = lines.map((l, i): ConSuAutomatico => {
+    const { regla } = candidatos[i]
+    return { ...l, automatico: regla && puestos[i] > 0 ? { regla, pesos: puestos[i] / 100 } : null }
+  })
+  const suma = (centavos: number[]) => new Prisma.Decimal(centavos.reduce((s, c) => s + c, 0)).div(100)
+  const descuento = suma(puestos)
+  return { rebajados, descuento, descuentoQueNoCupo: suma(candidatos.map(c => c.centavos)).sub(descuento) }
 }
 
 /** La cuenta que abriría la llegada de esta reserva. `null`: no abriría (sin servicio, o es de un pase: la visita la paga su app). */
@@ -237,6 +280,7 @@ export async function cuentaPrevista(tx: Prisma.TransactionClient, { venueId, re
   const reservation = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
     select: {
+      startsAt: true,
       productId: true,
       productIds: true,
       partySize: true,
@@ -251,6 +295,15 @@ export async function cuentaPrevista(tx: Prisma.TransactionClient, { venueId, re
   if (!reservation || reservation.aggregatorBooking) return null
   return cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })
 }
+
+/**
+ * Hasta cuánto puede ser el anticipo de esta reserva: su precio, sin el descuento que se pone solo. Ése se decide al llegar y cede ante lo ya
+ * pagado; medirlo aquí dejaría muerta la liga que la clienta ya tiene si mueven su cita a un día con descuento (hz:2eb4740a:D15).
+ */
+export const topeDelAnticipo = async (
+  tx: Prisma.TransactionClient,
+  cita: { venueId: string; reservationId: string },
+): Promise<Prisma.Decimal | null> => (await cuentaPrevista(tx, cita))?.subtotal ?? null
 
 /** Lo que cobraría la llegada de esta reserva. `null`: no abriría cuenta. */
 export const totalDeLaLlegada = async (

@@ -164,7 +164,7 @@ export class TableAccessControlService {
       table: 'Customer',
       accessLevel: AccessLevel.RESTRICTED,
       allowedRoles: TableAccessControlService.MANAGER_AND_ABOVE,
-      forbiddenColumns: ['email', 'phone', 'address'],
+      forbiddenColumns: ['email', 'phone', 'address', 'password'],
       reason: 'Customer data contains personally identifiable information (PII)',
     },
     {

@@ -69,6 +69,7 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
     // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
     prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
     prismaMock.product.findMany.mockResolvedValue([
       { id: 'product-1', name: 'Yoga', sku: 'YOGA-1', price: new Prisma.Decimal(200), taxRate: new Prisma.Decimal(0), category: null },
     ] as any)

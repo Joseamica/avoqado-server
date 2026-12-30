@@ -273,6 +273,10 @@ beforeAll(async () => {
       modifiedBy: s.owner,
     },
   })
+  // Un puesto que nadie personalizó y que conserva ver el contacto del cliente (hz:e255fb63:D1): la copia lo conserva igual.
+  await prisma.venueRolePermission.create({
+    data: { venueId: modeloId, role: 'CASHIER', exactPermissions: ['menu:read'], fabricaConContacto: true, modifiedBy: s.owner },
+  })
   permisoAdminId = (
     await prisma.permissionSet.create({
       data: { venueId: modeloId, name: 'Back office', permissions: ['reports:read', 'staff:read', 'tpv-orders:comp'], createdBy: s.owner },
@@ -395,7 +399,8 @@ describe('duplicateVenue — qué copia', () => {
     const permisos = await Promise.all(
       [modeloId, nueva].map(venueId => prisma.venueRolePermission.findMany({ where: { venueId }, ...orden })),
     )
-    expect(permisos[1]).toHaveLength(2)
+    expect(permisos[1]).toHaveLength(3)
+    expect(permisos[1].find(f => f.role === 'CASHIER')).toMatchObject({ fabricaConContacto: true })
     const sinViejo = (f: (typeof permisos)[0][0]) => ({ ...f, exactPermissions: f.exactPermissions.filter(p => p !== 'tpv-orders:comp') })
     expect(permisos[1].map(f => sinLlaves(f))).toEqual(permisos[0].map(f => sinLlaves(sinViejo(f))))
     const exacta = permisos[1].find(f => f.role === 'MANAGER')

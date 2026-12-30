@@ -59,6 +59,7 @@ const acreditableResult = (acreditablePagadoCents: number, ivaRetenidoTercerosCe
   ivaRetenidoTercerosCents,
   isrRetenidoTercerosCents: 0,
   expenseCount: acreditablePagadoCents > 0 ? 1 : 0,
+  gastosPagados: ivaRetenidoTercerosCents > 0 ? 1 : 0,
 })
 
 // Mock de un income statement de un local: el monto es GROSS (IVA-incluido) y se desglosa al 16% como
@@ -169,6 +170,20 @@ it('acreditable > trasladado → saldo a favor del periodo (neto negativo)', asy
   expect(r.saldoAFavorDelPeriodoCents).toBe(4000) // 20000 − 16000
 })
 
+it.each([
+  ['IVA de gastos que se resta', acreditableResult(1600), null],
+  ['sólo IVA que retuvo a proveedores', acreditableResult(0, 10667), null],
+  ['una compra que no se acredita (Codex plan r1 #4)', { ...acreditableResult(0), gastosPagados: 1 }, null],
+  ['retenciones de clientes capturadas', acreditableResult(0), { isrRetenidoCents: 0, ivaRetenidoCents: 3000 }],
+  ['sólo ISR que le retuvieron (Codex código r1 #4)', acreditableResult(0), { isrRetenidoCents: 100_00, ivaRetenidoCents: 0 }],
+])('🔴 sin ventas pero con %s: no es «declara en ceros» (hz:f2a864fc:D3)', async (_caso, gastos, retenciones) => {
+  p.venue.findMany.mockResolvedValue([{ id: 'v1', organizationId: 'org1', timezone: 'America/Mexico_City' }])
+  mockIncome.mockResolvedValue(income(0, 0))
+  mockAcreditable.mockResolvedValue(gastos)
+  mockSalesRet.mockResolvedValue(retenciones)
+  expect((await getIvaCashflow('v1', '2026-06')).zeroActivity).toBe(false)
+})
+
 it('sin ventas cobradas → zeroActivity (recordar declarar en ceros)', async () => {
   p.venue.findMany.mockResolvedValue([{ id: 'v1', organizationId: 'org1', timezone: 'America/Mexico_City' }])
   mockIncome.mockResolvedValue(income(0, 0))
@@ -188,6 +203,10 @@ it('RFC que abarca >1 organización → flag rfcSpansMultipleOrgs (igual se suma
   const r = await getIvaCashflow('v1', '2026-06')
   expect(r.rfcSpansMultipleOrgs).toBe(true)
   expect(r.venueIds).toHaveLength(2)
+
+  // Las retenciones que capturó el otro negocio no se ven desde éste: no se afirma «en ceros» (hz:f2a864fc:D3, Codex código r2 #2).
+  mockIncome.mockResolvedValue(income(0, 0))
+  expect((await getIvaCashflow('v1', '2026-06')).zeroActivity).toBe(false)
 })
 
 it('CFDI contraste: Σ Cfdi.taxCents se reporta como ivaAmparadoPorCfdi (NO como base)', async () => {

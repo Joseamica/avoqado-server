@@ -487,10 +487,13 @@ export async function commandsReady(req: Request, res: Response, next: NextFunct
   }
 }
 
-/** One permit per execution, never a polling loop. Cancelled/expired work cannot run later. */
+/**
+ * One permit per execution, never a polling loop. Cancelled/expired work cannot run later.
+ * `resumeMigration` (optional, 'true'): this app can safely repeat the wipe of a move that already happened (hz:f41aa8e2:D2).
+ */
 export async function permitCommand(req: Request, res: Response, next: NextFunction) {
   try {
-    const { terminalId, commandId, sessionId } = req.body ?? {}
+    const { terminalId, commandId, sessionId, resumeMigration } = req.body ?? {}
     if (typeof terminalId !== 'string' || !terminalId || typeof commandId !== 'string' || !commandId) {
       res.status(400).json({ message: 'Terminal y comando requeridos' })
       return
@@ -504,6 +507,7 @@ export async function permitCommand(req: Request, res: Response, next: NextFunct
     }
     const permitted = await tpvCommandQueueService.updateCommandStatus(commandId, 'EXECUTING', undefined, undefined, terminal.id, {
       executionSessionId: sessionId,
+      ...(resumeMigration === 'true' && { resumeMigration: true }),
     })
     res.status(permitted ? 200 : 409).json({ permitted, message: permitted ? 'Comando autorizado' : 'El comando ya no está pendiente' })
   } catch (error) {

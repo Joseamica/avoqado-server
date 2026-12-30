@@ -240,7 +240,7 @@ const expectNoUnexpectedPrismaAccess = () => {
   // normalizarIvaDeProducto. Es acceso NUEVO e INTENCIONAL, no una fuga de H1.
   // `shopifyVariantLink`: P1-2 del conector Shopify — el PATCH genérico lee la pareja del producto (una lectura por índice
   // único; sólo escribe si el producto está ligado) para suspenderla o pedir el cuadre. Tampoco es una fuga de H1.
-  // `discount`: hz:3d4be3d8:D3 — el listado del POS baja también los descuentos que se ponen solos. Una lectura, en la raíz.
+  // `discount`: hz:3d4be3d8:D3 — el listado del POS y el de la terminal bajan también los descuentos que se ponen solos. Una lectura, en la raíz.
   const allowedModels = new Set(['product', 'activityLog', 'venueIvaPorProducto', 'shopifyVariantLink', 'discount'])
   for (const [modelName, model] of Object.entries(prismaMock)) {
     if (allowedModels.has(modelName) || !model || typeof model !== 'object') continue
@@ -406,9 +406,10 @@ describe('H1A legacy Product contracts', () => {
   it('proves TPV is byte-compatible with the dashboard contract and covers its declared 500 error envelope', async () => {
     expect(tpvFixture.list).toEqual(dashboardFixture.list)
     // Cobrar sin red (S1): `/tpv` ya no re-exporta el handler del panel; comparte su cuerpo (`buildProductsListResponse`)
-    // y SUMA `catalogAt` en la raíz. Todo lo demás sigue byte a byte igual al panel.
+    // y SUMA `catalogAt` y `automaticos` en la raíz. Todo lo demás sigue byte a byte igual al panel.
     expect(tpvMenuController.getProducts).not.toBe(dashboardProductController.getProductsHandler)
     prismaMock.product.findMany.mockResolvedValueOnce([legacyProductReturn]).mockRejectedValueOnce(new Error('database unavailable'))
+    prismaMock.discount.findMany.mockResolvedValue([])
 
     const app = makeApp()
     app.get('/venues/:venueId/products', tpvMenuController.getProducts)
@@ -418,9 +419,10 @@ describe('H1A legacy Product contracts', () => {
     const failure = await request(app).get(`/venues/${venueId}/products`)
 
     expect(success.status).toBe(tpvFixture.list.status)
-    const { catalogAt, ...successSinCatalogAt } = success.body
+    const { catalogAt, automaticos, ...loDeSiempre } = success.body
     expect(catalogAt).toHaveLength(24)
-    expect(successSinCatalogAt).toEqual(tpvFixture.list.body)
+    expect(automaticos).toEqual([]) // hz:2eb4740a:D13
+    expect(loDeSiempre).toEqual(tpvFixture.list.body)
     expect(failure.status).toBe(tpvFixture.error.status)
     expect(failure.body).toEqual(tpvFixture.error.body)
     expect(prismaMock.product.findMany.mock.calls[0][0]).toEqual(dashboardProductQuery)

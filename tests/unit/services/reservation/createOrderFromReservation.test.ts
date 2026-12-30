@@ -38,6 +38,7 @@ describe('createOrderFromReservation staff prefill', () => {
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
     // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
     prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
     prismaMock.product.findMany.mockResolvedValue([
       {
         id: 'product-1',
@@ -198,6 +199,7 @@ describe('🔴 el REPORTE no puede contradecir a la orden', () => {
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
     // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
     prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
     prismaMock.product.findMany.mockResolvedValue([
       {
         id: 'product-1',
@@ -266,6 +268,7 @@ describe('🔴 el precio de catálogo es FINAL: el IVA no se suma encima', () =>
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
     // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
     prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
     prismaMock.product.findMany.mockResolvedValue([
       {
         id: 'product-1',

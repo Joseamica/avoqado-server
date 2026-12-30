@@ -578,6 +578,31 @@
       "ruta": "hz:0e9fdf20:D24: su cuenta dice «Anticipo en efectivo»",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
       "linea": 30
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: la cuenta de la cita trae el descuento de la hora de la cita",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 242
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: con un anticipo pagado, la rebaja no baja la cuenta de lo que pagó",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 264
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: *Quitar descuento* en la cuenta de la cita",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 165
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: «¿Quitar «…»?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 193
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: ya pagada, *Quitar descuento* no sale",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 62
     }
   ],
   "aparato": {
@@ -591,7 +616,7 @@
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/57-bea-llego.jpg"
     ],
     "filasCreadas": [],
-    "nota": "La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, *Marcar llegada*, «Llegó» y «Falta cobrar $… de su cuenta RES-…» con «Está en una mesa: cóbrala en Mesas.». NO PROBADO: *Confirmar*, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, android/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace). 28-dic (hz:0e9fdf20:D24), CPAD, copia de PRUEBA de 7ed6875b2 y de a083d68d2 (base.apk 0f5edbeb575b0322af7ddb52e772caad53a1530cebf4e0b8648aa9c0cad6317b), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
+    "nota": "La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, *Marcar llegada*, «Llegó» y «Falta cobrar $… de su cuenta RES-…» con «Está en una mesa: cóbrala en Mesas.». NO PROBADO: *Confirmar*, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, android/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace). 28-dic (hz:0e9fdf20:D24), CPAD, copia de PRUEBA de 7ed6875b2 y de a083d68d2 (base.apk 0f5edbeb575b0322af7ddb52e772caad53a1530cebf4e0b8648aa9c0cad6317b), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace). 29-dic (hz:2eb4740a:D15), CPAD (ANDROID 60f6576f8, base.apk 101841c40154f09710771a72e4b750bfbac1ac1956fe1c0b381e567cd560fb80), base desechable: en *Más* › *Cuentas*, SÍ se vio *Quitar descuento* debajo del servicio, la ventana «Se quitan $… de descuento. Aquí no se puede volver a poner.», «Descuento quitado», el aviso sin internet, «No sabemos si se quitó…» y el PIN del gerente. Detalle: docs/audit/2026-12-29-descuento-automatico-en-citas/recorrido-temprano.md (workspace)."
   },
   "codex": {
     "lote": 4,

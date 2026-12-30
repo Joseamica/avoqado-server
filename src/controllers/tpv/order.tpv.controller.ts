@@ -6,6 +6,7 @@ import { conCortesiaSiRegala, descuentoDeCuentaDelRequest, tieneCortesiaAutoriza
 import { membresiaDeQuienLlama } from '../../services/tpv/discount.tpv.service'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
+import { veElContacto } from '@/middlewares/veElContacto'
 import { cuentasPorCobrar } from '../../services/tpv/cuentasPorCobrar.service'
 import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
@@ -60,7 +61,8 @@ export async function getPayLaterOrders(req: Request<{ venueId: string }>, res: 
 export async function getCuentasPorCobrar(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { q, orderId } = req.query as { q?: string; orderId?: string }
-    res.status(200).json({ success: true, data: await cuentasPorCobrar(req.params.venueId, { q, orderId }) })
+    const sinContacto = !(await veElContacto(req))
+    res.status(200).json({ success: true, data: await cuentasPorCobrar(req.params.venueId, { q, orderId, sinContacto }) })
   } catch (error) {
     next(error)
   }

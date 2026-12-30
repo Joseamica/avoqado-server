@@ -1,3 +1,4 @@
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '@/services/exchanges/exchangeMarks'
@@ -6,7 +7,9 @@ import {
   escaparLike,
   interpretarBusquedaDeClientes,
   plegarTexto,
+  sqlDeContactoCompleto,
   sqlDeIdsDeClientes,
+  sqlNombreSinContacto,
   TABLA_DE_PLEGADO_SQL,
 } from '@/services/shared/customerSearch'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
@@ -39,17 +42,20 @@ const nombreCompleto = (c?: { firstName: string | null; lastName: string | null 
  * Folio, nombre o teléfono escritos en la cuenta (quien reservó como invitada no tiene ficha), o el cliente por nombre, correo o teléfono.
  * Sin importar mayúsculas ni acentos.
  */
-async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.OrderWhereInput> {
-  const busqueda = interpretarBusquedaDeClientes(q)
+async function filtroDeBusqueda(venueId: string, q: string, sinContacto = false): Promise<Prisma.OrderWhereInput> {
+  const busqueda = interpretarBusquedaDeClientes(q, { sinContacto })
   if (!busqueda) return {}
   const palabras = plegarTexto(q).split(/\s+/).filter(Boolean)
-  const nombre = Prisma.sql`translate(lower("customerName"), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+  const enLaVenta = Prisma.raw('"customerName"')
+  const nombre = Prisma.sql`translate(lower(${sinContacto ? sqlNombreSinContacto(enLaVenta) : enLaVenta}), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+  const telefonoCompleto = sqlDeContactoCompleto(busqueda, { telefono: Prisma.raw('"customerPhone"') })
   const enLaCuenta = [
     Prisma.join(
       palabras.map(p => Prisma.sql`${nombre} LIKE ${`%${escaparLike(p)}%`} ESCAPE '!'`),
       ' AND ',
     ),
     ...(busqueda.kind === 'PHONE' ? [Prisma.sql`regexp_replace("customerPhone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`] : []),
+    ...(telefonoCompleto ? [telefonoCompleto] : []),
   ]
   const [clientes, escritas] = await Promise.all([
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
@@ -76,7 +82,7 @@ async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.Orde
  */
 export async function cuentasPorCobrar(
   venueId: string,
-  filtro: { q?: string; orderId?: string },
+  filtro: { q?: string; orderId?: string; sinContacto?: boolean },
 ): Promise<{ cuentas: CuentaPorCobrar[]; total: number }> {
   const where: Prisma.OrderWhereInput = {
     venueId,
@@ -96,7 +102,7 @@ export async function cuentasPorCobrar(
     AND: [
       WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO,
       { OR: [{ reservationId: { not: null } }, { orderCustomers: { some: {} }, ...NO_ES_COBRO_DEL_MOMENTO }] },
-      ...(filtro.q ? [await filtroDeBusqueda(venueId, filtro.q)] : []),
+      ...(filtro.q ? [await filtroDeBusqueda(venueId, filtro.q, filtro.sinContacto)] : []),
     ],
   }
   const cliente = { select: { firstName: true, lastName: true } }
@@ -109,6 +115,7 @@ export async function cuentasPorCobrar(
         id: true,
         orderNumber: true,
         createdAt: true,
+        clientCreatedAt: true,
         customerName: true,
         customer: cliente,
         orderCustomers: { select: { customer: cliente }, orderBy: { isPrimary: 'desc' }, take: 1 },
@@ -129,17 +136,19 @@ export async function cuentasPorCobrar(
     }),
     prisma.order.count({ where }),
   ])
+  // «nombre» no dice de quién es, así que la salida única no lo tapa: el que ES un teléfono o un correo se tapa aquí (hz:e255fb63:D1).
+  const comoLoVe = (n: string | null) => (filtro.sinContacto && n && esContacto(n) ? NOMBRE_DE_QUIEN_NO_TIENE : n)
   return {
     total,
     cuentas: ordenes.map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      nombre: o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer),
+      nombre: comoLoVe(o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer)),
       citaAt: o.reservation?.startsAt ?? null,
       productos: o.items.map(i => i.productName).filter((nombre): nombre is string => !!nombre),
       totalDeProductos: o._count.items,
       saldoCents: Math.max(0, saldoPorCobrar(o, o.payments).times(100).round().toNumber()),
-      createdAt: o.createdAt,
+      createdAt: o.clientCreatedAt ?? o.createdAt, // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
     })),
   }
 }

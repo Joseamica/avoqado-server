@@ -49,6 +49,7 @@ import { TOPES_POR_ORDEN } from './librosDeOrdenes'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { bloquearOrdenParaFacturar } from './admisionIva'
 import { huellaDeEntrada, leerEntrada, leerMontosPorRenglon } from './entradaDocumental'
+import { abonoFueraDeLaFactura, sinAbonosDevueltos } from './abonosDevueltos'
 import { conceptoDesdeElPayload, documentoSegunElPac, MOTIVO_OCHO_SIN_REGLA } from './reglaDelPac'
 import { netoRenglonCents } from './descuentoPorRenglon'
 import {
@@ -1448,6 +1449,9 @@ export function checkCreditNoteEligibility(loaded: LoadedRefundForCreditNote): C
   }
   // F6 (decisión 2): la factura individual de esta venta salió SIN lo de este reembolso. Va antes del reparto: si no, «sin evidencia del
   // artículo» ofrecería acreditarlo «por importe» (P10) y se acreditaría dos veces. Lo hereda su sustituta (conserva la entrada, Tarea 8).
+  // hz:57ef22f9:D6: igual el abono que volvió a deberse y la factura (o la global) dejó fuera.
+  if (abonoFueraDeLaFactura(original.entrada, refund))
+    return { eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA', message: MOTIVO_DESCONTADA_EN_LA_FACTURA }
   if (!original.esGlobal) {
     const d = leerEntrada(original.entrada)?.devoluciones
     if (d?.modo === 'DESCONTADAS' && d.pagos.includes(refund.id))
@@ -2508,10 +2512,11 @@ async function ventaDevueltaCompletaDe(tx: Prisma.TransactionClient, venueId: st
   const cobros = await tx.payment.findMany({
     take: TOPES_POR_ORDEN.movimientos + 1,
     where: { orderId, venueId, status: 'COMPLETED' },
-    select: { type: true, amount: true },
+    select: { id: true, type: true, amount: true },
   })
   if (cobros.length > TOPES_POR_ORDEN.movimientos) return false
-  const pagadoCents = cobros.filter(esCobroElegible).reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0)
+  const [{ payments }] = await sinAbonosDevueltos(tx, venueId, [{ id: orderId, payments: cobros.filter(esCobroElegible) }])
+  const pagadoCents = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0)
   const devoluciones = await f6.devolucionesFiscales(tx, venueId, orderId)
   return pagadoCents > 0 && !!devoluciones && f6.devueltaCompleta(pagadoCents, devoluciones)
 }

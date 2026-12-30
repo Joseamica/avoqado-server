@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Preparado y apagado: «Ver teléfono y correo del cliente» (hz:e255fb63:D1, etapa A). Existe el permiso `customers:view-contact`, sin casilla todavía, y
+  nadie deja de ver nada. Cuando se prenda, a quien no lo tenga las respuestas del personal le llegan con el contacto en `null` y `contactoOculto`, busca
+  al cliente por su nombre, su número completo, sus 4 últimos o su correo completo, y no puede reemplazar un contacto que no ve (403 `CONTACTO_OCULTO`).
+  Desde ya, los envíos de recibo aceptan `recipientCustomerId`, opcional. Las apps instaladas siguen igual.
 - Un puro importe del POS también le cuenta a quien recomendó (hz:f0195707:D2): `referralCode` (opcional) en `POST /mobile/venues/:venueId/fast`
   y en `POST /mobile/venues/:venueId/terminal-payment`, que lo guarda en `TerminalPaymentRequest.referralCode` (columna nueva, opcional). El cobro
   con saldo de tarjeta de regalo ya lo registra. «Cliente recurrente» mira lo que se pagó ANTES de esa venta, no después, y repetir
@@ -122,6 +126,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Pasar una terminal a otra sucursal ya no se queda a medias si se pierde la respuesta del permiso y la app se reinicia (hz:f41aa8e2:D2):
+  `POST /tpv/commands/permit` se lo repite a la app reiniciada cuando la terminal ya está en la sucursal nueva, si manda `resumeMigration`
+  (opcional; lo manda la TPV nueva). Antes contestaba 409: la orden terminaba como fallida, o se quedaba «ejecutando» sin aceptar otra orden ni
+  otra migración. Las terminales anteriores y las demás órdenes siguen igual.
+- La contraseña cifrada de la cuenta de un cliente ya no viaja en ninguna respuesta (hz:60d1595d:D1): venía dentro de la ficha en
+  `GET /customers/:id`, `/orders/:id` y `/payments/:id`. El cliente entra igual que antes; ningún otro campo cambia.
 - Un hotel con restaurante que también da citas (hz:dfe25992:D41): `GET /reservations/availability` con `partySize` ya no quita la hora de una
   cita porque las mesas estén ocupadas; sale con `availableTables` vacío. Y quien aparta otra hora para su mesa ya no le quita esa hora a una
   cita. Los giros donde la mesa es la estación de la cita, y pedir una mesa exacta, siguen igual.

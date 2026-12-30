@@ -1980,6 +1980,11 @@ model VenueRolePermission {
   /// que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
   exactPermissions String[]  @default([])
 
+  /// `true` = nadie personalizó este puesto: tiene la fábrica de hoy MÁS «Ver teléfono y correo del cliente», que ya tenía cuando ese
+  /// dato se separó en su propia casilla (hz:e255fb63:D1). `exactPermissions` no se lee mientras esté en `true`; guardar o restablecer
+  /// el puesto la apaga.
+  fabricaConContacto Boolean @default(false)
+
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
   /// publicación posterior las borra) y para que ninguna otra rama genere sola el `DROP COLUMN`. La base las llena con su valor
@@ -8196,6 +8201,11 @@ model CheckoutSession {
   cancelledAt  DateTime?
   failedAt     DateTime?
   errorMessage String? // If failed, why
+  /// Cobro que manda el SERVIDOR, de una liga o de la página de cobro del negocio (hz:57ef22f9:D4, hz:3e3883b6:D4): si a esta hora no hay
+  /// venta ni un «no» firme, nace su caso de dinero. Se escribe ANTES de mandar el cobro y sólo la mueve lo que contesta el procesador,
+  /// nunca el barrido. null = no se ha mandado ningún cobro. Su índice es PARCIAL y vive sólo en la migración 20261229150010 (Prisma 6 no
+  /// los declara).
+  chargeReviewAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -20653,6 +20663,7 @@ enum AccountMovementType {
   IVA_INPUT_PENDING
   IVA_WITHHELD
   ISR_WITHHELD
+  LOCAL_TAX_WITHHELD
   EXPENSE_GENERAL
   EXPENSE_RENT
   EXPENSE_FUEL
@@ -20787,19 +20798,26 @@ model Expense {
   fechaEmision DateTime
   fechaPago    DateTime?
 
-  // Money (centavos enteros, MXN). Invariante: subtotal−descuento+iva+ieps−ivaRet−isrRet == total
+  // Money (centavos enteros, MXN). Invariante: subtotal−descuento+iva+ieps+impuestosLocales−ivaRet−isrRet−retencionesLocales == total
   subtotalCents    Int
   descuentoCents   Int   @default(0)
   ivaCents         Int   @default(0)
   iva16Cents       Int   @default(0)
+  iva16BaseCents   Int? // cuánto se compró a esa tasa, sin IVA; null = no lo dijo (la DIOT lo calcula del IVA y avisa)
   iva8Cents        Int   @default(0)
+  iva8BaseCents    Int?
   iva0BaseCents    Int   @default(0)
   exentoBaseCents  Int   @default(0)
   iepsCents        Int   @default(0)
   isrRetenidoCents Int   @default(0)
   ivaRetenidoCents Int   @default(0)
   totalCents       Int
-  taxBreakdown     Json? // [{impuesto,tipoFactor,tasa,base,importe}] — SÍ se escribe (la DIOT-por-tasa depende)
+
+  // Impuestos del estado (hospedaje): van al gasto, no son base de IVA ni entran a la DIOT. Lo retenido, al proveedor para el estado.
+  impuestosLocalesCents   Int @default(0)
+  retencionesLocalesCents Int @default(0)
+
+  taxBreakdown     Json? // [{impuesto,tipoFactor,tasa,base,importe}]; nadie lo llena: la DIOT sale de las columnas de arriba
 
   // Deducibilidad (criterio fiscal; default permisivo)
   deducible      Boolean @default(true)

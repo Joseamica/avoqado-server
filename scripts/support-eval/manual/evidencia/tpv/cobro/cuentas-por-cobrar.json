@@ -1,43 +1,43 @@
 {
   "pagina": "tpv/cobro/cuentas-por-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "f269092ab29927f459e803c03d0330497146b160",
-  "version": "2.25.3",
+  "sourceRef": "6651693694072d009647a67398868d2faa43bc31",
+  "version": "2.25.3 + hz:ec8ddb18:D3 (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 930,
+      "linea": 936,
       "cita": "label = \"Cuentas por cobrar\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 189,
+      "linea": 267,
       "cita": "return \"$cuando · ${c.productos"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 125,
+      "linea": 136,
       "cita": "Buscador(ui.busqueda, onBuscar"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 184,
+      "linea": 204,
       "cita": "\"Cobrar ${CurrencyFormatter"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 49,
+      "linea": 52,
       "cita": "\"Abriendo…\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 77,
+      "linea": 84,
       "cita": "viewModel.mantenerAlDia()"
     }
   ],
@@ -50,7 +50,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 83
+      "linea": 90
     }
   ],
   "plan": [],
@@ -58,62 +58,101 @@
     {
       "afirmacion": "Sin conexión la lista se queda con su aviso y «Cobrar» se apaga",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt",
-      "linea": 137
+      "linea": 156
     },
     {
       "afirmacion": "Se vuelve a leer cada 5 s sin conexión y se pone al día sola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 180
+      "linea": 258
+    },
+    {
+      "afirmacion": "«Pagar después» se guarda en la terminal y sube sola si ya hay cliente elegido",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
+      "linea": 297
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Esta cuenta ya no está por cobrar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 56
+      "linea": 92
     },
     {
       "ruta": "Problema: «Hay un cobro de esta cuenta subiéndose»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 61
+      "linea": 97
     },
     {
       "ruta": "Problema: «La tarjeta de esta cuenta ya se aprobó»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 67
+      "linea": 103
     },
     {
       "ruta": "Problema: «Hay un cobro en curso en esta terminal»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 60
+      "linea": 96
     },
     {
       "ruta": "Problema: «Tu puesto no puede ver las cuentas»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
-      "linea": 54
+      "linea": 57
     },
     {
       "ruta": "La lista enseña las 50 más nuevas",
       "archivo": "avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts",
       "linea": 17
+    },
+    {
+      "ruta": "Problema: «Por subir» en una cuenta de Pagar después",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 71
+    },
+    {
+      "ruta": "Problema: «Sin confirmar» en una cuenta de Pagar después",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 72
+    },
+    {
+      "ruta": "Problema: no se guardó y trae «Regresar a Cobrar»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema: «Tu puesto no puede hacerlo» al regresarla a Cobrar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt",
+      "linea": 89
+    },
+    {
+      "ruta": "Problema: se juntó con otra cuenta («Entendido»)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/data/CuentasPorSubir.kt",
+      "linea": 277
+    },
+    {
+      "ruta": "Problema: se guardó por otro importe («Entendido»)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/data/CuentasPorSubir.kt",
+      "linea": 296
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "NEXGO N86 y PAX A910S",
-    "version": "2.25.0 sandbox .d11 (copia de prueba del commit de sourceRef)",
-    "apkSha256": "97a06319776aa12972425ec039df18ee134980fc3e09b6f72928e8b55fc4721d",
-    "fecha": "2026-12-25",
+    "aparato": "NEXGO N86 del laboratorio del Alien, sólo efectivo",
+    "version": "2.25.1-sandbox en 665169369, copia de QA com.jaac.avoqado_tpv.sandbox.d3pagar compilada en la nube, contra un SERVIDOR de prueba con su base propia",
+    "apkSha256": "07434ad76fbcb25b42a700acde4a7d75a232040e4fa1a57d0e8805cfde2fe2fc",
+    "fecha": "2026-12-29",
     "fotos": [
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-pax-07-lista.jpg",
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/pax-13-metodo.jpg",
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-pax-29-tarjeta.jpg",
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-04-lista.jpg",
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-05-por-telefono.jpg",
-      "docs/audit/2026-12-25-cita-en-la-terminal/full-testing/capturas/fin-n86-09-cobrado.jpg"
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/23-colgado-10s-12.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/24-perdida-12.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/25-normal-2.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/31-por-subir.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/32-al-volver-se-ve-arriba.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/07-rechazada-lista.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/16-otro-importe.png",
+      "docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/capturas/30-cobrada.png"
     ],
-    "filasCreadas": [],
-    "nota": "Base local desechable; fotos en docs/audit/2026-12-25-cita-en-la-terminal del workspace."
+    "filasCreadas": [
+      "Orders 300 a 313 de la base de prueba"
+    ],
+    "nota": "Reporte: docs/audit/2026-12-28-pagar-despues-una-cuenta/full-testing/report.md. Los pasos de cobrar la lista, vistos antes en PAX A910S y N86: docs/audit/2026-12-25-cita-en-la-terminal/full-testing."
   },
   "codex": {
     "lote": 1,

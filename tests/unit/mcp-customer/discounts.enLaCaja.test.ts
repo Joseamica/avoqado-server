@@ -81,8 +81,9 @@ const EN_ENERO = { validFrom: new Date('2099-01-01T06:00:00.000Z') } // la media
 const ENTRA = 'Entra en todos tus productos.' // sin lista
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
 const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
+const EN_CITAS = 'En las citas entra al marcar la llegada, según la hora de la cita, sin importar la versión de tu caja.'
 const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
-const EN_OTROS = 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
+const EN_EL_IPAD = 'En el iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
 const DONDE_YA_ESTA = 'Desde ese momento se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión.'
 const vieja = (platform: string) => ({ name: platform, platform, brand: null, appVersion: '2.0.0' })
 
@@ -129,15 +130,11 @@ describe('antes del «sí»', () => {
   it.each([
     [1, [], `${TODAS} Tu caja ya tiene la versión que lo pone sola.`],
     // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar, pero ahí no se pone solo.
-    [
-      2,
-      [vieja('TPV_ANDROID'), vieja('POS_IOS')],
-      `Desde ese momento la caja lo pone sola en las ventas de los productos que participan. ${CAJAS} ${EN_OTROS}`,
-    ],
+    [2, [vieja('POS_IOS')], `Desde ese momento la caja lo pone sola en las ventas de los productos que participan. ${CAJAS} ${EN_EL_IPAD}`],
     [
       1,
-      [vieja('POS_ANDROID'), vieja('TPV_ANDROID')],
-      `${DONDE_YA_ESTA} 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar. ${EN_OTROS}`,
+      [vieja('POS_ANDROID'), vieja('TPV_ANDROID'), vieja('POS_IOS')], // hz:2eb4740a:D13: la terminal cuenta como caja
+      `${DONDE_YA_ESTA} 1 de tus 3 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar. ${EN_EL_IPAD}`,
     ],
     // Con unas cajas sí y otras no, no es «en todas las ventas».
     [
@@ -150,7 +147,8 @@ describe('antes del «sí»', () => {
       [vieja('POS_ANDROID')],
       `${DONDE_YA_ESTA} 2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
     ],
-    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], EN_OTROS],
+    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], NINGUNA],
+    [0, [vieja('POS_IOS')], EN_EL_IPAD],
     [0, [], 'Todavía no vemos ninguna caja de este negocio.'],
   ])('dice dónde entra y cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
     hay(fila())
@@ -175,6 +173,35 @@ describe('antes del «sí»', () => {
     mockAparatos.mockResolvedValue({ supporting: 0, notSupporting: [vieja('POS_ANDROID')] })
     expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${antes}${NINGUNA}`)
   })
+
+  it.each([
+    ['todos sus productos', {}, {}],
+    ['una lista', { targetItemIds: ['corte'] }, { id: { in: ['corte'] } }],
+    ['una categoría', { scope: 'CATEGORY', targetCategoryIds: ['cabello'] }, { categoryId: { in: ['cabello'] } }],
+  ])('a quien da servicios le dice cómo entra en las citas (%s) (hz:2eb4740a:D15)', async (_caso, cambio, busca) => {
+    prismaMock.discount.findMany.mockResolvedValue([fila(cambio)])
+    prismaMock.product.findFirst.mockResolvedValueOnce({ id: 'corte' } as any)
+    prismaMock.product.findMany.mockResolvedValue([{ name: 'Corte' }] as any)
+    prismaMock.menuCategory.findMany.mockResolvedValue([{ name: 'Cabello' }] as any)
+    expect((await prender()).message).toContain(`. ${EN_CITAS} `)
+    expect(prismaMock.product.findFirst.mock.calls[0][0]?.where).toEqual({
+      venueId: 'v1',
+      active: true,
+      type: { in: ['APPOINTMENTS_SERVICE', 'CLASS'] },
+      ...busca,
+    })
+  })
+
+  it.each([[false], [true]])(
+    '🔴 vencido, a quien da servicios le avisa que la cita de antes todavía lo lleva (ya marcado: %s)',
+    async autoApplyInPos => {
+      hay(fila({ autoApplyInPos, validUntil: new Date(0) }))
+      prismaMock.product.findFirst.mockResolvedValueOnce({ id: 'corte' } as any)
+      expect((await prender()).message).toContain(
+        ` ${EN_CITAS} Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas. Una cita de cuando seguía vigente todavía lo lleva. `,
+      )
+    },
+  )
 
   it('al apagarlo no habla de cajas', async () => {
     hay(fila({ autoApplyInPos: true }))

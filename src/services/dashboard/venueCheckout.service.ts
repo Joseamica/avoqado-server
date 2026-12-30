@@ -34,7 +34,9 @@ import {
   debeReintentarSinTipo,
   fundsFlowForStripePayment,
   mapStripeCardBrandToEnum,
-  finalizeMercadoPagoCheckout,
+  enviarCobroDeMercadoPago,
+  fichaPorPagar,
+  type PagoDeMercadoPago,
 } from '@/services/dashboard/paymentLink.service'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
@@ -305,6 +307,7 @@ export async function createMercadoPagoPaymentIntentForVenue(venueSlug: string, 
         vatRateBps,
         provider: 'MERCADO_PAGO',
         flow: 'mp_bricks',
+        mpUserId: creds.mpUserId, // `cuentaDeMp`
         venueId: venue.id,
       } as unknown as Prisma.InputJsonValue,
       status: 'PENDING',
@@ -336,21 +339,7 @@ export async function createMercadoPagoPaymentIntentForVenue(venueSlug: string, 
  * Brick onSubmit callback — creates the MP payment on the seller's account.
  * Authoritative status arrives later via the generic IPN handler.
  */
-export async function executeMercadoPagoPaymentForVenue(
-  venueSlug: string,
-  sessionId: string,
-  input: {
-    token?: string
-    paymentMethodId: string
-    installments: number
-    issuerId?: string
-    payer: { email: string; firstName?: string; lastName?: string; identification?: { type: string; number: string } }
-  },
-) {
-  const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
-  const { createPayment, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
-  const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
-
+export async function executeMercadoPagoPaymentForVenue(venueSlug: string, sessionId: string, input: PagoDeMercadoPago) {
   const venue = await prisma.venue.findUnique({ where: { slug: venueSlug }, select: { id: true } })
   if (!venue) throw new NotFoundError('Venue no encontrado')
 
@@ -359,60 +348,20 @@ export async function executeMercadoPagoPaymentForVenue(
     include: { ecommerceMerchant: { include: { provider: { select: { code: true } } } } },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  if (session.status !== 'PENDING') throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
+  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
+  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
+    throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
+  }
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
-  // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
-  await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
-  if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
+  // Las sesiones de una liga van por su propio flujo, que revisa si la liga se puede cobrar (hz:57ef22f9:D4).
+  if (session.paymentLinkId) throw new BadRequestError('Este pago es de una liga de pago: se paga desde su página')
+  // Sin comisión guardada no es «comisión 0»: esa sesión no nació aquí (p. ej. la del SDK del negocio) y se cobraría sin la de Avoqado.
+  if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO' || session.applicationFeeCents == null) {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
-
-  const creds = await loadCredentials(session.ecommerceMerchantId)
-  if (!creds) throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
-
-  const payment = await createPayment({
-    accessToken: creds.accessToken,
-    token: input.token,
-    paymentMethodId: input.paymentMethodId,
-    installments: input.installments,
-    issuerId: input.issuerId,
-    orderId: session.sessionId,
-    amountMxn: Number(session.amount),
-    applicationFeeMxn: (session.applicationFeeCents ?? 0) / 100,
-    description: session.description ?? 'Pago',
-    payerEmail: input.payer.email,
-    payerFirstName: input.payer.firstName,
-    payerLastName: input.payer.lastName,
-    payerIdentificationType: input.payer.identification?.type,
-    payerIdentificationNumber: input.payer.identification?.number,
-    idempotencyKey: session.sessionId,
-  })
-
-  const optimisticStatus = mpToCheckoutStatus(payment.status)
-
-  // CAS: un «pendiente» de esta respuesta no baja un COMPLETED que el aviso de MP ya escribió.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
-
-  // Record Order + Payment on approval (idempotent; IPN also calls this).
-  if (optimisticStatus === 'COMPLETED') {
-    await finalizeMercadoPagoCheckout({ sessionId, mpPaymentId: payment.id, paymentTypeId: payment.payment_type_id }).catch(err =>
-      logger.error('finalizeMercadoPagoCheckout failed (venue optimistic path)', {
-        sessionId,
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    )
-  }
-
-  logger.info('MP Bricks payment created for venue checkout', { sessionId, paymentId: payment.id, status: payment.status })
-
-  return {
-    paymentId: payment.id,
-    status: payment.status,
-    statusDetail: payment.status_detail,
-    threeDsRedirectUrl: payment.three_ds_redirect_url,
-  }
+  return enviarCobroDeMercadoPago(session, input, venue.id)
 }
 
 /**
@@ -428,6 +377,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     where: { sessionId },
     select: {
       sessionId: true,
+      mpPaymentId: true,
       status: true,
       amount: true,
       currency: true,
@@ -465,6 +415,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
     payment,
+    mpPaymentId: fichaPorPagar(session),
   }
 }
 

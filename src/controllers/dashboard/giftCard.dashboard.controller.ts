@@ -7,6 +7,7 @@ import type { NextFunction, Request, Response } from 'express'
 import logger from '@/config/logger'
 import { BadRequestError, ServiceUnavailableError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { veElContacto } from '@/middlewares/veElContacto'
 import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { getGiftCardSettings, updateGiftCardSettings } from '@/services/giftCards/giftCardSettings.service'
 import {
@@ -74,7 +75,13 @@ export async function updateSettings(req: Request, res: Response) {
 
 export async function list(req: Request, res: Response) {
   const q = req.query as unknown as { page?: number; pageSize?: number; search?: string; status?: EstadoDeListaDeTarjetas[] }
-  const data = await listGiftCards(req.params.venueId, { page: q.page, pageSize: q.pageSize, search: q.search, status: q.status })
+  const data = await listGiftCards(req.params.venueId, {
+    page: q.page,
+    pageSize: q.pageSize,
+    search: q.search,
+    status: q.status,
+    sinContacto: !(await veElContacto(req)),
+  })
   res.json({ success: true, data })
 }
 
@@ -223,7 +230,7 @@ export async function pendingAccounting(req: Request, res: Response) {
  */
 export async function exportCsv(req: Request, res: Response, next: NextFunction) {
   try {
-    await streamGiftCardBalancesCsv(req.params.venueId, res)
+    await streamGiftCardBalancesCsv(req.params.venueId, res, !(await veElContacto(req)))
   } catch (error) {
     if (!res.headersSent && !res.destroyed) return next(error)
     logger.error('Falló la exportación del CSV de saldos de tarjetas de regalo a media respuesta', {

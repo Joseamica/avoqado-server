@@ -18,6 +18,7 @@ import { codigoDeSesionCerrada } from '../services/auth/session.service'
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
 import { esSuperadminReal, superadminPorConfirmar } from '../services/access/rolVigente'
 import { superadminSinSesion } from '../services/access/sesionDeSuperadmin'
+import { sinAccesoAlPanel } from '../services/access/accesoAlPanel'
 import logger from '../config/logger'
 
 // ────────────────────────────────────────────────────────────────────────────────────────
@@ -265,6 +266,21 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
     const candadoDemo = await revisarCandadoDemo(req)
     if (!candadoDemo.ok) {
       res.status(candadoDemo.status).json({ error: 'Forbidden', code: candadoDemo.code, message: candadoDemo.message })
+      return
+    }
+
+    // hz:e255fb63:D1: «Entrar al panel (computadora)». Aquí y no en cada ruta, para que una nueva nazca protegida. Una falla de la base no
+    // es un «no» ni cierra la sesión: 503 y la cookie se queda.
+    let sinPanel: Awaited<ReturnType<typeof sinAccesoAlPanel>>
+    try {
+      sinPanel = await sinAccesoAlPanel(req)
+    } catch (err) {
+      logger.error('[AUTH] No se pudo confirmar si entra al panel', { staffId: decoded.sub, error: (err as Error)?.message })
+      res.status(503).json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu acceso en este momento. Intenta de nuevo.' })
+      return
+    }
+    if (sinPanel) {
+      res.status(403).json({ error: 'Forbidden', ...sinPanel })
       return
     }
 

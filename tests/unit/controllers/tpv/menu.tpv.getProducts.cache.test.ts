@@ -2,7 +2,8 @@
  * D20 (10-nov-2026): la TPV baja su catálogo (`GET /tpv/venues/:venueId/products`) y el SERVIDOR lo armaba completo cada vez:
  * retuvo el hilo único 206–699 ms, 7 veces en ~2.6 días (Better Stack, 8 al 10-nov), y en ese rato no avanzaba ningún cobro.
  * Arreglo, igual que D6 en el POS: si la versión del catálogo no cambió, se reutiliza el `data` ya armado.
- * La respuesta debe salir EXACTAMENTE igual que antes, byte por byte: la leen las TPV desde 2.10.
+ * La respuesta debe salir EXACTAMENTE igual que antes, byte por byte: la leen las TPV desde 2.10. Lo único que se suma, en la raíz y al
+ * final, es `automaticos` (hz:2eb4740a:D13).
  */
 import express from 'express'
 import request from 'supertest'
@@ -10,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getProducts } from '@/controllers/tpv/menu.tpv.controller'
 import { buildProductsListResponse, getProductsHandler } from '@/controllers/dashboard/product.dashboard.controller'
+import { automaticosDeLaCaja } from '@/services/mobile/automaticosDeLaCaja.service'
 import { computeInventoryAvailability } from '@/services/dashboard/product.dashboard.service'
 import { toLegacyProductPayload } from '@/utils/legacyProductPayload'
 import { withVariantFields } from '@/services/product-variants/variantPayload'
@@ -26,7 +28,11 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 
+// La lista de los descuentos que se ponen solos tiene su propia prueba (`automaticosDeLaCaja`).
+jest.mock('@/services/mobile/automaticosDeLaCaja.service', () => ({ automaticosDeLaCaja: jest.fn() }))
+
 const prismaMock = prisma as any
+const automaticos = automaticosDeLaCaja as jest.Mock
 const AHORA = new Date('2026-11-10T15:30:00.123Z')
 
 /** Un producto con lo que de verdad trae Prisma: Decimal, Date, categoría, inventario, modificadores, receta y precio especial. */
@@ -119,7 +125,7 @@ function app(correlationId: string | null = 'corr-1') {
     try {
       const catalogAt = new Date().toISOString()
       const body = await buildProductsListResponse(req)
-      res.status(200).json({ ...body, catalogAt })
+      res.status(200).json({ ...body, catalogAt, automaticos: [] })
     } catch (e) {
       next(e)
     }
@@ -128,13 +134,20 @@ function app(correlationId: string | null = 'corr-1') {
 }
 
 /** Cómo armaba el cuerpo el servidor antes de D20, sin pasar por el código nuevo. */
-function cuerpoDeAntes(productos: any[], catalogAt: string, venueId = 'v1', correlationId: string | null = 'corr-1') {
+function cuerpoDeAntes(
+  productos: any[],
+  catalogAt: string,
+  venueId = 'v1',
+  correlationId: string | null = 'corr-1',
+  automaticos: unknown[] = [],
+) {
   // hz:7dc9092c:D13: la fila que conserva un producto por receta sale como `inventory: null`, igual que antes de conservarla.
   const data = productos
     .map(p => ({ ...p, ...computeInventoryAvailability(p), ...(p.inventoryMethod === 'RECIPE' ? { inventory: null } : {}) }))
     .map(withVariantFields)
     .map(toLegacyProductPayload)
-  return JSON.stringify({ message: `Products for venue ${venueId}`, data, correlationId: correlationId ?? undefined, catalogAt }, replacer)
+  const cuerpo = { message: `Products for venue ${venueId}`, data, correlationId: correlationId ?? undefined, catalogAt, automaticos }
+  return JSON.stringify(cuerpo, replacer)
 }
 
 const pedir = (a: express.Express, ruta = '/tpv/venues/v1/products') => request(a).get(ruta)
@@ -142,6 +155,7 @@ const pedir = (a: express.Express, ruta = '/tpv/venues/v1/products') => request(
 describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () => {
   beforeEach(() => {
     vaciarCacheDelCatalogoMovil()
+    automaticos.mockResolvedValue([])
     // Sólo la fecha: supertest necesita los relojes de verdad.
     jest.useFakeTimers({
       doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'],
@@ -178,11 +192,47 @@ describe('D20 — catálogo de la TPV: no se vuelve a armar si no cambió', () =
     expect((await request(a).get('/tpv/venues/v1/products').set('If-None-Match', antes2.headers.etag)).status).toBe(304)
 
     const cuerpo = JSON.parse(segunda.text)
-    expect(Object.keys(cuerpo)).toEqual(['message', 'data', 'correlationId', 'catalogAt'])
+    expect(Object.keys(cuerpo)).toEqual(['message', 'data', 'correlationId', 'catalogAt', 'automaticos'])
     expect(cuerpo.data[0]).not.toHaveProperty('createdById')
     expect(cuerpo.data[0]).not.toHaveProperty('angelpayWebhookSecret')
     // `/antes` llamó 2 veces; la TPV, sólo en la primera.
     expect(prismaMock.product.findMany).toHaveBeenCalledTimes(3)
+  })
+
+  it('hz:2eb4740a:D13 · los descuentos que se ponen solos se leen en CADA bajada, también con el catálogo ya guardado, y al panel no le llegan', async () => {
+    const productos = [producto('p1')]
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany.mockResolvedValue(productos)
+    const regla = { id: 'd1', name: 'Café «de tarde» \\ "2x" $&', value: 20 }
+    const a = app()
+
+    automaticos.mockResolvedValue([regla])
+    expect((await pedir(a)).text).toBe(cuerpoDeAntes(productos, AHORA.toISOString(), 'v1', 'corr-1', [regla]))
+    expect(automaticos).toHaveBeenLastCalledWith('v1', AHORA) // la misma hora que `catalogAt`
+    // El dueño lo apaga: la versión del catálogo no cambia y la siguiente ya no lo trae.
+    automaticos.mockResolvedValue([])
+    expect((await pedir(a)).text).toBe(cuerpoDeAntes(productos, AHORA.toISOString()))
+    expect((await pedir(a, '/dashboard/venues/v1/products')).body).not.toHaveProperty('automaticos')
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('hz:2eb4740a:D13 · sin copia que guardar (no hay versión), también los trae', async () => {
+    prismaMock.$queryRaw.mockRejectedValue(new Error('timeout'))
+    prismaMock.product.findMany.mockResolvedValue([producto('p1')])
+    automaticos.mockResolvedValue([{ id: 'd1' }])
+    expect((await pedir(app())).text).toBe(cuerpoDeAntes([producto('p1')], AHORA.toISOString(), 'v1', 'corr-1', [{ id: 'd1' }]))
+  })
+
+  it('🔴 hz:2eb4740a:D13 · si no se pueden leer, la bajada falla: con una lista vacía la terminal borraría los suyos', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany.mockResolvedValue([producto('p1')])
+    automaticos.mockRejectedValue(new Error('sin base'))
+    const a = app()
+    a.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(500).json({ error: err.message })
+    })
+    const r = await pedir(a)
+    expect([r.status, r.body]).toEqual([500, { error: 'sin base' }])
   })
 
   it('el correlationId y la hora son de CADA petición, nunca de la guardada; sin correlationId la llave no sale (como res.json)', async () => {

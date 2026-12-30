@@ -1,0 +1,340 @@
+{
+  "pagina": "dashboard/menu/importar-menu",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1208,
+      "cita": "title: term('menu'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 48,
+      "cita": "menu: 'Menú',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 90,
+      "cita": "menu: 'Catálogo',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338,
+      "cita": "title: t('menu:menumaker.nav.overview')"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 33,
+      "cita": "\"overview\": \"Resumen\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 145,
+      "cita": "{t('overview.importMenu')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 14,
+      "cita": "\"importMenu\": \"Importar Menú\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 591,
+      "cita": "{t('export.basicButton')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 8,
+      "cita": "\"basicButton\": \"Exportar Básico\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 9,
+      "cita": "\"advancedButton\": \"Exportar Avanzado\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 523,
+      "cita": "{t('download.button')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 26,
+      "cita": "\"button\": \"Descargar Plantilla\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 625,
+      "cita": "accept=\".csv\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 38,
+      "cita": "\"title\": \"Asignar Columnas\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 336,
+      "cita": "export function adivinarMapeo("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 148,
+      "cita": "\"next\": \"Siguiente\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 34,
+      "cita": "\"changeFile\": \"Cambiar archivo\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 406,
+      "cita": "export function validateCSV("
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 103,
+      "cita": "\"valid\": \"✓ El CSV es válido y está listo para importar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 142,
+      "cita": "\"import\": \"Importar Menú\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 91,
+      "cita": "\"precios_one\": \"Cambia el precio de {{count}} modificador que ya tienes\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 144,
+      "cita": "\"importPrecios_other\": \"Importar y cambiar {{count}} precios\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 141,
+      "cita": "\"cancel\": \"Cancelar\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338
+    },
+    {
+      "permiso": "menu:import",
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 142
+    },
+    {
+      "permiso": "menu:import",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 7396
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Lo que la fila no trae no se manda",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 607
+    },
+    {
+      "ruta": "Celda vacía de etiquetas o alérgenos: no se toca",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 514
+    },
+    {
+      "ruta": "El SERVIDOR deja lo que no llega",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 2430
+    },
+    {
+      "ruta": "Las existencias no se importan",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 90
+    },
+    {
+      "ruta": "Reemplazar Todo apagado",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 77
+    },
+    {
+      "ruta": "Reemplazar Todo encendido",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 79
+    },
+    {
+      "ruta": "Problema: número dudoso",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 271
+    },
+    {
+      "ruta": "Problema: su texto",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 114
+    },
+    {
+      "ruta": "Problema: columnas que no entran",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 41
+    },
+    {
+      "ruta": "Problema: SKU repetido",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 113
+    },
+    {
+      "ruta": "Problema: columnas de más o de menos",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 110
+    },
+    {
+      "ruta": "El SERVIDOR pregunta antes de cambiar el precio de un modificador",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3675
+    },
+    {
+      "ruta": "La pantalla enseña la lista",
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 429
+    },
+    {
+      "ruta": "Problema: dos precios para el mismo modificador",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 166
+    },
+    {
+      "ruta": "Problema: su texto con los dos productos",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3526
+    },
+    {
+      "ruta": "Problema: una sola de las dos columnas",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 108
+    },
+    {
+      "ruta": "Problema: grupo sólo en una columna",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: grupo dos veces",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 118
+    },
+    {
+      "ruta": "Problema: grupo sin modificadores",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: alguien cambió un precio en medio",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 94
+    },
+    {
+      "ruta": "Problema: se salió de la página sin confirmar los precios",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 161
+    },
+    {
+      "ruta": "Exportar Avanzado escribe la marca del grupo",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 778
+    },
+    {
+      "ruta": "Y el tope de la opción",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 782
+    },
+    {
+      "ruta": "Un grupo que ya existe conserva lo suyo si el archivo no lo dice",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3471
+    },
+    {
+      "ruta": "Problema: tope en un grupo que no se repite",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 120
+    },
+    {
+      "ruta": "Problema: el mismo modificador con dos topes",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3531
+    },
+    {
+      "ruta": "Problema: el grupo se repite en un producto y en otro no",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3502
+    },
+    {
+      "ruta": "Problema: la caja no podría vender",
+      "archivo": "avoqado-server/src/services/menus/minimoDelGrupo.ts",
+      "linea": 57
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "El panel se usa en el navegador de la computadora."
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "local, base av-db-25-importar-d1 y av-db-25-menu-extras y av-db-25-d7articulo",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-columnas.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-previa.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/31-bueno-columnas.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/32-ida-vuelta-previa.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/4-pregunta.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/5-alguien-lo-cambio.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/1-plantilla-de-antes.png",
+      "docs/audit/2026-12-29-importar-extras-precio/recorrido/fotos/8-una-columna.png",
+      "docs/audit/2026-12-30-exportar-menu-con-repetir/fotos/nuevo-2-previa.png",
+      "docs/audit/2026-12-30-exportar-menu-con-repetir/fotos/tope-2-previa.png",
+      "docs/audit/2026-12-30-exportar-menu-con-repetir/fotos/rechazo-4-final.png",
+      "docs/audit/2026-12-30-exportar-menu-con-repetir/fotos/dos-reglas-distintas-no-entra.png"
+    ],
+    "filasCreadas": [],
+    "nota": "restaurante y spa; archivo exportado y vuelto a subir idéntico, números dudosos, columnas desconocidas; restaurante exportado con modificadores que se repiten y subido en otra sucursal, y un spa con la red lenta"
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -902,6 +902,20 @@ describe('extras con el precio ya por todas las piezas (reservas y delivery)', (
     expect(r.guardado.totalCents).toBe(23000)
   })
 
+  // hz:08bf421d:D1 · separada o juntada, la cuenta ya no trae la reserva: lo dice la marca del renglón (`marcaDeLoReservado`).
+  it('🔴 su renglón en una cuenta sin reserva: igual, y lo demás de esa cuenta no cambia', async () => {
+    const deLaCita = corte({ externalId: 'reserva:res-1:0' })
+    const r = await resultadoDe(orden(230, { items: [deLaCita] }))
+    expect(r.motivos).toEqual([])
+    expect(conceptos(r)).toEqual([
+      ['Corte', 2, 10000, 0],
+      ['Esmalte (Corte)', 2, 1500, 0],
+    ])
+    // Otro renglón de esa misma cuenta que coincide por casualidad (ver el control de la TPV) sigue detenido.
+    const casual = corte({ id: 'oi-otro', unitPrice: D(65), total: D(140), modifiers: [{ name: 'Esmalte', price: D(10), quantity: 1 }] })
+    expect((await resultadoDe(orden(370, { items: [deLaCita, casual] }))).motivos).toEqual(noCuadra)
+  })
+
   it('🔴 delivery: 2 platillos con 2 extras de $10 cada uno ⇒ 4 extras de $10', async () => {
     const item = corte({
       productName: 'Ensalada',

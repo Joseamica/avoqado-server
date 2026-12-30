@@ -77,6 +77,31 @@ describe('interpretarBusquedaDeClientes', () => {
   })
 })
 
+/** Quien no ve el contacto (hz:e255fb63:D1) sólo lo encuentra completo o por su terminación, nunca pedazo por pedazo. */
+describe('interpretarBusquedaDeClientes, sin ver el contacto', () => {
+  const de120 = `${'a'.repeat(110)}@correo.mx`
+  it.each<[string, unknown]>([
+    ['55 4345 3965', { kind: 'TELEFONO_COMPLETO', digits: '5543453965' }],
+    ['+52 1 55 4345 3965', { kind: 'TELEFONO_COMPLETO', digits: '5543453965' }],
+    ['00525543453965', { kind: 'TELEFONO_COMPLETO', digits: '5543453965' }],
+    ['045 55 4345 3965', { kind: 'TELEFONO_COMPLETO', digits: '5543453965' }],
+    ['+1 415 555 0100', { kind: 'TELEFONO_COMPLETO', digits: '14155550100' }],
+    ['3965', { kind: 'TERMINACION', digits: '3965' }],
+    ['39 65', { kind: 'TERMINACION', digits: '3965' }],
+    ['43965', { kind: 'NADIE' }],
+    ['554345396', { kind: 'NADIE' }],
+    ['1234567890123456', { kind: 'NADIE' }],
+    ['Dany@Gmail.com', { kind: 'CORREO_COMPLETO', correo: 'dany@gmail.com' }],
+    [de120, { kind: 'CORREO_COMPLETO', correo: de120 }],
+    ['dany@', { kind: 'WORDS', words: ['dany@'], sinContacto: true }],
+    ['396', { kind: 'WORDS', words: ['396'], sinContacto: true }],
+    ['  ana   LÓPEZ ', { kind: 'WORDS', words: ['ana', 'lopez'], sinContacto: true }],
+    ['  ', null],
+  ])('%p', (entrada, esperado) => {
+    expect(interpretarBusquedaDeClientes(entrada, { sinContacto: true })).toEqual(esperado)
+  })
+})
+
 /**
  * 🔴 Revisión de S7, ronda 1: el texto se pliega en JS con `plegarTexto` (NFD, quita TODA marca, minúsculas) y la columna en
  * SQL con `translate(lower(col), de, a)`. Si los dos lados no pliegan igual, el nombre se busca escrito EXACTO y no aparece

@@ -41,6 +41,7 @@ jest.mock('@/services/whatsapp.service', () => ({ sendReceiptWhatsApp: jest.fn()
 import { VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '@tests/__helpers__/setup'
+import { ligaTomadaPorDefault } from '@tests/__helpers__/ligaTomada'
 import { chargeWithToken } from '@/controllers/sdk/tokenize.sdk.controller'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { createCheckoutSession as comprarPaquete } from '@/services/dashboard/creditPack.public.service'
@@ -63,6 +64,8 @@ import {
   finalizeVenueCheckout,
   getVenueCheckoutInfo,
 } from '@/services/dashboard/venueCheckout.service'
+
+ligaTomadaPorDefault()
 
 const MENSAJE = 'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.'
 const FRENADO = { statusCode: 400, code: 'VENUE_NOT_OPERATIONAL', message: MENSAJE }
@@ -267,7 +270,7 @@ describe.each(ENTRADAS)('%s', (_nombre, preparar, llamar, procesador) => {
 
 /** hz:5889992b:D1 · Las entradas que cobran con un canal YA guardado (en la liga o en la sesión). Las otras 3 buscan uno activo. */
 const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
-const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.'
+const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Comunícate con el negocio.'
 const CANAL_GUARDADO = ENTRADAS.filter(([nombre]) => nombre.startsWith('liga') || /Mercado Pago cobra|SDK/.test(nombre))
 
 describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llamar, procesador) => {

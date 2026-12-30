@@ -8,6 +8,7 @@ import * as saleVerificationService from '../../services/tpv/sale-verification.s
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
 import { sendReceiptWhatsApp } from '../../services/whatsapp.service'
+import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 
@@ -315,7 +316,7 @@ export async function sendPaymentReceipt(req: Request, res: Response, next: Next
   try {
     const venueId: string = req.params.venueId
     const paymentId: string = req.params.paymentId
-    const { recipientEmail } = req.body
+    const { recipientCustomerId } = req.body
 
     // Verify that the payment exists and belongs to the venue
     const payment = await prisma.payment.findFirst({
@@ -328,6 +329,8 @@ export async function sendPaymentReceipt(req: Request, res: Response, next: Next
     if (!payment) {
       throw new NotFoundError('Payment not found or does not belong to this venue')
     }
+
+    const recipientEmail = req.body.recipientEmail || (await contactoParaElRecibo(venueId, recipientCustomerId, 'email'))
 
     // Generate (or update) the receipt with the recipient email
     const receipt = await receiptDashboardService.generateAndStoreReceipt(paymentId, recipientEmail)
@@ -356,7 +359,7 @@ export async function sendPaymentReceiptWhatsApp(req: Request, res: Response, ne
   try {
     const venueId: string = req.params.venueId
     const paymentId: string = req.params.paymentId
-    const { recipientPhone } = req.body
+    const { recipientCustomerId } = req.body
 
     // Verify that the payment exists and belongs to the venue
     const payment = await prisma.payment.findFirst({
@@ -369,6 +372,8 @@ export async function sendPaymentReceiptWhatsApp(req: Request, res: Response, ne
     if (!payment) {
       throw new NotFoundError('Payment not found or does not belong to this venue')
     }
+
+    const recipientPhone = req.body.recipientPhone || (await contactoParaElRecibo(venueId, recipientCustomerId, 'phone'))
 
     // Generate (or retrieve) the receipt
     const receipt = await receiptDashboardService.generateAndStoreReceipt(paymentId)

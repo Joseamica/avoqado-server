@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 66d51017b94826619a2ab75f32d11153e80c789d
+sourceRef: cbac5959465fd53fb3300ed2be7b019f6a80e8b0
 keywords:
   - mi ronda quedó en otra cuenta
   - abrir mesa
@@ -23,6 +23,8 @@ keywords:
   - se borraron los productos de la mesa
   - la ronda salió doble
   - productos repetidos en la cuenta
+  - se puso un descuento
+  - no se puso la hora feliz
   - la mesa sale libre y ya la abrí
   - mesa abierta sin internet
   - me equivoqué de producto antes de enviar
@@ -63,6 +65,8 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 ## Problemas frecuentes
 
 - Te equivocaste antes de enviar: en la cuenta, en *Por enviar*, cambia la cantidad con − y + o toca *Quitar*. Lo ya enviado a cocina no se cambia ahí. En versiones anteriores no se puede corregir: sal de la mesa con *Descartar y salir* y captura otra vez.
+- Un producto entró con un descuento que no pusiste, como «Hora feliz (20 %) −$10.00»: desde la versión 2.25.4, el que el dueño marcó para la caja se pone solo, con y sin internet, y no pide permiso ni PIN. Antes de enviar, en *Por enviar*, *Quitar* lo quita y *Volver a poner* lo regresa; para quitar ese producto, toca *Quitar producto*. Ya enviado, se quita al cobrar la mesa.
+- No se puso la hora feliz: cuenta la hora en que agregas el producto. Lo que ya estaba conserva su descuento aunque se acabe la hora; lo que agregas después entra a precio normal. Si el dueño lo acaba de crear, vuelve a abrir el menú de la mesa con internet.
 - «Cuenta de …. Sólo puedes verla.» o «Cuenta de …. Puedes cobrarla, no cambiarla.» (en versiones anteriores, «Mesa de … — solo lectura»): la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende.
 - Cuentas con nombre, sin mesa (la barra): en *Mesas*, toca la pestaña *Sin mesa*. Ahí salen las abiertas, y *Abrir cuenta* abre una nueva: escribe el *Nombre (opcional)* y toca cuántas personas son. Para cambiarlo después, en la cuenta toca *Más acciones* (los tres puntos de arriba) y *Nombre y personas*; en versiones anteriores a la 2.25.1 el nombre sólo se pone ahí.
 - En *Sin mesa* un lugar dice «2 cuentas»: dos aparatos abrieron una cuenta ahí al mismo tiempo. Tócalo y elige la tuya por su nombre. Si una quedó en $0.00 y sin productos, cancélala desde *Más acciones*.

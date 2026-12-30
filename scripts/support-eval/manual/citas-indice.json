@@ -292,7 +292,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -308,7 +308,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -336,11 +336,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -352,17 +352,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoDeEfectivo.kt": [
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -370,7 +370,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -380,7 +380,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -396,7 +396,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -436,7 +436,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -444,7 +444,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -454,11 +454,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -478,11 +478,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -508,11 +508,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -536,11 +536,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -576,11 +576,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -588,11 +588,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -602,17 +602,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt": [
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -632,7 +632,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -690,11 +690,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -702,11 +702,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -1176,11 +1176,11 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -1324,11 +1324,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -3530,11 +3530,11 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -3706,11 +3706,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -4612,7 +4612,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -4632,7 +4632,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -4683,6 +4683,10 @@
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
       },
       {
+        "pagina": "android/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
         "pagina": "android/cobro/cobrar-en-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4705,6 +4709,10 @@
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+      },
+      {
+        "pagina": "windows/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",
@@ -5349,6 +5357,16 @@
       {
         "pagina": "windows/reportes/dia-de-negocio",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
@@ -7564,11 +7582,11 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -7712,11 +7730,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -9658,11 +9676,11 @@
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -9878,11 +9896,11 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
-        "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -10251,6 +10269,16 @@
       {
         "pagina": "windows/clientes/crear-cliente",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/dashboard/descuentoEnLaCaja/aparatos.service.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/envioDelCorreoDeLaOrden.ts": [
@@ -10997,6 +11025,24 @@
         "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -11129,12 +11175,20 @@
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
@@ -11596,7 +11650,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -11656,7 +11710,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -11722,7 +11776,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
+        "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -11869,10 +11923,16 @@
         "sourceRef": "7439ca8460f0b659f28fe074c753f55b96c72d58"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/data/local/ReglasDeCaja.kt": [
+      {
+        "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/data/network/PermisoRequerido.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/data/workers/PaymentSyncWorker.kt": [
@@ -11883,6 +11943,12 @@
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/AmountInputBottomSheet.kt": [
@@ -11929,6 +11995,20 @@
       {
         "pagina": "tpv/cobro/cobrar-en-efectivo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DescuentoAutomatico.kt": [
+      {
+        "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/SettingsBottomSheet.kt": [
@@ -12020,7 +12100,7 @@
       },
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/mensajes/leer-mensajes",
@@ -12060,7 +12140,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
@@ -12128,7 +12208,7 @@
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -12148,7 +12228,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -12164,7 +12244,7 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -12220,7 +12300,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -12291,34 +12371,38 @@
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt": [
       {
+        "pagina": "tpv/configuracion/activar-la-terminal",
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
+      },
+      {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/components/ActivationQrScannerScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
@@ -12334,7 +12418,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
@@ -12377,6 +12461,10 @@
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/model/CartState.kt": [
       {
+        "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
         "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
         "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd"
       }
@@ -12392,17 +12480,17 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
@@ -12410,35 +12498,39 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -12452,7 +12544,7 @@
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
@@ -12460,13 +12552,13 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -12478,31 +12570,37 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/data/CuentasPorSubir.kt": [
+      {
+        "pagina": "tpv/cobro/cuentas-por-cobrar",
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarViewModel.kt": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/TpvMessageViewModel.kt": [
@@ -12594,7 +12692,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -12606,7 +12704,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -12720,7 +12818,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
@@ -13126,7 +13224,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -13222,7 +13320,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/CuentasSinSubir.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/PendingRoundCart.kt": [
+      {
+        "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/SaldoDeMesaSinRed.kt": [
@@ -13232,7 +13336,7 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/separar-cuenta",
@@ -13242,7 +13346,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -13258,7 +13362,7 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -13280,7 +13384,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/api/TablesApiService.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt": [
@@ -13292,23 +13396,23 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/PrecioQueVioElCliente.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/DiningTable.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -13317,6 +13421,12 @@
       {
         "pagina": "tpv/mesas/mover-mesa",
         "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/OrderDetail.kt": [
+      {
+        "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/TableTimeColors.kt": [
@@ -13352,7 +13462,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/HojaDeMesas.kt": [
@@ -13398,7 +13508,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/separar-cuenta",
@@ -13408,7 +13518,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineViewModel.kt": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/separar-cuenta",
@@ -13434,7 +13544,7 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -13456,25 +13566,25 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableMenuViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -13483,6 +13593,10 @@
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
         "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+      },
+      {
+        "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -13504,7 +13618,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -13530,7 +13644,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -13552,7 +13666,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -13646,7 +13760,7 @@
     "avoqado-tpv:avoqado-server/src/controllers/tpv/discount.tpv.controller.ts": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -13670,7 +13784,7 @@
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
@@ -13708,7 +13822,7 @@
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
@@ -13720,7 +13834,7 @@
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
-        "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/cancelar-cuenta",
@@ -13732,7 +13846,7 @@
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -13760,7 +13874,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
@@ -13793,10 +13907,24 @@
         "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/dashboard/descuentoEnLaCaja/aparatos.service.ts": [
+      {
+        "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      },
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/discountEngine.service.ts": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
@@ -13968,13 +14096,13 @@
     "avoqado-tpv:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
-        "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -14018,7 +14146,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts": [
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/no-instrument-resolution.service.ts": [
@@ -14030,7 +14158,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/order.tpv.service.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
+        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/shift.tpv.service.ts": [
@@ -14600,7 +14728,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -14632,7 +14760,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
@@ -14641,6 +14769,10 @@
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
+      },
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -14653,6 +14785,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -14822,7 +14958,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -15190,7 +15326,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/descansoCorregido.service.ts": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
@@ -15263,6 +15399,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/order.dashboard.service.ts": [
@@ -15304,7 +15444,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -15314,7 +15454,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/rawMaterialPresentation.service.ts": [
@@ -15566,7 +15706,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/inventory/inventoryPosting.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
@@ -15637,6 +15777,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/menus/minimoDelGrupo.ts": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
@@ -16109,6 +16255,12 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/lugaresReservados.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
@@ -16546,7 +16698,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -16598,7 +16750,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -16629,6 +16781,10 @@
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
@@ -16647,6 +16803,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -16875,6 +17035,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/components/menu/MenuImportDialog.tsx": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
+      }
+    ],
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
@@ -16906,7 +17072,11 @@
     "avoqado-web-dashboard:src/config/sector-terminology.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
+      },
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -16927,6 +17097,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
@@ -17056,7 +17230,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -17162,7 +17336,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -17334,7 +17508,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -17382,7 +17556,11 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
+      },
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -17405,6 +17583,10 @@
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
+      },
+      {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
@@ -17415,6 +17597,12 @@
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/menuImport.json": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
@@ -17876,7 +18064,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -18150,13 +18338,13 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/Descansos.tsx": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
@@ -18642,7 +18830,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/CreateRecipeWizard.tsx": [
@@ -18789,6 +18977,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Menus/Menus.tsx": [
@@ -18843,6 +19035,12 @@
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/components/ListaDeTextosField.tsx": [
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -18861,6 +19059,12 @@
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/fichaDelProducto.ts": [
+      {
+        "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
@@ -18868,7 +19072,11 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
+      },
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -20046,7 +20254,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "553e2c1be6ee5916e91dd386955b5d36455dd351"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -20271,6 +20479,16 @@
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/menuImport.service.ts": [
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [

@@ -223,19 +223,17 @@ export async function setTicketLineQuantity(req: Request, res: Response, next: N
 
 export async function materialize(req: Request, res: Response, next: NextFunction) {
   try {
+    const renglones: any[] = Array.isArray(req.body?.normalItems) ? req.body.normalItems : []
     const checkout = await service.materializeAreaTicketCheckout(req.params.venueId, req.params.sessionId, {
       idempotencyKey: idempotencyKey(req),
       deviceUid: deviceUid(req),
       staffId: staffId(req),
       normalItems: req.body?.normalItems,
       // Los snapshots previos no se vuelven a autorizar ni calcular: sólo las nuevas líneas de catálogo de la caja.
-      canCompItems:
-        Array.isArray(req.body?.normalItems) &&
-        req.body.normalItems.some((item: any) => !!item.discountId) &&
-        (await tienePermisoEnVenue(req, 'orders:comp')),
+      canCompItems: renglones.some(item => !!item?.discountId || !!item?.isCortesia) && (await tienePermisoEnVenue(req, 'orders:comp')),
       aprobacionDelDescuento: await aprobacionPorPermisoPropio(
         req,
-        Array.isArray(req.body?.normalItems) && req.body.normalItems.some((item: any) => !!item.discountId),
+        renglones.some(item => !!item?.discountId || item?.adjustedUnitPrice != null),
       ),
       performedBy: req.authContext?.userId,
       source: origenDelCobro(req.body?.source),
