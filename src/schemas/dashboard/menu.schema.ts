@@ -768,6 +768,9 @@ export type BulkUpdateProductsDto = z.infer<typeof BulkUpdateProductsSchema>['bo
 export const ImportMenuSchema = z.object({
   body: z.object({
     mode: z.enum(['merge', 'replace']).default('merge'),
+    // La marca de la lista de precios de modificadores que la persona ya vio y aceptó; '' = ninguna (hz:2cf27d4c:D2). Un panel que no la
+    // manda sigue como siempre.
+    modifierPricesSeen: z.string().max(64).optional(),
     categories: z.array(
       z.object({
         name: z.string().min(1),
@@ -816,14 +819,14 @@ export const ImportMenuSchema = z.object({
             modifierGroups: z
               .array(
                 z.object({
-                  name: z.string().min(1),
+                  name: z.string().trim().min(1),
                   required: z.boolean(),
                   allowMultiple: z.boolean(),
                   minSelections: z.number().nonnegative(),
                   maxSelections: z.number().nonnegative().nullable(),
                   modifiers: z.array(
                     z.object({
-                      name: z.string().min(1),
+                      name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
                     }),
                   ),
