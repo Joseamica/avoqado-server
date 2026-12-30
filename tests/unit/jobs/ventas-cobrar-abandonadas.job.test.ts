@@ -255,6 +255,9 @@ describe('VentasCobrarAbandonadasJob', () => {
     ]) {
       expect({ pieza, presente: sql.includes(pieza) }).toEqual({ pieza, presente: true })
     }
+    // Una sola vez: si la rama de la TPV vuelve a exigir «sin cliente» por su cuenta, la que nadie cobró se queda para siempre.
+    expect(sql.split(`o."customerId" IS NULL`)).toHaveLength(2)
+    expect(sql.split(`"OrderCustomer"`)).toHaveLength(2)
     // Ninguna solicitud del POS, ni siquiera la rechazada (Codex r3 #4): sin excepción de lápidas.
     expect(sql).not.toContain('REJECTED_')
     // Sin llave NO es de Cobrar: la cuenta que nace al separar, cripto, una reserva (Codex r4 #1).
