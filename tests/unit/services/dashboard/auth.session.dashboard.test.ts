@@ -223,6 +223,8 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
     })
 
     it('con una suspendida y una que opera entra a la que opera; con sólo la suspendida, a ésa', async () => {
+      mockPrisma.staffVenue.findMany = jest.fn().mockResolvedValue([]) // con dos sucursales se pregunta a cuál panel entra
+      mockPrisma.venue = { ...mockPrisma.venue, findMany: jest.fn().mockResolvedValue([]) }
       const base = staffConVenue()
       const suspendida = { ...base.venues[0], venueId: 'venue-s', venue: { ...base.venues[0].venue, id: 'venue-s', status: 'SUSPENDED' } }
       mockPrisma.staff.findUnique = jest.fn().mockResolvedValue({ ...base, venues: [suspendida, base.venues[0]] })

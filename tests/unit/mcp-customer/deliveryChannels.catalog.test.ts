@@ -21,7 +21,9 @@ jest.mock('@/utils/prismaClient', () => ({
     printStation: { findMany: jest.fn().mockResolvedValue([{ id: 'st1', active: true, sendsComanda: true }]) },
   },
 }))
-jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: (v: string) => ({ venueId: v }), requirePermission: jest.fn() }) }))
+jest.mock('@/mcp/guard', () => ({
+  createGuard: () => ({ tienePermiso: () => true, venueFilter: (v: string) => ({ venueId: v }), requirePermission: jest.fn() }),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/mcp/requireWriteScopeAlways', () => ({ requireWriteScopeAlways: jest.fn() }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
@@ -77,7 +79,11 @@ describe('impresión del delivery por el catálogo real', () => {
 
   it('confirm + token + mismos argumentos escribe una vez', async () => {
     const p = await call('set_delivery_channel_printing', args)
-    const r = await call('set_delivery_channel_printing', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+    const r = await call('set_delivery_channel_printing', {
+      ...p.confirmationArguments,
+      confirm: true,
+      confirmationToken: p.confirmationToken,
+    })
     expect(r.ok).toBe(true)
     expect(mockUpdate).toHaveBeenCalledTimes(1)
   })

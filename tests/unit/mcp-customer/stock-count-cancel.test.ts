@@ -13,7 +13,11 @@ jest.mock('@/services/mobile/inventory.mobile.service', () => ({ cancelStockCoun
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLogAction(...(a as [])) }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v: string) => ({ venueId: { in: [v] } }), requirePermission: mockRequirePermission }),
+  createGuard: () => ({
+    tienePermiso: () => true,
+    venueFilter: (v: string) => ({ venueId: { in: [v] } }),
+    requirePermission: mockRequirePermission,
+  }),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

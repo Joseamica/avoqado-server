@@ -54,6 +54,7 @@ jest.mock('@/mcp/directory/catalog', () => {
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...args: unknown[]) => mockAudit(...(args as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (venueId?: string) => {
       if (venueId !== 'v1' && venueId !== 'v2') throw new Error('out of scope')
       return { venueId: { in: [venueId] } }

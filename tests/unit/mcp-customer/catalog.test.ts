@@ -13,7 +13,11 @@ async function connected(scopes: string[], profile: 'manual' | 'directory' = 'ma
   const client = new Client({ name: 'test', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
   instrumentTools(server, { staffId: 's', org: 'o' })
-  configureToolCatalog(server, { staffId: 's', activeOrg: 'o', scopes } as McpScope, profile)
+  configureToolCatalog(
+    server,
+    { staffId: 's', activeOrg: 'o', scopes, allowedVenueIds: ['v'], perVenueAccess: new Map() } as unknown as McpScope,
+    profile,
+  )
   const read = jest.fn(async ({ mode }: { mode?: string }) =>
     text(
       mode === 'error'

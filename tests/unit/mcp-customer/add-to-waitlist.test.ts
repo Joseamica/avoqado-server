@@ -36,6 +36,7 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (v?: string) => {
       if (v === 'foreign') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: [v ?? 'v1'] } }

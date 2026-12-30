@@ -8,7 +8,13 @@ import { text } from '@/mcp/respond'
 
 async function fixture(staffId = 'staff', org = 'org', versioned = false) {
   const server = new McpServer({ name: 'confirmation-test', version: '1' })
-  configureToolCatalog(server, { staffId, activeOrg: org, scopes: ['mcp:read', 'mcp:write'] } as McpScope)
+  configureToolCatalog(server, {
+    staffId,
+    activeOrg: org,
+    scopes: ['mcp:read', 'mcp:write'],
+    allowedVenueIds: ['centro'],
+    perVenueAccess: new Map(),
+  } as unknown as McpScope)
   const write = jest.fn()
   server.tool(
     'set_menu_item_price',

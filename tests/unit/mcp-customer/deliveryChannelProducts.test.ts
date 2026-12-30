@@ -26,7 +26,11 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v: string) => ({ venueId: v }), requirePermission: (...a: unknown[]) => mockPermission(...a) }),
+  createGuard: () => ({
+    tienePermiso: () => true,
+    venueFilter: (v: string) => ({ venueId: v }),
+    requirePermission: (...a: unknown[]) => mockPermission(...a),
+  }),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/mcp/requireWriteScopeAlways', () => ({ requireWriteScopeAlways: jest.fn() }))

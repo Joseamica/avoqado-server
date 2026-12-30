@@ -57,6 +57,7 @@ jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (v?: string) => {
       if (v && !['v1', 'v2', mockVenueCuid].includes(v)) throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }

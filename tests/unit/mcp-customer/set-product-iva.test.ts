@@ -28,6 +28,7 @@ jest.mock('@/services/dashboard/menu.dashboard.service', () => ({ createMenuCate
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }),
     requirePermission: (...a: unknown[]) => mockPermiso(...(a as [])),
   }),
