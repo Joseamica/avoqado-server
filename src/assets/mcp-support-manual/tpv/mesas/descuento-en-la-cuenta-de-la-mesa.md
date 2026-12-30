@@ -29,6 +29,7 @@ keywords:
   - requiere autorización de gerente
   - cortesía en gris
   - no me deja dar la cortesía
+  - quité la cortesía y no volvió su descuento
   - no pudimos confirmar el descuento
   - descuento guardado y luego rechazado
   - acciones rechazadas descuento
@@ -57,6 +58,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 ## Problemas frecuentes
 
 - Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla). Pídela a tu gerente.
+- Si diste de cortesía un producto que ya tenía descuento y te arrepientes, toca *Quitar* junto a la cortesía: vuelve a costar lo mismo que antes, con su descuento, aunque la promoción ya haya terminado. Los puntos y el premio de sellos no vuelven solos: al dar la cortesía se le regresaron al cliente, y se canjean otra vez.
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
 - Si un descuento con *Compra mínima* no sale en la lista, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
 - Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
