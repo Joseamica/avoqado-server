@@ -125,4 +125,33 @@ describe('previewRateCorrection', () => {
     expect(r.costStructureAvailable).toBe(true) // because newProviderRates provided
     expect(r.afterFeeTotal).toBeCloseTo(55, 6)
   })
+
+  it('un reembolso regresa su cuota fija según lo cobrado en su original, aunque el original esté fuera del rango; y no cuenta como margen negativo', async () => {
+    const tarjeta = { method: PaymentMethod.CREDIT_CARD, cardBrand: CardBrand.VISA, tipAmount: '0' }
+    const reembolso = (id: string, amount: string, original: string) => ({
+      ...tarjeta,
+      id,
+      amount,
+      type: 'REFUND',
+      processorData: { originalPaymentId: original },
+      feeAmount: '0',
+    })
+    ;(prisma.payment.findMany as jest.Mock)
+      .mockResolvedValueOnce([reembolso('total', '-1000', 'o1'), reembolso('parcial', '-400', 'o2')])
+      .mockResolvedValueOnce([
+        { id: 'o1', amount: '900', tipAmount: '100' },
+        { id: 'o2', amount: '1000', tipAmount: '0' },
+      ])
+    ;(prisma.transactionCost.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValue(null)
+    const r = await previewRateCorrection({
+      venueId: 'v1',
+      accountType: 'PRIMARY',
+      newVenueRates: { ...newVenueRates, fixedFeePerTransaction: 4 },
+      missingCostMode: 'FIX_PAYMENT_ONLY',
+    })
+    expect(r.afterFeeTotal).toBeCloseTo(-(55 + 4) - 22, 6)
+    expect(r.negativeMarginCount).toBe(0)
+    expect((prisma.payment.findMany as jest.Mock).mock.calls[1][0].where).toEqual({ venueId: 'v1', id: { in: ['o1', 'o2'] } })
+  })
 })

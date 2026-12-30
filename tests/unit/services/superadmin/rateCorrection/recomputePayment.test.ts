@@ -64,3 +64,47 @@ describe('recomputePaymentEconomics', () => {
     expect(r.after.feeAmount).toBeCloseTo(40, 6)
   })
 })
+
+// hz:1764cda1:D3: con 3 % + $4, devolver $100 dejaba un CARGO de $1.00 (−3 + 4) en vez de regresar $7.00.
+describe('reembolso: la cuota fija se regresa si fue total y no se toca si fue parcial (la regla de createRefundTransactionCost)', () => {
+  const tarifa = { ...venuePricing, creditRate: 0.03, fixedFeePerTransaction: 4 }
+  const costo = { ...venuePricing, creditRate: 0.02, fixedFeePerTransaction: undefined, fixedCostPerTransaction: 1 }
+  const reembolso = (amount: string, tipAmount = '0', processorData: unknown = { originalPaymentId: 'cobro' }): any => ({
+    type: 'REFUND',
+    amount,
+    tipAmount,
+    method: PaymentMethod.CREDIT_CARD,
+    cardBrand: CardBrand.VISA,
+    processorData,
+  })
+  const cobrado = (total: number) => new Map([['cobro', total]])
+
+  it('total: regresa el porcentaje y la cuota fija, del negocio y del proveedor', () => {
+    const { after } = recomputePaymentEconomics(reembolso('-100'), tarifa, costo, cobrado(100))
+    expect([after.venueChargeAmount, after.venueFixedFee, after.feeAmount, after.netAmount]).toEqual([-3, -4, -7, -93])
+    expect([after.providerCostAmount, after.providerFixedFee, after.grossProfit]).toEqual([-2, -1, -4])
+    expect(after.profitMargin).toBeCloseTo(4 / 7, 10)
+  })
+
+  it('total con propina que en flotante no suma exacto (56.90 + 5.69 = 62.59)', () => {
+    expect(recomputePaymentEconomics(reembolso('-56.9', '-5.69'), tarifa, costo, cobrado(62.59)).after.venueFixedFee).toBe(-4)
+  })
+
+  it('parcial: sólo el porcentaje de lo devuelto', () => {
+    const { after } = recomputePaymentEconomics(reembolso('-40'), tarifa, costo, cobrado(100))
+    expect(after.venueFixedFee).toBeCloseTo(0, 10)
+    expect(after.providerFixedFee).toBeCloseTo(0, 10)
+    expect(after.feeAmount).toBeCloseTo(-1.2, 10)
+    expect(after.netAmount).toBeCloseTo(-38.8, 10)
+  })
+
+  it('si no se sabe de qué cobro es, no se inventa que fue total', () => {
+    expect(recomputePaymentEconomics(reembolso('-100', '0', null), tarifa, costo, new Map()).after.feeAmount).toBeCloseTo(-3, 10)
+    expect(recomputePaymentEconomics(reembolso('-100'), tarifa, costo, new Map()).after.feeAmount).toBeCloseTo(-3, 10)
+  })
+
+  it('un cobro sigue pagando su cuota fija', () => {
+    const cobro = { ...reembolso('100'), type: 'REGULAR' }
+    expect(recomputePaymentEconomics(cobro, tarifa, costo, cobrado(100)).after.feeAmount).toBe(7)
+  })
+})

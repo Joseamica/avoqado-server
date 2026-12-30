@@ -7,7 +7,13 @@ import {
   createVenuePricingStructure,
 } from '@/services/superadmin/venuePricing.service'
 import { findActiveProviderCostStructure } from '@/services/payments/transactionCost.service'
-import { previewRateCorrection, recomputePaymentEconomics, partirPorProtocolo, PreviewArgs } from './rateCorrectionPreview'
+import {
+  previewRateCorrection,
+  recomputePaymentEconomics,
+  partirPorProtocolo,
+  cobradoEnLosOriginales,
+  PreviewArgs,
+} from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
 import { buildScopeWhere, correccionesHechas, unaCorreccionALaVez } from './rateCorrectionScope'
@@ -161,6 +167,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       where: buildScopeWhere({ venueId: args.venueId, merchantAccountId, dateFrom: args.dateFrom, dateTo: args.dateTo }),
       select: {
         id: true,
+        type: true,
         amount: true,
         tipAmount: true,
         method: true,
@@ -176,9 +183,10 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const { corregibles: payments, excluidos: excluidosPrevios } = await partirPorProtocolo(enAlcance)
 
     const paymentIds = payments.map(p => p.id)
-    const [existingCosts, existingVts] = await Promise.all([
+    const [existingCosts, existingVts, cobrado] = await Promise.all([
       prisma.transactionCost.findMany({ where: { paymentId: { in: paymentIds } } }),
       prisma.venueTransaction.findMany({ where: { paymentId: { in: paymentIds } } }),
+      cobradoEnLosOriginales(args.venueId, payments),
     ])
     const costByPayment = new Map(existingCosts.map(c => [c.paymentId, c]))
     const vtByPayment = new Map(existingVts.map(v => [v.paymentId, v]))
@@ -193,7 +201,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const costCreates: Array<Record<string, unknown>> = []
 
     for (const p of payments) {
-      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider)
+      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider, cobrado)
       const beforeFee = parseFloat(p.feeAmount.toString())
       estimatedImpact += after.feeAmount - beforeFee
 
