@@ -2400,6 +2400,7 @@ export interface ImportMenuData {
           name: string
           price: number
           maxQuantity?: number | null
+          durationMin?: number // minutos que suma a la cita. Ausente = no se toca (hz:15ec4b14:D16)
         }[]
       }[]
       // Variantes (bloque 5, V8): con PRODUCT_VARIANTS, la fila es una talla de esta familia (MANUAL). `key` = identidad entre
@@ -2813,6 +2814,7 @@ type OpcionGuardada = {
   nombre: string
   name: string
   price: Prisma.Decimal
+  durationMin: number | null
   active: boolean
   isDemo: boolean
 }
@@ -2823,12 +2825,16 @@ type OpcionPedida = {
   name: string
   precio: number
   maxQuantity?: number | null
+  durationMin?: number
   donde: string
   veces: number
 }
 
 const hastaCuantas = (tope?: number | null) =>
   tope ? `hasta ${tope} ${tope === 1 ? 'vez' : 'veces'}` : tope === null ? 'sin tope' : 'sin decir cuántas veces'
+
+const cuantosMinutos = (minutos?: number) =>
+  minutos === undefined ? 'no dice cuántos minutos' : `suma ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}`
 
 /** Lo que «combinar» le cambiaría de precio a un modificador que ya existe (hz:2cf27d4c:D2). */
 type PrecioPorConfirmar = { id: string; grupo: string; extra: string; precio: number; precioDelArchivo: number; productos: number }
@@ -2873,7 +2879,7 @@ async function gruposDelArchivo(
   // Y sus opciones: desde aquí nadie les cambia el nombre ni el precio hasta terminar (Codex r6 #5 y r7 #3). D17: «combinar» ignora las
   // archivadas (quitar ya no las destruye) y crea otra con el precio del archivo; «reemplazar» sí las reusa.
   const opciones = await tx.$queryRaw<OpcionGuardada[]>`
-    SELECT "id", "groupId", btrim("name", ${ESPACIOS}) AS "nombre", "name", "price", "active", "isDemo" FROM "Modifier"
+    SELECT "id", "groupId", btrim("name", ${ESPACIOS}) AS "nombre", "name", "price", "durationMin", "active", "isDemo" FROM "Modifier"
     WHERE "groupId" = ANY(${grupos.map(g => g.id)}) AND ("active" OR ${mode === 'replace'})
     ORDER BY "id" FOR NO KEY UPDATE`
   for (const o of opciones) {
@@ -3505,7 +3511,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
               // Sus opciones: aquí sólo se juntan
               const enEstaFila = new Map<string, number>()
-              for (const { name, price: delArchivo, maxQuantity } of groupData.modifiers) {
+              for (const { name, price: delArchivo, maxQuantity, durationMin } of groupData.modifiers) {
                 const price = new Prisma.Decimal(delArchivo).toDecimalPlaces(2).toNumber() // como lo guarda la base
                 const clave = JSON.stringify([modifierGroup.id, name.trim()])
                 const veces = (enEstaFila.get(clave) ?? 0) + 1
@@ -3518,6 +3524,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     name,
                     precio: price,
                     maxQuantity,
+                    durationMin,
                     donde: donde(productData),
                     veces,
                   })
@@ -3530,6 +3537,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   modificadoresMalos.add(
                     `«${name}» del grupo «${groupData.name}» se puede repetir ${hastaCuantas(ya.maxQuantity)} en ${ya.donde} y ` +
                       `${hastaCuantas(maxQuantity)} en ${donde(productData)}: escríbelo igual en los dos, o ponle otro nombre al grupo en uno`,
+                  )
+                else if (ya.durationMin !== durationMin)
+                  modificadoresMalos.add(
+                    `«${name}» del grupo «${groupData.name}» ${cuantosMinutos(ya.durationMin)} en ${ya.donde} y ` +
+                      `${cuantosMinutos(durationMin)} en ${donde(productData)}: escríbelo igual en los dos, o ponle otro nombre al grupo en uno`,
                   )
                 else ya.veces = Math.max(ya.veces, veces)
               }
@@ -3554,7 +3566,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               })
             ).map(g => g.id),
       )
-      for (const [clave, { groupId, grupo, name, precio, maxQuantity, veces }] of pedidas) {
+      for (const [clave, { groupId, grupo, name, precio, maxQuantity, durationMin, veces }] of pedidas) {
         const iguales = (guardadas.get(clave) ?? []).sort(
           (a, b) =>
             Number(b.active) - Number(a.active) ||
@@ -3564,11 +3576,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         // Un panel viejo no pregunta por el precio: si ya existe una, crear la repetida dejaría dos con precios distintos (Codex r11 #2).
         const deseadas = data.mode === 'merge' && vista === undefined && iguales.length ? iguales.length : veces
         for (let faltan = deseadas - iguales.length; faltan > 0; faltan--) {
-          const creada = await tx.modifier.create({ data: { groupId, name, price: precio, maxQuantity } })
+          const creada = await tx.modifier.create({ data: { groupId, name, price: precio, maxQuantity, durationMin } })
           extrasDelArchivo.add(creada.id)
           modifiersCreated++
         }
-        for (const [i, { id, name: extra, price: hoy, active, isDemo }] of iguales.entries()) {
+        for (const [i, { id, name: extra, price: hoy, durationMin: minutosDeHoy, active, isDemo }] of iguales.entries()) {
           const seQueda = i < veces
           const cambia = Number(hoy) !== precio
           if (data.mode === 'replace') {
@@ -3590,6 +3602,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             ...(cambia && (data.mode === 'replace' || vista !== undefined) ? { price: precio } : {}),
             ...(isDemo && seQueda ? { isDemo: false } : {}),
             ...(data.mode === 'replace' && seQueda && maxQuantity !== undefined ? { maxQuantity } : {}),
+            // «Combinar» no cambia los minutos que ya tiene, pero sí los pone si no tenía: así se repara una sucursal que se copió cuando el
+            // archivo no los traía (hz:15ec4b14:D16).
+            ...(durationMin !== undefined && (data.mode === 'replace' ? seQueda : minutosDeHoy === null) ? { durationMin } : {}),
           }
           if (Object.keys(cambios).length) await tx.modifier.update({ where: { id }, data: cambios })
         }

@@ -844,6 +844,7 @@ export const ImportMenuSchema = z.object({
                       name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
                       maxQuantity: z.number().int().min(1).max(99).nullable().optional(),
+                      durationMin: z.number().int().min(1).max(480).optional(), // ausente = no se toca (hz:15ec4b14:D16)
                     }),
                   ),
                 }),
