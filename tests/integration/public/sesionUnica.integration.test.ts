@@ -246,7 +246,7 @@ it.each([
     'post',
     '/venues/:venueSlug/reservations/:cancelSecret/reschedule',
     [
-      'reservaLimit',
+      'cambioLimit',
       'resolveVenueBySlug',
       'authenticateCustomerOptional',
       'activarReservasSiFalta',
@@ -323,7 +323,7 @@ it.each([
   ['post', '/venues/:venueSlug/auth/otp/request', ['otpRequestLimit', 'validateRequest', 'otpAuthController.requestOtp']],
   ['post', '/venues/:venueSlug/auth/otp/verify', ['otpAccessLimit', 'validateRequest', 'otpAuthController.verifyOtp']],
   ['post', '/venues/:venueSlug/auth/session/nueva-ficha', ['otpAccessLimit', 'validateRequest', 'otpAuthController.crearFichaNueva']],
-  ['post', '/venues/:venueSlug/auth/google', ['authLimit', 'validateRequest', 'otpAuthController.entrarConGoogle']],
+  ['post', '/venues/:venueSlug/auth/google', ['otpAccessLimit', 'validateRequest', 'otpAuthController.entrarConGoogle']],
   [
     'post',
     '/venues/:venueSlug/customer/phone/request',

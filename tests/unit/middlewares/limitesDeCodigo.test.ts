@@ -95,7 +95,7 @@ describe('los limitadores del código viven en un solo módulo', () => {
   })
 
   // Founder, 16-nov («A: subir a 30»): alumnas SIN sesión llegan juntas por el WiFi del estudio (una IP). Pedir el código iba en
-  // `writeLimit` (5/min por IP) y verificarlo + crear la ficha en `authLimit` (10/min por IP, compartido con Google).
+  // `writeLimit` (5/min por IP) y verificarlo + crear la ficha en `authLimit` (10/min por IP).
   it('entrar con código lleva topes propios por IP: 30 códigos por minuto, y 60 para verificar y crear la ficha', () => {
     const rutas = fuente('routes/public.routes.ts')
     expect(rutas).toMatch(/const otpRequestLimit = rateLimit\(\{ windowMs: 60_000, max: 30, keyGenerator: porVisitante,/)
@@ -115,8 +115,8 @@ describe('los limitadores del código viven en un solo módulo', () => {
     expect(cadena('/venues/:venueSlug/customer/phone/request')).toMatch(
       /phone\/request',\s*writeLimit,\s*otpRequestLimit,\s*resolveVenueBySlug/,
     )
-    // Google no cambia: sigue en el tope compartido.
-    expect(cadena('/venues/:venueSlug/auth/google')).toMatch(/auth\/google',\s*authLimit,\s*validateRequest/)
+    // Google también sale de ese cupo (hz:fdfb76ce:D1): antes compartía los 10 de la contraseña.
+    expect(cadena('/venues/:venueSlug/auth/google')).toMatch(/auth\/google',\s*otpAccessLimit,/)
   })
 
   it('30 códigos pedidos en un minuto desde la misma IP pasan; el 31 recibe 429', async () => {

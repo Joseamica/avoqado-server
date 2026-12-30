@@ -419,7 +419,7 @@ describe('wiring — the gates are actually present in the route files (source r
   const consumerRoutesSrc = fs.readFileSync(path.resolve(__dirname, '../../../src/routes/consumer.routes.ts'), 'utf8')
 
   it.each([
-    [/'\/venues\/:venueSlug\/availability',\s*readLimit,\s*requireReservationsPlan,/, 'availability GET'],
+    [/'\/venues\/:venueSlug\/availability',\s*reservaReadLimit,\s*requireReservationsPlan,/, 'availability GET'],
     // Fase 0.B: venue → identidad opcional → plan. El orden importa (401 de identidad gana a 403 de plan).
     [
       /'\/venues\/:venueSlug\/reservations',\s*reservaLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
@@ -432,11 +432,11 @@ describe('wiring — the gates are actually present in the route files (source r
       'hold POST',
     ],
     [
-      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/availability',\s*readLimit,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/availability',\s*reservaReadLimit,\s*requireReservationsPlan,/,
       'reschedule availability GET',
     ],
     [
-      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/hold',\s*reservaLimit,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule\/hold',\s*cambioLimit,\s*requireReservationsPlan,/,
       'reschedule hold POST',
     ],
     [
@@ -444,7 +444,7 @@ describe('wiring — the gates are actually present in the route files (source r
       'pack checkout POST',
     ],
     // hz:cf6cbc51:D1: la cotización del cobro de la cita es parte del alta (el SERVIDOR calcula, la página enseña).
-    [/'\/venues\/:venueSlug\/reservations\/quote',\s*readLimit,\s*requireReservationsPlan,/, 'appointment quote POST'],
+    [/'\/venues\/:venueSlug\/reservations\/quote',\s*reservaReadLimit,\s*requireReservationsPlan,/, 'appointment quote POST'],
   ])('public.routes.ts gates the create surface: %s (%s)', fragment => {
     expect(publicRoutesSrc).toMatch(fragment)
   })
@@ -453,12 +453,12 @@ describe('wiring — the gates are actually present in the route files (source r
     expect((publicRoutesSrc.match(/^\s*requireReservationsPlan,$/gm) || []).length).toBe(7)
     // Manage-existing routes keep their original ungated chains.
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret\/cancel',\s*cancelLimit,\s*validateRequest/)
-    expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret',\s*readLimit,\s*validateRequest/)
+    expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret',\s*reservaReadLimit,\s*validateRequest/)
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/hold\/:holdId',\s*reservaLimit,\s*validateRequest/)
     // Fase 0.B: reschedule sigue SIN gate de plan (manage-existing), pero monta el resolver
     // y la identidad opcional para rechazar un Authorization presente e inválido.
     expect(publicRoutesSrc).toMatch(
-      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule',\s*reservaLimit,[^\n]*\n\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*validateRequest/,
+      /'\/venues\/:venueSlug\/reservations\/:cancelSecret\/reschedule',\s*cambioLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*validateRequest/,
     )
     // Fase 0.B: el balance exige sesión (dato de cuenta) pero sigue SIN gate de plan.
     expect(publicRoutesSrc).toMatch(
