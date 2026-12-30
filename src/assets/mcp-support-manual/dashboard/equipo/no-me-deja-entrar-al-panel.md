@@ -34,5 +34,5 @@ Si al entrar lees «Tu cuenta está activa», tu correo y tu contraseña están 
 - Si tienes un conjunto de permisos, manda el conjunto y no el puesto: ahí hay que marcar la casilla.
 - Para cambiar tu PIN o tu teléfono no necesitas el panel: toca *Mis datos y mi PIN* en esa misma pantalla.
 - El dueño y el administrador siempre entran: su casilla sale marcada y no se puede quitar.
-- Si eres el dueño y quieres quitarle el panel a alguien, desmarca *Entrar al panel (computadora)* en su puesto. Si lo tiene abierto, verá «Tu cuenta está activa» la próxima vez que el panel consulte o guarde datos; mientras, sólo ve lo que ya tenía en pantalla. Sigue cobrando igual.
+- Si eres el dueño y quieres quitarle el panel a alguien, desmarca *Entrar al panel (computadora)* en su puesto. Si lo tiene abierto, verá «Tu cuenta está activa» la próxima vez que el panel consulte o guarde datos. Sigue cobrando igual.
 - Si sale «No pudimos revisarlo. Intenta de nuevo.», falló la conexión: espera un momento y toca otra vez.
