@@ -15,6 +15,7 @@ import logger from '../../../config/logger'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate } from './commission-utils'
+import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { logAction } from '../activity-log.service'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { getContext } from '@/observability/executionContext'
@@ -39,6 +40,7 @@ export interface UpdateCommissionOverrideInput {
   effectiveFrom?: Date
   effectiveTo?: Date | null
   active?: boolean
+  expectedUpdatedAt?: string
 }
 
 // ============================================
@@ -329,6 +331,7 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
   // Se revisa lo que QUEDA, ya con la regla tomada: dos personas que la editan a la vez no la dejan como ninguna la quiso.
   const override = await conLaRegla(existing.configId, async tx => {
     const hoy = await tx.commissionOverride.findUniqueOrThrow({ where: { id: overrideId } })
+    exigirLoQueSeVio(hoy, data.expectedUpdatedAt)
     // Quitarle «Excluir» sin escribir un porcentaje la dejaba callada en el 0 de antes.
     const laDeAntes = hoy.excludeFromCommissions ? Number(hoy.customRate) || undefined : Number(hoy.customRate)
     validarExcepcion({
@@ -446,14 +449,6 @@ export async function deleteOverride(overrideId: string, venueId: string): Promi
 // Helper Functions
 // ============================================
 
-/** Con la regla tomada: lo que se revisa es lo que se guarda. */
-function conLaRegla<T>(configId: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async tx => {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "CommissionConfig" WHERE id = ${configId} FOR UPDATE`)
-    return escribir(tx)
-  })
-}
-
 /** Una persona no tiene dos excepciones de la misma regla vigentes a la vez. */
 async function sinOtraIgual(
   tx: Prisma.TransactionClient,
@@ -506,35 +501,32 @@ export async function bulkExcludeStaff(
 
   for (const staffId of staffIds) {
     try {
-      // Check if override already exists
-      const existing = await prisma.commissionOverride.findFirst({
-        where: {
-          configId,
-          staffId,
-          active: true,
-        },
+      await conLaRegla(configId, async tx => {
+        const ahora = new Date()
+        const suyas = await tx.commissionOverride.findMany({
+          where: { configId, staffId, active: true, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] },
+        })
+        // De hoy en adelante y sin huecos: la que corre se queda sin fin, y las que venían sobran.
+        const deHoy = suyas.find(o => o.effectiveFrom <= ahora)
+        const sobran = suyas.filter(o => o !== deHoy).map(o => o.id)
+        await tx.commissionOverride.updateMany({ where: { id: { in: sobran } }, data: { active: false } })
+        if (deHoy) {
+          await tx.commissionOverride.update({ where: { id: deHoy.id }, data: { excludeFromCommissions: true, effectiveTo: null } })
+        } else {
+          await tx.commissionOverride.create({
+            data: {
+              configId,
+              venueId,
+              staffId,
+              customRate: 0, // Required field - 0 when excluding from commissions
+              excludeFromCommissions: true,
+              notes: notes ?? 'Bulk exclusion',
+              effectiveFrom: ahora,
+              createdById,
+            },
+          })
+        }
       })
-
-      if (existing) {
-        // Update existing to exclude
-        await prisma.commissionOverride.update({
-          where: { id: existing.id },
-          data: { excludeFromCommissions: true },
-        })
-      } else {
-        // Create new exclusion override
-        await prisma.commissionOverride.create({
-          data: {
-            configId,
-            venueId,
-            staffId,
-            customRate: 0, // Required field - 0 when excluding from commissions
-            excludeFromCommissions: true,
-            notes: notes ?? 'Bulk exclusion',
-            createdById,
-          },
-        })
-      }
       created++
     } catch (error) {
       logger.warn('Failed to create exclusion override', {

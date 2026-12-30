@@ -17,7 +17,8 @@ import logger from '../../../config/logger'
 import { Prisma, TierType, TierPeriod, CommissionCalcType, ThresholdType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, CommissionConfigWithRelations } from './commission-utils'
-import { medidaDeLosNiveles } from './nivelesDelEsquema'
+import { limites, medidaDeLosNiveles, nivelesAlCrear } from './nivelesDelEsquema'
+import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
@@ -51,6 +52,7 @@ export interface UpdateCommissionTierInput {
   rate?: number
   period?: TierPeriod
   active?: boolean
+  expectedUpdatedAt?: string
 }
 
 export interface StaffTierProgress {
@@ -138,8 +140,7 @@ function conSusNiveles<T>(
   configId: string,
   escribir: (tx: Prisma.TransactionClient, hermano: { tierType: TierType; tierPeriod: TierPeriod } | null) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(async tx => {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "CommissionConfig" WHERE id = ${configId} FOR UPDATE`)
+  return conLaRegla(configId, async tx => {
     const hermano = await tx.commissionTier.findFirst({
       where: { configId, active: true },
       orderBy: { tierLevel: 'asc' },
@@ -169,17 +170,12 @@ export async function createCommissionTier(configId: string, venueId: string, da
   // Validate rate
   validateRate(data.rate, 'La tasa de un nivel')
 
-  // Validate thresholds
-  if (data.maxThreshold !== undefined && data.maxThreshold !== null) {
-    if (data.minThreshold >= data.maxThreshold) {
-      throw new BadRequestError('minThreshold must be less than maxThreshold')
-    }
-  }
+  alDerecho(data)
 
   const tier = await conSusNiveles(configId, async (tx, hermano) => {
     const medida = medidaDeLosNiveles([data], hermano)
     await queQuepan(tx, configId, [data])
-    await tx.commissionTier.updateMany({ where: { configId }, data: medida })
+    await tx.commissionTier.updateMany({ where: { configId, NOT: medida }, data: medida })
     return tx.commissionTier.create({
       data: {
         configId,
@@ -231,38 +227,13 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     throw new BadRequestError('Can only add tiers to configs with calcType TIERED')
   }
 
-  // Validate all tiers
-  const tierLevels = new Set<number>()
-  for (const tier of tiers) {
-    validateRate(tier.rate, 'La tasa de un nivel')
-
-    if (tierLevels.has(tier.tierLevel)) {
-      throw new BadRequestError(`Duplicate tier level: ${tier.tierLevel}`)
-    }
-    tierLevels.add(tier.tierLevel)
-  }
-
-  // Sort by tier level for threshold validation
-  const sortedTiers = [...tiers].sort((a, b) => a.tierLevel - b.tierLevel)
-
-  // Validate thresholds don't overlap
-  for (let i = 0; i < sortedTiers.length - 1; i++) {
-    const current = sortedTiers[i]
-    const next = sortedTiers[i + 1]
-
-    const currentMax = current.maxThreshold ?? Infinity
-    if (currentMax > next.minThreshold) {
-      throw new BadRequestError(
-        `El límite máximo del nivel ${current.tierLevel} ($${currentMax}) se sobrepone con el mínimo del nivel ${next.tierLevel} ($${next.minThreshold})`,
-      )
-    }
-  }
+  nivelesAlCrear('TIERED', tiers)
 
   // Create all tiers in transaction
   const createdTiers = await conSusNiveles(configId, async (tx, hermano) => {
     const medida = medidaDeLosNiveles(tiers, hermano)
     await queQuepan(tx, configId, tiers)
-    await tx.commissionTier.updateMany({ where: { configId }, data: medida })
+    await tx.commissionTier.updateMany({ where: { configId, NOT: medida }, data: medida })
     const creados = []
     for (const tier of tiers) {
       creados.push(
@@ -339,17 +310,21 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   if (data.active !== undefined) updateData.active = data.active
 
   const tier = await conSusNiveles(existing.configId, async tx => {
-    if (data.minThreshold !== undefined || data.maxThreshold !== undefined || data.active) {
-      const hoy = await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } })
-      const minThreshold = data.minThreshold ?? decimalToNumber(hoy.minThreshold)
-      const maxThreshold = data.maxThreshold === undefined ? hoy.maxThreshold && decimalToNumber(hoy.maxThreshold) : data.maxThreshold
-      if (maxThreshold !== null && minThreshold >= maxThreshold) throw new BadRequestError('El mínimo debe ser menor que el máximo')
-      await rangoLibre(tx, existing.configId, minThreshold, maxThreshold, tierId)
+    const hoy = await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } })
+    exigirLoQueSeVio(hoy, data.expectedUpdatedAt)
+    const cambiaElRango = [data.minThreshold, data.maxThreshold, data.minThresholdType, data.maxThresholdType].some(x => x !== undefined)
+    if (cambiaElRango || data.active) {
+      const queda = {
+        minThreshold: data.minThreshold ?? hoy.minThreshold,
+        maxThreshold: data.maxThreshold === undefined ? hoy.maxThreshold : data.maxThreshold,
+        minThresholdType: data.minThresholdType ?? hoy.minThresholdType,
+        maxThresholdType: data.maxThresholdType ?? hoy.maxThresholdType,
+      }
+      alDerecho(queda)
+      await rangoLibre(tx, existing.configId, queda, tierId)
     }
-    await tx.commissionTier.updateMany({
-      where: { configId: existing.configId },
-      data: { tierType: data.tierType, tierPeriod: data.period },
-    })
+    const medida = { tierType: data.tierType ?? hoy.tierType, tierPeriod: data.period ?? hoy.tierPeriod }
+    await tx.commissionTier.updateMany({ where: { configId: existing.configId, NOT: medida }, data: medida })
     return tx.commissionTier.update({ where: { id: tierId }, data: updateData })
   })
 
@@ -462,7 +437,7 @@ export async function getStaffTierProgress(
     include: {
       tiers: {
         where: { active: true },
-        orderBy: { tierLevel: 'asc' },
+        orderBy: [{ minThreshold: 'asc' }, { tierLevel: 'asc' }],
       },
     },
   })
@@ -522,23 +497,19 @@ export async function getStaffTierProgress(
     return threshold === null ? nullFallback : decimalToNumber(threshold)
   }
 
-  // Determine current and next tier
-  let currentTier: number | null = null
-  let nextTier: number | null = null
-
-  // Del más alto al más bajo: con «Meta del empleado» en uno y un importe en el vecino los rangos pueden encimarse, y manda el que ya alcanzó.
-  for (const tier of [...config.tiers].reverse()) {
-    const min = resolveBoundary(tier.minThreshold, tier.minThresholdType as ThresholdType, 0)
-    const max = resolveBoundary(tier.maxThreshold, tier.maxThresholdType as ThresholdType, Infinity)
-
-    if (currentValue >= min && currentValue < max) {
-      currentTier = tier.tierLevel
-      // Find next tier
-      const nextTierData = config.tiers.find(t => t.tierLevel > tier.tierLevel)
-      nextTier = nextTierData?.tierLevel ?? null
-      break
-    }
-  }
+  // Se sube nivel por nivel y se para en el primero que no se alcanza: quien no tiene meta no se la salta hacia el de más arriba.
+  const minimoDe = (t: (typeof config.tiers)[number]) => resolveBoundary(t.minThreshold, t.minThresholdType, 0)
+  const falta = config.tiers.findIndex(t => currentValue < minimoDe(t))
+  const siguiente = falta === -1 ? undefined : config.tiers[falta]
+  const alcanzado = config.tiers.at(falta === -1 ? -1 : falta - 1)
+  // Si el siguiente empieza en la meta, éste dura hasta ella, aunque le haya quedado un tope en pesos.
+  const sigueEnEl =
+    falta !== 0 &&
+    alcanzado &&
+    (siguiente?.minThresholdType === ThresholdType.STAFF_GOAL ||
+      currentValue < resolveBoundary(alcanzado.maxThreshold, alcanzado.maxThresholdType, Infinity))
+  const currentTier = sigueEnEl ? alcanzado.tierLevel : null
+  const nextTier = sigueEnEl ? (siguiente?.tierLevel ?? null) : null
 
   // Calculate progress to next tier
   let progressToNext = 0
@@ -692,20 +663,24 @@ export async function resolveGoalBasedTier(
 // Helper Functions
 // ============================================
 
+function alDerecho(nivel: Parameters<typeof limites>[0]): void {
+  const { min, max } = limites(nivel)
+  if (min >= max) throw new BadRequestError('El mínimo debe ser menor que el máximo')
+}
+
 /** Ningún nivel se encima con otro. Con la regla tomada: dos personas que ensanchan a la vez dos niveles vecinos pasaban las dos. */
 async function rangoLibre(
   tx: Prisma.TransactionClient,
   configId: string,
-  minThreshold: number,
-  maxThreshold: number | null,
+  nivel: Parameters<typeof limites>[0],
   excepto?: string,
 ): Promise<void> {
+  const { min, max } = limites(nivel)
   const tiers = await tx.commissionTier.findMany({ where: { configId, active: true, id: { not: excepto } } })
-  const choca = tiers.find(
-    t =>
-      minThreshold < (t.maxThreshold ? decimalToNumber(t.maxThreshold) : Infinity) &&
-      decimalToNumber(t.minThreshold) < (maxThreshold ?? Infinity),
-  )
+  const choca = tiers.find(t => {
+    const otro = limites(t)
+    return Object.is(min, otro.min) || (min < otro.max && otro.min < max) // `Object.is`: dos que empiezan en la meta también chocan
+  })
   if (choca) {
     throw new BadRequestError(
       `El rango se sobrepone con el nivel "${choca.tierName}" ($${choca.minThreshold} - $${choca.maxThreshold ?? '∞'})`,
@@ -718,6 +693,6 @@ async function queQuepan(tx: Prisma.TransactionClient, configId: string, nuevos:
   const tierLevel = { in: nuevos.map(n => n.tierLevel) }
   const ocupado = await tx.commissionTier.findFirst({ where: { configId, active: true, tierLevel } })
   if (ocupado) throw new BadRequestError(`El nivel ${ocupado.tierLevel} ya existe para esta configuración`)
-  for (const n of nuevos) await rangoLibre(tx, configId, n.minThreshold, n.maxThreshold ?? null)
+  for (const n of nuevos) await rangoLibre(tx, configId, n)
   await tx.commissionTier.deleteMany({ where: { configId, active: false, tierLevel } })
 }

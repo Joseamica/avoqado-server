@@ -236,6 +236,19 @@ describe('D15 · 0 % es una tasa, no «sin tasa»', () => {
     expect((await Promise.all([alta(), alta(), alta()])).map(x => x.status).sort()).toEqual([201, 400, 400])
   })
 
+  it('🔴 excluir en bloque: de hoy en adelante, sin otra excepción encima, también si alguien agrega una a la vez', async () => {
+    const enDias = (d: number) => new Date(Date.now() + d * 864e5).toISOString()
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      await prisma.commissionOverride.deleteMany({ where: { configId: m.configId } })
+      const excluir = () => post(`/configs/${m.configId}/bulk-exclude`, { staffIds: [m.ana] })
+      const agregar = () => post(`/configs/${m.configId}/overrides`, { staffId: m.ana, customRate: 0.12, effectiveFrom: enDias(1) })
+      if (vuelta < 3) await Promise.all([excluir(), agregar()])
+      else await agregar(), await excluir()
+      const quedan = await prisma.commissionOverride.findMany({ where: { configId: m.configId, staffId: m.ana, active: true } })
+      expect(quedan.map(o => [o.excludeFromCommissions, o.effectiveFrom <= new Date(), o.effectiveTo])).toEqual([[true, true, null]])
+    }
+  })
+
   it('🔴 un puesto en 0 % no cobra la tasa general', async () => {
     const { role } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana } })
     expect((await put(`/configs/${m.configId}`, { defaultRate: 0.1, roleRates: { [role]: 0 } })).status).toBe(200)
@@ -433,6 +446,62 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
     expect((await post(`/configs/${body.id}/tiers`, nivel(2, 200, 300))).status).toBe(201)
   })
 
+  it('🔴 tres niveles con la meta entre los dos primeros: quien no la tiene, o no la alcanza, no salta del primero al último', async () => {
+    const tiers = [
+      { tierLevel: 1, name: 'Bronce', minThreshold: 0, maxThreshold: 100, maxThresholdType: 'STAFF_GOAL', rate: 0.02 },
+      { tierLevel: 2, name: 'Plata', minThreshold: 100, minThresholdType: 'STAFF_GOAL', maxThreshold: 250, rate: 0.03 },
+      { tierLevel: 3, name: 'Oro', minThreshold: 250, rate: 0.04 },
+    ]
+    const { body } = await post('/configs', esquema({ name: 'Tres', calcType: 'TIERED', tiers }))
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
+    await tasaDeLaSiguienteVenta(260) // ya pasó el mínimo de Oro
+    expect(await tasaDeLaSiguienteVenta(1)).toBe(0.02)
+    const metaDeAna = (await post('/goals', { staffId: m.ana, goal: 300, period: 'MONTHLY' })).body
+    const cambiarMeta = async (goal: number) =>
+      expect((await conToken(request(server).patch(ruta(`/goals/${metaDeAna.id ?? metaDeAna.data.id}`))).send({ goal })).status).toBe(200)
+    expect(await tasaDeLaSiguienteVenta(1)).toBe(0.02)
+    await cambiarMeta(50)
+    expect(await tasaDeLaSiguienteVenta(1)).toBe(0.04)
+    // Si a Bronce le quedó un tope en pesos y Plata empieza en la meta, sigue en Bronce hasta llegar a ella.
+    await prisma.commissionTier.updateMany({ where: { configId: body.id, tierLevel: 1 }, data: { maxThresholdType: 'FIXED' } })
+    await cambiarMeta(300)
+    expect(await tasaDeLaSiguienteVenta(1)).toBe(0.02)
+  })
+
+  it('🔴 dos niveles que se unen en la meta se pueden guardar: el importe que quedó detrás no cuenta como encimado', async () => {
+    const { body } = await post(
+      '/configs',
+      esquema({ calcType: 'TIERED', tiers: [{ tierLevel: 1, name: 'Bronce', minThreshold: 0, rate: 0.02 }] }),
+    )
+    const bronce = await prisma.commissionTier.findFirstOrThrow({ where: { configId: body.id } })
+    expect((await put(`/tiers/${bronce.id}`, { maxThresholdType: 'STAFF_GOAL' })).status).toBe(200)
+    const plata = await post(`/configs/${body.id}/tiers`, {
+      tierLevel: 2,
+      name: 'Plata',
+      minThreshold: 0,
+      minThresholdType: 'STAFF_GOAL',
+      rate: 0.03,
+    })
+    expect([plata.status, plata.body.message]).toEqual([201, undefined])
+    expect(
+      (await post(`/configs/${body.id}/tiers`, { tierLevel: 3, name: 'Oro', minThreshold: 0, maxThreshold: 10, rate: 0.04 })).status,
+    ).toBe(400)
+  })
+
+  it('🔴 un lote con un nivel al revés no entra', async () => {
+    const { body } = await post(
+      '/configs',
+      esquema({ calcType: 'TIERED', tiers: [{ tierLevel: 1, name: 'N1', minThreshold: 0, maxThreshold: 100, rate: 0.02 }] }),
+    )
+    const tiers = [
+      { tierLevel: 2, name: 'N2', minThreshold: 100, maxThreshold: 200, rate: 0.03 },
+      { tierLevel: 3, name: 'N3', minThreshold: 200, maxThreshold: 150, rate: 0.04 },
+      { tierLevel: 4, name: 'N4', minThreshold: 150, rate: 0.05 },
+    ]
+    expect((await post(`/configs/${body.id}/tiers/batch`, { tiers })).status).toBe(400)
+    expect(await prisma.commissionTier.count({ where: { configId: body.id } })).toBe(1)
+  })
+
   it.each(['meta como escalón', 'niveles hasta la meta'])(
     '🔴 %s: una venta de fin de mes que se calcula al mes siguiente cuenta en SU mes',
     async caso => {
@@ -447,4 +516,51 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
       expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1) // el mes nuevo empieza en cero
     },
   )
+})
+
+describe('Dos personas con la misma ventana abierta (Codex r4)', () => {
+  const visto = async (tabla: 'overrides' | 'tiers', id: string) =>
+    (tabla === 'tiers'
+      ? await prisma.commissionTier.findUniqueOrThrow({ where: { id } })
+      : await prisma.commissionOverride.findUniqueOrThrow({ where: { id } })
+    ).updatedAt.toISOString()
+
+  it('🔴 lo que cambió mientras lo tenías abierto no se guarda encima; agregar otro nivel no cuenta como cambio', async () => {
+    const excepcion = (await post(`/configs/${m.configId}/overrides`, { staffId: m.ana, customRate: 0, excludeFromCommissions: true })).body
+      .id
+    const { body } = await post(
+      '/configs',
+      esquema({ calcType: 'TIERED', tiers: [{ tierLevel: 1, name: 'Plata', minThreshold: 100, maxThreshold: 200, rate: 0.03 }] }),
+    )
+    const nivel = (await prisma.commissionTier.findFirstOrThrow({ where: { configId: body.id } })).id
+    for (const [tabla, id, unCambio, otroCambio] of [
+      ['overrides', excepcion, { excludeFromCommissions: false, customRate: 0.12 }, { customRate: 0.25, notes: 'x' }],
+      ['tiers', nivel, { minThresholdType: 'STAFF_GOAL' }, { minThreshold: 150, rate: 0.08 }],
+    ] as const) {
+      const expectedUpdatedAt = await visto(tabla, id)
+      if (tabla === 'tiers') {
+        expect((await post(`/configs/${body.id}/tiers`, { tierLevel: 2, name: 'Oro', minThreshold: 200, rate: 0.04 })).status).toBe(201)
+      }
+      expect((await put(`/${tabla}/${id}`, { ...unCambio, expectedUpdatedAt })).status).toBe(200)
+      const tarde = await put(`/${tabla}/${id}`, { ...otroCambio, expectedUpdatedAt })
+      expect([tabla, tarde.status, tarde.body.code]).toEqual([tabla, 409, 'CAMBIO_MIENTRAS_EDITABAS'])
+      // Si se pierde la respuesta, el panel repite el mismo guardado con su llave: contesta lo que ya guardó, no «cambió».
+      const cuerpo = { ...otroCambio, expectedUpdatedAt: await visto(tabla, id) }
+      for (let vez = 0; vez < 2; vez++) {
+        expect((await put(`/${tabla}/${id}`, cuerpo).set('Idempotency-Key', `repite-${id}`)).status).toBe(200)
+      }
+    }
+  })
+
+  it('🔴 si la regla ya la reemplazó otra, lo que se guarda en la vieja se rechaza; en una sólo apagada, no', async () => {
+    const excepcion = (await post(`/configs/${m.configId}/overrides`, { staffId: m.ana, customRate: 0.12 })).body.id
+    await put(`/configs/${m.configId}`, { active: false })
+    expect((await put(`/overrides/${excepcion}`, { notes: 'apagada' })).status).toBe(200)
+    await put(`/configs/${m.configId}`, { active: true })
+
+    expect((await post(`/configs/${m.configId}/copy`, { replace: true, defaultRate: 0.2 })).status).toBe(201)
+    const editar = await put(`/overrides/${excepcion}`, { excludeFromCommissions: true })
+    const agregar = await post(`/configs/${m.configId}/overrides`, { staffId: m.bea, customRate: 0.3 })
+    for (const res of [editar, agregar]) expect([res.status, res.body.code]).toEqual([409, 'ESQUEMA_YA_INACTIVO'])
+  })
 })
