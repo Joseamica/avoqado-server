@@ -113,14 +113,16 @@ describe('buildPaymentsSummary (pure)', () => {
     const s = buildPaymentsSummary([
       { status: 'COMPLETED', type: 'REFUND', _count: { _all: 1 }, _sum: { amount: -10, tipAmount: 0, cashRoundingAmount: -0.02 } },
       { status: 'FAILED', type: 'REFUND', _count: { _all: 1 }, _sum: { amount: -20, tipAmount: -2, cashRoundingAmount: 0.5 } },
+      { status: 'PROCESSING', type: 'REFUND', _count: { _all: 1 }, _sum: { amount: -30, tipAmount: 0 } },
       { status: 'FAILED', type: 'REGULAR', _count: { _all: 1 }, _sum: { amount: 100, tipAmount: 0 } },
     ] as never)
-    expect(s.count).toBe(3)
+    expect(s.count).toBe(4)
     expect(s.refunds).toEqual({ count: 1, amount: -10, tips: 0 })
     expect(s.cashRounding).toBe(-0.02)
     expect(s.byStatus).toEqual({
       REFUND: { count: 1, amount: -10, tips: 0 },
       REFUND_FAILED: { count: 1, amount: -20, tips: -2 },
+      REFUND_PROCESSING: { count: 1, amount: -30, tips: 0 },
       FAILED: { count: 1, amount: 100, tips: 0 },
     })
   })
