@@ -224,6 +224,17 @@ describe('staff-management tenant and atomicity invariants', () => {
     ).resolves.toEqual([{ startDate: '2026-07-25', endDate: '2026-07-25', kind: 'OFF', note: 'original' }])
   })
 
+  it('🔴 dos personas que guardan el mismo servicio a la vez: queda una de las dos listas, no la mezcla (hz:15ec4b14:D14)', async () => {
+    const bea = await createStaffVenue(ownVenueId, 'own-otra')
+    for (let i = 0; i < 15; i++) {
+      await replaceProductStaff(ownVenueId, ownAppointmentProductId, [], staffIds[0])
+      await Promise.all(
+        [ownActiveStaffVenueId, bea.id].map(id => replaceProductStaff(ownVenueId, ownAppointmentProductId, [id], staffIds[0])),
+      )
+      expect(await prisma.productStaff.count({ where: { productId: ownAppointmentProductId } })).toBe(1)
+    }
+  })
+
   it('accepts an explicit empty mapping and exposes an unambiguous bridge response', async () => {
     await expect(replaceProductStaff(ownVenueId, ownAppointmentProductId, [], staffIds[0])).resolves.toEqual({
       productId: ownAppointmentProductId,

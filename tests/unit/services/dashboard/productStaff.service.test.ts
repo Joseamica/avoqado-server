@@ -69,7 +69,7 @@ describe('productStaff service', () => {
       { id: 'sv-2', staffId: 'staff-2' },
       { id: 'sv-1', staffId: 'staff-1' },
     ])
-    const tx = { productStaff: { deleteMany: jest.fn(), createMany: jest.fn() } }
+    const tx = { $queryRaw: jest.fn(), productStaff: { deleteMany: jest.fn(), createMany: jest.fn() } }
     prismaMock.$transaction.mockImplementation((callback: any) => callback(tx))
 
     await expect(replaceProductStaff('venue-1', 'product-1', ['sv-1', 'sv-2', 'sv-1'], 'actor')).resolves.toEqual({
@@ -102,7 +102,7 @@ describe('productStaff service', () => {
   })
 
   it('allows an empty list to intentionally delete all mappings', async () => {
-    const tx = { productStaff: { deleteMany: jest.fn(), createMany: jest.fn() } }
+    const tx = { $queryRaw: jest.fn(), productStaff: { deleteMany: jest.fn(), createMany: jest.fn() } }
     prismaMock.$transaction.mockImplementation((callback: any) => callback(tx))
     await expect(replaceProductStaff('venue-1', 'product-1', [], 'actor')).resolves.toEqual({
       productId: 'product-1',

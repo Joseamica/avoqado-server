@@ -76,6 +76,8 @@ export async function replaceProductStaff(
   const orderedMembers = await profesionistasActivos(venueId, staffVenueIds)
 
   await prisma.$transaction(async tx => {
+    // De uno en uno por servicio: dos a la vez borraban lo de antes y dejaban la mezcla de las dos listas. NO KEY: no detiene sus ventas.
+    await tx.$queryRaw`SELECT 1 FROM "Product" WHERE id = ${productId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
     await tx.productStaff.deleteMany({ where: { productId, venueId } })
     if (orderedMembers.length > 0) {
       await tx.productStaff.createMany({
