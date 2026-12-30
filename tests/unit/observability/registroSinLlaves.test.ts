@@ -57,8 +57,8 @@ const CAMINOS: [string, (l: winston.Logger, e: AxiosError) => void][] = [
   ['más adentro, como causa', (l, e) => l.error('No se pudo cobrar', { error: { paso: 'mp', cause: e }, intentos: [1, { err: e }] })],
   ['causa de un Error propio', (l, e) => l.error('No se pudo cobrar', Object.assign(new Error('fuera'), { cause: e }))],
   [
-    'causa oculta (`new Error(texto, { cause })`) mezclada en el texto',
-    (l, e) => l.error('No se pudo cobrar: %o', new Error('fuera', { cause: e })),
+    'causa oculta (como la deja `new Error(texto, { cause })`) mezclada en el texto',
+    (l, e) => l.error('No se pudo cobrar: %o', Object.defineProperty(new Error('fuera'), 'cause', { value: e })),
   ],
   ['mezclado en el texto', (l, e) => l.error('No se pudo cobrar: %o', e)],
   ['con dos datos', (l, e) => l.error('No se pudo cobrar', { venueId: 'v1' }, e)],
