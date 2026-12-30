@@ -294,6 +294,18 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
     },
   )
 
+  it('1.005 kg a $180 el kilo con «$5 menos»: rebaja $5.03, por gramos enteros', async () => {
+    descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(5) })
+    const p = await producto(180, { soldByWeight: true })
+    const venta = await vender([renglon(p.id, firmada({ value: undefined, montoCents: 500 }), { weightQuantity: 1.005 })])
+    expect(loGuardado(venta)).toEqual({
+      cuenta: [180.9, 5.03, 175.87, 175.87],
+      renglones: [[180.9, 5.03, false, descuento.id]],
+      filas: [['FIXED_AMOUNT', 5, 5.03, descuento.id, true, false]],
+    })
+    expect(await motivos(venta.id)).toEqual([])
+  })
+
   it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se cobra completo', async () => {
     const p = await producto(8)
     const libre = { name: 'Otro importe', unitPrice: 2000, quantity: 1, externalId: randomUUID(), autoDiscount: menos10() }

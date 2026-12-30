@@ -224,6 +224,14 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
     expect(totales()).toEqual([bruto, rebaja, total])
   })
 
+  // 1.005 × 1000 = 1004.9999999999999: sin redondear a gramos, el cliente pagaría un centavo de más.
+  it('1.005 kg a $180 el kilo con «$5 menos»: rebaja $5.03, no $5.02', async () => {
+    tx.discount.findMany.mockResolvedValue([{ ...deHoy, type: 'FIXED_AMOUNT', value: D(5) }])
+    tx.product.findMany.mockResolvedValue([{ ...cafe, price: D(180), soldByWeight: true }])
+    await mandar([{ productId: 'cafe', quantity: 1, weightQuantity: 1.005, autoDiscount: auto({ value: undefined, montoCents: 500 }) }])
+    expect([totales(), Number(filas[0].amount)]).toEqual([[180.9, 5.03, 175.87], 5.03])
+  })
+
   it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se debe completo', async () => {
     tx.product.findMany.mockResolvedValue([{ ...cafe, price: D(8) }])
     await mandar([

@@ -67,8 +67,8 @@ const errores: ErrorRequestHandler = (e, _req, res, _next) => {
 }
 caja.use(errores)
 
-/** La regla de 20 % como bajó a la caja hace una hora, firmada. */
-const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId) => ({
+/** La regla de 20 % como bajó a la caja una hora antes de vender, firmada. */
+const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId, vendida = Date.now()) => ({
   firma: firmarReglaDeCaja(
     negocio,
     {
@@ -82,9 +82,9 @@ const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId) => ({
       timeUntil: null,
       ...cambio,
     },
-    hace(60),
+    new Date(vendida - 60 * MINUTO),
   ),
-  addedAt: new Date().toISOString(),
+  addedAt: new Date(vendida).toISOString(),
 })
 const crearDescuento = (cambio: object = {}) =>
   prisma.discount.create({
@@ -140,7 +140,7 @@ async function deLaTerminal(orderId: string, items: object[], serie?: string): P
   expect([r.status, r.body.message]).toEqual([200, `Added ${items.length} item(s) to order`])
   return guardada(orderId)
 }
-/** La misma ronda, por la cola sin red. `id` es la llave de la ronda. */
+/** La misma ronda, por la cola sin red. `id` es la llave de la ronda. La sube quien no puede dar cortesías. */
 async function deLaCola(orderId: string, items: object[], o: { id?: string; haceMinutos?: number } = {}) {
   const intent = {
     id: o.id ?? randomUUID(),
@@ -149,7 +149,8 @@ async function deLaCola(orderId: string, items: object[], o: { id?: string; hace
     payload: { orderId, items },
     createdAtLocal: hace(o.haceMinutos ?? 1).getTime(),
   }
-  const [ack] = await processIntents({ venueId, staffId, deviceId: 'tablet', intents: [intent] as any, authorizeIntent: () => true })
+  const authorizeIntent = (_intent: unknown, permiso: string) => permiso !== 'orders:comp'
+  const [ack] = await processIntents({ venueId, staffId, deviceId: 'tablet', intents: [intent] as any, authorizeIntent })
   expect([ack.status, ack.message]).toEqual(['ACKED', undefined])
   return ack
 }
@@ -387,7 +388,7 @@ describe('🔴 la ronda guarda el descuento que la caja puso solo', () => {
 })
 
 describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
-  const menos10 = () => firmada({ value: undefined, montoCents: 1000 })
+  const menos10 = (vendida?: number) => firmada({ value: undefined, montoCents: 1000 }, venueId, vendida)
   beforeEach(async () => {
     descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
   })
@@ -434,6 +435,17 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
       expect([await usos(), await motivos(cuenta.id)]).toEqual([4, []]) // en Mesas, uno por producto rebajado
     },
   )
+
+  it('1.005 kg a $180 el kilo con «$5 menos»: rebaja $5.03, por gramos enteros', async () => {
+    descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(5) })
+    const p = await producto(180, { soldByWeight: true })
+    const cuenta = await enviar(await mesa(), [renglon(p.id, firmada({ value: undefined, montoCents: 500 }), { weightQuantity: 1.005 })])
+    expect(loGuardado(cuenta)).toEqual({
+      cuenta: [180.9, 5.03, 175.87, 175.87],
+      renglones: [[180.9, 5.03, false, descuento.id]],
+      filas: [['FIXED_AMOUNT', 5, 5.03, descuento.id, true, false, 503]],
+    })
+  })
 
   it.each(PUERTAS)('%s: uno de $8 deja la cuenta en $0.00 y abierta; lo que llega después se debe completo', async (_n, mandar) => {
     const p = await producto(8)
@@ -496,7 +508,8 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
     const p = await producto(50)
     const [id, otra] = [randomUUID(), randomUUID()]
     const haceMinutos = 3 * 24 * 60
-    const deRonda = (ronda: string) => [renglon(p.id, menos10(), { quantity: 3, externalId: `sync:${ronda}:0` })]
+    const vendida = hace(haceMinutos).getTime()
+    const deRonda = (ronda: string) => [renglon(p.id, menos10(vendida), { quantity: 3, externalId: `sync:${ronda}:0` })]
     const [yaEntro, noHabiaLlegado] = [deRonda(id), deRonda(otra)]
     const primera = await enviar(await mesa(), yaEntro)
     const segunda = await mesa()

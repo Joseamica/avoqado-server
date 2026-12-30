@@ -390,7 +390,9 @@ describe('🔴 los cuatro caminos de una venta dan los mismos centavos', () => {
         payload: { orderId, items: [item] },
         createdAtLocal: Date.now() - 60_000,
       }
-      const [ack] = await processIntents({ venueId, staffId, deviceId: SERIE, intents: [ronda] as any, authorizeIntent: () => true })
+      // La sube quien no puede dar cortesías: un renglón que queda en $0.00 no lo pide.
+      const authorizeIntent = (_intent: unknown, permiso: string) => permiso !== 'orders:comp'
+      const [ack] = await processIntents({ venueId, staffId, deviceId: SERIE, intents: [ronda] as any, authorizeIntent })
       expect([ack.status, ack.message]).toEqual(['ACKED', undefined])
       return guardada(orderId)
     },
@@ -447,6 +449,7 @@ describe('🔴 los cuatro caminos de una venta dan los mismos centavos', () => {
     [50, 0, 3, 150, 30, 120],
     [8, 0, 1, 8, 8, 0],
     [8, 5, 1, 13, 10, 3],
+    [4.35, 0, 1, 4.35, 4.35, 0], // 4.35 × 100 = 434.99999999999994: sin redondear quedaba a deber un centavo
     [33.33, 0, 7, 233.31, 70, 163.31],
   ])('🔴 hz:2eb4740a:D14 · «$10 menos» en uno de $%d con un extra de $%d, × %d', (...cuenta) =>
     igualEnLosCuatro({ value: undefined, montoCents: 1000 }, 'FIXED_AMOUNT', 10, ...cuenta),

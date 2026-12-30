@@ -341,8 +341,10 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza, junto a un vale',
     const [sesion, llave] = [await cajaConVale(), randomUUID()]
     const items = [suelto(cafe, menos10(), { quantity: 3 })]
     const primera = await armar(sesion, items, llave)
+    const ventas = await prisma.order.count({ where: { venueId } })
     await prisma.discount.delete({ where: { id: descuento.id } })
     const otraVez = await armar(sesion, items, llave)
+    expect(await prisma.order.count({ where: { venueId } })).toBe(ventas)
     const ids = [primera, otraVez].map(r => [r.status, r.body.data.checkout.order.id])
     expect(ids[1]).toEqual([200, ids[0][1]])
     const o = await guardada(ids[0][1])
