@@ -123,8 +123,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Fixed
 
 - Pasar una terminal a otra sucursal ya no se queda a medias si se pierde la respuesta del permiso y la app se reinicia (hz:f41aa8e2:D2):
-  `POST /tpv/commands/permit` se lo repite a la app reiniciada cuando la terminal ya está en la sucursal nueva. Antes contestaba 409: la orden
-  terminaba como fallida, o se quedaba «ejecutando» sin aceptar otra orden ni otra migración. Las demás órdenes siguen igual.
+  `POST /tpv/commands/permit` se lo repite a la app reiniciada cuando la terminal ya está en la sucursal nueva, si manda `resumeMigration`
+  (opcional; lo manda la TPV nueva). Antes contestaba 409: la orden terminaba como fallida, o se quedaba «ejecutando» sin aceptar otra orden ni
+  otra migración. Las terminales anteriores y las demás órdenes siguen igual.
 - La contraseña cifrada de la cuenta de un cliente ya no viaja en ninguna respuesta (hz:60d1595d:D1): venía dentro de la ficha en
   `GET /customers/:id`, `/orders/:id` y `/payments/:id`. El cliente entra igual que antes; ningún otro campo cambia.
 - Un hotel con restaurante que también da citas (hz:dfe25992:D41): `GET /reservations/availability` con `partySize` ya no quita la hora de una

@@ -70,11 +70,13 @@ it('el permiso de un traslado que ya movió la terminal se repite también para 
     resultPayload: { executionSessionId: 'boot1' },
     terminal: { ...command.terminal, venueId, commandSessionId },
   })
-  const pide = (sesion: string) =>
-    service.updateCommandStatus('c1', 'EXECUTING', undefined, undefined, 't1', { executionSessionId: sesion })
+  const pide = (sesion: string, resumeMigration = true) =>
+    service.updateCommandStatus('c1', 'EXECUTING', undefined, undefined, 't1', { executionSessionId: sesion, resumeMigration })
 
   prismaMock.tpvCommandQueue.findUnique.mockResolvedValue(traslado('v2') as any)
   expect(await pide('boot2')).toBe(true)
+  // Una terminal anterior no lo pide así: su borrado puede llevarse una venta en efectivo que no ha subido. Le sigue contestando que no.
+  expect(await pide('boot2', false)).toBe(false)
   // Sólo la app que está viva: la sesión anterior no.
   expect(await pide('boot1')).toBe(false)
   // No se vuelve a mover ni a escribir nada.
@@ -83,6 +85,10 @@ it('el permiso de un traslado que ya movió la terminal se repite también para 
 
   // Si después la movieron a otra, ese permiso ya no vale.
   prismaMock.tpvCommandQueue.findUnique.mockResolvedValue(traslado('v3') as any)
+  expect(await pide('boot2')).toBe(false)
+
+  // Sólo un traslado: cualquier otra orden sigue siendo de una sola sesión.
+  prismaMock.tpvCommandQueue.findUnique.mockResolvedValue({ ...traslado('v2'), commandType: 'RESTART', payload: {} } as any)
   expect(await pide('boot2')).toBe(false)
 })
 

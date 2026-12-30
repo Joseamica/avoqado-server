@@ -629,8 +629,9 @@ export class TpvCommandQueueService {
         if (command.status === 'EXECUTING') {
           const mismaSesion = (command.resultPayload as { executionSessionId?: string } | null)?.executionSessionId === executionSessionId
           // hz:f41aa8e2:D2: el permiso de un traslado ya movió la terminal. Si su respuesta se perdió y la app se reinició, se le repite: sólo lo
-          // vuelve a pedir la que no empezó a borrarse, y negárselo dejaba la orden EXECUTING para siempre, sin aceptar otra.
-          return mismaSesion || (intent && command.terminal.venueId === intent.toVenueId)
+          // vuelve a pedir la que no empezó a borrarse, y negárselo dejaba la orden EXECUTING para siempre, sin aceptar otra. Sólo a la versión
+          // que lo pide (`resumeMigration`): el borrado de las anteriores no espera las ventas que faltan subir.
+          return mismaSesion || (resultPayload?.resumeMigration && intent && command.terminal.venueId === intent.toVenueId)
             ? { command, terminal: null, replayed: true }
             : null
         }
