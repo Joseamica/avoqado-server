@@ -49,6 +49,7 @@ const AJENAS: Record<string, string[]> = {
     ],
   ],
   'venta, con su propio permiso': ['netProfit', 'uncostedAmount', 'serviceCosts', 'service_costs', 'profitCoefficient'],
+  'precio de venta: el aumento de los productos en Rappi o Uber': ['markupPercent'],
   'otra cosa que se llama parecido': [
     'creditCost',
     'leftMarginChars',

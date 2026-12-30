@@ -47,7 +47,7 @@ export const LLAVES_DE_COSTO: ReadonlySet<string> = new Set([
   ],
   ...['currentCost', 'calculatedCost', 'manualCost', 'purchaseCost', 'batchCost', 'costoUnitario', 'costoPorUnidad', 'costoPorPorcion'],
   ...['averageFoodCostPercentage', 'avgFoodCostPercentage', 'foodCostPercentage', 'targetFoodCostPercentage', 'targetMarkupPercentage'],
-  ...['costPercentage', 'costPct', 'markup', 'markupPercentage', 'markupPercent'],
+  ...['costPercentage', 'costPct', 'markup', 'markupPercentage'],
   // Entradas, salidas, merma y cambios de costo
   ...[
     'costImpact',
