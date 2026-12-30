@@ -1796,9 +1796,11 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId: '88', status: 'PENDING' })
       await prisma.checkoutSession.update({ where: { sessionId: id }, data: { status: 'EXPIRED' } }) // lo que escribe tokenize.sdk a las 24 h
       await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
-      mpLoTiene(id)
+      const pago = mpLoTiene(id)
+      mockMpConsultar.mockImplementation(async (_t: string, numero: string) => ({ ...pago, id: Number(numero) })) // contesta por el que le preguntan
       await barrer(24 * 60 + 1)
       expect([await cobradas(), await sinConfirmar()]).toEqual([1, []])
+      expect(await prisma.payment.count({ where: { venueId: m.venueId, idempotencyKey: '88' } })).toBe(1) // la venta es de ESA ficha
     })
 
     it.each([
