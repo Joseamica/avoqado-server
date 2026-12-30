@@ -493,6 +493,15 @@ describe('agregar el que faltó', () => {
     expect(await agregados()).toHaveLength(1)
   })
 
+  it('🔴 y también si se ajustó a la orilla de otro descanso (los segundos que no se ven): repetirlo no choca consigo mismo', async () => {
+    const e = await jornada([[new Date('2026-12-15T14:29:10-06:00'), cdmx('14:45')]], { totalHours: 8.74, breakMinutes: 16 })
+    const misma = { llave: llave() }
+    const primera = await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)
+    expect(primera.repetida).toBe(false)
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)).toEqual({ ...primera, repetida: true })
+    expect((await leer(e.id)).breaks).toHaveLength(2)
+  })
+
   it('🔴 A lo agrega y pierde la respuesta, B lo corrige o lo quita, y llega el reintento de A: no lo agrega otra vez', async () => {
     for (const deB of [[cdmx('14:00'), cdmx('14:10')] as Tramo, null]) {
       const e = await sinDescansos()

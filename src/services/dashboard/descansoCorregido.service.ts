@@ -79,7 +79,8 @@ export async function revisarDescanso(
   if (actual === undefined) throw new NotFoundError('Ese descanso ya no está en la checada.', 'DESCANSO_NO_ENCONTRADO')
 
   const hasta = e.clockOutTime ?? ahora
-  const otros = e.breaks.filter(b => b.id !== breakId)
+  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
+  const otros = e.breaks.filter(b => b.id !== breakId && b !== guardado)
   // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
   // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
   // restaría ese pedazo dos veces.
@@ -88,22 +89,8 @@ export async function revisarDescanso(
   const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
   const texto = (t: Tramo) => `${local(t.startTime)}${t.endTime ? ` a ${local(t.endTime)}` : ', sin terminar'}`
   // Al agregar, «ya está» = en pantalla se leen esas mismas horas: ese guardado ya había entrado, o la persona sí lo había marcado.
-  const mismasHoras = (b: Tramo) =>
-    !!nuevo &&
-    !!b.endTime &&
-    nuevo.endTime > nuevo.startTime &&
-    +alMinuto(b.startTime) === +nuevo.startTime &&
-    +alMinuto(b.endTime) === +nuevo.endTime
-  // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
-  // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
-  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
-  const yaAgregado = !actual && (guardado ? mismasHoras(guardado) : e.breaks.some(mismasHoras))
-  if (guardado && !yaAgregado) {
-    throw new ConflictError(
-      `Ese descanso ya se había guardado${descansoQuitado(guardado) ? ' y otra persona lo quitó' : `: ahora va de ${texto(guardado)}`}. Revísalo en la lista.`,
-      'DESCANSO_YA_GUARDADO',
-    )
-  }
+  const [de, a] = nuevo ? [+nuevo.startTime, +nuevo.endTime] : [0, 0]
+  const mismasHoras = (b: Tramo) => a > de && !!b.endTime && +alMinuto(b.startTime) === de && +alMinuto(b.endTime) === a
   if (nuevo) {
     if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
     for (const b of otros) {
@@ -112,11 +99,17 @@ export async function revisarDescanso(
       if (fin >= nuevo.endTime && b.startTime < nuevo.endTime && +nuevo.endTime - +b.startTime < MINUTO) nuevo.endTime = b.startTime
     }
   }
-  const yaEsta = !actual
-    ? yaAgregado
-    : nuevo
-      ? +actual.startTime === +nuevo.startTime && +(actual.endTime ?? 0) === +nuevo.endTime
-      : descansoQuitado(actual)
+  const igual = (b: Tramo) => !!nuevo && +b.startTime === +nuevo.startTime && +(b.endTime ?? 0) === +nuevo.endTime
+  // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
+  // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
+  const yaAgregado = !actual && (guardado ? mismasHoras(guardado) || igual(guardado) : e.breaks.some(mismasHoras))
+  if (guardado && !yaAgregado) {
+    throw new ConflictError(
+      `Ese descanso ya se había guardado${descansoQuitado(guardado) ? ' y otra persona lo quitó' : `: ahora va de ${texto(guardado)}`}. Revísalo en la lista.`,
+      'DESCANSO_YA_GUARDADO',
+    )
+  }
+  const yaEsta = !actual ? yaAgregado : nuevo ? igual(actual) : descansoQuitado(actual)
   if (yaEsta) return { yaEsta: { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true } }
   if (actual && +actual.updatedAt !== +visto!) {
     throw new ConflictError('Ese descanso cambió mientras lo veías. Revísalo otra vez antes de corregirlo.', 'DESCANSO_CAMBIO')

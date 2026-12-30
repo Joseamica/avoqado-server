@@ -513,8 +513,10 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez.
-      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
+      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez. También si
+      // mientras tanto rechazaron la checada, o dejó de estarlo: lo que se dijo de la nómina ya no es cierto.
+      const rechazada = b.timeEntry.validationStatus === 'REJECTED'
+      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason, rechazada })
       const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
       const [version, aprobado] = (expectedRevision ?? '').split('|')
@@ -543,7 +545,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           expectedRevision: vista, // arriba: es lo que el catálogo firma para el paso 2
           preview: { persona: nombre, antes, despues: queda, motivo: reason },
-          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. ${b.timeEntry.validationStatus === 'REJECTED' ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. ${rechazada ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
       const { repetida, ...checada } = await corregirDescanso({
@@ -610,12 +612,13 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       }
       const nombre = `${e.staff.firstName} ${e.staff.lastName}`.trim()
       const cambio = r.cerrada && { antes: enHoras(r.horas ?? 0), ahora: enHoras(r.cerrada.totalHours) }
-      const otro = cayoEnOtro([nombre, cambio])
+      const rechazada = e.validationStatus === 'REJECTED'
+      const otro = cayoEnOtro([nombre, cambio, rechazada])
       if (otro) return otro
       if (!confirm) {
         const f = 'dd/MM/yyyy HH:mm'
         const sus = cambio
-          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${e.validationStatus === 'REJECTED' ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
+          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${rechazada ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
           : 'Sigue en turno: sus horas se calculan cuando marque su salida.'
         return text({
           ok: false,

@@ -92,6 +92,14 @@ it('add_break · si sus horas cambian antes del «sí», no lo agrega y pide otr
   })
 })
 
+it('🔴 add_break · si rechazan la checada antes del «sí», ya no cuenta en la nómina: pide otra vista previa', async () => {
+  const { id } = await cerrada()
+  await comprobarQueSeDetiene(mundo.c, 'add_break', {
+    pedir: pedir(id),
+    entretanto: () => prisma.timeEntry.update({ where: { id }, data: { validationStatus: 'REJECTED' } }),
+  })
+})
+
 it('add_break · si la persona sí lo había marcado, lo dice y no pide un «sí»', async () => {
   const { id } = await cerrada()
   await prisma.timeEntryBreak.create({ data: { timeEntryId: id, startTime: cdmx('14:00'), endTime: cdmx('14:30') } })

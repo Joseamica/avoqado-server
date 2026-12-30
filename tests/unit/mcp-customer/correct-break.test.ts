@@ -102,6 +102,17 @@ it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o
   expect(mockCorregir).not.toHaveBeenCalled()
 })
 
+it('🔴 si rechazan la checada antes del «sí», ya no cuenta en la nómina: se enseña otra vez', async () => {
+  const pide = montar()
+  const { expectedRevision, message } = await pide(pedido)
+  expect(message).toContain('Cambia sus horas en la nómina.')
+  const antes = await mockDescanso()
+  mockDescanso.mockResolvedValue({ ...antes, timeEntry: { ...antes.timeEntry, validationStatus: 'REJECTED' } })
+  const r = await pide({ ...pedido, confirm: true, expectedRevision })
+  expect(r).toMatchObject({ requiresConfirmation: true, message: expect.stringContaining('Está rechazada') })
+  expect(mockCorregir).not.toHaveBeenCalled()
+})
+
 it('🔴 una hora que pasó dos veces (la noche en que se atrasa el reloj) no se adivina: se corrige en el panel', async () => {
   mockDescanso.mockResolvedValue({
     startTime: new Date('2026-11-01T07:50:00.000Z'),
