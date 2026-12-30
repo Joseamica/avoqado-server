@@ -606,7 +606,7 @@ describe('los archivos: Excel, CSV y PDF (Codex r3 #4)', () => {
     expect(r.status).toBe(200)
     expect(r.type).toContain({ csv: 'text/csv', pdf: 'application/pdf', xlsx: 'spreadsheetml' }[format])
     if (format === 'pdf') return celdasDelPdf(r.body).filter(c => !c.startsWith('Generado:'))
-    const libro = XLSX.read(r.body)
+    const libro = XLSX.read(r.body, { raw: true })
     return XLSX.utils.sheet_to_json<Record<string, unknown>>(libro.Sheets[libro.SheetNames[0]], { defval: '', raw: false })
   }
   const sinColumnas = (filas: unknown[], fuera: string[]) =>
@@ -635,6 +635,13 @@ describe('los archivos: Excel, CSV y PDF (Codex r3 #4)', () => {
         expect(sin).not.toContainEqual(expect.stringContaining(c))
       }
       expect(sin[0]).toBe(hoy[0])
+      // Y conserva todo lo demás, celda por celda y en su orden: las del CSV, que ya se comparó completo (Codex r4 #3). El PDF no escribe las
+      // vacías y termina en «…» (0x85) las que no caben en su columna.
+      const filas = (await bajar(ruta, 'csv')) as Record<string, string>[]
+      const esperadas = [...Object.keys(filas[0]), ...filas.flatMap(f => Object.values(f).filter(v => v !== ''))]
+      const celdas = (sin as string[]).slice(1).map(c => c.replace(/\x85$/, '').trim())
+      expect(celdas).toHaveLength(esperadas.length)
+      expect(celdas.filter((c, n) => !c || !esperadas[n].startsWith(c))).toEqual([])
     },
   )
 })

@@ -91,6 +91,41 @@ it('🔴 el nombre de un producto que trae un importe se queda: con él se disti
   })
 })
 
+it.each([
+  [
+    'close_purchase_order_remaining',
+    'OC-1 · Cerrar lo que falta:\n«Vale $100»: 5 → 3 PIEZA (se cierra 2)\n«Vale $200»: ya marcado, no se paga ($40.00 → $0.00)\nTotal: $90.00 → $50.00',
+    'OC-1 · Cerrar lo que falta:\n«Vale $100»: 5 → 3 PIEZA (se cierra 2)\n«Vale $200»: ya marcado, no se paga ((oculto) → (oculto))\nTotal: (oculto) → (oculto)',
+  ],
+  [
+    'dispatch_inter_venue_transfer',
+    'Salen 2 pzas de «Vale $100» para «Barra». Pidieron 3 pzas; sale menos por: «ya se vendió a $90». Lo que sale cuesta $1,050.00.',
+    'Salen 2 pzas de «Vale $100» para «Barra». Pidieron 3 pzas; sale menos por: «ya se vendió a $90». Lo que sale cuesta (oculto).',
+  ],
+  [
+    'create_recipe',
+    'El costo de "Vale $100" en la receta no cabe: el máximo es $999,999.99 por porción.',
+    'El costo de "Vale $100" en la receta no cabe: el máximo es $999,999.99 por porción.',
+  ],
+  // Las pulgadas de una ferretería no abren comillas, y el motivo del sistema se limpia aunque alguien lo cite.
+  ['adjust_stock', 'Tubo 2" pvc cuesta $45.00, de "Tubo 3"" a $50.00.', 'Tubo 2" pvc cuesta (oculto), de "Tubo 3"" a (oculto).'],
+  ['log_waste', 'Motivo: «Corrección de costo: lo que había valía $16.00 y ahora vale $10.00».', 'Motivo: «Corrección de costo».'],
+])('🔴 %s: el nombre entre comillas se queda y el costo se quita (Codex r4 #2)', async (tool, message, sin) => {
+  expect(await contesta(tool, { message }, { venueId: NO_VE })).toEqual({ message: sin })
+  expect(await contesta(tool, { message }, { venueId: VE })).toEqual({ message })
+})
+
+/** La regla de arriba supone que ninguna herramienta escribe un costo entre comillas. */
+it('🔴 ninguna herramienta escribe un importe entre comillas', () => {
+  const carpeta = path.join(process.cwd(), 'src/mcp/tools')
+  const malas = fs
+    .readdirSync(carpeta)
+    .flatMap(
+      f => fs.readFileSync(path.join(carpeta, f), 'utf8').match(/(«|")(\$\$\{|\$\{(pesos|enPesos|formatoPesos|cuesta|mxn)\()[^\n]*/g) ?? [],
+    )
+  expect(malas).toEqual([])
+})
+
 it('🔴 el valor de lo que queda de un lote también es costo (Codex r3 #1)', async () => {
   const lotes = { ok: true, lotes: [{ lote: 'B1', remanente: 3, costoUnitario: 12.5, valeHoy: 37.5 }] }
   expect(await contesta('stock_batches', lotes, { venueId: NO_VE })).toEqual({
@@ -102,10 +137,11 @@ it('🔴 el valor de lo que queda de un lote también es costo (Codex r3 #1)', a
 it('🔴 el motivo que escribió una persona se queda; el que anota solo el sistema al corregir un costo, no (Codex r3 #3)', async () => {
   const movimientos = [
     { reason: 'Promoción de venta de $350 a $280' },
-    { reason: 'Corrección de costo: lo que había valía $16.00 y ahora vale $10.00' },
+    { reason: 'Corrección de costo: conservar la etiqueta de $280 hasta el viernes' }, // Codex r4 #1
+    { reason: 'Corrección de costo: lo que había valía $1,016.00 y ahora vale $10.00' },
   ]
   expect(await contesta('get_inventory_movements', { movimientos }, { venueId: NO_VE })).toEqual({
-    movimientos: [movimientos[0], { reason: 'Corrección de costo' }],
+    movimientos: [movimientos[0], movimientos[1], { reason: 'Corrección de costo' }],
   })
   expect(await contesta('get_inventory_movements', { movimientos }, { venueId: VE })).toEqual({ movimientos })
 })

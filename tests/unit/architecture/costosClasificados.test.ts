@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
-import { LLAVES_DE_COSTO } from '@/lib/costosOcultos'
+import { LLAVES_DE_COSTO, taparCostos } from '@/lib/costosOcultos'
 
 const AJENAS: Record<string, string[]> = {
   'lo que Avoqado le paga al procesador, no lo que cuesta un producto (hz:20bf198f:D10)': [
@@ -112,4 +112,28 @@ function nombres(): Map<string, string> {
 
 it('ningún campo que suene a costo o ganancia queda sin clasificar', () => {
   expect([...nombres()].map(([k, f]) => `${k} (${f})`)).toEqual([])
+})
+
+/** Las frases con un costo que arma el sistema se limpian palabra por palabra: si alguien cambia una, aquí truena. */
+it('🔴 cada frase del sistema que dice un costo sale sin él', () => {
+  const frases = (archivo: string, patron: RegExp) =>
+    [...readFileSync(archivo, 'utf8').matchAll(patron)].map(([, f]) => f.replace(/\$?\$\{[^}]*\}/g, '$1,016.00'))
+  const motivos = [
+    ...frases('src/services/dashboard/fifoBatch.service.ts', /`(Corrección de costo:[^`]*)`/g),
+    ...frases('src/services/inventory/deudaConValor.ts', /`(Corrección de costo:[^`]*)`/g),
+  ]
+  expect(motivos).toHaveLength(4)
+  for (const reason of motivos) expect(taparCostos({ reason }, '')).toEqual({ reason: 'Corrección de costo' })
+  const enOtroLado = execFileSync('git', ['grep', '-lF', '`Corrección de costo:', '--', 'src'], { encoding: 'utf8' }).trim().split('\n')
+  expect(enOtroLado.filter(f => f !== 'src/lib/costosOcultos.ts').sort()).toEqual([
+    'src/services/dashboard/fifoBatch.service.ts',
+    'src/services/inventory/deudaConValor.ts',
+  ])
+
+  const [details] = [
+    ...readFileSync('src/services/dashboard/chatbot-actions/action-preview.service.ts', 'utf8').matchAll(/details: `([^`]*)`/g),
+  ].map(([, f]) => f.replace('${recipeCount}', '3').replace('${stockValue.toFixed(2)}', '1016.00'))
+  expect(taparCostos({ impact: { details, stockValue: 1016 } }, '')).toEqual({
+    impact: { details: '3 receta(s) afectada(s).', stockValue: null },
+  })
 })

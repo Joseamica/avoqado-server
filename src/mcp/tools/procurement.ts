@@ -986,8 +986,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           `${po.orderNumber} · Cerrar lo que falta:`,
           ...vistaPrevia.renglones.map(r =>
             r.tipo === 'descartado'
-              ? `${r.nombre}: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
-              : `${r.nombre}: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
+              ? `«${r.nombre}»: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
+              : `«${r.nombre}»: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
           ),
           `Total: ${pesos(vistaPrevia.totalAntes)} → ${pesos(vistaPrevia.totalDespues)}`,
         ].join('\n'),

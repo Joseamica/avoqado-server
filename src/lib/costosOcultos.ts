@@ -115,12 +115,28 @@ const esImporte = (v: unknown): boolean =>
   (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) ||
   (typeof v === 'object' && v !== null && 'toFixed' in v)
 
-/** El motivo que el sistema anota solo al corregir un costo («Corrección de costo: lo que había valía $16.00 y ahora vale $10.00»). */
-const CORRECCION_CON_IMPORTES = /^(Corrección de costo): .*\$/
+/**
+ * Las tres frases que el sistema anota solo al corregir un costo (`fifoBatch.service.ts`, `deudaConValor.ts`), palabra por palabra. Una nota que
+ * escribió una persona se queda completa aunque empiece igual (Codex r4 #1). Si allá cambia una frase, truena `costosClasificados.test.ts`.
+ */
+const M = String.raw`-?\$-?[\d,]+(?:\.\d+)?`
+export const MOTIVO_DEL_SISTEMA = new RegExp(
+  `Corrección de costo: (?:lo que había valía ${M} y ahora vale ${M}` +
+    `|al deshacer una producción se tomó de otro lote lo que valía ${M} y se había anotado en ${M}` +
+    `|lo que salió sin existencia costó ${M}, no ${M})`,
+  'g',
+)
+/** Lo que el asistente del panel dice antes de tocar un insumo (`action-preview.service.ts`). */
+const VALOR_DEL_INSUMO = /^(\d+ receta\(s\) afectada\(s\)\.) Valor en inventario: \$-?[\d.]+$/
+/** Un texto entero que armó el sistema con un costo adentro, sin él. Cualquier otro texto, tal cual. */
+const sinSuCosto = (texto: string): string =>
+  texto.startsWith('Corrección') && texto.replace(MOTIVO_DEL_SISTEMA, '') === ''
+    ? 'Corrección de costo'
+    : texto.replace(VALOR_DEL_INSUMO, '$1')
 
 function recorrer(v: unknown, deCompra: boolean, bajoCosto: boolean, hondo: number): unknown {
-  if (typeof v === 'string' && v.startsWith('Corrección') && CORRECCION_CON_IMPORTES.test(v)) return 'Corrección de costo'
   if (bajoCosto && esImporte(v)) return null
+  if (typeof v === 'string') return sinSuCosto(v)
   if (typeof v !== 'object' || v === null || hondo > HONDO) return v
   const lista = Array.isArray(v)
   if (!lista && !esObjeto(v)) return v // Decimal y Date se quedan como están

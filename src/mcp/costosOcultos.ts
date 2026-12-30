@@ -1,4 +1,4 @@
-import { costosSePuedenOcultar, PERMISO_VER_COSTOS, taparCostos } from '@/lib/costosOcultos'
+import { costosSePuedenOcultar, MOTIVO_DEL_SISTEMA, PERMISO_VER_COSTOS, taparCostos } from '@/lib/costosOcultos'
 import { conTextos, Visible } from './contactoOculto'
 import { createGuard } from './guard'
 import type { McpScope } from './scope'
@@ -80,20 +80,27 @@ export function costoNegado(scope: McpScope, tool: string, args: unknown): strin
 }
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
-const PESOS = /-?\$\s?-?\d[\d,]*(\.\d+)?/g
+/** Un importe; «el máximo es $999,999.99» es un tope fijo, no lo que cuesta algo. */
+const PESOS = /(?<!el máximo es )-?\$\s?-?\d[\d,]*(\.\d+)?/g
 /**
- * «Vale $100» es como se llama el producto, no lo que cuesta, y «Promoción de $350 a $280» es el motivo que escribió una persona: se quedan, aquí
- * y dentro de la frase que los repite (Codex r2 #2, r3 #3). El motivo que anota solo el sistema ya lo limpió `taparCostos`.
+ * «Vale $100» es como se llama el producto, no lo que cuesta, y «Promoción de $350 a $280» es el motivo que escribió una persona: se quedan en
+ * su campo y dentro de una frase, donde toda herramienta los escribe entre comillas (Codex r2 #2, r3 #3, r4 #2). Un importe nunca va entre ellas.
  */
 const SE_QUEDAN =
   /name$|^(nombre|matches|product|producto|item|ingredient|insumo|rawMaterial|material|articulo|supplier|proveedor|reason|motivo|notes?|notas?)$/i
+/** Con las comillas rectas, sólo las que abren después de un espacio y cierran antes de otro: «Tubo 2"» no abre ninguna. */
+const ENTRE_COMILLAS = /(«[^«»]*»|(?<=^|[\s(])"[^\s"](?:[^"]*[^\s"])?"(?=[\s.,;:)?!]|$))/
 const sinImportes = (texto: string, [nombre, ...otros]: string[]): string =>
-  nombre === undefined
-    ? texto.replace(PESOS, '(oculto)')
-    : texto
+  nombre !== undefined
+    ? texto
         .split(nombre)
         .map(t => sinImportes(t, otros))
         .join(nombre)
+    : texto
+        .replace(MOTIVO_DEL_SISTEMA, 'Corrección de costo')
+        .split(ENTRE_COMILLAS)
+        .map((t, i) => (i % 2 ? t : t.replace(PESOS, '(oculto)')))
+        .join('')
 
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */
 export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
