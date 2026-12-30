@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-18
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - conectar-rappi
@@ -21,6 +21,9 @@ keywords:
   - margen de delivery
   - horario de delivery
   - aceptar pedidos automático o manual
+  - se pueden aceptar solos los pedidos
+  - aceptar pedidos en automático
+  - no me deja aceptar
   - precio distinto en Uber
   - el precio en Rappi es más caro
   - Rappi redondea el precio
@@ -59,6 +62,8 @@ En la tarjeta del canal, **Modo de aceptación**:
 En Rappi los pedidos siempre se aceptan solos: si presionas **Manual** en su tarjeta, sale «No se pudo actualizar el modo de aceptación» y el canal sigue en **Automático**.
 
 ## Problemas frecuentes
+
+**No me deja aceptar un pedido, o no sale Aceptar.** Los de Rappi, y los de Uber Eats en **Automático**, ya entran aceptados: no hay nada que tocar. **Aceptar** sólo sale con Uber Eats en **Manual**, en la pantalla de cocina. Si el pedido ya no está ahí, la app lo canceló por falta de respuesta. Los de tu tienda en línea se aceptan en **Ventas > Pedidos en línea > Bandeja**.
 
 **El precio en la app es distinto al del mostrador.** Es el **Margen para delivery** o un precio fijo de ese canal. En Rappi, además, se redondea a pesos enteros.
 

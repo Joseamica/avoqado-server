@@ -18,6 +18,7 @@ keywords:
   - turno de caja
   - corte de caja
   - corte parcial
+  - no me deja cerrar la caja
   - arqueo
   - fondo de caja
   - dejar fondo para mañana
@@ -63,7 +64,9 @@ Antes de la versión 2.25.88, con internet lento podía decir «No hay caja abie
 
 ## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
 
-Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso. No la cobres otra vez: si tu puesto tiene «Ventas», búscala en *Ventas*; si no, pídele a tu gerente que la revise.
+Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Si tu cobro no sale ahí, no lo cobres otra vez: si tu puesto tiene «Ventas», búscalo en *Ventas*; si no, pídele a tu gerente que lo revise.
+
+Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso.
 
 Desde la versión 2.25.88, la venta cobrada sin internet conserva la hora en que se cobró (y el día, si subió otro: «27 dic, 23:54»); antes, al volver la red, cambiaba a la hora en que subió.
 

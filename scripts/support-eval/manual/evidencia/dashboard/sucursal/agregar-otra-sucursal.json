@@ -1,0 +1,129 @@
+{
+  "pagina": "dashboard/sucursal/agregar-otra-sucursal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/venues-switcher.tsx",
+      "linea": 57,
+      "cita": "const canAddVenue = (user?.role as StaffRole) === StaffRole.SUPERADMIN"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/routes/dashboard/superadmin.routes.ts",
+      "linea": 331,
+      "cita": "router.post('/venues', validateRequest(createVenueSchema), venuesSuperadminController.createVenue)"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/support/texts.ts",
+      "linea": 81,
+      "cita": "escribe PERSONA."
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/Sidebar/venues-switcher.tsx",
+      "linea": 165,
+      "cita": "await switchVenue(venue.slug)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/Sidebar/venues-switcher.tsx",
+      "linea": 165,
+      "cita": "await switchVenue(venue.slug)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1203,
+      "cita": "Es el primer producto de tu negocio con un IVA distinto de 16 %."
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/fiscal/encendidoIva.service.ts",
+      "linea": 275,
+      "cita": "el PRIMER encendido pausa la contabilidad de TODA la organización"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/components/onboarding/PaymentActivationCard.tsx",
+      "linea": 120,
+      "cita": "defaultValue: 'Activa tus cobros'"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 18,
+      "cita": "\"billing\": \"Plan y facturación\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 145,
+      "cita": "{t('overview.importMenu')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 14,
+      "cita": "\"importMenu\": \"Importar Menú\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 677,
+      "cita": "export async function exportCurrentMenu("
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3380,
+      "cita": "product = await tx.product.create({"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 2431,
+      "cita": "taxRate"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/home",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 206
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/1-lista-de-sucursales.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/2-todas-mis-sucursales.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/2b-pagina-sucursales.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/3-equipo-avoqado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/3b-alta-del-equipo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/4-ya-sale-la-nueva.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/sucursal/agregar-otra-sucursal/5-dentro-de-la-nueva.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop.  Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
