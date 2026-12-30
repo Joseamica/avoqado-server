@@ -79,6 +79,15 @@ function enLaZona(d: Date, zona: string) {
 /** Codex C5: la misma llave sólo devuelve lo hecho si es la MISMA checada (sucursal y, en la salida, la entrada nombrada). */
 export const llaveReusada = () => new ConflictError('Esta llave ya se usó en otra checada.', 'LLAVE_REUSADA')
 
+/** Esa entrada era repetida: la salida que tocó después en el mismo aparato ya cerró el turno que seguía abierto. */
+const eraRepetida = (q: Quien, timeEntryId: string) => ({
+  staffId: q.staffId,
+  venueId: q.venueId,
+  action: 'TIME_ENTRY_OFFLINE_REJECTED',
+  entity: 'TimeEntry',
+  entityId: timeEntryId,
+})
+
 /** Dice de qué turno habla: una salida puede traer sólo la llave de su entrada (hz:47a60776:D2). */
 export const yaTieneSalida = (e: { id: string; clockOutTime: Date | null }) =>
   new ConflictError('Esta entrada ya tiene salida.', 'YA_TIENE_SALIDA', { timeEntryId: e.id, clockOutTime: e.clockOutTime?.toISOString() })
@@ -199,6 +208,14 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
           clockInTime: suTurno.clockInTime.toISOString(),
         })
       }
+    }
+    // Tocada menos de un minuto antes de esa salida, caería pegada a ella (aquí abajo, o justo después si tardó en llegar) y abriría otro turno.
+    if (delPos && anterior?.clockOutTime && Math.abs(hora.getTime() - anterior.clockOutTime.getTime()) <= 60_000) {
+      const repetida = await tx.activityLog.findFirst({
+        where: { ...eraRepetida(q, anterior.id), data: { path: ['llave'], equals: v.llave } },
+        select: { id: true },
+      })
+      if (repetida) throw new ConflictError('Ya tenías una entrada de este turno.', 'YA_TIENE_ENTRADA', { timeEntryId: anterior.id })
     }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
     // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
@@ -488,6 +505,11 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       })
       if (count === 0) continue // otro escritor la cambió entre la lectura y la escritura: se relee y se decide otra vez
 
+      if (faltaLaDeAntes) {
+        await tx.activityLog.create({
+          data: { ...eraRepetida(q, e.id), data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave: deAntes } },
+        })
+      }
       // Después de ganar la escritura condicional: la fila de la entrada queda bloqueada hasta el commit.
       for (const b of descansos) {
         if (b.cambia) await tx.timeEntryBreak.update({ where: { id: b.id }, data: { endTime: b.endTime } })

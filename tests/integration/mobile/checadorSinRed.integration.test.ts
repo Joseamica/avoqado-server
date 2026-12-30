@@ -1301,6 +1301,20 @@ describe('desde la terminal de cobro', () => {
       expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
     })
 
+    it.each([
+      ['a los segundos de su entrada', -20_000],
+      ['y la petición de su entrada tardó más que la de la salida', 5_000],
+    ])('Codex dirección r4 #1: si marcó la salida %s, la repetida no abre otro turno después de haber salido', async (_caso, ms) => {
+      const repetida = { ...entrada, hora: new Date(salida.hora.getTime() + ms) }
+      expect((await enTerminal({ ...repetida, hora: a(28) })).body.code).toBe('YA_TIENE_ENTRADA')
+      expect((await enTerminal({ ...salida, timeEntryId: manana })).body.timeEntryId).toBe(manana)
+      const otraVez = await enTerminal(repetida)
+      expect([otraVez.status, otraVez.body.code]).toEqual([409, 'YA_TIENE_ENTRADA'])
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+      // Otra entrada, tocada después de esa salida, sí es de otro turno.
+      expect((await enTerminal({ ...repetida, llave: randomUUID() })).status).toBe(201)
+    })
+
     it('si el turno que enseñaba empezó después, es de ése y no de la entrada de antes', async () => {
       await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
       const suya = (await enTerminal(entrada)).body.timeEntryId
