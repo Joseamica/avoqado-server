@@ -137,11 +137,20 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fecha": "2026-11-18",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/cobro-sin-confirmar-pax/0-sin-internet.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/cobro-sin-confirmar-pax/0-sin-red-al-leer.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/cobro-sin-confirmar-pax/2-sin-internet-consultar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/cobro-sin-confirmar-pax/3-ya-revise.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/cobro-sin-confirmar-pax/5-intento-cerrado.png"
+    ],
     "filasCreadas": [],
-    "nota": "No se pudo provocar: hace falta un cobro con tarjeta cuya respuesta se pierda (*Estamos confirmando el cobro*). Con la tarjeta de laboratorio sobre el lector, la PAX cobró y confirmó al instante en los tres cobros de la jornada. Falta un recorrido con la respuesta de Blumon o del SERVIDOR cortada a propósito."
+    "nota": "Tres cobros de *Pago rápido* con la red de la terminal cortada antes de que contestara el banco: *Consultar de nuevo*, *Ya revisé la terminal: no se cobró* e *Intento cerrado*. No se vieron el paso 4, *Cobro registrado* ni *Hay evidencia de cobro*. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 1,

@@ -1,0 +1,155 @@
+{
+  "pagina": "dashboard/inicio/olvide-mi-contrasena",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Auth/components/UserAuthForm.tsx",
+      "linea": 209,
+      "cita": "{t('login.forgotPassword')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 72,
+      "cita": "\"forgotPassword\": \"¿Olvidaste tu contraseña?\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 61,
+      "cita": "\"title\": \"Iniciar Sesión\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 127,
+      "cita": "\"sendLinkButton\": \"Enviar Enlace\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 130,
+      "cita": "\"successTitle\": \"Revisa tu Correo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/auth.service.ts",
+      "linea": 702,
+      "cita": "if (!staff.active) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/middlewares/password-reset-rate-limit.middleware.ts",
+      "linea": 95,
+      "cita": "Por favor intenta de nuevo en 1 hora."
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2166,
+      "cita": "const subject = `Restablece tu contraseña - Avoqado`"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2202,
+      "cita": "        Restablecer contraseña"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2220,
+      "cita": "Este enlace solo puede usarse una vez por seguridad."
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/dashboard/enlaceDeRestablecimiento.ts",
+      "linea": 13,
+      "cita": "export const MINUTOS_DE_VIGENCIA = 60"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 148,
+      "cita": "\"newPasswordLabel\": \"Nueva Contraseña\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 167,
+      "cita": "\"requirementMinLength\": \"Al menos 8 caracteres\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 156,
+      "cita": "\"resetButton\": \"Restablecer Contraseña\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 160,
+      "cita": "\"goToLogin\": \"Ir al Inicio de Sesión\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 23,
+      "cita": "\"useSignIn\": \"Para entrar a esta cuenta, usa el mismo método con el que te registraste.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/auth.service.ts",
+      "linea": 412,
+      "cita": "No tienes acceso a ninguna sucursal"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/auth/forgot-password",
+      "archivo": "src/routes/router.tsx",
+      "linea": 161
+    },
+    {
+      "ruta": "/auth/reset-password/:token",
+      "archivo": "src/routes/router.tsx",
+      "linea": 165
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/1-iniciar-sesion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/10-codigo-rechazado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/2-olvide.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/3-revisa-tu-correo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/4-nueva-contrasena.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/5-no-coinciden.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/6-lista.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/7-enlace-usado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/8-entrar-con-codigo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inicio/olvide-mi-contrasena/9-demasiados.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Los correos se atraparon en un archivo. Sin ver: la invitación sin aceptar y Continuar con Google. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

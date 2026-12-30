@@ -1,6 +1,6 @@
 ---
 title: Revisar por qué no salen horarios para reservar en línea en el panel
-description: Qué revisar si tus clientes no ven horarios para reservar en línea: reserva en línea, horario del día, aviso mínimo, personal y, en un restaurante, las mesas.
+description: Pon los días y horas en que tu negocio recibe reservas en línea y revisa por qué tus clientes no ven horarios: aviso mínimo, personal o mesas.
 product: dashboard
 category: reservaciones
 task: por-que-no-salen-horarios-en-linea
@@ -15,6 +15,7 @@ keywords:
   - no pueden agendar en línea
   - reservar en línea
   - horario de reservaciones
+  - cambiar mis horarios para que reserven en línea
   - disponibilidad
   - cierro a las 2 de la mañana
   - horario después de medianoche
