@@ -101,7 +101,10 @@ jest.mock('@/services/payments/provider-registry', () => ({
 }))
 import routes from '@/routes/public.routes'
 import { prismaMock } from '../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../__helpers__/ligaTomada'
 import { Decimal } from '@prisma/client/runtime/library'
+
+ligaTomadaPorDefault()
 
 let visitor = 0
 const app = express()

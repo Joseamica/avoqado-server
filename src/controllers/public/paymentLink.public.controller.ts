@@ -182,8 +182,11 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
     res.status(error.statusCode || 500).json({
       success: false,
       error: error.message || 'Error al procesar pago con Mercado Pago',
-      // hz:77a30fe8:D1: sólo este código nuestro: con él la página sabe que ESTE envío no cobró. Uno interno nunca se publica.
-      ...(error.code === 'VENUE_NOT_OPERATIONAL' ? { code: error.code } : {}),
+      // hz:77a30fe8:D1: sólo este código nuestro: con él la página sabe que ESTE envío no cobró. Uno interno nunca se publica. Una liga que
+      // ya no se puede cobrar (hz:57ef22f9:D4) sale con el mismo: es el que entienden las páginas que ya están abiertas.
+      ...(['VENUE_NOT_OPERATIONAL', 'PAYMENT_NOT_CHARGED'].includes(error.code) ? { code: 'VENUE_NOT_OPERATIONAL' } : {}),
+      // Ese pago ya se está revisando: la página deja de ofrecer que se repita.
+      ...(error.code === 'PAYMENT_IN_FLIGHT' ? { code: error.code } : {}),
     })
   }
 }

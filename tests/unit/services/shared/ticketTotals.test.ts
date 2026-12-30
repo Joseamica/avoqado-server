@@ -490,6 +490,16 @@ describe('nombrarDescuentos: el motivo interno de una fila de antes de D28', () 
     ])
   })
 
+  it('🔴 «Hora feliz» en 51 productos sale con su nombre (hz:2eb4740a:D13, Codex código r1 #3)', async () => {
+    const findMany = jest.fn(async ({ take }: { take: number }) =>
+      Array.from({ length: 51 }, () => fila({ name: 'Hora feliz', discountId: 'd1', isManual: false, amount: 2 })).slice(0, take),
+    )
+    const t = ticketTotals({ payment: cobro(408), order: orden({ subtotal: 510, discountAmount: 102 }), cobrosDeVenta: 1 })
+    expect((await nombrarDescuentos({ orderDiscount: { findMany } } as any, 'o1', t)).discounts).toEqual([
+      { name: 'Hora feliz', amount: 102 },
+    ])
+  })
+
   it.each([
     ['una fila nueva puesta a mano («Nombre (opcional)», premio, liga)', { nameMayBeInternal: false }],
     ['una vieja del catálogo', { discountId: 'd1' }],

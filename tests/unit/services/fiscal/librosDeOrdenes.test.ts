@@ -142,7 +142,7 @@ it('🔴 T8-A · los descuentos de un sub-lote salen en UNA consulta sin LIMIT n
 it('🔴 T8-A · un sub-lote con más de PAGINA_DE_LIBROS descuentos se lee entero en una sola consulta: lo acota el conteo, no una página', async () => {
   const ids = ['o1', 'o2', 'o3', 'o4', 'o5', 'o6']
   tx.order.findMany.mockResolvedValue(ids.map(id => ({ ...ORDEN, id, orderNumber: id })))
-  // 6 × 200 = 1,200 filas de descuento (el tope por orden), un solo sub-lote de 1,206 filas ≤ TOPE_DE_FILAS_POR_LOTE.
+  // 6 × 2,000 = 12,000 filas de descuento (el tope por orden), un solo sub-lote de 12,006 filas ≤ TOPE_DE_FILAS_POR_LOTE.
   conteos = ids.map(id => conteo(id, { renglones: 1, descuentos: TOPES_POR_ORDEN.descuentos }))
   tx.orderItem.findMany.mockResolvedValue([])
   const todos = ids.flatMap(orderId =>
@@ -247,8 +247,8 @@ it('🔴 fallo 1 de la ronda 7 · los sub-lotes también se cierran por bytes de
   conteos = ids.map(id => conteo(id, { renglones: 1, bytesDeRepartos: TOPES_POR_ORDEN.bytesDeRepartos }))
   tx.orderItem.findMany.mockResolvedValue([])
   await pedir(ids)
-  // 16 × 256 KiB = 4 MiB justos; la 17ª abre otro sub-lote.
-  expect(tx.orderItem.findMany.mock.calls.map(c => c[0].where.orderId.in.length)).toEqual([16, 4])
+  // 8 × 512 KiB = 4 MiB justos; la 9ª abre otro sub-lote.
+  expect(tx.orderItem.findMany.mock.calls.map(c => c[0].where.orderId.in.length)).toEqual([8, 8, 4])
   expect(TOPES_POR_ORDEN.bytesDeRepartos).toBeLessThanOrEqual(TOPE_DE_BYTES_POR_LOTE)
 })
 
@@ -256,7 +256,7 @@ it('🔴 fallo 1 de la ronda 6 · los topes suman menos que un sub-lote: toda or
   const { renglones, descuentos, destinos, movimientos, articulos } = TOPES_POR_ORDEN
   expect(renglones + descuentos + destinos + movimientos + articulos).toBeLessThanOrEqual(TOPE_DE_FILAS_POR_LOTE)
   // Medido en producción el 5-oct: 62 renglones, 2 descuentos, 1 devolución, 2 artículos por devolución. Margen de más de 30 veces.
-  expect(TOPES_POR_ORDEN).toMatchObject({ renglones: 2_000, descuentos: 200, movimientos: 2_000, articulosPorDevolucion: 500 })
+  expect(TOPES_POR_ORDEN).toMatchObject({ renglones: 2_000, descuentos: 2_000, movimientos: 2_000, articulosPorDevolucion: 500 })
 })
 
 it.each(Object.keys(TOPES_POR_ORDEN) as Llave[])(

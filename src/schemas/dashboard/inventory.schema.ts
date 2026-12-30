@@ -26,7 +26,14 @@ import {
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
-import { CANTIDAD_NO_CABE, ClassLayoutConfigSchema, ProductBodyBase, cantidadCabeEnLaColumna, noSeGuardaComoCero } from './menu.schema'
+import {
+  CANTIDAD_NO_CABE,
+  ClassLayoutConfigSchema,
+  ProductBodyBase,
+  UpdateProductSchema,
+  cantidadCabeEnLaColumna,
+  noSeGuardaComoCero,
+} from './menu.schema'
 
 // D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
 const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
@@ -81,6 +88,8 @@ const recipeLineQuantity = () =>
       message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
     })
     .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
+    // Como queda en la base: con 0.0015 se guardaba 0.002 y el costo era el de 0.0015 (hz:2cf27d4c:D3).
+    .transform(quantity => new Decimal(quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toNumber())
 
 // ==========================================
 // RAW MATERIAL SCHEMAS
@@ -321,6 +330,9 @@ export const GetRawMaterialsQuerySchema = z.object({
 // RECIPE SCHEMAS
 // ==========================================
 
+// Ingrediente que un extra de ese grupo puede sustituir al vender (hz:e8fc64b1:D5). Opcionales: si no viajan, el renglón conserva lo que tenía.
+const ingredienteVariable = { isVariable: z.boolean().optional(), linkedModifierGroupId: cuidLikeId().nullish() }
+
 export const CreateRecipeSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -338,6 +350,7 @@ export const CreateRecipeSchema = z.object({
         unit: z.nativeEnum(Unit),
         isOptional: z.boolean().default(false),
         substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+        ...ingredienteVariable,
       }),
     ),
   }),
@@ -348,26 +361,31 @@ export const UpdateRecipeSchema = z.object({
     venueId: z.string().cuid(),
     productId: cuidLikeId(),
   }),
-  body: z.object({
-    portionYield: z.number().int().positive().optional(),
-    // .nullish() (= .optional().nullable()) so the dashboard can send null for
-    // empty time fields. CreateRecipeSchema already does this; UpdateRecipeSchema
-    // didn't and rejected legitimate "I cleared the field" submissions.
-    prepTime: z.number().int().positive().nullish(),
-    cookTime: z.number().int().positive().nullish(),
-    notes: z.string().nullish(),
-    lines: z
-      .array(
-        z.object({
-          rawMaterialId: cuidLikeId(),
-          quantity: recipeLineQuantity(),
-          unit: z.nativeEnum(Unit),
-          isOptional: z.boolean().default(false),
-          substituteNotes: z.string().nullish(), // Accept null, undefined, or string
-        }),
-      )
-      .optional(),
-  }),
+  body: z
+    .object({
+      portionYield: z.number().int().positive().optional(),
+      // .nullish() (= .optional().nullable()) so the dashboard can send null for
+      // empty time fields. CreateRecipeSchema already does this; UpdateRecipeSchema
+      // didn't and rejected legitimate "I cleared the field" submissions.
+      prepTime: z.number().int().positive().nullish(),
+      cookTime: z.number().int().positive().nullish(),
+      notes: z.string().nullish(),
+      lines: z
+        .array(
+          z.object({
+            rawMaterialId: cuidLikeId(),
+            quantity: recipeLineQuantity(),
+            unit: z.nativeEnum(Unit),
+            isOptional: z.boolean().default(false),
+            substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+            ...ingredienteVariable,
+          }),
+        )
+        .optional(),
+      // La cantidad de UN ingrediente que ya está, junto con lo de arriba y sin mandar los demás. `unit`: en la que se escribió; si ya es otra, 409.
+      lineQuantity: z.object({ rawMaterialId: cuidLikeId(), unit: z.nativeEnum(Unit), quantity: recipeLineQuantity() }).optional(),
+    })
+    .refine(b => !(b.lines && b.lineQuantity), { message: 'Manda la lista completa de ingredientes o la cantidad de uno, no las dos' }),
 })
 
 export const AddRecipeLineSchema = z.object({
@@ -381,6 +399,7 @@ export const AddRecipeLineSchema = z.object({
     unit: z.nativeEnum(Unit),
     isOptional: z.boolean().default(false),
     substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+    ...ingredienteVariable,
   }),
 })
 
@@ -1174,10 +1193,78 @@ export const ProductWizardStep3RecipeSchema = z.object({
           unit: z.nativeEnum(Unit),
           isOptional: z.boolean().default(false),
           substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+          ...ingredienteVariable,
         }),
       )
       .min(1, 'Agrega al menos un ingrediente'),
   }),
+})
+
+// La ventana del producto guarda en UNA petición (hz:2cf27d4c:D3): lo que cambió del producto, sus existencias o su receta, y lo que se vio
+// al abrir. Lo que no viaja se queda como esté.
+const renglonDeReceta = z.object({
+  rawMaterialId: cuidLikeId(),
+  quantity: recipeLineQuantity(),
+  unit: z.nativeEnum(Unit),
+  isOptional: z.boolean().default(false),
+  substituteNotes: z.string().nullish(),
+  ...ingredienteVariable,
+})
+export const EditProductWithInventorySchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), productId: cuidLikeId() }),
+  body: z
+    .object({
+      product: UpdateProductSchema.shape.body,
+      inventory: z.discriminatedUnion('method', [
+        z.object({
+          method: z.literal('QUANTITY'),
+          initialStock: z
+            .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
+            .min(0, 'Las existencias no pueden ser negativas')
+            .optional(),
+          reorderPoint: z
+            .number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' })
+            .min(0, 'El mínimo no puede ser negativo')
+            .optional(),
+        }),
+        z.object({
+          method: z.literal('RECIPE'),
+          recipe: z.object({
+            portionYield: z.number().int().positive('Las porciones por receta deben ser mayores a cero').optional(),
+            prepTime: z.number().int().positive().nullish(),
+            cookTime: z.number().int().positive().nullish(),
+            notes: z.string().nullish(),
+            lines: z.array(renglonDeReceta).min(1, 'Agrega al menos un ingrediente').optional(),
+          }),
+        }),
+      ]),
+      // La receta que se leyó al abrir, completa; `null` = no había. Una sin ingredientes también es una receta.
+      expectedRecipe: z
+        .object({
+          id: cuidLikeId(),
+          portionYield: z.number(),
+          prepTime: z.number().nullable(),
+          cookTime: z.number().nullable(),
+          notes: z.string().nullable(),
+          // Se compara, no se guarda: un renglón viejo puede no cumplir las reglas de hoy.
+          lines: z.array(
+            z.object({
+              rawMaterialId: z.string(),
+              quantity: z.number(),
+              unit: z.string(),
+              isOptional: z.boolean(),
+              substituteNotes: z.string().nullable(),
+              isVariable: z.boolean(),
+              linkedModifierGroupId: z.string().nullable(),
+            }),
+          ),
+        })
+        .nullable(),
+    })
+    .refine(body => body.product.expectedInventoryMethod !== undefined, {
+      message: 'Falta cómo se llevaba el inventario al abrir. Vuelve a abrir el producto.',
+      path: ['product', 'expectedInventoryMethod'],
+    }),
 })
 
 export const CreateProductWithInventorySchema = z.object({
@@ -1260,6 +1347,7 @@ export const CreateProductWithInventorySchema = z.object({
             unit: z.nativeEnum(Unit),
             isOptional: z.boolean().default(false),
             substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+            ...ingredienteVariable,
           }),
         ),
       })
@@ -1501,6 +1589,7 @@ export type ProductWizardStep1Dto = z.infer<typeof ProductWizardStep1Schema>['bo
 export type ProductWizardStep2Dto = z.infer<typeof ProductWizardStep2Schema>['body']
 export type ProductWizardStep3SimpleStockDto = z.infer<typeof ProductWizardStep3SimpleStockSchema>['body']
 export type ProductWizardStep3RecipeDto = z.infer<typeof ProductWizardStep3RecipeSchema>['body']
+export type EditProductWithInventoryDto = z.infer<typeof EditProductWithInventorySchema>['body']
 export type CreateProductWithInventoryDto = z.infer<typeof CreateProductWithInventorySchema>['body']
 
 // ==========================================
