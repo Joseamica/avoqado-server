@@ -1,9 +1,10 @@
 /**
- * hz:47a60776:D8, contra Postgres REAL: el gerente corrige o quita un descanso desde Asistencia.
- * Promesa: Avoqado/docs/audit/2026-12-26-gerente-corrige-descanso/promesa.md
+ * hz:47a60776:D8, contra Postgres REAL: el gerente corrige o quita un descanso desde Asistencia, y agrega el que la persona nunca
+ * marcó (hz:47a60776:D7).
+ * Promesas: Avoqado/docs/audit/2026-12-26-gerente-corrige-descanso/promesa.md y 2026-12-29-descanso-sin-internet/promesa.md
  */
 import prisma from '@/utils/prismaClient'
-import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
+import { agregarDescanso, corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { getPayrollSummary } from '@/services/dashboard/attendancePayroll.service'
 import { cerrarSalidasOlvidadasPendientes, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
 import { registrarSalidaDeCampo } from '@/services/tpv/campo/checadaDeCampo.service'
@@ -371,6 +372,179 @@ describe('lo que otros escriben después no deshace la corrección', () => {
       expect([Number(quedo.totalHours), quedo.breakMinutes, quedo.status]).toEqual([9 - minutos / 60, minutos, 'CLOCKED_OUT'])
       if (correccion.status === 'fulfilled') expect(minutos).toBe(30)
       else expect(correccion.reason).toMatchObject({ statusCode: 409 })
+    }
+  })
+})
+
+// hz:47a60776:D7 — nadie marcó ese descanso: lo agrega el gerente.
+describe('agregar el que faltó', () => {
+  let n = 0
+  const llave = () => `0d7a0000-0000-4000-8000-${String(++n).padStart(12, '0')}`
+  const agregar = (e: { id: string }, [startTime, endTime]: Tramo, cambios: Partial<Parameters<typeof agregarDescanso>[0]> = {}) =>
+    agregarDescanso({
+      venueId: m.venueId,
+      timeEntryId: e.id,
+      llave: llave(),
+      despues: { startTime, endTime: endTime! },
+      motivo: 'No lo marcó',
+      actorStaffId: m.owner,
+      ahora: AHORA,
+      ...cambios,
+    })
+  const agregados = () => prisma.activityLog.findMany({ where: { action: 'TIME_ENTRY_BREAK_ADDED', venueId: m.venueId } })
+  const sinDescansos = (cambios: Record<string, unknown> = {}) => jornada([], { totalHours: 9, breakMinutes: 0, ...cambios })
+  const enTurno = { clockOutTime: null, status: 'CLOCKED_IN', totalHours: null }
+
+  it('turno cerrado: las horas bajan en la checada y en Nómina, y queda quién, cuándo y por qué', async () => {
+    const e = await sinDescansos({ notes: 'Llegó en bici' })
+    const r = await agregar(e, [cdmx('14:00'), cdmx('14:30')])
+    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, repetida: false })
+    const quedo = await leer(e.id)
+    expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, clockOutTime: cdmx('18:00') })
+    expect(Number(quedo.totalHours)).toBe(8.5)
+    expect(quedo.breaks).toMatchObject([{ startTime: cdmx('14:00'), endTime: cdmx('14:30'), corregidoAt: AHORA, horaDelAparato: false }])
+    expect(quedo.notes).toBe('Llegó en bici\nDescanso agregado por owner QA el 15/12/2026: 14:00 a 14:30. No lo marcó')
+    const nomina = await getPayrollSummary(m.venueId, '2026-12-15', '2026-12-15')
+    expect(nomina.rows.find(f => f.staffId === m.ana)).toMatchObject({ hoursWorked: 8.5, breakMinutes: 30 })
+    expect(await agregados()).toMatchObject([
+      {
+        staffId: m.owner,
+        entity: 'TimeEntry',
+        entityId: e.id,
+        data: {
+          staffId: m.ana,
+          breakId: quedo.breaks[0].id,
+          antes: { totalHours: 9 },
+          despues: { startTime: cdmx('14:00').toISOString(), endTime: cdmx('14:30').toISOString(), totalHours: 8.5 },
+          motivo: 'No lo marcó',
+        },
+      },
+    ])
+    expect(await bitacora()).toEqual([])
+  })
+
+  it('se suma a los que ya tenía, y luego se corrige o se quita como cualquiera', async () => {
+    const e = await jornada([[cdmx('11:00'), cdmx('11:20')]], { totalHours: 8.67, breakMinutes: 20 })
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:40')])).toMatchObject({ breakMinutes: 60, totalHours: 8 })
+    const nuevo = (await leer(e.id)).breaks[1]
+    const suyo = { breakId: nuevo.id, visto: nuevo.updatedAt }
+    expect(await corregir(e, [cdmx('14:00'), cdmx('14:10')], suyo)).toMatchObject({ breakMinutes: 30, totalHours: 8.5 })
+  })
+
+  it('con la persona en turno: sus horas salen al marcar la salida; si está en otro descanso, sigue «En descanso»', async () => {
+    const e = await sinDescansos(enTurno)
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')])).toMatchObject({ totalHours: null, breakMinutes: null })
+    const abierta = await leer(e.id)
+    expect(abierta).toMatchObject({ status: 'CLOCKED_IN', clockOutTime: null })
+    await prisma.$transaction(tx => cerrarEntrada(tx, abierta, { clockOutTime: cdmx('18:00') }))
+    expect(Number((await leer(e.id)).totalHours)).toBe(8.5)
+
+    const otra = await jornada([], {
+      ...{ ...enTurno, status: 'ON_BREAK', breakMinutes: 0, clockInTime: cdmx('19:00') },
+      breaks: { create: [{ startTime: cdmx('19:50') }] },
+    })
+    await agregar(otra, [cdmx('19:10'), cdmx('19:20')])
+    expect(await leer(otra.id)).toMatchObject({ status: 'ON_BREAK', breaks: [{ endTime: cdmx('19:20') }, { endTime: null }] })
+    await expect(agregar(otra, [cdmx('19:55'), cdmx('20:00')])).rejects.toMatchObject({ code: 'DESCANSO_SE_ENCIMA' })
+  })
+
+  it.each<[string, Tramo, string]>([
+    ['el fin antes del inicio', [cdmx('14:30'), cdmx('14:00')], 'FIN_ANTES_DEL_INICIO'],
+    ['de cero minutos', [cdmx('14:00'), cdmx('14:00')], 'FIN_ANTES_DEL_INICIO'],
+    ['antes de la entrada', [cdmx('08:30'), cdmx('09:30')], 'DESCANSO_FUERA_DEL_TURNO'],
+    ['después de la salida', [cdmx('17:30'), cdmx('18:30')], 'DESCANSO_FUERA_DEL_TURNO'],
+    ['encima de otro', [cdmx('11:10'), cdmx('11:40')], 'DESCANSO_SE_ENCIMA'],
+  ])('no deja: %s', async (_caso, tramo, code) => {
+    const e = await jornada([[cdmx('11:00'), cdmx('11:20')]], { totalHours: 8.67, breakMinutes: 20 })
+    await expect(agregar(e, tramo)).rejects.toMatchObject({ code })
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 20, notes: null, breaks: [{ endTime: cdmx('11:20') }] })
+    expect(await agregados()).toEqual([])
+  })
+
+  it('en el futuro, el suyo, en otro negocio o con la salida olvidada: no', async () => {
+    const e = await sinDescansos(enTurno)
+    await expect(agregar(e, [cdmx('19:30'), cdmx('20:30')])).rejects.toMatchObject({ code: 'DESCANSO_FUERA_DEL_TURNO' })
+    const bien: Tramo = [cdmx('14:00'), cdmx('14:30')]
+    await expect(agregar(e, bien, { actorStaffId: m.ana })).rejects.toMatchObject({ statusCode: 403, code: 'SELF_VALIDATION_FORBIDDEN' })
+    await expect(agregar(e, bien, { venueId: 'cmotronegocio000000000000' })).rejects.toMatchObject({ statusCode: 404 })
+    const olvidada = await sinDescansos({ salidaOlvidada: true, autoClockOut: true })
+    await expect(agregar(olvidada, bien)).rejects.toMatchObject({ statusCode: 409, code: 'PRIMERO_LA_SALIDA' })
+  })
+
+  it('el que ya marcó la persona, aunque traiga segundos, no se agrega otra vez', async () => {
+    const mas = (d: Date, s: number) => new Date(+d + s * 1000)
+    const e = await jornada([[mas(cdmx('14:00'), 20), mas(cdmx('14:30'), 10)]], { totalHours: 8.5, breakMinutes: 30 })
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')])).toEqual({
+      timeEntryId: e.id,
+      totalHours: 8.5,
+      breakMinutes: 30,
+      repetida: true,
+    })
+    expect((await leer(e.id)).breaks).toHaveLength(1)
+  })
+
+  it('🔴 el mismo guardado dos veces a la vez (respuesta perdida) lo agrega una', async () => {
+    const e = await sinDescansos()
+    const misma = { llave: llave() }
+    const rs = await Promise.all([1, 2].map(() => agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)))
+    expect(rs.map(r => r.repetida).sort()).toEqual([false, true])
+    expect(rs.map(r => r.totalHours)).toEqual([8.5, 8.5])
+    expect((await leer(e.id)).breaks).toHaveLength(1)
+    expect(await agregados()).toHaveLength(1)
+  })
+
+  it('🔴 A lo agrega y pierde la respuesta, B lo corrige o lo quita, y llega el reintento de A: no lo agrega otra vez', async () => {
+    for (const deB of [[cdmx('14:00'), cdmx('14:10')] as Tramo, null]) {
+      const e = await sinDescansos()
+      const misma = { llave: llave() }
+      await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)
+      await corregir(await leer(e.id), deB)
+      await expect(agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DESCANSO_YA_GUARDADO',
+        message: expect.stringContaining(deB ? 'ahora va de 14:00 a 14:10' : 'otra persona lo quitó'),
+      })
+      expect((await leer(e.id)).breaks).toHaveLength(1)
+      await prisma.timeEntry.delete({ where: { id: e.id } })
+    }
+  })
+
+  it('🔴 se pierde la respuesta y, antes de repetir, cambia las horas: dice cómo quedó, ni otro descanso ni un «listo» falso', async () => {
+    const e = await sinDescansos()
+    const misma = { llave: llave() }
+    await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)
+    for (const otras of [[cdmx('14:00'), cdmx('15:00')] as Tramo, [cdmx('16:00'), cdmx('16:30')] as Tramo]) {
+      await expect(agregar(e, otras, misma)).rejects.toMatchObject({
+        code: 'DESCANSO_YA_GUARDADO',
+        message: 'Ese descanso ya se había guardado: ahora va de 14:00 a 14:30. Revísalo en la lista.',
+      })
+    }
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 30, breaks: [{ endTime: cdmx('14:30') }] })
+  })
+
+  it('🔴 dos gerentes agregan a la vez dos que se enciman: entra uno', async () => {
+    const e = await sinDescansos()
+    const rs = await Promise.allSettled([agregar(e, [cdmx('14:00'), cdmx('14:30')]), agregar(e, [cdmx('14:15'), cdmx('14:45')])])
+    expect(rs.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(rs.find(r => r.status === 'rejected')).toMatchObject({ reason: { code: 'DESCANSO_SE_ENCIMA' } })
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 30, breaks: [{}] })
+  })
+
+  it('🔴 la salida y el descanso agregado en el mismo instante: gane quien gane, las horas cuadran con los descansos', async () => {
+    for (let vuelta = 1; vuelta <= 6; vuelta++) {
+      const dia = `2026-12-0${vuelta}`
+      const e = await sinDescansos({ ...enTurno, clockInTime: cdmx('09:00', dia) })
+      const abierta = await leer(e.id)
+      const [cierre, alta] = await Promise.allSettled([
+        prisma.$transaction(tx => cerrarEntrada(tx, abierta, { clockOutTime: cdmx('18:00', dia) })),
+        agregar(e, [cdmx('14:00', dia), cdmx('14:30', dia)]),
+      ])
+      expect(cierre.status).toBe('fulfilled')
+      const quedo = await leer(e.id)
+      const minutos = quedo.breaks.reduce((t, b) => t + (+b.endTime! - +b.startTime) / 60_000, 0)
+      expect([Number(quedo.totalHours), quedo.breakMinutes, quedo.status]).toEqual([9 - minutos / 60, minutos, 'CLOCKED_OUT'])
+      if (alta.status === 'fulfilled') expect(minutos).toBe(30)
+      else expect(alta.reason).toMatchObject({ statusCode: 409 })
     }
   })
 })
