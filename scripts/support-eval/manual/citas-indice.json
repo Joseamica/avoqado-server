@@ -12056,7 +12056,7 @@
       },
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/mensajes/leer-mensajes",
@@ -12327,6 +12327,10 @@
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt": [
       {
+        "pagina": "tpv/configuracion/activar-la-terminal",
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
+      },
+      {
         "pagina": "tpv/configuracion/terminal-retirada",
         "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
@@ -12334,7 +12338,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
@@ -12344,7 +12348,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
@@ -12354,7 +12358,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/components/ActivationQrScannerScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
@@ -12366,7 +12370,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
+        "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
