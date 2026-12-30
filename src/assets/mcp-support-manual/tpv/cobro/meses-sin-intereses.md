@@ -7,6 +7,7 @@ task: meses-sin-intereses
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-tpv
 sourceRef: d0943783a043af0ca61327d84cdd90e7bb384b41
 keywords:

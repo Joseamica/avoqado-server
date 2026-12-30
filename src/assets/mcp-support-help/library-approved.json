@@ -2154,6 +2154,12 @@
         "payments:reconcile-uncharged"
       ]
     },
+    "tpv/cobro/meses-sin-intereses": {
+      "sha256": "43b25818dce668a76a52c9f40dfb468da9cda76b7333b3fa345adb82af24ec06",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
     "tpv/cobro/no-llega-el-cobro-del-punto-de-venta": {
       "sha256": "fab01d40e96032c48f9382111816829a1426d545e1ba96f3a8a5b9296ce39a19",
       "requiredPermissions": [
