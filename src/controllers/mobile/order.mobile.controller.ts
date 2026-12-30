@@ -22,6 +22,7 @@ import { faltaDeLaPromocion } from '../../services/promotions/validatePromotion'
 import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
 import { enteroQueVio } from '../../services/mobile/separarCuenta/juntarLoQueNoVio'
 import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
+import { anotarTarjetaPorConfirmar } from '../../services/moneyCases/ventaCobradaDosVeces'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
@@ -882,6 +883,9 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
             }
           : undefined,
     })
+
+    // hz:15ec4b14:D11: la tarjeta de esta misma venta que la caja no supo si pasó (opcional; nunca rechaza el cobro).
+    if (req.body.tarjetaPorConfirmar != null) await anotarTarjetaPorConfirmar(venueId, result.paymentId, req.body.tarjetaPorConfirmar)
 
     res.status(200).json({
       success: true,

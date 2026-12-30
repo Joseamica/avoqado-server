@@ -18,6 +18,7 @@ import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
+import { abrirCasosDeVentasCobradasDosVeces } from '../moneyCases/ventaCobradaDosVeces'
 import { readUnchargedReconciliation } from './uncharged-reconciliation.service'
 
 /**
@@ -161,6 +162,30 @@ export async function avisarAprobadoTardio(ctx: {
 }
 
 /**
+ * hz:15ec4b14:D11 — la tarjeta de una venta sí pasó y la caja, que no se enteró, la cobró otra vez. Se dice qué reembolsar: el segundo cobro,
+ * que se devuelve en el momento y regresa sus productos al inventario. Mismas reglas que el aprobado tardío.
+ */
+export async function avisarVentaCobradaDosVeces(ctx: {
+  venueId: string
+  tarjeta: { paymentId: string; montoPesos: number; folio: string | null }
+  otro: { paymentId: string; montoPesos: number; folio: string | null; forma: string }
+}): Promise<void> {
+  const { tarjeta, otro } = ctx
+  const folio = (f: string | null) => (f ? ` (folio ${f})` : '')
+  await avisarADuenosYGerentes({
+    venueId: ctx.venueId,
+    paymentId: otro.paymentId,
+    monto: '$' + otro.montoPesos.toFixed(2),
+    title: 'Una venta se cobró dos veces',
+    message:
+      `La tarjeta de $${tarjeta.montoPesos.toFixed(2)}${folio(tarjeta.folio)} sí pasó, y la misma venta se cobró otra vez: ` +
+      `$${otro.montoPesos.toFixed(2)} en ${otro.forma}${folio(otro.folio)}. ` +
+      `Si el cliente pagó las dos veces, haz el reembolso de la segunda.`,
+    metadata: { paymentId: otro.paymentId, tarjetaPaymentId: tarjeta.paymentId, ventaCobradaDosVeces: true },
+  })
+}
+
+/**
  * hz:4583764e:D4 — Blumon canceló un cobro que Avoqado había registrado con su aviso (la terminal no volvió): ya quedó devuelto en Avoqado
  * y al dueño y a los gerentes se les dice que esa cuenta no se pagó. Mismas reglas que el aprobado tardío.
  */
@@ -278,6 +303,8 @@ export async function avisarAprobadoTardioDeLaSolicitud(ctx: {
   desde: Date | null
 }): Promise<void> {
   try {
+    // hz:15ec4b14:D11: si la caja ya dijo que volvió a cobrar esa venta, un solo aviso: el que dice cuál reembolsar.
+    if ((await abrirCasosDeVentasCobradasDosVeces({ tarjeta: ctx.paymentId }).catch(() => 0)) > 0) return
     const pago = await prisma.payment.findFirst({
       where: { id: ctx.paymentId, venueId: ctx.venueId },
       select: {
