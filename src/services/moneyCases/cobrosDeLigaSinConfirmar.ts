@@ -13,6 +13,8 @@ import { abrirCasos } from './abrirCasos'
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
+/** El procesador dijo que no entró o que se devolvió. PROCESSING es el «no» de Blumon: su tarjeta sigue capturada, sin ningún envío. */
+export const COBRO_CON_UN_NO = ['CANCELLED', 'FAILED', 'PROCESSING'] as const
 /** Un día sin que Mercado Pago diga nada de un pago «en revisión» o de una ficha: ya es una duda. */
 export const SIN_NOTICIAS_MS = 24 * 60 * 60_000
 
@@ -91,6 +93,6 @@ export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClien
       AND NOT EXISTS (
         SELECT 1 FROM "CheckoutSession" cs
         WHERE cs."sessionId" = substr(m."stripeEventId", ${LLAVE.length + 1}::int)
-          AND cs."paymentId" IS NULL AND cs."status" NOT IN ('CANCELLED', 'FAILED')
+          AND cs."paymentId" IS NULL AND cs."status"::text NOT IN (${Prisma.join([...COBRO_CON_UN_NO])})
       )`
 }

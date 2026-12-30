@@ -181,7 +181,8 @@ export async function reclamarCobro(
         data: {
           status: 'CHARGING',
           updatedAt: marca,
-          chargeReviewAt: plazoDeRevision(sesion.chargeReviewAt, marca),
+          // Blumon sólo llega aquí después de un «no» firme: es un envío nuevo, con su propio plazo. En Mercado Pago puede ser el mismo.
+          chargeReviewAt: plazoDeRevision(mp ? sesion.chargeReviewAt : null, marca),
           ...(mp && !anotada && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
         },
       })

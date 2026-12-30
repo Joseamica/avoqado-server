@@ -8,6 +8,7 @@ import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
 import {
   abrirCasosDeCobrosSinConfirmar,
   cerrarCobrosYaConfirmados,
+  COBRO_CON_UN_NO,
   plazoDeRevision,
   SIN_NOTICIAS_MS,
 } from '../services/moneyCases/cobrosDeLigaSinConfirmar'
@@ -311,9 +312,9 @@ export class MercadoPagoCierrePerdidoJob {
     }
   }
 
-  /** 🔴 Qué cobro de liga debe tener un caso abierto: se venció su plazo y sigue sin venta y sin un «no» firme. Nada más. */
+  /** 🔴 Qué cobro de liga debe tener un caso abierto: se venció su plazo y sigue sin venta y sin un «no» firme (en Blumon, PROCESSING). */
   private debeTenerCaso(now: Date): Prisma.CheckoutSessionWhereInput {
-    return { paymentLinkId: { not: null }, paymentId: null, status: { notIn: ['CANCELLED', 'FAILED'] }, chargeReviewAt: { lt: now } }
+    return { paymentLinkId: { not: null }, paymentId: null, status: { notIn: [...COBRO_CON_UN_NO] }, chargeReviewAt: { lt: now } }
   }
 
   /**

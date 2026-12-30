@@ -1,5 +1,13 @@
 import nock from 'nock'
-import { buscarPagoPorReferencia, createPayment, getPayment, mpDijoQueNo, refundPayment } from '@/services/mercado-pago/payment.service'
+import { Readable } from 'stream'
+import {
+  buscarPagoPorReferencia,
+  createPayment,
+  ENVIO_COMPLETO_MS,
+  getPayment,
+  mpDijoQueNo,
+  refundPayment,
+} from '@/services/mercado-pago/payment.service'
 
 // Prevent real network calls leaking from these tests
 beforeAll(() => {
@@ -427,6 +435,24 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
       const error = await createPayment(envio).catch(e => e)
       expect(mpDijoQueNo(error)).toBe(false)
       expect(cuerpos).toHaveLength(3)
+    }, 10_000)
+
+    it('🔴 MP contesta a gotas y se acaba el tiempo del envío completo: no sale ningún otro cobro (Codex r10)', async () => {
+      const tope = new AbortController()
+      const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(tope.signal)
+      crear().reply(502, () => {
+        const aGotas = new Readable({ read() {} })
+        aGotas.push('{')
+        setTimeout(() => tope.abort(), 50)
+        setTimeout(() => (aGotas.push('}'), aGotas.push(null)), 150)
+        return aGotas
+      })
+      crear().times(2).reply(200, { id: 80, status: 'approved' })
+      const error = await createPayment(envio).catch(e => e)
+      expect(timeout).toHaveBeenCalledWith(ENVIO_COMPLETO_MS)
+      timeout.mockRestore()
+      expect(mpDijoQueNo(error)).toBe(false)
+      expect(cuerpos).toHaveLength(1)
     }, 10_000)
   })
 

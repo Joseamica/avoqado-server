@@ -160,7 +160,7 @@ const ESPERA_MS = 30_000
 /** Pausas antes de repetir un envío del que no se supo nada. Con el cliente esperando: en el peor caso (MP mudo) agregan 23 s. */
 const PAUSAS_MS = [1_000, 2_000]
 const ESPERA_AL_REPETIR_MS = 10_000
-/** Lo más que un `createPayment` puede tardar en cobrar: pasado esto, ya no hay ningún envío suyo en camino. */
+/** Lo más que dura un `createPayment`: pasado esto se corta y no sale otro envío. El `timeout` de axios no basta: no cuenta si MP contesta a gotas. */
 export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
 
 /**
@@ -169,14 +169,15 @@ export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + paus
  * Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró.
  */
 export async function createPayment(p: CreatePaymentParams): Promise<PaymentResult> {
+  const tope = AbortSignal.timeout(ENVIO_COMPLETO_MS)
   try {
-    return await enviarPago(p, ESPERA_MS)
+    return await enviarPago(p, ESPERA_MS, tope)
   } catch (primero) {
     if (mpDijoQueNo(primero)) throw primero
     for (const pausa of PAUSAS_MS) {
       await new Promise(listo => setTimeout(listo, pausa))
       try {
-        return await enviarPago(p, ESPERA_AL_REPETIR_MS)
+        return await enviarPago(p, ESPERA_AL_REPETIR_MS, tope)
       } catch (error) {
         if (mpDijoQueNo(error)) break
       }
@@ -185,7 +186,7 @@ export async function createPayment(p: CreatePaymentParams): Promise<PaymentResu
   }
 }
 
-async function enviarPago(p: CreatePaymentParams, timeout: number): Promise<PaymentResult> {
+async function enviarPago(p: CreatePaymentParams, timeout: number, signal: AbortSignal): Promise<PaymentResult> {
   try {
     const { data } = await axios.post<PaymentResult>(
       `${API_BASE}/v1/payments`,
@@ -218,6 +219,7 @@ async function enviarPago(p: CreatePaymentParams, timeout: number): Promise<Paym
           'X-Idempotency-Key': p.idempotencyKey,
         },
         timeout,
+        signal,
       },
     )
     return data

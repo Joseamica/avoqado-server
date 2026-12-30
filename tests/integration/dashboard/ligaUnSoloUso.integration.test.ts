@@ -1161,6 +1161,42 @@ describe('Blumon: el SERVIDOR cobra una vez', () => {
     expect(await sinConfirmar()).toEqual([ABIERTO])
     expect(mockAutorizar).toHaveBeenCalledTimes(1)
   })
+
+  // El SERVIDOR anterior la rechaza cuando el nuevo ya le puso fecha: vuelve a PROCESSING con la fecha de un envío que ya terminó.
+  describe('un rechazo que conserva la fecha del envío anterior (Codex r10)', () => {
+    const rechazadaConFecha = async () => {
+      const liga = await crearLiga('BLUMON')
+      const a = await abrir(liga.shortCode)
+      await prisma.checkoutSession.update({ where: { sessionId: a }, data: { chargeReviewAt: new Date() } })
+      return { liga, a }
+    }
+
+    it('🔴 Blumon ya dijo que no: no nace un caso', async () => {
+      await rechazadaConFecha()
+      await barrer(1)
+      expect(await sinConfirmar()).toEqual([])
+    })
+
+    it('🔴 su caso ya se había cerrado y el siguiente envío se pierde: el caso vuelve a abrir a los 15 min', async () => {
+      const { liga, a } = await rechazadaConFecha()
+      await prisma.moneyAnomaly.create({
+        data: {
+          stripeEventId: `liga-sin-confirmar:${a}`,
+          category: ABIERTO.category,
+          venueId: m.venueId,
+          expectedState: {},
+          observedState: {},
+        },
+      })
+      await cerrarCaso(1)
+      mockAutorizar.mockRejectedValueOnce(new PaymentOutcomeUnknownError('timeout'))
+      await expect(alMinuto(2, () => completeCharge(liga.shortCode, a))).rejects.toThrow()
+      await barrer(16)
+      expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+      await barrer(18)
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+  })
 })
 
 describe('lo que dejó mandado el SERVIDOR anterior al publicar (sin fecha de revisión)', () => {
