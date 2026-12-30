@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a",
+  "sourceRef": "23aad18adb61d3e9af2ea9c1996813d28ff75778",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
@@ -109,7 +109,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Promotions/Bundles.tsx",
-      "linea": 184,
+      "linea": 192,
       "cita": "<DropdownMenuItem onClick={() => publishMutation.mutate(promo.id)}>"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Promotions/Bundles.tsx",
-      "linea": 297,
+      "linea": 305,
       "cita": "<PanelSettingsCard venueId={venueId!} />"
     },
     {

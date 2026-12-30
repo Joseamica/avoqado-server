@@ -1422,7 +1422,7 @@
       ]
     },
     "dashboard/menu/copiar-productos-a-otra-sucursal": {
-      "sha256": "1e453cec515a1fc9d67b562318cd2bf5571618bed9bdff6299eaeb9b2f07faf5",
+      "sha256": "45841f775f4c5772d303d5be5b9fe4d100545b0ef9cb9681c0706ee41c8782c9",
       "requiredPermissions": [
         "menu:read",
         "menu:import"
@@ -1475,7 +1475,7 @@
       ]
     },
     "dashboard/menu/importar-menu": {
-      "sha256": "abd21fa2518d982ac528ef14ea346772561683a92d8ffaeecd315a36b58b15a3",
+      "sha256": "9413963204b4fa9e87b8772a81cdfe6e945313af3cd4927d1bf7d7bf0e8382b8",
       "requiredPermissions": [
         "menu:read",
         "menu:import"
@@ -1603,7 +1603,7 @@
       ]
     },
     "dashboard/promociones/crear-descuento-o-2x1": {
-      "sha256": "f4edc4bad9470b1fec8f307e93ae244c89f198c25d64e3f9c14360f32f6a74db",
+      "sha256": "ae74a6bc2a22dfd38b3a1fb59e66286378fa6373afaf873009b50273989b737d",
       "requiredPermissions": [
         "discounts:read",
         "discounts:create",

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a",
+  "sourceRef": "23aad18adb61d3e9af2ea9c1996813d28ff75778",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
