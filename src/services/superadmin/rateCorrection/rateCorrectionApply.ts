@@ -13,6 +13,7 @@ import {
   partirPorProtocolo,
   cobradoEnLosOriginales,
   PreviewArgs,
+  tarifaQueQueda,
 } from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
@@ -47,7 +48,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
   const activeVenue = await getActivePricingStructure(args.venueId, args.accountType)
   const activeProvider = await findActiveProviderCostStructure(merchantAccountId)
   // Effective rates used to recompute the in-scope (historical) payments.
-  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
+  const effVenue = tarifaQueQueda(args.newVenueRates, activeVenue as RateStructureLike | null)
   const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
   // Se comprueba lo que se va a usar, no lo que leyó la vista previa: entre las dos lecturas pudo terminar un costo.
   if (args.missingCostMode === 'CREATE_COST' && !effProvider) {
@@ -65,7 +66,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
   // 4. Build before/after snapshots stored as plain JSON on the batch.
   const oldRates = { venue: activeVenue ?? null, provider: activeProvider ?? null }
   const newRates = {
-    venue: args.newVenueRates ?? activeVenue ?? null,
+    venue: effVenue,
     provider: args.newProviderRates ?? activeProvider ?? null,
   }
 

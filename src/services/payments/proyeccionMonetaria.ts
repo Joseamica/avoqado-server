@@ -22,3 +22,6 @@ export function proyectarComisionYNeto(amount: unknown, venueChargeAmount: unkno
  */
 export const esDevolucionTotal = (devuelto: number, cobrado: number): boolean =>
   Math.round(Math.abs(devuelto) * 100) === Math.round(Math.abs(cobrado) * 100)
+
+/** `TransactionCost.profitMargin` es numeric(5,4): un margen de −15 no cabe y se perdía el costo ENTERO por un dato informativo. */
+export const acotarMargen = (margen: number): number => Math.max(-9.9999, Math.min(9.9999, margen))

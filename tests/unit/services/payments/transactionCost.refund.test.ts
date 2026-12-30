@@ -62,6 +62,24 @@ it('reembolso TOTAL cuya suma no es exacta en flotante (−56.90, −5.69 de 62.
   expect(data.grossProfit).toBeCloseTo(-0.75, 6)
 })
 
+// Codex r2 #1: 1 % + $0.10 contra 2 % + $3 da un margen de −15; no cabe en numeric(5,4) y el dueño se quedaba sin TODA la comisión devuelta.
+it('reembolso TOTAL cuyo margen no cabe en su columna: se guarda en el tope y la comisión sí regresa', async () => {
+  prismaMock.transactionCost.findUnique.mockResolvedValue({
+    ...costoOriginal,
+    amount: D(10),
+    providerCostAmount: D(0.2),
+    providerFixedFee: D(3),
+    venueChargeAmount: D(0.1),
+    venueFixedFee: D(0.1),
+    profitMargin: D(-9.9999),
+  })
+  prismaMock.payment.findUnique.mockResolvedValue(reembolso(10, 0))
+  await createRefundTransactionCost('ref-1', 'pay-1')
+  const data = prismaMock.transactionCost.create.mock.calls[0][0].data
+  expect(data.profitMargin).toBe(-9.9999)
+  expect([data.venueChargeAmount, data.venueFixedFee]).toEqual([-0.1, -0.1])
+})
+
 it('a un centavo del total sigue siendo PARCIAL: sin el fijo', async () => {
   prismaMock.transactionCost.findUnique.mockResolvedValue({ ...costoOriginal, amount: D(62.59) })
   prismaMock.payment.findUnique.mockResolvedValue(reembolso(56.89, 5.69))

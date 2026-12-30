@@ -154,4 +154,32 @@ describe('previewRateCorrection', () => {
     expect(r.negativeMarginCount).toBe(0)
     expect((prisma.payment.findMany as jest.Mock).mock.calls[1][0].where).toEqual({ venueId: 'v1', id: { in: ['o1', 'o2'] } })
   })
+
+  // Codex r2 #2: el SUPERADMIN manda `null` si no pudo leer la tarifa; la vigente conserva sus $2 y lo pasado se recalculaba con $0.
+  it('la cuota fija que no se mandó es la vigente, no $0', async () => {
+    ;(prisma.venuePricingStructure.findFirst as jest.Mock).mockResolvedValue({ ...newVenueRates, fixedFeePerTransaction: 2 })
+    ;(prisma.payment.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'p1',
+        amount: '1000',
+        tipAmount: '0',
+        method: PaymentMethod.CREDIT_CARD,
+        cardBrand: CardBrand.VISA,
+        processorData: null,
+        feeAmount: '0',
+      },
+    ])
+    ;(prisma.transactionCost.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValue(null)
+    const con = (fixedFeePerTransaction?: number | null) =>
+      previewRateCorrection({
+        venueId: 'v1',
+        accountType: 'PRIMARY',
+        newVenueRates: { ...newVenueRates, fixedFeePerTransaction },
+        missingCostMode: 'FIX_PAYMENT_ONLY',
+      })
+    expect((await con(null)).afterFeeTotal).toBe(57)
+    expect((await con(undefined)).afterFeeTotal).toBe(57)
+    expect((await con(0)).afterFeeTotal).toBe(55)
+  })
 })

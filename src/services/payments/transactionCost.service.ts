@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { PaymentMethod, CardBrand, TransactionCardType, OriginSystem, Prisma } from '@prisma/client'
-import { esDevolucionTotal, proyectarComisionYNeto } from './proyeccionMonetaria'
+import { acotarMargen, esDevolucionTotal, proyectarComisionYNeto } from './proyeccionMonetaria'
 
 // Codex R3 (P2): la proyección monetaria común vive en su módulo (la liquidación también la usa); se re-exporta por compatibilidad.
 export { proyectarComisionYNeto } from './proyeccionMonetaria'
@@ -836,7 +836,7 @@ export async function createTransactionCost(
 
   // Calculate profit
   const grossProfit = totalVenueCharge - totalProviderCost
-  const profitMargin = totalVenueCharge > 0 ? grossProfit / totalVenueCharge : 0
+  const profitMargin = totalVenueCharge > 0 ? acotarMargen(grossProfit / totalVenueCharge) : 0
 
   logger.info('Transaction cost calculated', {
     paymentId,
@@ -1031,7 +1031,8 @@ export async function createRefundTransactionCost(
   // fijos no se devuelven, así que `grossProfit × ratio` sobreestimaba lo que Avoqado deja de ganar.
   const grossProfit = venueChargeAmount + venueFixedFee - (providerCostAmount + providerFixedFee)
   const totalVenueCharge = venueChargeAmount + venueFixedFee
-  const profitMargin = totalVenueCharge !== 0 ? grossProfit / totalVenueCharge : parseFloat(originalTransactionCost.profitMargin.toString())
+  const profitMargin =
+    totalVenueCharge !== 0 ? acotarMargen(grossProfit / totalVenueCharge) : parseFloat(originalTransactionCost.profitMargin.toString())
   const refundTransactionCost = await db.transactionCost.create({
     data: {
       paymentId: refundPaymentId,

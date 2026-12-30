@@ -41,6 +41,20 @@ export function recomputePaymentEconomics(
   return { transactionType, after }
 }
 
+/**
+ * La tarifa del negocio con la que se recalcula es la que QUEDA vigente: `updateVenuePricingStructure` conserva lo que no se mandó, así que
+ * aquí también. Una cuota fija omitida se leía como $0 y dejaba a los cobros pasados sin ella (hz:1764cda1:D3).
+ */
+export function tarifaQueQueda(nueva: RateStructureLike | null | undefined, vigente: RateStructureLike | null): RateStructureLike | null {
+  if (!nueva || !vigente) return nueva ?? vigente
+  return {
+    ...nueva,
+    includesTax: nueva.includesTax ?? vigente.includesTax,
+    taxRate: nueva.taxRate ?? vigente.taxRate,
+    fixedFeePerTransaction: nueva.fixedFeePerTransaction ?? vigente.fixedFeePerTransaction,
+  }
+}
+
 export interface PreviewArgs {
   venueId: string
   accountType: AccountType
@@ -99,7 +113,7 @@ export async function previewRateCorrection(args: PreviewArgs): Promise<PreviewR
     findActiveProviderCostStructure(merchantAccountId),
   ])
 
-  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
+  const effVenue = tarifaQueQueda(args.newVenueRates, activeVenue as RateStructureLike | null)
   const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
 
   const { corregibles: payments, excluidos } = await partirPorProtocolo(enAlcance)
