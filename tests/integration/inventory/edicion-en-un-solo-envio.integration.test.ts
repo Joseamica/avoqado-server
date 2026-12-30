@@ -179,6 +179,22 @@ describe('lo que otra persona cambió mientras tanto', () => {
     expect((await c.receta())!.lines[0]).toMatchObject({ quantity: 0.02, isVariable: true, linkedModifierGroupId: grupo })
   })
 
+  it('🔴 la ventana sí prende y apaga «variable»: compara lo que vio', async () => {
+    const c = await caso()
+    const { id: grupo } = await prisma.modifierGroup.create({ data: { venueId: c.venueId, name: 'Tipo de café' } })
+    await c.conReceta()
+    const como = () =>
+      prisma.recipeLine.findFirst({ where: { rawMaterialId: c.cafe }, select: { isVariable: true, linkedModifierGroupId: true } })
+    for (const variable of [
+      { isVariable: true, linkedModifierGroupId: grupo },
+      { isVariable: false, linkedModifierGroupId: null },
+    ]) {
+      const recipe = { lines: [c.linea(c.cafe, 0.02, variable)] }
+      await c.guardar({ expectedInventoryMethod: 'RECIPE' }, { method: 'RECIPE', recipe }, await c.receta())
+      expect(await como()).toEqual(variable)
+    }
+  })
+
   it('el orden de los renglones, su costo y los decimales no cuentan como cambio', async () => {
     const c = await caso()
     await c.conReceta([c.linea(c.cafe, 0.02), c.linea(c.azucar, 0.1)])

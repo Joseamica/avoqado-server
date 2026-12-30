@@ -106,16 +106,21 @@ describe('Ingrediente variable de una receta', () => {
     expect(await c.quedo(productId)).toEqual({ Leche: 'Tipo de leche', Café: 'fijo' })
   })
 
-  it('🔴 editar la receta lo guarda, y apagarlo lo quita junto con su grupo', async () => {
+  // «Recetas › Editar» del panel viejo reenvía los ingredientes como los leyó al abrir, con «variable» incluido (Codex un envío r1 #2).
+  it('🔴 una pestaña vieja que cambia las porciones no apaga ni prende lo que otra persona configuró', async () => {
     const c = await caso()
-    await c.crear([{ ...c.variable, isVariable: false, linkedModifierGroupId: null }])
-    await c.editar({ lines: [c.variable] })
+    const vieja = [{ ...c.variable, isVariable: false, linkedModifierGroupId: null }]
+    await c.crear(vieja)
+    const { id } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
+    await configureVariableIngredient(c.x.venueId, c.productId, id, { isVariable: true, linkedModifierGroupId: c.grupoId })
+    await c.editar({ portionYield: 2, lines: vieja })
     expect(await c.quedo()).toEqual({ Leche: 'Tipo de leche' })
-    await c.editar({ lines: [{ ...c.variable, isVariable: false }] })
-    expect(await prisma.recipeLine.findFirst({ where: { rawMaterialId: c.leche } })).toMatchObject({
-      isVariable: false,
-      linkedModifierGroupId: null,
-    })
+    expect((await getRecipe(c.x.venueId, c.productId))!.portionYield).toBe(2)
+
+    const { id: ahora } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
+    await configureVariableIngredient(c.x.venueId, c.productId, ahora, { isVariable: false })
+    await c.editar({ portionYield: 3, lines: [c.variable, { ...c.fijo, isVariable: true, linkedModifierGroupId: c.grupoId }] })
+    expect(await c.quedo()).toEqual({ Leche: 'fijo', Café: 'Tipo de leche' }) // el que llega nuevo sí entra como viene
   })
 
   it('🔴 quien no manda los campos (panel viejo, asistente) no se los quita a los que ya los tenían', async () => {
@@ -192,7 +197,8 @@ describe('Ingrediente variable de una receta', () => {
     await expect(c.editar({ lines: [losDos] })).rejects.toMatchObject({ statusCode: 400, message: mensaje })
     const { id } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
     await expect(updateRecipeLine(c.x.venueId, c.productId, id, { isOptional: true })).rejects.toMatchObject({ message: mensaje })
-    await c.editar({ lines: [{ ...c.variable, isVariable: false, isOptional: true }] })
+    await configureVariableIngredient(c.x.venueId, c.productId, id, { isVariable: false })
+    await c.editar({ lines: [{ ...c.fijo, rawMaterialId: c.leche, isOptional: true }] })
     const { id: opcional } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
     await expect(
       configureVariableIngredient(c.x.venueId, c.productId, opcional, { isVariable: true, linkedModifierGroupId: c.grupoId }),

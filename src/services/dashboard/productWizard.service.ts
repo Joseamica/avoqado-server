@@ -604,7 +604,7 @@ export async function editProductWithInventory(
                 if (recipe.lines ? firmaDeRenglones(hoy.lines) !== firmaDeRenglones(expectedRecipe!.lines) : hoy.lines.length === 0)
                   throw productoCambioError()
                 if (Object.keys(recipe).length > 0) {
-                  await updateRecipeEnTx(tx, venueId, productId, recipe as UpdateRecipeDto)
+                  await updateRecipeEnTx(tx, venueId, productId, recipe as UpdateRecipeDto, { variablesComoVienen: true })
                   receta = { accion: 'RECIPE_UPDATED', id: hoy.id }
                 }
               }

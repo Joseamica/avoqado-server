@@ -175,6 +175,14 @@ describe('forma de venta con la que la persona vio el precio (expectedSoldByWeig
     expect([p.price.toString(), p.cost?.toString(), p.soldByWeight]).toEqual(['400', '90', true])
   })
 
+  it('🔴 quien también lo pasa a kilo desde una ventana vieja no deja su precio de la pieza como precio del kilo (Codex un envío r1 #3)', async () => {
+    const aKilo = { soldByWeight: true, price: 25, cost: 10, expectedSoldByWeight: false }
+    await updateProduct(ids.venue, ids.product, aKilo, actor) // la primera persona sí
+    await updateProduct(ids.venue, ids.product, { price: 180, expectedSoldByWeight: true }, actor)
+    await expect(updateProduct(ids.venue, ids.product, aKilo, actor)).rejects.toMatchObject({ statusCode: 409, code: 'PRODUCT_CHANGED' })
+    expect([Number((await producto()).price), (await producto()).soldByWeight]).toEqual([180, true])
+  })
+
   it('🔴 si otro ya lo pasó a receta (o le prendió inventario), quien lo vio de otra forma no lo regresa (expectedInventoryMethod)', async () => {
     await updateProduct(ids.venue, ids.product, { inventoryMethod: 'RECIPE' }, actor) // la gerente lo convirtió
     const conMinimo = { name: 'Libreta B', expectedInventoryMethod: 'QUANTITY' as const }

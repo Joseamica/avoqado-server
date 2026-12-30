@@ -355,8 +355,18 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
   return recipe as any
 }
 
-/** Editar la receta dentro de la transacción de quien llama (ver `createRecipeEnTx`). */
-export async function updateRecipeEnTx(tx: Prisma.TransactionClient, venueId: string, productId: string, data: UpdateRecipeDto) {
+/**
+ * Editar la receta dentro de la transacción de quien llama (ver `createRecipeEnTx`). `variablesComoVienen`: sólo quien ya comparó los renglones
+ * con los que vio la persona. Sin eso, el que ya estaba conserva su «variable»: la pestaña vieja de Recetas reenvía lo que leyó al abrir, y
+ * prenderlo o apagarlo tiene su propio botón (`configureVariableIngredient`) (hz:e8fc64b1:D5).
+ */
+export async function updateRecipeEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  productId: string,
+  data: UpdateRecipeDto,
+  { variablesComoVienen = false } = {},
+) {
   if (data.lines) {
     const requestedIds = data.lines.map(line => line.rawMaterialId)
     if (new Set(requestedIds).size !== requestedIds.length) {
@@ -423,7 +433,11 @@ export async function updateRecipeEnTx(tx: Prisma.TransactionClient, venueId: st
       })),
     )
     const costsByIndex = new Map(calculated.lines.map(line => [Number(line.id.slice(4)), line.costPerServing]))
-    const variables = await resolverVariables(tx, venueId, data.lines, rawMaterials, existingRecipe.lines)
+    const yaEstaba = new Set(existingRecipe.lines.map(line => line.rawMaterialId))
+    const comoSeResuelven = data.lines.map(line =>
+      variablesComoVienen || !yaEstaba.has(line.rawMaterialId) ? line : { ...line, isVariable: undefined },
+    )
+    const variables = await resolverVariables(tx, venueId, comoSeResuelven, rawMaterials, existingRecipe.lines)
 
     await tx.recipeLine.deleteMany({ where: { recipeId: existingRecipe.id } })
     return tx.recipe.update({
