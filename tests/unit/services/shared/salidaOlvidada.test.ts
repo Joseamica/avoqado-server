@@ -631,7 +631,9 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
     prismaMock.timeEntry.findMany.mockImplementation(async () => [fila])
     prismaMock.timeEntry.findUniqueOrThrow.mockImplementation(async () => fila)
     prismaMock.timeEntry.update.mockImplementation(escribe)
-    prismaMock.timeEntryBreak.findMany.mockImplementation(async () => fila.breaks)
+    prismaMock.timeEntryBreak.findMany.mockImplementation(async ({ where }: any) =>
+      fila.breaks.filter((b: any) => !where.corregidoAt || b.corregidoAt),
+    )
     prismaMock.timeEntryBreak.update.mockImplementation(async ({ where, data }: any) =>
       Object.assign(
         fila.breaks.find((b: any) => b.id === where.id),
