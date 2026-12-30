@@ -1,67 +1,79 @@
 {
   "pagina": "dashboard/equipo/corregir-descanso",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7",
-  "version": "develop (rama feat/hz47a60776-d8-corregir-descanso, sin publicar; hz:47a60776:D8)",
+  "sourceRef": "5815c4658f8fdeac4cf35892aa8af4025ab10793",
+  "version": "develop (rama feat/hz47a60776-d7-agregar-descanso, sin publicar; hz:47a60776:D7)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 718,
+      "linea": 724,
       "cita": "title: t('rh:menu.attendance', { defaultValue: 'Asistencia y turnos' }),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 217,
+      "linea": 219,
       "cita": "\"label\": \"Descanso\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 218,
+      "linea": 220,
       "cita": "\"unfinished\": \"sin terminar\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 219,
+      "linea": 226,
       "cita": "\"fix\": \"Corregir\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 224,
+      "linea": 221,
+      "cita": "\"add\": \"Agregar descanso\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 231,
       "cita": "\"start\": \"Inicio\""
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 225,
+      "linea": 232,
       "cita": "\"end\": \"Fin\""
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 236,
+      "linea": 245,
       "cita": "\"worked\": \"Trabajadas: {{value}} (antes {{before}}).\""
     },
     {
-      "paso": 3,
+      "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 239,
+      "linea": 248,
       "cita": "\"save\": \"Guardar\""
     },
     {
-      "paso": 3,
+      "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 240,
+      "linea": 249,
       "cita": "\"saved\": \"Descanso de {{name}} corregido\""
     },
     {
-      "paso": 3,
+      "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 241,
+      "linea": 225,
+      "cita": "\"added\": \"Descanso de {{name}} agregado\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 250,
       "cita": "\"remove\": \"Quitar descanso\""
     }
   ],
@@ -69,12 +81,17 @@
     {
       "permiso": "attendance:manage",
       "archivo": "src/pages/Attendance/Attendance.tsx",
-      "linea": 321
+      "linea": 322
     },
     {
       "permiso": "attendance:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8991
+      "linea": 9058
+    },
+    {
+      "permiso": "attendance:manage",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 9067
     }
   ],
   "plan": [],
@@ -83,37 +100,47 @@
     {
       "ruta": "Problema: «Guardar» no se prende",
       "archivo": "src/pages/Attendance/Descansos.tsx",
-      "linea": 149
+      "linea": 162
     },
     {
       "ruta": "Problema: fuera de su turno",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 226
+      "linea": 233
     },
     {
       "ruta": "Problema: primero la salida",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 100
+      "linea": 125
     },
     {
       "ruta": "Problema: se encima con otro descanso",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 117
+      "linea": 139
     },
     {
       "ruta": "Problema: cambió mientras lo veías",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 97
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: ya se había guardado",
+      "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
+      "linea": 103
     },
     {
       "ruta": "Problema: el propio",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 238
+      "linea": 247
+    },
+    {
+      "ruta": "Problema: agregar el propio",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 224
     },
     {
       "ruta": "Problema: en turno, sus horas salen con su salida",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 237
+      "linea": 246
     }
   ],
   "aparato": {

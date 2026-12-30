@@ -974,7 +974,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/corregir-descanso": {
-      "sha256": "543ff76b27af20e0fd2580ac17973419aa6c05f174892a9089b3f6c23a2816da",
+      "sha256": "d2f59870903bebb697be05ff87bf5e2a98b57f17fc05ddd402a5a6e41db301b9",
       "requiredPermissions": [
         "attendance:manage"
       ]
