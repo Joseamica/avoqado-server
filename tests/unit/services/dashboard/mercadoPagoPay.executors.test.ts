@@ -44,7 +44,10 @@ let requestNumber: number
 const paths = ['liga', 'venue', 'IPN'] as const
 async function execute(path: (typeof paths)[number]) {
   if (path === 'liga') return executeMercadoPagoPaymentForPaymentLink('link1', session.sessionId, input)
-  if (path === 'venue') return executeMercadoPagoPaymentForVenue('venue1', session.sessionId, input)
+  if (path === 'venue') {
+    session.paymentLink = null
+    return executeMercadoPagoPaymentForVenue('venue1', session.sessionId, input)
+  }
   return handleIpn({ payload, requestId: `request-${++requestNumber}` })
 }
 
@@ -137,15 +140,21 @@ it.each(['liga', 'venue'] as const)('🔴 %s: guarda su plazo ANTES de mandar el
 
 it.each(paths)('%s: ya que MP contestó, la aprobación es lo primero que se escribe, sin leer nada antes', async path => {
   providerStatus = 'approved'
-  let lecturas = -1
-  const guardar = prismaMock.checkoutSession.updateMany.getMockImplementation() as any
-  prismaMock.checkoutSession.updateMany.mockImplementation(async (args: any) => {
-    if (args.data.mpPaymentId && lecturas < 0) lecturas = prismaMock.checkoutSession.findUnique.mock.calls.length
-    return guardar(args)
+  const { updateMany, findUnique, findFirst } = prismaMock.checkoutSession
+  const lecturas = () => findUnique.mock.calls.length + findFirst.mock.calls.length
+  // Cuántas escrituras y lecturas llevaba cuando MP contestó; el aviso empieza preguntándole a MP y sólo lee su sesión.
+  let alContestar = { escrituras: 0, lecturas: 1 }
+  const contesta = jest.mocked(paymentService.createPayment).getMockImplementation()!
+  jest.mocked(paymentService.createPayment).mockImplementationOnce(async (...a) => {
+    alContestar = { escrituras: updateMany.mock.calls.length, lecturas: lecturas() }
+    return contesta(...a)
   })
+  const leidoAlEscribir: number[] = []
+  const guardar = updateMany.getMockImplementation() as any
+  updateMany.mockImplementation(async (args: any) => (leidoAlEscribir.push(lecturas()), guardar(args)))
   await execute(path)
-  expect(lecturas).toBe(path === 'IPN' ? 0 : 1) // la de la sesión, antes de cobrar
-  const guardado = prismaMock.checkoutSession.updateMany.mock.calls.map(([a]) => a as any).find(a => a.data.mpPaymentId)
+  expect(leidoAlEscribir[alContestar.escrituras]).toBe(alContestar.lecturas)
+  const guardado = updateMany.mock.calls[alContestar.escrituras][0] as any
   expect(guardado.data).toMatchObject({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
   expect(guardado.where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
   expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)

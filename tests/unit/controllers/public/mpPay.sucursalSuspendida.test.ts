@@ -44,11 +44,10 @@ describe.each([
     })
   })
 
-  it('🔴 un pago que ya se está revisando sale con su código: la página deja de ofrecer «Reintentar»', async () => {
-    expect((await responder(new ConflictError('Hay un pago en proceso', 'PAYMENT_IN_FLIGHT'))).body).toEqual({
-      success: false,
-      error: 'Hay un pago en proceso',
-      code: 'PAYMENT_IN_FLIGHT',
+  it('🔴 un pago que ya se está revisando sale con su código: con él la página sabe que no debe ofrecer otro envío', async () => {
+    expect(await responder(new ConflictError('Hay un pago en proceso', 'PAYMENT_IN_FLIGHT'))).toEqual({
+      status: 409,
+      body: { success: false, error: 'Hay un pago en proceso', code: 'PAYMENT_IN_FLIGHT' },
     })
   })
 })

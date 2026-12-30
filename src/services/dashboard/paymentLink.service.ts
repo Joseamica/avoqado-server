@@ -13,7 +13,7 @@ import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
-import { PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
+import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
 import {
   BadRequestError,
   ConflictError,

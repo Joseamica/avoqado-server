@@ -759,11 +759,11 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   // payments in progress — blocking is obvious. Payment links also reference
   // the merchant and the Prisma relation is Restrict by default, so they too
   // need to be cleaned up first.
-  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas, cobros] = await Promise.all([
+  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas, cobros, sinConfirmar] = await Promise.all([
     prisma.checkoutSession.count({
       where: {
         ecommerceMerchantId: merchantId,
-        status: { in: ['PENDING', 'PROCESSING'] },
+        status: { in: ['PENDING', 'PROCESSING', 'CHARGING'] }, // CHARGING aquí también: así una que pasa a cobrar en este instante se cuenta
       },
     }),
     prisma.paymentLink.count({ where: { ecommerceMerchantId: merchantId } }),
@@ -772,7 +772,24 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     reservasDelCanal(merchantId),
     // hz:866db0a4:D5: sin el canal, sus cobros ya no se pueden devolver a la tarjeta (la llave es SetNull: se borraría sin avisar).
     prisma.payment.count({ where: { ecommerceMerchantId: merchantId } }),
+    // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que entró o pudo entrar y sigue sin venta.
+    prisma.checkoutSession.count({
+      where: {
+        ecommerceMerchantId: merchantId,
+        paymentId: null,
+        OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', chargeReviewAt: { not: null } }],
+      },
+    }),
   ])
+
+  if (sinConfirmar > 0) {
+    throw new ConflictError(
+      `No se puede eliminar este canal: tiene ${sinConfirmar} cobro${sinConfirmar === 1 ? '' : 's'} que todavía no se confirma${
+        sinConfirmar === 1 ? '' : 'n'
+      }. Espera a que se resuelva${sinConfirmar === 1 ? '' : 'n'} o usa "Desactivar" para pausar el canal.`,
+      'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+    )
+  }
 
   if (activeSessions > 0) {
     throw new BadRequestError(

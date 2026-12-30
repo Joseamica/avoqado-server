@@ -121,6 +121,7 @@ import {
   finalizePaymentLinkCheckout,
   updatePaymentLink,
 } from '@/services/dashboard/paymentLink.service'
+import { deleteEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
 import { createMercadoPagoPaymentIntentForVenue, executeMercadoPagoPaymentForVenue } from '@/services/dashboard/venueCheckout.service'
 import { PaymentOutcomeUnknownError } from '@/errors/AppError'
 import { cerrarPagosAbiertos, LIGA_YA_USADA, PAGO_EN_PROCESO } from '@/services/dashboard/ligaDeUnSoloUso.service'
@@ -1435,6 +1436,11 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     mockMpConsultar.mockResolvedValue(pago)
     return pago
   }
+  const llegaElAviso = (pago: number) =>
+    handleIpn({
+      payload: { type: 'payment', action: 'payment.updated', user_id: `mp-${m.key}`, data: { id: String(pago) } } as never,
+      requestId: `aviso-${++mockN}`,
+    })
 
   it('🔴 se pierden la respuesta y el aviso, y MP sí cobró: el repaso lo encuentra y nace su venta, sin caso', async () => {
     const id = await enDuda()
@@ -1456,9 +1462,7 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     await barrer(16)
     await barrer(32)
     expect(await sinConfirmar()).toEqual([ABIERTO])
-    const mpPaymentId = String(7_000_000 + ++mockN)
-    await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId, status: 'COMPLETED' })
-    await finalizeMercadoPagoCheckout({ sessionId: id, mpPaymentId })
+    await expect(llegaElAviso(mpLoTiene(id).id)).resolves.toMatchObject({ status: 'processed' })
     await barrer(48)
     expect([await cobradas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'SYSTEM' }]])
   })
@@ -1499,10 +1503,13 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       prisma.ecommerceMerchant.update({ where: { id: canal }, data: { providerMerchantId } })
     const cuenta = `mp-${m.key}`
     await de(null)
-    const otro = await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: canal } })
-    const nueva = await prisma.ecommerceMerchant.create({
+    const otro = await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: canal }, include: { venue: true } })
+    const sucursal = await prisma.venue.create({
+      data: { organizationId: otro.venue.organizationId, name: 'Otra sucursal', slug: `${slug}-otra` },
+    })
+    await prisma.ecommerceMerchant.create({
       data: {
-        venueId: m.venueId,
+        venueId: sucursal.id,
         providerId: otro.providerId,
         channelName: 'Otra',
         businessName: 'Otra sucursal',
@@ -1513,26 +1520,26 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
         providerMerchantId: cuenta,
       } as any,
     })
-    const aviso = { type: 'payment', action: 'payment.updated', user_id: cuenta, data: { id: String(pago.id) } }
-    await expect(handleIpn({ payload: aviso as never, requestId: 'r-1' })).resolves.toMatchObject({ reason: 'session_not_found' })
+    await expect(llegaElAviso(pago.id)).resolves.toMatchObject({ reason: 'session_not_found' })
     await barrer(16)
     expect([await cobradas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
-    await prisma.ecommerceMerchant.delete({ where: { id: nueva.id } })
+    expect(await prisma.payment.count({ where: { venueId: sucursal.id } })).toBe(0)
+    await prisma.venue.delete({ where: { id: sucursal.id } }) // con su canal
     await de(cuenta)
     await barrer(32)
     expect([await cobradas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'SYSTEM' }]])
   })
 
   describe('repetir el mismo envío', () => {
-    it('🔴 a los pocos minutos sale con la misma llave y queda UNA venta; desde el 13 ya no sale otro', async () => {
+    it('🔴 a los pocos minutos sale con la misma llave y queda UNA venta; pasados los 13:07 ya no sale otro', async () => {
       const id = await enDuda()
-      await alMinuto(5, () => pagar(id))
+      await alMinuto(12.9, () => pagar(id))
       expect(mockMpCrear.mock.calls.map(([p]) => p.idempotencyKey)).toEqual([id, id])
       expect(await cobradas()).toBe(1)
 
       const otro = await enDuda()
       mockMpCrear.mockClear()
-      await expect(alMinuto(14, () => pagar(otro))).rejects.toMatchObject({
+      await expect(alMinuto(13.2, () => pagar(otro))).rejects.toMatchObject({
         code: 'PAYMENT_IN_FLIGHT',
         message: /^Tu pago sigue en proceso/,
       })
@@ -1565,6 +1572,50 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       await expect(pagar(id)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
       expect(mockMpCrear).not.toHaveBeenCalled()
     })
+
+    it('🔴 un pago del SERVIDOR anterior que MP ya tiene, sin su cuenta anotada: no se repite, porque puede salir en otra', async () => {
+      const id = await abrir()
+      await prisma.checkoutSession.update({ where: { sessionId: id }, data: { mpPaymentId: '88', metadata: {} } })
+      mockMpCrear.mockClear()
+      await expect(pagar(id)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+      expect(await sesion(id)).toMatchObject({ status: 'PENDING', mpPaymentId: '88', metadata: {} })
+    })
+  })
+
+  describe('el dueño elimina su canal de cobro', () => {
+    beforeEach(() => prisma.paymentLink.deleteMany({ where: { ecommerceMerchantId: canal } })) // sin otra cosa que lo impida
+    const eliminar = () => deleteEcommerceMerchant(canal, m.venueId)
+
+    it('🔴 con un cobro en duda no se puede: se iría lo único con qué encontrarlo', async () => {
+      const id = await enDuda()
+      await expect(eliminar()).rejects.toMatchObject({ statusCode: 409, code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      mpLoTiene(id)
+      await barrer(16)
+      expect([await cobradas(), await sinConfirmar()]).toEqual([1, []])
+    })
+
+    it('🔴 con uno cobrado cuya venta no se pudo guardar, tampoco', async () => {
+      const id = await abrir()
+      await sinPoderGuardarVentas(() => pagar(id))
+      expect((await sesion(id)).status).toBe('COMPLETED')
+      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+    })
+
+    it('regresión: con un pago rechazado sí se elimina', async () => {
+      const id = await abrir()
+      mockMpCrear.mockResolvedValueOnce({ id: 90, status: 'rejected', status_detail: 'x', payment_type_id: 'credit_card' })
+      await pagar(id)
+      await expect(eliminar()).resolves.toMatchObject({ success: true })
+    })
+  })
+
+  it('🔴 si la sesión de un caso desaparece, el caso NO se cierra solo: que falte no prueba nada', async () => {
+    const id = await enDuda()
+    await barrer(16)
+    await prisma.checkoutSession.delete({ where: { sessionId: id } })
+    await barrer(32)
+    expect(await sinConfirmar()).toEqual([ABIERTO])
   })
 
   it('🔴 el negocio no puede cancelar desde su sistema un pago que MP tiene en revisión; uno que nunca se mandó, sí', async () => {

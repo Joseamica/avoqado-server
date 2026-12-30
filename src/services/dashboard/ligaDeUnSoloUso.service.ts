@@ -210,7 +210,9 @@ export async function reclamarCobro(
       if (mp?.pudoCobrar && sesion.chargeReviewAt && +sesion.chargeReviewAt <= +marca + ENVIO_COMPLETO_MS + HOLGURA_MS) {
         throw new ConflictError(enProceso, 'PAYMENT_IN_FLIGHT')
       }
-      const motivo = await porQueNoSeCobra(tx, sesion, !!mp && !!anotada && anotada !== mp.cuenta)
+      // Con número de pago y sin cuenta anotada (lo mandó el SERVIDOR anterior) no se sabe a cuál salió: tampoco se repite.
+      const otraCuenta = !!mp && (anotada ? anotada !== mp.cuenta : !!sesion.mpPaymentId)
+      const motivo = await porQueNoSeCobra(tx, sesion, otraCuenta)
       if (!motivo) return { marca }
       if (mp?.pudoCobrar) throw new ConflictError(enProceso, 'PAYMENT_IN_FLIGHT')
       if (!mp) throw new ConflictError(motivo, 'PAYMENT_NOT_CHARGED') // Blumon: su sesión queda como estaba, con la tarjeta ya capturada

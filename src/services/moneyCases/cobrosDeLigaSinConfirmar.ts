@@ -8,8 +8,9 @@ import { abrirCasos } from './abrirCasos'
  * 🔴 Cuándo nace lo dice `CheckoutSession.chargeReviewAt`, que se guarda ANTES de mandar el cobro. Nunca se deduce de los avisos de Mercado
  * Pago (se dejan de seguir por muchas razones) ni de `updatedAt` (lo mueve el barrido): cada una de esas pistas escondió un cobro.
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
- * bastan. El que cerró una persona no se reabre, salvo que el procesador diga algo: el cobro entró después, o quedó «en revisión» y lleva un
- * día callado. Cuando existe un caso ya no hay ningún envío en camino (`reclamarCobro`), así que quien lo cierra ve lo definitivo.
+ * bastan, y que la sesión ya no exista tampoco. El que cerró una persona no se reabre, salvo que el procesador diga algo: el cobro entró
+ * después, o quedó «en revisión» y lleva un día callado. Cuando existe un caso ya no hay ningún envío en camino (`reclamarCobro`), así que
+ * quien lo cierra ve lo definitivo.
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
@@ -91,9 +92,9 @@ export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClien
         "resolution" = 'Ya hay venta de ese cobro, o el procesador dijo que no entró o que se devolvió.'
     WHERE m."category" = ${CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR}
       AND m."resolvedAt" IS NULL
-      AND NOT EXISTS (
+      AND EXISTS (
         SELECT 1 FROM "CheckoutSession" cs
         WHERE cs."sessionId" = substr(m."stripeEventId", ${LLAVE.length + 1}::int)
-          AND cs."paymentId" IS NULL AND cs."status"::text NOT IN (${Prisma.join([...COBRO_CON_UN_NO])})
+          AND (cs."paymentId" IS NOT NULL OR cs."status"::text IN (${Prisma.join([...COBRO_CON_UN_NO])}))
       )`
 }

@@ -484,12 +484,17 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
       expect(Date.now() - desde).toBeLessThan(900)
     })
 
-    it('🔴 el tope lo pone solo: quien lo llama no lo puede olvidar', async () => {
-      const tope = jest.spyOn(AbortSignal, 'timeout')
-      crear().reply(201, { id: 81, status: 'approved' })
-      await expect(createPayment(envio)).resolves.toMatchObject({ id: 81, status: 'approved' })
-      expect(tope).toHaveBeenCalledWith(ENVIO_COMPLETO_MS)
+    it('🔴 el tope lo pone solo, y corta: quien lo llama no lo puede olvidar', async () => {
+      const real = AbortSignal.timeout.bind(AbortSignal)
+      const pedidos: number[] = []
+      const tope = jest.spyOn(AbortSignal, 'timeout').mockImplementation(ms => (pedidos.push(ms), real(50))) // los 53 s, en 50 ms
+      crear().delay(400).reply(201, { id: 81, status: 'approved' })
+      crear().times(2).reply(201, { id: 82, status: 'approved' })
+      const error = await createPayment(envio).catch(e => e)
       tope.mockRestore()
+      expect(pedidos).toEqual([ENVIO_COMPLETO_MS])
+      expect(mpDijoQueNo(error)).toBe(false)
+      expect(cuerpos).toHaveLength(1)
     })
   })
 

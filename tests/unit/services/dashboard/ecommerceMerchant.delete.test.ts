@@ -53,6 +53,18 @@ describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 
+  // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que no se ha confirmado.
+  it('🔴 con un cobro sin confirmar → 409 claro y no se borra', async () => {
+    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) => (where.paymentId === null ? 1 : 0)) as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+      message:
+        'No se puede eliminar este canal: tiene 1 cobro que todavía no se confirma. Espera a que se resuelva o usa "Desactivar" para pausar el canal.',
+    })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
   it('sin cargos se borra como siempre', async () => {
     await expect(deleteEcommerceMerchant('m1', 'v1')).resolves.toEqual({ success: true, merchantId: 'm1' })
     expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledWith({ where: { id: 'm1' } })
