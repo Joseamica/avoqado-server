@@ -2584,7 +2584,7 @@ export async function updateReservation(
         FOR UPDATE NOWAIT
       `
       if (staffConflicts.length > 0) {
-        throw new ConflictError(`Staff tiene conflicto con reservación ${staffConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Esa persona ya tiene otra cita a esa hora: ${staffConflicts[0].confirmationCode}`)
       }
       // hz:ea4f509b:D7: mover una cita (con su preparación) sobre el apartado de una cita por pagar se rechaza como contra una cita.
       if (

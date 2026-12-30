@@ -24,7 +24,12 @@ import {
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
+import {
+  getReservationSettings,
+  isStaffAware,
+  serviciosSinNadie,
+  updateReservationSettings,
+} from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
@@ -287,7 +292,7 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
-      // Sólo las apps llegan aquí: el panel no edita reservas (medido el 28-dic-2026).
+      // De aquí el panel sólo manda `assignedStaffId` (hz:15ec4b14:D14): el nombre lo mandan nada más las apps.
       { desdeLaApp: true },
     )
     res.json(reservation)
@@ -765,7 +770,9 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const mesasEnLinea = recibeMesas(venue?.type) ? await resumenDeMesas(prisma, venueId) : undefined
     // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
     const depositRequestsOffered = SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline
-    res.json({ ...settings, canChargeOnline, depositRequestsOffered, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
+    // hz:15ec4b14:D14: para que Ajustes diga cuáles faltan antes de que el guardado los rechace.
+    const servicesWithoutStaff = await serviciosSinNadie(prisma, venueId)
+    res.json({ ...settings, canChargeOnline, depositRequestsOffered, servicesWithoutStaff, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
   } catch (error) {
     next(error)
   }

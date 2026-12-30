@@ -84,4 +84,11 @@ describe('update_reservation (safe T1 write)', () => {
       data: { confirmationCode: 'ABC', fields: ['partySize', 'specialRequests'] },
     })
   })
+
+  it('pone a quien atiende la cita con el id de su persona (hz:15ec4b14:D14)', async () => {
+    mockReservationFindFirst.mockResolvedValueOnce({ id: 'r1', venueId: 'v1' })
+    mockUpdate.mockResolvedValueOnce({ id: 'r1' })
+    expect(parse(await call({ venueId: 'v1', confirmationCode: 'ABC', staffId: 'ana' })).ok).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledWith('v1', 'r1', { assignedStaffId: 'ana' }, { writeOrigin: 'MCP' }, 's1')
+  })
 })

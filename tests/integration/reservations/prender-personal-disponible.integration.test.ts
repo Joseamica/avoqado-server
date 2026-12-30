@@ -1,0 +1,110 @@
+/**
+ * hz:15ec4b14:D14: quien ya recibía citas prende «Personal disponible» sin salir del panel: el freno dice qué falta, se resuelve con las
+ * mismas rutas del panel y el guardado pasa.
+ */
+import prisma from '@/utils/prismaClient'
+import { replaceProductStaff } from '@/services/dashboard/productStaff.service'
+import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { getReservationSettings, serviciosSinNadie, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
+
+const clave = `personal-disponible-${process.pid}-${Date.now()}`
+let organizationId = ''
+let venueId = ''
+const personas: Record<'ana' | 'beto', { staffId: string; staffVenueId: string }> = {} as never
+const servicios: string[] = []
+
+const enDias = (dias: number, hora = 16) => {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() + dias)
+  d.setUTCHours(hora, 0, 0, 0)
+  return d
+}
+const cita = (codigo: string, startsAt: Date, extra: Record<string, unknown> = {}) =>
+  prisma.reservation.create({
+    data: {
+      venueId,
+      confirmationCode: `${codigo}-${process.pid}`,
+      cancelSecret: `${clave}-${codigo}`,
+      status: 'CONFIRMED',
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 3_600_000),
+      duration: 60,
+      productId: servicios[0],
+      productIds: [servicios[0]],
+      guestName: `Clienta ${codigo}`,
+      ...extra,
+    } as never,
+  })
+const prender = () => updateReservationSettings(venueId, { scheduling: { capacityMode: 'per_staff' } })
+const falla = (p: Promise<unknown>) => p.then(() => null).catch(e => e)
+
+beforeAll(async () => {
+  const org = await prisma.organization.create({ data: { name: clave, slug: clave, email: `${clave}@example.test`, phone: '5500000000' } })
+  organizationId = org.id
+  venueId = (await prisma.venue.create({ data: { organizationId, name: clave, slug: clave, timezone: 'America/Mexico_City' } })).id
+  for (const nombre of ['ana', 'beto'] as const) {
+    const staff = await prisma.staff.create({ data: { email: `${clave}-${nombre}@example.test`, firstName: nombre, lastName: 'Prueba' } })
+    const sv = await prisma.staffVenue.create({ data: { staffId: staff.id, venueId, role: 'WAITER' } })
+    personas[nombre] = { staffId: staff.id, staffVenueId: sv.id }
+  }
+  const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `${clave}-cat` } })
+  for (const name of ['Masaje', 'Facial']) {
+    const p = await prisma.product.create({
+      data: { venueId, name, sku: `${clave}-${name}`, categoryId: categoria.id, price: 500, type: 'APPOINTMENTS_SERVICE', duration: 60 },
+    })
+    servicios.push(p.id)
+  }
+})
+
+afterAll(async () => {
+  if (!venueId) return
+  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.staff.deleteMany({ where: { id: { in: Object.values(personas).map(p => p.staffId) } } })
+  await prisma.organization.deleteMany({ where: { id: organizationId } })
+})
+
+it('dice qué servicios y qué citas faltan, se asignan, y entonces sí se prende', async () => {
+  const manana = enDias(1)
+  const a = await cita('A', manana)
+  const b = await cita('B', manana)
+  await cita('PASADA', enDias(-1))
+  await cita('CANCELADA', enDias(2), { status: 'CANCELLED' })
+
+  expect((await serviciosSinNadie(prisma, venueId)).map(s => s.name)).toEqual(['Facial', 'Masaje'])
+  expect(await falla(prender())).toMatchObject({
+    statusCode: 400,
+    code: 'SERVICES_WITHOUT_STAFF',
+    message: 'Falta decir quién atiende: Facial, Masaje. Elígelo en «Profesionistas por servicio» y vuelve a guardar.',
+  })
+  for (const id of servicios)
+    await replaceProductStaff(
+      venueId,
+      id,
+      Object.values(personas).map(p => p.staffVenueId),
+      personas.ana.staffId,
+    )
+  expect(await serviciosSinNadie(prisma, venueId)).toEqual([])
+
+  const freno = await falla(prender())
+  expect(freno).toMatchObject({ statusCode: 409, code: 'APPOINTMENTS_WITHOUT_STAFF', details: { total: 2 } })
+  expect(freno.details.reservations.map((r: { id: string }) => r.id).sort()).toEqual([a.id, b.id].sort())
+  expect(freno.details.reservations[0]).toMatchObject({ serviceName: 'Masaje', customerName: expect.stringContaining('Clienta') })
+
+  const poner = (id: string, quien: 'ana' | 'beto') =>
+    updateReservation(venueId, id, { assignedStaffId: personas[quien].staffId }, { writeOrigin: 'DASHBOARD' }, personas.ana.staffId)
+  await poner(a.id, 'ana')
+  // Las dos son a la misma hora: Ana no puede con las dos, y el mensaje lo dice sin jerga.
+  expect(await falla(poner(b.id, 'ana'))).toMatchObject({ statusCode: 409 })
+  expect((await falla(prender())).message).toBe('Hay 1 cita próxima sin nadie asignado. Pon quién la atiende y vuelve a guardar.')
+  await poner(b.id, 'beto')
+
+  await prender()
+  expect((await getReservationSettings(venueId)).scheduling.capacityMode).toBe('per_staff')
+  expect(
+    await prisma.reservation.findUnique({ where: { id: a.id }, select: { startsAt: true, status: true, assignedStaffId: true } }),
+  ).toEqual({
+    startsAt: manana,
+    status: 'CONFIRMED',
+    assignedStaffId: personas.ana.staffId,
+  })
+})
