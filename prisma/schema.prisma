@@ -1980,6 +1980,11 @@ model VenueRolePermission {
   /// que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
   exactPermissions String[]  @default([])
 
+  /// `true` = nadie personalizó este puesto: tiene la fábrica de hoy MÁS «Ver teléfono y correo del cliente», que ya tenía cuando ese
+  /// dato se separó en su propia casilla (hz:e255fb63:D1). `exactPermissions` no se lee mientras esté en `true`; guardar o restablecer
+  /// el puesto la apaga.
+  fabricaConContacto Boolean @default(false)
+
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
   /// publicación posterior las borra) y para que ninguna otra rama genere sola el `DROP COLUMN`. La base las llena con su valor

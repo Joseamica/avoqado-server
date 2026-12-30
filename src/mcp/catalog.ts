@@ -10,6 +10,7 @@ import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
 import { directoryInputSchema } from './directory/input'
+import { sinContactoDeClientes } from './contactoOculto'
 
 /** Explicit effects, never guessed from a name or permission suffix. New tools must declare one. */
 export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
@@ -681,15 +682,28 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
     // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
-    const filtrar = <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) =>
-      profile === 'directory' ? redactDirectoryResult(r, name) : r
-    const ejecutar = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
-    const run = creaSinConfirmar
+    // Y en los dos perfiles, sin teléfono ni correo de clientes para quien no los ve (hz:e255fb63:D1): aquí, y no a la salida, porque los
+    // `confirmationArguments` que se agregan después son lo que la persona mandó y tienen que volver iguales.
+    const filtrarCon =
+      (args: unknown) =>
+      <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) => {
+        const visible = sinContactoDeClientes(scope, name, args, r)
+        return profile === 'directory' ? redactDirectoryResult(visible, name) : visible
+      }
+    const ejecutar = async (...a: any[]) => filtrarCon(a[0])(await callback(...a))
+    const run: (...a: any[]) => Promise<any> = creaSinConfirmar
       ? ({ lastSeenCreationId, ...pedido }: Record<string, any>, ...resto: any[]) =>
           pedido.confirm === true
             ? ejecutar(pedido, ...resto)
             : crearUnaVez(
-                { scope, tool: name, args: pedido, otroIgual: lastSeenCreationId, ofreceOtro: profile === 'manual', filtrar },
+                {
+                  scope,
+                  tool: name,
+                  args: pedido,
+                  otroIgual: lastSeenCreationId,
+                  ofreceOtro: profile === 'manual',
+                  filtrar: filtrarCon(pedido),
+                },
                 async () => structureToolResult(await ejecutar(pedido, ...resto)),
               )
       : ejecutar
@@ -742,8 +756,10 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           )
         if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
-          const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente, filtrar }, async () =>
-            structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
+          const unaVez = await aplicarUnaVez(
+            { token: confirmationToken, scope, tool: name, vigente, filtrar: filtrarCon(input) },
+            async () =>
+              structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
           )
           return unaVez ? structureToolResult(unaVez) : pideOtraVistaPrevia()
         }

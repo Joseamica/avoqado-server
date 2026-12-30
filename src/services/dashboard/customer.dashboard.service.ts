@@ -54,6 +54,8 @@ import {
   sqlDeSaldosPendientesDeClientes,
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
+import { conNombreRepetido } from '@/services/customers/nombreRepetido'
+import { sinPisarLoOculto } from '@/services/customers/contactoOculto'
 import { getContext } from '@/observability/executionContext'
 
 /**
@@ -97,6 +99,8 @@ interface CustomerListItem {
   createdAt: Date
   pendingOrderCount: number // Count of pay-later orders
   pendingBalance: number // Total balance pending
+  /** Otro cliente activo del negocio se ve igual; sólo para quien no ve el contacto (hz:e255fb63:D1). */
+  nombreRepetido?: true
   /** S8c: saldo a favor del cliente en esta sucursal (`null` = sin sobre). Opcional para quien no lo conozca. */
   storeCredit?: StoreCreditDeCliente | null
 }
@@ -189,8 +193,11 @@ export async function getCustomers(
   sortBy: 'createdAt' | 'totalSpent' | 'visitCount' | 'lastVisit' | 'name' = 'createdAt',
   sortOrder: 'asc' | 'desc' = 'desc',
   hasPendingBalance?: boolean,
-  /** SÓLO pruebas: el tope del prefiltro de la búsqueda (el real es SEARCH_PREFILTER_CAP). */
-  opciones: { topeDeBusqueda?: number } = {},
+  /**
+   * `sinContacto` (hz:e255fb63:D1): quien pregunta no ve teléfonos ni correos: la búsqueda es exacta y se marca el nombre repetido.
+   * `topeDeBusqueda`, SÓLO pruebas: el tope del prefiltro (el real es SEARCH_PREFILTER_CAP).
+   */
+  opciones: { sinContacto?: boolean; topeDeBusqueda?: number } = {},
 ): Promise<PaginatedCustomersResponse> {
   // 🔴 El SERVIDOR pone el tope (regla de consultas acotadas): la ruta móvil no valida y un `pageSize` hostil pedía todo.
   const tamano = Math.min(Math.max(Math.trunc(Number(pageSize)) || CUSTOMER_PAGE_SIZE_DEFAULT, 1), CUSTOMER_PAGE_SIZE_MAX)
@@ -243,7 +250,7 @@ export async function getCustomers(
   let busquedaTopada = false
   let totalExacto = 0
   const tope = opciones.topeDeBusqueda ?? SEARCH_PREFILTER_CAP
-  const busqueda = interpretarBusquedaDeClientes(search)
+  const busqueda = interpretarBusquedaDeClientes(search, opciones)
   if (busqueda) {
     const filtros: FiltrosDeClientes = {
       customerGroupId: customerGroupId || undefined,
@@ -331,8 +338,10 @@ export async function getCustomers(
   const totalCount = conteoDePrisma
   const totalPages = Math.ceil(totalCount / tamano)
 
+  const filasDeLaPagina = opciones.sinContacto ? await conNombreRepetido(venueId, customers) : customers
+
   return {
-    data: customers.map(customer => ({
+    data: filasDeLaPagina.map(customer => ({
       ...customer,
       totalSpent: customer.totalSpent.toNumber(),
       averageOrderValue: customer.averageOrderValue.toNumber(),
@@ -685,7 +694,14 @@ export async function exigirContactoLibre(
   }
 }
 
-export async function updateCustomer(venueId: string, customerId: string, data: UpdateCustomerRequest, performedBy?: string) {
+export async function updateCustomer(
+  venueId: string,
+  customerId: string,
+  recibido: UpdateCustomerRequest,
+  performedBy?: string,
+  /** `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos. */
+  opciones: { sinContacto?: boolean } = {},
+) {
   // Check if customer exists and belongs to this venue
   const existingCustomer = await prisma.customer.findFirst({
     where: {
@@ -699,6 +715,7 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   }
   // hz:575c6f3a:D1: editar nunca revive ni le devuelve el teléfono a una ficha eliminada; eliminar es «Eliminar» (con sus frenos).
   if (!existingCustomer.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+  const data = opciones.sinContacto ? sinPisarLoOculto(existingCustomer, recibido) : recibido
   if (data.active === false) throw new BadRequestError('Para eliminar a un cliente usa «Eliminar cliente».')
 
   // D15: el panel manda "" en el campo que la persona dejó vacío. Si el cliente no tenía ese dato, no cambia nada; si lo
@@ -770,9 +787,11 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
-      const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null }>>`
-        SELECT "active", "phone" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+      const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
+        SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      // Otra persona pudo llenar el contacto después de la lectura de arriba.
+      if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
       // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
       if (phone && phone !== vigente.phone && !phonesMatch(phone, vigente.phone)) await olvidarLigasEnviadas(tx, { venueId, customerId })
       return tx.customer.update({

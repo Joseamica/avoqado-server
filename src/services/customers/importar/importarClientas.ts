@@ -26,15 +26,35 @@ export type Resultado = {
 
 type Quien = { staffId: string; origen: 'PANEL' | 'MCP' }
 
-export async function previsualizar(venueId: string, renglones: RenglonPedido[]): Promise<RenglonRevisado[]> {
-  return (await revisarRenglones(prisma, venueId, renglones)).map(paraLaPantalla)
+/** `sinContacto` (hz:e255fb63:D1): quien importa no ve teléfonos ni correos: los avisos no le dicen el que ya está en otra ficha. */
+type Opciones = { sinContacto?: boolean }
+
+export async function previsualizar(venueId: string, renglones: RenglonPedido[], opciones: Opciones = {}): Promise<RenglonRevisado[]> {
+  const revisados = (await revisarRenglones(prisma, venueId, renglones)).map(paraLaPantalla)
+  return opciones.sinContacto ? revisados.map(sinDecirElContacto) : revisados
+}
+
+const HABLAN_DE_OTRA_FICHA: readonly Aviso[] = ['MISMO_NOMBRE', 'OTROS_DATOS']
+const callar = (texto: string) => texto.replace(/[^\s@«»()]+@[^\s@«»()]+\.[^\s@«»()]+|\+?\d(?:[\s().-]*\d){9,}/g, '(oculto)')
+
+function sinDecirElContacto(r: RenglonRevisado): RenglonRevisado {
+  return {
+    ...r,
+    ...(r.error ? { error: callar(r.error) } : {}),
+    avisos: r.avisos.map(a => (HABLAN_DE_OTRA_FICHA.includes(a.codigo) ? { ...a, texto: callar(a.texto) } : a)),
+  }
 }
 
 /**
  * Guarda cada persona con todos sus renglones en UNA transacción: o entra completa, o no entra nada de ella y las demás siguen. Repetir la petición es
  * seguro (la compra se reconoce por lo que dice el Excel). No es una venta: no cobra, no suma a lo gastado y no manda correos ni WhatsApp.
  */
-export async function importarClientas(venueId: string, renglones: RenglonConfirmado[], quien: Quien): Promise<Resultado[]> {
+export async function importarClientas(
+  venueId: string,
+  renglones: RenglonConfirmado[],
+  quien: Quien,
+  opciones: Opciones = {},
+): Promise<Resultado[]> {
   const asignacion = await prisma.staffVenue.findUnique({
     where: { staffId_venueId: { staffId: quien.staffId, venueId } },
     select: { id: true },
@@ -66,7 +86,11 @@ export async function importarClientas(venueId: string, renglones: RenglonConfir
     }
   }
   if (nuevas.length > 0) await darCodigosDeReferido(venueId, nuevas)
-  return renglones.map(r => resultados.get(r.fila)!)
+  return renglones.map(({ fila }) => {
+    const r = resultados.get(fila)!
+    if (!opciones.sinContacto) return r
+    return { ...r, ...(r.error ? { error: callar(r.error) } : {}), ...(r.ahora ? { ahora: sinDecirElContacto(r.ahora) } : {}) }
+  })
 }
 
 const esRepetido = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'

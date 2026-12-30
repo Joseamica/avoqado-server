@@ -6,7 +6,7 @@ import { NotFoundError } from '../../errors/AppError'
 import { Prisma, Review } from '@prisma/client'
 import { parseDbDateRange, zonaValida } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
-import { escaparLike, plegarTexto, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
+import { escaparLike, plegarTexto, sqlNombreSinContacto, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
 import { andAll } from './listSummary.shared'
 import { logAction } from './activity-log.service'
 import { getContext } from '@/observability/executionContext'
@@ -49,12 +49,13 @@ const plegada = (columna: Prisma.Sql) =>
   Prisma.sql`translate(lower(COALESCE(${columna}, '')), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
 
 /** Sin mayúsculas ni acentos, en el comentario o en el nombre. Postgres no acepta el byte nulo en un texto. */
-function busqueda(search = ''): Prisma.Sql[] {
+function busqueda(search = '', sinContacto = false): Prisma.Sql[] {
   const texto = plegarTexto(search.split('\u0000').join('')).trim().slice(0, 100)
   if (!texto) return []
   const patron = `%${escaparLike(texto)}%`
+  const nombre = Prisma.sql`"customerName"`
   return [
-    Prisma.sql`${plegada(Prisma.sql`comment`)} LIKE ${patron} ESCAPE '!' OR ${plegada(Prisma.sql`"customerName"`)} LIKE ${patron} ESCAPE '!'`,
+    Prisma.sql`${plegada(Prisma.sql`comment`)} LIKE ${patron} ESCAPE '!' OR ${plegada(sinContacto ? sqlNombreSinContacto(nombre) : nombre)} LIKE ${patron} ESCAPE '!'`,
   ]
 }
 
@@ -62,7 +63,11 @@ function busqueda(search = ''): Prisma.Sql[] {
  * Las reseñas de un rango, por páginas y con sus números exactos (hz:6297cec3:D3). El rango son días completos del negocio, de
  * medianoche a medianoche: Reseñas no lleva el corte de las 4:00 de los reportes de ventas.
  */
-export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): Promise<ReviewsPage> {
+export async function getReviewsPage(
+  venueId: string,
+  query: ReviewsPageQuery,
+  opciones: { sinContacto?: boolean } = {},
+): Promise<ReviewsPage> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found`)
 
@@ -72,7 +77,7 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
   const filtros = andAll([
     ...(ratings ? [Prisma.sql`"overallRating" IN (${Prisma.join(ratings)})`] : []),
     ...(sentiment ? [SENTIMIENTO[sentiment]] : []),
-    ...busqueda(search),
+    ...busqueda(search, opciones.sinContacto),
   ])
   const ahora = Date.now()
   const haceUnaSemana = new Date(ahora - 7 * 86_400_000)

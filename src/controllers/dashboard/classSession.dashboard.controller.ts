@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
+import { conContactoDeLaFicha } from '@/services/customers/contactoDeLaFicha'
+import { veElContacto } from '@/middlewares/veElContacto'
 import * as classSessionService from '../../services/dashboard/classSession.dashboard.service'
 import { BadRequestError } from '../../errors/AppError'
 import { claseConPaquetes } from '../../services/credits/paqueteAlInscribir'
@@ -122,7 +124,8 @@ export async function addAttendee(req: Request, res: Response, next: NextFunctio
     const venueId = resolveVenueId(req)
     const { sessionId } = req.params
     const { userId } = (req as any).authContext
-    const result = await classSessionService.addAttendee(venueId, sessionId, req.body, userId)
+    const pedido = (await veElContacto(req)) ? req.body : await conContactoDeLaFicha(venueId, req.body)
+    const result = await classSessionService.addAttendee(venueId, sessionId, pedido, userId)
     // hz:99e19f75:D3: qué pasó con su paquete, sólo a quien lo pidió (`usePackage`).
     const conPaquete = result.packageUse ? { packageUse: result.packageUse } : {}
     if (req.body?.checkInImmediately) {

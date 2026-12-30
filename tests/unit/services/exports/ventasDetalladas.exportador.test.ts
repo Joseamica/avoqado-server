@@ -19,7 +19,7 @@ import { ventasDetalladas, VENTAS_DETALLADAS_COLUMNAS } from '@/services/exports
 import { obtenerExportador } from '@/services/exports/exportadores/registry'
 import PDFDocument from 'pdfkit'
 
-const ctx = { venueId: 'v1', staffId: 's1', esSuperadmin: false }
+const ctx = { venueId: 'v1', staffId: 's1', esSuperadmin: false, veContacto: true }
 const filtros = { startDate: '2026-10-01T06:00:00.000Z', endDate: '2026-11-01T05:59:59.999Z' }
 
 describe('exportador ventas-detalladas', () => {

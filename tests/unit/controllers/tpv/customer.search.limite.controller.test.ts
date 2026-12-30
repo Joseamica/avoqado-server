@@ -32,6 +32,6 @@ describe('GET /tpv/venues/:venueId/customers/search · tope del limit (hz:575c6f
       .get('/venues/v1/customers/search')
       .query({ q: 'maria', ...(limit === undefined ? {} : { limit }) })
     expect(res.status).toBe(200)
-    expect(buscarMock).toHaveBeenCalledWith('v1', 'maria', esperado)
+    expect(buscarMock).toHaveBeenCalledWith('v1', 'maria', esperado, false)
   })
 })

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { personSearchWhere } from '../personSearch'
+import { clientesQueCoinciden, nombreVisible } from '../contactoOculto'
 import { noSePuede, text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
@@ -175,7 +175,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
@@ -343,7 +343,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
@@ -360,6 +360,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
       const c = matches[0]
       const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || '(sin nombre)'
+      const dicho = nombreVisible(guard, venueId, name)
 
       // Available = ACTIVE purchase that hasn't expired, credits remaining, optionally filtered to the named product.
       // Al confirmar, SÓLO el paquete que se vio: volver a elegir descontaría de otro si el primero cambió mientras tanto. Y tenga lo que tenga:
@@ -427,8 +428,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           error:
             (yaUsado ? `${yaUsado.texto} ` : '') +
             (product
-              ? `${name} no tiene créditos disponibles de "${product}".`
-              : `${name} no tiene créditos activos disponibles para canjear.`),
+              ? `${dicho} no tiene créditos disponibles de "${product}".`
+              : `${dicho} no tiene créditos activos disponibles para canjear.`),
         })
       }
       // If no product filter and the customer has credits for several DIFFERENT services, ask which.
@@ -438,7 +439,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           ambiguous: true,
-          error: `${name} tiene créditos de varios servicios — especifica cuál con "product".`,
+          error: `${dicho} tiene créditos de varios servicios — especifica cuál con "product".`,
           available: enOrden(clases.flat()),
         })
       }
@@ -482,7 +483,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         const quedan = saldo === 1 ? 'le queda 1' : `le quedan ${saldo}`
         return text({
           ok: false,
-          error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${name} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
+          error: `${previo ? `${previo.texto} ` : ''}Al paquete "${packName}" de ${dicho} sólo ${quedan} de "${productName}": no alcanza para canjear ${cantidad}.`,
         })
       }
       const restante = saldo - cantidad
@@ -578,7 +579,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ok: true,
           redeemed: hecho?.hecho ?? null,
           message:
-            `Se ${ilimitado ? 'registró 1 uso' : `${cantidad === 1 ? 'usó' : 'usaron'} ${creditos(cantidad)}`} de «${productName}» de ${name}. ${hecho?.quedan ?? ''}`.trim(),
+            `Se ${ilimitado ? 'registró 1 uso' : `${cantidad === 1 ? 'usó' : 'usaron'} ${creditos(cantidad)}`} de «${productName}» de ${dicho}. ${hecho?.quedan ?? ''}`.trim(),
         })
       } catch (err) {
         // Alguien se lo canjeó después de la vista previa: nadie ha dicho que éste sea otro.
@@ -618,7 +619,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(customerSearch, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, customerSearch)),
         },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
@@ -700,7 +701,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
             return text({
               ok: false,
               notSellable: true,
-              error: `${customerName} ya compró el máximo de ${pack.maxPerCustomer} de "${pack.name}". No cobres.`,
+              error: `${nombreVisible(guard, venueId, customerName)} ya compró el máximo de ${pack.maxPerCustomer} de "${pack.name}". No cobres.`,
             })
           }
         }
@@ -783,7 +784,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       }
 
       const clientes = await prisma.customer.findMany({
-        where: { active: true, ...base, ...personSearchWhere(search, { contact: true }) },
+        where: { active: true, ...base, ...(await clientesQueCoinciden(guard, venueId, search)) },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,

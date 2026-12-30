@@ -10,6 +10,7 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { veElContacto } from '@/middlewares/veElContacto'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
 import { previewEliminacion } from '@/services/customers/eliminarCliente'
 import { importarClientas, previsualizar } from '@/services/customers/importar/importarClientas'
@@ -37,6 +38,7 @@ export async function getCustomers(req: Request, res: Response, next: NextFuncti
       sortBy as 'createdAt' | 'totalSpent' | 'visitCount' | 'lastVisit' | undefined,
       sortOrder as 'asc' | 'desc' | undefined,
       hasPendingBalance as boolean | undefined,
+      { sinContacto: !(await veElContacto(req)) },
     )
 
     res.status(200).json(result)
@@ -92,7 +94,8 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
 /** hz:c222f6db:D1 · Importar clientas con su paquete: qué pasaría con cada renglón del Excel. No escribe. */
 export async function previewCustomerImport(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.status(200).json({ rows: await previsualizar(req.params.venueId, req.body.rows) })
+    const sinContacto = !(await veElContacto(req))
+    res.status(200).json({ rows: await previsualizar(req.params.venueId, req.body.rows, { sinContacto }) })
   } catch (error) {
     next(error)
   }
@@ -102,7 +105,9 @@ export async function previewCustomerImport(req: Request, res: Response, next: N
 export async function importCustomers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { userId } = (req as any).authContext
-    res.status(200).json({ rows: await importarClientas(req.params.venueId, req.body.rows, { staffId: userId, origen: 'PANEL' }) })
+    const sinContacto = !(await veElContacto(req))
+    const rows = await importarClientas(req.params.venueId, req.body.rows, { staffId: userId, origen: 'PANEL' }, { sinContacto })
+    res.status(200).json({ rows })
   } catch (error) {
     next(error)
   }
@@ -121,7 +126,9 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
     const updateData = req.body
     const { userId } = (req as any).authContext
 
-    const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId)
+    const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId, {
+      sinContacto: !(await veElContacto(req)),
+    })
     const { consentWarning, ...rest } = customer as typeof customer & {
       consentWarning?: { code: string; reason: string }
     }

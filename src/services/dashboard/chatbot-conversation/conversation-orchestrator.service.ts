@@ -2,6 +2,7 @@ import OpenAI from 'openai'
 import { StaffRole } from '@prisma/client'
 import { getUserAccess } from '@/services/access/access.service'
 import { permissionListGrants } from '@/lib/permissions'
+import { personaVeElContacto } from '@/services/customers/contactoOculto'
 import { DEFAULT_TIMEZONE, type RelativeDateRange } from '@/utils/datetime'
 import { SharedQueryService, type DateRangeSpec } from '../shared-query.service'
 import { SecurityResponseService, SecurityViolationType } from '../security-response.service'
@@ -189,7 +190,7 @@ export class ConversationOrchestratorService {
           continue
         }
 
-        const queryResult = await this.executeQueryStep(step, request.venueId, responseLanguage)
+        const queryResult = await this.executeQueryStep(step, request.venueId, responseLanguage, request.userId)
         responseBlocks.push(queryResult.response)
         queryResults.push(queryResult.result)
         dataSources.add(queryResult.dataSource)
@@ -315,11 +316,18 @@ export class ConversationOrchestratorService {
     }
   }
 
-  private async executeQueryStep(step: PlannerQueryStep, venueId: string, language: ResponseLanguage): Promise<QueryExecutionResult> {
+  private async executeQueryStep(
+    step: PlannerQueryStep,
+    venueId: string,
+    language: ResponseLanguage,
+    userId?: string,
+  ): Promise<QueryExecutionResult> {
     const dateRange = this.getDateRange(step)
     if (!venueId) {
       throw new Error('ConversationOrchestrator requires venueId')
     }
+    // hz:e255fb63:D1: el argumento extra sólo viaja cuando hay algo que ocultar.
+    const sinContacto: [true] | [] = (await personaVeElContacto(userId, venueId)) ? [] : [true]
 
     switch (step.tool) {
       case 'sales': {
@@ -741,7 +749,7 @@ export class ConversationOrchestratorService {
         )
       }
       case 'customers.summary': {
-        const customers = await SharedQueryService.getCustomerSummary(venueId)
+        const customers = await SharedQueryService.getCustomerSummary(venueId, ...sinContacto)
         const topSpenders = customers.topSpenders
           .slice(0, this.limit(step, 5))
           .map(customer => `- ${customer.name}: ${this.money(customer.totalSpent)} en ${customer.totalVisits} visitas.`)
@@ -755,7 +763,7 @@ export class ConversationOrchestratorService {
       }
       case 'customers.detail': {
         const customerId = this.requiredStringArg(step, 'customerId')
-        const customer = await SharedQueryService.getCustomerDetail(venueId, customerId)
+        const customer = await SharedQueryService.getCustomerDetail(venueId, customerId, ...sinContacto)
         const group = customer.customerGroupName ? ` Grupo: ${customer.customerGroupName}.` : ''
         const lastVisit = customer.lastVisitAt ? ` Última visita: ${this.formatDate(customer.lastVisitAt)}.` : ''
         const orders = customer.recentOrders
@@ -778,7 +786,11 @@ export class ConversationOrchestratorService {
       }
       case 'customers.search': {
         const search = typeof step.args.search === 'string' ? step.args.search : undefined
-        const customers = await SharedQueryService.searchCustomers(venueId, { search, limit: this.limit(step, 5) })
+        const customers = await SharedQueryService.searchCustomers(venueId, {
+          search,
+          limit: this.limit(step, 5),
+          ...(sinContacto[0] && { sinContacto: true }),
+        })
         const list = customers.customers
           .map(customer => {
             const group = customer.customerGroupName ? `, grupo ${customer.customerGroupName}` : ''
@@ -829,7 +841,7 @@ export class ConversationOrchestratorService {
       }
       case 'creditPacks.balance': {
         const customerId = this.requiredStringArg(step, 'customerId')
-        const credits = await SharedQueryService.getCreditPackBalance(venueId, customerId)
+        const credits = await SharedQueryService.getCreditPackBalance(venueId, customerId, ...sinContacto)
         const list = credits.balances
           .slice(0, this.limit(step, 10))
           .map(item => {

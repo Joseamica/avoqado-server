@@ -133,7 +133,7 @@ describe('exportador historial-inventario', () => {
   })
 
   it('autorizar: el mismo candado de la pantalla (INVENTORY_TRACKING), con superadmin y exentos', async () => {
-    const ctx = { venueId: 'v1', staffId: 's1', esSuperadmin: false }
+    const ctx = { venueId: 'v1', staffId: 's1', esSuperadmin: false, veContacto: true }
     const bloqueo = await historialInventario.autorizar(ctx, {})
     expect(bloqueo).toMatchObject({ status: 403, body: { featureCode: 'INVENTORY_TRACKING', subscriptionRequired: true } })
 
