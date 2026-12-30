@@ -9,6 +9,7 @@ import { generateBarcode, getRecommendedBarcodeFormat } from './barcodeGenerator
 import logger from '@/config/logger'
 import { Unit, UnitType } from '@prisma/client'
 import { getUnitType } from '@/utils/unitConversion'
+import { VARIANT_NAME_SEPARATOR } from '@/services/product-variants/variantNaming'
 
 export interface LabelItem {
   name: string
@@ -97,11 +98,14 @@ type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold
 function renglonesDe(item: LabelItem, { details, barcodeFormat }: LabelConfig): Renglon[] {
   const unidad = details.unitAbbr && item.unit ? getUnitAbbreviation(item.unit as Unit) : null
   const precio = details.price && item.price != null ? `$${item.price}` : null
+  // «Playera · M» ya la trae al final: con el nombre marcado no se repite (hz:20bf198f:D14).
+  const variante = details.variantName ? item.variantName : null
+  const yaVaEnElNombre = details.itemName && item.name.endsWith(`${VARIANT_NAME_SEPARATOR}${variante}`)
   const renglones: Array<Renglon | false> = [
     details.itemName && { text: item.name, size: 8, font: 'Helvetica-Bold', importa: 6 },
     details.sku && !!item.sku && { text: `SKU: ${item.sku}`, size: 7, font: 'Helvetica', importa: barcodeFormat === 'SKU' ? 1 : 4 },
     details.gtin && !!item.gtin && { text: `GTIN: ${item.gtin}`, size: 7, font: 'Helvetica', importa: barcodeFormat === 'GTIN' ? 1 : 3 },
-    details.variantName && !!item.variantName && { text: item.variantName, size: 7, font: 'Helvetica', importa: 5 },
+    !!variante && !yaVaEnElNombre && { text: variante, size: 7, font: 'Helvetica', importa: 5 },
     // Juntos: «$159» sin su «kg» dice otro precio.
     !!precio && { text: unidad ? `${precio} / ${unidad}` : precio, size: 9, font: 'Helvetica-Bold', importa: 7 },
     !precio && !!unidad && { text: unidad, size: 7, font: 'Helvetica', importa: 2 },

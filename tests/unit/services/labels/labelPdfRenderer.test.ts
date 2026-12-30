@@ -97,3 +97,20 @@ it('🔴 la unidad del precio es la de la caja: por kilo sólo si se vende por p
   expect(unidadDelPrecio({ unit: 'BOX', soldByWeight: false })).toBe('BOX')
   expect(unidadDelPrecio({ unit: null, soldByWeight: false })).toBeNull()
 })
+
+// hz:20bf198f:D14: con sólo «variante» y «precio», «Playera · M · Azul» salía como «$159», sin decir cuál era.
+it.each([
+  [{ itemName: false }, 'Playera · M · Azul', ['M · Azul', '$159']],
+  [{ itemName: true }, 'Playera · M · Azul', ['Playera · M · Azul', '$159']], // ya la trae: no se repite
+  [{ itemName: true }, 'Playera azul', ['Playera azul', 'M · Azul', '$159']], // le cambiaron el nombre
+])('🔴 la talla sale una sola vez: %j «%s»', async (marcado, name, esperado) => {
+  const texto = jest.spyOn(PDFDocument.prototype, 'text')
+  const details = { sku: false, gtin: false, variantName: true, price: true, unitAbbr: false, ...marcado }
+  await renderLabelsPdf([{ name, variantName: 'M · Azul', price: '159', labelQuantity: 1 }], {
+    labelType: 'avery-5160',
+    barcodeFormat: 'NONE',
+    details,
+  })
+  expect(texto.mock.calls.map(c => c[0])).toEqual(esperado)
+  texto.mockRestore()
+})
