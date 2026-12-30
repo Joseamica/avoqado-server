@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.70
 sourceRepo: avoqado-android
-sourceRef: dd80904866b9a30ac6acb28a021578ef9b841af5
+sourceRef: 18816da01bc8c3e356a192d875ffee4b8ac6d3c2
 deviceTested: 2026-12-15
 keywords:
   - me regaló otra cosa
