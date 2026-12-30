@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 7e10f75183f84810ed17a91d9bd03a9d4144a01f
 keywords:
   - receta no descuenta
   - no baja el inventario
@@ -19,6 +19,8 @@ keywords:
   - inventario en negativo
   - el extra no baja su ingrediente
   - el modificador no descuenta el ingrediente
+  - el modificador no cambia el ingrediente de la receta
+  - baja la leche normal aunque eligen otra
 ---
 
 ## Antes de empezar
@@ -35,7 +37,8 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 - Con *No rastrear inventario*, las ventas del producto no descuentan su receta.
 - Con *Rastrear por cantidad*, la venta descuenta las piezas del producto, no los ingredientes de su receta.
-- Si el producto llevaba *Rastrear por cantidad*, al tocar *Agregar Receta* sale «¿Cambiar a Receta?»: con *Sí, cambiar* se borra su conteo por cantidad y luego se abre la receta. Para eso necesitas permiso para editar el inventario.
+- Si el producto llevaba *Rastrear por cantidad*, al tocar *Agregar Receta* sale «¿Cambiar a Receta?»: con *Sí, cambiar* deja de contarse por piezas (su historial se conserva) y luego se abre la receta. Para eso necesitas permiso para editar el inventario.
 - Si no encuentras el producto en *Recetas*, revisa directo su pestaña *Inventario* (pasos 2 y 3).
 - Si un ingrediente no alcanzaba, la venta lo descuenta igual y el ingrediente queda en negativo (por ejemplo, −200 g). No es un error: falta registrar lo que entró. Registra la compra o haz un conteo, y lo que entre cubre primero lo que faltaba.
 - Si lo que no baja es el ingrediente de un extra (modificador), abre ese extra en su grupo de modificadores. Si junto a *Unidad* sale en rojo que «no se convierte a la del ingrediente», está en otro tipo de medida (por ejemplo, mililitros de algo que se guarda en kilos) y por eso no descuenta: elige otra unidad, revisa la cantidad y guarda.
+- Si un modificador cambia un ingrediente por otro (por ejemplo, leche de almendra en lugar de la normal) y sigue bajando el de la receta: en *Recetas*, toca *Editar*, quita ese ingrediente y agrégalo otra vez con *Ingrediente Variable* prendido y su *Grupo de Modificadores Vinculado*. Ahí sólo salen los grupos con un modificador en modo *Sustitución* y su ingrediente.

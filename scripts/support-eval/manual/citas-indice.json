@@ -14638,7 +14638,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
@@ -14836,7 +14836,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -15322,7 +15322,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -15332,7 +15332,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/rawMaterialPresentation.service.ts": [
@@ -15584,7 +15584,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/inventory/inventoryPosting.service.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
@@ -16616,7 +16616,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
@@ -16938,7 +16938,7 @@
     "avoqado-web-dashboard:src/config/sector-terminology.ts": [
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
@@ -17202,7 +17202,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -17374,7 +17374,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -17422,7 +17422,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
@@ -17930,7 +17930,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -18696,7 +18696,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/CreateRecipeWizard.tsx": [
@@ -18925,6 +18925,12 @@
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/fichaDelProducto.ts": [
+      {
+        "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
@@ -18932,7 +18938,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
@@ -20114,7 +20120,7 @@
       },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "7e10f75183f84810ed17a91d9bd03a9d4144a01f"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
