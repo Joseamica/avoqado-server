@@ -4,11 +4,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/data/AreaTicketRepository.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/presentation/AreaTicketOperationsViewModel.kt": [
@@ -3682,7 +3682,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -5450,7 +5450,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -5554,7 +5554,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -6116,11 +6116,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
@@ -6208,7 +6208,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
@@ -6288,7 +6288,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
@@ -6330,7 +6330,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -6378,7 +6378,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -6416,11 +6416,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/VentanaDelRenglonDeVale.kt": [
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt": [
@@ -6504,7 +6504,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -6600,7 +6600,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -6666,7 +6666,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -6702,7 +6702,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6770,7 +6770,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
@@ -6790,7 +6790,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
@@ -12246,7 +12246,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -12254,7 +12254,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/descuentoSoloEnLaCajaTx.ts": [
@@ -12938,7 +12938,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
@@ -13052,7 +13052,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -13114,7 +13114,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "69c84530dd1376677d4cae73487316fcbc66a754"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
