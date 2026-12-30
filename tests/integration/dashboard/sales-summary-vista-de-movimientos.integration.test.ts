@@ -148,7 +148,7 @@ describe('D16.2 · lo cobrado con el método elegido (vista de movimientos)', ()
     expect(cents(r.summary.totalCollected)).toBe(6300)
   })
 
-  // hz:2949dded:D2: la vista de ventas tampoco resta la que falló; en la cabecera, por días y por forma de pago.
+  // hz:2949dded:D2: la vista de ventas tampoco resta la que falló; en la cabecera y por días.
   it('🔴 sin filtro: un reembolso que falló no baja las ventas ni cuenta como devolución', async () => {
     const r = await resumen()
     expect(r.filtered).toBe(false)

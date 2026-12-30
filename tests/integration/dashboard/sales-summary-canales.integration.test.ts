@@ -331,7 +331,8 @@ beforeAll(async () => {
     at: AYER,
     pagos: [
       { amount: 45, tip: 5, at: AYER },
-      { amount: -45, type: 'REFUND', status: 'FAILED', at: INSIDE },
+      // Con su fila de costo: así pasa el filtro de cobros y la tiene que sacar la regla de «devolucion» (Codex c-r1 #1).
+      { amount: -45, type: 'REFUND', status: 'FAILED', fee: 0, at: INSIDE },
       { amount: -20, type: 'REFUND', status: 'FAILED', reopenedAmount: 20, at: INSIDE },
       { amount: 0, tip: -5, type: 'REFUND', status: 'FAILED', at: INSIDE },
     ],

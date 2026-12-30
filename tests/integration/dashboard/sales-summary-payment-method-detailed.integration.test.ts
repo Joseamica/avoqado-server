@@ -8,7 +8,7 @@
  *
  * Two guards:
  *   1. No `payment.findMany` without `take` while computing the report (the query-guard contract).
- *   2. The aggregated breakdown equals, to the cent, what the OLD per-row algorithm produced — the
+ *   2. The aggregated breakdown equals, to the cent, what the OLD per-row algorithm produces (counting only COMPLETED refunds, hz:2949dded:D2) — the
  *      oracle below replays it over the same seeded rows. The bucket rules include the JSON
  *      truthiness of `processorData.isInternational`, which only a real Postgres can evaluate.
  *
