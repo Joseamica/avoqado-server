@@ -230,4 +230,19 @@ describe('sendLowStockAlertNotification — a dónde lleva (hz:dffff673:D2)', ()
       /^https?:\/\/[^/]+\/venues\/luna\/inventory\/raw-materials\?highlight=rm-1$/,
     )
   })
+
+  it.each([
+    [AlertType.LOW_STOCK, 'UNIT', '📉 Queda poco: Leche', 'Tienes 2 unidades de Leche (L1). Su punto de reorden es 5 unidades.'],
+    [AlertType.LOW_STOCK, 'LITER', '📉 Queda poco: Leche', 'Tienes 2 L de Leche (L1). Su punto de reorden es 5 L.'],
+    [AlertType.OUT_OF_STOCK, 'UNIT', '⚠️ Se acabó: Leche', 'Ya no queda Leche (L1) en tu inventario.'],
+  ])('hz:15ec4b14:D19 · %s en %s llega en español, con su unidad dicha', async (tipo, unidad, title, message) => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ id: 'rm-1', name: 'Leche', sku: 'L1', category: 'DAIRY' })
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'staff-1' }])
+    prismaMock.venue.findUnique.mockResolvedValue({ slug: 'luna' })
+
+    await sendLowStockAlertNotification('venue-1', 'rm-1', tipo, 2, unidad, 5)
+
+    expect(prismaMock.notification.create.mock.calls[0][0].data).toMatchObject({ title, message })
+  })
 })
