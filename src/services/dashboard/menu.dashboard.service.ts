@@ -2394,9 +2394,12 @@ export interface ImportMenuData {
         allowMultiple: boolean
         minSelections: number
         maxSelections: number | null
+        // Que la misma opción se pueda repetir, y hasta cuántas veces cada una (null = sin tope). Ausentes = no se tocan (hz:e8fc64b1:D9).
+        allowRepeat?: boolean
         modifiers: {
           name: string
           price: number
+          maxQuantity?: number | null
         }[]
       }[]
       // Variantes (bloque 5, V8): con PRODUCT_VARIANTS, la fila es una talla de esta familia (MANUAL). `key` = identidad entre
@@ -2814,7 +2817,15 @@ type OpcionGuardada = {
   isDemo: boolean
 }
 /** Lo que el archivo pide de una opción en un grupo, juntando todas sus filas; `veces`: las de la fila que más trae. */
-type OpcionPedida = { groupId: string; grupo: string; name: string; precio: number; donde: string; veces: number }
+type OpcionPedida = {
+  groupId: string
+  grupo: string
+  name: string
+  precio: number
+  maxQuantity?: number | null
+  donde: string
+  veces: number
+}
 
 /** Lo que «combinar» le cambiaría de precio a un modificador que ya existe (hz:2cf27d4c:D2). */
 type PrecioPorConfirmar = { id: string; grupo: string; extra: string; precio: number; precioDelArchivo: number; productos: number }
@@ -3434,6 +3445,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     allowMultiple: groupData.allowMultiple,
                     minSelections: groupData.minSelections,
                     maxSelections: groupData.maxSelections,
+                    allowRepeat: groupData.allowRepeat,
                   },
                 })
                 modifierGroupsCreated++
@@ -3451,6 +3463,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     allowMultiple: groupData.allowMultiple,
                     minSelections: groupData.minSelections,
                     maxSelections: groupData.maxSelections,
+                    allowRepeat: groupData.allowRepeat, // ausente: un archivo de antes no lo dice, se queda como estaba (hz:e8fc64b1:D9)
                     ...(modifierGroup.isDemo ? { isDemo: false } : {}), // Codex C5-2: adopted by the file
                   },
                 })
@@ -3477,7 +3490,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
               // Sus opciones: aquí sólo se juntan
               const enEstaFila = new Map<string, number>()
-              for (const { name, price: delArchivo } of groupData.modifiers) {
+              for (const { name, price: delArchivo, maxQuantity } of groupData.modifiers) {
                 const price = new Prisma.Decimal(delArchivo).toDecimalPlaces(2).toNumber() // como lo guarda la base
                 const clave = JSON.stringify([modifierGroup.id, name.trim()])
                 const veces = (enEstaFila.get(clave) ?? 0) + 1
@@ -3489,6 +3502,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     grupo: modifierGroup.name,
                     name,
                     precio: price,
+                    maxQuantity,
                     donde: donde(productData),
                     veces,
                   })
@@ -3520,7 +3534,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               })
             ).map(g => g.id),
       )
-      for (const [clave, { groupId, grupo, name, precio, veces }] of pedidas) {
+      for (const [clave, { groupId, grupo, name, precio, maxQuantity, veces }] of pedidas) {
         const iguales = (guardadas.get(clave) ?? []).sort(
           (a, b) =>
             Number(b.active) - Number(a.active) ||
@@ -3530,7 +3544,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         // Un panel viejo no pregunta por el precio: si ya existe una, crear la repetida dejaría dos con precios distintos (Codex r11 #2).
         const deseadas = data.mode === 'merge' && vista === undefined && iguales.length ? iguales.length : veces
         for (let faltan = deseadas - iguales.length; faltan > 0; faltan--) {
-          const creada = await tx.modifier.create({ data: { groupId, name, price: precio } })
+          const creada = await tx.modifier.create({ data: { groupId, name, price: precio, maxQuantity } })
           extrasDelArchivo.add(creada.id)
           modifiersCreated++
         }
@@ -3555,6 +3569,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             ...(active ? {} : { active: true }),
             ...(cambia && (data.mode === 'replace' || vista !== undefined) ? { price: precio } : {}),
             ...(isDemo && seQueda ? { isDemo: false } : {}),
+            ...(data.mode === 'replace' && seQueda && maxQuantity !== undefined ? { maxQuantity } : {}),
           }
           if (Object.keys(cambios).length) await tx.modifier.update({ where: { id }, data: cambios })
         }
