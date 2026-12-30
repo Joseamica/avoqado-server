@@ -7,7 +7,7 @@ import {
   publicBasicPlan,
   publicPlanOffer,
 } from '../controllers/hybridBilling.controller'
-import express, { ErrorRequestHandler, Router } from 'express'
+import express, { ErrorRequestHandler, RequestHandler, Router } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
 import { z } from 'zod'
 import cors from 'cors'
@@ -46,6 +46,7 @@ import * as customerEmailController from '../controllers/public/customerEmail.pu
 import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controllers/public/platformUnsubscribe.public.controller'
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
+import { BadRequestError } from '../errors/AppError'
 import { validateRequest } from '../middlewares/validation'
 import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
@@ -674,12 +675,23 @@ router.post(
 // sessionId so the frontend SDK can initialize and tokenize the card in-iframe.
 router.post('/payment-links/:shortCode/mp-payment-intent', writeLimit, paymentLinkPublicController.createMercadoPagoPaymentIntent)
 
+// hz:3e3883b6:D5: si la revisión no pasa, el pago ni salió. Se dice con el código que la página entiende, para que deje corregirlo.
+const datosDelPagoConMp = (schema: Parameters<typeof validateRequest>[0]): RequestHandler => {
+  const validar = validateRequest(schema)
+  return (req, res, next) =>
+    void validar(req, res, error => {
+      if (!(error instanceof BadRequestError)) return next(error)
+      const motivo = error.message.replace('Error de validación: ', '')
+      next(new BadRequestError(`${motivo}. No se te cobró: revísalo e inténtalo otra vez.`, 'PAYMENT_DATA_REJECTED'))
+    })
+}
+
 // Brick onSubmit callback — receives the tokenized card from the Brick frontend
 // and creates the MP payment with application_fee on the seller's account.
 router.post(
   '/payment-links/:shortCode/mp-pay',
   writeLimit,
-  validateRequest(paymentLinkMpPaySchema),
+  datosDelPagoConMp(paymentLinkMpPaySchema),
   paymentLinkPublicController.executeMercadoPagoPayment,
 )
 
@@ -765,7 +777,7 @@ router.post(
 router.post(
   '/venues/:venueSlug/checkout/mp-pay',
   writeLimit,
-  validateRequest(venueMpPaySchema),
+  datosDelPagoConMp(venueMpPaySchema),
   venueCheckoutController.executeMercadoPagoPayment,
 )
 

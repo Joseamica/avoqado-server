@@ -574,13 +574,17 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     expect(mockMpCrear).toHaveBeenCalledTimes(1)
   })
 
-  it('MP rechaza los datos (4xx): no se cobró, y ella u otra persona pueden pagar', async () => {
+  // hz:3e3883b6:D5: ese intento se cierra (MP no recuerda su 4xx: con la misma llave todavía cobraría) y la página abre otro.
+  it.each(['ella, en otro intento,', 'otra persona'])('MP rechaza los datos (4xx): no se cobró, y %s puede pagar', async quien => {
     const liga = await crearLiga('MERCADO_PAGO')
-    const [a, b] = [await abrir(liga.shortCode), await abrir(liga.shortCode)]
-    mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 400'), { mpStatus: 400 }))
-    await expect(pagar(liga.shortCode, a)).rejects.toThrow('400')
-    expect((await sesion(a)).status).toBe('PENDING')
+    const [a, deOtra] = [await abrir(liga.shortCode), await abrir(liga.shortCode)]
+    mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 400'), { mpStatus: 400, mpCausas: ['4050'] }))
+    await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_DATA_REJECTED' })
+    expect(await sesion(a)).toMatchObject({ status: 'CANCELLED', chargeReviewAt: null })
+    await expect(pagar(liga.shortCode, a)).rejects.toThrow('ya fue procesada')
+    const b = quien === 'otra persona' ? deOtra : await abrir(liga.shortCode)
     await pagar(liga.shortCode, b)
+    expect(mockMpCrear.mock.calls.map(c => c[0].idempotencyKey)).toEqual([a, b])
     expect(await ventas()).toBe(1)
   })
 
@@ -654,14 +658,12 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     expect(mockMpCrear).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 MP dijo que no, el negocio cambia de cuenta y el cliente reintenta: no se manda a la cuenta nueva y la anotada no cambia', async () => {
+  it('🔴 el negocio cambia de cuenta antes del primer envío: no se manda a la cuenta nueva y la anotada no cambia', async () => {
     const liga = await crearLiga('MERCADO_PAGO', { isReusable: true })
     const a = await abrir(liga.shortCode)
-    mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 429'), { mpStatus: 429 }))
-    await expect(pagar(liga.shortCode, a)).rejects.toThrow('429')
     mockCuentaMp = '2'
     await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
-    expect(mockMpCrear).toHaveBeenCalledTimes(1)
+    expect(mockMpCrear).not.toHaveBeenCalled()
     expect(await sesion(a)).toMatchObject({ status: 'CANCELLED', metadata: { mpUserId: '1' } })
   })
 
@@ -1143,19 +1145,13 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect(await sinConfirmar()).toEqual([ABIERTO])
     })
 
-    it('MP contestó que no a su primer envío y el segundo se pierde: los 15 min se cuentan desde el que sí se mandó', async () => {
+    it('MP contestó que no a su primer envío: no hay nada que revisar', async () => {
       const liga = await crearLiga('MERCADO_PAGO')
       const a = await abrir(liga.shortCode)
       mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 429'), { mpStatus: 429 }))
-      mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
-      await expect(pagar(liga.shortCode, a)).rejects.toBeDefined()
+      await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_DATA_REJECTED' })
       await barrer(20)
       expect(await sinConfirmar()).toEqual([])
-      await alMinuto(20, () => expect(pagar(liga.shortCode, a)).rejects.toThrow('timeout'))
-      await barrer(30)
-      expect(await sinConfirmar()).toEqual([])
-      await barrer(36)
-      expect(await sinConfirmar()).toEqual([ABIERTO])
     })
 
     it('🔴 el negocio no puede cancelar desde su sistema un pago que MP tiene en revisión: la liga sigue apartada', async () => {
@@ -1561,11 +1557,11 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     it('MP rechaza los datos (4xx) en su primer envío: no se cobró, puede volver a pagar y no nace un caso', async () => {
       const id = await abrir()
       mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('datos'), { mpStatus: 400 }))
-      await expect(pagar(id)).rejects.toThrow('datos')
-      expect(await sesion(id)).toMatchObject({ status: 'PENDING', chargeReviewAt: null })
+      await expect(pagar(id)).rejects.toMatchObject({ code: 'PAYMENT_DATA_REJECTED' })
+      expect(await sesion(id)).toMatchObject({ status: 'CANCELLED', chargeReviewAt: null })
       await barrer(16)
       expect(await sinConfirmar()).toEqual([])
-      await pagar(id)
+      await pagar(await abrir())
       expect(await cobradas()).toBe(1)
     })
 

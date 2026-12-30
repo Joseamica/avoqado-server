@@ -228,19 +228,23 @@ async function enviarPago(p: CreatePaymentParams, timeout: number, signal: Abort
     if (err instanceof AxiosError && err.response) {
       throw Object.assign(new Error(`MP createPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`), {
         mpStatus: err.response.status,
+        mpCausas: [err.response.data?.cause].flat().flatMap(c => (c?.code ? [String(c.code)] : [])),
       })
     }
     throw err
   }
 }
 
+/** Un 4xx de `createPayment`: su estado y los números de `cause` (4050 = el correo, 3003 = la tarjeta…). */
+export type NoDeMercadoPago = { mpStatus?: number; mpCausas?: string[] }
+
 /**
- * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino). Sin
- * respuesta, o con 5xx, no se sabe.
+ * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino) y la causa
+ * 2004 (MP no pudo hablar con el banco). Sin respuesta, o con 5xx, no se sabe.
  */
 export function mpDijoQueNo(error: unknown): boolean {
-  const status = (error as { mpStatus?: number } | null)?.mpStatus ?? 0
-  return status >= 400 && status < 500 && ![408, 409, 423].includes(status)
+  const { mpStatus = 0, mpCausas = [] } = (error ?? {}) as NoDeMercadoPago
+  return mpStatus >= 400 && mpStatus < 500 && ![408, 409, 423].includes(mpStatus) && !mpCausas.includes('2004')
 }
 
 /**

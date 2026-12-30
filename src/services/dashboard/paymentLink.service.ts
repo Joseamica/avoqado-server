@@ -13,7 +13,7 @@ import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
-import type { PaymentResult } from '@/services/mercado-pago/payment.service'
+import type { NoDeMercadoPago, PaymentResult } from '@/services/mercado-pago/payment.service'
 import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
 import {
   BadRequestError,
@@ -56,7 +56,12 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { assertVenueOperational, assertVenueSalesEnabled, assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
+import {
+  assertVenueOperational,
+  assertVenueSalesEnabled,
+  assertVenueTakesOnlinePayments,
+  NO_RECIBE_PAGOS,
+} from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
@@ -4775,6 +4780,17 @@ export type PagoDeMercadoPago = {
   }
 }
 
+/** Lo que lee el cliente cuando MP dijo que no y consta que no se cobró. 401 y 403 son de la cuenta del negocio: él no los puede corregir. */
+function noLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): Error {
+  if ([401, 403].includes(mpStatus)) return new BadRequestError(NO_RECIBE_PAGOS, 'PAYMENT_NOT_CHARGED')
+  return new BadRequestError(
+    mpCausas.some(causa => ['4050', '4051'].includes(causa))
+      ? 'Mercado Pago no aceptó tu correo y no se te cobró. Revísalo e inténtalo otra vez.'
+      : 'Mercado Pago no aceptó los datos de este pago y no se te cobró. Revísalos e inténtalo otra vez, o usa otra forma de pago.',
+    'PAYMENT_DATA_REJECTED',
+  )
+}
+
 /**
  * El envío a Mercado Pago, el mismo para una liga y para la página de cobro del negocio (hz:3e3883b6:D4). Quien llama ya comprobó que la
  * sesión es suya, sigue PENDING o CHARGING y usa Mercado Pago. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
@@ -4796,8 +4812,12 @@ export async function enviarCobroDeMercadoPago(
   // empezar otro pago. La página distingue los dos casos; aquí no se adivina (hz:3e3883b6:D4, direccion.md).
   if (!session.mpPaymentId) await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
 
+  // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
+  const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
+
   const creds = await loadCredentials(session.ecommerceMerchantId)
   if (!creds) {
+    if (!pudoCobrar && !session.mpPaymentId) throw new BadRequestError(NO_RECIBE_PAGOS, 'PAYMENT_NOT_CHARGED')
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
   }
 
@@ -4817,8 +4837,6 @@ export async function enviarCobroDeMercadoPago(
   }
 
   const mandar = async () => {
-    // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
-    const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
     const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
     return createPayment({
       accessToken: creds.accessToken,
@@ -4837,15 +4855,17 @@ export async function enviarCobroDeMercadoPago(
       payerIdentificationNumber: input.payer.identification?.number,
       idempotencyKey: sessionId,
     }).catch(async error => {
-      // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y se puede volver a pagar. Sin
-      // respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
-      if (!pudoCobrar && mpDijoQueNo(error)) {
-        await prisma.checkoutSession.updateMany({
-          where: { id: session.id, status: 'CHARGING', updatedAt: marca },
-          data: { status: 'PENDING', chargeReviewAt: null },
-        })
-      }
-      throw error
+      // Sin respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
+      if (pudoCobrar || !mpDijoQueNo(error)) throw error
+      // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró, y la página abre OTRO intento.
+      // 🔴 Éste se cierra: MP no recuerda su 4xx (medido el 30-dic), así que un envío atrasado con la misma llave todavía podría cobrar.
+      const { count } = await prisma.checkoutSession.updateMany({
+        where: { id: session.id, status: 'CHARGING', updatedAt: marca },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), chargeReviewAt: null },
+      })
+      if (count === 0) throw error
+      logger.warn('Mercado Pago no aceptó un pago', { sessionId, error: String(error) })
+      throw noLoAcepto(error)
     })
   }
 

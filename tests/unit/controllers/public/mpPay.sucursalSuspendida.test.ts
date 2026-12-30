@@ -44,6 +44,14 @@ describe.each([
     })
   })
 
+  // hz:3e3883b6:D5
+  it('🔴 Mercado Pago no aceptó un dato: sale con su código, y con él la página deja corregirlo', async () => {
+    expect(await responder(new BadRequestError('No aceptó tu correo', 'PAYMENT_DATA_REJECTED'))).toEqual({
+      status: 400,
+      body: { success: false, error: 'No aceptó tu correo', code: 'PAYMENT_DATA_REJECTED' },
+    })
+  })
+
   it('🔴 un pago que ya se está revisando sale con su código: con él la página sabe que no debe ofrecer otro envío', async () => {
     expect(await responder(new ConflictError('Hay un pago en proceso', 'PAYMENT_IN_FLIGHT'))).toEqual({
       status: 409,

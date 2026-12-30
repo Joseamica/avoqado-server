@@ -138,6 +138,86 @@ it.each(['liga', 'venue'] as const)('🔴 %s: guarda su plazo ANTES de mandar el
   expect(session.status).toBe('CHARGING')
 })
 
+// hz:3e3883b6:D5: Mercado Pago dijo que no a los datos. La página tiene que saber que no se cobró, para dejar corregirlos.
+describe.each(['liga', 'venue'] as const)('%s: Mercado Pago dice que no', path => {
+  const dijo = (mpStatus: number, ...mpCausas: string[]) =>
+    Object.assign(new Error(`MP createPayment failed: ${mpStatus}`), { mpStatus, mpCausas })
+  const falla = (error: unknown) => jest.mocked(paymentService.createPayment).mockRejectedValueOnce(error)
+  const sesion = () => ({ status: session.status, plazo: session.chargeReviewAt })
+
+  it.each([
+    ['el correo', dijo(400, '4050'), /no aceptó tu correo y no se te cobró/],
+    ['un correo larguísimo', dijo(400, '4051'), /no aceptó tu correo y no se te cobró/],
+    ['otro dato', dijo(400, '3003'), /no aceptó los datos de este pago y no se te cobró/],
+    ['sin decir cuál', dijo(422), /no aceptó los datos de este pago y no se te cobró/],
+  ])('🔴 a %s: lo dice con su código y cierra ese intento, sin plazo', async (_que, error, texto) => {
+    falla(error)
+    await expect(execute(path)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PAYMENT_DATA_REJECTED',
+      message: expect.stringMatching(texto),
+    })
+    expect(sesion()).toEqual({ status: 'CANCELLED', plazo: null })
+    // Un envío atrasado del mismo intento ya no sale: MP no recuerda su 400 y con la misma llave sí cobraría.
+    await expect(execute(path)).rejects.toThrow('ya fue procesada')
+    expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([401, 403])('🔴 %s: es la cuenta del negocio, no un dato del cliente', async status => {
+    falla(dijo(status))
+    await expect(execute(path)).rejects.toMatchObject({
+      code: 'PAYMENT_NOT_CHARGED',
+      message: expect.stringContaining('Comunícate con el negocio'),
+    })
+    expect(sesion()).toEqual({ status: 'CANCELLED', plazo: null })
+  })
+
+  it('🔴 el negocio ya no tiene su cuenta conectada: en su primer envío sabe que no se cobró', async () => {
+    jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)
+    await expect(execute(path)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED' })
+    expect(session.status).toBe('PENDING')
+  })
+
+  it.each([
+    ['en duda', { status: 'CHARGING' }],
+    ['sin cuenta anotada (la abrió el SERVIDOR anterior)', { metadata: {} }],
+    ['MP ya tiene su pago', { mpPaymentId: '88' }],
+  ])('🔴 sin cuenta conectada y %s: no dice que no se cobró', async (_que, como) => {
+    Object.assign(session, como)
+    jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)
+    const error: any = await execute(path).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 400 })
+    expect(error.code).toBeUndefined()
+  })
+
+  it('🔴 a un REINTENTO: el primero pudo cobrar, así que sigue en duda y sin código', async () => {
+    Object.assign(session, { status: 'CHARGING', chargeReviewAt: new Date(Date.now() + 10 * 60_000) })
+    const no = dijo(400, '4050')
+    falla(no)
+    await expect(execute(path)).rejects.toBe(no)
+    expect(sesion()).toEqual({ status: 'CHARGING', plazo: expect.any(Date) })
+  })
+
+  it('🔴 mientras tanto otro envío del mismo intento tomó el cobro: sigue en duda y sin código', async () => {
+    const no = dijo(400, '4050')
+    jest.mocked(paymentService.createPayment).mockImplementationOnce(async () => {
+      session.updatedAt = new Date(0)
+      throw no
+    })
+    await expect(execute(path)).rejects.toBe(no)
+    expect(session.status).toBe('CHARGING')
+  })
+
+  it.each([dijo(500), dijo(423), dijo(400, '2004'), new Error('timeout')])(
+    '🔴 %s: no es un no, sigue en duda y sin código',
+    async error => {
+      falla(error)
+      await expect(execute(path)).rejects.toBe(error)
+      expect(session.status).toBe('CHARGING')
+    },
+  )
+})
+
 it.each(paths)(
   '%s: ya que MP contestó, la aprobación es lo primero que se escribe; antes, a lo más el aviso busca su sesión',
   async path => {
