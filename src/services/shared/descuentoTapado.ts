@@ -131,12 +131,12 @@ export async function laMesaSinLoDeOtraClientaEnTx(
   tx: TxConReintento,
   venueId: string,
   orderId: string,
-  sale: string | null,
+  sale: string,
   entra: string | null,
 ): Promise<FilaDeLaMesa[]> {
   const mesa = laMesaDe(await filasDeLaOrden(tx, orderId))
   const ids = mesa.flatMap(f => (f.escondida ? (f.columnas.discountId ?? []) : []))
-  if (!sale || sale === entra || ids.length === 0) return mesa
+  if (ids.length === 0) return mesa
   const suyos = await tx.discount.findMany({
     where: { id: { in: ids }, AND: [descuentoDeOtraClientaWhere(venueId, entra), { customerDiscounts: { some: { customerId: sale } } }] },
     select: { id: true },

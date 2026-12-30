@@ -5610,7 +5610,8 @@ export async function quitarDescuentosDeOtraClientaEnTx(
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
   // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
-  await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
+  if (clienteAnterior && clienteAnterior !== clienteNuevo)
+    await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 

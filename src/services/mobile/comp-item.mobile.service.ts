@@ -256,7 +256,7 @@ export async function compWholeOrderInTransaction(
       total: Number(pesos.total),
       version,
     }
-    const recorte: Recorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], tapadas: [] }
+    const recorte: Recorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [] }
     return { order: { orderNumber }, items: [], compedAmount: 0, totals, recorte, yaHecha: true as const }
   }
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).

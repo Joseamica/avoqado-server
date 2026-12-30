@@ -974,9 +974,7 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
       for (const g of quedan.values()) await dar(gemela, g)
       expect(await comoSeVe(mesa.orderId, quedan.size > 0)).toEqual(await comoSeVe(gemela.orderId, quedan.size > 0))
     }
-    expect(
-      await prisma.orderDiscount.count({ where: { orderId: mesa.orderId, reparto: { path: ['deLaMesa'], not: Prisma.AnyNull } } }),
-    ).toBe(0)
+    expect(await prisma.orderDiscount.count({ where: { orderId: mesa.orderId, reparto: { path: ['mesa'], not: Prisma.AnyNull } } })).toBe(0)
   })
 
   /**
