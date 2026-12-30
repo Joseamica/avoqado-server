@@ -186,7 +186,8 @@
     "esperado": {
       "accion": "contestar",
       "guias": [
-        "dashboard/equipo/configurar-comisiones"
+        "dashboard/equipo/configurar-comisiones",
+        "dashboard/equipo/comision-por-servicio"
       ],
       "debeDecir": [
         {
@@ -197,7 +198,7 @@
         "10 % por default"
       ]
     },
-    "nota": "Estética. La guía de comisiones da la ruta y qué definir (periodo, miembros, condiciones y estado)."
+    "nota": "Estética. La guía de comisiones da la ruta y qué definir (periodo, miembros, condiciones y estado). [30-dic] También «Ponerle comisión a tu equipo por cada servicio»: da los pasos exactos."
   },
   {
     "id": "c09",
