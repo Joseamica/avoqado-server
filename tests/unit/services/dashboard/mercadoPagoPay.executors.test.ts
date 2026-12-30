@@ -196,6 +196,18 @@ describe.each(['liga', 'venue'] as const)('%s: Mercado Pago dice que no', path =
   })
 
   it.each([
+    ['MP no contesta', () => jest.mocked(paymentService.getPayment).mockRejectedValue(dijo(503))],
+    ['el negocio cambió de cuenta', () => jest.mocked(paymentService.getPayment).mockRejectedValue(dijo(403))],
+    ['el negocio desconectó su cuenta', () => jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)],
+  ])('🔴 el pago ya consta como cobrado y %s: al repetir sale aprobado, sin preguntarle a nadie', async (_que, falla) => {
+    providerStatus = 'approved'
+    await execute(path)
+    falla()
+    await expect(execute(path)).resolves.toMatchObject({ paymentId: 777, status: 'approved' })
+    expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
     ['en duda', { status: 'CHARGING' }],
     ['sin cuenta anotada (la abrió el SERVIDOR anterior)', { metadata: {} }],
     ['MP ya tiene su pago', { mpPaymentId: '88' }],

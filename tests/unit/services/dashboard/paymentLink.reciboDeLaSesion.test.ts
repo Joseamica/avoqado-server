@@ -120,6 +120,12 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
       expect(mockGenerar).not.toHaveBeenCalled()
       expect(r.payment).toEqual({ receiptUrl: 'https://pay.stripe.com/receipts/x', cardBrand: 'visa', last4: '4242' })
     })
+
+    it('Stripe sin su recibo: da el de Avoqado, igual que la liga', async () => {
+      mockGenerar.mockResolvedValueOnce({ accessKey: 'ak-6' })
+      const r = await consultar({ sessionId: 'pi_123', paymentId: null }, { cardBrand: 'visa', maskedPan: '************4242' })
+      expect(r.payment).toEqual({ receiptUrl: `${FRONTEND}/receipts/public/ak-6`, cardBrand: 'visa', last4: '4242' })
+    })
   })
 
   it('si el recibo no se puede generar, el estado no falla: el recibo queda «no disponible»', async () => {

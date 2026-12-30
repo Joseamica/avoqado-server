@@ -4790,7 +4790,7 @@ function porQueNoLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): str
 
 /**
  * ¿Este intento se puede mandar, o repetir porque al cliente se le perdió la respuesta? En CHARGING sí: el mismo envío lleva la misma llave y
- * MP devuelve el mismo cobro. Con número de MP también, aunque ya terminó: no sale otro, se le pregunta cómo quedó. Uno que se cerró sin
+ * MP devuelve el mismo cobro. Con número de MP también, aunque ya terminó: no sale otro, se contesta cómo quedó. Uno que se cerró sin
  * cobrar repite su motivo (`errorMessage`); uno cancelado por otra razón no asegura nada (hz:3e3883b6:D5).
  */
 export function exigirQueSePuedaRepetir(session: Pick<CheckoutSession, 'status' | 'mpPaymentId' | 'errorMessage'>): void {
@@ -4814,6 +4814,10 @@ export async function enviarCobroDeMercadoPago(
   const { createPayment, getPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
   const { sessionId } = session
+
+  // Ya consta que se cobró: no depende de que MP conteste ni de que el negocio siga conectado. Si faltó guardar su venta, la hace el repaso.
+  if (session.status === 'COMPLETED' && session.mpPaymentId)
+    return { paymentId: Number(session.mpPaymentId), status: 'approved', statusDetail: undefined, threeDsRedirectUrl: undefined }
 
   // Negocio suspendido o canal desactivado: no sale ningún envío (preguntar por uno que MP ya tiene no cobra). Va antes que todo: así la
   // página sabe que su primer envío no se cobró. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró: nunca lo invites a
