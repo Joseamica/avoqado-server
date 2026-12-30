@@ -12,14 +12,9 @@ import { limpiarNegocios, nuevoNegocio, type Negocio } from '../fiscal/exclusion
 jest.setTimeout(120_000)
 
 const SERVICIO = { type: 'SERVICE' as const, servicePrincipalId: 'EXTRAS_PRUEBA' }
-const usados: Negocio[] = []
 type Extra = { name: string; price: number }
 
-async function negocio() {
-  const x = await nuevoNegocio({ contabilidad: false })
-  usados.push(x)
-  return x
-}
+const negocio = () => nuevoNegocio({ contabilidad: false })
 
 const producto = (sku: string, extras: Extra[], grupo = 'Tamaño') => ({
   name: `Producto ${sku}`,
@@ -59,7 +54,7 @@ const precios = async (x: Negocio) =>
 const extrasDe = (x: Negocio) => prisma.modifier.findMany({ where: { group: { venueId: x.venueId } }, orderBy: { id: 'asc' } })
 
 afterAll(async () => {
-  await limpiarNegocios(usados)
+  await limpiarNegocios()
   await prisma.$disconnect()
 })
 
