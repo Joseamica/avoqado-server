@@ -125,7 +125,12 @@ import {
 } from '@/services/dashboard/paymentLink.service'
 import { codigoDeMpPay } from '@/controllers/public/paymentLink.public.controller'
 import { deleteEcommerceMerchant, toggleEcommerceMerchantStatus } from '@/services/dashboard/ecommerceMerchant.service'
-import { createMercadoPagoPaymentIntentForVenue, executeMercadoPagoPaymentForVenue } from '@/services/dashboard/venueCheckout.service'
+import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
+import {
+  createMercadoPagoPaymentIntentForVenue,
+  executeMercadoPagoPaymentForVenue,
+  getVenueCheckoutSessionStatus,
+} from '@/services/dashboard/venueCheckout.service'
 import { PaymentOutcomeUnknownError } from '@/errors/AppError'
 import { cerrarPagosAbiertos, LIGA_YA_USADA, PAGO_EN_PROCESO } from '@/services/dashboard/ligaDeUnSoloUso.service'
 import { loadCredentials } from '@/services/mercado-pago/connection.service'
@@ -1650,6 +1655,71 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     })
   })
 
+  it('🔴 al consultar su pago, el cliente recupera la ficha que el SERVIDOR encontró después; ya cobrado, no se enseña el número', async () => {
+    const id = await enDuda()
+    const consultar = async () => (await getVenueCheckoutSessionStatus(slug, id)) as { status: string; mpPaymentId?: string | null }
+    expect(await consultar()).toMatchObject({ status: 'CHARGING', mpPaymentId: null })
+    await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId: '88', status: 'PENDING' })
+    expect(await consultar()).toMatchObject({ status: 'PENDING', mpPaymentId: '88' })
+    await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId: '88', status: 'COMPLETED' })
+    expect(await consultar()).toMatchObject({ status: 'COMPLETED', mpPaymentId: null })
+  })
+
+  describe('el dueño desactiva su canal con un cobro en duda', () => {
+    // Aquí, el candado de verdad: el resto del archivo lo simula abierto.
+    const candado = assertVenueTakesOnlinePayments as jest.Mock
+    beforeEach(() => candado.mockImplementation(jest.requireActual('@/services/venueSalesGuard').assertVenueTakesOnlinePayments))
+    afterEach(() => candado.mockReset())
+    const apagar = () => toggleEcommerceMerchantStatus(canal, false, m.venueId)
+
+    it('🔴 el cliente repite el envío: «sigue en proceso», nunca «vuelve a empezarlo»; no sale otro, y el repaso encuentra el suyo', async () => {
+      const id = await enDuda()
+      await apagar()
+      mockMpCrear.mockClear()
+      await expect(pagar(id)).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_IN_FLIGHT' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+      mpLoTiene(id)
+      await barrer(16)
+      expect([await cobradas(), await sinConfirmar()]).toEqual([1, []])
+    })
+
+    it('🔴 igual en una liga de pago', async () => {
+      const { shortCode } = await prisma.paymentLink.findFirstOrThrow({ where: { ecommerceMerchantId: canal } })
+      const { sessionId } = await createMercadoPagoPaymentIntentForPaymentLink(shortCode, {})
+      const pagarLiga = () => executeMercadoPagoPaymentForPaymentLink(shortCode, sessionId, TARJETA_MP)
+      seCorta()
+      await expect(pagarLiga()).rejects.toThrow('timeout')
+      await apagar()
+      mockMpCrear.mockClear()
+      await expect(pagarLiga()).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 si la base falla un momento al revisarlo, la página conserva su botón', async () => {
+      const id = await enDuda()
+      candado.mockRejectedValueOnce(new Error('P1001'))
+      await expect(pagar(id)).rejects.toThrow('P1001')
+    })
+
+    it('🔴 su ficha ya existe: se la enseña, porque preguntar no cobra', async () => {
+      const id = await abrir()
+      const ficha = { id: 88, status: 'pending', status_detail: 'pending_waiting_payment', payment_type_id: 'ticket' }
+      mockMpCrear.mockResolvedValueOnce(ficha)
+      await pagar(id)
+      await apagar()
+      mockMpConsultar.mockResolvedValueOnce({ ...ficha, external_reference: id })
+      await expect(pagar(id)).resolves.toMatchObject({ paymentId: 88, status: 'pending' })
+    })
+
+    it('regresión: un formulario que nadie mandó sí se niega, y ahí no hay ninguna duda', async () => {
+      const id = await abrir()
+      await apagar()
+      await expect(pagar(id)).rejects.toMatchObject({ statusCode: 400, code: 'VENUE_NOT_OPERATIONAL' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+      expect(await sesion(id)).toMatchObject({ status: 'PENDING', chargeReviewAt: null })
+    })
+  })
+
   describe('el dueño elimina su canal de cobro', () => {
     beforeEach(() => prisma.paymentLink.deleteMany({ where: { ecommerceMerchantId: canal } })) // sin otra cosa que lo impida
     const eliminar = () => deleteEcommerceMerchant(canal, m.venueId)
@@ -1709,6 +1779,16 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       await eliminar()
       await expect(pagar(id)).rejects.toMatchObject({ statusCode: 404 })
       expect(mockMpCrear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 una ficha que el sistema del negocio dejó «vencida» (EXPIRED) todavía se puede pagar: no se elimina, y pagada nace su venta', async () => {
+      const id = await enDuda()
+      await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId: '88', status: 'PENDING' })
+      await prisma.checkoutSession.update({ where: { sessionId: id }, data: { status: 'EXPIRED' } }) // lo que escribe tokenize.sdk a las 24 h
+      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      mpLoTiene(id)
+      await barrer(24 * 60 + 1)
+      expect([await cobradas(), await sinConfirmar()]).toEqual([1, []])
     })
 
     it.each([

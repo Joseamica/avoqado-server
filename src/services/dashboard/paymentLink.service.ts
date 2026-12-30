@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
 import type { PaymentResult } from '@/services/mercado-pago/payment.service'
 import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
-import {
+import AppError, {
   BadRequestError,
   ConflictError,
   ForbiddenError,
@@ -4132,6 +4132,13 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
 }
 
 /**
+ * El número de Mercado Pago de un pago que sigue pendiente: con él, «Consultar pago» le devuelve al cliente las instrucciones de su ficha
+ * (OXXO o SPEI) si su primera respuesta se perdió (hz:3e3883b6:D4). Ya resuelto no se enseña.
+ */
+export const fichaPorPagar = (session: { status: CheckoutSession['status']; mpPaymentId: string | null }) =>
+  session.status === 'PENDING' ? session.mpPaymentId : null
+
+/**
  * D7 (26-oct): el pago de una sesión cobrada. Mercado Pago deja `CheckoutSession.paymentId` y su sesión (`cs_mp_…`) no es
  * el `processorId` del pago; Stripe guarda la sesión como el PaymentIntent (`pi_…`), que sí es el `processorId`.
  */
@@ -4171,6 +4178,7 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     select: {
       sessionId: true,
       paymentId: true,
+      mpPaymentId: true,
       status: true,
       amount: true,
       currency: true,
@@ -4223,6 +4231,7 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     errorMessage: session.errorMessage,
     redirectUrl: session.paymentLink?.redirectUrl,
     payment,
+    mpPaymentId: fichaPorPagar(session),
     variant: await tallaDeLaSesion(session),
   }
 }
@@ -4744,11 +4753,11 @@ export async function executeMercadoPagoPaymentForPaymentLink(shortCode: string,
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueTakesOnlinePayments(session.paymentLink.venueId, session.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
-  return enviarCobroDeMercadoPago({ ...session, paymentLinkId: session.paymentLink.id }, input)
+  const { venueId, id: paymentLinkId } = session.paymentLink
+  return enviarCobroDeMercadoPago({ ...session, paymentLinkId }, input, venueId, LIGA_NO_DISPONIBLE)
 }
 
 export type PagoDeMercadoPago = {
@@ -4769,7 +4778,12 @@ export type PagoDeMercadoPago = {
  * sesión es suya, sigue PENDING o CHARGING y usa Mercado Pago. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
  * el pago cuya respuesta se pierde, y no nace su caso.
  */
-export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: PagoDeMercadoPago) {
+export async function enviarCobroDeMercadoPago(
+  session: CheckoutSession,
+  input: PagoDeMercadoPago,
+  venueId: string,
+  siElCanalEstaApagado?: string,
+) {
   const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
   const { createPayment, getPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
@@ -4780,6 +4794,9 @@ export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: 
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
   }
 
+  const enProceso = () =>
+    new ConflictError('Tu pago sigue en proceso. Espera la confirmación antes de intentar de nuevo.', 'PAYMENT_IN_FLIGHT')
+
   // 🔴 MP ya le puso número: no se manda otra vez, se le pregunta cómo va. Repetirlo días después dependería de que MP recuerde la llave.
   const preguntar = async (mpPaymentId: string) => {
     const pago = await getPayment(creds.accessToken, mpPaymentId).catch(error => {
@@ -4788,15 +4805,19 @@ export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: 
       // Falló un momento. Sin código, la página conserva su botón: es el único camino del cliente para volver a ver su ficha.
       throw new ServiceUnavailableError('No pudimos confirmar tu pago. Vuelve a intentarlo.')
     })
-    if (pago?.external_reference !== sessionId) {
-      throw new ConflictError('Tu pago sigue en proceso. Espera la confirmación antes de intentar de nuevo.', 'PAYMENT_IN_FLIGHT')
-    }
+    if (pago?.external_reference !== sessionId) throw enProceso()
     return pago
   }
 
   const mandar = async () => {
     // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
     const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
+    // Negocio suspendido o canal desactivado: ya no sale ningún envío. A quien ya mandó el suyo no se le dice «vuelve a empezarlo».
+    try {
+      await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
+    } catch (error) {
+      throw session.status === 'CHARGING' && error instanceof AppError ? enProceso() : error
+    }
     const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
     return createPayment({
       accessToken: creds.accessToken,

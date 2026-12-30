@@ -35,6 +35,7 @@ import {
   fundsFlowForStripePayment,
   mapStripeCardBrandToEnum,
   enviarCobroDeMercadoPago,
+  fichaPorPagar,
   type PagoDeMercadoPago,
 } from '@/services/dashboard/paymentLink.service'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
@@ -356,13 +357,11 @@ export async function executeMercadoPagoPaymentForVenue(venueSlug: string, sessi
   }
   // Las sesiones de una liga van por su propio flujo, que revisa si la liga se puede cobrar (hz:57ef22f9:D4).
   if (session.paymentLinkId) throw new BadRequestError('Este pago es de una liga de pago: se paga desde su página')
-  // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
-  await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
   // Sin comisión guardada no es «comisión 0»: esa sesión no nació aquí (p. ej. la del SDK del negocio) y se cobraría sin la de Avoqado.
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO' || session.applicationFeeCents == null) {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
-  return enviarCobroDeMercadoPago(session, input)
+  return enviarCobroDeMercadoPago(session, input, venue.id)
 }
 
 /**
@@ -378,6 +377,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     where: { sessionId },
     select: {
       sessionId: true,
+      mpPaymentId: true,
       status: true,
       amount: true,
       currency: true,
@@ -415,6 +415,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
     payment,
+    mpPaymentId: fichaPorPagar(session),
   }
 }
 

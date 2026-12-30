@@ -20,6 +20,7 @@ import { generateAPIKeys } from '@/middlewares/sdk-auth.middleware'
 import { logAction } from './activity-log.service'
 import { getEcommercePlatformFeeBpsDefault } from '@/services/superadmin/platformSettings.service'
 import { getContext } from '@/observability/executionContext'
+import { COBRO_CON_UN_NO } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -816,7 +817,7 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
       ecommerceMerchantId: merchantId,
       OR: [
         { status: { in: ['PENDING', 'PROCESSING', 'CHARGING'] } },
-        { status: 'COMPLETED', paymentId: null, chargeReviewAt: { not: null } },
+        { status: { notIn: [...COBRO_CON_UN_NO] }, paymentId: null, chargeReviewAt: { not: null } }, // lo mismo que revisa el repaso
       ],
     } satisfies Prisma.CheckoutSessionWhereInput
     const activeSessions = await tx.checkoutSession.count({ where: sinTerminar })
