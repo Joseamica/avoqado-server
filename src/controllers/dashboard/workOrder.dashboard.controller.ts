@@ -1,0 +1,110 @@
+// Encargos: controller del panel. Delgado: la ruta ya validó y revisó el permiso.
+import type { Request, Response } from 'express'
+import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
+import { veElContacto } from '@/middlewares/veElContacto'
+import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
+import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
+import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
+import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
+import { borrarFoto, subirFoto } from '@/services/workOrders/fotos.service'
+import { historialDe } from '@/services/workOrders/historial.service'
+import { listarEncargos } from '@/services/workOrders/lista.service'
+import { leerColumna, leerTablero, moverPieza } from '@/services/workOrders/tablero.service'
+import type { ColumnaDelTablero, FichaVista, ListaVista, RespuestaDeAjustes, TarjetaDelTablero } from '@/services/workOrders/tipos'
+import { fichaDe } from '@/services/workOrders/vista'
+import { staffDe } from '@/utils/giftCardRequest'
+
+/** Lo que quien hace la petición puede ver en esta sucursal: los costos y la ganancia, y la liga del cliente. */
+const loQueVe = async (req: Request) => {
+  const tiene = await permisosEnElVenue(req, req.params.venueId, ['work-orders:view-costs', 'work-orders:manage'])
+  return { verCostos: tiene['work-orders:view-costs'], verLiga: tiene['work-orders:manage'] }
+}
+
+const actorDe = async (req: Request) => ({ staffId: staffDe(req), ...(await loQueVe(req)) })
+
+export async function getSettings(req: Request, res: Response<RespuestaDeAjustes>) {
+  // Escondida contesta aquí y no con 404: es como el panel sabe que no debe enseñar nada.
+  if (!seOfrecenEncargos()) return res.json({ available: false })
+  return res.json({ available: true, ...(await leerAjustes(req.params.venueId, await loQueVe(req))) })
+}
+
+export async function updateSettings(req: Request, res: Response<RespuestaDeAjustes>) {
+  return res.json({ available: true, ...(await guardarAjustes(req.params.venueId, req.body, await actorDe(req))) })
+}
+
+/** La validación ya dejó números en la consulta. */
+const consulta = <T = { page: number; pageSize: number }>(req: Request) => req.query as unknown as T
+
+export async function list(req: Request, res: Response<ListaVista>) {
+  const filtros = consulta<Omit<Parameters<typeof listarEncargos>[1], 'sinContacto'>>(req)
+  return res.json(await listarEncargos(req.params.venueId, { ...filtros, sinContacto: !(await veElContacto(req)) }))
+}
+
+export async function board(req: Request, res: Response<{ columns: ColumnaDelTablero[]; pageSize: number }>) {
+  return res.json(await leerTablero(req.params.venueId))
+}
+
+export async function boardColumn(
+  req: Request,
+  res: Response<{ cards: TarjetaDelTablero[]; total: number; page: number; pageSize: number }>,
+) {
+  const { page, pageSize } = consulta(req)
+  return res.json(await leerColumna(req.params.venueId, req.params.column, page, pageSize))
+}
+
+export async function history(req: Request, res: Response<Awaited<ReturnType<typeof historialDe>>>) {
+  const { page, pageSize } = consulta(req)
+  return res.json(await historialDe(req.params.venueId, req.params.id, page, pageSize))
+}
+
+export async function create(req: Request, res: Response<FichaVista>) {
+  return res.status(201).json(await crearEncargo(req.params.venueId, req.body, await actorDe(req)))
+}
+
+export async function getOne(req: Request, res: Response<FichaVista>) {
+  return res.json(await fichaDe(req.params.venueId, req.params.id, await loQueVe(req)))
+}
+
+export async function saveDraft(req: Request, res: Response<FichaVista>) {
+  return res.json(await guardarBorrador(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function discardChange(req: Request, res: Response<FichaVista>) {
+  return res.json(await quitarCambio(req.params.venueId, req.params.id, req.body.expectedVersion, await actorDe(req)))
+}
+
+export async function send(req: Request, res: Response<FichaVista>) {
+  return res.json(await mandar(req.params.venueId, req.params.id, req.body.expectedVersion, await actorDe(req)))
+}
+
+export async function approve(req: Request, res: Response<FichaVista>) {
+  return res.json(await aprobarPorPersonal(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function movePromised(req: Request, res: Response<FichaVista>) {
+  return res.json(await moverFecha(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function newLink(req: Request, res: Response<FichaVista>) {
+  return res.json(await otraLiga(req.params.venueId, req.params.id, req.body.expectedVersion, await actorDe(req)))
+}
+
+export async function moveItem(req: Request, res: Response<FichaVista>) {
+  const { venueId, id, itemId } = req.params
+  return res.json(await moverPieza(venueId, id, itemId, req.body.to, await actorDe(req)))
+}
+
+export async function cancel(req: Request, res: Response<FichaVista>) {
+  return res.json(await cancelar(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function uploadPhoto(req: Request, res: Response<{ photoId: string }>) {
+  const { venueId, id, itemId } = req.params
+  const foto = { clientKey: req.body.clientKey, buffer: req.file?.buffer ?? Buffer.alloc(0) }
+  return res.json(await subirFoto(venueId, id, itemId, foto, await actorDe(req)))
+}
+
+export async function deletePhoto(req: Request, res: Response<FichaVista>) {
+  const { venueId, id, photoId } = req.params
+  return res.json(await borrarFoto(venueId, id, photoId, Number(req.query.expectedVersion), await actorDe(req)))
+}

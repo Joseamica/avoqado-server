@@ -386,6 +386,15 @@ const prismaMock: any = {
   },
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
+  // Encargos (trabajo a la medida)
+  workOrderSettings: createMockModel(),
+  workOrderStage: createMockModel(),
+  workOrder: createMockModel(),
+  workOrderItem: createMockModel(),
+  workOrderQuote: createMockModel(),
+  workOrderQuoteItem: createMockModel(),
+  workOrderQuoteLine: createMockModel(),
+  workOrderFile: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)
   inventoryTransfer: createMockModel(),
   purchaseOrderInvoice: createMockModel(),

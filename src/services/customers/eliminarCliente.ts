@@ -3,8 +3,8 @@
  *
  * La fila se queda (`active=false`) para que ventas, recibos y facturas no cambien, pero para el negocio desaparece: suelta su
  * identidad (teléfono, correo, cuenta, código de referido, sesiones) y lo que es del portador. Como Toast, Lightspeed y Fudo, NO
- * deja eliminar si trae algo suyo pendiente (saldo a favor, paquete vigente, cuenta abierta, reserva por venir); como Square, avisa
- * los puntos y sellos que pierde.
+ * deja eliminar si trae algo suyo pendiente (saldo a favor, paquete vigente, cuenta abierta, reserva por venir, encargo sin
+ * terminar); como Square, avisa los puntos y sellos que pierde.
  *
  * Candados, en el orden de los escritores de la clienta: (negocio, cliente) → fila `Customer` → «saldo-a-favor:<negocio>:<cliente>».
  * Así una venta que le suma un sello o una devolución a su saldo termina antes o ve la ficha ya eliminada.
@@ -21,7 +21,11 @@ import prisma from '@/utils/prismaClient'
 
 type Db = Prisma.TransactionClient
 
-export type FrenoDeEliminacion = { tipo: 'SALDO' | 'PAQUETE' | 'CUENTA' | 'RESERVA' | 'LISTA_DE_ESPERA'; texto: string; monto?: number }
+export type FrenoDeEliminacion = {
+  tipo: 'SALDO' | 'PAQUETE' | 'CUENTA' | 'RESERVA' | 'LISTA_DE_ESPERA' | 'ENCARGO'
+  texto: string
+  monto?: number
+}
 export type RevisionDeEliminacion = { puntos: number; sellos: number; premios: number; frenos: FrenoDeEliminacion[] }
 
 const pesos = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -33,7 +37,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
  */
 export async function revisarEliminacion(db: Db, venueId: string, customerId: string): Promise<RevisionDeEliminacion> {
   const ahora = new Date()
-  const [ficha, sellos, premios, cuentas, paquetes, reservas, reclamos, espera, saldo] = await Promise.all([
+  const [ficha, sellos, premios, cuentas, paquetes, reservas, reclamos, espera, encargos, saldo] = await Promise.all([
     db.customer.findFirst({ where: { id: customerId, venueId }, select: { loyaltyPoints: true } }),
     db.stampCard.aggregate({ where: { venueId, customerId, completedAt: null }, _sum: { stampsEarned: true } }),
     db.stampReward.count({ where: { venueId, customerId, status: 'PENDING' } }),
@@ -67,6 +71,7 @@ export async function revisarEliminacion(db: Db, venueId: string, customerId: st
     }),
     db.reservation.count({ where: { venueId, customerId, depositStatus: 'DISPUTED' } }),
     db.reservationWaitlistEntry.count({ where: { venueId, customerId, status: { in: ['WAITING', 'NOTIFIED'] } } }),
+    db.workOrder.count({ where: { venueId, customerId, status: { in: ['QUOTED', 'ACCEPTED'] } } }),
     // El saldo a favor CONGELADO también es dinero de la clienta (Codex r1 #2): se suma el `balance`, no lo que hoy se puede gastar.
     db.$queryRaw<Array<{ saldo: Prisma.Decimal | null }>>`
       SELECT SUM(g.balance) AS saldo FROM "GiftCard" g
@@ -103,6 +108,7 @@ export async function revisarEliminacion(db: Db, venueId: string, customerId: st
   if (reclamos > 0)
     frenos.push({ tipo: 'RESERVA', texto: 'Reclamó un pago a su banco y todavía no se resuelve. Espera a que el banco conteste.' })
   if (espera > 0) frenos.push({ tipo: 'LISTA_DE_ESPERA', texto: 'Está en la lista de espera. Quítala de la lista antes.' })
+  if (encargos > 0) frenos.push({ tipo: 'ENCARGO', texto: `Tiene ${plural(encargos, 'encargo', 'encargos')} sin terminar.` })
 
   return { puntos: ficha.loyaltyPoints, sellos: sellos._sum.stampsEarned ?? 0, premios, frenos }
 }

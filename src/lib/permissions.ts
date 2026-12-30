@@ -98,6 +98,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'payments:read',
     'products:read',
     'self-service:check-in',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
   ],
 
   /**
@@ -307,6 +310,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'shifts:close',
     'shifts:create',
     'tables:update',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
   ],
 
   /**
@@ -520,6 +526,10 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-settings:update',
     'tpv-shifts:close',
     'tpv-shifts:create',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
   ],
 
   /**
@@ -706,6 +716,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv:read',
     'venues:manage',
     'venues:read',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
+    'work-orders:configure',
   ],
 
   /**
@@ -900,6 +915,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv:read',
     'venues:manage',
     'venues:read',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
+    'work-orders:configure',
   ],
 
   /**
@@ -1156,8 +1176,17 @@ export function getRoleHierarchyLevel(role: StaffRole): number {
  * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
  * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
  * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ *
+ * Los de Encargos sí vienen de fábrica, pero la función está escondida (`seOfrecenEncargos`): su casilla nace cuando se prenda.
  */
-export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = [
+  'tpv:command:schedule',
+  'tpv:command:geofence',
+  'work-orders:read',
+  'work-orders:manage',
+  'work-orders:view-costs',
+  'work-orders:configure',
+] as const
 
 /**
  * Get all valid permissions in the system
