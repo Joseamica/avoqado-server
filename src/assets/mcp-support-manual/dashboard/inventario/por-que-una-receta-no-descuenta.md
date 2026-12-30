@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 78d0b9e0f6286df31237f5774b9ace49fc946548
+sourceRef: 553e2c1be6ee5916e91dd386955b5d36455dd351
 keywords:
   - receta no descuenta
   - no baja el inventario
