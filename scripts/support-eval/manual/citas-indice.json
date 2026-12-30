@@ -14772,7 +14772,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
@@ -14894,7 +14894,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/compraDePlan.routes.ts": [
@@ -14962,7 +14962,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -15043,6 +15043,10 @@
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -15184,7 +15188,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -15216,7 +15220,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
@@ -15292,7 +15296,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -15426,7 +15430,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -16181,6 +16185,12 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/cambiarLugar.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -16203,10 +16213,20 @@
         "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/classBooking.service.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -16246,7 +16266,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/lugaresReservados.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
@@ -16272,7 +16292,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/publicReservationCapabilities.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -16296,7 +16316,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/tipoFijo.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
@@ -16572,7 +16592,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -16786,7 +16806,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -17080,7 +17100,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -17340,7 +17360,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -17390,7 +17410,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17564,7 +17584,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -17789,6 +17809,10 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       },
       {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "579c812cfab871a0022c871b55bea1f536b74f95"
       },
@@ -17810,7 +17834,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -18524,7 +18548,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
@@ -19078,7 +19102,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -19088,13 +19112,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/Services.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
@@ -19455,8 +19479,12 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
       {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      },
+      {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -19567,12 +19595,28 @@
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
       {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      },
+      {
         "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/LugarEnElMapa.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/MapaParaElegir.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/PreguntaDelAnticipo.tsx": [
@@ -19594,7 +19638,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
@@ -20286,7 +20330,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -20365,6 +20409,10 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       },
       {
+        "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      },
+      {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "579c812cfab871a0022c871b55bea1f536b74f95"
       },
@@ -20386,7 +20434,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -20434,7 +20482,7 @@
     "avoqado-web-dashboard:src/services/classSession.service.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+        "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
       }
     ],
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [
