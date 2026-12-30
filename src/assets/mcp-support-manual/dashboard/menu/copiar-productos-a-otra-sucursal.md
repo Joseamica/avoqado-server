@@ -9,7 +9,7 @@ requiredPermissions:
   - menu:import
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23aad18adb61d3e9af2ea9c1996813d28ff75778
+sourceRef: fa96d501dc06d99995d844cb358ecd7d56ce6d80
 keywords:
   - copiar productos de una tienda a otra
   - pasar mi menú a otra sucursal
