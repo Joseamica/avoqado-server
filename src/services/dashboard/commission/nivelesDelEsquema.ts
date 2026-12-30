@@ -37,36 +37,6 @@ export function nivelesAlPasarANiveles(
   return nivelesAlCrear('TIERED', tiers, metaComoNivel) ?? []
 }
 
-/**
- * Cómo se miden los niveles: igual todos, porque el avance y la meta salen del periodo y tipo del primero (`getStaffTierProgress`). Uno
- * «Semanal» junto a uno «Mensual» pagaba con la meta equivocada (hz:15ec4b14:D21). Lo que no se dice lo pone `hermano`, un nivel que la
- * regla ya tiene.
- */
-export function medidaDeLosNiveles(
-  niveles: Array<Pick<CreateCommissionTierInput, 'tierType' | 'period'>>,
-  hermano?: { tierType: TierType; tierPeriod: TierPeriod } | null,
-): { tierType: TierType; tierPeriod: TierPeriod } {
-  const tipos = new Set(niveles.map(t => t.tierType ?? hermano?.tierType ?? TierType.BY_AMOUNT))
-  const periodos = new Set(niveles.map(t => t.period ?? hermano?.tierPeriod ?? TierPeriod.MONTHLY))
-  if (tipos.size > 1 || periodos.size > 1) {
-    throw new BadRequestError('Todos los niveles se miden igual: usa el mismo tipo y el mismo periodo en cada uno.')
-  }
-  return { tierType: [...tipos][0], tierPeriod: [...periodos][0] }
-}
-
-type Rango = {
-  minThreshold: Prisma.Decimal | number
-  maxThreshold?: Prisma.Decimal | number | null
-  minThresholdType?: ThresholdType | null
-  maxThresholdType?: ThresholdType | null
-}
-
-/** Desde y hasta dónde llega un nivel. «Meta del empleado» es otra para cada persona: NaN, que no choca con nada (el importe que quedó detrás no cuenta). */
-export const limites = (n: Rango) => ({
-  min: n.minThresholdType === ThresholdType.STAFF_GOAL ? NaN : Number(n.minThreshold),
-  max: n.maxThresholdType === ThresholdType.STAFF_GOAL ? NaN : n.maxThreshold == null ? Infinity : Number(n.maxThreshold),
-})
-
 /** Valida los niveles del esquema que se crea. Devuelve los niveles listos, o `undefined` si no es por niveles ni los trae. */
 export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?: unknown): CreateCommissionTierInput[] | undefined {
   const porNiveles = calcType === 'TIERED'
@@ -87,11 +57,7 @@ export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?
     }
     if (typeof t.name !== 'string' || !t.name.trim()) throw new BadRequestError('Cada nivel necesita un nombre.')
     if (!esNumero(t.minThreshold) || t.minThreshold < 0) throw new BadRequestError('El mínimo de cada nivel debe ser un número desde 0.')
-    if (
-      t.maxThreshold !== undefined &&
-      t.maxThreshold !== null &&
-      (!esNumero(t.maxThreshold) || limites(t as unknown as Rango).max <= limites(t as unknown as Rango).min)
-    ) {
+    if (t.maxThreshold !== undefined && t.maxThreshold !== null && (!esNumero(t.maxThreshold) || t.maxThreshold <= t.minThreshold)) {
       throw new BadRequestError('El máximo de un nivel tiene que ser mayor que su mínimo.')
     }
     validateRate(t.rate as number, 'La tasa de un nivel')
@@ -102,15 +68,14 @@ export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?
     if (vistos.has(nivel)) throw new BadRequestError(`El nivel ${nivel} está repetido.`)
     vistos.add(nivel)
   }
-  medidaDeLosNiveles(tiers as CreateCommissionTierInput[])
 
   // Los rangos no se enciman: la MISMA regla (y el mismo texto) que `/tiers/batch`.
   const ordenados = [...(tiers as CreateCommissionTierInput[])].sort((a, b) => a.tierLevel - b.tierLevel)
   for (let i = 0; i < ordenados.length - 1; i++) {
     const actual = ordenados[i]
     const siguiente = ordenados[i + 1]
-    const maximo = limites(actual).max
-    if (maximo > limites(siguiente).min) {
+    const maximo = actual.maxThreshold ?? Infinity
+    if (maximo > siguiente.minThreshold) {
       throw new BadRequestError(
         `El límite máximo del nivel ${actual.tierLevel} ($${maximo}) se sobrepone con el mínimo del nivel ${siguiente.tierLevel} ($${siguiente.minThreshold})`,
       )

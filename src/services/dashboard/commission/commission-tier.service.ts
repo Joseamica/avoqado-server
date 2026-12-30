@@ -17,11 +17,10 @@ import logger from '../../../config/logger'
 import { Prisma, TierType, TierPeriod, CommissionCalcType, ThresholdType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, CommissionConfigWithRelations } from './commission-utils'
-import { limites, medidaDeLosNiveles, nivelesAlCrear } from './nivelesDelEsquema'
-import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
+import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -133,24 +132,6 @@ export async function getTierById(tierId: string, venueId: string): Promise<any>
 // ============================================
 
 /**
- * Todos los niveles de una regla se miden igual (`medidaDeLosNiveles`), así que el cambio de uno llega a todos. Con la regla tomada: quien
- * agrega un nivel mientras otro cambia el periodo espera y lee el nuevo.
- */
-function conSusNiveles<T>(
-  configId: string,
-  escribir: (tx: Prisma.TransactionClient, hermano: { tierType: TierType; tierPeriod: TierPeriod } | null) => Promise<T>,
-): Promise<T> {
-  return conLaRegla(configId, async tx => {
-    const hermano = await tx.commissionTier.findFirst({
-      where: { configId, active: true },
-      orderBy: { tierLevel: 'asc' },
-      select: { tierType: true, tierPeriod: true },
-    })
-    return escribir(tx, hermano)
-  })
-}
-
-/**
  * Create a new commission tier
  */
 export async function createCommissionTier(configId: string, venueId: string, data: CreateCommissionTierInput): Promise<any> {
@@ -170,26 +151,50 @@ export async function createCommissionTier(configId: string, venueId: string, da
   // Validate rate
   validateRate(data.rate, 'La tasa de un nivel')
 
-  alDerecho(data)
+  // Validate thresholds
+  if (data.maxThreshold !== undefined && data.maxThreshold !== null) {
+    if (data.minThreshold >= data.maxThreshold) {
+      throw new BadRequestError('minThreshold must be less than maxThreshold')
+    }
+  }
 
-  const tier = await conSusNiveles(configId, async (tx, hermano) => {
-    const medida = medidaDeLosNiveles([data], hermano)
-    await queQuepan(tx, configId, [data])
-    await tx.commissionTier.updateMany({ where: { configId, NOT: medida }, data: medida })
-    return tx.commissionTier.create({
+  // Check tier level doesn't already exist
+  const existingTier = await prisma.commissionTier.findFirst({
+    where: {
+      configId,
+      tierLevel: data.tierLevel,
+      active: true,
+    },
+  })
+
+  if (existingTier) {
+    throw new BadRequestError(`El nivel ${data.tierLevel} ya existe para esta configuración`)
+  }
+
+  // Check for overlapping thresholds
+  const overlapping = await checkTierOverlap(configId, data.minThreshold, data.maxThreshold ?? null)
+  if (overlapping) {
+    throw new BadRequestError(
+      `El rango se sobrepone con el nivel "${overlapping.tierName}" ($${overlapping.minThreshold} - $${overlapping.maxThreshold ?? '∞'})`,
+    )
+  }
+
+  const tier = await conLaRegla(configId, tx =>
+    tx.commissionTier.create({
       data: {
         configId,
         tierLevel: data.tierLevel,
         tierName: data.name,
+        tierType: data.tierType ?? TierType.BY_AMOUNT,
         minThreshold: data.minThreshold,
         maxThreshold: data.maxThreshold,
         minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
         maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
         rate: data.rate,
-        ...medida,
+        tierPeriod: data.period ?? TierPeriod.MONTHLY,
       },
-    })
-  })
+    }),
+  )
 
   logger.info('Commission tier created', {
     tierId: tier.id,
@@ -227,33 +232,52 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     throw new BadRequestError('Can only add tiers to configs with calcType TIERED')
   }
 
-  nivelesAlCrear('TIERED', tiers)
+  // Validate all tiers
+  const tierLevels = new Set<number>()
+  for (const tier of tiers) {
+    validateRate(tier.rate, 'La tasa de un nivel')
 
-  // Create all tiers in transaction
-  const createdTiers = await conSusNiveles(configId, async (tx, hermano) => {
-    const medida = medidaDeLosNiveles(tiers, hermano)
-    await queQuepan(tx, configId, tiers)
-    await tx.commissionTier.updateMany({ where: { configId, NOT: medida }, data: medida })
-    const creados = []
-    for (const tier of tiers) {
-      creados.push(
-        await tx.commissionTier.create({
-          data: {
-            configId,
-            tierLevel: tier.tierLevel,
-            tierName: tier.name,
-            minThreshold: tier.minThreshold,
-            maxThreshold: tier.maxThreshold,
-            minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
-            maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
-            rate: tier.rate,
-            ...medida,
-          },
-        }),
+    if (tierLevels.has(tier.tierLevel)) {
+      throw new BadRequestError(`Duplicate tier level: ${tier.tierLevel}`)
+    }
+    tierLevels.add(tier.tierLevel)
+  }
+
+  // Sort by tier level for threshold validation
+  const sortedTiers = [...tiers].sort((a, b) => a.tierLevel - b.tierLevel)
+
+  // Validate thresholds don't overlap
+  for (let i = 0; i < sortedTiers.length - 1; i++) {
+    const current = sortedTiers[i]
+    const next = sortedTiers[i + 1]
+
+    const currentMax = current.maxThreshold ?? Infinity
+    if (currentMax > next.minThreshold) {
+      throw new BadRequestError(
+        `El límite máximo del nivel ${current.tierLevel} ($${currentMax}) se sobrepone con el mínimo del nivel ${next.tierLevel} ($${next.minThreshold})`,
       )
     }
-    return creados
-  })
+  }
+
+  // Create all tiers in transaction
+  const createdTiers = await prisma.$transaction(
+    tiers.map(tier =>
+      prisma.commissionTier.create({
+        data: {
+          configId,
+          tierLevel: tier.tierLevel,
+          tierName: tier.name,
+          tierType: tier.tierType ?? TierType.BY_AMOUNT,
+          minThreshold: tier.minThreshold,
+          maxThreshold: tier.maxThreshold,
+          minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
+          maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
+          rate: tier.rate,
+          tierPeriod: tier.period ?? TierPeriod.MONTHLY,
+        },
+      }),
+    ),
+  )
 
   logger.info('Commission tiers batch created', {
     configId,
@@ -299,32 +323,39 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
     validateRate(data.rate, 'La tasa de un nivel')
   }
 
+  // Validate thresholds
+  const minThreshold = data.minThreshold ?? decimalToNumber(existing.minThreshold)
+  const maxThreshold =
+    data.maxThreshold === undefined ? (existing.maxThreshold ? decimalToNumber(existing.maxThreshold) : null) : data.maxThreshold
+
+  if (maxThreshold !== null && minThreshold >= maxThreshold) {
+    throw new BadRequestError('El mínimo debe ser menor que el máximo')
+  }
+
+  // Check for overlapping thresholds (excluding self)
+  if (data.minThreshold !== undefined || data.maxThreshold !== undefined) {
+    const overlapping = await checkTierOverlap(existing.configId, minThreshold, maxThreshold, tierId)
+    if (overlapping) {
+      throw new BadRequestError(
+        `El rango se sobrepone con el nivel "${overlapping.tierName}" ($${overlapping.minThreshold} - $${overlapping.maxThreshold ?? '∞'})`,
+      )
+    }
+  }
+
   const updateData: Prisma.CommissionTierUpdateInput = {}
 
   if (data.name !== undefined) updateData.tierName = data.name
+  if (data.tierType !== undefined) updateData.tierType = data.tierType
   if (data.minThreshold !== undefined) updateData.minThreshold = data.minThreshold
   if (data.maxThreshold !== undefined) updateData.maxThreshold = data.maxThreshold
   if (data.minThresholdType !== undefined) updateData.minThresholdType = data.minThresholdType
   if (data.maxThresholdType !== undefined) updateData.maxThresholdType = data.maxThresholdType
   if (data.rate !== undefined) updateData.rate = data.rate
+  if (data.period !== undefined) updateData.tierPeriod = data.period
   if (data.active !== undefined) updateData.active = data.active
 
-  const tier = await conSusNiveles(existing.configId, async tx => {
-    const hoy = await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } })
-    exigirLoQueSeVio(hoy, data.expectedUpdatedAt)
-    const cambiaElRango = [data.minThreshold, data.maxThreshold, data.minThresholdType, data.maxThresholdType].some(x => x !== undefined)
-    if (cambiaElRango || data.active) {
-      const queda = {
-        minThreshold: data.minThreshold ?? hoy.minThreshold,
-        maxThreshold: data.maxThreshold === undefined ? hoy.maxThreshold : data.maxThreshold,
-        minThresholdType: data.minThresholdType ?? hoy.minThresholdType,
-        maxThresholdType: data.maxThresholdType ?? hoy.maxThresholdType,
-      }
-      alDerecho(queda)
-      await rangoLibre(tx, existing.configId, queda, tierId)
-    }
-    const medida = { tierType: data.tierType ?? hoy.tierType, tierPeriod: data.period ?? hoy.tierPeriod }
-    await tx.commissionTier.updateMany({ where: { configId: existing.configId, NOT: medida }, data: medida })
+  const tier = await conLaRegla(existing.configId, async tx => {
+    exigirLoQueSeVio(await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } }), data.expectedUpdatedAt)
     return tx.commissionTier.update({ where: { id: tierId }, data: updateData })
   })
 
@@ -437,7 +468,7 @@ export async function getStaffTierProgress(
     include: {
       tiers: {
         where: { active: true },
-        orderBy: [{ minThreshold: 'asc' }, { tierLevel: 'asc' }],
+        orderBy: { tierLevel: 'asc' },
       },
     },
   })
@@ -497,19 +528,22 @@ export async function getStaffTierProgress(
     return threshold === null ? nullFallback : decimalToNumber(threshold)
   }
 
-  // Se sube nivel por nivel y se para en el primero que no se alcanza: quien no tiene meta no se la salta hacia el de más arriba.
-  const minimoDe = (t: (typeof config.tiers)[number]) => resolveBoundary(t.minThreshold, t.minThresholdType, 0)
-  const falta = config.tiers.findIndex(t => currentValue < minimoDe(t))
-  const siguiente = falta === -1 ? undefined : config.tiers[falta]
-  const alcanzado = config.tiers.at(falta === -1 ? -1 : falta - 1)
-  // Si el siguiente empieza en la meta, éste dura hasta ella, aunque le haya quedado un tope en pesos.
-  const sigueEnEl =
-    falta !== 0 &&
-    alcanzado &&
-    (siguiente?.minThresholdType === ThresholdType.STAFF_GOAL ||
-      currentValue < resolveBoundary(alcanzado.maxThreshold, alcanzado.maxThresholdType, Infinity))
-  const currentTier = sigueEnEl ? alcanzado.tierLevel : null
-  const nextTier = sigueEnEl ? (siguiente?.tierLevel ?? null) : null
+  // Determine current and next tier
+  let currentTier: number | null = null
+  let nextTier: number | null = null
+
+  for (const tier of config.tiers) {
+    const min = resolveBoundary(tier.minThreshold, tier.minThresholdType as ThresholdType, 0)
+    const max = resolveBoundary(tier.maxThreshold, tier.maxThresholdType as ThresholdType, Infinity)
+
+    if (currentValue >= min && currentValue < max) {
+      currentTier = tier.tierLevel
+      // Find next tier
+      const nextTierData = config.tiers.find(t => t.tierLevel > tier.tierLevel)
+      nextTier = nextTierData?.tierLevel ?? null
+      break
+    }
+  }
 
   // Calculate progress to next tier
   let progressToNext = 0
@@ -663,36 +697,38 @@ export async function resolveGoalBasedTier(
 // Helper Functions
 // ============================================
 
-function alDerecho(nivel: Parameters<typeof limites>[0]): void {
-  const { min, max } = limites(nivel)
-  if (min >= max) throw new BadRequestError('El mínimo debe ser menor que el máximo')
-}
-
-/** Ningún nivel se encima con otro. Con la regla tomada: dos personas que ensanchan a la vez dos niveles vecinos pasaban las dos. */
-async function rangoLibre(
-  tx: Prisma.TransactionClient,
+/**
+ * Check for overlapping tier thresholds
+ */
+async function checkTierOverlap(
   configId: string,
-  nivel: Parameters<typeof limites>[0],
-  excepto?: string,
-): Promise<void> {
-  const { min, max } = limites(nivel)
-  const tiers = await tx.commissionTier.findMany({ where: { configId, active: true, id: { not: excepto } } })
-  const choca = tiers.find(t => {
-    const otro = limites(t)
-    return Object.is(min, otro.min) || (min < otro.max && otro.min < max) // `Object.is`: dos que empiezan en la meta también chocan
+  minThreshold: number,
+  maxThreshold: number | null,
+  excludeId?: string,
+): Promise<any | null> {
+  const tiers = await prisma.commissionTier.findMany({
+    where: {
+      configId,
+      active: true,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+    },
   })
-  if (choca) {
-    throw new BadRequestError(
-      `El rango se sobrepone con el nivel "${choca.tierName}" ($${choca.minThreshold} - $${choca.maxThreshold ?? '∞'})`,
-    )
-  }
-}
 
-/** Los niveles que se agregan a una regla: ni su número ni su rango están ocupados. Uno apagado no se ve y ocupaba su número: se quita. */
-async function queQuepan(tx: Prisma.TransactionClient, configId: string, nuevos: CreateCommissionTierInput[]): Promise<void> {
-  const tierLevel = { in: nuevos.map(n => n.tierLevel) }
-  const ocupado = await tx.commissionTier.findFirst({ where: { configId, active: true, tierLevel } })
-  if (ocupado) throw new BadRequestError(`El nivel ${ocupado.tierLevel} ya existe para esta configuración`)
-  for (const n of nuevos) await rangoLibre(tx, configId, n)
-  await tx.commissionTier.deleteMany({ where: { configId, active: false, tierLevel } })
+  const newMax = maxThreshold ?? Infinity
+
+  for (const tier of tiers) {
+    const existingMin = decimalToNumber(tier.minThreshold)
+    const existingMax = tier.maxThreshold ? decimalToNumber(tier.maxThreshold) : Infinity
+
+    // Check for overlap
+    if (
+      (minThreshold >= existingMin && minThreshold < existingMax) ||
+      (newMax > existingMin && newMax <= existingMax) ||
+      (minThreshold <= existingMin && newMax >= existingMax)
+    ) {
+      return tier
+    }
+  }
+
+  return null
 }
