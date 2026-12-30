@@ -1318,13 +1318,17 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
         return !!fila
       }
     }
-    // Con la cortesía puesta un fijo ya rebaja más a un producto que sin ella: eso se respeta al quitarla (7005126, 9005162, Codex código r6 #2).
+    // Con la cortesía puesta un fijo ya rebaja más a un producto que sin ella: eso se respeta al quitarla (7005126, 9005162, Codex código r6 #2). O
+    // vuelve con lo que hoy le cabe: mientras estuvo tapado no se achicó por un % que ya bajó (9305296).
     let seVeMas = false
+    const mirarLosFijos = async () => {
+      const [suyos, otros] = [await losFijos(mesa.orderId), await losFijos(gemela.orderId)]
+      seVeMas ||= [...suyos].some(([d, partes]) => partes.some((c, lugar) => c > (otros.get(d)?.[lugar] ?? 0)))
+    }
     const unCambio = async () => {
       const hacer = algoPasa()
       const [enLaMesa, enLaGemela] = [await hacer(mesa).catch(() => false), await hacer(gemela).catch(() => false)]
-      const [suyos, otros] = [await losFijos(mesa.orderId), await losFijos(gemela.orderId)]
-      seVeMas ||= [...suyos].some(([d, partes]) => partes.some((c, lugar) => c > (otros.get(d)?.[lugar] ?? 0)))
+      await mirarLosFijos()
       return enLaMesa === enLaGemela
     }
     const enMedio = async () => {
@@ -1348,6 +1352,7 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
       if (quedan.length > 0 && !(await enMedio())) return
     }
     van.comparadas++
+    await mirarLosFijos()
     const [cobra, sinCortesias] = [await total(mesa.orderId), await total(gemela.orderId)]
     if (!seVeMas || cobra >= sinCortesias) return expect(cobra).toBe(sinCortesias) // nunca más caro
     van.aFavor.push(`${n}: $${cobra} y no $${sinCortesias}`)

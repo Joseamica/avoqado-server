@@ -11,6 +11,7 @@ import { renglonDelEspejo, sinLosYaRebajados } from '@/services/mobile/separarCu
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
+  comoFila,
   comoJson,
   contextoDeRecorte,
   impuestoQueSeLlevan,
@@ -26,6 +27,7 @@ import {
   reduccionDeImpuestoCobrado,
   reduccionesQueNoVuelven,
   repartosDeLaOrden,
+  sinRegalar,
   type FilaDeLaMesa,
   type FilaParaReparto,
   type RenglonParaReparto,
@@ -447,6 +449,23 @@ export function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>
     const amountCents = viva.amountCents + quedan.reduce((t, [, c]) => t + c, 0)
     return { ...f, amountCents, reparto: { ...viva.reparto, renglones: partes } }
   })
+}
+
+/**
+ * Lo que la cuenta va a rebajar de verdad con esos descuentos en lugar de los suyos: con el recálculo de siempre y sin contar dos veces el que un
+ * producto ya trae (Codex código r7). Sólo mide.
+ */
+export function loQueRebajarian(
+  renglones: RenglonParaReparto[],
+  filas: Array<Prisma.OrderDiscountGetPayload<object>>,
+  puestos: Array<FilaDeLaMesa | null>,
+  vuelven: ReadonlySet<string>,
+): number {
+  const suyos = puestos.filter(f => f !== null)
+  const todas = [...filas.filter(f => !suyos.some(s => s.id === f.id)), ...suyos.map(f => comoFila(f) as unknown as (typeof filas)[number])]
+  const espejos = todas.filter(f => renglonDelEspejo(f) !== null)
+  const alFinal = todas.map(f => ({ ...f, reparto: sinLosYaRebajados(f, espejos) ?? f.reparto }))
+  return importesDeLasFilas(sinRegalar(renglones, suyos, vuelven), alFinal).descuento
 }
 
 export type ResultadoDeRecorte = {
