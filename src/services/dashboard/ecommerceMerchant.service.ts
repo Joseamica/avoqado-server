@@ -822,9 +822,11 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     } satisfies Prisma.CheckoutSessionWhereInput
     const activeSessions = await tx.checkoutSession.count({ where: sinTerminar })
     if (activeSessions > 0) {
-      const sinAclarar = await tx.checkoutSession.count({
-        where: { AND: [sinTerminar, { OR: [{ status: 'CHARGING' }, { status: { not: 'PROCESSING' }, chargeReviewAt: { not: null } }] }] },
-      })
+      // Con su tipo escrito: el compilador del build (TypeScript 5.8) no lo deduce dentro de `count`, aunque el del typecheck (7) sí.
+      const porAclarar: Prisma.CheckoutSessionWhereInput = {
+        OR: [{ status: 'CHARGING' }, { status: { not: 'PROCESSING' }, chargeReviewAt: { not: null } }],
+      }
+      const sinAclarar = await tx.checkoutSession.count({ where: { AND: [sinTerminar, porAclarar] } })
       if (sinAclarar > 0) {
         throw new ConflictError(
           `No se puede eliminar este canal: tiene ${sinAclarar} cobro${sinAclarar === 1 ? '' : 's'} sin aclarar (se necesita para encontrarlo${sinAclarar === 1 ? '' : 's'}). Usa "Desactivar" para pausar el canal.`,
