@@ -10,7 +10,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: f967721ddf18e94f91da66aae8f75290dfc7d4d9
+sourceRef: 18816da01bc8c3e356a192d875ffee4b8ac6d3c2
 keywords:
   - cobro sin confirmar
   - terminal ocupada
@@ -54,8 +54,8 @@ Si la terminal no contesta, espera sin cobrar de otra forma: la tablet deja de e
 - Si aparece «Tu sesión se renovó. Vuelve a confirmar que no se cobró.», toca otra vez *No se cobró*.
 - Si al tocar *Cobrar* sale «Revisando el cobro anterior…» («Esta venta ya se mandó a la terminal. Vemos si la tarjeta la pagó.»), espera hasta 5 segundos: la tablet le pregunta a Avoqado si la tarjeta de esa venta sí cobró. Si cierras esa ventana, no se cobra y el carrito se queda como estaba. Con *Pagar después* también pregunta primero, hasta 5 segundos. Si esa ventana no sale, o se quita sola y te deja cobrar, no quiere decir que la tarjeta no pasó: no cobres, tampoco en efectivo, y revísalo en *Pagos* y en *Ventas* (si tu puesto tiene «Ventas»).
 - Si sale «Cobro anterior resuelto» con «El cobro anterior no se realizó…», no consta que se cobró: haz la misma revisión del primer punto antes de volver a cobrar.
-- Si sale la ventana «Esta venta ya se cobró» con «Esta venta ya se cobró con tarjeta el … Búscala en Ventas y, si falta una parte, cóbrala desde Pedidos. Si agregaste productos después, vacía el carrito y vuelve a ponerlos.», la tarjeta sí pagó esa venta (el banco la aprobó tarde): no la cobres otra vez ni la dejes para después. Búscala en *Ventas* (si tu puesto tiene «Ventas»); si falta una parte, cóbrala desde *Más* › *Cuentas*. Para seguir vendiendo, vacía el carrito (⋯ › *Vaciar carrito* › *Vaciar*): quitar los productos uno por uno no basta. En la pantalla de cobro sale sin *Reintentar*: toca *Volver al carrito*. Con *Pagar después* sale como «No se pudo diferir el pago» con ese mismo texto.
-- Si en *Carritos guardados* un carrito dice «Ya se cobró con tarjeta el …: búscalo en Ventas.», la tarjeta sí pagó esa venta: *Restaurar* no la restaura y sale «No se puede restaurar» con «Este carrito ya se cobró con tarjeta el … Búscalo en Ventas. Si falta cobrar una parte, cóbrala desde Pedidos.». No la cobres otra vez. Una venta de *Pagar después* que esperaba su turno puede volver ahí con ese mismo aviso.
+- Si sale la ventana «Esta venta ya se cobró» con «Esta venta ya se cobró con tarjeta el … Búscala en Ventas y, si falta una parte, cóbrala en Más › Cuentas. Si agregaste productos después, vacía el carrito y vuelve a ponerlos.» (antes de la 2.25.88 dice «desde Pedidos»), la tarjeta sí pagó esa venta (el banco la aprobó tarde): no la cobres otra vez ni la dejes para después. Búscala en *Ventas* (si tu puesto tiene «Ventas»); si falta una parte, cóbrala desde *Más* › *Cuentas*. Para seguir vendiendo, vacía el carrito (⋯ › *Vaciar carrito* › *Vaciar*); antes de la 2.25.88, quitar los productos uno por uno no basta. En la pantalla de cobro sale sin *Reintentar*: toca *Volver al carrito*. Con *Pagar después* sale como «No se pudo diferir el pago» con ese mismo texto.
+- Si en *Carritos guardados* un carrito dice «Ya se cobró con tarjeta el …: búscalo en Ventas.», la tarjeta sí pagó esa venta: *Restaurar* no la restaura y sale «No se puede restaurar» con «Este carrito ya se cobró con tarjeta el … Búscalo en Ventas. Si falta cobrar una parte, cóbrala en Más › Cuentas.». No la cobres otra vez. Una venta de *Pagar después* que esperaba su turno puede volver ahí con ese mismo aviso.
 
 ## Sin internet
 

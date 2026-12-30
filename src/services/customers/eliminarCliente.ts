@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { SQL_NO_ES_COBRO_DEL_MOMENTO } from '@/services/shared/porCobrar'
+import { SQL_NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { escribirConsentimientoEnTx } from '@/services/customer/consent.service'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -46,7 +47,7 @@ export async function revisarEliminacion(db: Db, venueId: string, customerId: st
     db.$queryRaw<Array<{ cuentas: number; saldo: Prisma.Decimal | null }>>`
       SELECT COUNT(*)::int AS cuentas, SUM(o."remainingBalance") AS saldo FROM "Order" o
       WHERE o."venueId" = ${venueId} AND o."paymentStatus" IN ('PENDING', 'PARTIAL') AND o."status" NOT IN ('CANCELLED', 'DELETED')
-        AND ${SQL_NO_ES_COBRO_DEL_MOMENTO}
+        AND ${SQL_NO_ES_COBRO_DEL_MOMENTO} AND ${SQL_NO_ES_CITA_YA_PAGADA}
         AND (o."customerId" = ${customerId} OR EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id AND oc."customerId" = ${customerId}))`,
     db.creditPackPurchase.count({
       where: {

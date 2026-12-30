@@ -1,115 +1,115 @@
 {
   "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9",
+  "sourceRef": "18816da01bc8c3e356a192d875ffee4b8ac6d3c2",
   "version": "2.25.42",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1176,
+      "linea": 1185,
       "cita": "PaymentUndeterminedView("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1177,
+      "linea": 1186,
       "cita": "consultaSola = true,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 140,
+      "linea": 147,
       "cita": "return if (montoDelCobro == null) \"¿Se cobró $venta?\" else \"¿Se cobró $venta de $montoDelCobro?\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 978,
+      "linea": 1043,
       "cita": "NO dice \"Error\": no consta que haya fallado"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 130,
+      "linea": 137,
       "cita": "const val SI_DICE_APROBADO = \"Si la terminal dice aprobado:\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1017,
+      "linea": 1082,
       "cita": "D11: quien la usa ya vuelve a preguntar solo cada 5 s (el cobro de la venta)."
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1172,
+      "linea": 1181,
       "cita": "kotlinx.coroutines.delay(5_000)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1173,
+      "linea": 1182,
       "cita": "viewModel.recheckCardCharge(automatica = true)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 135,
+      "linea": 142,
       "cita": "const val CONSULTA_AUTOMATICA = \"Seguimos preguntando cada pocos segundos\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 127,
+      "linea": 134,
       "cita": "const val BOTON_DECLARAR_NO_COBRADO = \"No se cobró\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1107,
+      "linea": 1172,
       "cita": "CancelacionDeCobro.BOTON_DECLARAR_NO_COBRADO"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 143,
+      "linea": 150,
       "cita": "const val DECLARACION_CONFIRMAR = \"Sí, no se cobró\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1237,
+      "linea": 1302,
       "cita": "text = CancelacionDeCobro.DECLARACION_CONFIRMAR,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8967,
+      "linea": 9624,
       "cita": "resolverCobroAnterior(CancelacionDeCobro.DECLARACION_LISTO)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8969,
+      "linea": 9356,
       "cita": "ofrecerTerminales(total)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 205,
+      "linea": 212,
       "cita": "const val PIN_DE_GERENTE_TITULO = \"Pide a un gerente que ingrese su PIN\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8829,
+      "linea": 9486,
       "cita": "if (r is ResultadoDeDeclaracion.Rechazada && r.code == CancelacionDeCobro.CODIGO_PIDE_PIN_DE_GERENTE &&"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1200,
+      "linea": 1209,
       "cita": "pinDeGerente?.takeIf { it.origen == OrigenDeLaDeclaracion.COBRO_SIN_CONFIRMAR }?.let { peticion ->"
     },
     {
@@ -121,43 +121,43 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1118,
+      "linea": 1183,
       "cita": "Text(CancelacionDeCobro.BOTON_SALIR_PENDIENTE, textAlign = TextAlign.Center)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1187,
+      "linea": 1196,
       "cita": "onSalir = { viewModel.salirDejandoPendiente() },"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
-      "linea": 255,
-      "cita": "\"Terminal ocupada: otro cobro de $$amount $since$device.\""
+      "linea": 259,
+      "cita": "\"Terminal ocupada: otro cobro de $amount $since$device.\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
-      "linea": 203,
+      "linea": 207,
       "cita": "\"Este cobro NO se envió a la terminal, no se cobró nada. Espera a que termine o elige otra terminal.\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
-      "linea": 259,
+      "linea": 263,
       "cita": "return \"$head $NOT_SENT_NOTICE\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
-      "linea": 215,
+      "linea": 219,
       "cita": "const val REVISAR_ESE_COBRO = \"Revisar ese cobro\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 956,
+      "linea": 1021,
       "cita": "Text(CardChargeDecision.REVISAR_ESE_COBRO)"
     }
   ],
@@ -173,12 +173,12 @@
     {
       "afirmacion": "Si aparece «Sin conexión: la revisión necesita internet. No cobres esta venta otra vez hasta confirmarla.»: online-only, no se encola",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 172
+      "linea": 179
     },
     {
       "afirmacion": "Si aparece «Sin conexión: la revisión necesita internet; puedes cobrar en efectivo»: la duda es de otra venta",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 164
+      "linea": 171
     },
     {
       "afirmacion": "Si aparece: la venta en curso conserva sus reglas sin red (cuenta de tarjetas de regalo)",
@@ -188,7 +188,7 @@
     {
       "afirmacion": "Si aparece: la declaración sin red no se encola",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8995
+      "linea": 9657
     }
   ],
   "rutas": [
@@ -205,27 +205,27 @@
     {
       "ruta": "Antes: el permiso de declarar que conoce la app",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 211
+      "linea": 218
     },
     {
       "ruta": "Problema: aprobado que tarda varios minutos (la app manda a soporte)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 132
+      "linea": 139
     },
     {
       "ruta": "Si aparece: «Cancelar la venta» (sólo si el cobro es de esta venta)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1190
+      "linea": 1199
     },
     {
       "ruta": "Si aparece: «Cancelar la venta» pide detener el cobro y sólo después cancela",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1115
+      "linea": 1180
     },
     {
       "ruta": "Si aparece: «Cancelar la venta» = la misma cancelación que «Cancelar» (cancelarVenta)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1190
+      "linea": 1199
     },
     {
       "ruta": "Si aparece: el pedido de cancelar puede quedar pendiente",
@@ -240,7 +240,7 @@
     {
       "ruta": "Si aparece: si cobró, el cobro se aplica a la cuenta (no se cancela nada)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9586
+      "linea": 10259
     },
     {
       "ruta": "Si aparece: la orden no se cancela mientras no conste que no se cobró",
@@ -255,7 +255,7 @@
     {
       "ruta": "Si aparece: sin el permiso (403) el borrado se reintenta y queda pendiente",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 353
+      "linea": 362
     },
     {
       "ruta": "Si aparece: queda pendiente con su motivo",
@@ -265,12 +265,12 @@
     {
       "ruta": "Si aparece: sólo se borra la orden que creó este cobro",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9065
+      "linea": 9727
     },
     {
       "ruta": "Si aparece: mesa o cuenta que ya existía: no se borra la orden",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 1879
+      "linea": 1961
     },
     {
       "ruta": "Si aparece: sin borrarOrden, al constar que no se cobró sólo se cierra la intención",
@@ -280,117 +280,117 @@
     {
       "ruta": "Si aparece: venta con un cobro pendiente (alcance ORDEN)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
-      "linea": 212
+      "linea": 216
     },
     {
       "ruta": "Problema: «Revisar ese cobro» sólo si el servidor nombra el cobro",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 6833
+      "linea": 7393
     },
     {
       "ruta": "Si aparece: rechazo «La terminal reporta este cobro sin terminar…»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 189
+      "linea": 196
     },
     {
       "ruta": "Si aparece: rechazo con la sesión renovada",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 176
+      "linea": 183
     },
     {
       "ruta": "Problema: el pendiente se conserva tras un rechazo",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8972
+      "linea": 9634
     },
     {
       "ruta": "Problema: salir con Atrás también avisa que sigue pendiente",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 1143
+      "linea": 1208
     },
     {
       "ruta": "Problema: al tocar Cobrar con la tarjeta de la venta en duda, la caja pregunta primero",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 681
+      "linea": 750
     },
     {
       "ruta": "Problema: ventana «Revisando el cobro anterior…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2916
+      "linea": 3014
     },
     {
       "ruta": "Problema: la ventana dice «Esta venta ya se mandó a la terminal. Vemos si la tarjeta la pagó.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2917
+      "linea": 3015
     },
     {
       "ruta": "Problema: cerrar la ventana de revisión es no cobrar; el carrito se queda como estaba",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2914
+      "linea": 3012
     },
     {
       "ruta": "Problema: la consulta espera hasta 5 s; sin respuesta la caja deja cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4390
+      "linea": 4698
     },
     {
       "ruta": "Problema: Pagar después también pregunta primero (hasta 5 s)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4824
+      "linea": 5146
     },
     {
       "ruta": "Problema: ventana «Esta venta ya se cobró» al tocar Cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 692
+      "linea": 761
     },
     {
       "ruta": "Problema: texto de «Esta venta ya se cobró» (Búscala en Ventas… vacía el carrito)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 724
+      "linea": 760
     },
     {
       "ruta": "Problema: «Esta venta ya se cobró» en la pantalla de cobro, sin Reintentar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4941
+      "linea": 5311
     },
     {
       "ruta": "Problema: sin Reintentar, la salida es «Volver al carrito»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1141
+      "linea": 1149
     },
     {
       "ruta": "Problema: con Pagar después, «No se pudo diferir el pago» con ese texto",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2925
+      "linea": 3023
     },
     {
       "ruta": "Problema: Pagar después no deja una venta que la tarjeta ya pagó",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4816
+      "linea": 5138
     },
     {
       "ruta": "Problema: carrito guardado «Ya se cobró con tarjeta el …: búscalo en Ventas.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1783
+      "linea": 1811
     },
     {
       "ruta": "Problema: Restaurar no deja restaurar un carrito que la tarjeta ya pagó",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4413
+      "linea": 4721
     },
     {
       "ruta": "Problema: ventana «No se puede restaurar»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1707
+      "linea": 1735
     },
     {
       "ruta": "Problema: texto «Este carrito ya se cobró con tarjeta el …»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 720
+      "linea": 756
     },
     {
       "ruta": "Problema: una venta de Pagar después que esperaba su turno vuelve a Carritos guardados con ese aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
-      "linea": 370
+      "linea": 383
     },
     {
       "ruta": "Problema: «Puedes volver a cobrar…»: el banco todavía puede aprobarlo, y entonces se registra solo",
@@ -406,6 +406,11 @@
       "ruta": "Problema: dónde se mira si ya quedó en la caja: Ventas",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
       "linea": 43
+    },
+    {
+      "ruta": "Problemas: «Esta venta ya se cobró»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 757
     }
   ],
   "aparato": {

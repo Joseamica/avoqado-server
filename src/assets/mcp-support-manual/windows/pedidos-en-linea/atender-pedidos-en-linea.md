@@ -10,7 +10,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 8933f3e8857a66c8e16dcfd542217742c1cbe5b3
+sourceRef: 18816da01bc8c3e356a192d875ffee4b8ac6d3c2
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -52,7 +52,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 
 ## Pasos
 
-1. En «Por aceptar», toca *Aceptar* y elige en cuántos minutos estará listo (10, 15, 20 o 30 min). Para no tomarlo, toca *Rechazar* y elige el motivo: *Sin ingredientes*, *Cerrado*, *Muy ocupados* u *Otro*.
+1. En «Por aceptar», toca *Aceptar* y elige en cuántos minutos estará listo (10, 15, 20 o 30 min). Para no tomarlo, toca *Rechazar* y elige el motivo: *Agotado*, *Cerrado*, *Muy ocupados* u *Otro*.
 2. Cuando esté preparado, en «En preparación» toca *Listo*; cuando el cliente se lo lleve, toca *Entregado* (si debe, antes *Cobrar*). Para volver a imprimir su comanda en esta computadora, toca *Reimprimir*.
 3. Para dejar de recibir pedidos nuevos un rato, toca *Pausar pedidos* arriba y elige 15, 30 o 60 min; para abrir otra vez, toca *Pausar pedidos* y luego *Reanudar*.
 4. Pedido pagado en línea: mientras haya uno por abrir, la computadora suena cada 4 segundos y arriba sale «Pedido pagado en línea · ábrelo para cobrar» (con varios, «… (2 por abrir)»). Toca *Ver*.
