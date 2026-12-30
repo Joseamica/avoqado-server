@@ -236,7 +236,7 @@
       ]
     },
     "android/cobro/pagar-despues": {
-      "sha256": "926d5d69c8d86614b0fa2088806fd1075809fe7799b8b599b028145098e2ae03",
+      "sha256": "abd35e0a4503c70f0035bfc11e9859ea1daf4948bc53bfbe3b12a4aedd0f11a8",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
@@ -2637,7 +2637,7 @@
       ]
     },
     "windows/cobro/pagar-despues": {
-      "sha256": "a40c2b6fa74e912afb4dc718a17180261d6f2f5ac3213a0b5779436a8ca192e2",
+      "sha256": "861f80b568aff2ea02f249fe618ae47cf6c220655a73b61248bc98364f84b163",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
