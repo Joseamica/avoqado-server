@@ -5,24 +5,34 @@ import { logAction } from './activity-log.service'
 /** La asignación de alguien dado de baja se queda guardada, pero ya no cuenta: ni atiende ni se enseña (hz:15ec4b14:D14). */
 export const PROFESIONISTA_ACTIVO = { staffVenue: { active: true, staff: { active: true } } } as const
 
+/**
+ * El servicio que pide decir quién lo hace. Apagado, archivado o de otro tipo no sale en «Profesionistas por servicio»: si aun así se exigiera, una
+ * cita ya hecha con él no se le podría dar a nadie (hz:15ec4b14:D14).
+ */
+export const PIDE_PROFESIONISTA = { type: 'APPOINTMENTS_SERVICE', active: true, deletedAt: null } as const
+
 export interface ProductStaffResult {
   productId: string
+  /** `false`: una cita con este servicio la puede atender cualquiera del equipo (`PIDE_PROFESIONISTA`). */
+  requiresStaff: boolean
   staffVenueIds: string[]
   staff: Array<{ staffVenueId: string; staffId: string }>
   explicit: boolean
 }
 
-async function requireAppointmentProduct(venueId: string, productId: string) {
+/** Devuelve si pide profesionista. */
+async function requireAppointmentProduct(venueId: string, productId: string, deCualquierTipo = false): Promise<boolean> {
   const product = await prisma.product.findFirst({
-    where: { id: productId, venueId, type: 'APPOINTMENTS_SERVICE' },
-    select: { id: true },
+    where: { id: productId, venueId, ...(deCualquierTipo ? {} : { type: PIDE_PROFESIONISTA.type }) },
+    select: { type: true, active: true, deletedAt: true },
   })
   if (!product) throw new BadRequestError('El servicio de citas no pertenece a esta sucursal')
-  return product
+  return product.type === PIDE_PROFESIONISTA.type && product.active && !product.deletedAt
 }
 
-export async function getProductStaff(venueId: string, productId: string): Promise<ProductStaffResult> {
-  await requireAppointmentProduct(venueId, productId)
+/** `deCualquierTipo`: el panel pregunta por el servicio de una cita ya hecha, que puede no ser «de citas». */
+export async function getProductStaff(venueId: string, productId: string, deCualquierTipo = false): Promise<ProductStaffResult> {
+  const requiresStaff = await requireAppointmentProduct(venueId, productId, deCualquierTipo)
   const rows = await prisma.productStaff.findMany({
     where: { productId, venueId, ...PROFESIONISTA_ACTIVO },
     select: { staffVenueId: true, staffVenue: { select: { staffId: true } } },
@@ -30,6 +40,7 @@ export async function getProductStaff(venueId: string, productId: string): Promi
   })
   return {
     productId,
+    requiresStaff,
     staffVenueIds: rows.map(row => row.staffVenueId),
     staff: rows.map(row => ({ staffVenueId: row.staffVenueId, staffId: row.staffVenue.staffId })),
     explicit: rows.length > 0,
@@ -61,7 +72,7 @@ export async function replaceProductStaff(
   staffVenueIds: string[],
   actorId: string,
 ): Promise<ProductStaffResult> {
-  await requireAppointmentProduct(venueId, productId)
+  const requiresStaff = await requireAppointmentProduct(venueId, productId)
   const orderedMembers = await profesionistasActivos(venueId, staffVenueIds)
 
   await prisma.$transaction(async tx => {
@@ -83,6 +94,7 @@ export async function replaceProductStaff(
 
   return {
     productId,
+    requiresStaff,
     staffVenueIds: orderedMembers.map(member => member.id),
     staff: orderedMembers.map(member => ({ staffVenueId: member.id, staffId: member.staffId })),
     explicit: orderedMembers.length > 0,

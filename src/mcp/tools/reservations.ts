@@ -1995,7 +1995,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'service_staff',
-    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. Requires menu:read and the RESERVATIONS feature.',
+    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. requiresStaff:false means the service is off or archived, so an appointment already booked with it can go to anyone. Requires menu:read and the RESERVATIONS feature.',
     {
       venueId: z.string().describe('Venue that owns the service (must be in your scope)'),
       productId: z.string().min(1).describe('Appointment Product.id'),
@@ -2023,7 +2023,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       productId: z.string().min(1).describe('Appointment Product.id'),
       staffVenueIds: z
         .array(z.string().min(1))
-        .max(100)
+        .max(500)
         .describe('Complete replacement list of active membership ids (staffVenueId from list_staff)'),
       confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
     },

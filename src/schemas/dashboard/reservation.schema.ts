@@ -165,7 +165,7 @@ export const replaceProductStaffBodySchema = z.object(
         required_error: 'Los profesionistas son requeridos',
         invalid_type_error: 'Los profesionistas deben ser una lista',
       })
-      .max(100, 'Máximo 100 profesionistas'),
+      .max(500, 'Máximo 500 profesionistas'),
   },
   {
     required_error: 'La configuración de profesionistas es requerida',

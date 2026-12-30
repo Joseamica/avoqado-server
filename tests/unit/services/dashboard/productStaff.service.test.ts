@@ -16,7 +16,7 @@ import { BadRequestError } from '@/errors/AppError'
 describe('productStaff service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    prismaMock.product.findFirst.mockResolvedValue({ id: 'product-1' })
+    prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE', active: true, deletedAt: null })
     prismaMock.productStaff.findMany.mockResolvedValue([])
     prismaMock.staffVenue.findMany.mockResolvedValue([])
   })
@@ -25,8 +25,19 @@ describe('productStaff service', () => {
     await getProductStaff('venue-1', 'product-1')
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'product-1', venueId: 'venue-1', type: 'APPOINTMENTS_SERVICE' },
-      select: { id: true },
+      select: { type: true, active: true, deletedAt: true },
     })
+  })
+
+  it.each([
+    ['encendido', {}, true],
+    ['apagado', { active: false }, false],
+    ['archivado', { deletedAt: new Date() }, false],
+    ['de otro tipo', { type: 'SERVICE' }, false],
+  ])('dice si el servicio %s pide profesionista', async (_caso, extra, requiresStaff) => {
+    prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE', active: true, deletedAt: null, ...extra })
+    await expect(getProductStaff('venue-1', 'product-1', true)).resolves.toMatchObject({ requiresStaff })
+    expect(prismaMock.product.findFirst.mock.calls[0][0].where).toEqual({ id: 'product-1', venueId: 'venue-1' })
   })
 
   it('rejects foreign or wrong-type products before reads or writes', async () => {
@@ -43,6 +54,7 @@ describe('productStaff service', () => {
     ])
     await expect(getProductStaff('venue-1', 'product-1')).resolves.toEqual({
       productId: 'product-1',
+      requiresStaff: true,
       staffVenueIds: ['sv-1', 'sv-2'],
       staff: [
         { staffVenueId: 'sv-1', staffId: 'staff-1' },
@@ -62,6 +74,7 @@ describe('productStaff service', () => {
 
     await expect(replaceProductStaff('venue-1', 'product-1', ['sv-1', 'sv-2', 'sv-1'], 'actor')).resolves.toEqual({
       productId: 'product-1',
+      requiresStaff: true,
       staffVenueIds: ['sv-1', 'sv-2'],
       staff: [
         { staffVenueId: 'sv-1', staffId: 'staff-1' },
@@ -93,6 +106,7 @@ describe('productStaff service', () => {
     prismaMock.$transaction.mockImplementation((callback: any) => callback(tx))
     await expect(replaceProductStaff('venue-1', 'product-1', [], 'actor')).resolves.toEqual({
       productId: 'product-1',
+      requiresStaff: true,
       staffVenueIds: [],
       staff: [],
       explicit: false,

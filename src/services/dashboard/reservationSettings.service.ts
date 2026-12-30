@@ -4,7 +4,7 @@ import { logAction } from './activity-log.service'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
-import { PROFESIONISTA_ACTIVO } from './productStaff.service'
+import { PIDE_PROFESIONISTA, PROFESIONISTA_ACTIVO } from './productStaff.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
 import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
@@ -396,9 +396,7 @@ export function serviciosSinNadie(
   return db.product.findMany({
     where: {
       venueId,
-      type: 'APPOINTMENTS_SERVICE',
-      active: true,
-      deletedAt: null,
+      ...PIDE_PROFESIONISTA,
       productStaff: { none: { venueId, ...PROFESIONISTA_ACTIVO } },
     },
     select: { id: true, name: true },

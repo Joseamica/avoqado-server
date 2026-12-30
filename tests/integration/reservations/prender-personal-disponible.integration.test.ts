@@ -153,3 +153,20 @@ it('🔴 quien asigna con la lista abierta hace rato no pisa a quien ya la movi�
   expect(await prisma.reservation.findUnique({ where: { id }, select: { assignedStaffId: true } })).toEqual({ assignedStaffId: null })
   await poner('beto', { expectedStartsAt: despues, expectedStaffId: null })
 })
+
+it('🔴 una cita de un servicio que se apagó o se archivó se le puede dar a cualquiera; encendido, sólo a quien lo hace', async () => {
+  const facial = servicios[1]
+  await replaceProductStaff(venueId, facial, [personas.ana.staffVenueId], personas.ana.staffId)
+  const { id } = await cita('APAGADO', enDias(9), { productId: facial, productIds: [facial], assignedStaffId: personas.ana.staffId })
+  const aBeto = () =>
+    updateReservation(venueId, id, { assignedStaffId: personas.beto.staffId }, { writeOrigin: 'DASHBOARD' }, personas.ana.staffId)
+  expect((await getReservationSettings(venueId)).scheduling.capacityMode).toBe('per_staff')
+  expect(await falla(aBeto())).toMatchObject({ statusCode: 409 })
+  for (const apagado of [{ active: false }, { active: true, deletedAt: new Date() }]) {
+    await prisma.product.update({ where: { id: facial }, data: apagado })
+    expect(await getProductStaff(venueId, facial, true)).toMatchObject({ requiresStaff: false })
+    await prisma.reservation.update({ where: { id }, data: { assignedStaffId: personas.ana.staffId } })
+    await aBeto()
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id } })).assignedStaffId).toBe(personas.beto.staffId)
+  }
+})

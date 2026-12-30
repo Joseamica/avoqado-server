@@ -846,7 +846,7 @@ export async function replaceStaffSchedule(req: Request, res: Response, next: Ne
 export async function getProductStaff(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const result = await productStaffService.getProductStaff(venueId, req.params.productId)
+    const result = await productStaffService.getProductStaff(venueId, req.params.productId, true)
     res.status(200).json(result)
   } catch (error) {
     next(error)
