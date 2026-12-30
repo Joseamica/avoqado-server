@@ -47,6 +47,7 @@ export const SUPPORT_LIBRARY_MANIFEST = path.join(SUPPORT_HELP_DIRECTORY, 'libra
 export const SUPPORT_OVERVIEW_DIRECTORY = path.resolve(__dirname, '../../assets/mcp-knowledge/help')
 const OVERVIEWS = [
   ['_overview.md', 'general/overview'],
+  ['_se-puede.md', 'general/se-puede'],
   ['_facturacion-y-contabilidad.md', 'general/facturacion-y-contabilidad'],
 ] as const
 

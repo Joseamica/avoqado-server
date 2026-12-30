@@ -8,6 +8,7 @@ deviceFamily: PAX
 requiredPermissions:
   - payments:refund
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
 sourceRef: c293c69c9979a3965b2c62d650a8cd28e9ef8936
@@ -25,13 +26,14 @@ keywords:
 
 1. En el inicio, toca *Pagos* y, en *Historial de Pagos*, toca el cobro que vas a devolver.
 2. En *Detalle del pago*, toca *Reembolsar* (en versiones anteriores, *Procesar Reembolso*).
-3. Para devolver sólo una parte, activa *Reembolso parcial* y escribe el *Monto*. Si sale *Incluir propina en el reembolso*, déjala o quítala.
-4. Elige el *Motivo del reembolso* y toca *Reembolsar* con el monto.
+3. Para devolver sólo una parte, activa *Reembolso parcial*, borra el importe que ya aparece en *Monto* y escribe el correcto. Si sale *Incluir propina en el reembolso*, déjala o quítala.
+4. Elige el *Motivo del reembolso*, revisa que el botón *Reembolsar* diga lo que vas a devolver y tócalo.
 5. Cuando diga *Acerca o inserta la tarjeta para reembolso*, el cliente acerca o inserta la tarjeta con la que pagó.
 6. Al salir *Reembolso aprobado*, toca *Listo* para volver al historial de pagos.
 
 ## Problemas frecuentes
 
+- Si quitas *Incluir propina en el reembolso*, no escribas en *Monto* más que el *Monto total* de ese cobro menos su *Propina incluida*: el botón diría una cantidad y se devolvería menos.
 - «Solo administradores pueden procesar reembolsos»: tu usuario no tiene el permiso de reembolsos.
 - «Los pagos en efectivo no pueden reembolsarse con tarjeta»: un cobro en efectivo no se devuelve desde aquí.
 - «Este pago pertenece a otro dispositivo (…). Reembolsa desde ese equipo.»: hazlo en la terminal que cobró.

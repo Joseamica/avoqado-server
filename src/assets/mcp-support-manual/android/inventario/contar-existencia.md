@@ -27,6 +27,8 @@ keywords:
   - no me salen los conteos
   - no aparecen los artículos del inventario
   - dice que no hay artículos
+  - báscula
+  - pesar
 ---
 
 ## Antes de empezar

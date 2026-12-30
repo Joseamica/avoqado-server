@@ -1,0 +1,226 @@
+{
+  "pagina": "dashboard/menu/producto-con-tallas-y-colores",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 498,
+      "cita": "\"new\": \"Nuevo producto\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Inventory/components/ProductTypeSelectorModal.tsx",
+      "linea": 169,
+      "cita": "{tCommon('next')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 949,
+      "cita": "\"title\": \"Tallas o colores\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 941,
+      "cita": "\"more\": \"Más opciones\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 22,
+      "cita": "\"casilla\": \"Tiene variantes (talla, color, tamaño…)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/features/product-variants/components/VariantsSection.tsx",
+      "linea": 84,
+      "cita": "placeholder={t('opciones.nombreEjemplo')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 35,
+      "cita": "\"valoresEjemplo\": \"Escribe un valor y presiona Enter (S, M, L…)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 38,
+      "cita": "\"agregar\": \"Agregar otra opción\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 201,
+      "cita": "¿Qué valor toman las {{count}} variantes que ya existen?"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/GroupGrowSection.tsx",
+      "linea": 166,
+      "cita": "<p className=\"text-sm font-medium\">{t('crecer.paraExistentes', { count: familia.variants.length })}</p>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 44,
+      "cita": "\"precioTodasTitulo\": \"Precio para todas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 48,
+      "cita": "\"aplicarTodas\": \"Aplicar a todas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/features/product-variants/components/VariantsSection.tsx",
+      "linea": 190,
+      "cita": "data-variant-field=\"included\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 202,
+      "cita": "\"agregar\": \"Agregar variantes\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 43,
+      "cita": "\"llevarInventario\": \"Llevar existencias de cada variante\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 55,
+      "cita": "\"existenciasCol\": \"Existencias iniciales\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 768,
+      "cita": "\"finish\": \"Finalizar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 27,
+      "cita": "\"creada\": \"Producto con variantes creado\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 282,
+      "cita": "\"verCambios\": \"Ver cambios\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 216
+    },
+    {
+      "permiso": "menu:create",
+      "archivo": "avoqado-server/src/routes/dashboard/productGroup.routes.ts",
+      "linea": 54
+    },
+    {
+      "permiso": "menu:create",
+      "archivo": "avoqado-server/src/routes/dashboard/productGroup.routes.ts",
+      "linea": 58
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard/productGroup.routes.ts",
+      "linea": 22
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/pages/Menu/Products/components/SuggestionsBanner.tsx",
+      "linea": 31
+    },
+    {
+      "permiso": "menu:delete",
+      "archivo": "src/pages/Menu/Products/components/VariantRowActions.tsx",
+      "linea": 51
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "PRODUCT_VARIANTS",
+      "archivo": "avoqado-server/src/routes/dashboard/productGroup.routes.ts",
+      "linea": 16
+    },
+    {
+      "featureCode": "PRODUCT_VARIANTS",
+      "archivo": "avoqado-server/src/services/access/repartoDePlanes.ts",
+      "linea": 202
+    },
+    {
+      "featureCode": "PRODUCT_VARIANTS",
+      "archivo": "avoqado-server/src/services/access/repartoDePlanes.ts",
+      "linea": 237
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/1-variantes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/10-ficha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/11-agregar-xl.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/12-archivar-variante.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/13-archivar-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/14-con-xl.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/15-mas-acciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/16-elegir-para-agrupar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/17-agrupar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/17b-agrupar-sin-llenar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/18-ver-cambios.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/19-otra-opcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/2-tipo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/20-que-color-tienen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/3-alta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/4-casilla.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/5-combinaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/6-falta-precio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/7-precio-y-existencias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/8-creado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/9-en-la-lista.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop.  Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

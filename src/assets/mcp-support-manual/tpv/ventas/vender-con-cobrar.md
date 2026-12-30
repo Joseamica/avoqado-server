@@ -44,7 +44,7 @@ keywords:
 
 - Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
 - *Salí de Cobrar y se borró la venta*. Con productos en el carrito, la flecha y el botón de atrás del aparato preguntan antes de salir: toca *Volver al carrito* para seguir o *Descartar y salir* para borrar esa venta. En versiones anteriores, el botón de atrás del aparato salía sin preguntar y la venta se perdía: vuelve a agregar los productos y actualiza la app.
-- *Se puso un descuento solo*, como «Hora feliz (20 %) −$10.00»: lo marcó el dueño. En el carrito, toca *Quitar*.
+- *Se puso un descuento solo*, como «Hora feliz (20 %) −$10.00»: lo marcó el dueño. En el carrito, toca *Quitar* junto al descuento (desde la versión 2.25.4). El bote de basura quita el producto.
 - *No se puso la hora feliz*: entra al agregar el producto en su día y hora, desde la versión 2.25.4. Si es nueva, toca ⟳.
 - *La terminal dice «… bajó de precio: ahora cuesta …»*. Lo cambiaron en el panel con el producto ya en la cuenta: el total ya trae el precio de hoy; revísalo y toca *Cobrar* otra vez. Si subió no avisa: se cobra el precio que ya veías. En versiones anteriores sale «La cuenta no cuadra con la terminal»: vuelve a armarla y actualiza la app.
 - *La terminal dice «No le cobres completo»*. El cliente que elegiste ya pagó en línea un anticipo de su cita de hoy (o su depósito al reservar: en ese caso dice «depósito», y se hace lo mismo), y en *Cobrar* no se descuenta. Toca el carrito: dice de cuánto es, la hora de su cita y qué hacer.

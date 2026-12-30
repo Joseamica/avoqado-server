@@ -1,0 +1,204 @@
+{
+  "pagina": "dashboard/reportes/ventas-por-vendedor",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 473,
+      "cita": "title: t('sidebar:salesMenu.transactions', { defaultValue: 'Transacciones' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 74,
+      "cita": "\"title\": \"Pagos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 179,
+      "cita": "const rangoPorDefecto = useUltimos12Meses(venueTimezone)"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 269,
+      "cita": "\"today\": \"Hoy\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 332,
+      "cita": "\"thisWeek\": \"Esta semana\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 335,
+      "cita": "\"lastMonth\": \"Mes pasado\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1393,
+      "cita": "label={term('waiter')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 56,
+      "cita": "waiter: 'Mesero',"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 98,
+      "cita": "waiter: 'Vendedor',"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 140,
+      "cita": "waiter: 'Especialista',"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/filters/FilterPillBar.tsx",
+      "linea": 63,
+      "cita": "defaultValue: 'Más filtros'"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 231,
+      "cita": "\"completed\": \"Completadas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 234,
+      "cita": "\"refunded\": \"Reembolsadas\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 168,
+      "cita": "const [activeStatusTab, setActiveStatusTab] = useState<PaymentStatusTab>('all')"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/paymentSummary.ts",
+      "linea": 46,
+      "cita": "if (row.type === 'REFUND' || row.status === 'REFUNDED') return 'refunded'"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
+      "linea": 248,
+      "cita": "by: ['createdById'],"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/order.dashboard.service.ts",
+      "linea": 312,
+      "cita": "whereClause.servedById = { in: filters.staffIds }"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 237,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 238,
+      "cita": "\"totalCollected\": \"Total Cobrado\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 239,
+      "cita": "\"netSales\": \"Ventas Netas\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/paymentSummary.ts",
+      "linea": 69,
+      "cita": "/** Σ (amount + tipAmount). Los reembolsos llevan monto NEGATIVO y se restan solos. */"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/paymentSummary.ts",
+      "linea": 71,
+      "cita": "/** Σ amount. */"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/paymentSummary.dashboard.service.ts",
+      "linea": 151,
+      "cita": "\"processedById\" IN (${Prisma.join(filters.staffIds)})`)"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1411,
+      "cita": "selectedValues={waiterFilter}"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 266
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/payments",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 271
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/2-fechas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/3-mas-filtros.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/4-mesero.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/5-maria-completadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/5b-chip.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/6-historial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/7-reembolsadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/8-historial-ana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/9-resumen-de-ventas.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Los totales se compararon con la base. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

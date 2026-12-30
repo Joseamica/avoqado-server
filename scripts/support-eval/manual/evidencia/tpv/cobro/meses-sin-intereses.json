@@ -1,0 +1,123 @@
+{
+  "pagina": "tpv/cobro/meses-sin-intereses",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "version": "2.25.1",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 443,
+      "cita": "text = \"Tarjeta\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 421,
+      "cita": "if (availableMsiMonths.isEmpty()) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 575,
+      "cita": "text = \"Elige tu promoción\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 590,
+      "cita": "label = \"Meses sin intereses\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 621,
+      "cita": "label = \"$months MSI\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 583,
+      "cita": "label = \"Pago directo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 586,
+      "cita": "if (aceptaToque()) onStartPaymentWithMsi(null)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 421,
+      "cita": "if (availableMsiMonths.isEmpty()) {"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 422,
+      "cita": "if (aceptaToque()) onStartPaymentWithMsi(null)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 592,
+      "cita": "SalirSolaSiNoHayNadaQueElegir("
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cobropropio/TextosDelChip.kt",
+      "linea": 84,
+      "cita": "\"Acerca o inserta la tarjeta\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 982
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Nexgo: el cobro sale sin meses (venta)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
+      "linea": 437
+    },
+    {
+      "ruta": "Nexgo: el cobro sale sin meses (segunda entrada)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
+      "linea": 476
+    },
+    {
+      "ruta": "Nexgo: los meses no se eligen",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
+      "linea": 754
+    },
+    {
+      "ruta": "PAX: los meses salen sólo si la cuenta de cobro los trae; hoy ninguna (medición en docs/audit/deuda-encontrada.md del workspace)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/data/network/dto/TerminalConfigMapper.kt",
+      "linea": 65
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/meses-sin-intereses/1-antes-de-tocar-tarjeta.png",
+      "docs/audit/2026-12-23-terminal-de-sucursal-suspendida/recorrido/fotos/25-pax-ventana-de-meses.png"
+    ],
+    "filasCreadas": [],
+    "nota": "30-dic: con una cuenta de cobro sin meses no sale *Elige tu promoción* y cobra de una vez (pasos 1, 4 y 5). La ventana *Elige tu promoción*, con *Pago directo* y *Meses sin intereses*, se vio en la misma PAX el 23-dic (otro recorrido, segunda foto). Elegir los meses no se ha visto: ninguna cuenta los tiene. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

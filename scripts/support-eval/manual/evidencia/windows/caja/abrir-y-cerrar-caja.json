@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2",
-  "version": "develop en cc5f92cd7 (sale en 2.25.88 o después)",
+  "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99",
+  "version": "develop en 30e3156f4 (sale en 2.25.88 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -218,6 +218,11 @@
       "afirmacion": "Abierta y cerrada sin internet con otra caja ya abierta: el corte dice «Esta caja nunca quedó registrada» y sus ventas en efectivo van a la otra",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
       "linea": 76
+    },
+    {
+      "afirmacion": "Texto del retiro que el SERVIDOR todavía no confirma: quedó registrado, se envía solo y no se repite",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 1585
     }
   ],
   "rutas": [
