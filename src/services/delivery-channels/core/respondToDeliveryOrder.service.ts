@@ -28,9 +28,9 @@ import prisma from '@/utils/prismaClient'
 import { adapterFor, hasAdapter } from './adapterRegistry'
 import { cancelDeliveryOrder } from './cancelDeliveryOrder.service'
 import { soltarReserva, tomarReserva, withDeliveryOrderLock, type OperacionDeReparto } from './deliveryOrderLock'
-import { TEXTO_PROVEEDOR_NO_CANCELA, type ActionResult } from './types'
+import { TEXTO_PROVEEDOR_NO_CANCELA, type ActionResult, type DenyReason } from './types'
 
-export type MotivoRechazo = 'OUT_OF_ITEMS' | 'STORE_CLOSED' | 'TOO_BUSY' | 'OTHER'
+export type MotivoRechazo = DenyReason
 
 export interface RespuestaPedido {
   outcome:
@@ -333,19 +333,21 @@ const TEXTO_YA_ESTABA_LISTO =
 const TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN =
   'Alguien acaba de aceptar este pedido. Si de verdad no se puede preparar, ahora hay que cancelarlo.'
 
-/** Lo que ya no se cancela, y qué contestar. Se revisa al leer el pedido y otra vez con la reserva en mano (dos tablets a la vez). */
+/**
+ * Lo que ya no se cancela, y qué contestar. Se revisa al leer el pedido y otra vez con la reserva en mano (dos tablets a la vez).
+ * COMPLETED cuenta como «listo» aunque el aviso a Uber haya fallado: la venta sólo se cierra cuando la cocina la terminó o acabó el día.
+ */
 function yaNoSeCancela(o: { status: OrderStatus; readyReportedAt: Date | null } | null): RespuestaPedido | null {
   if (o?.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
-  if (o?.readyReportedAt) return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO }
+  if (o?.readyReportedAt || o?.status === OrderStatus.COMPLETED) return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO }
   return null
 }
 
 /**
  * "No puedo prepararlo."
  *
- * Elige solo el camino correcto según dónde esté el pedido: rechazo limpio si todavía no se
- * había aceptado, cancelación si ya. Que el mesero tenga que saber la diferencia sería
- * pedirle que entienda el protocolo de Uber para poder decir que se acabó la carne.
+ * Rechazo limpio si todavía no se había aceptado; cancelación si ya. Uno aceptado A MANO sólo se cancela si la persona lo pidió
+ * con todas sus letras (`cancelarAceptado`): un «No puedo» que llega tarde no cancela lo que otra pantalla aceptó.
  *
  * 🔴 Ya aceptado y con un proveedor que NO cancela por API: `PROVEEDOR_NO_CANCELA` con el texto
  * de qué hacer. Nada se cancela en Avoqado ni se le habla al proveedor (F2).
@@ -360,10 +362,10 @@ export async function denyDeliveryOrder(
 ): Promise<RespuestaPedido> {
   const ctx = await contexto(venueId, orderId)
   if (!ctx) return { outcome: 'NOT_A_DELIVERY_ORDER' }
-  const sinCancelar = yaNoSeCancela(ctx.order)
-  if (sinCancelar) return sinCancelar
-  // Ya le dijimos que sí al proveedor: el camino es cancelar. 🔴 Aceptado A MANO la venta sigue PENDING: lo dice `providerAcceptedAt`.
-  const yaAceptado = ctx.order.status === OrderStatus.CONFIRMED || ctx.order.providerAcceptedAt !== null
+  if (ctx.order.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
+  // Ya le dijimos que sí al proveedor: el camino es cancelar. 🔴 Aceptado A MANO la venta sigue PENDING: lo dice `providerAcceptedAt`
+  // (la misma regla que `pedidoDePlataformaAceptadoSql`).
+  const yaAceptado = ctx.order.status !== OrderStatus.PENDING || ctx.order.providerAcceptedAt !== null
 
   const releer = async (): Promise<RespuestaPedido | null> => {
     const o = await prisma.order.findUnique({
@@ -374,6 +376,29 @@ export async function denyDeliveryOrder(
     if (respuesta || yaAceptado || !o?.providerAcceptedAt) return respuesta
     // Otra persona lo aceptó mientras ésta decía «No puedo»: no se rechaza ni se cancela por ella, se le dice.
     return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN }
+  }
+
+  /**
+   * Le avisa al proveedor y cancela aquí: sale de la cocina, deja de contar como venta y el inventario regresa (la misma rutina que
+   * una cancelación del proveedor). 🔴 Las dos cosas CON la reserva en mano: soltarla en medio dejaba un instante en que otra
+   * pantalla todavía leía el pedido vivo, y a Uber le llegaba un «listo» u otro aviso igual después de cancelado.
+   */
+  const avisarYCancelar = async (
+    avisar: () => Promise<ActionResult>,
+    porque: string,
+    outcome: 'CANCELLED' | 'DENIED',
+  ): Promise<RespuestaPedido> => {
+    const avisarYGuardar = async () => {
+      const r = await avisar()
+      if (r.ok) await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `${porque}: ${motivo}`, staffId)
+      return r
+    }
+    const s = await conReserva(venueId, orderId, 'DENY', avisarYGuardar, undefined, releer)
+    if (s.tipo === 'BLOQUEADA') return s.respuesta
+    if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
+    if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
+    logger.info('🚫 [Delivery] pedido cancelado por el negocio', { orderId, motivo, staffId, outcome })
+    return { outcome }
   }
 
   if (yaAceptado) {
@@ -397,32 +422,22 @@ export async function denyDeliveryOrder(
       })
       return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje }
     }
+    // Después de lo de arriba: el proveedor que no cancela por API tiene sus propias instrucciones, también con el pedido ya listo.
+    const sinCancelar = yaNoSeCancela(ctx.order)
+    if (sinCancelar) return sinCancelar
     // 🔴 Aceptado a mano (sigue PENDING) y llega un «No puedo»: esa pantalla todavía no sabía que otra persona lo aceptó.
-    if (ctx.order.status === OrderStatus.PENDING && !cancelarAceptado) {
+    if (ctx.order.status !== OrderStatus.CONFIRMED && !cancelarAceptado) {
       return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN }
     }
-    const cancelar = () => ctx.adapter.cancelOrder!(ctx.externalOrderId, ctx.storeId, motivo)
-    const s = await conReserva(venueId, orderId, 'DENY', cancelar, undefined, releer)
-    if (s.tipo === 'BLOQUEADA') return s.respuesta
-    if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
-    if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
-    // Y del lado de Avoqado: sale de la cocina, deja de contar como venta, y el inventario
-    // regresa. Es la misma rutina que una cancelación del proveedor.
-    await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `el negocio no pudo prepararlo: ${motivo}`, staffId)
-    logger.info('🚫 [Delivery] pedido ya aceptado, CANCELADO por el negocio', { orderId, motivo, staffId })
-    return { outcome: 'CANCELLED' }
+    return avisarYCancelar(
+      () => ctx.adapter.cancelOrder!(ctx.externalOrderId, ctx.storeId, motivo),
+      'el negocio no pudo prepararlo',
+      'CANCELLED',
+    )
   }
 
   if (typeof ctx.adapter.denyOrder !== 'function') return { outcome: 'FAILED', error: 'PROVEEDOR_SIN_RECHAZAR' }
-  const rechazar = () => ctx.adapter.denyOrder!(ctx.externalOrderId, ctx.storeId, motivo)
-  const s = await conReserva(venueId, orderId, 'DENY', rechazar, undefined, releer)
-  if (s.tipo === 'BLOQUEADA') return s.respuesta
-  if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
-  if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
-
-  await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `rechazado por el negocio: ${motivo}`, staffId)
-  logger.info('🚫 [Delivery] pedido RECHAZADO antes de aceptar', { orderId, motivo, staffId })
-  return { outcome: 'DENIED' }
+  return avisarYCancelar(() => ctx.adapter.denyOrder!(ctx.externalOrderId, ctx.storeId, motivo), 'rechazado por el negocio', 'DENIED')
 }
 
 /**

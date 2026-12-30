@@ -10,7 +10,12 @@ import { DeliveryProvider, OrderStatus } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
-import { acceptDeliveryOrder, denyDeliveryOrder } from '@/services/delivery-channels/core/respondToDeliveryOrder.service'
+import * as cancelacion from '@/services/delivery-channels/core/cancelDeliveryOrder.service'
+import {
+  acceptDeliveryOrder,
+  denyDeliveryOrder,
+  markDeliveryOrderReady,
+} from '@/services/delivery-channels/core/respondToDeliveryOrder.service'
 
 const ok = { ok: true, status: 200, raw: '' }
 
@@ -129,6 +134,37 @@ describe('responder a un pedido de marketplace desde el POS', () => {
     expect(spyDeny).not.toHaveBeenCalled()
     expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED')
   })
+
+  it.each([
+    ['cancelar uno aceptado', OrderStatus.CONFIRMED, 'cancelOrder', 'CANCELLED'],
+    ['rechazar uno sin aceptar', OrderStatus.PENDING, 'denyOrder', 'DENIED'],
+  ] as const)(
+    '🔴 %s: Uber ya dijo que sí y aquí todavía no se guarda ⇒ ni «Listo» ni otro igual le hablan a Uber',
+    async (_caso, estado, metodo, desenlace) => {
+      const aviso = jest.spyOn(uberAdapter, metodo).mockResolvedValue(ok)
+      const listo = jest.spyOn(uberAdapter, 'markOrderReady').mockResolvedValue(ok)
+      const o = await nuevaOrden(estado, `UBER_EATS:hueco-${metodo}-${Date.now()}`)
+      const deVerdad = cancelacion.cancelDeliveryOrder
+      const enMedio: string[] = []
+      // Las otras dos pantallas entran justo en ese instante.
+      jest.spyOn(cancelacion, 'cancelDeliveryOrder').mockImplementationOnce(async (...a) => {
+        enMedio.push((await markDeliveryOrderReady(venueId, o.id)).outcome)
+        enMedio.push((await denyDeliveryOrder(venueId, o.id, 'OTHER')).outcome)
+        return deVerdad(...a)
+      })
+
+      expect((await denyDeliveryOrder(venueId, o.id, 'OUT_OF_ITEMS')).outcome).toBe(desenlace)
+
+      expect(enMedio).toEqual(['OP_IN_PROGRESS', 'OP_IN_PROGRESS'])
+      expect(aviso).toHaveBeenCalledTimes(1)
+      expect(listo).not.toHaveBeenCalled()
+      const final = await prisma.order.findUniqueOrThrow({ where: { id: o.id } })
+      expect([final.status, final.deliveryOpInFlight]).toEqual(['CANCELLED', null])
+      // Y después, lo mismo.
+      expect((await markDeliveryOrderReady(venueId, o.id)).outcome).toBe('ALREADY_DONE')
+      expect(listo).not.toHaveBeenCalled()
+    },
+  )
 
   it('una orden que NO es de delivery no se toca', async () => {
     const o = await nuevaOrden(OrderStatus.PENDING, `mostrador-${Date.now()}`)

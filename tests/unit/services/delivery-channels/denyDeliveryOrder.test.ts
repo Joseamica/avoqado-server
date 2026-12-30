@@ -260,6 +260,44 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
     expect(cancelDeliveryOrder).not.toHaveBeenCalled()
   })
 
+  describe('🔴 la cocina ya lo terminó y la venta se cerró sola (el «listo» a Uber falló: `readyReportedAt` sigue nulo)', () => {
+    it.each([
+      ['al leerlo', false],
+      ['al leerlo', true],
+      ['con la reserva en mano', true],
+    ])('%s, pidiendo cancelar=%s ⇒ ya no se cancela ni se le avisa a Uber', async (cuando, cancelarAceptado) => {
+      ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+      venta({ externalId: 'UBER_EATS:uuid-uber-1', status: cuando === 'al leerlo' ? 'COMPLETED' : 'PENDING' })
+      canal('UBER_EATS', 'store-uber')
+      if (cuando !== 'al leerlo') {
+        ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({
+          status: 'COMPLETED',
+          readyReportedAt: null,
+          providerAcceptedAt: new Date(),
+        })
+      }
+
+      expect(await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS', 'staff1', cancelarAceptado)).toEqual({
+        outcome: 'PROVEEDOR_NO_CANCELA',
+        mensaje: expect.stringContaining('ya se marcó listo'),
+      })
+      expect(api).not.toHaveBeenCalled()
+      expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+    })
+  })
+
+  it.each([
+    ['ya avisado «listo»', { readyReportedAt: new Date() }],
+    ['con la venta ya cerrada', { status: 'COMPLETED' }],
+    ['cerrada y sin la marca de aceptado', { status: 'COMPLETED', providerAcceptedAt: null }],
+  ])('🔴 Rappi %s ⇒ sigue diciendo DÓNDE se cancela en Rappi, no el texto genérico', async (_caso, campos) => {
+    venta({ ...campos, posRawData: sandbox(AVISO_PICKUP) })
+
+    expect(await denyDeliveryOrder('venue1', 'order1')).toEqual({ outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_RAPPI_ALIADOS })
+    expect(mockRechazarPedidoRappi).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+  })
+
   it('Uber que rechaza la cancelación ⇒ FAILED y NO se cancela en Avoqado (como hoy)', async () => {
     ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
     venta({ externalId: 'UBER_EATS:uuid-uber-1' })
