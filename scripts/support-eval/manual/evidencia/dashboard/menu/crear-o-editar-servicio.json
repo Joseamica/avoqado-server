@@ -472,7 +472,7 @@
     {
       "ruta": "Problema (hz:3558a552:D6): un lugar del mapa con reservas próximas no se quita sin decir de quién es",
       "archivo": "avoqado-server/src/services/reservation/lugaresReservados.ts",
-      "linea": 41
+      "linea": 61
     }
   ],
   "aparato": {
