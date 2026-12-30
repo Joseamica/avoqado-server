@@ -237,7 +237,8 @@ const reservaLimit = rateLimit({
   },
 })
 // Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
-// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes de aquí abajo dan para ~25 personas por minuto.
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes que siguen sólo paran una avalancha: llevan el
+// doble de lo que hacen 25 personas en un minuto.
 const muchoMovimiento = {
   success: false,
   code: 'RATE_LIMIT_EXCEEDED',
@@ -252,10 +253,10 @@ const pagoReadLimit = rateLimit({
   legacyHeaders: false,
   message: muchoMovimiento,
 })
-// Preparar el pago (la página lo repite con cada dígito de un importe libre y con cada propina), pagar y pedir el recibo.
+// Preparar el pago (la página lo repite con cada dígito del importe y de la propina: hasta 12 por persona), pagar y pedir el recibo.
 const pagoLimit = rateLimit({
   windowMs: 60_000,
-  max: 300,
+  max: 600,
   keyGenerator: porVisitante,
   standardHeaders: true,
   legacyHeaders: false,
@@ -264,15 +265,16 @@ const pagoLimit = rateLimit({
 // «¿Cómo va mi pago?»: la página pregunta cada 2 s, hasta 30 veces. Aparte, para que quien espera su SPEI no le quite a otro el abrir su liga.
 const estadoDelPagoLimit = rateLimit({
   windowMs: 60_000,
-  max: 900,
+  max: 1800,
   keyGenerator: porVisitante,
   standardHeaders: true,
   legacyHeaders: false,
   message: muchoMovimiento,
 })
 // 🔴 Quien prueba tarjetas robadas: en las rutas donde viaja una tarjeta cuenta SÓLO lo que no se cobró, con un cupo para todas. 50 en 10
-// minutos son los mismos 5 por minuto de `writeLimit`. Un pago bueno ocupa un lugar mientras el banco contesta y luego lo regresa. Mercado
-// Pago contesta 201 aunque el banco diga que no: el controlador lo marca en `sinCobrar`. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
+// minutos son los mismos 5 por minuto de `writeLimit`. Un pago bueno ocupa un lugar mientras el banco contesta y luego lo regresa; lo que este
+// mismo tope frenó también, para no alargarle el castigo a toda la red. Mercado Pago contesta 201 aunque el banco diga que no: el controlador lo
+// marca en `sinCobrar`. SPEI y OXXO no llevan tarjeta. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
 const tarjetasSinCobrarLimit = rateLimit({
   windowMs: 10 * 60_000,
   max: 50,
@@ -280,7 +282,8 @@ const tarjetasSinCobrarLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  requestWasSuccessful: (_req, res) => res.statusCode < 400 && !res.locals.sinCobrar,
+  requestWasSuccessful: (_req, res) => (res.statusCode < 400 && !res.locals.sinCobrar) || res.statusCode === 429,
+  skip: req => req.path.endsWith('/mp-pay') && !req.body?.token && ['oxxo', 'clabe'].includes(req.body?.paymentMethodId),
   message: { ...muchoMovimiento, message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.' },
 })
 // Cada recibo manda un WhatsApp o un correo a donde diga quien pagó: el tope es por PAGO, para que uno solo no sirva para mandar muchos.

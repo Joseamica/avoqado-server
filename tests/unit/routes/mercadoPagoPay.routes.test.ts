@@ -166,6 +166,7 @@ describe('varias personas pagan desde el mismo WiFi', () => {
   const desde = (ip: string, metodo: 'get' | 'post', ruta: string, body?: object) =>
     request(app)[metodo](`/api/v1/public${ruta}`).set('CF-Connecting-IP', ip).send(body)
   const liga = '/payment-links/link1'
+  const spei = { ...valid, token: undefined, paymentMethodId: 'clabe' }
   const recibo = (ip: string, sessionId: string) => desde(ip, 'post', `${liga}/send-receipt-email`, { sessionId, email: 'ana@example.com' })
 
   it.each([
@@ -177,16 +178,27 @@ describe('varias personas pagan desde el mismo WiFi', () => {
       const abrir = base === liga ? liga : '/venues/venue1/checkout-info'
       for (let persona = 0; persona < 25; persona++) {
         expect((await desde(ip, 'get', abrir)).status).toBe(200)
-        // La página prepara el pago con cada dígito del importe ($8, $85, $850, $8500) y otra vez con la propina.
-        for (const amount of [8, 85, 850, 8500]) expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount })).status).toBe(201)
-        expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 8500, tipAmount: 850 })).status).toBe(201)
-        expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
+        // La página prepara el pago con cada dígito del importe y de la propina: $1,250.75, 10 %, «Otro» y $49.25 son 12.
+        for (const amount of [1, 12, 125, 1250, 1250.7, 1250.75])
+          expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount })).status).toBe(201)
+        for (const tipAmount of [125.08, undefined, 4, 49, 49.2, 49.25])
+          expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 1250.75, tipAmount })).status).toBe(201)
+        expect((await desde(ip, 'post', `${base}/mp-pay`, spei)).status).toBe(201)
         // «Pago pendiente» pregunta cada 2 s, 30 veces, y no le quita a los demás el abrir su liga.
         for (let i = 0; i < 30; i++) expect((await desde(ip, 'get', `${base}/session/cs-1`)).status).toBe(200)
       }
     },
     30_000,
   )
+
+  it('una transferencia no lleva tarjeta: ni gasta del cupo de las rechazadas ni la frena', async () => {
+    const ip = '198.51.100.8'
+    mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
+    for (let i = 0; i < 60; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, spei)).status).toBe(201)
+    for (let i = 0; i < 50; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+    expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(429)
+    expect((await desde(ip, 'post', `${liga}/mp-pay`, spei)).status).toBe(201)
+  })
 
   it('25 pagos buenos al mismo tiempo pasan aunque en esa red ya hubiera 20 tarjetas rechazadas', async () => {
     const ip = '198.51.100.7'
@@ -208,11 +220,12 @@ describe('varias personas pagan desde el mismo WiFi', () => {
     mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockVenuePay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockCharge.mockRejectedValue(Object.assign(new Error('Tarjeta rechazada'), { statusCode: 400 }))
+    // Decir «clabe» donde sí viaja una tarjeta no la saca de la cuenta.
     // Las tres puertas gastan del mismo cupo: cambiar de puerta no da otros 50.
     for (let i = 0; i < 50; i++) {
       if (i % 3 === 0) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
       if (i % 3 === 1) expect((await desde(ip, 'post', '/venues/venue1/checkout/mp-pay', valid)).status).toBe(201)
-      if (i % 3 === 2) expect((await desde(ip, 'post', `${liga}/charge`, { sessionId: 'cs-1' })).status).toBe(400)
+      if (i % 3 === 2) expect((await desde(ip, 'post', `${liga}/charge`, { sessionId: 'cs-1', paymentMethodId: 'clabe' })).status).toBe(400)
     }
     mockLinkPay.mockClear()
     const frenado = await desde(ip, 'post', `${liga}/mp-pay`, valid)
