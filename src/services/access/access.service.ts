@@ -14,7 +14,7 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
-import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { esDeFabrica, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
 import { accesoPorFuncion, apagadosAlPuesto, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
@@ -260,7 +260,7 @@ export async function getUserAccess(
   )
 
   const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
-  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || (!!customPerms && !customPerms.fabricaConContacto))
+  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || (!!customPerms && !esDeFabrica(customPerms)))
 
   // Resolve white-label module with organization-level inheritance
   // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled (`moduloDeMarcaBlanca`)

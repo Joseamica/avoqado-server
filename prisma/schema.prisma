@@ -1984,6 +1984,8 @@ model VenueRolePermission {
   /// dato se separó en su propia casilla (hz:e255fb63:D1). `exactPermissions` no se lee mientras esté en `true`; guardar o restablecer
   /// el puesto la apaga.
   fabricaConContacto Boolean @default(false)
+  /// Lo mismo para «Ver costos y márgenes», que se separó después: van aparte porque un negocio creado entre los dos cambios nunca tuvo lo primero.
+  fabricaConCostos   Boolean @default(false)
 
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
