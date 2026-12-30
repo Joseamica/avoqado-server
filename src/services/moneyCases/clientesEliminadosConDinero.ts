@@ -3,7 +3,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { SQL_NO_ES_COBRO_DEL_MOMENTO } from '@/services/shared/porCobrar'
-import { SQL_NO_ES_CITA_EN_CERO } from '@/services/reservation/loYaPagadoDeLaReserva'
+import { SQL_NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { abrirCasos } from './abrirCasos'
 
 /**
@@ -66,7 +66,7 @@ export async function abrirCasosDeClientesEliminadosConDineroEn(db: Pick<Prisma.
             WHERE o."venueId" = c."venueId"
               AND (o."customerId" = c.id OR EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id AND oc."customerId" = c.id))
               AND o."paymentStatus" IN ('PENDING', 'PARTIAL') AND o.status NOT IN ('CANCELLED', 'DELETED')
-              AND ${SQL_NO_ES_COBRO_DEL_MOMENTO} AND ${SQL_NO_ES_CITA_EN_CERO}) AS cuentas,
+              AND ${SQL_NO_ES_COBRO_DEL_MOMENTO} AND ${SQL_NO_ES_CITA_YA_PAGADA}) AS cuentas,
          (SELECT SUM(o."remainingBalance") FROM "Order" o
             WHERE o."venueId" = c."venueId"
               AND (o."customerId" = c.id OR EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id AND oc."customerId" = c.id))

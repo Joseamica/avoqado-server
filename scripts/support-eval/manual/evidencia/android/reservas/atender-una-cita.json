@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "639c764d6c41472d621b64f20f70b1d4633a5637",
+  "sourceRef": "dedd4b4cebeb6607fecd316ab54ed3a36c92b64f",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -292,7 +292,7 @@
     {
       "ruta": "Problema (D14): texto exacto al cobrar como venta nueva una reserva con anticipo",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
-      "linea": 75
+      "linea": 78
     },
     {
       "ruta": "Problema (D14): el POS lo recibe como 409 al crear la venta ligada a la reserva",
@@ -632,7 +632,7 @@
     {
       "ruta": "Problemas: esa cuenta no sale en «Abiertas» ni en «Pendientes» y no cuenta como abierta en el «Cierre del día»",
       "archivo": "avoqado-server/src/services/reservation/loYaPagadoDeLaReserva.ts",
-      "linea": 52
+      "linea": 60
     }
   ],
   "aparato": {

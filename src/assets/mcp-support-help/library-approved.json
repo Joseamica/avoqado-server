@@ -147,7 +147,7 @@
       "requiredPermissions": []
     },
     "android/clientes/vender-un-paquete-de-clases": {
-      "sha256": "fb468d533ae2aef5e9082890b5d70a0e6a5c6f467e52f19cea6200f1283981ba",
+      "sha256": "95ea78301a96315cf7bba3e6f11b52bba196600f6655451a8e91dec74d72d1f3",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "72ac445f26166c015182156dd08947250fc4843a378968129945710054efe09c",
+      "sha256": "49c449f9da720fe45b7d0c17a47084661887101f42d2bc2ef64e09dcac1b847c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "ff87e700c291f60fcbfeb2cff3e4dc2f4ed7d83d89c73469d8cbeaf5f0392269",
+      "sha256": "ce22a5fdd1bd757e82cfa46a4a0ba29c5201db8a5475df6e9d065a7d5e4490c9",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -414,7 +414,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "1a0ad37874cb3072975690db787928aa615f885f3e3240428fc7dbca62f76de2",
+      "sha256": "6092cb3e9e916bb4475827ee696b7fab7826f94ad5a0b8ccca2c4544a911dbf0",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -616,7 +616,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "a5ee8d1b92d2530f8dae1657d9b9143e1de2a30aec7abdd2e387e7a4ce2b11e5",
+      "sha256": "4b257117453af86500e8fdf48eae7a17bdbeaed3cb06e9da7a84523125f86cf2",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "08ae8434c8bf082f46bfc63565e70dc1a48aa22c4ab61f3f66ef77be40c1e3ef",
+      "sha256": "ac84d9480de4daedc420914917e66a06ac81f2e2c6d8fe2976a1af069562cbd1",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2534,7 +2534,7 @@
       "requiredPermissions": []
     },
     "windows/clientes/vender-un-paquete-de-clases": {
-      "sha256": "af7deda2939c19bac0928efb574d246d30d895b0ed5e7533bccbdad344c360cf",
+      "sha256": "c963af252d99a17f6eb10960b5ba99d2767c11bba303c03705836b2a89af244c",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -2562,7 +2562,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "52af75b1b6fa65472fab4d64c5f8f73d718fa074ce46e2e6219885e17525ed84",
+      "sha256": "7aa1d9a79d5c55acfc00d278b68451a027e659a7ae30660434369b20a8659c5e",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2598,7 +2598,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "cd16cf665f79419cb2d0b88a057d4d08d6d7ca0c815d42c2b1abd65fd1b1ddb9",
+      "sha256": "f3096d13d20cc907c8bf35fb0ddb1c53e9f2fb887ca037e6ae541955629219dc",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2807,7 +2807,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "362ded1f4d0afc4992e285393d2dab98074241681a89805540528cbede57ed61",
+      "sha256": "9058c020498cec0ae6ff991e45c903012e349fd9805095f8796899f5f225a6f4",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -3027,7 +3027,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "3f72f42575b88ee3fd0ccb100a3814db555fab2495262c980cd8791d3e1e9f44",
+      "sha256": "ecef15f3fc877256ed3467ba471559a5bc40a60fd25d39c0d9c2080b2643b366",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -3086,7 +3086,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "a43fb340e32cfcb5b2c9e8ea52bf8bbb78512fb065fb2d0860203f830b715df3",
+      "sha256": "2f512f1cb9ca49990e02d17d90f7a89ca175284ccd0384a3e05cca6b7573fdd0",
       "requiredPermissions": [
         "reservations:update"
       ],
