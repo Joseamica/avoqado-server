@@ -28,7 +28,7 @@ import {
   type SalidaOlvidadaCerrada,
 } from '@/services/shared/salidaOlvidada'
 import { marcaCreible } from '@/services/shared/horaRealDelAparato'
-import { guardarLoQueDicen, rehacerDescansos } from '@/services/shared/toquesDeDescanso'
+import { alEntrar, guardarLoQueDicen, rehacerDescansos } from '@/services/shared/toquesDeDescanso'
 import { resolverHoraDelCelular } from './horaDelCelular'
 
 /** La sucursal de la dirección y la persona del token. */
@@ -248,8 +248,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
       },
       select: { id: true },
     })
-    // Lo que marcó de sus descansos y subió antes que esta entrada la estaba esperando; y el turno de antes acaba aquí.
-    await rehacerDescansos(tx, q, [new Date(hora.getTime() - 1), hora])
+    await alEntrar(tx, q, hora)
     return { timeEntryId: creada.id, repetida: false, hora: hora.toISOString() }
   })
   anotarCierres(cerradas)

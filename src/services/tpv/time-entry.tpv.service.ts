@@ -4,7 +4,7 @@ import { assertFotoNoPrivada } from '../dashboard/fotoDeEntrada'
 import { conCandadoDeEntrada } from './candadoDeEntrada'
 import { cerrarEntrada } from '../mobile/time-entry.mobile.service'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
-import { sinRegreso } from '../shared/toquesDeDescanso'
+import { alEntrar, sinRegreso } from '../shared/toquesDeDescanso'
 import { TimeEntryStatus } from '@prisma/client'
 import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
 
@@ -199,7 +199,7 @@ export async function clockIn(params: ClockInParams) {
     }
 
     // Create new time entry with photo and GPS data
-    return tx.timeEntry.create({
+    const creada = await tx.timeEntry.create({
       data: {
         staffId,
         venueId,
@@ -224,6 +224,8 @@ export async function clockIn(params: ClockInParams) {
         breaks: true,
       },
     })
+    await alEntrar(tx, { venueId, staffId }, creada.clockInTime)
+    return creada
   })
 
   return timeEntry

@@ -26,6 +26,7 @@ interface Quien {
 
 const MINUTO = 60_000
 const HORA = 60 * MINUTO
+const POR_PAGINA = 1000
 const delMinuto = (ms: number) => Math.floor(ms / MINUTO) * MINUTO
 
 const DEL_TOQUE = {
@@ -177,13 +178,20 @@ function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
  */
 async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuardados?: string): Promise<Toque[]> {
   const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - HORA)
-  // ponytail: un turno que nadie cierra en meses pasaría de aquí; si algún día pasa, leer sólo desde su último descanso.
-  const toques = await tx.toqueDeDescanso.findMany({
-    where: { ...q, hora: { gte: desde } },
-    orderBy: { hora: 'asc' },
-    take: 5000,
-    select: DEL_TOQUE,
-  })
+  // Por páginas: si se dejara fuera un regreso, su descanso se alargaría hasta la salida.
+  const toques: Toque[] = []
+  for (let cursor: string | undefined; ; ) {
+    const pagina = await tx.toqueDeDescanso.findMany({
+      where: { ...q, hora: { gte: desde } },
+      orderBy: [{ hora: 'asc' }, { llave: 'asc' }],
+      take: POR_PAGINA,
+      ...(cursor ? { cursor: { llave: cursor }, skip: 1 } : {}),
+      select: DEL_TOQUE,
+    })
+    toques.push(...pagina)
+    if (pagina.length < POR_PAGINA) break
+    cursor = pagina[pagina.length - 1].llave
+  }
   const hay = new Set(toques.map(t => t.llave))
   const faltan = turnos.filter(t => t.id !== yaGuardados).flatMap(t => toquesQueFaltan(t, hay))
   if (faltan.length) await tx.toqueDeDescanso.createMany({ data: faltan.map(t => ({ ...q, ...t })), skipDuplicates: true })
@@ -336,7 +344,11 @@ export async function rehacerDescansos(
   return { turno, ultimo, renglones: (ultimo && quedan.get(ultimo)) ?? [] }
 }
 
-const POR_PAGINA = 1000
+/**
+ * Va en TODA entrada que marca la persona, en el aparato que sea y después de crearla: los descansos que subieron antes la estaban esperando, y el
+ * turno anterior acaba aquí. Con el candado de la persona ya tomado.
+ */
+export const alEntrar = (tx: Tx, q: Quien, entrada: Date) => rehacerDescansos(tx, q, [new Date(+entrada - 1), entrada])
 
 /** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (de cada descanso, sólo lo que cae dentro). */
 async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {

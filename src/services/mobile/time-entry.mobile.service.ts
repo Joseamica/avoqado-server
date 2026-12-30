@@ -14,6 +14,7 @@ import { assertFotoNoPrivada, decodificarSelfie, guardarSelfieDeEntrada, negocio
 import { deletePrivateFile } from '../privateStorage.service'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
+import { alEntrar } from '../shared/toquesDeDescanso'
 import { logAction } from '../dashboard/activity-log.service'
 import { getRoleDisplayName } from '../dashboard/venueRoleConfig.dashboard.service'
 import logger from '../../config/logger'
@@ -288,7 +289,7 @@ export async function clockIn(params: ClockInParams) {
     }
 
     // Create time entry
-    return tx.timeEntry.create({
+    const creada = await tx.timeEntry.create({
       data: {
         staffId,
         venueId,
@@ -310,6 +311,8 @@ export async function clockIn(params: ClockInParams) {
         },
       },
     })
+    await alEntrar(tx, { venueId, staffId }, creada.clockInTime)
+    return creada
   }).catch(error => {
     borrarSelfie()
     throw error

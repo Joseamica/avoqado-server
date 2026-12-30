@@ -21,7 +21,9 @@ import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.se
 import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
 import { sinRegreso } from '@/services/shared/toquesDeDescanso'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
-import { clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
+import { checarCoachEnKiosco } from '@/services/mobile/kioskCoachClock.service'
+import { clockIn as entrarEnElPos } from '@/services/mobile/time-entry.mobile.service'
+import { clockIn as entrarEnLaPax, clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
@@ -930,6 +932,33 @@ describe('iniciar un descanso sin internet', () => {
     await registrar(sale())
     const [ana] = await lasDeAna()
     expect([ana.breakMinutes, Number(ana.totalHours)]).toEqual([30, 8.5])
+  })
+
+  it('tampoco se pierde un regreso cuando hay miles de toques (Codex, código r2 #6)', async () => {
+    await turno({ clockInTime: alas(9) })
+    await prisma.toqueDeDescanso.createMany({
+      data: Array.from({ length: 4999 }, (_, i) => ({
+        ...{ staffId, venueId, tipo: 'REGRESO' as const, llave: randomUUID() },
+        hora: new Date(+alas(9) + i),
+      })),
+    })
+    const uno = inicia(alas(15))
+    for (const t of [uno, regresa(alas(15, 30), uno.llave), sale()]) await registrar(t)
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.breakMinutes, Number(ana.totalHours)]).toEqual(['360-390', 30, 8.5])
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['la tablet, con su PIN', () => entrarEnElPos({ venueId, pin: PIN })],
+    ['la terminal', () => entrarEnLaPax({ venueId, staffId, pin: PIN })],
+    ['el kiosco', () => checarCoachEnKiosco({ venueId, pin: PIN, actionId: randomUUID() })],
+  ])('el que esperaba su entrada se ve aunque la marque en %s (Codex, código r2 #3)', async (_donde, entrar) => {
+    await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT', totalHours: 3 })
+    const uno = inicia(alas(12, 15)) // en una tablet que no sabía que ya había salido
+    for (const t of [uno, regresa(alas(12, 30), uno.llave)]) expect((await registrar(t)).body.guardado).toBe(true)
+    await entrar()
+    const dicho = (await lasDeAna()).map(x => [renglones(x), x.breakMinutes ?? 0, x.status].join(' '))
+    expect(dicho).toEqual(['195 sin regreso 0 CLOCKED_OUT', ' 0 CLOCKED_IN'])
   })
 
   it('la llave de otra persona o de otra sucursal no se usa', async () => {

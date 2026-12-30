@@ -9,6 +9,12 @@ jest.mock('@/services/shared/salidaOlvidada', () => ({
   anotarSalidaQueNoSeUso: jest.fn().mockResolvedValue(null),
 }))
 
+// Recoge los descansos que subieron antes que la entrada: se prueba contra Postgres (`checadorSinRed.integration.test.ts`).
+jest.mock('@/services/shared/toquesDeDescanso', () => ({
+  ...jest.requireActual('@/services/shared/toquesDeDescanso'),
+  alEntrar: jest.fn(),
+}))
+
 import { prismaMock } from '@tests/__helpers__/setup'
 import { clockIn, clockOut, endBreak, identifyByPin, startBreak } from '@/services/mobile/time-entry.mobile.service'
 
