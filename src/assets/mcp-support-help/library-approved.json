@@ -422,7 +422,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/sello-que-no-se-sumo": {
-      "sha256": "0295a3744dbf4b31b6f9257497d4c3331cb9cd13ab91e51643610cfe6002ade9",
+      "sha256": "f60c33466c7b2a58a0719b18291b02e4b83e91333f5eb24e2fea5a4c8bb5ebbe",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"
@@ -909,7 +909,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-puntos-de-lealtad": {
-      "sha256": "369e7c0c85683acd4e41647d373b6328be7d0cc9727b69d8e7e46ef3ae3a54f4",
+      "sha256": "4ef4ee8136331cf0e89aebbe84b487310a7ff6aa11e16e2473f28c706e11380f",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -2056,11 +2056,11 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "f87ddb20cad66f3b9d3eff9b858be7400803c9906f84c48ad384cfb4bf9e6ee4",
+      "sha256": "e9dfaf7b2208ecfe41759af85517097d80a648457e24c358264ddcfd438a96de",
       "requiredPermissions": []
     },
     "general/se-puede": {
-      "sha256": "0a6c47f2285f2038f34e8fe6d6518f83bf062e7275e1e3eca1694b3e41903d18",
+      "sha256": "3a02f0ae7215c576a6f52f94945599d9659d0df0bbe730caa466134dd0a0f41a",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -2809,7 +2809,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/sello-que-no-se-sumo": {
-      "sha256": "12db99ab858121c5aeb4d6e90895c92436ba79c805931efc5311bc4c19984c46",
+      "sha256": "8949b08a89b8324f7e5338424b77b7f2ebff75a0e53b2e5491cd52b1108fb1ae",
       "requiredPermissions": [],
       "featureCode": "LOYALTY_PROGRAM",
       "gateKind": "FEATURE"

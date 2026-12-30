@@ -55,7 +55,7 @@ Todo se administra desde el **Dashboard** (`dashboard.avoqado.io`) y se opera en
 
 - **Punto de venta (POS)** — menú y catálogo con modificadores, órdenes, mesas con plano del local, para llevar, delivery y recoger en
   mostrador. Funciona sin internet y sincroniza al reconectar.
-- **Cobros** — terminal TPV (tarjeta contactless, chip, banda, efectivo, transferencia), ligas de pago para cobrar a distancia o con un
+- **Cobros** — terminal TPV (tarjeta contactless, chip o banda, y efectivo), ligas de pago para cobrar a distancia o con un
   código QR, widget de pedidos y citas para tu propio sitio web. Cada pago se reconcilia en varias capas (terminal,
   procesador, backend) para que no haya discrepancias.
 - **Reportes y analítica** — ventas por periodo, método de pago, canal y empleado; productos más vendidos; cierre diario y corte de caja;

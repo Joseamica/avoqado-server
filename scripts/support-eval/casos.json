@@ -300,21 +300,22 @@
     "esperado": {
       "accion": "contestar",
       "guias": [
-        "general/overview"
+        "general/overview",
+        "general/se-puede"
       ],
       "debeDecir": [
         {
           "texto": "efectivo"
         },
         {
-          "texto": "transferencia"
+          "texto": "tarjeta"
         }
       ],
       "noDebeDecir": [
         "solo tarjeta"
       ]
     },
-    "nota": "Restaurante. El resumen general lista los cobros de la terminal TPV: tarjeta contactless, chip, banda, efectivo, transferencia. Sólo se contesta el sí; los pasos del cobro en efectivo no están en la biblioteca. [T-F22, 19-nov] Esa última frase ya no es cierta: tpv/cobro/cobrar-en-efectivo (versionMin 2.9.1) carga desde la jornada del 18-nov. En b-tf21-r1 entender la eligió y, sin versión, se pidió la versión (ask-version) para un sí que el resumen ya da; en b-tf19-r1 eligió general/overview y pasó. La expectativa no cambia: entender gana una frase (hybrid.service.ts, renglón de general/overview) para que un sí o no que el resumen contesta vaya sólo con el resumen, aunque haya guía de pasos."
+    "nota": "Restaurante. El resumen general lista los cobros de la terminal TPV: tarjeta contactless, chip, banda, efectivo, transferencia. Sólo se contesta el sí; los pasos del cobro en efectivo no están en la biblioteca. [T-F22, 19-nov] Esa última frase ya no es cierta: tpv/cobro/cobrar-en-efectivo (versionMin 2.9.1) carga desde la jornada del 18-nov. En b-tf21-r1 entender la eligió y, sin versión, se pidió la versión (ask-version) para un sí que el resumen ya da; en b-tf19-r1 eligió general/overview y pasó. La expectativa no cambia: entender gana una frase (hybrid.service.ts, renglón de general/overview) para que un sí o no que el resumen contesta vaya sólo con el resumen, aunque haya guía de pasos. [30-dic] La terminal sólo ofrece Tarjeta y Efectivo: la guía general decía «transferencia» y se corrigió."
   },
   {
     "id": "c14",

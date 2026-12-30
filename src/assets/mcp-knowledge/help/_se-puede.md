@@ -58,6 +58,7 @@ lastVerified: 2026-12-29
 - **¿Puedo recibir vales de despensa (Edenred, Sí Vale, Up)?** Para anotarlos, sí: en **Configuración > Formas de pago**, **Nueva forma de pago**. Avoqado no procesa ese dinero. Para pasar la tarjeta en la terminal, pregunta antes.
 - **¿Me pueden pagar con transferencia?** Sí. En la tablet o la computadora la registras con **Ya pagó de otra forma**. Antes de entregar, revisa en tu banco que llegó: Avoqado sólo la anota.
 - **¿Pueden pagarme con un código QR?** Sí, con tarjeta. Conecta antes Stripe o Mercado Pago, crea una liga en **Ventas > Ligas de Pago** y toca **Compartir** y **Descargar QR**. Tu cliente lo escanea y paga en su celular.
+- **¿La terminal cobra en efectivo o sólo con tarjeta?** Las dos: al cobrar, en **Forma de pago** eliges **Tarjeta** o **Efectivo**. Una transferencia se registra en la tablet o la computadora.
 - **¿Se puede cobrar sin internet?** En efectivo sí: la venta se guarda en el aparato y sube sola cuando vuelve la conexión. Con tarjeta no. Los cupones y los premios también necesitan internet.
 - **¿Se puede dividir la cuenta?** Sí: en partes iguales, por el monto que tú escribas o por producto, si la venta trae varios que se puedan separar. En la pantalla del cobro, toca **Dividir importe**.
 - **¿El cliente puede dejar propina?** Sí. En la caja sale al cobrar si tu negocio tiene prendido **Pedir propina**. En la terminal, prende **Pantalla de Propina** en **Configuración > Configuración de Pago**.
