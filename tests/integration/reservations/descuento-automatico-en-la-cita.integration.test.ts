@@ -82,6 +82,9 @@ const marca = async (extra: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =
       data: { venueId: m.venueId, name: 'Martes de corte', type: 'PERCENTAGE', value: 20, scope: 'ITEM', autoApplyInPos: true, ...extra },
     })
   ).id
+/** El DUEÑO marca «Caja» en un descuento de pesos por pieza. Directo en la base: por el panel todavía no se puede prender. */
+const marcaMonto = (value: number, extra: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =>
+  marca({ type: 'FIXED_AMOUNT', value, ...extra })
 async function cita(productId: string, extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}): Promise<string> {
   const startsAt = new Date(Date.now() + 60 * MINUTO)
   const endsAt = new Date(startsAt.getTime() + 60 * MINUTO)
@@ -122,6 +125,9 @@ const guardada = (id: string) =>
 const enPesos = (d: Prisma.Decimal | null) => d?.toFixed(2)
 /** Subtotal, rebaja, total y lo que falta por cobrar. */
 const dinero = (o: Awaited<ReturnType<typeof guardada>>) => [o.subtotal, o.discountAmount, o.total, o.remainingBalance].map(enPesos)
+/** Qué dice cada fila: su tipo, lo que rebaja por pieza, lo que rebajó y de cuál descuento es. */
+const filas = (o: Awaited<ReturnType<typeof guardada>>) =>
+  o.orderDiscounts.map(d => [d.type, enPesos(d.value), enPesos(d.amount), d.discountId])
 /** RECEPCIÓN toca «Marcar llegada». Lo que dijo el total previsto es lo que cobra la cuenta. */
 async function llega(reservationId: string) {
   const previsto = await prisma.$transaction(tx => totalDeLaLlegada(tx, { venueId: m.venueId, reservationId }))
@@ -130,6 +136,16 @@ async function llega(reservationId: string) {
   const cuenta = await guardada(r.orderId!)
   expect(enPesos(previsto)).toBe(enPesos(cuenta.total))
   return cuenta
+}
+/** De una clase dentro de una hora: la dan de alta con «ya está aquí» y su cuenta nace en ese momento. */
+async function llegaALaClase(productId: string, partySize: number) {
+  const startsAt = new Date(Date.now() + 60 * MINUTO)
+  const endsAt = new Date(startsAt.getTime() + 60 * MINUTO)
+  const clase = await prisma.classSession.create({
+    data: { venueId: m.venueId, productId, startsAt, endsAt, duration: 60, capacity: 10, status: 'SCHEDULED' },
+  })
+  const { orderId } = await addAttendee(m.venueId, clase.id, { guestName: 'Ana', partySize, checkInImmediately: true } as never, m.owner)
+  return guardada(orderId!)
 }
 const usos = async (id: string) => (await prisma.discount.findUnique({ where: { id } }))?.currentUses
 
@@ -232,26 +248,88 @@ describe('🔴 la cuenta de la cita nace con el descuento que toca a la hora de 
   it('una clase con «ya está aquí» también, con la hora de la clase', async () => {
     const yoga = await servicio(250, { type: 'CLASS' })
     const id = await marca({ targetItemIds: [yoga], ...LA_CITA() })
-    const startsAt = new Date(Date.now() + 60 * MINUTO)
-    const clase = await prisma.classSession.create({
-      data: {
-        venueId: m.venueId,
-        productId: yoga,
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + 60 * MINUTO),
-        duration: 60,
-        capacity: 10,
-        status: 'SCHEDULED',
-      },
-    })
-    const { orderId } = await addAttendee(
-      m.venueId,
-      clase.id,
-      { guestName: 'Ana', partySize: 1, checkInImmediately: true } as never,
-      m.owner,
-    )
-    expect(dinero(await guardada(orderId!))).toEqual(['250.00', '50.00', '200.00', '200.00'])
+    expect(dinero(await llegaALaClase(yoga, 1))).toEqual(['250.00', '50.00', '200.00', '200.00'])
     expect(await usos(id)).toBe(1)
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · «$50 menos» en cada servicio de la cita', () => {
+  const QUINCE_MENOS = { type: 'FIXED_AMOUNT', value: 15 } as const
+
+  it('Corte de $300: nace en $250, con su fila en pesos, su liga y un uso', async () => {
+    const corte = await servicio(300)
+    const id = await marcaMonto(50, { targetItemIds: [corte], ...LA_CITA() })
+    const cuenta = await llega(await cita(corte))
+
+    expect(dinero(cuenta)).toEqual(['300.00', '50.00', '250.00', '250.00'])
+    const [renglon] = cuenta.items
+    expect([renglon.unitPrice, renglon.total, renglon.discountAmount].map(enPesos)).toEqual(['300.00', '300.00', '50.00'])
+    expect(renglon).toMatchObject({ appliedDiscountId: id, isCortesia: false })
+    expect(filas(cuenta)).toEqual([['FIXED_AMOUNT', '50.00', '50.00', id]])
+    expect(cuenta.orderDiscounts[0]).toMatchObject({
+      name: 'Martes de corte',
+      isAutomatic: true,
+      isManual: false,
+      isComp: false,
+      usoContado: true,
+      appliedById: null,
+      appliedToItemIds: [renglon.id],
+      reparto: { alcance: 'DIRIGIDO', espejo: true, renglones: { [renglon.id]: 5000 } },
+    })
+    expect(await usos(id)).toBe(1)
+  })
+
+  it('un servicio de $8 con «$10 menos»: la cuenta nace en un centavo, nunca desaparece la venta', async () => {
+    const id = await marcaMonto(10)
+    const cuenta = await llega(await cita(await servicio(8)))
+    expect(dinero(cuenta)).toEqual(['8.00', '7.99', '0.01', '0.01'])
+    expect(filas(cuenta)).toEqual([['FIXED_AMOUNT', '10.00', '7.99', id]])
+    expect(await usos(id)).toBe(1)
+  })
+
+  it('una clase de $250 para tres: $50 por lugar, en un renglón y un uso', async () => {
+    const id = await marcaMonto(50)
+    const cuenta = await llegaALaClase(await servicio(250, { type: 'CLASS' }), 3)
+    expect(dinero(cuenta)).toEqual(['750.00', '150.00', '600.00', '600.00'])
+    expect(cuenta.items.map(i => [i.quantity, enPesos(i.discountAmount)])).toEqual([[3, '150.00']])
+    expect(filas(cuenta)).toEqual([['FIXED_AMOUNT', '50.00', '150.00', id]])
+    expect(await usos(id)).toBe(1)
+  })
+
+  // Se elige con el precio SIN extras (uno de $0 compite como si costara un centavo); la rebaja va sobre todo lo que se cobra, extra incluido.
+  it.each([
+    [0, '10 % y 20 %: gana el 20 %', [{ value: 10 }, { value: 20 }], ['PERCENTAGE', '20.00', '10.00'], '40.00'],
+    [0, '20 % y «$15 menos»: gana el monto', [{ value: 20 }, QUINCE_MENOS], ['FIXED_AMOUNT', '15.00', '15.00'], '35.00'],
+    [60, '20 % y «$15 menos»: gana el monto', [{ value: 20 }, QUINCE_MENOS], ['FIXED_AMOUNT', '15.00', '15.00'], '95.00'],
+  ] as const)('un servicio de $%d con un extra de $50, con %s', async (precio, _caso, [pierde, gana], fila, total) => {
+    const conExtra = await servicio(precio)
+    const [perdedor, ganador] = [await marca(pierde), await marca(gana)]
+    const id = await cita(conExtra)
+    await prisma.reservationModifier.create({
+      data: { reservationId: id, productId: conExtra, name: 'Tratamiento', quantity: 1, price: 50 },
+    })
+    const cuenta = await llega(id)
+    expect(dinero(cuenta)).toEqual([(precio + 50).toFixed(2), fila[2], total, total])
+    expect(filas(cuenta)).toEqual([[...fila, ganador]])
+    expect([await usos(perdedor), await usos(ganador)]).toEqual([0, 1])
+  })
+
+  // Se elige con el precio al que se le cobra, el más bajo de los dos: a $100 ganaría el 20 % y a $60 gana el monto.
+  it.each([
+    [100, 60, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], 'FIXED_AMOUNT'],
+    [60, 100, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], 'FIXED_AMOUNT'],
+    [100, 100, 'gana el 20 %', ['100.00', '20.00', '80.00', '80.00'], 'PERCENTAGE'],
+  ])('reservó a $%d y hoy cuesta $%d, con 20 %% y «$15 menos»: %s', async (alReservar, hoy, _gana, cuentas, type) => {
+    const corte = await servicio(alReservar)
+    await marca()
+    await marcaMonto(15)
+    await new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
+    const id = await cita(corte)
+    await new Promise(r => setTimeout(r, 15))
+    await prisma.product.update({ where: { id: corte }, data: { price: hoy } })
+    const cuenta = await llega(id)
+    expect(dinero(cuenta)).toEqual(cuentas)
+    expect(cuenta.orderDiscounts.map(d => d.type)).toEqual([type])
   })
 })
 
@@ -282,6 +360,18 @@ describe('🔴 con lo que ya pagó en línea', () => {
       expect(await usos(id)).toBe(rebaja === '0.00' ? 0 : 1)
     },
   )
+
+  it('hz:2eb4740a:D14 · dejó $280 de un Corte de $300 con «$50 menos»: queda en $280 y dice que $30 no cupieron', async () => {
+    const id = await marcaMonto(50)
+    const cuenta = await llega(await cita(await servicio(300), pagado(280)))
+    expect(dinero(cuenta)).toEqual(['300.00', '20.00', '280.00', '0.00'])
+    expect(cuenta.paymentStatus).toBe('PAID')
+    expect(filas(cuenta)).toEqual([['FIXED_AMOUNT', '50.00', '20.00', id]])
+    expect(await usos(id)).toBe(1)
+    const [dicho] = await aplicado(cuenta.id)
+    expect(dicho).toMatchObject({ applied: '280.00', discountNotApplied: '30.00' })
+    expect(dicho).not.toHaveProperty('notApplied')
+  })
 
   it.each([
     // [anticipo, rebaja de cada servicio]
