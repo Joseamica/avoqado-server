@@ -219,6 +219,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     firmaDeAutor: firmarAutorTpv({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, terminalSerialNumber: serialNumber }),
     // hz:47a60776:D2: con ella sube lo que la persona checó en esta terminal, con o sin internet (`time-clock/registrar`), sin volver a pedir su PIN.
     firmaChecador: firmarChecador({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, deviceUid: serialNumber, origen: 'PAX' }),
+    // hz:5930cb52:D1: la terminal recuerda a quien entra y lo deja entrar sin internet. Si esto cambia, el PIN que recuerda ya no es el suyo.
+    pinVersion: `${staffVenue.id}:${staffVenue.pinVersion}`,
 
     // Metadata
     correlationId,

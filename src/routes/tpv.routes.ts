@@ -2912,6 +2912,10 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *                       type: string
  *                       enum: [SUPERADMIN, OWNER, ADMIN, MANAGER, CASHIER, WAITER, KITCHEN, HOST, VIEWER]
  *                       description: Staff member role
+ *                     pinVersion:
+ *                       type: string
+ *                       nullable: true
+ *                       description: "«<id de StaffVenue>:<versión>»; cambia con cada cambio de PIN. null sin fila en la sucursal"
  *                     permissions:
  *                       type: array
  *                       items:
@@ -2963,6 +2967,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         staffId_venueId: { staffId, venueId },
       },
       select: {
+        id: true,
+        pinVersion: true,
         role: true,
         active: true,
         permissionSetId: true,
@@ -2992,7 +2998,7 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
       )
       return res.json({
         success: true,
-        data: { staffId, venueId, role: rolSinMembresia, permissions: permissionsSinMembresia },
+        data: { staffId, venueId, role: rolSinMembresia, permissions: permissionsSinMembresia, pinVersion: null },
       })
     }
     const role = staffVenue.role
@@ -3030,6 +3036,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         role,
         // La terminal instalada busca la cortesía con su nombre viejo; llega sólo si llega el de la ruta (4d).
         permissions: conNombresViejosDeLaTerminal(expandedPermissions),
+        // hz:5930cb52:D1: la misma de la entrada con PIN; si cambió, la terminal olvida el PIN que recuerda de esta persona.
+        pinVersion: `${staffVenue.id}:${staffVenue.pinVersion}`,
       },
     })
   } catch (error) {
