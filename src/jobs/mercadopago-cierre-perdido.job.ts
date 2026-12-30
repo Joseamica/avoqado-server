@@ -25,9 +25,10 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  *
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
- *   0. cobros de una liga que llevan 15 min sin venta (hz:57ef22f9:D4). Si se perdió la respuesta, se le pregunta a MP por la referencia: con
- *      un pago, entra por el punto 1; si no lo hay, no contesta, o fue con Blumon (que no se puede consultar), no se deduce nada y su liga
- *      sigue apartada. Lo que al final de la vuelta siga sin venta abre UN caso de dinero;
+ *   0. cobros que mandó el SERVIDOR (una liga o la página de cobro del negocio) y llevan 15 min sin venta (hz:57ef22f9:D4, hz:3e3883b6:D4).
+ *      Si se perdió la respuesta, se le pregunta a MP por la referencia: con un pago, entra por el punto 1; si no lo hay, no contesta, o fue
+ *      con Blumon (que no se puede consultar), no se deduce nada y, si es de una liga, sigue apartada. Lo que al final de la vuelta siga sin
+ *      venta abre UN caso de dinero;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
  *   2. sesiones con número de pago de MP, sin `Payment`, no reembolsadas (`FAILED`) y sin evento abierto ni desenlace final
@@ -126,8 +127,8 @@ export class MercadoPagoCierrePerdidoJob {
       const opciones = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
 
       // Aparte: si esto falla, lo de siempre (puntos 1 y 2) corre igual.
-      const ligasSinVenta = await this.cobrosDeLigaSinVenta(now, opciones).catch(error => {
-        logger.error('🚨 [MP barrido] Falló la revisión de cobros de liga sin venta', { error })
+      const enDuda = await this.cobrosSinVenta(now, opciones).catch(error => {
+        logger.error('🚨 [MP barrido] Falló la revisión de cobros sin venta', { error })
         return []
       })
 
@@ -290,8 +291,8 @@ export class MercadoPagoCierrePerdidoJob {
         }
       }
 
-      await this.casosDeLasQueSiguenSinVenta(ligasSinVenta, now).catch(error =>
-        logger.error('🚨 [MP barrido] No se pudieron abrir o cerrar los casos de cobros de liga sin venta', { error }),
+      await this.casosDeLasQueSiguenSinVenta(enDuda, now).catch(error =>
+        logger.error('🚨 [MP barrido] No se pudieron abrir o cerrar los casos de cobros sin venta', { error }),
       )
       if (eventos.length > 0) logger.info('[MP barrido] Vuelta terminada', { ...r })
       return r
@@ -314,9 +315,12 @@ export class MercadoPagoCierrePerdidoJob {
     }
   }
 
-  /** 🔴 Qué cobro de liga debe tener un caso abierto: se venció su plazo y sigue sin venta y sin un «no» firme (en Blumon, PROCESSING). */
+  /**
+   * 🔴 Qué cobro debe tener un caso abierto: se venció su plazo y sigue sin venta y sin un «no» firme (en Blumon, PROCESSING). Sólo tienen
+   * plazo los que manda el SERVIDOR: los de una liga y los de la página de cobro del negocio (`reclamarCobro`).
+   */
   private debeTenerCaso(now: Date): Prisma.CheckoutSessionWhereInput {
-    return { paymentLinkId: { not: null }, paymentId: null, status: { notIn: [...COBRO_CON_UN_NO] }, chargeReviewAt: { lt: now } }
+    return { paymentId: null, status: { notIn: [...COBRO_CON_UN_NO] }, chargeReviewAt: { lt: now } }
   }
 
   /**
@@ -349,7 +353,7 @@ export class MercadoPagoCierrePerdidoJob {
   }
 
   /** Punto 0. ponytail: se pregunta en cada vuelta mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
-  private async cobrosDeLigaSinVenta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
+  private async cobrosSinVenta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
     await this.d.retryEntry(() => this.ponerFechaALosDeAntes(now), opciones('mercadopago-cierre-perdido.ligasDeAntes'))
     const pendientes = await this.d.retryEntry(
       () =>
@@ -365,13 +369,13 @@ export class MercadoPagoCierrePerdidoJob {
             chargeReviewAt: true,
             mpPaymentId: true,
             ecommerceMerchantId: true,
-            ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },
+            ecommerceMerchant: { select: { venueId: true, providerMerchantId: true, provider: { select: { code: true } } } },
             paymentLink: { select: { id: true, title: true, venueId: true } },
           },
           orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
           take: LOTE,
         }),
-      opciones('mercadopago-cierre-perdido.ligasSinVenta'),
+      opciones('mercadopago-cierre-perdido.enDuda'),
     )
     const sinRespuesta = pendientes.filter(s => !s.mpPaymentId) // con número, ya lo consulta el punto 1 o el 2
     for (let i = 0; i < sinRespuesta.length; i += A_LA_VEZ) {
@@ -385,7 +389,7 @@ export class MercadoPagoCierrePerdidoJob {
    * quitarles el turno a las demás.
    */
   private async casosDeLasQueSiguenSinVenta(
-    pendientes: Awaited<ReturnType<MercadoPagoCierrePerdidoJob['cobrosDeLigaSinVenta']>>,
+    pendientes: Awaited<ReturnType<MercadoPagoCierrePerdidoJob['cobrosSinVenta']>>,
     now: Date,
   ): Promise<void> {
     await cerrarCobrosYaConfirmados(this.d.prisma, now)
@@ -426,7 +430,7 @@ export class MercadoPagoCierrePerdidoJob {
         skipDuplicates: true,
       })
     } catch (error) {
-      logger.warn('[MP barrido] No se pudo averiguar un cobro sin respuesta; su liga sigue apartada', {
+      logger.warn('[MP barrido] No se pudo averiguar un cobro sin respuesta; se vuelve a preguntar', {
         sessionId: s.sessionId,
         error: error instanceof Error ? error.message : String(error),
       })

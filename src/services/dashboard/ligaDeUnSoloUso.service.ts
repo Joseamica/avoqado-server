@@ -180,10 +180,11 @@ export async function abrirPagoDeStripe(
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
  */
 export async function reclamarCobro(
-  sesion: Pick<CheckoutSession, 'id' | 'sessionId' | 'status' | 'mpPaymentId' | 'metadata' | 'chargeReviewAt'> & { paymentLinkId: string },
+  sesion: Pick<CheckoutSession, 'id' | 'sessionId' | 'status' | 'mpPaymentId' | 'metadata' | 'chargeReviewAt' | 'paymentLinkId'>,
   mp?: { cuenta: string; pudoCobrar: boolean },
 ): Promise<Date> {
   const anotada = cuentaDeMp(sesion.metadata)
+  const enProceso = sesion.paymentLinkId ? PAGO_EN_PROCESO : 'Tu pago sigue en proceso. Espera la confirmación antes de intentar de nuevo.'
   const { marca, motivo } = await withDeadlockRetry(
     async tx => {
       const marca = new Date()
@@ -207,11 +208,11 @@ export async function reclamarCobro(
       // 🔴 Un caso de dinero y un envío en camino nunca coinciden: el mismo envío se repite sólo si alcanza a terminar antes de que venza su
       // plazo. Así quien cierra el caso ve lo definitivo, y repetir no aplaza la revisión ni cobra después de que lo cerraron.
       if (mp?.pudoCobrar && sesion.chargeReviewAt && +sesion.chargeReviewAt <= +marca + ENVIO_COMPLETO_MS + HOLGURA_MS) {
-        throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+        throw new ConflictError(enProceso, 'PAYMENT_IN_FLIGHT')
       }
       const motivo = await porQueNoSeCobra(tx, sesion, !!mp && !!anotada && anotada !== mp.cuenta)
       if (!motivo) return { marca }
-      if (mp?.pudoCobrar) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+      if (mp?.pudoCobrar) throw new ConflictError(enProceso, 'PAYMENT_IN_FLIGHT')
       if (!mp) throw new ConflictError(motivo, 'PAYMENT_NOT_CHARGED') // Blumon: su sesión queda como estaba, con la tarjeta ya capturada
       await tx.checkoutSession.update({ where: { id: sesion.id }, data: { status: 'CANCELLED', cancelledAt: marca } })
       return { marca, motivo }
@@ -238,15 +239,16 @@ async function quienLaOcupa(tx: TxConReintento, linkId: string, cobros: number, 
 
 async function porQueNoSeCobra(
   tx: TxConReintento,
-  sesion: { id: string; paymentLinkId: string },
+  sesion: { id: string; paymentLinkId: string | null },
   otraCuentaDeMp: boolean,
 ): Promise<string | undefined> {
+  // Repetir en la cuenta nueva un envío que ya salió a la anterior sería un cobro nuevo.
+  const otraCuenta = otraCuentaDeMp ? 'El negocio cambió su cuenta de cobro. Vuelve a abrir esta página para pagar.' : undefined
+  if (!sesion.paymentLinkId) return otraCuenta // la página de cobro del negocio no aparta nada
   const liga = await tomarLiga(tx, sesion.paymentLinkId)
   if (!liga || liga.status === 'ARCHIVED' || liga.status === 'PAUSED') return LIGA_NO_DISPONIBLE
   const ocupada = liga.isReusable ? undefined : await quienLaOcupa(tx, sesion.paymentLinkId, liga.paymentCount, sesion.id)
-  if (ocupada) return ocupada
-  // Repetir en la cuenta nueva un envío que ya salió a la anterior sería un cobro nuevo.
-  return otraCuentaDeMp ? 'El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.' : undefined
+  return ocupada ?? otraCuenta
 }
 
 /** La cuenta de Mercado Pago con la que se abrió el pago. Se anota al abrirlo y nunca se reescribe. */

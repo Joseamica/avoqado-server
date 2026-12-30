@@ -236,11 +236,15 @@ export const ClassLayoutConfigSchema = z.object({
     .refine(spots => spots.some(spot => spot.enabled), { message: CLASS_LAYOUT_SIN_LUGARES }),
 })
 
+// De puros espacios sale sin nombre en la caja (hz:e8fc64b1:D6). No se recorta: en una variante contaría como cambiar un dato del padre.
+export const NOMBRE_DE_PRODUCTO_OBLIGATORIO = 'El nombre del producto es obligatorio'
+export const nombreDeProducto = z.string().regex(/\S/, NOMBRE_DE_PRODUCTO_OBLIGATORIO)
+
 // Base object — shared between Create and Update (allows .partial())
 export const ProductBodyBase = z.object({
   sku: z.string().trim().regex(SKU_REGEX, SKU_FORMAT_MESSAGE),
   gtin: z.string().max(GTIN_MAX_LENGTH).optional().nullable(),
-  name: z.string().min(1, 'El nombre del producto es obligatorio').max(255),
+  name: nombreDeProducto.max(255, 'El nombre del producto no puede pasar de 255 letras'),
   description: z.string().optional().nullable(),
   // Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; el servicio la limpia y reusa la forma que ya usa el
   // negocio (`resolverMarca`). Sin esta línea Zod haría strip del campo y la marca nunca se guardaría.
@@ -377,6 +381,8 @@ export const UpdateProductSchema = z.object({
     // Versión que el panel obtuvo en su paso anterior (asistente de producto): si cambió en medio, 409 PRODUCT_CHANGED. Opcional.
     .extend({
       expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
+      // «Guardar de todas formas» tras el 409 LUGARES_RESERVADOS: la `huella` de las reservas que aceptó dejar sin su lugar del mapa.
+      lugaresReservadosVistos: z.string().max(64).optional(),
       // Con qué forma de venta se vio el precio que viaja (por kilo o por pieza): si ya es otra, el mismo 409. Opcional.
       expectedSoldByWeight: z.boolean({ invalid_type_error: 'La forma de venta esperada no es válida' }).optional(),
       // Con qué método de inventario se vio (null = sin inventario): si ya es otro, el mismo 409. Opcional.
@@ -785,7 +791,7 @@ export const ImportMenuSchema = z.object({
         slug: z.string().min(1),
         products: z.array(
           z.object({
-            name: z.string().min(1),
+            name: nombreDeProducto,
             sku: z.string().min(1),
             gtin: z.string().max(GTIN_MAX_LENGTH).optional(),
             price: z.number().nonnegative(),
@@ -832,10 +838,12 @@ export const ImportMenuSchema = z.object({
                   allowMultiple: z.boolean(),
                   minSelections: z.number().nonnegative(),
                   maxSelections: z.number().nonnegative().nullable(),
+                  allowRepeat: z.boolean().optional(), // ausente = no se toca (hz:e8fc64b1:D9)
                   modifiers: z.array(
                     z.object({
                       name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
+                      maxQuantity: z.number().int().min(1).max(99).nullable().optional(),
                     }),
                   ),
                 }),

@@ -22,6 +22,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
   prismaMock.reservation.count.mockResolvedValue(0 as any)
+  prismaMock.checkoutSession.count.mockResolvedValue(0 as any)
 })
 
 it('con cobros de pedidos en línea → rechazo claro que los nombra, sin borrar', async () => {
@@ -78,5 +79,16 @@ it('G1: cuenta las reservaciones del canal con la misma función que el panel �
   })
   expect(r.status).toHaveBeenCalledWith(400)
   expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('3 reservación(es)') }))
+  expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+})
+
+// hz:3e3883b6:D4: contar y borrar por separado dejaba un hueco: un pago abierto en medio se iba con el canal.
+it('🔴 una clienta abre su pago justo después de la revisión → 400, sin borrar', async () => {
+  prismaMock.ecommerceMerchant.findUnique.mockResolvedValue(merchant(0) as any)
+  prismaMock.checkoutSession.count.mockResolvedValueOnce(1 as any)
+  const r = res()
+  await deleteEcommerceMerchant({ params: { id: 'm1' }, headers: {} } as any, r)
+  expect(r.status).toHaveBeenCalledWith(400)
+  expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: expect.stringContaining('sesión(es) de checkout') }))
   expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
 })

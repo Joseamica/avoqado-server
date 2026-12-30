@@ -50,6 +50,8 @@ const SE_REINTENTAN = new Set([
   'DESCANSO_NO_ENCONTRADO',
   'CHECADA_EN_PROCESO',
 ])
+/** Definitivo, pero la salida que cerró su turno ya lo dejó en la bitácora. */
+const YA_ANOTADA = 'ENTRADA_REPETIDA'
 
 /** La firma con que ESTE aparato subirá las checadas de la persona que se acaba de identificar; sólo si ya está registrado en la sucursal. */
 export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUid: string | undefined): Promise<string | undefined> {
@@ -138,7 +140,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
               skipReason: v.skipReason,
             },
             llegada,
-            { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined },
+            { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined, entradasSinConfirmar: v.entradasSinConfirmar ?? undefined },
           )
         case 'INICIO_DESCANSO':
         case 'FIN_DESCANSO':
@@ -148,7 +150,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     const quedo = await guardar()
     return { ...quedo, ahora: await comoQuedo(q) }
   } catch (error) {
-    if (error instanceof AppError && error.statusCode < 500 && !SE_REINTENTAN.has(error.code ?? '')) {
+    if (error instanceof AppError && error.statusCode < 500 && error.code !== YA_ANOTADA && !SE_REINTENTAN.has(error.code ?? '')) {
       await logAction({
         staffId: q.staffId,
         venueId,

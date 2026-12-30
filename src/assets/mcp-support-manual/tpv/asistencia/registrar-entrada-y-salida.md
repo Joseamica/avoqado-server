@@ -40,7 +40,7 @@ La tarjeta de asistencia sale arriba del inicio cuando el negocio pide registrar
 - Si aparece «Registra tu entrada» en los botones del inicio, haz el paso 1. Si ya la registraste en la tablet o la computadora, los botones se prenden solos en unos 15 segundos; si no cambian, desliza hacia abajo el inicio. Si dicen «Cargando…», espera unos segundos.
 - Si la terminal pide una foto, toca *Tomar Foto*, toma la foto y toca *Confirmar y Continuar*.
 - Si dice *guardada* o *Por enviar: se manda sola.*, ya quedó en la terminal con su hora: no la registres otra vez.
-- Si arriba de la tarjeta sale un recuadro rojo con *no se registró*, lee el motivo, toca *Entendido* y pídele a tu gerente que la corrija en Asistencia.
+- Si arriba de la tarjeta sale un recuadro rojo con *no se registró*, lee el motivo, toca *Entendido* y pídele a tu gerente que la corrija en Asistencia. Si el motivo es *Ya tenías una entrada abierta*, no falta nada: tu turno ya estaba registrado.
 - Si dice *esta terminal necesita internet la primera vez que checas en ella*, conéctala y toca *Reintentar*. Si dice *Tu PIN ya cambió*, sal y vuelve a entrar con el nuevo.
 - Si marcaste tu salida sin querer, registra tu entrada otra vez y avísale a tu gerente.
 - Si estás en descanso, la tarjeta dice *EN DESCANSO* y, si el negocio pide la entrada, los botones de venta salen apagados con «Estás en descanso». Si ya regresaste, toca *Terminar descanso* en el *Reloj checador* de la tablet o la computadora. Si ya te vas, toca *Registrar salida*; con eso termina tu descanso.

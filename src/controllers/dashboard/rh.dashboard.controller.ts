@@ -47,7 +47,7 @@ export const end = h(req =>
  * Impersonación: el mismo override que arma verifyAccess.middleware.ts. Sin él, un SUPERADMIN que impersona un rol
  * recuperaría su bypass y vería tasas personales que ese rol no puede ver (Codex r2-B1).
  */
-function overrideDeImpersonacion(req: Request) {
+export function overrideDeImpersonacion(req: Request) {
   const a = (req as any).authContext
   if (!a?.isImpersonating || !a.impersonation) return undefined
   return {

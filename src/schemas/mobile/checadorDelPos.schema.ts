@@ -22,6 +22,11 @@ const checadaDelPosBodySchema = z
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
     // En una SALIDA que nombra su turno por `timeEntryId`: la entrada que la persona tocó justo antes en ese mismo aparato (`DelPos.entradaDeAntes`).
     entradaDeAntes: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
+    // En una SALIDA: todas las entradas que tocó ahí antes y que ese aparato sigue sin dar por registradas (`DelPos.entradasSinConfirmar`).
+    entradasSinConfirmar: z
+      .array(z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }))
+      .max(50, { message: 'Son demasiadas entradas sin confirmar.' })
+      .nullish(),
     descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el descanso que la caja conoce: su id, o la llave con que lo pidió
     // La app entiende «guardado: true» sin turno: su toque de descanso espera en el SERVIDOR a que suba la entrada (hz:47a60776:D7).
     sinEsperar: z.boolean().optional(),

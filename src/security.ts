@@ -61,6 +61,11 @@ export interface AuthContext {
   /** `'POS'` si la petición viene con sesión del POS móvil (marca firmada en el token). Ausente en el dashboard. */
   origen?: 'POS'
   /**
+   * La petición es del panel web (hz:e255fb63:D1): firmada por `jwt.service` (con `jti`) y sin marca de la caja, de terminal ni de «Ver como».
+   * Una terminal vieja puede no traer su serie; el `jti` la distingue. No es un claim: activar cobros rechaza cualquier `origen` nuevo.
+   */
+  esDelPanel?: true
+  /**
    * Cuándo se emitió el token de esta petición, en ms (`emitidoMs` firmado o, si no, el `iat`). Lo necesita lo que EMITE
    * tokens nuevos a partir de la sesión en curso: si hubo un corte de sesiones después, no puede reabrirla (terminar el
    * alta, Codex r2).
@@ -313,6 +318,10 @@ export function protectRoute(allowedRoles: StaffRole[]) {
   }
 }
 
+/** Un token de la sesión del panel web (ver `AuthContext.esDelPanel`). */
+export const esTokenDelPanel = (t: Pick<AvoqadoJwtPayload, 'jti' | 'origen' | 'terminalSerialNumber' | 'act'>): boolean =>
+  !!t.jti && !t.origen && !t.terminalSerialNumber && !t.act
+
 /**
  * Builds the AuthContext from a verified JWT payload, resolving impersonation
  * semantics when an `act` claim is present.
@@ -360,6 +369,7 @@ export function buildAuthContextFromPayload(jwtPayload: AvoqadoJwtPayload): Auth
     ...(jwtPayload.terminalSerialNumber && { terminalSerialNumber: jwtPayload.terminalSerialNumber }),
     ...(jwtPayload.sid && { sid: jwtPayload.sid }),
     ...(jwtPayload.origen === 'POS' && { origen: 'POS' as const }),
+    ...(esTokenDelPanel(jwtPayload) && { esDelPanel: true as const }),
     ...(emitidoMs !== undefined && { emitidoMs }),
     realUserId,
     realRole,
