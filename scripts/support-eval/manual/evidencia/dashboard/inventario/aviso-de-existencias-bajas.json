@@ -1,0 +1,239 @@
+{
+  "pagina": "dashboard/inventario/aviso-de-existencias-bajas",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1085,
+      "cita": "t('products.lowStock.productsLowStock', { defaultValue: 'productos con stock bajo' })"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 373,
+      "cita": "const threshold = product.lowStockThreshold ?? Number(product.inventory?.minimumStock ?? 10)"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 381,
+      "cita": "const threshold = product.lowStockThreshold ?? 5"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1076,
+      "cita": "onClick={() => setStockFilter(['low'])}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 426,
+      "cita": "t('products.filters.lowStock', { defaultValue: 'Stock bajo' })"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1202,
+      "cita": "label={t('products.filters.stockLabel', { defaultValue: 'Stock' })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 145,
+      "cita": "\"apply\": \"Aplicar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 289,
+      "cita": "\"ingredients\": \"Ingredientes\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/RawMaterials.tsx",
+      "linea": 861,
+      "cita": "{tCommon('edit')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 114,
+      "cita": "\"reorderPoint\": \"Punto de Reorden\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 120,
+      "cita": "\"notifyOnLowStock\": \"Notificar cuando el stock sea bajo\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
+      "linea": 999,
+      "cita": "checked={watch('notifyOnLowStock') ?? true}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 891,
+      "cita": "\"costPerUnitMinimum\": \"El costo por unidad debe ser mayor que 0\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/rawMaterial.service.ts",
+      "linea": 1420,
+      "cita": "if (rawMaterial.currentStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/rawMaterial.service.ts",
+      "linea": 1428,
+      "cita": "if (!existingAlert) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/jobs/nightly-low-stock.job.ts",
+      "linea": 5,
+      "cita": "and sends ONE consolidated email per venue to managers/admins/owners."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/notification.service.ts",
+      "linea": 457,
+      "cita": "in: ['MANAGER', 'ADMIN', 'OWNER'],"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/notification.service.ts",
+      "linea": 510,
+      "cita": "channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/common.json",
+      "linea": 59,
+      "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 77,
+      "cita": "{ to: 'notifications', label: t('hub.items.notifications')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 74,
+      "cita": "\"LOW_INVENTORY\": \"Inventario Bajo\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 182,
+      "cita": "\"IN_APP\": \"Web\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 183,
+      "cita": "\"EMAIL\": \"Correo\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 130,
+      "cita": "\"system\": \"Sistema\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 216
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1042
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "src/pages/Inventory/RawMaterials.tsx",
+      "linea": 851
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 408
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1225
+    },
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "avoqado-server/src/services/access/repartoDePlanes.ts",
+      "linea": 230
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "ruta": "/venues/:slug/inventory/raw-materials",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1052
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/1-productos-franja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/10-coca-en-rojo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/11-cambiar-punto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/12-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/2-filtrados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/2b-filtro-stock.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/3-ingrediente-menu.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/4-editar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/5-minimo-mayor.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/6-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/7-preferencias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/7b-sistema-abierto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/8-campana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/9-liga-del-correo.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el resumen de la noche. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
