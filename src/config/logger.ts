@@ -1,6 +1,7 @@
 import winston from 'winston'
 import path from 'path'
 import { inspect } from 'util'
+import { sinLlaves } from '../observability/errorDeRed'
 import { capturarContextoAlLlamar, contextFormat } from '../observability/logContext'
 
 const { combine, timestamp, printf, colorize, json, splat } = winston.format
@@ -13,6 +14,7 @@ const SIMPLE_LOGGING = process.env.SIMPLE_LOGGING === 'true'
 
 const baseFormat = combine(
   contextFormat(), // FIRST: the fields must exist before json()/printf render the record
+  sinLlaves(), // Antes de splat(), que mezcla el error en la línea: un error de axios trae la llave del negocio (hz:3e3883b6:D3)
   timestamp({ format: 'YYYY-MM-DDTHH:mm:ss.SSSZ' }),
   splat(), // Permite usar logger.info('mensaje %s', variable)
 )
