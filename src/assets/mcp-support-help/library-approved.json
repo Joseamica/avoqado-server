@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "a7693a2a04327b9903169642adcf5648cecdfaf458c58fcf19861687a8c3e440",
+      "sha256": "446764422ba0c78693ebae6946178274efc685f9b2dd9ea78aafce429ec0e905",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2598,7 +2598,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "0a09b35da63dbc3b1f0253609111ed98c765ba0b3b67b0974699fe1630837deb",
+      "sha256": "2ee2dbd8cfa4e1b5494e6ef69ad4b73aaaa96342a87296340eed848d19ef4a5f",
       "requiredPermissions": [
         "payments:create"
       ]
