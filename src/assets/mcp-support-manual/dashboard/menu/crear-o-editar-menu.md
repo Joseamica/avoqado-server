@@ -13,6 +13,9 @@ keywords:
   - crear menú
   - horario del menú
   - apagar menú
+  - no me deja editar el menú
+  - no sale nuevo menú
+  - sólo puedes ver esta información
 ---
 
 ## Antes de empezar
@@ -30,6 +33,7 @@ Necesitas permiso para ver el menú. Para crear un menú necesitas permiso para 
 
 ## Problemas frecuentes
 
+- Si arriba sale «Sólo puedes ver esta información. Para cambiarla, pídele el permiso a un administrador.», no hay *Guardar cambios* y todo está en gris: a tu puesto le falta el permiso para editar. Si no sale *Nuevo menú*, le falta el de crear. Te los da tu administrador.
 - Sin nombre, *Siguiente* no avanza y sale «Debes ingresar el nombre del menú.»
 - En el paso de los días, *Siguiente* sigue apagado hasta que eliges al menos un día.
 - Si sale «La hora de cierre debe ser al menos una hora después de la hora de inicio.», separa las horas una hora o más, o prende *Disponible todo el día*.
