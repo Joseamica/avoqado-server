@@ -10620,6 +10620,12 @@ router.put(
  *         schema:
  *           type: string
  *         description: D12 (opcional). La `versionApariencia` que leyó el editor; si otra persona cambió la Apariencia, 409 EDITOR_DESACTUALIZADO.
+ *       - in: query
+ *         name: editorDePermisos
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: Con qué editor revierte el panel. Menor que el del SERVIDOR, o sin él ⇒ 409 PANEL_DESACTUALIZADO y no se escribe nada.
  *     responses:
  *       200:
  *         description: Reverted to default permissions
@@ -10630,6 +10636,7 @@ router.delete(
   '/venues/:venueId/role-permissions/:role',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   rolePermissionController.deleteRolePermissions,
 )
 

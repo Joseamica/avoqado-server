@@ -28,8 +28,10 @@ export const panelDesactualizado = () =>
  * recibe «recarga la página del navegador» y no se escribe nada. Cambiar sólo el nombre o el color de un conjunto no toca casillas
  * y pasa. El nombre viejo de la cortesía NO se rechaza aquí: un conjunto que ya lo traía guardado lo devuelve el panel de hoy en su
  * lista (lo rechazaría para siempre, Codex 4d código r4); lo quitan los servicios antes de escribir (`sinNombresQueNoSeGuardan`).
+ * «Revertir» (DELETE, sin cuerpo) lo manda en la dirección: una pestaña de antes no dice lo que ese botón apaga (hz:e255fb63:D1).
  */
 export function exigirEditorDePermisosAlDia(req: Request, _res: Response, next: NextFunction): void {
+  if (req.method === 'DELETE') return next(Number(req.query.editorDePermisos) >= EDITOR_DE_PERMISOS ? undefined : panelDesactualizado())
   const cuerpo = req.body ?? {}
   const listas = [cuerpo.cambios?.marcar, cuerpo.cambios?.desmarcar, cuerpo.permissions, cuerpo.basePermissions].filter(Array.isArray)
   if (cuerpo.cambios === undefined && listas.length === 0) return next()

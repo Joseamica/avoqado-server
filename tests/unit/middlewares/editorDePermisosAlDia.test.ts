@@ -74,6 +74,27 @@ describe('el editor de permisos que guarda debe estar al día', () => {
   })
 })
 
+describe('«Revertir a Predeterminados» también dice con qué editor (hz:e255fb63:D1)', () => {
+  const revertir = (query: Record<string, unknown>) => {
+    const next = jest.fn()
+    exigirEditorDePermisosAlDia({ method: 'DELETE', query } as any, {} as any, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    return next.mock.calls[0][0]
+  }
+
+  it('una pestaña de antes no dice lo que ese botón apaga: recibe «Recarga la página» y no se escribe nada', () => {
+    esRecargar(revertir({ version: 'v1' }))
+    esRecargar(revertir({ version: 'v1', editorDePermisos: String(EDITOR_DE_PERMISOS - 1) }))
+    esRecargar(revertir({ version: 'v1', editorDePermisos: 'x' }))
+    esRecargar(revertir({ version: 'v1', editorDePermisos: ['4', '4'] }))
+  })
+
+  it('el editor de hoy, o uno más nuevo, sí revierte', () => {
+    expect(revertir({ version: 'v1', editorDePermisos: String(EDITOR_DE_PERMISOS) })).toBeUndefined()
+    expect(revertir({ version: 'v1', editorDePermisos: String(EDITOR_DE_PERMISOS + 1) })).toBeUndefined()
+  })
+})
+
 describe('las rutas que guardan casillas lo revisan antes de validar el cuerpo (la validación quita los campos que no conoce)', () => {
   const capasDe = (metodo: string, ruta: string): any[] => {
     const capa = (dashboardRouter as any).stack.find((l: any) => l.route?.path === ruta && l.route.methods[metodo])
@@ -83,6 +104,7 @@ describe('las rutas que guardan casillas lo revisan antes de validar el cuerpo (
 
   it.each([
     ['put', '/venues/:venueId/role-permissions/:role'],
+    ['delete', '/venues/:venueId/role-permissions/:role'],
     ['post', '/venues/:venueId/permission-sets'],
     ['put', '/venues/:venueId/permission-sets/:id'],
   ])('%s %s', (metodo, ruta) => {
