@@ -1089,7 +1089,8 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
     }
     const quedan: string[] = []
     for (const g of dadas) {
-      const siguen = await prisma.orderItem.findMany({ where: { id: { in: g.map(i => mesa.items[i]) } }, select: { id: true }, take: 10 })
+      const porRegalar = { id: { in: g.map(i => mesa.items[i]) }, isCortesia: false } // lo anulado o que ya regaló la tableta, no
+      const siguen = await prisma.orderItem.findMany({ where: porRegalar, select: { id: true }, take: 10 })
       const vivos = g.filter(i => siguen.some(x => x.id === mesa.items[i]))
       if (vivos.length === 0) continue
       await dar(mesa, vivos)
