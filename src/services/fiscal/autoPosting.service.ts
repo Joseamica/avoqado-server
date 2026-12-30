@@ -472,10 +472,12 @@ export async function generatePoliciesForVenue(
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
       // Una devolución sigue el alcance de su VENTA (`originalMethod`), no el medio con que salió el dinero.
       const metodoAlcance = isRefund ? metodoParaAlcanceFiscal(p.method, processorDataDeAjustes.get(p.id)) : p.method
+      const propio = incluirDe(p)
       const venta = ventas.get(p.id)
-      const enAlcance = paymentInFiscalScope(metodoAlcance, incluirDe(p) ?? venta?.incluir, includeCashInAccounting)
-      // hz:42319dbd:D4: de un comercio excluido, la devolución sólo entra a anular una venta que ya está en el libro.
-      const siEstaSuVenta = enAlcance || metodoAlcance === PaymentMethod.CASH ? undefined : venta?.venta
+      const enAlcance = paymentInFiscalScope(metodoAlcance, propio ?? venta?.incluir, includeCashInAccounting)
+      // hz:42319dbd:D4: la devolución que no dice de qué comercio es entraba siempre. Si el de su venta está excluido, ahora sólo entra a
+      // anular una venta que ya está en el libro. Esto nunca agrega pólizas: la que sí dice su comercio (terminal) sigue como estaba.
+      const siEstaSuVenta = !enAlcance && propio === undefined && metodoAlcance !== PaymentMethod.CASH ? venta?.venta : undefined
       if (!enAlcance && !siEstaSuVenta) {
         base.skipped++
         continue

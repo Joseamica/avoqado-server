@@ -492,8 +492,10 @@ describe('alcance fiscal configurable', () => {
         .mockResolvedValueOnce([pay({ id: 'r', amount: -100, type: PaymentType.REFUND, method: PaymentMethod.CREDIT_CARD, ...fila })])
         .mockResolvedValueOnce([{ id: 'r', processorData }])
         .mockResolvedValueOnce(cobros.map(c => ({ processor: null, merchantAccount: null, ecommerceMerchant: null, ...c })))
-      p.journalEntry.count.mockImplementation(async (a: { where: { idempotencyKey: string } }) =>
-        enElLibro.some(id => a.where.idempotencyKey === `pay:${id}:v1`) ? 1 : 0,
+      // Sólo cuenta la póliza vigente y del mismo contribuyente: si la consulta olvidara uno de estos datos, no la encuentra.
+      const suPoliza = (id: string) => ({ organizationId: 'o1', rfc: 'RFC', status: 'POSTED', idempotencyKey: `pay:${id}:v1` })
+      p.journalEntry.count.mockImplementation(async (a: { where: unknown }) =>
+        enElLibro.some(id => JSON.stringify(a.where) === JSON.stringify(suPoliza(id))) ? 1 : 0,
       )
       const { posted, skipped } = await generatePoliciesForVenue('v1')
       return { posted, skipped }
@@ -502,18 +504,19 @@ describe('alcance fiscal configurable', () => {
     it.each([
       ['🔴 LIGA, su venta no está en el libro', {}, { ecommerceMerchant: excluido }, [], 0],
       ['LIGA, su venta ya está en el libro', {}, { ecommerceMerchant: excluido }, ['v'], 1],
-      ['🔴 TERMINAL devuelta por otro medio, su venta no está', {}, { merchantAccount: excluido }, [], 0],
-      ['TERMINAL, su venta no está', { merchantAccount: excluido }, { merchantAccount: excluido }, [], 0],
-      ['🔴 TERMINAL, su venta ya está en el libro', { merchantAccount: excluido }, { merchantAccount: excluido }, ['v'], 1],
+      ['🔴 TERMINAL devuelta por transferencia, su venta no está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, [], 0],
+      ['TERMINAL devuelta por transferencia, su venta ya está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, ['v'], 1],
+      ['TERMINAL a la misma tarjeta: no entra, como siempre', { merchantAccount: excluido }, { merchantAccount: excluido }, ['v'], 0],
     ])('comercio excluido · %s', async (_, fila, cobro, enElLibro, posted) => {
       const r = await generar(fila, { originalPaymentId: 'v', originalMethod: 'CREDIT_CARD' }, [{ id: 'v', ...cobro }], enElLibro)
       expect(r).toEqual({ posted, skipped: 1 - posted })
     })
 
     it('🔴 de una cadena de cambios manda la raíz, no el crédito devuelto', async () => {
-      const cobros = [{ id: 'credito' }, { id: 'raiz', ecommerceMerchant: excluido }]
-      const processorData = { originalPaymentId: 'credito', rootPaymentId: 'raiz', originalMethod: 'BANK_TRANSFER' }
-      expect(await generar({}, processorData, cobros, ['credito'])).toEqual({ posted: 0, skipped: 1 })
+      const cobros = [{ id: 'credito' }, { id: 'raiz', merchantAccount: excluido }]
+      const processorData = { originalPaymentId: 'credito', rootPaymentId: 'raiz', originalMethod: 'CREDIT_CARD' }
+      expect(await generar({ method: PaymentMethod.OTHER }, processorData, cobros, ['credito'])).toEqual({ posted: 0, skipped: 1 })
+      expect(await generar({ method: PaymentMethod.OTHER }, processorData, cobros, ['raiz'])).toEqual({ posted: 1, skipped: 0 })
     })
 
     it('el efectivo sigue con su propio interruptor: encendido entra y apagado no, sin buscar su venta', async () => {
