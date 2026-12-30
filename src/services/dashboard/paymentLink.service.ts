@@ -402,8 +402,7 @@ export async function cobroDeLiga(
     desglose = desgloseDeLiga(base, null, null, ahora, 'America/Mexico_City')
   }
 
-  // En centavos: la API acepta 1.005, y sin redondearla venta y propina guardadas suman un centavo más que lo cobrado (hz:37752219:D3).
-  const propina = new Prisma.Decimal(Math.max(input.tipAmount ?? 0, 0)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
+  const propina = input.tipAmount && input.tipAmount > 0 ? input.tipAmount : 0
   if (propina > 0 && !link.tippingConfig) {
     throw new BadRequestError('Esta liga de pago no acepta propinas')
   }
