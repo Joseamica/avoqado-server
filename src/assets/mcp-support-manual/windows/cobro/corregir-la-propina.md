@@ -8,6 +8,7 @@ requiredPermissions:
   - payments:pos-section
   - payments:refund
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:

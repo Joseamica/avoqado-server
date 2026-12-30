@@ -445,7 +445,7 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobro-sin-confirmar-en-la-terminal/9-efectivo-otra-vez-final.png"
     ],
     "filasCreadas": [],
-    "nota": "Respuesta perdida después de leer la tarjeta: la tableta dijo «Puedes volver a cobrar» y el cobro se registró solo, una vez, 31 s después de volver la conexión. De ahí salió el aviso de no cobrar mientras *Pagos* no cargue. También *Revisar ese cobro* con otro cobro vivo. No se vieron el PIN del gerente, «Revisando el cobro anterior…» ni «Esta venta ya se cobró». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+    "nota": "Respuesta perdida después de leer la tarjeta: la tableta dijo «Puedes volver a cobrar» y el cobro se registró solo, una vez, 31 s después de volver la conexión. De ahí salió el aviso de no cobrar mientras *Pagos* no cargue. También *Revisar ese cobro* con otro cobro vivo. No se vieron el PIN del gerente, «Revisando el cobro anterior…» ni «Esta venta ya se cobró». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md. 30-dic, en WINDOWS con el mismo código: «Revisando el cobro anterior…», los avisos de «otra venta», «Esta venta ya se cobró» y «todavía no se puede declarar». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Segunda vuelta · WINDOWS (30-dic)»."
   },
   "codex": {
     "lote": 7,

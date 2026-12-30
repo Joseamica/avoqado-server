@@ -301,10 +301,21 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/5-falta-un-servicio.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/6-paso2-guardado.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/7-martes-cerrado-y-vacaciones.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/8-horario-guardado.png"
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/8-horario-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/0-activar-reservas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/1-mas-agenda-reservaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/10-tras-cerrar-sesion-pide-activar-otra-vez.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/2-calendario.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/3-la-cita-sin-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/4-editar-reserva.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/5-detalles-staff-asignado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/6-elegida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/7-guardada-con-personal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/8-gerente-tambien-puede.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/reservaciones/horario-de-una-persona/9-gerente-guardada.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día, en un negocio sin nada asignado de antemano (la primera lo traía por los datos de prueba): el orden nuevo se guardó completo y la página dejó de ofrecer su día libre y sus vacaciones. Asignar una cita desde el punto de venta no se vio en este recorrido: es del aparato."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día, en un negocio sin nada asignado de antemano (la primera lo traía por los datos de prueba): el orden nuevo se guardó completo y la página dejó de ofrecer su día libre y sus vacaciones. Asignar una cita desde el punto de venta se vio en WINDOWS 2.25.87, como dueña y como gerente."
   },
   "codex": {
     "lote": 28,

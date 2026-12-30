@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "3696b2d8825219d5e68a3c25e5e60e4be294406e6b95fb8746ce8e550363bccd",
+      "sha256": "a837fe0ad1aa28f1bffc601fc87720c0a46c1053767923a868036e40f614d407",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -230,7 +230,7 @@
       ]
     },
     "android/cobro/el-cobro-no-llega-a-la-terminal": {
-      "sha256": "d74047be9c1856dfce70878ec2114053edfa0bc4bc4d07d1c313d8645ea5f6e5",
+      "sha256": "7eb3ff707885b3678b5a77c2106932e4ccefc7fc2b6b7ddcc7268a2e45bb1704",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1852,7 +1852,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "c61568dd0e6b15f0a8a8cdfe215a71356bdda921e115de3304d8a65210d5cd72",
+      "sha256": "e961fd51db693156e696af55fdd67ccff91185157c5dd3f97631bc73016b776b",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",
@@ -2591,6 +2591,19 @@
         "payments:create"
       ]
     },
+    "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
+      "sha256": "b5ccde1df05e100cf809ceafde9906a5f3b688bfdbfecfd956af5aff2c493294",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
+    "windows/cobro/corregir-la-propina": {
+      "sha256": "c07037c658aa7f7a39717aba7656f63905eacf50d5615aba2cd4e8716d9c76f9",
+      "requiredPermissions": [
+        "payments:pos-section",
+        "payments:refund"
+      ]
+    },
     "windows/cobro/dar-descuento-o-cortesia": {
       "sha256": "a26383fa68f527f25264e352c8d9bae42b0ee0843c7b3213a34f271bfbcb59c0",
       "requiredPermissions": [
@@ -2604,7 +2617,7 @@
       ]
     },
     "windows/cobro/el-cobro-no-llega-a-la-terminal": {
-      "sha256": "68f93958c0ad31900b89ac2f335d0f8a8b849bc70c987854b02977e630f8c87e",
+      "sha256": "05ddd620eab80f0f16728e2d4cbc051090384e06a5871976ab50d1292f574aca",
       "requiredPermissions": [
         "payments:create"
       ]

@@ -41,7 +41,7 @@ Mientras la caja diga *Esperando respuesta de la terminal* o «Estamos confirman
 
 ## Si la terminal no tiene conexión
 
-Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Al volver la conexión puede tardar varios minutos en salir y las listas no se actualizan solas: toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»). Que no aparezca no prueba que no se cobró: haz los pasos 5 y 6.
+Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Al volver la conexión puede tardar varios minutos en salir y las listas no se actualizan solas: toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»). Si ya aparece cobrado, vacía el carrito (⋯ › *Vaciar carrito* › *Vaciar*): se queda lleno y *Cobrar* no avisa que ya se pagó. Que no aparezca no prueba que no se cobró: haz los pasos 5 y 6.
 
 ## Qué quiere decir cada aviso
 
@@ -50,6 +50,7 @@ Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pago
 - «La terminal no está conectada. Este cobro NO se envió; no se cobró nada.»: haz el paso 2 y mándalo otra vez, o elige otra terminal.
 - «Terminal ocupada: otro cobro de … Este cobro NO se envió a la terminal, no se cobró nada. …»: espera a que termine el otro o elige otra terminal.
 - «No se confirmó el cobro en 30 s. Puedes volver a cobrar. …»: haz los pasos 5 y 6 antes de cobrar otra vez. Si el banco lo aprueba después, se registra solo y le avisa al dueño y a los gerentes para devolverlo.
+- «En la terminal: Abre la caja antes de iniciar otra venta.»: no se cobró nada. Abre la caja en la terminal y mándalo otra vez.
 - «La cuenta ya está pagada. Este cobro NO se envió.»: no lo reintentes, esa cuenta ya no se debe.
 - «Estamos confirmando el cobro. No vuelvas a pasar la tarjeta.»: espera; todavía no se sabe. No la cobres de ninguna forma, tampoco en efectivo.
 - «Esta venta tiene un cobro pendiente de confirmar.»: otra terminal tampoco sirve. Toca *Revisar ese cobro*.

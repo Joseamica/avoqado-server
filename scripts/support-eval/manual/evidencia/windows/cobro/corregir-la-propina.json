@@ -199,9 +199,31 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a). apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/0-Cobrar-otra-vez-pregunta-propina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/0-cobrar-sin-boton-Propina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/1-venta-con-su-propina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/10-mesa-agregar-propina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/3-diferencia-motivo-y-propina-marcada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/4-la-venta-muestra-el-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/5-este-cobro-fue-con-tarjeta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/5-la-terminal-abre-el-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/5a-la-PAX-nace-con-todo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/5b-reembolso-parcial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/5c-motivo-y-propina-en-la-PAX.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/6-el-boton-dice-la-diferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/7-la-caja-deja-registrarlo-sin-devolver.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/7-queda-como-reembolsado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/8-mesa-Propina-lapiz.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/corregir-la-propina/9-mesa-propina-cambiada.png"
+    ],
+    "filasCreadas": [],
+    "nota": "En efectivo, completa; también la mesa con *Propina ✎*. Con tarjeta, hasta *Reembolsar* en la PAX con sólo la diferencia; la PAX de pruebas no termina reembolsos, así que el final del paso 6 sale del código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Segunda vuelta · WINDOWS (30-dic)»."
   },
   "codex": {
     "lote": 28,
