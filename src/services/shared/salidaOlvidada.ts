@@ -280,6 +280,26 @@ export async function limiteYSalidaDeSuHorario(db: Db, e: TurnoDeLaPersona): Pro
   return { limite: limiteDelTurno(e.clockInTime, e.timezone, fin, e.corte), deSuHorario: fin }
 }
 
+/** Cuándo cerrará el sistema, como salida olvidada, el turno abierto que empezó a las [clockInTime]; `null` si el negocio apagó la regla. */
+export async function vigenciaDelTurno(db: Db, e: Pick<TurnoDeLaPersona, 'staffId' | 'venueId' | 'clockInTime'>): Promise<Date | null> {
+  const venue = await db.venue.findUnique({
+    where: { id: e.venueId },
+    select: {
+      timezone: true,
+      settings: { select: { salidaOlvidadaEnabled: true, salidaOlvidadaCorte: true, rotatingShiftsEnabled: true } },
+    },
+  })
+  const regla = venue?.settings
+  if (regla?.salidaOlvidadaEnabled === false) return null
+  const { limite } = await limiteYSalidaDeSuHorario(db, {
+    ...e,
+    timezone: venue?.timezone,
+    rotativos: regla?.rotatingShiftsEnabled === true,
+    corte: regla?.salidaOlvidadaCorte,
+  })
+  return limite
+}
+
 /**
  * El límite de un turno que YA cerró el sistema, fijo desde ese cierre (Codex r2 #3): el que se guardó al cerrarlo
  * (`limiteOlvidada`). Los cierres de antes no lo traen: se juzgan con la regla de fábrica, la vigente cuando cerraron (el base,

@@ -18,7 +18,7 @@ import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
 import { agregarDescanso, corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
-import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
+import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, limiteDelTurno, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
 import { sinRegreso } from '@/services/shared/toquesDeDescanso'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
 import { checarCoachEnKiosco } from '@/services/mobile/kioskCoachClock.service'
@@ -1016,7 +1016,7 @@ describe('iniciar un descanso sin internet', () => {
       const r = await registrar(tarde)
       const { id, clockInTime } = await suEntrada()
       const suyo = { timeEntryId: id, clockInTime: clockInTime.toISOString(), llaveEntrada: tarde.llave, descanso: inicio.llave }
-      expect(r.body.ahora.turno).toEqual(suyo)
+      expect(r.body.ahora.turno).toEqual({ ...suyo, vigenteHasta: expect.any(String) })
       cercaDe(clockInTime, alas(14))
     })
 
@@ -1042,6 +1042,29 @@ describe('iniciar un descanso sin internet', () => {
       expect(r.body.details).toMatchObject({ timeEntryId: cerrado.id, ahora: { turno: null, leidoEn: expect.any(Number) } })
       await sinChecadas()
       expect((await identificar()).body).toMatchObject({ currentEntry: null, leidoEn: expect.any(Number) })
+    })
+
+    // Con ella la caja sabe si esa salida es de después de que empezó el turno abierto, sin comparar su reloj con el de aquí (código r8 #1 y #2).
+    it('el rechazo dice a qué hora se tocó, aunque el reloj de la caja vaya atrasado', async () => {
+      await turno({ clockInTime: alas(9) })
+      const r = await registrar({ tipo: 'SALIDA', hora: alas(13), ocurrioAt: alas(12).toISOString(), llaveEntrada: randomUUID() })
+      expect([r.status, r.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
+      cercaDe(new Date(r.body.details.hora), alas(13))
+      expect(r.body.details.ahora.turno.clockInTime).toBe(alas(9).toISOString())
+    })
+
+    // Sin internet la caja la da por acabada a esa hora, no a las 4:00 de fábrica (código r8 #3).
+    it.each([
+      ['la de fábrica', {}],
+      ['la de la sucursal', { salidaOlvidadaCorte: '08:00' }],
+      ['ninguna, si el negocio apagó la regla', { salidaOlvidadaEnabled: false }],
+    ])('dice hasta cuándo sigue su turno: %s', async (_caso, ajuste: { salidaOlvidadaCorte?: string; salidaOlvidadaEnabled?: boolean }) => {
+      await prisma.venueSettings.create({ data: { venueId, ...ajuste } })
+      const { clockInTime } = await turno({ clockInTime: new Date(Date.now() - H) })
+      const limite = limiteDelTurno(clockInTime, 'America/Mexico_City', null, ajuste.salidaOlvidadaCorte)
+      const vigenteHasta = ajuste.salidaOlvidadaEnabled === false ? null : limite.toISOString()
+      expect((await identificar()).body.currentEntry).toMatchObject({ vigenteHasta })
+      expect((await registrar(inicia(new Date()))).body.ahora.turno).toMatchObject({ vigenteHasta })
     })
 
     it('el PIN espera a la checada que se está guardando: lo que contesta después ya la cuenta', async () => {
@@ -1360,7 +1383,7 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect([r.status, r.body.code, r.body.details]).toEqual([
       409,
       'YA_TIENE_ENTRADA',
-      { timeEntryId: pax.id, venueId, clockInTime: a(20).toISOString(), ahora: expect.any(Object) },
+      { timeEntryId: pax.id, venueId, clockInTime: a(20).toISOString(), hora: expect.any(String), ahora: expect.any(Object) },
     ])
     const salida = await registrar({ tipo: 'SALIDA', timeEntryId: pax.id, hora: a(28) })
     expect([salida.status, salida.body.totalHours]).toEqual([201, 8])
@@ -1374,7 +1397,7 @@ describe('lo que el SERVIDOR no acepta', () => {
     expect([r.status, r.body.code, r.body.details]).toEqual([
       409,
       'YA_TIENE_SALIDA',
-      { timeEntryId: e.id, clockOutTime: a(26).toISOString(), ahora: expect.any(Object) },
+      { timeEntryId: e.id, clockOutTime: a(26).toISOString(), hora: expect.any(String), ahora: expect.any(Object) },
     ])
   })
 

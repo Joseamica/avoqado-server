@@ -21,7 +21,13 @@ import { logAction } from '../dashboard/activity-log.service'
 import { decodificarSelfie, guardarSelfieDeEntrada } from '../dashboard/fotoDeEntrada'
 import { deletePrivateFile } from '../privateStorage.service'
 import { horaDelToque, horaPorEdad, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
-import { anotarCierres, cerrarOlvidadasAntesDeChecar, cerrarSalidasOlvidadasDe, type SalidaOlvidadaCerrada } from '../shared/salidaOlvidada'
+import {
+  anotarCierres,
+  cerrarOlvidadasAntesDeChecar,
+  cerrarSalidasOlvidadasDe,
+  type SalidaOlvidadaCerrada,
+  vigenciaDelTurno,
+} from '../shared/salidaOlvidada'
 import { registrarToque } from '../shared/toquesDeDescanso'
 import {
   candadoDeLaChecada,
@@ -63,9 +69,10 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
 /**
  * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
  * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
+ * [vigenteHasta]: cuándo lo cerrará el sistema si nadie marca la salida (`null`: nunca). Es para la hoja sin internet: si no se pudo leer, no se dice.
  */
-export const turnoAbierto = (q: Quien) =>
-  prisma.$transaction(async tx => {
+export async function turnoAbierto(q: Quien) {
+  const { turno, leidoEn } = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
     const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
       SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::float8 AS "leidoEn"`
@@ -75,16 +82,25 @@ export const turnoAbierto = (q: Quien) =>
     })
     return { turno, leidoEn }
   })
+  const vigenteHasta =
+    turno &&
+    (await vigenciaDelTurno(prisma, { ...q, clockInTime: turno.clockInTime }).catch(error => {
+      logger.error('⏰ [CHECADOR POS] No se pudo leer hasta cuándo sigue un turno', { venueId: q.venueId, error })
+      return undefined
+    }))
+  return { turno, leidoEn, vigenteHasta }
+}
 
 /** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
 async function comoQuedo(q: Quien) {
-  const { turno, leidoEn } = await turnoAbierto(q)
+  const { turno, leidoEn, vigenteHasta } = await turnoAbierto(q)
   const descanso = turno?.breaks[0]
   return {
     turno: turno && {
       timeEntryId: turno.id,
       clockInTime: turno.clockInTime.toISOString(),
       llaveEntrada: turno.llaveEntrada,
+      vigenteHasta: vigenteHasta && vigenteHasta.toISOString(),
       descanso: descanso ? (descanso.llaveInicio ?? descanso.id) : null,
     },
     leidoEn,
@@ -156,7 +172,8 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     }
     if (error instanceof AppError && error.statusCode < 500) {
       const ahora = await comoQuedo(q).catch(() => undefined) // el rechazo se dice igual
-      error.details = { ...(error.details as object | undefined), ahora }
+      // `hora`: la del toque, con el reloj de aquí. Con ella la caja lo compara con el turno sin usar el suyo, que puede ir corrido.
+      error.details = { ...(error.details as object | undefined), hora: hora?.toISOString(), ahora }
     }
     throw error
   }

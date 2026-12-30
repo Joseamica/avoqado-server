@@ -1828,6 +1828,11 @@ router.delete(
  *                       format: date-time
  *                     isOnBreak:
  *                       type: boolean
+ *                     vigenteHasta:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *                       description: Cuándo lo cerrará el sistema si nadie marca la salida; null si el negocio apagó la salida olvidada
  *                 leidoEn:
  *                   type: number
  *                   description: Cuándo se leyó (microsegundos, reloj de la base); se compara con el `ahora` de `registrar`
@@ -1845,8 +1850,9 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
  *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó).
- *       Toda respuesta trae cómo quedó la persona en `ahora` (en un rechazo, `details.ahora`): `turno` (null si no está adentro; con `timeEntryId`, `clockInTime`, `llaveEntrada` y
- *       `descanso`) y `leidoEn`. De dos respuestas, también la de `identify`, vale la de `leidoEn` mayor.
+ *       Toda respuesta trae cómo quedó la persona en `ahora` (en un rechazo, `details.ahora`): `turno` (null si no está adentro; con `timeEntryId`, `clockInTime`, `llaveEntrada`,
+ *       `descanso` y `vigenteHasta`) y `leidoEn`. De dos respuestas, también la de `identify`, vale la de `leidoEn` mayor.
+ *       Un rechazo dice además a qué hora se tocó, con el reloj de aquí (`details.hora`).
  *       La hora es la del toque; si no se puede saber, 422 y no se guarda.
  *     parameters:
  *       - name: venueId
