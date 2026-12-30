@@ -99,8 +99,12 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
     const usadoPorFamilia = {
       OR: [{ productGroupLinks: { some: {} } }, { products: { some: { product: { productGroupId: { not: null } } } } }],
     }
-    // Menos el de un grupo de familia sin opciones, que el archivo no puede traer (hz:2cf27d4c:D2, Codex r8 #3).
-    const sinOpciones = { product: { deletedAt: null }, group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia } }
+    // Menos el de un grupo de familia sin opciones, que el archivo no puede traer: el de los productos del archivo, también el que regresa de
+    // archivado (hz:2cf27d4c:D2, Codex r8 #3, r10 #3).
+    const sinOpciones = {
+      product: { sku: { in: ['A'] } },
+      group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia },
+    }
     expect(prismaMock.productModifierGroup.deleteMany).toHaveBeenCalledWith({
       where: { product: { venueId: V, productGroupId: null }, NOT: sinOpciones },
     })
