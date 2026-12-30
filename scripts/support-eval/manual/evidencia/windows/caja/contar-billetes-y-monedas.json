@@ -1,7 +1,7 @@
 {
   "pagina": "windows/caja/contar-billetes-y-monedas",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b",
+  "sourceRef": "cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -13,25 +13,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 787,
+      "linea": 794,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 95,
+      "linea": 115,
       "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 927,
+      "linea": 948,
       "cita": "text = if (abriendo) \"Abriendo…\" else \"Abrir caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1172,
+      "linea": 1201,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 270,
+      "linea": 277,
       "cita": "LlamadaAContar(conteo, contadoCents(), enabled = !cerrando) { contando = true }"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 152,
+      "linea": 154,
       "cita": "amountText = conteo.textoDelCampo"
     },
     {
@@ -115,17 +115,17 @@
     {
       "permiso": "cash-drawer:pos-section",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 434
+      "linea": 448
     },
     {
       "permiso": "payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 434
+      "linea": 448
     },
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 434
+      "linea": 448
     }
   ],
   "plan": [],
@@ -136,16 +136,16 @@
       "linea": 61
     },
     {
-      "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
+      "afirmacion": "Texto «Por sincronizar» junto a quién abrió, mientras la apertura no llega al SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1749
+      "linea": 1620
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: es opcional, el monto se sigue escribiendo a mano",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 264
+      "linea": 271
     },
     {
       "ruta": "Antes: sólo suma; al guardar viaja el total",
@@ -160,17 +160,17 @@
     {
       "ruta": "Qué contar al cerrar: lo que hay dentro del cajón, con el fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 148
+      "linea": 150
     },
     {
       "ruta": "Problema: con algo contado, tocar fuera no cierra la ventana",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 130
+      "linea": 132
     },
     {
       "ruta": "Problema: se sale con «Cancelar» (en WINDOWS, con la X)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 325
+      "linea": 332
     },
     {
       "ruta": "Problema: otro total a mano quita el detalle",
@@ -185,12 +185,12 @@
     {
       "ruta": "Problema: se cuenta sin ver lo esperado",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 245
+      "linea": 252
     },
     {
       "ruta": "Problema: nota al cerrar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 278
+      "linea": 285
     }
   ],
   "aparato": {
