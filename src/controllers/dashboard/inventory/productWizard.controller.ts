@@ -176,6 +176,20 @@ export async function createProductWithInventory(req: Request, res: Response, ne
 }
 
 /**
+ * La ventana del producto: el producto con sus existencias o su receta, en una sola petición.
+ */
+export async function editProductWithInventory(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, productId } = req.params
+    const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
+    const data = await productWizardService.editProductWithInventory(venueId, productId, req.body, actor)
+    res.json({ success: true, message: 'Producto guardado', data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * Get product inventory status
  */
 export async function getProductInventoryStatus(req: Request, res: Response, next: NextFunction) {

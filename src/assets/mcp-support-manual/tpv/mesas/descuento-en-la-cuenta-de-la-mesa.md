@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.8.1
 sourceRepo: avoqado-tpv
-sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
+sourceRef: cbac5959465fd53fb3300ed2be7b019f6a80e8b0
 deviceTested: 2026-12-08
 keywords:
   - el descuento fijo también rebajó el combo
@@ -20,6 +20,7 @@ keywords:
   - la cortesía también regaló el combo
   - el descuento de la cuenta salió menos
   - el porcentaje no es la mitad
+  - quitar la hora feliz
   - la cuenta quedó en cero con dos descuentos
   - el segundo porcentaje salió menos
   - descuento en la mesa
@@ -57,6 +58,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 
 ## Problemas frecuentes
 
+- Si hay un descuento que no pusiste, como «Hora feliz · Café americano»: desde la versión 2.25.4, el que el dueño marcó para la caja se pone solo al agregar el producto. Antes de enviar la ronda se quita en *Por enviar*, junto al producto; ya enviado, aquí, con *Quitar* (paso 4).
 - Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla). Pídela a tu gerente.
 - Si diste de cortesía un producto que ya tenía descuento y te arrepientes, toca *Quitar* junto a la cortesía: vuelve a costar lo mismo que antes, con su descuento, aunque la promoción ya haya terminado. Los puntos y el premio de sellos no vuelven solos: al dar la cortesía se le regresaron al cliente, y se canjean otra vez.
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.

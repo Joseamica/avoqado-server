@@ -28,7 +28,10 @@ import {
   createMercadoPagoPaymentIntentForPaymentLink,
 } from '../../../../src/services/dashboard/paymentLink.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import { Decimal } from '@prisma/client/runtime/library'
+
+ligaTomadaPorDefault()
 
 type Camino = 'Stripe inline' | 'Stripe hosted' | 'Blumon' | 'MercadoPago'
 const CAMINOS: Camino[] = ['Stripe inline', 'Stripe hosted', 'Blumon', 'MercadoPago']

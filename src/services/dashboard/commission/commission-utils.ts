@@ -971,8 +971,11 @@ export const sobranteDe =
   linea =>
     linea.categoryId === null || !reclamadas.includes(linea.categoryId)
 
-/** Cuántas filas de descuento de una orden lee la base por categoría (ver `descuentoDeOrdenDeLaVenta`). */
-const TOPE_DE_FILAS = 500
+/**
+ * Cuántas filas de descuento de una orden lee la base por categoría (ver `descuentoDeOrdenDeLaVenta`): las que caben en una venta
+ * (`TOPES_POR_ORDEN.descuentos`). El que se pone solo deja una por renglón (hz:2eb4740a:D13).
+ */
+const TOPE_DE_FILAS = 2_000
 
 /**
  * Lee la orden COMPLETA una sola vez y la normaliza a las líneas que consume la
@@ -992,7 +995,7 @@ const TOPE_DE_FILAS = 500
  */
 export async function loadOrderCommissionLines(orderId: string, db: Prisma.TransactionClient = prisma): Promise<OrdenDeComision> {
   const [filas, orderItems, order] = await Promise.all([
-    // Encargo 04edc5: las filas de descuento de UNA orden (unas cuantas). Una de más que el tope para saber si se cortó.
+    // Encargo 04edc5: las filas de descuento de UNA orden. Una de más que el tope para saber si se cortó.
     // Va PRIMERO: el `take` de esta consulta no debe caer en la ventana del guardia de `orderItem.findMany` (que no lo lleva).
     db.orderDiscount.findMany({
       where: { orderId },

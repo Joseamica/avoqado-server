@@ -19,6 +19,8 @@ import {
   sendPaymentLinkReceiptEmail,
 } from '@/services/dashboard/paymentLink.service'
 import { ticketTotalsDelSnapshot } from '@/services/shared/ticketTotals'
+import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import logger from '@/config/logger'
@@ -122,6 +124,8 @@ async function ligaPagada(
     foto?: Record<string, unknown>
     /** `metadata.descuento` tal cual (mal formado o que no cuadra); `amount` sigue saliendo de `descuento`/`monto`. */
     guardado?: unknown
+    /** La comisión de Avoqado congelada en la sesión (Stripe y Mercado Pago; Blumon no la lee). */
+    comisionCents?: number
   },
 ) {
   const propina = o.propina ?? 50
@@ -161,6 +165,7 @@ async function ligaPagada(
       paymentLinkId: liga.id,
       amount: new Prisma.Decimal(base - descuento + propina),
       currency: 'MXN',
+      applicationFeeCents: o.comisionCents,
       customerEmail: w.emailCliente,
       expiresAt: new Date(Date.now() + 86_400_000),
       // MP: el cierre sólo vende una sesión que MP ya aprobó (COMPLETED, cierre perdido 12-nov).
@@ -417,4 +422,53 @@ describe('T6 · la venta de una liga con descuento guarda su descuento', () => {
       }
     },
   )
+})
+
+/** hz:37752219:D3: la comisión sale de TODO lo cobrado (venta + propina) y el neto también, como en la terminal y en la devolución. */
+describe('el neto del cobro de una liga lleva la propina', () => {
+  const depositoEsperado = async () => {
+    const dia = (dias: number) => new Date(Date.now() + dias * 86_400_000).toISOString().slice(0, 10)
+    const dias = await loadDepositCandidates(m.venueId, dia(-1), dia(1), 'America/Mexico_City', 0)
+    return dias.reduce((s, d) => s + d.netCents, 0)
+  }
+
+  it.each([
+    // 1.16 % de 1050 = 12.18. Con la base sin propina daban neto 987.82 y 1.22 %.
+    ['stripe', 1218, '1037.82', '0.0116'],
+    ['mercadopago', 1218, '1037.82', '0.0116'],
+    ['blumon', 0, '1050.00', '0.0000'],
+  ] as const)(
+    '🔴 %s: 1000 + propina 50 con comisión de %i centavos → neto %s; al devolver todo, el neto y el depósito esperado quedan en 0',
+    async (camino, comisionCents, neto, tasa) => {
+      const { orden } = await ligaPagada(camino, { productos: false, descuento: false, comisionCents })
+      const [cobro] = orden.payments
+      expect([txt(cobro.amount), txt(cobro.tipAmount), txt(cobro.feeAmount), txt(cobro.netAmount), cobro.feePercentage.toFixed(4)]).toEqual(
+        ['1000.00', '50.00', txt(new Prisma.Decimal(comisionCents).div(100)), neto, tasa],
+      )
+      expect(await depositoEsperado()).toBe(105000 - comisionCents)
+
+      // `viaOnlineOrders`: la puerta por la que se anota lo que Stripe ya devolvió, con la comisión que regresó.
+      await issueRefund({
+        venueId: m.venueId,
+        paymentId: cobro.id,
+        amount: 105000,
+        reason: 'CANCELLED_ORDER',
+        staffId: m.owner,
+        viaOnlineOrders: true,
+        platformFeeRefundCents: comisionCents,
+      })
+      const suma = await prisma.payment.aggregate({
+        where: { orderId: orden.id },
+        _sum: { amount: true, tipAmount: true, netAmount: true },
+      })
+      expect([txt(suma._sum.amount), txt(suma._sum.tipAmount), txt(suma._sum.netAmount)]).toEqual(['0.00', '0.00', '0.00'])
+      expect(await depositoEsperado()).toBe(0)
+    },
+  )
+
+  it.each(CAMINOS)('%s: sin propina, el neto de siempre (lo cobrado menos la comisión)', async camino => {
+    const comisionCents = camino === 'blumon' ? 0 : 1160
+    const { orden } = await ligaPagada(camino, { productos: false, descuento: false, propina: 0, comisionCents })
+    expect(orden.payments.map(p => txt(p.netAmount))).toEqual([txt(new Prisma.Decimal(100000 - comisionCents).div(100))])
+  })
 })

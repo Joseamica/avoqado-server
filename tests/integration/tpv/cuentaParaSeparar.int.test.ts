@@ -23,6 +23,6 @@ it('lo que se lee sólo para saberlo no viaja: con `orderCustomers` sin la ficha
   const cuenta = JSON.parse(JSON.stringify(await getOrder(m.venueId, m.orderId)))
   expect(cuenta).not.toHaveProperty('orderCustomers')
   expect(cuenta).not.toHaveProperty('areaTicketCheckoutSession')
-  const loDeSiempre = [...Object.keys(SELECT_DESCUENTO_DE_LA_CUENTA), 'createdAt', 'congeladoPorVales']
+  const loDeSiempre = [...Object.keys(SELECT_DESCUENTO_DE_LA_CUENTA), 'createdAt', 'congeladoPorVales', 'itemId']
   expect(Object.keys(cuenta.orderDiscounts[0]).sort()).toEqual(loDeSiempre.sort())
 })

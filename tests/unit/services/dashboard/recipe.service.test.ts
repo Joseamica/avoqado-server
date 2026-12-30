@@ -404,6 +404,7 @@ describe('Recipe Service - Active/Deleted Validation', () => {
         portionYield: 2,
         totalCost: new Decimal(0),
         lines: [],
+        product: mockProduct,
       }
 
       ;(prisma.product.findFirst as jest.Mock).mockResolvedValue(mockProduct)

@@ -19,8 +19,9 @@ const procesar = jest.fn()
 const cargarCredenciales = jest.fn()
 const hace = (min: number) => new Date(Date.now() - min * 60_000)
 
-function barrido() {
+function barrido(enMinutos = 0) {
   return new MercadoPagoCierrePerdidoJob({
+    now: () => hace(-enMinutos),
     cron: { start: jest.fn(), stop: jest.fn() },
     procesar,
     cargarCredenciales,
@@ -121,6 +122,21 @@ it('elige sesiones de MP sin venta (PENDING, CANCELLED, COMPLETED) y deja fuera 
   procesar.mockClear()
   expect(await barrido().runNow()).toMatchObject({ encoladas: 0, pagos: 0 })
   expect(procesar).not.toHaveBeenCalled()
+})
+
+describe('los 30 días cuentan desde su último movimiento, no desde que se abrió el formulario (hz:57ef22f9:D4)', () => {
+  const buscada = async (s: { mpPaymentId: string | null }) =>
+    (await prisma.mercadoPagoWebhookEvent.count({ where: { mpUserId, dataId: s.mpPaymentId!, processingStatus: 'processed' } })) === 1
+
+  it('🔴 una venta directa sin su lugar en la vuelta de las 11:58 se revisa en la siguiente, aunque su formulario ya tenga 30 días', async () => {
+    const vieja = { status: 'PENDING' as const, createdAt: hace(20 * 24 * 60), updatedAt: hace(90) }
+    await Promise.all(Array.from({ length: 25 }, (_, i) => sesion(`l${i}`, vieja)))
+    const directa = await sesion('d', { status: 'COMPLETED', createdAt: hace(30 * 24 * 60 - 2), updatedAt: hace(16) })
+    expect((await barrido().runNow()).encoladas).toBe(25)
+    expect(await buscada(directa)).toBe(false)
+    expect((await barrido(5).runNow()).encoladas).toBe(1)
+    expect(await buscada(directa)).toBe(true)
+  })
 })
 
 it('un evento con fallo suma su contador visible y un evento «pending» reciente se respeta (gracia de 3 min)', async () => {
