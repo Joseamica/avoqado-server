@@ -11,6 +11,7 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
+import { PERMISOS_SIN_PRENDER } from '@/lib/permisosSinPrender'
 import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
 import { efectivosDeFila, filaConcede, listaTrasCambios, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
@@ -60,9 +61,9 @@ const guardar = (cambios: { marcar: string[]; desmarcar: string[] }, extra = {})
   })
 
 describe('el permiso en la etapa A: ni conocido, ni casilla, ni de fábrica', () => {
-  it('no sale en el editor ni en la lista de ningún puesto', () => {
-    expect(getAllIndividualPermissions()).not.toContain(PERMISO_VER_CONTACTO)
-    expect(Object.values(DEFAULT_PERMISSIONS).flat()).not.toContain(PERMISO_VER_CONTACTO)
+  it.each(PERMISOS_SIN_PRENDER)('%s no sale en el editor ni en la lista de ningún puesto', permiso => {
+    expect(getAllIndividualPermissions()).not.toContain(permiso)
+    expect(Object.values(DEFAULT_PERMISSIONS).flat()).not.toContain(permiso)
   })
 
   it('un conjunto que ya lo trae (regreso de la etapa C a la A) se puede guardar', async () => {
@@ -83,9 +84,11 @@ describe('el permiso en la etapa A: ni conocido, ni casilla, ni de fábrica', ()
       prismaMock.permissionSet.findFirst.mockResolvedValue(conjunto(lista) as any)
       return guardarConjunto(VENUE_ID, 'ps-1', { permissions: nueva, basePermissions: lista }, StaffRole.MANAGER)
     }
-    const conEl = ['customers:read', PERMISO_VER_CONTACTO]
-    expect((await guardarDesde(conEl, [...conEl, 'menu:read'])).permissions).toContain(PERMISO_VER_CONTACTO)
-    await expect(guardarDesde(['customers:read'], conEl)).rejects.toMatchObject({ code: 'TECHO_DE_PERMISOS' })
+    for (const permiso of PERMISOS_SIN_PRENDER) {
+      const conEl = ['customers:read', permiso]
+      expect((await guardarDesde(conEl, [...conEl, 'menu:read'])).permissions).toContain(permiso)
+      await expect(guardarDesde(['customers:read'], conEl)).rejects.toMatchObject({ code: 'TECHO_DE_PERMISOS' })
+    }
   })
 })
 
@@ -93,7 +96,7 @@ describe('la fila `fabricaConContacto`', () => {
   it('concede la fábrica de HOY más el permiso; no lee la lista guardada', () => {
     expect(SELECT_FILA_DE_ROL).toMatchObject({ fabricaConContacto: true })
     for (const role of [WAITER, CASHIER, StaffRole.KITCHEN]) {
-      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), PERMISO_VER_CONTACTO])
+      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...PERMISOS_SIN_PRENDER])
       expect(filaConcede(role, deFabrica(), PERMISO_VER_CONTACTO)).toBe(true)
       expect(filaConcede(role, null, PERMISO_VER_CONTACTO)).toBe(false)
     }

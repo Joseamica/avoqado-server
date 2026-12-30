@@ -1,5 +1,6 @@
 import { OrgRole, StaffRole, VenueStatus, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { panelEnSucursales } from '@/services/access/accesoAlPanel'
 import { getUserAccess, createAccessCache } from '@/services/access/access.service'
 import type { UserAccess } from '@/services/access/access.service'
 import { isRequestCancelledError } from '@/utils/requestCancellation'
@@ -113,6 +114,10 @@ export async function resolveScope(staffId: string, activeOrg: string): Promise<
     venueIds = assignments.map(a => a.venueId)
     estados = new Map(assignments.map(a => [a.venueId, a.venue?.status]))
   }
+
+  // hz:e255fb63:D1: el asistente es otra puerta del panel. Una sucursal cuyo panel no abre tampoco sale aquí.
+  const panel = await panelEnSucursales(staffId, venueIds)
+  venueIds = venueIds.filter(id => panel.get(id) !== false)
 
   // Resolve per-venue access CONCURRENTLY (bounded). This used to be a sequential
   // `for ... await getUserAccess()` loop — O(venues) and the heaviest part of the connect,

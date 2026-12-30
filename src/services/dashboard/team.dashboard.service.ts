@@ -16,6 +16,7 @@ import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
+import { sinLosQueYaTraia } from '../../lib/permisosSinPrender'
 import {
   exigirRangoSobreMiembro,
   FILA_DE_SUPERADMIN,
@@ -1761,7 +1762,7 @@ export async function assignPermissionSet(
     // within their own role's grant. Blocks an ADMIN assigning an OWNER-made `*:*` set
     // (to themselves or anyone) to exceed their level — mirrors the role ceiling above.
     if (callerRole) {
-      const ungrantable = ungrantablePermissions(callerRole, permissionSet.permissions as string[])
+      const ungrantable = ungrantablePermissions(callerRole, sinLosQueYaTraia(permissionSet.permissions, permissionSet.permissions))
       if (ungrantable.length > 0) {
         throw new ForbiddenError(
           `No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`,

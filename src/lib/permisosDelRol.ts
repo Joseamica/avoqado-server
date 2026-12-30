@@ -1,5 +1,5 @@
 import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
-import { PERMISO_VER_CONTACTO } from './contactoDelCliente'
+import { PERMISOS_SIN_PRENDER } from './permisosSinPrender'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
@@ -122,7 +122,7 @@ export function esPermisoConocido(p: string): boolean {
 /** Lo que el rol puede hacer con esta fila (o sin fila). La ÚNICA manera de evaluar una fila de la tabla. */
 export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   if (role === StaffRole.SUPERADMIN || !fila) return permisosDeFabrica(role)
-  if (fila.fabricaConContacto) return [...new Set([...permisosDeFabrica(role), PERMISO_VER_CONTACTO])]
+  if (fila.fabricaConContacto) return [...new Set([...permisosDeFabrica(role), ...PERMISOS_SIN_PRENDER])]
   if (fila.exactPermissions.includes('*:*')) return ['*:*'] // «Todos los permisos»: también lo que nazca después, a propósito
   return fila.exactPermissions.length > 0 ? [...fila.exactPermissions] : [SIN_PERMISOS]
 }

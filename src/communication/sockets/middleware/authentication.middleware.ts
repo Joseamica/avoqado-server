@@ -2,7 +2,7 @@ import type { Request } from 'express'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../../utils/tokenDeLaApi'
 import { AuthenticatedSocket, SocketAuthenticationError, SocketAuthorizationError, SocketAuthContext } from '../types'
-import { AvoqadoJwtPayload } from '../../../security'
+import { AvoqadoJwtPayload, esTokenDelPanel } from '../../../security'
 import logger from '../../../config/logger'
 import { v4 as uuidv4 } from 'uuid'
 import prisma from '../../../utils/prismaClient'
@@ -11,6 +11,7 @@ import { isSessionAliveCached } from '../../../services/auth/sessionCache'
 import { onWithContext } from '../../../observability/socketContext'
 import { esSuperadminReal, rolVigente, superadminPorConfirmar } from '../../../services/access/rolVigente'
 import { superadminSinSesion } from '../../../services/access/sesionDeSuperadmin'
+import { PANEL_SIN_ACCESO, panelEnSucursales } from '../../../services/access/accesoAlPanel'
 
 /**
  * Cada cuánto se revalida, SOBRE EL MISMO SOCKET, que la sesión sigue viva y que
@@ -243,6 +244,14 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
       }
     }
 
+    // hz:e255fb63:D1: los avisos en vivo del panel son parte del panel. Caja, terminal y «Ver como» no pasan por aquí.
+    const entraAlPanel = async () =>
+      !esTokenDelPanel(decoded) || !venueId || (await panelEnSucursales(decoded.sub, [venueId])).get(venueId) !== false
+    if (!(await entraAlPanel())) {
+      logger.warn('Socket connection rejected: no dashboard access in this venue', { correlationId, socketId: socket.id, venueId })
+      return next(new SocketAuthorizationError(PANEL_SIN_ACCESO, socket.id, correlationId))
+    }
+
     // hz:89b928ef:D1 (Codex r3): las consultas de arriba pueden tardar; si el token venció mientras tanto, no se abre.
     if (typeof decoded.exp === 'number' && Date.now() >= decoded.exp * 1000) {
       return next(new SocketAuthenticationError('Invalid or expired token', socket.id, correlationId))
@@ -335,6 +344,12 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
               cerrar('token expired')
               return
             }
+          }
+
+          // hz:e255fb63:D1: le quitaron el panel con la pantalla abierta. Una falla de la base no corta: se pregunta en la siguiente vuelta.
+          if (!(await entraAlPanel().catch(() => true))) {
+            cerrar('no dashboard access anymore', { venueId })
+            return
           }
 
           // hz:nube0000:na9ffc0c: cerrar su sesión no pasa al quitarle ESTA sucursal, porque la sesión es de otra. Si la base no

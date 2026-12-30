@@ -1,5 +1,5 @@
 import { StaffRole } from '@prisma/client'
-import { PERMISO_VER_CONTACTO } from './contactoDelCliente'
+import { PERMISOS_SIN_PRENDER } from './permisosSinPrender'
 
 /**
  * Default permissions matrix by role
@@ -1196,7 +1196,7 @@ export function isValidPermission(permission: string): boolean {
   if (permission === '*:*') return true
   // Etapa A de hz:e255fb63:D1: sólo se ACEPTA en una lista que ya lo traiga (si se regresa de la etapa C a ésta). No es conocido todavía: si
   // lo fuera, abrir un comodín lo guardaría en el puesto y cambiaría la versión del editor con todo apagado.
-  if (permission === PERMISO_VER_CONTACTO) return true
+  if (PERMISOS_SIN_PRENDER.includes(permission)) return true
 
   // Check if it's a resource:* or *:action wildcard
   if (permission.includes('*')) {
