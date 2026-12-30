@@ -82,7 +82,7 @@ keywords:
 
 1. En *Calendario*, toca la cita.
 2. Si el cliente confirmó que viene, toca *Confirmar*.
-3. Cuando llegue, toca *Marcar llegada*: se abre su cuenta. Para cobrarla, toca *Cobrar $…* ahí mismo o abre su cuenta en *Más* › *Cuentas*.
+3. Cuando llegue, toca *Marcar llegada*: se abre su cuenta. Para cobrarla, toca *Cobrar $…* ahí mismo, o búscala en *Más* › *Cuentas* con el folio que dice «Falta cobrar $… de su cuenta RES-….».
 4. Al terminar el servicio, toca *Completar*.
 5. Si no llegó, toca *No se presentó*.
 6. Si marcaste la llegada por error, toca *Deshacer llegada* y, en la ventana que sale, otra vez *Deshacer llegada*.
