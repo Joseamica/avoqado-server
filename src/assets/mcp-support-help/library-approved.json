@@ -1429,7 +1429,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "cbf6be7ebd69b84af14d8161bd0ca81cdfc8e62064fd22bb2ab5d5d682a38bf4",
+      "sha256": "cb88fc5a49f1c8176c2384acc1ecb02e4aaa66252d14d49e406b530bce78630c",
       "requiredPermissions": [
         "menu:read"
       ]

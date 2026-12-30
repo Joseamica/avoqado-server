@@ -27,7 +27,7 @@ keywords:
 
 ## Antes de empezar
 
-Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso para crear; para cambiarla o pausarla, permiso para editar, y para borrarla, permiso para borrar. Para llenar todo en una sola pantalla, en *Nueva categoría* toca *Usar formulario manual* y al final *Guardar*.
+Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso para crear; para cambiarla o pausarla, permiso para editar, y para borrarla, permiso para borrar. Para llenar todo en una pantalla, en *Nueva categoría* toca *Usar formulario manual* y al final *Guardar*.
 
 ## Pasos
 
@@ -47,7 +47,7 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Problemas frecuentes
 
-- «Sólo puedes ver esta información…» y todo en gris: a tu puesto le falta el permiso para editar; te lo da tu administrador.
+- «Sólo puedes ver esta información…» y todo en gris: te falta el permiso para editar; te lo da tu administrador.
 - Al pausar una categoría, lo suyo ya no se vende en la caja, la terminal ni la tienda en línea (unos 5 minutos); lo que ya está en una cuenta se cobra. El POS 2.25.86 o menor y la terminal 2.25.0 o menor lo siguen vendiendo.
 - «… no está a la venta: su categoría … está desactivada.»: actívala (paso 6).
 - Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse.
@@ -58,6 +58,6 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 - Si en *Ventas por categoría* no ves áreas, ninguna categoría que vendió en esas fechas tiene *Área*.
 - El área es sólo para reportes: no cambia el menú ni los cobros.
 - Si renombras una categoría, sus ventas de antes salen en el reporte con el nombre viejo, en *Sin área* (salvo que otra categoría con área lleve hoy ese nombre); las nuevas, con el nuevo y su área.
-- Si por centavos los subtotales no suman el *Total*, sale el renglón *Ajuste por redondeo*.
+- Los centavos que no suman el *Total* salen en *Ajuste por redondeo*.
 - *Ventas por categoría* necesita un plan con reportes avanzados. Sin él puedes dejar listas tus áreas.
 - Si tocas *Eliminar* y no se borra, sale el aviso «No se pudo eliminar la categoría» con el porqué: todavía tiene productos (los pausados también cuentan) o subcategorías. Muévelos o elimínalos antes y vuelve a intentarlo.
