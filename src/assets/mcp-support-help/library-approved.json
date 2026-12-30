@@ -181,7 +181,7 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "a66916ef955b5357c2ad7c0a52f7c3d551b994abec915c697ebea872a77d5246",
+      "sha256": "2731c3104126fec1df678d6e70be68886c3d48f723a5550245f4b13210b69aee",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1429,26 +1429,26 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "26e23968253d8515f12dce47e90bfa21f2995e5e430c4e7d4f9c34c8a6c0778f",
+      "sha256": "cb88fc5a49f1c8176c2384acc1ecb02e4aaa66252d14d49e406b530bce78630c",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-o-editar-menu": {
-      "sha256": "30aaba0c793f98314ca8e8dc322a5a97d1f5531cc6c417913e6aa95da514ad37",
+      "sha256": "bc2d7f8785b2a7df881b2d95c42d131d1ad64e21e7299f6ef334b6e44933cbad",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "ee94e058feb90459cfa57121891da83bdc8088de8e840dd9037dfb0d99386d96",
+      "sha256": "97934538b36cd4e8084d3fa90ef82c30beddd7d4b3fb1ab2356079657b0d0b56",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "a3c37e5b3f92fa02acef4c5ffca8e44f00c7d5b1dea83ec8f0204f17c950f0ba",
+      "sha256": "8a6a8e714b3628ab92be135b51a1c1837ad67dd561bafb77f22d9f6dbf47bb1c",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -2583,7 +2583,7 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "135f86abc6f934807978533946248316ffab37f16208a6677b9cef7901fdd0d1",
+      "sha256": "d53a66e037cf1135249ccfb4be9cfe062baa096f81898b0b2994f17c8b8361ae",
       "requiredPermissions": [
         "payments:create"
       ]

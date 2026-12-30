@@ -4979,6 +4979,10 @@
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
       },
       {
+        "pagina": "android/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
         "pagina": "android/cobro/cobrar-en-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5001,6 +5005,10 @@
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+      },
+      {
+        "pagina": "windows/cobro/cobrar-con-terminal",
+        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",

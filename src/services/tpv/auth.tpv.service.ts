@@ -209,6 +209,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     totalOrders: staffVenue.totalOrders,
     staff: staffVenue.staff,
     venue: staffVenue.venue,
+    // hz:5930cb52:D1: la terminal recuerda a quien entra y lo deja entrar sin internet. Si esto cambia, el PIN que recuerda ya no es el suyo.
+    pinVersion: `${staffVenue.id}:${staffVenue.pinVersion}`,
 
     // JWT tokens for socket and API authentication
     accessToken,
