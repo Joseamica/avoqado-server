@@ -29,6 +29,8 @@ keywords:
   - sale con el precio viejo
   - el precio no cambia
   - cambiar el precio de un producto
+  - este producto cambió mientras se guardaba
+  - no sabemos si se guardó el producto
   - quitar un producto de la venta
   - producto inactivo
   - en el panel dice agotado
@@ -65,6 +67,13 @@ No lo crees otra vez. Si un producto no aparece para venta, revisa si está acti
 ### Sale con el precio viejo
 
 Revisa que haya salido «Producto guardado» y que estés en la sucursal correcta. En la computadora, recarga la página. En la tablet o la terminal, toca la flecha circular junto a **Buscar**. Lo que ya estaba en una cuenta conserva el precio con el que se agregó.
+
+### Dice que el producto cambió, o que no sabe si se guardó
+
+- **«Este producto cambió mientras se guardaba»:** otra persona cambió lo mismo y no se guardó lo tuyo. Cierra el producto, ábrelo otra vez para ver cómo quedó y, si hace falta, repite tu cambio.
+- **«No sabemos si se guardó»:** se cortó el internet. Ábrelo otra vez antes de repetirlo: puede que sí haya quedado.
+
+Si dos personas editan el mismo producto, cada una guarda sólo lo que cambió.
 
 ### No me deja cambiarlo
 
