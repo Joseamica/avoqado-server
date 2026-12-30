@@ -37,6 +37,7 @@ import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import { calificacionAlNacer } from '@/utils/calificacion'
+import { puestoSinPanel } from '@/services/access/accesoAlPanel'
 import {
   Selection,
   parseSelection,
@@ -709,6 +710,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               // Si no se pudo leer el nombre, el correo sale igual, con el del puesto.
               roleDisplayName: await getRoleDisplayName(venueId!, invite.role as StaffRole).catch(() => undefined),
               inviteLink,
+              sinPanel: await puestoSinPanel(venueId!, invite.role as StaffRole),
             })
           } catch (emailErr: any) {
             logger.warn('Onboarding wizard: invitation email failed', { email: invite.email, error: emailErr.message })

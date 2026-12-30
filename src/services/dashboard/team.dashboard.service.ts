@@ -37,6 +37,7 @@ import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from 
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
 // Las mismas reglas que la lista del equipo de la org usa para enseñar los botones (hz:720bed89:D4): no pueden divergir.
 import { PUESTOS_DE_ADMINISTRADOR, dejariaSinAdministrador, esDuenoProtegido, puedeAsignarPuesto } from '../access/accionesSobreMiembro'
+import { puestoSinPanel } from '@/services/access/accesoAlPanel'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -952,6 +953,7 @@ export async function inviteTeamMember(
         role: request.role,
         roleDisplayName,
         inviteLink,
+        sinPanel: await puestoSinPanel(venueId, request.role),
       })
 
   logger.info('Team invitation created', {
@@ -1674,6 +1676,7 @@ export async function resendInvitation(
         role: invitation.role,
         roleDisplayName,
         inviteLink,
+        sinPanel: await puestoSinPanel(venueId, invitation.role),
       })
     }
 

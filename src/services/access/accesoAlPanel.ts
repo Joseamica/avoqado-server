@@ -50,6 +50,17 @@ export async function panelEnSucursales(
   return resultado
 }
 
+/** Para el correo de invitación: quien llega con este puesto, ¿se queda sin panel? Es sólo el texto: si no se puede leer, sale el de siempre. */
+export async function puestoSinPanel(venueId: string, role: StaffRole): Promise<boolean> {
+  if (!panelSePuedeQuitar()) return false
+  try {
+    const fila = await prisma.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
+    return !entraAlPanel({ role, fila })
+  } catch {
+    return false
+  }
+}
+
 /**
  * La misma decisión para la sucursal de UNA petición, con su memoria (`req`): `checkPermission` y los demás ya no vuelven a preguntar el puesto,
  * así que a un dueño no le cuesta ninguna consulta de más. `undefined` = no tiene puesto ahí.

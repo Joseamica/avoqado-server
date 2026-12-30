@@ -13,7 +13,7 @@ import { socketAuthenticationMiddleware } from '@/communication/sockets/middlewa
 import type { AuthenticatedSocket } from '@/communication/sockets/types'
 import { assignPermissionSet } from '@/services/dashboard/team.dashboard.service'
 import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
-import { panelEnSucursales, primeraConPanel } from '@/services/access/accesoAlPanel'
+import { panelEnSucursales, primeraConPanel, puestoSinPanel } from '@/services/access/accesoAlPanel'
 import { resolveScope } from '@/mcp/scope'
 import prisma from '@/utils/prismaClient'
 
@@ -137,6 +137,16 @@ describe('quién entra', () => {
     const fichas = [{ venueId: centro }, { venueId: norte }]
     expect(await primeraConPanel(personas.dos, fichas)).toEqual({ venueId: norte })
     expect(await primeraConPanel(personas.cajera, fichas.slice(0, 1))).toEqual({ venueId: centro })
+  })
+
+  it('el correo de invitación sabe si el puesto entra: de fábrica y con lo que el negocio guardó', async () => {
+    const quienes = [
+      [centro, CASHIER, true],
+      [norte, CASHIER, false],
+      [centro, MANAGER, false],
+      [centro, ADMIN, false],
+    ] as const
+    for (const [venueId, role, sin] of quienes) expect([role, await puestoSinPanel(venueId, role)]).toEqual([role, sin])
   })
 
   it('🔴 la dueña de la organización entra a todas aunque ahí tenga ficha de cajera o ninguna', async () => {

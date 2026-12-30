@@ -57,3 +57,21 @@ it('comprobante SPEI rechazado: el motivo y la dirección del botón', async () 
   })
   revisa(2)
 })
+
+it.each([
+  [false, true],
+  [true, false],
+])('invitación con sinPanel=%s: ¿promete el panel? %s (hz:e255fb63:D1)', async (sinPanel, promete) => {
+  await emailService.sendTeamInvitation('a@correo.mx', {
+    inviterName: 'Nora',
+    organizationName: 'Negocio',
+    venueName: 'Centro',
+    role: 'CASHIER',
+    inviteLink: 'https://x.example/i',
+    sinPanel,
+  })
+  const { html, text } = envio.mock.calls[0][0]
+  expect(html.includes('acceso al panel')).toBe(promete)
+  expect(html.includes('la caja o la terminal')).toBe(!promete)
+  expect(text.includes('la caja o la terminal')).toBe(!promete)
+})
