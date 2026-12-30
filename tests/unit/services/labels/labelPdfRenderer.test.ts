@@ -134,3 +134,20 @@ it.each(FORMATOS)('🔴 %s: un nombre largo baja de renglón y la talla, el SKU 
     }
   dibujado.mockRestore()
 })
+
+it('🔴 un salto de línea o un emoji en el nombre no enciman el precio ni sacan la talla del papel (Codex r7)', async () => {
+  const dibujado = jest.spyOn(PDFDocument.prototype as unknown as { _fragment: (t: string, x: number, y: number) => void }, '_fragment')
+  const details = { sku: false, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
+  for (const name of [
+    'CHAMARRA IMPERMEABLE CON CAPUCHA\nDESMONTABLE AZUL · M',
+    'Playera deportiva de mujer · Azul marino 💙 · M',
+    'Cafe\u0301 de olla',
+  ]) {
+    dibujado.mockClear()
+    await renderLabelsPdf([{ name, sku: 'A01', price: '159', labelQuantity: 1 }], { labelType: 'zebra-1x1', barcodeFormat: 'SKU', details })
+    const dice = dibujado.mock.calls.map(c => c[0].trim())
+    expect(dice.join(' ')).toBe(`${name.replace('\n', ' ').replace('💙 ', '').normalize('NFC')} $159`)
+    expect(new Set(dibujado.mock.calls.map(c => c[2])).size).toBe(dice.length) // cada renglón a su altura
+  }
+  dibujado.mockRestore()
+})

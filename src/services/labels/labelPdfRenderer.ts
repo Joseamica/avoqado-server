@@ -92,6 +92,14 @@ export function unidadDelPrecio({ unit, soldByWeight }: { unit: Unit | null; sol
   return unit && getUnitType(unit) !== UnitType.COUNT ? Unit.PIECE : unit
 }
 
+/** Helvetica no tiene emojis (salen «Ø=Ü™» y miden de más) y un salto de línea escrito en el nombre encimaba el precio (hz:20bf198f:D14). */
+const imprimible = (texto: string) =>
+  texto
+    .normalize('NFC')
+    .replace(/[^\x20-\x7E\xA0-\xFF–—‘’“”•…™€]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold'; importa: number }
 
 /** Lo que dice la etiqueta, en su orden. `importa`: qué se queda si no cabe todo; sale primero el que ya va en el código. */
@@ -110,7 +118,7 @@ function renglonesDe(item: LabelItem, { details, barcodeFormat }: LabelConfig): 
     !!precio && { text: unidad ? `${precio} / ${unidad}` : precio, size: 9, font: 'Helvetica-Bold', importa: 7 },
     !precio && !!unidad && { text: unidad, size: 7, font: 'Helvetica', importa: 2 },
   ]
-  return renglones.filter((r): r is Renglon => !!r)
+  return renglones.filter((r): r is Renglon => !!r).map(r => ({ ...r, text: imprimible(r.text) }))
 }
 
 /** hz:20bf198f:D11: en una etiqueta chica primero se encoge la letra (hasta 6 pt) y luego sale lo menos importante. Nunca el precio. */
