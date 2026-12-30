@@ -1314,13 +1314,13 @@ export function recorteDeFila(
 
 // ── hz:2eb4740a:D16: los descuentos de la cuenta sin sus cortesías (`RepartoDescuento.mesa`) ─────────────────────────────
 
-const comoFila = (f: FilaDeLaMesa): FilaParaRecorte => ({ ...f.columnas, ...f, amount: f.amountCents / 100 })
+export const comoFila = (f: FilaDeLaMesa): FilaParaRecorte => ({ ...f.columnas, ...f, amount: f.amountCents / 100 })
 /** Un % se calcula otra vez en cada cambio de la cuenta; un fijo guarda lo que le cupo al ponerlo (hz:2a215c44:D1). */
 export const esPorcentajeDeLaMesa = (f: FilaDeLaMesa): boolean =>
   seRecalculaComoPorcentajeDeCuenta(comoFila(f)) || seRecalculaDentroDeSuAmbito(comoFila(f))
 
 /** Los renglones como si nadie los hubiera regalado: cada uno con su descuento propio, el que duplica su espejo. */
-function sinRegalar(renglones: RenglonParaReparto[], mesa: FilaDeLaMesa[], regalados: ReadonlySet<string>): RenglonParaReparto[] {
+export function sinRegalar(renglones: RenglonParaReparto[], mesa: FilaDeLaMesa[], regalados: ReadonlySet<string>): RenglonParaReparto[] {
   const propio = new Map<string, number>()
   for (const { reparto } of mesa)
     if (reparto.espejo) for (const [id, c] of Object.entries(reparto.renglones)) propio.set(id, (propio.get(id) ?? 0) + c)
@@ -1396,18 +1396,6 @@ export function regresarSoloLoSuyo(
     const extras = f.reparto.extras && { extras: { ...f.reparto.extras, ...viva?.reparto.extras } }
     return { ...f, amountCents, appliedToItemIds: Object.keys(partes), reparto: { ...(viva ?? f).reparto, renglones: partes, ...extras } }
   })
-}
-
-/** Lo que rebaja la cuenta con esos descuentos puestos en lugar de los suyos, con la regla ÚNICA de los recalculadores. */
-export function loQueRebajan(
-  renglones: RenglonParaReparto[],
-  filas: FilaParaReparto[],
-  puestos: Array<FilaDeLaMesa | null>,
-  vuelven: ReadonlySet<string>,
-): number {
-  const suyos = puestos.filter(f => f !== null)
-  const demas = filas.filter(f => !suyos.some(s => s.id === f.id))
-  return importesDeLasFilas(sinRegalar(renglones, suyos, vuelven), [...demas, ...suyos.map(comoFila)]).descuento
 }
 
 // ── D8: lo que no trae reparto (filas de antes de B2, cabecera de delivery). Lo consume la factura (B3a). ──────────────

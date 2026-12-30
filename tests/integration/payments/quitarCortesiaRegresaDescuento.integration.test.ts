@@ -50,6 +50,7 @@ beforeAll(async () => {
     ['B', categoriaX, 60],
     ['C', categoriaY, 50],
     ['D', categoriaY, 100],
+    ['E', categoriaY, 100],
   ] as const)
     productos[clave] = (await prisma.product.create({ data: { venueId, categoryId, name: clave, sku: `Q-${clave}`, price } })).id
 })
@@ -59,7 +60,7 @@ afterAll(async () => {
 
 /** `baja`: lo que la terminal ya le restó por `itemDiscountId`. */
 type Linea = { p: string; itemDiscountId?: string; baja?: number }
-const PRECIO: Record<string, number> = { A: 100, B: 60, C: 50, D: 100 }
+const PRECIO: Record<string, number> = { A: 100, B: 60, C: 50, D: 100, E: 100 }
 async function cuenta(lineas: Array<string | Linea>): Promise<string> {
   const ls = lineas.map(l => (typeof l === 'string' ? { p: l } : l))
   const subtotal = ls.reduce((s, l) => s + PRECIO[l.p], 0)
@@ -788,6 +789,19 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
       const antes = await total(orderId)
       await quitar[camino](orderId, deC.id)
       expect(await total(orderId)).toBe(antes + 50)
+    })
+    it('el producto regalado ya traía un % que pusieron otra vez: las dos cuentas se comparan sin contarlo doble (r7)', async () => {
+      const suyo = await conTope(60, 80, 'A', 'E')
+      const orderId = await cuenta([{ p: 'A', itemDiscountId: suyo.id, baja: 60 }, 'D', 'E'])
+      await regalar(orderId, 'A')
+      const porCiento = async (value: number, ...p: string[]) => catalogo({ value, targetItemIds: p.map(x => productos[x]) })
+      const treinta = await porCiento(30, 'A', 'E')
+      for (const d of [suyo, await porCiento(40, 'A', 'D'), treinta, await fijoEn(20, 'D', 'E')]) await aplicar(orderId, d.id)
+      await quitarDescuento(orderId, treinta.id)
+      for (const d of [await fijoEn(10, 'D'), await porCiento(20, 'A', 'E')]) await aplicar(orderId, d.id)
+      expect(await total(orderId)).toBe(50)
+      await quitar[camino](orderId, (await laCortesia(orderId)).id)
+      expect(await total(orderId)).toBe(30)
     })
     it.each([
       ['anulan B', (orderId: string) => anular(orderId, 'B')],

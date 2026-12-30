@@ -10,10 +10,20 @@
  */
 import { Prisma } from '@prisma/client'
 import type { DiscountType, OrderDiscount } from '@prisma/client'
-import { noRebajarDosVecesEnTx, renglonDelEspejo } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
+import { noRebajarDosVecesEnTx, renglonDelEspejo, sinLosYaRebajados } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { descuentoDeOtraClientaWhere } from './descuentoDelCliente.service'
-import { aCentavos, comoJson, leerReparto, loQueRebajan, recortarMesa, regresarSoloLoSuyo, type FilaDeLaMesa } from './repartoDescuento'
+import {
+  aCentavos,
+  comoFila,
+  comoJson,
+  importesDeLasFilas,
+  leerReparto,
+  recortarMesa,
+  regresarSoloLoSuyo,
+  sinRegalar,
+  type FilaDeLaMesa,
+} from './repartoDescuento'
 import {
   catalogoDe,
   esCortesiaDeLaTerminal,
@@ -80,7 +90,14 @@ export async function reponerLoTapadoEnTx(
   const vivas = new Map(filas.flatMap(filaDeLaMesa).map(f => [f.id, f] as const))
   const vuelven = new Set(v.quitada ? Object.keys(leerReparto(v.quitada.reparto)!.renglones) : [])
   const comoSeVe = regresarSoloLoSuyo(v.mesa, comoSinElla, vivas, vuelven)
-  const rebajan = (puestos: typeof comoSeVe) => loQueRebajan(renglones, filas, puestos, vuelven)
+  // Lo que la cuenta va a rebajar de verdad: con el recálculo de siempre y sin contar dos veces el descuento que un producto ya trae (r7).
+  const rebajan = (puestos: typeof comoSeVe) => {
+    const suyos = puestos.filter(f => f !== null)
+    const todas = [...filas.filter(f => !suyos.some(s => s.id === f.id)), ...suyos.map(f => comoFila(f) as unknown as OrderDiscount)]
+    const espejos = todas.filter(f => renglonDelEspejo(f) !== null)
+    const alFinal = todas.map(f => ({ ...f, reparto: sinLosYaRebajados(f, espejos) ?? f.reparto }))
+    return importesDeLasFilas(sinRegalar(renglones, suyos, vuelven), alFinal).descuento
+  }
   const quedan = rebajan(comoSeVe) > rebajan(comoSinElla) ? comoSeVe : comoSinElla
   const personas = v.mesa.flatMap(f => [f.columnas.appliedById, f.columnas.authorizedById]).filter((id): id is string => !!id)
   const membresias = new Set(
