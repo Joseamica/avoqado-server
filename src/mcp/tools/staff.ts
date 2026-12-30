@@ -532,8 +532,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const { corregirDescanso, revisarDescanso } = await import('../../services/dashboard/descansoCorregido.service')
       const despues = remove ? null : { startTime: inicio, endTime: fin! }
       if (!confirm || aprobado !== pedido || Number.isNaN(+visto)) {
-        const no = await noSePuede(() =>
-          revisarDescanso(prisma, {
+        let r!: Awaited<ReturnType<typeof revisarDescanso>>
+        const no = await noSePuede(async () => {
+          r = await revisarDescanso(prisma, {
             venueId,
             timeEntryId,
             breakId,
@@ -541,17 +542,20 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
             despues,
             actorStaffId: scope.staffId,
             ahora: new Date(),
-          }),
-        )
+          })
+        })
         if (no) return no
+        if (r.yaEsta) return loQueQuedo(r.yaEsta, 'alreadyDone')
+        // Lo que se va a guardar, no lo que se pidió: si el siguiente descanso empieza a segundos, termina ahí.
+        const ahora = r.nuevo ? `${f(r.nuevo.startTime)} a ${f(r.nuevo.endTime)}` : queda
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
         const antes = b.endTime ? `${f(b.startTime)} a ${f(b.endTime)}` : `${f(b.startTime)}, sin terminar`
         return text({
           ok: false,
           requiresConfirmation: true,
           expectedRevision: vista, // arriba: es lo que el catálogo firma para el paso 2
-          preview: { persona: nombre, antes, despues: queda, motivo: reason },
-          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. ${rechazada ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
+          preview: { persona: nombre, antes, despues: ahora, motivo: reason },
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${ahora}`}. ${rechazada ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
       const quedo = await corregirDescanso({
@@ -592,16 +596,16 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         },
       })
       if (!e) return text({ ok: false, error: 'No encontramos esa checada.' })
-      const horas = horasDelNegocio([start, end], e.venue.timezone || 'America/Mexico_City')
+      const zone = e.venue.timezone || 'America/Mexico_City'
+      const horas = horasDelNegocio([start, end], zone)
       if ('error' in horas) return text({ ok: false, error: horas.error })
       const doble = pasoDosVeces(horas.fechas)
       if (doble) return doble
-      const [inicio, fin] = horas.fechas
       const { agregarDescanso, revisarDescanso } = await import('../../services/dashboard/descansoCorregido.service')
       const pedido = {
         venueId,
         timeEntryId,
-        despues: { startTime: inicio.toJSDate(), endTime: fin.toJSDate() },
+        despues: { startTime: horas.fechas[0].toJSDate(), endTime: horas.fechas[1].toJSDate() },
         actorStaffId: scope.staffId,
       }
 
@@ -617,15 +621,16 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro([nombre, cambio, r.rechazada])
       if (otro) return otro
       if (!confirm) {
-        const f = 'dd/MM/yyyy HH:mm'
+        // Lo que se va a guardar, no lo que se pidió: si el siguiente descanso empieza a segundos, termina ahí.
+        const [inicio, fin] = [r.nuevo!.startTime, r.nuevo!.endTime].map(d => DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm'))
         const sus = cambio
           ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${r.rechazada ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
           : 'Sigue en turno: sus horas se calculan cuando marque su salida.'
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { persona: nombre, inicio: inicio.toFormat(f), fin: fin.toFormat(f), horasTrabajadas: cambio, motivo: reason },
-          message: `Vas a agregar un descanso de ${nombre}: ${inicio.toFormat(f)} a ${fin.toFormat(f)}. ${sus} Queda anotado por qué: ${reason}.`,
+          preview: { persona: nombre, inicio, fin, horasTrabajadas: cambio, motivo: reason },
+          message: `Vas a agregar un descanso de ${nombre}: ${inicio} a ${fin}. ${sus} Queda anotado por qué: ${reason}.`,
         })
       }
       return loQueQuedo(await agregarDescanso({ ...pedido, motivo: reason, source: 'customer-mcp' }), 'alreadyExisted')

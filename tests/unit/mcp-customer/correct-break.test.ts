@@ -17,7 +17,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { timeEntryBreak: { findFirst: (...a: unknown[]) => mockDescanso(...a) } },
 }))
 jest.mock('@/services/dashboard/descansoCorregido.service', () => ({
-  revisarDescanso: jest.fn(),
+  revisarDescanso: async (_: unknown, { despues }: { despues: unknown }) => ({ nuevo: despues }),
   corregirDescanso: (...a: unknown[]) => mockCorregir(...a),
 }))
 

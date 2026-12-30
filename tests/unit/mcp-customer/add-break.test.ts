@@ -30,12 +30,13 @@ const montar = (scopes = ['mcp:read', 'mcp:write']) => {
   return async (args: Record<string, unknown>) => JSON.parse((await handlers.get('add_break')!(args, {})).content[0].text)
 }
 const pedido = { venueId: 'v1', timeEntryId: 'te1', start: '2026-12-15T14:00', end: '2026-12-15T14:30', reason: 'No lo marcó' }
+const nuevo = { startTime: new Date('2026-12-15T20:00:00.000Z'), endTime: new Date('2026-12-15T20:30:00.000Z') }
 const RAUL = { staff: { firstName: 'Raúl', lastName: 'Prueba' }, venue: { timezone: 'America/Mexico_City' } }
 
 beforeEach(() => {
   jest.clearAllMocks()
   mockChecada.mockResolvedValue(RAUL)
-  mockRevisar.mockResolvedValue({ horas: 9, cerrada: { totalHours: 8.5, breakMinutes: 30 } })
+  mockRevisar.mockResolvedValue({ horas: 9, nuevo, cerrada: { totalHours: 8.5, breakMinutes: 30 } })
   mockAgregar.mockResolvedValue({ timeEntryId: 'te1', totalHours: 8.5, breakMinutes: 30, repetida: false })
 })
 
@@ -57,7 +58,7 @@ it('primero enseña de quién y cómo quedan sus horas; al confirmar lo agrega c
   expect(mockAgregar).toHaveBeenCalledWith({
     venueId: 'v1',
     timeEntryId: 'te1',
-    despues: { startTime: new Date('2026-12-15T20:00:00.000Z'), endTime: new Date('2026-12-15T20:30:00.000Z') },
+    despues: nuevo,
     motivo: 'No lo marcó',
     actorStaffId: 'gerente-1',
     source: 'customer-mcp',
@@ -85,7 +86,7 @@ it('🔴 una conexión de sólo lectura no agrega, y una checada de otro negocio
 })
 
 it('🔴 en una checada rechazada no promete que cuente en la nómina', async () => {
-  mockRevisar.mockResolvedValue({ horas: 9, cerrada: { totalHours: 8.5, breakMinutes: 30 }, rechazada: true })
+  mockRevisar.mockResolvedValue({ horas: 9, nuevo, cerrada: { totalHours: 8.5, breakMinutes: 30 }, rechazada: true })
   const { message } = await montar()(pedido)
   expect(message).toContain('pasan de 9 h a 8 h 30 min')
   expect(message).toContain('Está rechazada: sus horas no cuentan en la nómina.')

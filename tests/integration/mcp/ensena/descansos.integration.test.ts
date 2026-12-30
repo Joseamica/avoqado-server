@@ -128,6 +128,29 @@ it('🔴 correct_break · sólo se dijo el fin y otra persona movió el inicio a
   expect(await mundo.c.call('correct_break', si)).toMatchObject({ ok: true, breakMinutes: 40 })
 })
 
+it('🔴 add_break y correct_break · si el siguiente descanso empieza a segundos, enseña las horas que de verdad quedan; pedirlo otra vez ya está', async () => {
+  const { id } = await cerrada()
+  const marcado = (de: string, a: string) =>
+    prisma.timeEntryBreak.create({
+      data: { timeEntryId: id, startTime: new Date(`2026-12-15T${de}-06:00`), endTime: new Date(`2026-12-15T${a}-06:00`) },
+    })
+  await marcado('14:29:10', '14:40:00')
+  const b = await marcado('11:00:00', '11:20:00')
+  await marcado('11:29:10', '11:40:00')
+  const corrige = { venueId: mundo.m.venueId, timeEntryId: id, breakId: b.id, end: '2026-12-15T11:30', reason: 'Volvió después' }
+  for (const [herramienta, pide, ve, yaEstaba] of [
+    ['add_break', pedir(id), { fin: '15/12/2026 14:29' }, 'alreadyExisted'],
+    ['correct_break', corrige, { despues: '15/12/2026 11:00 a 15/12/2026 11:29' }, 'alreadyDone'],
+  ] as const) {
+    const vista = await mundo.c.call(herramienta, pide)
+    expect(vista.preview).toMatchObject(ve)
+    expect(vista.message).toMatch(/a 15\/12\/2026 1[14]:29\./)
+    const si = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    expect(await mundo.c.call(herramienta, si)).toMatchObject({ ok: true, [yaEstaba]: false })
+    expect(await mundo.c.call(herramienta, pide)).toMatchObject({ ok: true, [yaEstaba]: true })
+  }
+})
+
 it('add_break · si la persona sí lo había marcado, lo dice y no pide un «sí»', async () => {
   const { id } = await cerrada()
   await prisma.timeEntryBreak.create({ data: { timeEntryId: id, startTime: cdmx('14:00'), endTime: cdmx('14:30') } })
