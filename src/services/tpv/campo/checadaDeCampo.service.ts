@@ -44,6 +44,8 @@ export interface DelPos {
   nota?: string
   /** De dónde la mandó: la terminal de cobro (PAX) o la caja. */
   origen: OrigenDelChecador
+  /** El `deviceUid` de su firma. */
+  aparato: string
   /**
    * La llave de la entrada que la persona tocó en ese aparato justo antes de esta salida, aunque la pantalla le enseñara otro turno
    * (`timeEntryId`). El aparato sabe qué tocó; si esa entrada valió, lo sabe el SERVIDOR (hz:47a60776:D2, dirección r4).
@@ -137,7 +139,15 @@ export const terminadoPorElSistema = (
  */
 const lasQueEstorban = (q: Quien, delPos?: DelPos) => (delPos ? { OR: [{ venueId: q.venueId }, { agregadaAMano: true }] } : {})
 
-const deUnTurno = { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true } as const
+const deUnTurno = {
+  id: true,
+  venueId: true,
+  clockInTime: true,
+  clockOutTime: true,
+  salidaOlvidada: true,
+  limiteOlvidada: true,
+  clockOutAparato: true,
+} as const
 
 /** POST …/checadas/entrada. */
 export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, ahora = new Date(), delPos?: DelPos) {
@@ -229,7 +239,9 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
     }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
     // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
-    const pegada = delPos && encimada && encimada.clockInTime <= hora ? marcaCreible(hora, encimada.clockOutTime!) : null
+    // Sólo en el MISMO aparato, que las manda en el orden en que se tocaron: en otro, la entrada de segundos antes es de más (Codex r18 #1).
+    const enElMismo = delPos && encimada && encimada.clockInTime <= hora && encimada.clockOutAparato === delPos.aparato
+    const pegada = enElMismo ? marcaCreible(hora, encimada.clockOutTime!) : null
     if (pegada) hora = pegada
     else if (encimada) {
       // Conservador: también cuenta un turno que empieza DESPUÉS de esta hora (O5), así que el mensaje dice sólo lo cierto.
@@ -501,6 +513,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           totalHours,
           breakMinutes: Math.round(minutosDeDescanso),
           llaveSalida: v.llave,
+          clockOutAparato: delPos?.aparato,
           clockOutRecibidaAt: ahora,
           clockOutOrigenHora: origen,
           clockOutUbicacionFalsa: v.ubicacionFalsa,

@@ -4749,6 +4749,9 @@ model TimeEntry {
   llaveEntrada           String?
   llaveSalida            String?
   clockOutRecibidaAt     DateTime?
+  /// El aparato (`deviceUid` de su firma) que marcó la salida en el reloj del POS o de la terminal. Sólo sirve para saber si una entrada de
+  /// segundos antes se tocó ahí mismo (`checadaDeCampo.service.ts`); null en todo lo demás.
+  clockOutAparato        String?
   clockInOrigenHora      OrigenDeLaHora?
   clockOutOrigenHora     OrigenDeLaHora?
   clockInUbicacionFalsa  Boolean?
