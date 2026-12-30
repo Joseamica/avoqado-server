@@ -1278,7 +1278,7 @@
       ]
     },
     "dashboard/menu/importar-menu": {
-      "sha256": "4595a55e4158a815a46d81ff25c9305aac6e7d78f9da8dc69bd5206913508085",
+      "sha256": "17c7fa65999287cf221cffc20845e31b0026ec83c5c4693c49160121173330e2",
       "requiredPermissions": [
         "menu:read",
         "menu:import"
