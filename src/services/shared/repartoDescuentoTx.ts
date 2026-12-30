@@ -17,6 +17,7 @@ import {
   importesDeLasFilas,
   leerReparto,
   loAgregado,
+  esPorcentajeDeLaMesa,
   mesaAlDia,
   mismoReparto,
   nuevoRepartoDirigido,
@@ -429,9 +430,9 @@ export function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>
   })
   // Un fijo que pusieron con la cortesía ya dada entra con lo que le cupo, y así se queda: quitarla no lo agranda (hz:2a215c44:D1).
   return mesaAlDia([...siguen, ...nuevas], renglones, regalados).map(f => {
-    // Lo que se ve en productos sin cortesía nunca vale menos aquí: si la copia pasó parte a uno regalado, quitar otra cortesía se la llevaría
-    // (r4 #1). Lo que falta se le quita a lo tapado; así el importe no crece.
-    const viva = vivas.get(f.id)
+    // Lo que se ve de un fijo en productos sin cortesía nunca vale menos aquí: si la copia pasó parte a uno regalado, quitar otra cortesía se la
+    // llevaría (r4 #1). Lo que falta se le quita a lo tapado; así el importe no crece. Un % no: vuelve a los regalados con el recálculo.
+    const viva = esPorcentajeDeLaMesa(f) ? undefined : vivas.get(f.id)
     const tapadas = Object.entries(f.reparto.renglones).filter(([id]) => regalados.has(id))
     const tapado = tapadas.reduce((t, [, c]) => t + c, 0)
     let falta = viva ? viva.amountCents - (f.amountCents - tapado) : 0

@@ -1315,6 +1315,9 @@ export function recorteDeFila(
 // ── hz:2eb4740a:D16: los descuentos de la cuenta sin sus cortesías (`RepartoDescuento.mesa`) ─────────────────────────────
 
 const comoFila = (f: FilaDeLaMesa): FilaParaRecorte => ({ ...f.columnas, ...f, amount: f.amountCents / 100 })
+/** Un % se calcula otra vez en cada cambio de la cuenta; un fijo guarda lo que le cupo al ponerlo (hz:2a215c44:D1). */
+export const esPorcentajeDeLaMesa = (f: FilaDeLaMesa): boolean =>
+  seRecalculaComoPorcentajeDeCuenta(comoFila(f)) || seRecalculaDentroDeSuAmbito(comoFila(f))
 
 /** Los renglones como si nadie los hubiera regalado: cada uno con su descuento propio, el que duplica su espejo. */
 function sinRegalar(renglones: RenglonParaReparto[], mesa: FilaDeLaMesa[], regalados: ReadonlySet<string>): RenglonParaReparto[] {
@@ -1344,11 +1347,9 @@ export function mesaAlDia(mesa: FilaDeLaMesa[], renglones: RenglonParaReparto[],
   }
   // A un fijo escondido no le quita lugar un %: eso se decide al quitar la cortesía, con la cuenta de verdad. Mientras siga otra, ese % es más
   // chico y el fijo sí cabe (Codex código r4 #1).
-  const esPorcentaje = (f: FilaParaReparto) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
-  const filas = suyas.map(comoFila)
-  const [todas, fijas] = [recalcular(filas), recalcular(filas.filter(f => !esPorcentaje(f)))]
-  return suyas.map((f, i) => {
-    const { montos, repartos } = f.escondida && !esPorcentaje(filas[i]) ? fijas : todas
+  const [todas, fijas] = [recalcular(suyas.map(comoFila)), recalcular(suyas.filter(f => !esPorcentajeDeLaMesa(f)).map(comoFila))]
+  return suyas.map(f => {
+    const { montos, repartos } = f.escondida && !esPorcentajeDeLaMesa(f) ? fijas : todas
     return { ...f, amountCents: montos.has(f.id) ? aCentavos(montos.get(f.id)) : f.amountCents, reparto: repartos.get(f.id) ?? f.reparto }
   })
 }

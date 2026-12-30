@@ -719,6 +719,15 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
       await quitar[camino](orderId, (await laCortesia(orderId)).id)
       expect(await total(orderId)).toBe(50) // sólo vuelve C
     })
+    it('un % con tope que se había ido entero al producto que luego regala la tableta vuelve completo (cuenta al azar 6001089)', async () => {
+      const orderId = await cuenta(['A', 'B'])
+      await aplicar(orderId, (await catalogo({ value: 50, maxDiscountAmount: 33, scope: 'CATEGORY', targetCategoryIds: [categoriaX] })).id)
+      await regalar(orderId, 'B') // los $33 se van enteros a A
+      const a = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: productos.A }, select: { id: true } })
+      await compOrderItem({ venueId, orderId, itemId: a.id, reason: 'Q', staffId })
+      await quitar[camino](orderId, (await laCortesia(orderId)).id)
+      expect(await total(orderId)).toBe(30) // B: 60 − 50 %
+    })
     it.each([
       ['A, que no es suya', 0],
       ['uno de sus D', 1],
