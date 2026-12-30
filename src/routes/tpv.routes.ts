@@ -3667,7 +3667,7 @@ router.post(
 router.get(
   '/venues/:venueId/payments/:paymentId/customer',
   authenticateTokenMiddleware,
-  checkPermission('orders:read'),
+  checkPermission('payments:create'), // quien puede cobrar, manda el ticket de lo que cobró
   paymentController.getPaymentCustomer,
 )
 
