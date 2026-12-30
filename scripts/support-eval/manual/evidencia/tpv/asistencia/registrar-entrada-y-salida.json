@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "3e75d72b0f1f05598354117ec00185c444efa041",
+  "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae",
   "version": "2.25.1",
   "pasos": [
     {
@@ -49,13 +49,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 275,
+      "linea": 279,
       "cita": "title = \"¿Registrar tu $cual?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 278,
+      "linea": 282,
       "cita": "confirmText = \"Registrar $cual\","
     }
   ],
@@ -65,12 +65,12 @@
     {
       "afirmacion": "La checada se guarda en la terminal, con su hora, antes de tocar la red",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 293
+      "linea": 304
     },
     {
       "afirmacion": "Sube sola al volver el internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 267
+      "linea": 275
     },
     {
       "afirmacion": "La tarjeta dice que falta mandarla",
@@ -97,17 +97,17 @@
     {
       "ruta": "Problema: «Ese turno ya se cerró…»: la salida queda anotada para el gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 560
+      "linea": 625
     },
     {
       "ruta": "Problema: recuadro rojo «…no se registró» con el motivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 561
+      "linea": 626
     },
     {
       "ruta": "Problema: el recuadro se queda hasta tocar «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 258
+      "linea": 262
     },
     {
       "ruta": "Problema: «guardada»: ya quedó en la terminal con su hora",
@@ -167,7 +167,7 @@
     {
       "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
-      "linea": 674
+      "linea": 677
     },
     {
       "ruta": "Problema: con el inicio a la vista, los botones se ponen al día solos cada 15 segundos",

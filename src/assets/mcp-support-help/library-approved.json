@@ -1810,7 +1810,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "be14f7d7fa4ccff868175615015d433704d29adbf944d43c0ca2dde12fbfa835",
+      "sha256": "6cf62740c18cf436e63ab7bc6b4edf70550bec087d47f238e5021962c76a880b",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
