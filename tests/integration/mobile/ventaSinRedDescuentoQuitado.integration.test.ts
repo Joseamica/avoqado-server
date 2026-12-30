@@ -548,27 +548,21 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
     })
 
     /**
-     * Codex r2 #2: la lista vieja enseña uno que en esas 72 h nunca se pudo vender (lo quitaron antes de que le tocara su día). `daysOfWeek`:
-     * sólo hoy. Se quitó ayer; hoy coincide su día, pero la última vez que de verdad valió fue hace una semana.
+     * La lista vieja se respeta 72 h desde que el dueño la cambió, como un producto suelto. Que en esas 72 h le haya tocado su día no importa: éste es
+     * sólo de hoy y se quitó ayer. La cajera (y el cliente) lo vieron hoy en la pantalla.
      */
-    it('🔴 la lista vieja enseña uno que no se pudo vender en las últimas 72 h: precio de lista', async () => {
+    it.each<[string, number, number]>([
+      ['hace 25 h: se cobra lo que enseñó', 25, 21.35],
+      ['hace 73 h: precio de lista', 73, 42.7],
+    ])('🔴 la lista vieja enseña uno que sólo vale hoy y se quitó %s', async (_caso, horas, total) => {
       const n = await negocio()
       const hoy = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short' }).format(new Date())
       const p = await dosPorUno(n, { ...aPrecioFijo, daysOfWeek: [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(hoy)] })
       await archivePromotion(n.venueId, p.id)
-      await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(25 * HORA)}::text)) WHERE id = ${p.id}`
+      await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(horas * HORA)}::text)) WHERE id = ${p.id}`
       const r = await cobrar(n, p, new Date().toISOString())
       expect([r.status, r.body.message]).toEqual([201, undefined])
-      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
-    })
-
-    it('la lista vieja enseña uno de todos los días que se quitó ayer: ayer a esta hora sí valía, se cobra lo que enseñó', async () => {
-      const n = await negocio()
-      const p = await dosPorUno(n, aPrecioFijo)
-      await archivePromotion(n.venueId, p.id)
-      await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(20 * HORA)}::text)) WHERE id = ${p.id}`
-      const r = await cobrar(n, p, new Date().toISOString())
-      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [true] })
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total, porRevisar: [true] })
     })
 
     it('🔴 fuera de su horario cuando se agregó, y luego archivado: que ese horario coincida hoy no lo revive (Codex r1 #2)', async () => {

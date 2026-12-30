@@ -4,9 +4,10 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
-import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
+import { VENTANA_DEL_CATALOGO_MS } from '@/services/mobile/precioQueVioElCliente'
 import { resolvePromotionLines, type PromotionOptionSnapshot } from './resolvePromotionLines'
-import { cuandoSeAgrego, loElegidoEsDe, sePudoVender, valiaA, versionConQueSeVendio } from './versionesDeLaPromocion'
+import { cuandoSeAgrego, loElegidoEsDe, versionConQueSeVendio } from './versionesDeLaPromocion'
 import { leerModifierIds, revisarExtrasDeLaPieza, type ExtraCobrado, type ExtraDelVenue, type GrupoDeLaPieza } from './extrasDeLaPieza'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '@/services/online-ordering/card/guards'
@@ -205,11 +206,18 @@ async function applyPromotionInTransaction(
   // intent offline re-aplicado — el listado del catálogo la filtraba, pero
   // aplicar era otra puerta. Misma filosofía de siempre: fuera de vigencia la
   // venta NO se rechaza; entra a precio de lista con needsReview.
-  const valia = (p: Parameters<typeof valiaA>[0], hora: Date) => valiaA(p, hora, venue?.timezone || DEFAULT_TIMEZONE)
-  // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando se agregó y fue real en las últimas 72 h (se pudo vender en algún
-  // momento, antes de que la quitaran), aunque el dueño ya la hubiera cambiado. La misma regla que un producto suelto (founder, 17-oct:
-  // `precioQueVioElCliente.ts`).
-  const acordada = agregada !== null && anterior !== null && valia(anterior, agregada) && sePudoVender(anterior, soldAt, venue?.timezone)
+  const valia = (p: NonNullable<typeof anterior> | typeof deHoy, hora: Date) =>
+    (!p.validFrom || hora >= p.validFrom) &&
+    (!p.validUntil || hora <= p.validUntil) &&
+    isWithinVenueSchedule(p, hora, venue?.timezone || DEFAULT_TIMEZONE)
+  // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando la cajera la agregó y el dueño la cambió hace menos de 72 h. La misma
+  // regla que un producto suelto con la lista vieja (founder, 17-oct: `precioQueVioElCliente.ts`). Que en esas 72 h le haya tocado su día u hora no
+  // se mira a propósito: lo único que importa es qué tan vieja es la lista (Codex r3 y r4: comprobarlo negaba precios que el cliente sí vio).
+  const acordada =
+    agregada !== null &&
+    anterior !== null &&
+    valia(anterior, agregada) &&
+    anterior.hasta.getTime() >= soldAt.getTime() - VENTANA_DEL_CATALOGO_MS
   // Si no, manda la de hoy. Y si la de hoy ya no trae lo que se eligió, la vieja sólo dice qué productos son, a precio de lista: la venta no se
   // rechaza con el dinero en la mano.
   const mandaLaDeHoy = !deLaCola && !acordada && deHoy.status === 'PUBLISHED' && loElegidoEsDe(deHoy.groups, selections)
