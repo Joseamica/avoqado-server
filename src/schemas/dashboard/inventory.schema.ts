@@ -30,6 +30,7 @@ import {
   CANTIDAD_NO_CABE,
   ClassLayoutConfigSchema,
   ProductBodyBase,
+  nombreDeProducto,
   UpdateProductSchema,
   cantidadCabeEnLaColumna,
   noSeGuardaComoCero,
@@ -1114,7 +1115,7 @@ export const ProductWizardStep1Schema = z.object({
     venueId: z.string().cuid(),
   }),
   body: z.object({
-    name: z.string().min(1, 'El nombre del producto es obligatorio'),
+    name: nombreDeProducto,
     description: z.string().optional(),
     price: z.number().positive('El precio debe ser mayor a cero'),
     categoryId: existingId('El ID de la categoría no es válido'),
@@ -1273,7 +1274,7 @@ export const CreateProductWithInventorySchema = z.object({
   }),
   body: z.object({
     product: z.object({
-      name: z.string().min(1),
+      name: nombreDeProducto,
       description: z.string().optional(),
       price: z.number().min(0),
       categoryId: existingId('El ID de la categoría no es válido'),

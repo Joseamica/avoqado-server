@@ -21,6 +21,7 @@ import { refreshGrantExpiry } from '@/services/mobile/auth.mobile.service'
 import { cerrarSesionesNuevasPorCambioDeContrasena } from '@/utils/passwordChangeGuard'
 import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { createSession } from '@/services/auth/session.service'
+import { primeraConPanel } from '@/services/access/accesoAlPanel'
 import { createSupportPersonalLogin } from '@/services/support/personalLogin.service'
 // 🔐 Master TOTP Login imports
 import { TOTP, NobleCryptoPlugin, ScureBase32Plugin } from 'otplib'
@@ -320,7 +321,7 @@ async function dashboardSession(
   }
 
   // 3. Si se especificó un venue, verificar acceso
-  let selectedVenue = staff.venues[0] // Por defecto el primero
+  let selectedVenue = await primeraConPanel(staff.id, staff.venues) // Por defecto la primera a cuyo panel entra
 
   if (venueId) {
     const venueAccess = staff.venues.find(sv => sv.venueId === venueId)

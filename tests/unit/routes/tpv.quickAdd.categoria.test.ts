@@ -100,4 +100,11 @@ describe('POST /tpv/venues/:venueId/products/quick-add sin categoría', () => {
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
   })
+
+  it('un nombre de puros espacios es 400 y no crea nada (hz:e8fc64b1:D6)', async () => {
+    const { next } = await altaRapida({ barcode: '7501055300075', name: '   ', price: 25 })
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+    expect(db.product.create).not.toHaveBeenCalled()
+  })
 })

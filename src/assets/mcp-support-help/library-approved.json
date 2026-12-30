@@ -974,7 +974,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/corregir-descanso": {
-      "sha256": "543ff76b27af20e0fd2580ac17973419aa6c05f174892a9089b3f6c23a2816da",
+      "sha256": "b50e33eb7b898fa3a410ba6234c4a4d916a769e7aea48c0371ac34e2aec7ccda",
       "requiredPermissions": [
         "attendance:manage"
       ]
@@ -1258,7 +1258,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "5bfdab2a6c09cf4298769d21f6cd6949657c1fee01c3023e781f99f90f3c6424",
+      "sha256": "6aa6748af9c427ed9bcc580ecef3266d775ffda65a159559964cf93471c0bd05",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1272,13 +1272,13 @@
       ]
     },
     "dashboard/menu/gestionar-productos": {
-      "sha256": "1fd2c4b450bf94c6c5292ffac191f23f1bd16a3be1d3728a044985e45087fa18",
+      "sha256": "47a17e1469206f0a36562dd1b3f10015d9f0fd0aa177ecf6f974d20c24043917",
       "requiredPermissions": [
         "menu:create"
       ]
     },
     "dashboard/menu/importar-menu": {
-      "sha256": "38f6246e3cceeb33ad5f7bf9fa568ac1769eb3c6763024fef62fac59a5a6ec14",
+      "sha256": "428f55c7762919ba3ce6e5d0bc878a9c55c039fb15609b902662afb344b3c229",
       "requiredPermissions": [
         "menu:read",
         "menu:import"

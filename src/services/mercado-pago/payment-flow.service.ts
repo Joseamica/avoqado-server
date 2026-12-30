@@ -167,7 +167,6 @@ export async function procesarPagoDeMercadoPago(
     mpPaymentId: String(payment.id),
     mpMerchantOrderId: payment.order?.id ? String(payment.order.id) : null,
     status: checkoutStatus,
-    esLiga: !!session.paymentLinkId,
   })
 
   const base = { checkoutSessionId: session.id, paymentId: String(payment.id), mpStatus: payment.status }
@@ -208,16 +207,15 @@ export async function procesarPagoDeMercadoPago(
  * FAILED: antes lo pisaba y la sesión cobrada se escondía de la recuperación
  * (Codex r2 H4). Una aprobación vieja tampoco pisa un FAILED (refunded /
  * charged_back, que MP reporta después de aprobar). completedAt sólo la primera vez.
- * `esLiga` (hz:57ef22f9:D4): además lleva la cuenta de cuándo revisar ese cobro, y un «pendiente» viejo no revive un rechazo (CANCELLED) del
- * MISMO pago: el barrido ya no lo revisa y dejaría apartada su liga de un solo uso. Cancelada sólo aquí (sin número de pago), sí se escribe.
- * 🔴 La aprobación se guarda primero, sin nada antes que pueda fallar: sin ese número, nadie vuelve a encontrar una venta directa cobrada.
+ * Además lleva la cuenta de cuándo revisar ese cobro (`chargeReviewAt`), y un «pendiente» viejo no revive un rechazo (CANCELLED) del MISMO
+ * pago: el barrido ya no lo revisa y dejaría apartada su liga de un solo uso. Cancelada sólo aquí (sin número de pago), sí se escribe.
+ * 🔴 La aprobación se guarda primero, sin nada antes que pueda fallar.
  * Devuelve si escribió.
  */
 export async function escribirDesenlaceDeMercadoPago(args: {
   sessionDbId: string
   mpPaymentId: string
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
-  esLiga: boolean
   mpMerchantOrderId?: string | null
 }): Promise<boolean> {
   const data = {
@@ -235,7 +233,7 @@ export async function escribirDesenlaceDeMercadoPago(args: {
       data: { ...data, completedAt: ahora },
     })
     const guardada = primera.count > 0 || (await prisma.checkoutSession.updateMany({ where: donde, data })).count > 0
-    if (guardada && args.esLiga) {
+    if (guardada) {
       // «En revisión» le daba un día; aprobada, 15 min para tener su venta. Si esto falla, la siguiente vez que MP lo diga se adelanta.
       const en15 = plazoDeRevision(null, ahora)
       await prisma.checkoutSession
@@ -253,13 +251,12 @@ export async function escribirDesenlaceDeMercadoPago(args: {
       : {
           id: args.sessionDbId,
           status: { notIn: ['COMPLETED' as const, 'FAILED' as const] },
-          ...(args.esLiga &&
-            args.status === 'PENDING' && {
-              OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
-            }),
+          ...(args.status === 'PENDING' && {
+            OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
+          }),
         }
   // En revisión, o una ficha por pagar: MP sí sabe cómo va, y cada vez que lo dice corre otro día.
-  const plazo = args.esLiga && args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
+  const plazo = args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
   return (await prisma.checkoutSession.updateMany({ where, data: { ...data, ...plazo } })).count > 0
 }
 
