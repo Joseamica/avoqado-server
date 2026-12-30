@@ -16,6 +16,7 @@ export const panelSePuedeQuitar = (): boolean => process.env.NODE_ENV !== 'produ
 
 // Entran por su puesto aunque su lista no la traiga: nadie deja un negocio sin quien lo abra (founder, 29-dic: promesa del panel).
 const ENTRAN_POR_SU_PUESTO: readonly StaffRole[] = [StaffRole.SUPERADMIN, StaffRole.OWNER, StaffRole.ADMIN]
+export const entraPorSuPuesto = (role: StaffRole): boolean => ENTRAN_POR_SU_PUESTO.includes(role)
 /** De fábrica, cuando el negocio no ha guardado nada para el puesto. */
 const ENTRAN_DE_FABRICA: readonly StaffRole[] = [StaffRole.MANAGER, StaffRole.HOST, StaffRole.VIEWER]
 
@@ -25,7 +26,7 @@ export function entraAlPanel(p: {
   permissionSet?: Pick<PermissionSet, 'permissions'> | null
   fila: FilaDeRol | null | undefined
 }): boolean {
-  if (ENTRAN_POR_SU_PUESTO.includes(p.role)) return true
+  if (entraPorSuPuesto(p.role)) return true
   if (p.permissionSet) return permissionListGrants(p.permissionSet.permissions, PERMISO_ENTRAR_AL_PANEL)
   if (!p.fila) return ENTRAN_DE_FABRICA.includes(p.role)
   return permissionListGrants(efectivosDeFila(p.role, p.fila), PERMISO_ENTRAR_AL_PANEL)

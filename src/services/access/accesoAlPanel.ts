@@ -5,7 +5,7 @@
 import type { Request } from 'express'
 import { OrgRole, StaffRole, type Prisma } from '@prisma/client'
 import { ForbiddenError } from '@/errors/AppError'
-import { entraAlPanel, panelSePuedeQuitar } from '@/lib/panelDelNegocio'
+import { entraAlPanel, entraPorSuPuesto, panelSePuedeQuitar } from '@/lib/panelDelNegocio'
 import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import { resolveUserRoleForVenue, roleFromMemberships } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
@@ -68,12 +68,11 @@ export async function puestoSinPanel(venueId: string, role: StaffRole): Promise<
 async function panelDeLaPeticion(req: Request, staffId: string, venueId: string): Promise<boolean | undefined> {
   const { role, permissionSet } = await resolveUserRoleForVenue({ userId: staffId, targetVenueId: venueId, req })
   if (!role) return undefined
-  const lista = permissionSet ? { role, permissionSet } : { role }
-  if (entraAlPanel({ ...lista, fila: { exactPermissions: [] } })) return true
+  if (entraPorSuPuesto(role)) return true
   const fila = permissionSet
     ? null
     : await prisma.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
-  return entraAlPanel({ ...lista, fila }) || (await esSuperadminReal(staffId))
+  return entraAlPanel({ role, permissionSet, fila }) || (await esSuperadminReal(staffId))
 }
 
 /** ¿Entra al panel de ALGUNA? Para lo que no es de una sucursal (avisos, informes de la organización). Sin ningún puesto, no opina. */
@@ -98,7 +97,7 @@ async function entraEnAlguna(staffId: string): Promise<boolean> {
  * invitación o pedir ayuda. Lo demás nace protegido: una ruta nueva no necesita acordarse.
  */
 const NO_SON_DEL_NEGOCIO =
-  /^\/api\/v1\/(?:dashboard\/(?:auth|superadmin|impersonation)|superadmin|crm|onboarding|invitations|google-calendar|live-demo|me\/support-whatsapp)(?:\/|$)/i
+  /^\/api\/v1\/(?:dashboard\/(?:auth|superadmin|impersonation)|superadmin|crm|onboarding|invitations|live-demo|me\/support-whatsapp)(?:\/|$)/i
 
 /** La sucursal que la petición DICE: la dirección, la consulta o el encabezado. Nunca la de la sesión, que puede ser otra. */
 function sucursalPedida(req: Request, ruta: string): string | undefined {

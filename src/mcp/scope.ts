@@ -29,6 +29,8 @@ export interface McpScope {
    * Se calcula con los negocios que la conexión ya lee; ausente = no.
    */
   soloNegociosDemo?: boolean
+  /** Cuántas de sus sucursales no salen aquí porque no entra a su panel (hz:e255fb63:D1); ausente = ninguna. */
+  sinPanel?: number
 }
 
 /**
@@ -117,6 +119,7 @@ export async function resolveScope(staffId: string, activeOrg: string): Promise<
 
   // hz:e255fb63:D1: el asistente es otra puerta del panel. Una sucursal cuyo panel no abre tampoco sale aquí.
   const panel = await panelEnSucursales(staffId, venueIds)
+  const sinPanel = venueIds.filter(id => panel.get(id) === false).length
   venueIds = venueIds.filter(id => panel.get(id) !== false)
 
   // Resolve per-venue access CONCURRENTLY (bounded). This used to be a sequential
@@ -158,5 +161,6 @@ export async function resolveScope(staffId: string, activeOrg: string): Promise<
     allowedVenueIds,
     perVenueAccess,
     ...(soloNegociosDemo ? { soloNegociosDemo: true } : {}),
+    ...(sinPanel ? { sinPanel } : {}),
   }
 }

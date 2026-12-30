@@ -228,9 +228,11 @@ it('un Conjunto que ya trae los permisos sin prender se puede asignar (regreso d
 })
 
 it('el asistente conectado (MCP) sólo ve las sucursales a cuyo panel entra', async () => {
-  expect((await resolveScope(personas.cajera, orgId)).allowedVenueIds).toEqual([])
-  expect((await resolveScope(personas.dos, orgId)).allowedVenueIds).toEqual([norte])
-  expect((await resolveScope(personas.duena, orgId)).allowedVenueIds.sort()).toEqual([centro, norte].sort())
+  // `sinPanel`: `list_my_venues` lo dice, para que «no tienes sucursales» no parezca una falla.
+  expect(await resolveScope(personas.cajera, orgId)).toMatchObject({ allowedVenueIds: [], sinPanel: 1 })
+  expect(await resolveScope(personas.dos, orgId)).toMatchObject({ allowedVenueIds: [norte], sinPanel: 1 })
+  const duena = await resolveScope(personas.duena, orgId)
+  expect([duena.allowedVenueIds.sort(), duena.sinPanel]).toEqual([[centro, norte].sort(), undefined])
 })
 
 it('apagado, nada cambia: ni una petición, ni el estado de sesión', async () => {
