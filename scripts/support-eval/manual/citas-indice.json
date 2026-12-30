@@ -2356,7 +2356,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -2396,7 +2396,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -3806,7 +3806,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -4018,7 +4018,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -4710,7 +4710,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -4746,7 +4746,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4885,12 +4885,20 @@
         "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
+        "pagina": "android/cobro/pagar-despues",
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
+      },
+      {
         "pagina": "android/lealtad/canjear-puntos",
         "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
         "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
+        "pagina": "windows/cobro/pagar-despues",
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5188,7 +5196,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -5228,7 +5236,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6310,7 +6318,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -6358,7 +6366,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6480,7 +6488,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -6576,7 +6584,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -6658,7 +6666,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -6694,7 +6702,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -8230,7 +8238,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -8402,7 +8410,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -8614,7 +8622,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cocina/marcar-comanda-lista",
@@ -8658,7 +8666,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cocina/marcar-comanda-lista",
@@ -8874,7 +8882,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cocina/marcar-comanda-lista",
@@ -8882,7 +8890,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cocina/marcar-comanda-lista",
@@ -10622,7 +10630,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -10886,7 +10894,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -11554,7 +11562,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -11590,7 +11598,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -12580,7 +12588,7 @@
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -12592,7 +12600,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -12616,11 +12624,11 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/customers.json": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
