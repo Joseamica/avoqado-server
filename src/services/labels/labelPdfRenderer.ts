@@ -113,6 +113,17 @@ function renglonesDe(item: LabelItem, { details, barcodeFormat }: LabelConfig): 
   return renglones.filter((r): r is Renglon => !!r)
 }
 
+/** Lo que no cabe se le quita a la parte más larga («Playera depor… · M · Azul»), nunca a la talla, que va al final (hz:20bf198f:D14). */
+function recortadoSinPerderLaTalla(texto: string, cabe: (t: string) => boolean): string {
+  const partes = texto.split(VARIANT_NAME_SEPARATOR)
+  while (!cabe(partes.join(VARIANT_NAME_SEPARATOR))) {
+    const larga = partes.reduce((i, p, j) => (p.length > partes[i].length ? j : i), 0)
+    if (partes[larga].length <= 2) break
+    partes[larga] = `${partes[larga].replace(/…$/, '').slice(0, -1).trimEnd()}…`
+  }
+  return partes.join(VARIANT_NAME_SEPARATOR)
+}
+
 /** hz:20bf198f:D11: en una etiqueta chica primero se encoge la letra (hasta 6 pt) y luego sale lo menos importante. Nunca el precio. */
 export function renglonesQueCaben(renglones: Renglon[], alto: number): Renglon[] {
   const cabe = (rs: Renglon[]) => rs.reduce((suma, r) => suma + r.size, 0) * 1.15 <= alto
@@ -164,7 +175,8 @@ export async function renderLabelsPdf(items: LabelItem[], config: LabelConfig): 
         doc.font(font).fontSize(size)
         while (size > 5 && doc.widthOfString(text) > width) doc.fontSize((size -= 0.5))
         const advance = size * 1.15
-        doc.text(text, position.x + 5, yOffset, { width, height: advance, ellipsis: true })
+        const dice = recortadoSinPerderLaTalla(text, t => doc.widthOfString(t) <= width)
+        doc.text(dice, position.x + 5, yOffset, { width, height: advance, ellipsis: true })
         yOffset += advance
       }
 
