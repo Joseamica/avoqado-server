@@ -3604,7 +3604,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             ...(data.mode === 'replace' && seQueda && maxQuantity !== undefined ? { maxQuantity } : {}),
             // «Combinar» no cambia los minutos que ya tiene, pero sí los pone si no tenía: así se repara una sucursal que se copió cuando el
             // archivo no los traía (hz:15ec4b14:D16).
-            ...(durationMin !== undefined && (data.mode === 'replace' ? seQueda : minutosDeHoy === null) ? { durationMin } : {}),
+            ...(durationMin !== undefined && (data.mode === 'replace' ? seQueda : !minutosDeHoy) ? { durationMin } : {}),
           }
           if (Object.keys(cambios).length) await tx.modifier.update({ where: { id }, data: cambios })
         }

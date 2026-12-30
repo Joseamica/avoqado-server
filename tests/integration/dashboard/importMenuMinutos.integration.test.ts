@@ -63,6 +63,7 @@ it('«Reemplazar» pone los minutos del archivo; «Combinar» no le cambia a un 
   const x = await nuevoNegocio({ contabilidad: false })
   await importar(x, 'merge', fila('A'))
   expect(await minutos(x)).toEqual([null])
+  await prisma.modifier.updateMany({ where: { group: { venueId: x.venueId } }, data: { durationMin: 0 } }) // cero suma lo mismo que nada
   await importar(x, 'merge', fila('A', 15))
   expect(await minutos(x)).toEqual([15])
   await importar(x, 'merge', fila('A', 30))
