@@ -105,6 +105,7 @@ import {
   getSessionStatus,
 } from '../../../../src/services/dashboard/paymentLink.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '../../../../src/services/tpv/candadoDeIntento'
 import { BadRequestError, NotFoundError, PaymentOutcomeUnknownError } from '../../../../src/errors/AppError'
 import logger from '@/config/logger'
@@ -112,6 +113,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { Decimal } from '@prisma/client/runtime/library'
 import { mapFormaPago } from '../../../../src/services/fiscal/satCatalog'
 import { paymentCountsAsDrawerCash } from '../../../../src/services/shared/tenderSemantics'
+
+ligaTomadaPorDefault()
 
 // ==========================================
 // MOCK HELPERS

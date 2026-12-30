@@ -1,11 +1,14 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import * as paymentService from '@/services/mercado-pago/payment.service'
 import * as connectionService from '@/services/mercado-pago/connection.service'
 import { executeMercadoPagoPaymentForPaymentLink } from '@/services/dashboard/paymentLink.service'
 import { executeMercadoPagoPaymentForVenue } from '@/services/dashboard/venueCheckout.service'
 import { handleIpn, procesarPagoDeMercadoPago } from '@/services/mercado-pago/payment-flow.service'
 import { MercadoPagoCierrePerdidoJob, MAX_INTENTOS } from '@/jobs/mercadopago-cierre-perdido.job'
+
+ligaTomadaPorDefault()
 
 jest.mock('nanoid', () => ({ nanoid: jest.fn(() => 'test-id') }))
 jest.mock('@/services/mercado-pago/payment.service', () => ({

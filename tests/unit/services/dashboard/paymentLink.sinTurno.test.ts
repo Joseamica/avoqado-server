@@ -54,7 +54,10 @@ jest.mock('@/services/tpv/paymentEffects.service', () => ({
 
 import { completeCharge } from '@/services/dashboard/paymentLink.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import { Decimal } from '@prisma/client/runtime/library'
+
+ligaTomadaPorDefault()
 
 const VENUE_ID = 'venue-123'
 const STAFF_ID = 'staff-123'

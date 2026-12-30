@@ -46,6 +46,7 @@ jest.mock('@/services/referrals/referralQualification.service', () => ({ onOrder
 
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import { tablaDeUnaVenta, type FilaDeLealtad } from '../../../__helpers__/ordenConMarcasDeLealtad'
 import {
   categoriasDeLaLiga,
@@ -54,6 +55,8 @@ import {
   finalizePaymentLinkCheckout,
 } from '@/services/dashboard/paymentLink.service'
 import { LoyaltyReconciliationJob } from '@/jobs/loyalty-reconciliation.job'
+
+ligaTomadaPorDefault()
 
 const VENUE = 'venue-123'
 const STAFF = 'staff-creador-de-la-liga'
