@@ -142,6 +142,8 @@ const INVENTARIO: Record<string, number> = {
   'src/routes/dashboard/storesAnalysis.routes.ts': 5,
   'src/routes/me.routes.ts': 1,
   'src/routes/superadmin/partnerKey.routes.ts': 1,
+  // Las fichas de UNA persona, y los puestos (≤ 9) de esas mismas sucursales: es quién entra, y truncarlo dejaría a alguien afuera (hz:e255fb63:D1).
+  'src/services/access/accesoAlPanel.ts': 4,
   'src/services/access/access.service.ts': 2,
   // basePlan.service.ts: 5 → 4 (planes editables fase 2, bloque 1): el lote lee las filas PLAN_PRO y PLAN_PREMIUM en UNA
   // consulta (`code: { in }`, acotada por los ids de entrada), no en dos.

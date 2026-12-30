@@ -16,6 +16,7 @@ import { assertCanAddSeatsBulk, lockSeatCap } from '../access/seatCap.service'
 import { logAction } from './activity-log.service'
 import { ligarCuentaConGoogle } from '@/services/auth/google/ligarCuentaConGoogle'
 import { createSession } from '@/services/auth/session.service'
+import { primeraConPanel } from '@/services/access/accesoAlPanel'
 import { createSupportPersonalLogin } from '@/services/support/personalLogin.service'
 import { crearNegocioNuevo, resolverAtribucionDelAlta, type AtribucionDelAlta } from '../onboarding/nuevoNegocio'
 import { avisarRegistroDirecto } from '../onboarding/avisoRegistroDirecto'
@@ -638,8 +639,8 @@ export async function loginWithGoogle(
     throw new ForbiddenError('No venue access assigned', 'NO_VENUE_ACCESS')
   }
 
-  // Use the first venue as default
-  const selectedVenue = staff.venues[0]
+  // Por defecto la primera a cuyo panel entra (arriba ya se vio que tiene alguna)
+  const selectedVenue = (await primeraConPanel(staff.id, staff.venues))!
 
   // Generate tokens (derive orgId from venue)
   const googleOrgId = selectedVenue.venue.organizationId
