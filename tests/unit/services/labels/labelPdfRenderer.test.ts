@@ -147,6 +147,8 @@ it.each([
   ['Cafe\u0301 de olla', 'Café de olla'],
   ['Plata 925‰ · Cœur Š † «ñ» ½ €', 'Plata 925‰ · Cœur Š † «ñ» ½ €'], // lo que sí se imprime se queda
   ['A  01', 'A  01'],
+  ['Tubo 1\u20091/2” ™ ©', 'Tubo 1\u20091/2” ™ ©'],
+  ['Café ☕️ · M', 'Café · M'],
 ])('🔴 un salto de línea o un emoji no enciman el precio ni sacan la talla del papel (Codex r7 y r8): %j', async (name, esperado) => {
   const dibujado = loDibujado()
   const details = { sku: false, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
