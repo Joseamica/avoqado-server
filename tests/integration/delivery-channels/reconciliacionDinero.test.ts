@@ -789,7 +789,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       const [r, canales, sucursal, correo, movimientos] = await Promise.all([
         getSalesSummary(venueId, { ...rango, reportType: 'days' }),
         computeSalesByChannel(venueId, desde, hasta),
-        ventasPorSucursal([venueId], TZ, desde, hasta, 'dia'),
+        ventasPorSucursal([venueId], TZ, desde, hasta, 'day'),
         getOrderSourcesBreakdown(venueId, desde, hasta),
         getSalesSummary(venueId, { ...rango, paymentMethod: 'OTHER', reportType: 'days' }),
       ])
@@ -852,6 +852,13 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       const aquelDia = [new Date(haceTresDias.getTime() - DIA_MS / 2), new Date(haceTresDias.getTime() + DIA_MS / 2)] as const
       const [antesHoy, antesAquel] = [await leer(), await leer(...aquelDia)]
       expect(antesAquel.cabecera).toEqual([0, 20_000])
+      const porDia = async () => {
+        const filas = await ventasPorSucursal([venueId], TZ, aquelDia[0], new Date(Date.now() + DIA_MS / 2), 'day')
+        return new Map(filas.map(f => [f.cubeta, [c(f.refunds), c(f.netSales)]]))
+      }
+      const diasAntes = await porDia()
+      const diaDeLaVenta = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(haceTresDias.getTime() - 4 * 60 * 60 * 1000)
+      expect(diasAntes.get(diaDeLaVenta)).toEqual([0, 20_000])
 
       proveedorDevuelve(foto(['a'], pago('150.00', '0.00')))
       expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })).outcome).toBe('REFUNDED')
@@ -874,6 +881,8 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
         porSucursal: [0, -5_000],
         correo: -5_000,
       })
+      // Día por día: sólo cambia el de la venta, y el del ajuste no estrena una fila en negativo.
+      expect(await porDia()).toEqual(new Map(diasAntes).set(diaDeLaVenta, [0, 15_000]))
     })
 
     it('las devoluciones que NO bajan la cuenta se siguen restando: la del panel y el contracargo de la app (sin `processorData`)', async () => {
