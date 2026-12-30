@@ -290,6 +290,7 @@ const CUENTAS: Lista = {
   'services/venueSalesGuard.ts': {
     exigirSucursalSinEstrenar: 'NO-APLICA: sólo pregunta si la sucursal ya tiene actividad, y un encargo lo es',
   },
+  'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de UN encargo, a propósito, para abrirla o decir cuánto falta',
 }
 
 /**

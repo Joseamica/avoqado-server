@@ -322,6 +322,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo devoluciones con tarjeta; el reverso del anticipo es OTHER',
   'services/tpv/table.tpv.service.ts': 'IGUAL: lo que falta de cada cuenta en el plano; mismos números que «Ver cuenta»',
+  'services/workOrders/cuenta.ts': 'IGUAL: lo que falta de la cuenta de un encargo; ninguna nace de una reserva, así que no lleva anticipo',
 }
 
 function archivosTs(dir: string): string[] {

@@ -723,6 +723,10 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
     clase: 'CREACION',
     nota: 'cuenta de tarjetas de regalo (R11): orden y un renglón por sobre en la misma transacción, sin filas de descuento',
   },
+  'src/services/workOrders/cuenta.ts#abrirCuentaEnTx': {
+    clase: 'CREACION',
+    nota: 'cuenta de un encargo: orden y un renglón por cada uno aprobado en la misma alta, sin filas de descuento',
+  },
   // Órdenes que nunca llevan filas con reparto.
   'src/services/delivery-channels/core/lineRemoval.service.ts#applyLineRemoval': {
     clase: 'SIN_FILAS',
