@@ -1907,7 +1907,7 @@
       ]
     },
     "tpv/configuracion/activar-la-terminal": {
-      "sha256": "f2f74fd98f5350eb6d0177ff08ce5d45b8bd5ca22e4dbfd1c615c8797613e824",
+      "sha256": "218e6abb0eb4d7889ef07e2f4368059267412d25ef6e5c98649d4b6777fa85a5",
       "requiredPermissions": []
     },
     "tpv/configuracion/actualizar-configuracion": {
