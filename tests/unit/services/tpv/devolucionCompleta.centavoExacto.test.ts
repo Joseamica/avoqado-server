@@ -34,6 +34,16 @@ const CASOS: Array<[number, number, number, boolean]> = [
   // Dos centavos nunca.
   [2.02, 2.01, 2, false],
   [20, 19.98, 19.98, false],
+  // hz:15ec4b14:D9: cobrada dos veces. Lo primero que regresa es lo cobrado de más: la mercancía se la llevó el cliente.
+  [100, 200, 100, false],
+  [100, 200, 199.99, false],
+  [100, 200, 200, true],
+  [100, 130, 100, false],
+  [100, 130, 130, true],
+  // Un centavo de más es redondeo, no un cobro doble.
+  [20, 20.01, 20, true],
+  [20, 20.01, 20.01, true],
+  [20, 20.02, 20, false],
 ]
 
 describe.each(CASOS)('venta de $%d, cobrada $%d y devuelta $%d', (total, cobrado, devuelto, completa) => {
@@ -62,8 +72,17 @@ it('devolver después el centavo que faltaba sí completa una venta cobrada comp
   await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 0.01)).resolves.toBe(true)
 })
 
-it('lo cobrado sólo se consulta cuando falta exactamente un centavo, y sin contar las devoluciones', async () => {
-  venta(20, 20, [20])
+it('venta cobrada dos veces: sólo la devolución que completa los dos cobros regresa el inventario, una vez', async () => {
+  venta(100, 200, [100])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 100)).resolves.toBe(false)
+  venta(100, 200, [100, 60])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 60)).resolves.toBe(false)
+  venta(100, 200, [100, 60, 40])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 40)).resolves.toBe(true)
+})
+
+it('lo cobrado sólo se consulta cuando lo devuelto alcanza la mercancía (o le falta un centavo), y sin contar las devoluciones', async () => {
+  venta(20, 20, [19.98])
   await isOrderFullyReversed('order-1', 'venue-1', mock)
   expect(mock.payment.aggregate).not.toHaveBeenCalled()
   venta(20, 19.99, [19.99])
@@ -108,6 +127,14 @@ describe('cuentas con un abono devuelto que se volvió a deber', () => {
     venta(150.02, cobrado, [[75.01, 75.01], devuelto])
     await expect(quedaDevuelta(devuelto)).resolves.toEqual({ inventario: true, referido: true })
   })
+})
+
+it('un abono que se volvió a deber no es dinero de más: con la venta cobrada dos veces, sólo cuenta el cobro que sobró', async () => {
+  // $75 de abono devueltos y reabiertos; luego $150 y otros $150 por error.
+  venta(150, 375, [[75, 75], 150])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 150)).resolves.toBe(false)
+  venta(150, 375, [[75, 75], 150, 150])
+  await expect(quedaTodaDevueltaEnTx(mock, 'venue-1', 'order-1', 150)).resolves.toBe(true)
 })
 
 it.each([

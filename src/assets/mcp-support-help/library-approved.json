@@ -1634,7 +1634,7 @@
       ]
     },
     "dashboard/reembolsos/le-cobraron-doble": {
-      "sha256": "1c87655415acb119cb30ed7a02857180b3a2457d97c8c1555d2eaa9cfccc4153",
+      "sha256": "e561b43569d1958afda16733506eba7e2d0e8693662695496b15af660a089c1d",
       "requiredPermissions": [
         "payments:read",
         "orders:read",
