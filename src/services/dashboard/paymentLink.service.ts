@@ -13,6 +13,7 @@ import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
+import type { PaymentResult } from '@/services/mercado-pago/payment.service'
 import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
 import {
   BadRequestError,
@@ -4769,7 +4770,7 @@ export type PagoDeMercadoPago = {
  */
 export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: PagoDeMercadoPago) {
   const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
-  const { createPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
+  const { createPayment, getPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
   const { sessionId } = session
 
@@ -4778,39 +4779,55 @@ export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: 
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
   }
 
-  const amountMxn = Number(session.amount)
-  const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
-
-  // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
-  const pudoCobrar = session.status === 'CHARGING' || !!session.mpPaymentId || !cuentaDeMp(session.metadata)
-  const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
-  const payment = await createPayment({
-    accessToken: creds.accessToken,
-    token: input.token,
-    paymentMethodId: input.paymentMethodId,
-    installments: input.installments,
-    issuerId: input.issuerId,
-    orderId: session.sessionId, // becomes MP's external_reference
-    amountMxn,
-    applicationFeeMxn,
-    description: session.description ?? 'Pago',
-    payerEmail: input.payer.email,
-    payerFirstName: input.payer.firstName,
-    payerLastName: input.payer.lastName,
-    payerIdentificationType: input.payer.identification?.type,
-    payerIdentificationNumber: input.payer.identification?.number,
-    idempotencyKey: session.sessionId,
-  }).catch(async error => {
-    // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y se puede volver a pagar. Sin respuesta,
-    // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
-    if (!pudoCobrar && mpDijoQueNo(error)) {
-      await prisma.checkoutSession.updateMany({
-        where: { id: session.id, status: 'CHARGING', updatedAt: marca },
-        data: { status: 'PENDING', chargeReviewAt: null },
+  // 🔴 MP ya le puso número: no se manda otra vez, se le pregunta cómo va. Repetirlo días después dependería de que MP recuerde la llave.
+  const preguntar = async (mpPaymentId: string) => {
+    const pago = await getPayment(creds.accessToken, mpPaymentId).catch(error => {
+      logger.warn('MP no contestó cómo va un pago que ya tiene', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
       })
+      return null
+    })
+    if (pago?.external_reference !== sessionId) {
+      throw new ConflictError('Tu pago sigue en proceso. Espera la confirmación antes de intentar de nuevo.', 'PAYMENT_IN_FLIGHT')
     }
-    throw error
-  })
+    return pago
+  }
+
+  const mandar = async () => {
+    // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
+    const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
+    const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
+    return createPayment({
+      accessToken: creds.accessToken,
+      token: input.token,
+      paymentMethodId: input.paymentMethodId,
+      installments: input.installments,
+      issuerId: input.issuerId,
+      orderId: sessionId, // becomes MP's external_reference
+      amountMxn: Number(session.amount),
+      applicationFeeMxn: (session.applicationFeeCents ?? 0) / 100,
+      description: session.description ?? 'Pago',
+      payerEmail: input.payer.email,
+      payerFirstName: input.payer.firstName,
+      payerLastName: input.payer.lastName,
+      payerIdentificationType: input.payer.identification?.type,
+      payerIdentificationNumber: input.payer.identification?.number,
+      idempotencyKey: sessionId,
+    }).catch(async error => {
+      // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y se puede volver a pagar. Sin
+      // respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
+      if (!pudoCobrar && mpDijoQueNo(error)) {
+        await prisma.checkoutSession.updateMany({
+          where: { id: session.id, status: 'CHARGING', updatedAt: marca },
+          data: { status: 'PENDING', chargeReviewAt: null },
+        })
+      }
+      throw error
+    })
+  }
+
+  const payment: PaymentResult = session.mpPaymentId ? await preguntar(session.mpPaymentId) : await mandar()
 
   // Map MP status → our CheckoutStatus for the optimistic update. The
   // webhook will confirm the authoritative state later.

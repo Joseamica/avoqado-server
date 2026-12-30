@@ -142,7 +142,7 @@ beforeEach(async () => {
     .mockReset()
     .mockImplementation(async () => ({ id: 9_000_000 + ++mockN, status: 'approved', status_detail: 'ok', payment_type_id: 'credit_card' }))
   mockMpBuscar.mockReset()
-  mockMpConsultar.mockReset()
+  mockMpConsultar.mockReset().mockRejectedValue(new Error('MP getPayment failed: 404')) // la cuenta que pregunta no tiene ese pago
   mockAutorizar.mockReset().mockImplementation(async () => ({ transactionId: `tx_${m.key}_${++mockN}`, authorizationCode: 'A1' }))
 })
 afterEach(async () => {
@@ -993,10 +993,13 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
           expect(await sinConfirmar()).toEqual([ABIERTO])
         })
 
-        it('regresión: con una ficha de OXXO o SPEI ya emitida, repetir su envío sí le devuelve sus instrucciones', async () => {
+        it('regresión: con una ficha de OXXO o SPEI ya emitida, repetir su envío le devuelve LA MISMA ficha, sin mandar otro', async () => {
           const { liga, a } = await enRevision()
-          await repetir(40, liga, a)
-          expect(mockMpCrear).toHaveBeenCalledTimes(2)
+          const { mpPaymentId } = await sesion(a)
+          const suFicha = { id: Number(mpPaymentId), status: 'pending', status_detail: 'pending_waiting_payment', external_reference: a }
+          mockMpConsultar.mockResolvedValue(suFicha)
+          await expect(repetir(40, liga, a)).resolves.toMatchObject({ paymentId: suFicha.id, status: 'pending' })
+          expect(mockMpCrear).toHaveBeenCalledTimes(1)
         })
       })
 
@@ -1455,13 +1458,14 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
   it.each([
     ['contesta que no encuentra ese pago', () => mockMpBuscar.mockResolvedValue(null)],
     ['no contesta', () => mockMpBuscar.mockRejectedValue(new Error('sin red'))],
-    ['es de otra cuenta: el negocio la cambió', () => (mockCuentaMp = '2')],
+    ['es de otra cuenta: el negocio la cambió y luego la regresa', () => (mockCuentaMp = '2')],
   ])('🔴 MP %s: nace UN caso; si después llega su aviso, se cierra solo', async (_, comoEsta) => {
     const id = await enDuda()
     comoEsta()
     await barrer(16)
     await barrer(32)
     expect(await sinConfirmar()).toEqual([ABIERTO])
+    mockCuentaMp = '1'
     await expect(llegaElAviso(mpLoTiene(id).id)).resolves.toMatchObject({ status: 'processed' })
     await barrer(48)
     expect([await cobradas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'SYSTEM' }]])
@@ -1573,6 +1577,46 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       expect(mockMpCrear).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ['MP contestó «en revisión» y esa respuesta no llegó a la página', 16],
+      ['su caso ya nació y luego MP avisa que sigue «en revisión»', 40],
+    ])('🔴 %s: repetir ya no manda otro cobro, sólo le pregunta a MP cómo va', async (_, minuto) => {
+      const id = minuto === 16 ? await abrir() : await enDuda()
+      if (minuto === 16) {
+        mockMpCrear.mockResolvedValueOnce({ id: 88, status: 'in_process', status_detail: 'x', payment_type_id: 'credit_card' })
+        await pagar(id)
+      } else {
+        await barrer(16)
+        const db = (await sesion(id)).id
+        await alMinuto(17, () => escribirDesenlaceDeMercadoPago({ sessionDbId: db, mpPaymentId: '88', status: 'PENDING' }))
+      }
+      mockMpCrear.mockClear()
+      const estado = (status: string) =>
+        mockMpConsultar.mockResolvedValue({ id: 88, status, status_detail: 'x', external_reference: id, payment_type_id: 'credit_card' })
+      estado('in_process')
+      await expect(alMinuto(minuto, () => pagar(id))).resolves.toMatchObject({ paymentId: 88, status: 'in_process' })
+      expect([(await sesion(id)).status, await cobradas()]).toEqual(['PENDING', 0])
+      estado('approved')
+      await expect(alMinuto(minuto + 1, () => pagar(id))).resolves.toMatchObject({ paymentId: 88, status: 'approved' })
+      expect([(await sesion(id)).status, await cobradas()]).toEqual(['COMPLETED', 1])
+      expect(mockMpCrear).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['no contesta', () => mockMpConsultar.mockRejectedValue(new Error('sin red'))],
+      ['contesta otro pago', () => mockMpConsultar.mockResolvedValue({ id: 88, status: 'approved', external_reference: 'de-otro' })],
+    ])('🔴 se le pregunta y MP %s: «sigue en proceso», sin cobrar ni tocar nada', async (_, comoEsta) => {
+      const id = await abrir()
+      mockMpCrear.mockResolvedValueOnce({ id: 88, status: 'in_process', status_detail: 'x', payment_type_id: 'credit_card' })
+      await pagar(id)
+      const antes = await sesion(id)
+      mockMpCrear.mockClear()
+      comoEsta()
+      await expect(pagar(id)).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_IN_FLIGHT' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+      expect(await sesion(id)).toEqual(antes)
+    })
+
     it('🔴 un pago del SERVIDOR anterior que MP ya tiene, sin su cuenta anotada: no se repite, porque puede salir en otra', async () => {
       const id = await abrir()
       await prisma.checkoutSession.update({ where: { sessionId: id }, data: { mpPaymentId: '88', metadata: {} } })
@@ -1599,6 +1643,65 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       const id = await abrir()
       await sinPoderGuardarVentas(() => pagar(id))
       expect((await sesion(id)).status).toBe('COMPLETED')
+      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+    })
+
+    it('🔴 un pago que se empieza a cobrar MIENTRAS se elimina: gana el pago, y el canal se queda', async () => {
+      let soltar = () => {}
+      let empezo = () => {}
+      const yaEmpezo = new Promise<void>(r => (empezo = r))
+      // Otra petición abre su formulario y aparta su cobro; todavía no confirma cuando el dueño toca «Eliminar».
+      const cobrando = prisma.$transaction(
+        async tx => {
+          await tx.checkoutSession.create({
+            data: {
+              sessionId: `cs_mp_${m.key}_a_la_vez`,
+              ecommerceMerchantId: canal,
+              amount: 350,
+              status: 'CHARGING',
+              chargeReviewAt: new Date(Date.now() + 15 * 60_000),
+              expiresAt: new Date(Date.now() + 86_400_000),
+            },
+          })
+          empezo()
+          await new Promise<void>(r => (soltar = r))
+        },
+        { timeout: 20_000 },
+      )
+      await yaEmpezo
+      const borrado = eliminar().then(
+        () => 'eliminado',
+        e => e.code ?? e.message,
+      )
+      await new Promise(r => setTimeout(r, 700)) // el borrado ya contó lo que alcanza a ver
+      soltar()
+      await cobrando
+      await expect(borrado).resolves.toBe('ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES')
+      expect(await prisma.checkoutSession.count({ where: { ecommerceMerchantId: canal } })).toBe(1)
+    })
+
+    it('🔴 y si el borrado va primero, el formulario que estaba abierto ya no cobra', async () => {
+      const id = await abrir()
+      await prisma.checkoutSession.update({ where: { sessionId: id }, data: { status: 'FAILED' } })
+      await eliminar()
+      await expect(pagar(id)).rejects.toMatchObject({ statusCode: 404 })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+    })
+
+    it('🔴 soporte ya buscó el cobro en MP y cerró su caso: el canal se puede eliminar', async () => {
+      await enDuda()
+      await barrer(16)
+      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      await cerrarCaso(20)
+      await expect(eliminar()).resolves.toMatchObject({ success: true })
+    })
+
+    it('🔴 cerraron el caso y después MP dijo que sí cobró: otra vez no se puede', async () => {
+      const id = await enDuda()
+      await barrer(16)
+      await cerrarCaso(20)
+      const db = (await sesion(id)).id
+      await alMinuto(25, () => escribirDesenlaceDeMercadoPago({ sessionDbId: db, mpPaymentId: '88', status: 'COMPLETED' }))
       await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
     })
 

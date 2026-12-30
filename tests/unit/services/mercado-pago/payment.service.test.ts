@@ -493,6 +493,7 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
       const error = await createPayment(envio).catch(e => e)
       tope.mockRestore()
       expect(pedidos).toEqual([ENVIO_COMPLETO_MS])
+      expect(error).toBeInstanceOf(Error) // cortó: el 201 tardío no llega a quien lo pidió
       expect(mpDijoQueNo(error)).toBe(false)
       expect(cuerpos).toHaveLength(1)
     })

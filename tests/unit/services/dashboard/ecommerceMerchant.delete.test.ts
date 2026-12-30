@@ -26,6 +26,7 @@ beforeEach(() => {
   prismaMock.payment.count.mockResolvedValue(0 as any)
   prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
   prismaMock.reservation.count.mockResolvedValue(0 as any)
+  prismaMock.$queryRaw.mockResolvedValue([] as any)
 })
 
 describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {

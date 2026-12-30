@@ -138,27 +138,41 @@ it.each(['liga', 'venue'] as const)('🔴 %s: guarda su plazo ANTES de mandar el
   expect(session.status).toBe('CHARGING')
 })
 
-it.each(paths)('%s: ya que MP contestó, la aprobación es lo primero que se escribe, sin leer nada antes', async path => {
-  providerStatus = 'approved'
-  const { updateMany, findUnique, findFirst } = prismaMock.checkoutSession
-  const lecturas = () => findUnique.mock.calls.length + findFirst.mock.calls.length
-  // Cuántas escrituras y lecturas llevaba cuando MP contestó; el aviso empieza preguntándole a MP y sólo lee su sesión.
-  let alContestar = { escrituras: 0, lecturas: 1 }
-  const contesta = jest.mocked(paymentService.createPayment).getMockImplementation()!
-  jest.mocked(paymentService.createPayment).mockImplementationOnce(async (...a) => {
-    alContestar = { escrituras: updateMany.mock.calls.length, lecturas: lecturas() }
-    return contesta(...a)
-  })
-  const leidoAlEscribir: number[] = []
-  const guardar = updateMany.getMockImplementation() as any
-  updateMany.mockImplementation(async (args: any) => (leidoAlEscribir.push(lecturas()), guardar(args)))
-  await execute(path)
-  expect(leidoAlEscribir[alContestar.escrituras]).toBe(alContestar.lecturas)
-  const guardado = updateMany.mock.calls[alContestar.escrituras][0] as any
-  expect(guardado.data).toMatchObject({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
-  expect(guardado.where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
-  expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-})
+it.each(paths)(
+  '%s: ya que MP contestó, la aprobación es lo primero que se escribe; antes, a lo más el aviso busca su sesión',
+  async path => {
+    providerStatus = 'approved'
+    const { updateMany } = prismaMock.checkoutSession
+    // Todo lo que se le pide a la base que no sea ese `updateMany`, en cualquier tabla.
+    const lecturas = () =>
+      Object.values(prismaMock).reduce<number>(
+        (n, tabla) =>
+          n +
+          Object.values((tabla as object) ?? {}).reduce<number>(
+            (k, f: any) => k + (f === updateMany ? 0 : (f?.mock?.calls.length ?? 0)),
+            0,
+          ),
+        0,
+      )
+    // Cuántas escrituras y lecturas llevaba cuando MP contestó: a su envío o, si es su aviso, a la consulta.
+    let alContestar = { escrituras: 0, lecturas: 0 }
+    const respuesta = jest.mocked(path === 'IPN' ? paymentService.getPayment : paymentService.createPayment) as jest.Mock
+    const contesta = respuesta.getMockImplementation()!
+    respuesta.mockImplementationOnce(async (...a) => {
+      alContestar = { escrituras: updateMany.mock.calls.length, lecturas: lecturas() }
+      return contesta(...a)
+    })
+    const leidoAlEscribir: number[] = []
+    const guardar = updateMany.getMockImplementation() as any
+    updateMany.mockImplementation(async (args: any) => (leidoAlEscribir.push(lecturas()), guardar(args)))
+    await execute(path)
+    expect(leidoAlEscribir[alContestar.escrituras] - alContestar.lecturas).toBe(path === 'IPN' ? 1 : 0)
+    const guardado = updateMany.mock.calls[alContestar.escrituras][0] as any
+    expect(guardado.data).toMatchObject({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
+    expect(guardado.where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
+    expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+  },
+)
 
 it('🔴 si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
   providerStatus = 'approved'

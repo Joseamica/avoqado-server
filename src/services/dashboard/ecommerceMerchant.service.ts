@@ -20,6 +20,8 @@ import { generateAPIKeys } from '@/middlewares/sdk-auth.middleware'
 import { logAction } from './activity-log.service'
 import { getEcommercePlatformFeeBpsDefault } from '@/services/superadmin/platformSettings.service'
 import { getContext } from '@/observability/executionContext'
+import { cobrosYaRevisados } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
+import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -442,6 +444,22 @@ export const RESERVA_QUE_ATA_EL_CANAL: Prisma.ReservationWhereInput = {
 export const reservasDelCanal = (merchantId: string) =>
   prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_QUE_ATA_EL_CANAL } })
 
+/**
+ * El borrado de un canal de cobro, el mismo para el panel y el SUPERADMIN (hz:3e3883b6:D4). 🔴 `revisar` corre con sus sesiones y el canal ya
+ * tomados: un pago que se abre o se cobra en ese instante termina antes (y se cuenta) o espera y ya no encuentra su sesión, así que no se
+ * manda. Contar por fuera dejaba que el borrado se llevara un cobro en camino. Primero las sesiones, como el cobro, para no trabarse.
+ */
+export const borrarCanalDeCobro = (merchantId: string, revisar: (tx: TxConReintento) => Promise<void>) =>
+  withDeadlockRetry(
+    async tx => {
+      await tx.$executeRaw`SELECT 1 FROM "CheckoutSession" WHERE "ecommerceMerchantId" = ${merchantId} ORDER BY "id" FOR UPDATE`
+      await tx.$executeRaw`SELECT 1 FROM "EcommerceMerchant" WHERE "id" = ${merchantId} FOR UPDATE`
+      await revisar(tx)
+      await tx.ecommerceMerchant.delete({ where: { id: merchantId } })
+    },
+    { etiqueta: 'borrarCanalDeCobro' },
+  )
+
 /** La cuenta de Stripe de un canal (la que leen el cobro y la devolución). */
 const cuentaDeStripe = (credenciales: unknown) => (credenciales as { connectAccountId?: string } | null)?.connectAccountId ?? null
 
@@ -759,45 +777,12 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   // payments in progress — blocking is obvious. Payment links also reference
   // the merchant and the Prisma relation is Restrict by default, so they too
   // need to be cleaned up first.
-  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas, cobros, sinConfirmar] = await Promise.all([
-    prisma.checkoutSession.count({
-      where: {
-        ecommerceMerchantId: merchantId,
-        status: { in: ['PENDING', 'PROCESSING', 'CHARGING'] }, // CHARGING aquí también: así una que pasa a cobrar en este instante se cuenta
-      },
-    }),
+  const [linkedPaymentLinks, onlineOrderCharges, reservas] = await Promise.all([
     prisma.paymentLink.count({ where: { ecommerceMerchantId: merchantId } }),
     // Pedidos en línea fase 2 (M1): cada cobro con tarjeta guarda su comercio (Restrict) para capturar, liberar y devolver.
     prisma.onlineOrderCharge.count({ where: { ecommerceMerchantId: merchantId } }),
     reservasDelCanal(merchantId),
-    // hz:866db0a4:D5: sin el canal, sus cobros ya no se pueden devolver a la tarjeta (la llave es SetNull: se borraría sin avisar).
-    prisma.payment.count({ where: { ecommerceMerchantId: merchantId } }),
-    // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que entró o pudo entrar y sigue sin venta.
-    prisma.checkoutSession.count({
-      where: {
-        ecommerceMerchantId: merchantId,
-        paymentId: null,
-        OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', chargeReviewAt: { not: null } }],
-      },
-    }),
   ])
-
-  if (sinConfirmar > 0) {
-    throw new ConflictError(
-      `No se puede eliminar este canal: tiene ${sinConfirmar} cobro${sinConfirmar === 1 ? '' : 's'} que todavía no se confirma${
-        sinConfirmar === 1 ? '' : 'n'
-      }. Espera a que se resuelva${sinConfirmar === 1 ? '' : 'n'} o usa "Desactivar" para pausar el canal.`,
-      'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
-    )
-  }
-
-  if (activeSessions > 0) {
-    throw new BadRequestError(
-      `No se puede eliminar este canal: tiene ${activeSessions} sesi${activeSessions === 1 ? 'ón' : 'ones'} de pago activa${
-        activeSessions === 1 ? '' : 's'
-      }. Cancela esas sesiones e inténtalo de nuevo.`,
-    )
-  }
 
   if (linkedPaymentLinks > 0) {
     throw new BadRequestError(
@@ -821,18 +806,41 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     )
   }
 
-  if (cobros > 0) {
-    throw new ConflictError(
-      `No se puede eliminar este canal: tiene ${cobros} cobro${cobros === 1 ? '' : 's'} en línea (se necesitan para devolverlos). Usa "Desactivar" para pausar el canal.`,
-      'ECOMMERCE_MERCHANT_HAS_PAYMENTS',
-    )
-  }
-
   await assertSinPagosDeReservasEnCurso(merchantId, 'eliminar este canal')
 
-  // 3. Delete merchant (cascade will delete remaining non-active checkout sessions)
-  await prisma.ecommerceMerchant.delete({
-    where: { id: merchantId },
+  // 4. Delete merchant (cascade will delete remaining non-active checkout sessions)
+  await borrarCanalDeCobro(merchantId, async tx => {
+    // Un cobro que soporte ya buscó y cerró no detiene nada: de él ya no hay qué esperar.
+    const sinRevisar = { ecommerceMerchantId: merchantId, sessionId: { notIn: await cobrosYaRevisados(tx, merchantId) } }
+    // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que entró o pudo entrar y sigue sin venta.
+    const sinConfirmar = await tx.checkoutSession.count({
+      where: { ...sinRevisar, paymentId: null, status: { in: ['CHARGING', 'COMPLETED'] }, chargeReviewAt: { not: null } },
+    })
+    if (sinConfirmar > 0) {
+      const n = sinConfirmar === 1 ? '' : 'n'
+      throw new ConflictError(
+        `No se puede eliminar este canal: tiene ${sinConfirmar} cobro${n && 's'} que todavía no se confirma${n}. Espera a que se resuelva${n} o usa "Desactivar" para pausar el canal.`,
+        'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+      )
+    }
+
+    const activeSessions = await tx.checkoutSession.count({ where: { ...sinRevisar, status: { in: ['PENDING', 'PROCESSING'] } } })
+    if (activeSessions > 0) {
+      throw new BadRequestError(
+        `No se puede eliminar este canal: tiene ${activeSessions} sesi${activeSessions === 1 ? 'ón' : 'ones'} de pago activa${
+          activeSessions === 1 ? '' : 's'
+        }. Cancela esas sesiones e inténtalo de nuevo.`,
+      )
+    }
+
+    // hz:866db0a4:D5: sin el canal, sus cobros ya no se pueden devolver a la tarjeta (la llave es SetNull: se borraría sin avisar).
+    const cobros = await tx.payment.count({ where: { ecommerceMerchantId: merchantId } })
+    if (cobros > 0) {
+      throw new ConflictError(
+        `No se puede eliminar este canal: tiene ${cobros} cobro${cobros === 1 ? '' : 's'} en línea (se necesitan para devolverlos). Usa "Desactivar" para pausar el canal.`,
+        'ECOMMERCE_MERCHANT_HAS_PAYMENTS',
+      )
+    }
   })
 
   logger.warn('E-commerce merchant deleted', {
