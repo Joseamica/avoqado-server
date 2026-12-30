@@ -20,6 +20,7 @@ import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
 import { comisionesPorCalcular } from '../payments/comisionPorCalcular'
+import { METODO } from '../dashboard/salesSummaryExportLabels'
 
 /**
  * Motor de POSTEO AUTOMÁTICO de pólizas (Capa B, slice 2). Genera asientos de doble partida
@@ -501,7 +502,7 @@ export async function generatePoliciesForVenue(
           source: isRefund ? JournalEntrySource.REFUND : JournalEntrySource.PAYMENT,
           sourceId: p.id,
           idempotencyKey: key,
-          concept: `${isRefund ? 'Devolución' : 'Venta'} ${num}· ${p.method}`,
+          concept: `${isRefund ? 'Devolución' : 'Venta'} ${num}· ${METODO[p.method] ?? p.method}`,
           venueId,
           lines: built.lines,
         },
