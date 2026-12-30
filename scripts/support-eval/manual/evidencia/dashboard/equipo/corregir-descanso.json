@@ -110,22 +110,22 @@
     {
       "ruta": "Problema: primero la salida",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 131
+      "linea": 130
     },
     {
       "ruta": "Problema: se encima con otro descanso",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 145
+      "linea": 144
     },
     {
       "ruta": "Problema: cambió mientras lo veías",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 128
+      "linea": 127
     },
     {
       "ruta": "Problema: ya se había guardado",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 116
+      "linea": 115
     },
     {
       "ruta": "Problema: el propio",

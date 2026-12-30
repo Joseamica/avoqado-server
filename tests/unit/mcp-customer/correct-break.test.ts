@@ -102,6 +102,28 @@ it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o
   expect(mockCorregir).not.toHaveBeenCalled()
 })
 
+it('🔴 sólo dijo la hora de fin y otra persona movió el inicio antes del «sí»: enseña otra vez, no dice «ya estaba»', async () => {
+  const pide = montar()
+  const { expectedRevision } = await pide(pedido)
+  const ahora = await mockDescanso()
+  mockDescanso.mockResolvedValue({ ...ahora, startTime: new Date('2026-12-15T19:50:00.000Z'), endTime: FIN, updatedAt: new Date() })
+  expect(await pide({ ...pedido, confirm: true, expectedRevision })).toMatchObject({
+    requiresConfirmation: true,
+    preview: { despues: '15/12/2026 13:50 a 15/12/2026 14:30' },
+  })
+  expect(mockCorregir).not.toHaveBeenCalled()
+})
+
+it('y si el que se perdió fue el «sí» de esta misma corrección, repetirlo contesta que ya estaba', async () => {
+  const pide = montar()
+  const { expectedRevision } = await pide(pedido)
+  const ahora = await mockDescanso()
+  // Así lo dejó el servicio: al minuto, con otra versión.
+  mockDescanso.mockResolvedValue({ ...ahora, startTime: new Date('2026-12-15T20:00:00.000Z'), endTime: FIN, updatedAt: new Date() })
+  mockCorregir.mockResolvedValueOnce({ ...(await mockCorregir()), repetida: true })
+  expect(await pide({ ...pedido, confirm: true, expectedRevision })).toMatchObject({ ok: true, alreadyDone: true })
+})
+
 it('🔴 si la rechazan justo al guardar, contesta con lo que quedó: sus horas no cuentan en la nómina', async () => {
   const pide = montar()
   const { expectedRevision, message } = await pide(pedido)

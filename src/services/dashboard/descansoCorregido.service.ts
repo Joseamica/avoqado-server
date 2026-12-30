@@ -100,13 +100,12 @@ export async function revisarDescanso(
     }
     return t
   }
-  // Al agregar, «ya está» = en pantalla se lee lo mismo que él escribió, tal cual o ya pegado a los demás: ese guardado ya había entrado
-  // (con esta ventana o con otra), o la persona sí lo había marcado.
-  const seLeeIgual = (b: Tramo, t: { startTime: Date; endTime: Date }) => {
-    const [de, a] = [+alMinuto(t.startTime), +alMinuto(t.endTime)]
-    return a > de && !!b.endTime && +alMinuto(b.startTime) === de && +alMinuto(b.endTime) === a
-  }
-  const esElMismo = (b: Tramo) => seLeeIgual(b, escrito!) || seLeeIgual(b, pegadoA(e.breaks.filter(x => x !== b)))
+  // Al agregar, «ya está» = en la lista se lee lo mismo que él escribió, tal cual o ya pegado a los demás: ese guardado ya había entrado
+  // (con esta ventana o con otra), o la persona sí lo había marcado. Se compara lo que se LEE en la hora del negocio: la noche en que se
+  // atrasa el reloj, la 1:10 de una vuelta y la de la otra son el mismo renglón para quien lo escribe.
+  const seLee = (t: Tramo) => `${local(t.startTime, 'dd HH:mm')} a ${t.endTime && local(t.endTime, 'dd HH:mm')}`
+  const esElMismo = (b: (typeof e.breaks)[number]) =>
+    !descansoQuitado(b) && [escrito!, pegadoA(e.breaks.filter(x => x !== b))].some(t => seLee(t) === seLee(b))
   // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
   // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
   const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined

@@ -508,6 +508,32 @@ describe('agregar el que faltó', () => {
     expect((await leer(e.id)).breaks).toHaveLength(2)
   })
 
+  it('🔴 y si por esos segundos quedó de menos de un minuto, repetirlo también contesta «ya estaba»', async () => {
+    const e = await jornada([[new Date('2026-12-15T14:29:45-06:00'), cdmx('14:45')]], { totalHours: 8.75, breakMinutes: 15 })
+    const misma = { llave: llave() }
+    const primera = await agregar(e, [cdmx('14:29'), cdmx('14:30')], misma)
+    expect(primera.repetida).toBe(false)
+    for (const quien of [misma, { llave: llave() }, {}]) {
+      expect(await agregar(e, [cdmx('14:29'), cdmx('14:30')], quien)).toEqual({ ...primera, repetida: true })
+    }
+    expect((await leer(e.id)).breaks).toHaveLength(2)
+  })
+
+  it('🔴 Tijuana, la noche en que la 1:00 pasa dos veces: el que se lee igual en la lista ya está, no se descuenta otra vez', async () => {
+    await prisma.venue.update({ where: { id: m.venueId }, data: { timezone: 'America/Tijuana' } })
+    // 22:00 a 3:00 (seis horas de verdad). La persona marcó 1:10 a 1:30 de la SEGUNDA vuelta (UTC-8); el gerente escribe la primera (UTC-7).
+    const segunda: Tramo = [new Date('2026-11-01T09:10:20Z'), new Date('2026-11-01T09:30:05Z')]
+    const e = await jornada([segunda], {
+      clockInTime: new Date('2026-11-01T05:00:00Z'),
+      clockOutTime: new Date('2026-11-01T11:00:00Z'),
+      totalHours: 5.67,
+      breakMinutes: 20,
+    })
+    const r = await agregar(e, [new Date('2026-11-01T08:10:00Z'), new Date('2026-11-01T08:30:00Z')], { llave: llave() })
+    expect(r).toMatchObject({ repetida: true, totalHours: 5.67, breakMinutes: 20 })
+    expect((await leer(e.id)).breaks).toHaveLength(1)
+  })
+
   it('🔴 contesta con lo que quedó, también si la checada está rechazada: sus horas no cuentan en Nómina', async () => {
     const e = await sinDescansos()
     await prisma.timeEntry.update({ where: { id: e.id }, data: { validationStatus: 'REJECTED' } })

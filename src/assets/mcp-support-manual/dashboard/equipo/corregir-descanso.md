@@ -37,7 +37,7 @@ Necesitas permiso para administrar la asistencia (de fábrica: gerente, administ
 1. En *RH* › *Asistencia y turnos*, busca la checada en *Checadas*. Debajo de sus horas sale cada *Descanso* con su inicio y su fin, o «sin terminar».
 2. Si el descanso ya sale ahí, toca *Corregir* a su lado. Si descansó y no lo marcó, toca *Agregar descanso*, debajo de esa misma checada.
 3. Escribe el *Inicio* y el *Fin*. Antes de guardar ves cuánto dura el descanso y cuántas horas trabajadas le quedan.
-4. Elige el *Motivo* y toca *Guardar*. Cuando sale «Descanso de … corregido» o «… agregado», sus horas ya cambiaron en *Checadas* y en *Nómina*.
+4. Elige el *Motivo* y toca *Guardar*. Cuando sale «Descanso de … corregido» o «… agregado», sus horas ya cambiaron en *Checadas* y en *Nómina*. Si esa checada está *Rechazada*, en *Nómina* sigue sin contar.
 
 ¿No hubo descanso? Toca *Corregir* y luego *Quitar descanso*, revisa el *Motivo* y confirma: ese tiempo cuenta como trabajado.
 
