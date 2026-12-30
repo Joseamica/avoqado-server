@@ -115,57 +115,22 @@ it.each([
   texto.mockRestore()
 })
 
-// Codex r4 y r5: en una etiqueta chica se perdía la talla y dos tallas salían iguales, fuera al final, antes del color o justo en la orilla.
-it.each(FORMATOS)('🔴 %s: con nombres largos la talla y el precio se siguen leyendo', async labelType => {
-  const texto = jest.spyOn(PDFDocument.prototype, 'text')
-  const variantes = [
-    'Azul marino jaspeado oscuro · M',
-    'Talla M · Azul marino jaspeado oscuro',
-    'W32 L30 · Azul marino',
-    'Verde militar · 32',
-  ]
+// Codex r4–r6: en una etiqueta angosta el «…» se comía la talla y dos tallas salían iguales. Baja de renglón en vez de cortarse.
+it.each(FORMATOS)('🔴 %s: un nombre largo baja de renglón y la talla, el SKU y el precio se leen enteros', async labelType => {
+  // Lo que de verdad se dibuja, renglón por renglón, ya con los cortes de pdfkit.
+  const dibujado = jest.spyOn(PDFDocument.prototype as unknown as { _fragment: (t: string, x: number, y: number) => void }, '_fragment')
+  const { height } = { ...AVERY_TEMPLATES, ...DYMO_TEMPLATES, ...ZEBRA_TEMPLATES }[labelType]
   for (const itemName of [true, false])
-    for (const variantName of variantes) {
-      const details = { sku: false, gtin: false, variantName: true, price: true, unitAbbr: false, itemName }
-      const playera = { name: `Playera deportiva de manga larga · ${variantName}`, variantName, price: '159', labelQuantity: 1 }
-      texto.mockClear()
-      await renderLabelsPdf([playera], { labelType, barcodeFormat: 'NONE', details })
-      const [dice, , , opciones] = texto.mock.calls.find(c => c[3].lineBreak === false)!
-      expect(texto.mock.lastCall![0]).toBe('$159')
-      expect(dice.split(' · ')).toContain(variantName.split(' · ').find(v => /^(M|Talla M|W32 L30|32)$/.test(v)))
-      expect(opciones).toEqual({ lineBreak: false }) // nadie lo vuelve a cortar
-      const enDos = itemName && texto.mock.calls.length === 3
-      const doc = texto.mock.contexts[0] as InstanceType<typeof PDFDocument>
-      const ancho = { ...AVERY_TEMPLATES, ...DYMO_TEMPLATES, ...ZEBRA_TEMPLATES }[labelType].width - 10
-      expect(
-        doc
-          .font(itemName && !enDos ? 'Helvetica-Bold' : 'Helvetica')
-          .fontSize(5)
-          .widthOfString(dice),
-      ).toBeLessThanOrEqual(ancho)
+    for (const variantName of ['Azul marino oscuro · M', 'Talla M · Azul marino · Manga larga', 'W32 L30 · Azul marino · Slim Fit']) {
+      dibujado.mockClear()
+      const details = { sku: true, gtin: false, variantName: true, price: true, unitAbbr: false, itemName }
+      const item = { name: `Playera deportiva · ${variantName}`, variantName, sku: 'PANTALON_32_AZUL', price: '159', labelQuantity: 1 }
+      const { pdfBuffer } = await renderLabelsPdf([item], { labelType, barcodeFormat: 'NONE', details })
+      const dice = dibujado.mock.calls.map(c => c[0].trim()).join(' ')
+      expect(dice).toBe(itemName ? `${item.name} SKU: ${item.sku} $159` : `SKU: ${item.sku} ${variantName} $159`)
+      expect(countPages(pdfBuffer)).toBe(1)
+      const ys = dibujado.mock.calls.map(c => c[2])
+      expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(height)
     }
-  texto.mockRestore()
-})
-
-it('lo que no es la talla se manda como siempre: el SKU largo no pierde su principio (Codex r5)', async () => {
-  const texto = jest.spyOn(PDFDocument.prototype, 'text')
-  const details = { sku: true, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
-  const vestido = { name: 'Vestido largo de noche con bordado', sku: 'VESTIDO_ROJO_TALLAXL', price: '159', labelQuantity: 1 }
-  await renderLabelsPdf([vestido], { labelType: 'zebra-1x1', barcodeFormat: 'NONE', details })
-  expect(texto.mock.calls.map(c => c[0])).toEqual([vestido.name, `SKU: ${vestido.sku}`, '$159'])
-  expect(texto.mock.calls.every(c => (c[3] as { ellipsis?: boolean }).ellipsis)).toBe(true)
-  texto.mockRestore()
-})
-
-it('en una 1×1 el nombre y la variante van en dos renglones: «claro» y «oscuro» no salen iguales', async () => {
-  const texto = jest.spyOn(PDFDocument.prototype, 'text')
-  const details = { sku: false, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
-  const v = 'Azul marino oscuro · M'
-  await renderLabelsPdf([{ name: `Playera deportiva · ${v}`, variantName: v, price: '159', labelQuantity: 1 }], {
-    labelType: 'zebra-1x1',
-    barcodeFormat: 'NONE',
-    details,
-  })
-  expect(texto.mock.calls.map(c => c[0])).toEqual(['Playera deportiva', v, '$159'])
-  texto.mockRestore()
+  dibujado.mockRestore()
 })
