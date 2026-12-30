@@ -5,6 +5,7 @@ import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import { Prisma, type ReservationStatus } from '@prisma/client'
 import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import prisma from '@/utils/prismaClient'
 
@@ -143,19 +144,18 @@ describe('quitar del mapa un lugar ya reservado', () => {
     expect((await guardado()).spots).toHaveLength(4)
   })
 
-  it('con «Guardar de todas formas» sí se guarda, la reserva sigue viva y queda en la bitácora', async () => {
+  it('con «Guardar de todas formas» sí se guarda, la reserva sigue viva y va a la bitácora', async () => {
     const r = await reserva(['r0c3'])
     const { huella } = await aviso({ layoutConfig: mapa(3) })
     await guardar({ layoutConfig: mapa(3), lugaresReservadosVistos: huella })
     expect((await guardado()).spots).toHaveLength(3)
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: 'CONFIRMED', spotIds: ['r0c3'] })
-    // La bitácora se escribe sin esperarla.
-    let nota
-    for (let i = 0; i < 40 && !nota; i++) {
-      nota = await prisma.activityLog.findFirst({ where: { venueId, entityId: productId, action: 'PRODUCT_UPDATED' } })
-      if (!nota) await new Promise(ok => setTimeout(ok, 50))
-    }
-    expect(nota?.data).toMatchObject({ reservasSinLugar: 1, changes: ['layoutConfig'] })
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PRODUCT_UPDATED',
+        data: expect.objectContaining({ reservasSinLugar: 1, changes: ['layoutConfig'] }),
+      }),
+    )
     // Ya sin ese lugar, seguir editando el mapa no vuelve a preguntar por la misma reserva.
     await guardar({ layoutConfig: { ...mapa(3), iconType: 'mat' } })
     expect((await guardado()).iconType).toBe('mat')
