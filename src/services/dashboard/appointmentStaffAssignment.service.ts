@@ -390,7 +390,7 @@ export async function assertStaffEligibleForPersistedProducts(tx: Prisma.Transac
   if (productIds.length === 0 || productIds.length > 20 || new Set(productIds).size !== productIds.length) {
     throw new BadRequestError('Los servicios guardados de la cita son inválidos')
   }
-  await assertLoadedStaffEligible(tx, args, member, productIds, true)
+  await assertLoadedStaffEligible(tx, args, member, productIds)
 }
 
 async function assertLoadedStaffEligible(
@@ -398,7 +398,6 @@ async function assertLoadedStaffEligible(
   args: StaffEligibilityArgs,
   member: NonNullable<Awaited<ReturnType<typeof loadExplicitMembership>>>,
   productIds: string[],
-  yaGuardada = false,
 ): Promise<void> {
   const mappings = await tx.productStaff.findMany({
     where: {
@@ -411,7 +410,8 @@ async function assertLoadedStaffEligible(
   const losHace = new Set(mappings.map(mapping => mapping.productId))
   const faltan = productIds.filter(id => !losHace.has(id))
   if (faltan.length > 0) {
-    const loPiden = yaGuardada
+    // Sólo una cita que ya existe: la que nace al pagarse sigue pidiendo que esa persona haga el servicio.
+    const loPiden = args.excludeReservationId
       ? await tx.product.count({ where: { id: { in: faltan }, venueId: args.venueId, ...PIDE_PROFESIONISTA } })
       : faltan.length
     if (loPiden > 0) throw genericBusy()

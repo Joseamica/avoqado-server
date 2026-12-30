@@ -2045,8 +2045,8 @@ interface UpdateReservationOptions {
   requireAppointment?: boolean
   enforceLegacyAppointmentPacing?: boolean
   horarioVisto?: HorarioVisto
-  /** hz:15ec4b14:D14: la hora y la persona que veía quien la asigna. */
-  citaVista?: { expectedStartsAt?: Date; expectedStaffId?: string | null }
+  /** hz:15ec4b14:D14: la hora, la persona y los servicios que veía quien la asigna. */
+  citaVista?: { expectedStartsAt?: Date; expectedStaffId?: string | null; expectedProductIds?: string[] }
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
   /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
@@ -2219,8 +2219,10 @@ export async function updateReservation(
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
     // Quien asigna puede llevar un rato con la lista abierta: si otra persona ya la movió o le puso a alguien, no se pisa. Con la misma persona
     // sí pasa: es repetir el guardado cuya respuesta se perdió.
-    const { expectedStartsAt, expectedStaffId } = options.citaVista ?? {}
+    const { expectedStartsAt, expectedStaffId, expectedProductIds } = options.citaVista ?? {}
+    const susServicios = reservation.productIds.length > 0 ? reservation.productIds : [reservation.productId]
     if (
+      (expectedProductIds && expectedProductIds.join() !== susServicios.join()) ||
       (expectedStartsAt && expectedStartsAt.getTime() !== reservation.startsAt.getTime()) ||
       (expectedStaffId !== undefined && ![expectedStaffId, data.assignedStaffId].includes(reservation.assignedStaffId))
     ) {

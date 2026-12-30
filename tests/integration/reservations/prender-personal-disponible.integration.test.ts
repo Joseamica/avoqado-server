@@ -132,7 +132,10 @@ it('🔴 quien asigna con la lista abierta hace rato no pisa a quien ya la movi�
     Object.values(personas).map(p => p.staffVenueId),
     personas.ana.staffId,
   )
-  const poner = (quien: 'ana' | 'beto', citaVista: { expectedStartsAt?: Date; expectedStaffId?: string | null }) =>
+  const poner = (
+    quien: 'ana' | 'beto',
+    citaVista: { expectedStartsAt?: Date; expectedStaffId?: string | null; expectedProductIds?: string[] },
+  ) =>
     updateReservation(venueId, id, { assignedStaffId: personas[quien].staffId }, { writeOrigin: 'DASHBOARD' }, personas.ana.staffId, {
       citaVista,
     })
@@ -151,7 +154,11 @@ it('🔴 quien asigna con la lista abierta hace rato no pisa a quien ya la movi�
   })
   expect(await falla(poner('beto', { expectedStartsAt: antes, expectedStaffId: null }))).toMatchObject(cambio)
   expect(await prisma.reservation.findUnique({ where: { id }, select: { assignedStaffId: true } })).toEqual({ assignedStaffId: null })
-  await poner('beto', { expectedStartsAt: despues, expectedStaffId: null })
+  // Vio un corte y ya es un tinte: tampoco.
+  expect(
+    await falla(poner('beto', { expectedStartsAt: despues, expectedStaffId: null, expectedProductIds: [servicios[1]] })),
+  ).toMatchObject(cambio)
+  await poner('beto', { expectedStartsAt: despues, expectedStaffId: null, expectedProductIds: [servicios[0]] })
 })
 
 it('🔴 una cita de un servicio que se apagó o se archivó se le puede dar a cualquiera; encendido, sólo a quien lo hace', async () => {
