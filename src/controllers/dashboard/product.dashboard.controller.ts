@@ -233,6 +233,8 @@ export const updateProductHandler = async (req: Request, res: Response, next: Ne
       productId,
       productData,
       resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating)),
+      undefined,
+      { veCostos: await veLosCostos(req) },
     )
 
     res.status(200).json({

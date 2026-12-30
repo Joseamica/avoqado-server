@@ -26,6 +26,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoGuardadoError,
   costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
@@ -499,6 +500,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
+    const veCostos = await veLosCostos(req)
     const edicion = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
@@ -557,6 +559,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // hz:fadcb147:D29: cambiar pieza ↔ peso sin el costo nuevo dejaría el de la pieza como el del kilo: se vacía (misma regla que
       // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
       if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
+        if (!veCostos) throw costoGuardadoError()
         updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
         cambios.costCleared = { from: Number(actual.cost), reason: 'SOLD_BY_WEIGHT_CHANGED' }
       }

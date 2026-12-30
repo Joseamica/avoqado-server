@@ -11,6 +11,7 @@ import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.s
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoGuardadoError,
   costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
@@ -945,6 +946,8 @@ export async function updateProduct(
   expectedState?: Pick<Product, 'name' | 'price' | 'active'> & { ivaTratamiento?: IvaTratamiento },
   opts: {
     origen?: OrigenIva
+    /** `false`: quien guarda no ve costos y no vacía uno sin enterarse (hz:e255fb63:D1). */
+    veCostos?: boolean
     // Lo que se guarda JUNTO con el producto (existencias y receta: `editProductWithInventory`). `antes`: candados que van antes que el
     // negocio y el producto. `despues`: con el producto ya escrito y su fila tomada; si algo falla, tampoco queda el producto.
     enTx?: {
@@ -1182,6 +1185,7 @@ export async function updateProduct(
     if (cambiaPrecioOTipo && Number(updated.price) === 0 && !aceptaPrecioCero(updated.type)) throw new AppError(PRECIO_MAYOR_A_CERO, 400)
     // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
     costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null && opts.veCostos === false) throw costoGuardadoError()
     if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).

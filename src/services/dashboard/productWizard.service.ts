@@ -558,6 +558,7 @@ export async function editProductWithInventory(
   productId: string,
   { product, inventory, expectedRecipe }: EditProductWithInventoryDto,
   actor: CatalogActor,
+  veCostos = true,
 ) {
   let receta: { accion: 'RECIPE_CREATED' | 'RECIPE_UPDATED' | 'RECIPE_DELETED'; id: string } | undefined
   // «Ajustar existencias» con una compra toma las filas al revés (Inventory → Product): la que Postgres aborte se repite completa.
@@ -569,6 +570,7 @@ export async function editProductWithInventory(
       actor,
       undefined,
       {
+        veCostos,
         enTx: {
           // El candado de recetas va antes que el negocio y el producto en todos sus escritores (`catalogPublicationAuthorityLock`).
           antes: tx => acquireRecipeCostGraphVenueLockV1(tx, venueId),

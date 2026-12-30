@@ -5,6 +5,7 @@
  */
 import type { Server } from 'http'
 import request from 'supertest'
+import * as XLSX from 'xlsx'
 import { StaffRole } from '@prisma/client'
 import app from '@/app'
 import { generateAccessToken } from '@/jwt.service'
@@ -261,7 +262,58 @@ beforeAll(async () => {
   const alerta = await prisma.lowStockAlert.create({
     data: { venueId, rawMaterialId: insumo.id, alertType: 'LOW_STOCK', threshold: 90, currentLevel: 80 },
   })
+  const tienda = await prisma.venue.create({
+    data: {
+      organizationId: org.id,
+      name: `T${RUN}`,
+      slug: `ct-${RUN}`,
+      seatCapExempt: true,
+      status: 'TRIAL',
+      timezone: 'America/Mexico_City',
+    },
+  })
+  const enLaTienda = await prisma.rawMaterial.create({
+    data: {
+      ...{ venueId: tienda.id, name: 'Leche', sku: `LT-${RUN}`, category: 'DAIRY', unit: 'LITER', unitType: 'VOLUME' },
+      ...{ currentStock: 0, minimumStock: 5, reorderPoint: 10, costPerUnit: COSTOS.insumo, avgCostPerUnit: COSTOS.insumo },
+    },
+  })
+  const traslado = await prisma.interVenueTransfer.create({
+    data: {
+      ...{ organizationId: org.id, number: `T-${RUN}`, mode: 'PUSH', status: 'IN_TRANSIT', requestedByStaffId: staffId },
+      ...{ sourceVenueId: venueId, destinationVenueId: tienda.id, dispatchedByStaffId: staffId, dispatchedAt: new Date() },
+      items: {
+        create: {
+          ...{ sourceRawMaterialId: insumo.id, destinationRawMaterialId: enLaTienda.id, unit: 'LITER' },
+          // El precio de surtido no es un costo: es lo que la tienda paga, y se queda a la vista.
+          ...{ quantityRequested: 5, quantityDispatched: 5, unitPrice: 55.55, rawMaterialName: 'Leche' },
+          ...{ presentationName: 'Caja', presentationFactor: 5, presentationQuantityRequested: 1, presentationQuantityDispatched: 1 },
+          allocations: {
+            create: {
+              ...{ sourceBatchId: lote.id, quantityDispatched: 5, costPerUnit: COSTOS.insumo, valueDispatched: 67.85, allocationOrder: 0 },
+              sourceReceivedDate: new Date(),
+            },
+          },
+        },
+      },
+    },
+  })
+  const interno = await prisma.inventoryTransfer.create({
+    data: {
+      ...{ venueId, fromLocationName: 'Bodega', toLocationName: 'Barra', status: 'COMPLETED', createdByName: 'Gerente' },
+      itemsJson: JSON.stringify([{ productId: pieza.id, productName: 'Agua', quantity: 2 }]),
+    },
+  })
+  const conteo = await prisma.stockCount.create({
+    data: {
+      venueId,
+      type: 'CYCLE',
+      createdById: staffId,
+      items: { create: { rawMaterialId: insumo.id, expected: 80, counted: 79, countedAt: new Date() } },
+    },
+  })
   Object.assign(ids, {
+    ...{ interVenueTransferId: traslado.id, transferId: interno.id, countId: conteo.id, destinationVenueId: tienda.id },
     ...{
       venueId,
       orgId: org.id,
@@ -305,11 +357,23 @@ const direccion = (ruta: string, cambios: Record<string, string> = {}) => {
   return tramos
     .map((t, i) => {
       const nombre = t.match(/^:([A-Za-z0-9_]+)/)?.[1]
+      if (nombre === 'transferId' && tramos[i - 1] === 'inter-venue-transfers') return ids.interVenueTransferId
       return nombre ? (cambios[nombre] ?? ids[nombre] ?? ids[POR_TRAMO[tramos[i - 1]]] ?? 'x') : t
     })
     .join('/')
 }
 const rango = `startDate=${en(-2).toISOString().slice(0, 10)}&endDate=${en(2).toISOString().slice(0, 10)}`
+/** Lo que algunas rutas exigen para contestar. */
+const PIDEN: [RegExp, () => string][] = [
+  [
+    /\/reports\/(pmix|ingredient-usage)$/,
+    () => `?startDate=${rango.slice(10, 20)}T06:00:00.000Z&endDate=${rango.slice(-10)}T06:00:00.000Z`,
+  ],
+  [/\/preview-cost-change$/, () => '?proposedNewCost=14.01'],
+  [/\/destination-areas$/, () => `?destinationVenueId=${ids.destinationVenueId}`],
+  [/\/supplier-invoices\/catalog$/, () => '?kind=RAW'],
+  [/\/costos-sugeridos$/, () => `?supplierId=${ids.supplierId}&ids=${ids.rawMaterialId}`],
+]
 const FILTROS = [
   '',
   `?page=1&pageSize=20&limit=20&${rango}&from=${en(-2).toISOString().slice(0, 10)}&to=${en(2).toISOString().slice(0, 10)}`,
@@ -323,6 +387,15 @@ async function ponerPermisos(conCostos: boolean) {
     create: { venueId, role: 'MANAGER', exactPermissions, modifiedBy: staffId },
     update: { exactPermissions },
   })
+}
+
+/** Lo que se lee: un Excel, celda por celda. De un PDF sólo se sabe que lo es (sus letras van codificadas): se cuentan abajo, en `SON_PDF`. */
+function textoDe(b: Buffer): string {
+  if (b.subarray(0, 4).toString() === '%PDF') return 'PDF'
+  if (b.subarray(0, 2).toString() !== 'PK') return b.toString()
+  return Object.values(XLSX.read(b).Sheets)
+    .map(h => XLSX.utils.sheet_to_csv(h))
+    .join('\n')
 }
 
 type Cambio = [camino: string, antes: unknown, ahora: unknown]
@@ -339,7 +412,7 @@ async function lasQueLosEnsenan(rutas: string[]) {
   const cuerpos: Record<string, string> = {}
   const datos: Record<string, unknown> = {}
   for (const ruta of rutas)
-    for (const filtro of FILTROS)
+    for (const filtro of [...FILTROS, ...PIDEN.filter(([de]) => de.test(ruta)).map(([, pide]) => pide())])
       for (const productId of ruta.includes(':productId') ? [ids.productId, ids.pieza] : [ids.productId]) {
         const r = await request(server)
           .get(direccion(ruta, { productId }) + filtro)
@@ -347,20 +420,28 @@ async function lasQueLosEnsenan(rutas: string[]) {
             Authorization: `Bearer ${token}`,
             'X-Forwarded-For': `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.9`,
           })
+          .buffer(true)
+          .parse((res, listo) => {
+            const partes: Buffer[] = []
+            res.on('data', (parte: Buffer) => partes.push(parte))
+            res.on('end', () => listo(null, Buffer.concat(partes)))
+          })
           .timeout(15_000)
-          .catch(error => ({ status: 0, text: String(error) }) as request.Response)
-        const clave = `${ruta}${filtro ? `?${FILTROS.indexOf(filtro)}` : ''}${productId === ids.pieza ? ' (pieza)' : ''}`
+          .catch(error => ({ status: 0, type: '', body: Buffer.from(String(error)) }) as request.Response)
+        const texto = textoDe(r.body)
+        const cuerpo = r.type === 'application/json' && texto ? JSON.parse(texto) : texto.split('\n')
+        const clave = `${ruta}${filtro ? `?${FILTROS.includes(filtro) ? FILTROS.indexOf(filtro) : 'pedido'}` : ''}${productId === ids.pieza ? ' (pieza)' : ''}`
         estados[clave] = r.status
-        datos[clave] = r.type === 'application/json' ? r.body : (r.text ?? '').split('\n')
-        if (r.status === 403) cuerpos[clave] = r.body?.code
-        for (const [nombre, patron] of APARECE) if (patron.test(r.text ?? '')) ensenan.add(`${clave} · ${nombre}`)
+        datos[clave] = cuerpo
+        if (r.status === 403) cuerpos[clave] = cuerpo?.code
+        for (const [nombre, patron] of APARECE) if (patron.test(texto)) ensenan.add(`${clave} · ${nombre}`)
       }
   return { ensenan: [...ensenan].sort(), estados, cuerpos, datos }
 }
 
 /** Lo que puede salir vacío. Una cantidad, un nombre o un precio de venta que salga vacío no está aquí y truena (Codex r1 #5). */
 const SALE_VACIO =
-  /\.(cost|costImpact|avgCostPerUnit|costPerUnit|costPerServing|totalCost|pricePerUnit|foodCostPercentage|calculatedCost|targetMarkupPercentage|recipeCost|unitCost|margin|marginPercentage|totalCostImpact|totalCostImpactPeriod)$/
+  /\.(cost|costImpact|avgCostPerUnit|costPerUnit|costPerServing|totalCost|pricePerUnit|foodCostPercentage|calculatedCost|targetMarkupPercentage|recipeCost|unitCost|margin|marginPercentage|totalCostImpact|totalCostImpactPeriod|profit|profitMargin|totalProfit|overallMargin|valuedWasteCost|costPercentage)$/
 /** Y en una compra, sus importes. */
 const EN_UNA_COMPRA = /\.(taxAmount|commission|subtotal|total|unitPrice|totalSpent|averageOrderValue|base|importe)$/
 const DE_COMPRA = /purchase-orders|\/suppliers|supplier/
@@ -369,6 +450,26 @@ const DEL_MOMENTO =
   /(At|Time|correlationId|asOf|\.to|\.date|\.version)$|costosOcultos$|(permisosAbiertos|permisosDeLaSesion|corePermissions|permissions)(\.\d+)?$/
 /** Archivos: las mismas filas sin las columnas de costo; los prueba `exportesSinCostos.test.ts`. La bitácora crece con cada negativa. */
 const APARTE = /\/export(\?|$)|\/activity-log/
+/**
+ * Lo único de inventario que aquí no contesta. Las dos primeras se niegan enteras (`SOLO_DINERO`): piden un mapa y una factura del SAT.
+ * Las otras no traen costos: de dónde salió un producto del catálogo maestro, y quién atiende un servicio.
+ */
+const NO_CONTESTAN = [
+  '/api/v1/dashboard/venues/:venueId/inventory/products/:productId/market-benchmark',
+  '/api/v1/dashboard/venues/:venueId/inventory/supplier-invoices/:invoiceId/inventory',
+  '/api/v1/dashboard/venues/:venueId/master-catalog/products/:productId/provenance',
+  '/api/v1/dashboard/venues/:venueId/reservations/products/:productId/staff',
+]
+/** Truenan igual sin este cambio: una le pregunta al proveedor fiscal, que aquí no existe; la otra no lee `page` como número. */
+const TRUENAN = [
+  '/api/v1/dashboard/venues/:venueId/credit-packs/purchases/:customerId',
+  '/api/v1/dashboard/venues/:venueId/fiscal/emisores/:emisorId/provider-status',
+]
+/**
+ * Los PDF que le llegan a quien no ve costos. La remisión lleva el precio de surtido, que no es un costo
+ * (`surtirEnPresentacion.integration.test.ts`). Un PDF nuevo truena aquí: ábrelo antes de agregarlo.
+ */
+const SON_PDF = ['/api/v1/dashboard/venues/:venueId/inventory/inter-venue-transfers/:transferId/remission']
 /** Sin importes no queda nada que contestar. */
 const SOLO_DINERO = [
   ...['auto-reorder', 'pricing-analysis', 'profitability', 'recipe-cost-variances', 'stale-recipes'],
@@ -388,6 +489,7 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
 
   await ponerPermisos(true)
   process.env.COSTOS_SE_PUEDEN_OCULTAR = '0'
+  await lasQueLosEnsenan(rutas) // la primera visita crea ajustes y recibos: las que se comparan ya los encuentran
   const apagado = await lasQueLosEnsenan(rutas)
   process.env.COSTOS_SE_PUEDEN_OCULTAR = '1'
   const con = await lasQueLosEnsenan(rutas)
@@ -399,6 +501,32 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
   expect(con.ensenan).toEqual(apagado.ensenan)
   expect(con.estados).toEqual(apagado.estados)
+  // Con la casilla, dato por dato, lo mismo que hoy: sólo se agrega el aviso para la app.
+  const comoHoy = Object.keys(con.datos)
+    .filter(p => con.estados[p] === 200 && !APARTE.test(p))
+    .flatMap(p =>
+      cambios(apagado.datos[p], con.datos[p])
+        .filter(([camino]) => !DEL_MOMENTO.test(camino))
+        .map(([camino, a, b]) => `${p} ${camino}: ${JSON.stringify(a)?.slice(0, 60)} → ${JSON.stringify(b)?.slice(0, 60)}`),
+    )
+  expect(comoHoy).toEqual([])
+  // Un error no prueba nada (Codex r2 #4): todas las de inventario y compras contestan, menos las que aquí se dice por qué.
+  const contesta = new Set(
+    Object.keys(con.estados)
+      .filter(p => con.estados[p] === 200)
+      .map(p => p.split(/[?(]/)[0].trim()),
+  )
+  const DE_INVENTARIO = /\/(inventory|purchase-orders|suppliers|raw-materials|products|recipes|modifiers?|modifier-groups)(\/|$)/
+  expect(rutas.filter(p => DE_INVENTARIO.test(p) && !contesta.has(p)).sort()).toEqual(NO_CONTESTAN)
+  expect(
+    [
+      ...new Set(
+        Object.keys(con.estados)
+          .filter(p => con.estados[p] >= 500)
+          .map(p => p.split(/[?(]/)[0].trim()),
+      ),
+    ].sort(),
+  ).toEqual(TRUENAN)
   // Lo único que cambia de resultado es lo que es sólo dinero: 403 con su clave.
   const distintas = Object.keys(apagado.estados).filter(p => apagado.estados[p] !== sin.estados[p])
   expect(distintas.filter(p => sin.cuerpos[p] !== 'COSTOS_OCULTOS')).toEqual([])
@@ -427,4 +555,6 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
         .map(([camino, a, b]) => `${p} ${camino}: ${JSON.stringify(a)?.slice(0, 60)} → ${JSON.stringify(b)?.slice(0, 60)}`),
     )
   expect(deMas).toEqual([])
+  const pdfs = Object.keys(sin.datos).filter(p => String(sin.datos[p]) === 'PDF')
+  expect([...new Set(pdfs.map(p => p.split('?')[0]))]).toEqual(SON_PDF)
 }, 800_000)

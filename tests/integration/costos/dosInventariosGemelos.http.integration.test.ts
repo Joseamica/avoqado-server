@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'crypto'
 import request from 'supertest'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 import { StaffRole } from '@prisma/client'
 import app from '@/app'
 import { generateAccessToken } from '@/jwt.service'
@@ -66,6 +67,7 @@ async function negocio(ve: boolean) {
         create: {
           ...{ venueId, batchNumber: 'L1', initialQuantity: 80, remainingQuantity: 80, unit: 'LITER', costPerUnit: 13.57 },
           receivedDate: new Date(Date.now() - 86_400_000),
+          remainingValue: 1085.6,
         },
       },
     },
@@ -77,12 +79,48 @@ async function negocio(ve: boolean) {
       ...{ inventoryMethod: 'QUANTITY', inventory: { create: { venueId, currentStock: 40 } } },
     },
   })
-  const proveedor = await prisma.supplier.create({ data: { venueId, name: 'Lechería' } })
-  const orden = await prisma.purchaseOrder.create({
+  const latte = await prisma.product.create({
     data: {
-      ...{ venueId, supplierId: proveedor.id, orderNumber: 'OC-1', orderDate: new Date(), status: 'CONFIRMED', createdBy: persona.id },
-      ...{ subtotal: 193.7, total: 193.7, taxAmount: 0 },
-      items: { create: { rawMaterialId: insumo.id, quantityOrdered: 10, unit: 'LITER', unitPrice: 19.37, total: 193.7 } },
+      ...{ venueId, categoryId: categoria.id, name: 'Latte', sku: 'LA', price: 100, trackInventory: true, inventoryMethod: 'RECIPE' },
+      recipe: {
+        create: {
+          ...{ portionYield: 1, totalCost: 13.57 },
+          lines: { create: { rawMaterialId: insumo.id, quantity: 1, unit: 'LITER', costPerServing: 13.57 } },
+        },
+      },
+    },
+  })
+  const proveedor = await prisma.supplier.create({ data: { venueId, name: 'Lechería' } })
+  const ordenDe = (numero: string, cantidad: number, precio: number) =>
+    prisma.purchaseOrder.create({
+      data: {
+        ...{ venueId, supplierId: proveedor.id, orderNumber: numero, orderDate: new Date(), status: 'CONFIRMED', createdBy: persona.id },
+        ...{ subtotal: cantidad * precio, total: cantidad * precio, taxAmount: 0 },
+        items: {
+          create: { rawMaterialId: insumo.id, quantityOrdered: cantidad, unit: 'LITER', unitPrice: precio, total: cantidad * precio },
+        },
+      },
+      include: { items: true },
+    })
+  const orden = await ordenDe('OC-1', 10, 19.37)
+  const deUnJalon = await ordenDe('OC-2', 4, 21.91)
+  // Por cajas y pesada en la báscula: su costo sale de lo que pesó.
+  const huevo = await prisma.rawMaterial.create({
+    data: {
+      ...{ venueId, name: 'Huevo', sku: 'HU', category: 'DAIRY', unit: 'KILOGRAM', unitType: 'WEIGHT' },
+      ...{ currentStock: 0, minimumStock: 0, reorderPoint: 0, costPerUnit: 34, avgCostPerUnit: 34 },
+    },
+  })
+  const porCajas = await prisma.purchaseOrder.create({
+    data: {
+      ...{ venueId, supplierId: proveedor.id, orderNumber: 'OC-3', orderDate: new Date(), status: 'CONFIRMED', createdBy: persona.id },
+      ...{ subtotal: 1496, taxRate: 0, taxAmount: 0, total: 1496 },
+      items: {
+        create: {
+          ...{ rawMaterialId: huevo.id, quantityOrdered: 2, unit: 'KILOGRAM', unitPrice: 748, total: 1496 },
+          ...{ presentationName: 'Caja', presentationFactor: 22 },
+        },
+      },
     },
     include: { items: true },
   })
@@ -124,7 +162,37 @@ async function negocio(ve: boolean) {
       pasos.push(await paso('approve', venueId))
     return [...pasos, await paso('dispatch', venueId), await paso('receive', tienda.id)]
   }
-  return { venueId, tiendaId: tienda.id, trasladar, insumo, producto, orden, pedir, leido, costo: (n: number) => (ve ? n : null) }
+  /** Una venta en efectivo de una pieza y de una receta: gasta el lote y congela lo que costó. */
+  const vender = async () => {
+    const pasos = [
+      await pedir('post', '/mobile/orders', {
+        ...{ staffId: persona.id, orderType: 'TAKEOUT' },
+        items: [producto.id, latte.id].map(productId => ({ productId, quantity: 1 })),
+      }),
+    ]
+    const orden = await prisma.order.findFirstOrThrow({ where: { venueId }, select: { id: true, total: true } })
+    pasos.push(await pedir('post', `/mobile/orders/${orden.id}/pay`, { amount: Number(orden.total) * 100, tip: 0, method: 'CASH' }))
+    // El inventario se descuenta después de cobrar.
+    for (let i = 0; i < 100; i++) {
+      if (await prisma.rawMaterialMovement.count({ where: { venueId, type: 'USAGE' } })) break
+      await new Promise(listo => setTimeout(listo, 100))
+    }
+    return pasos
+  }
+  return {
+    venueId,
+    tiendaId: tienda.id,
+    trasladar,
+    vender,
+    insumo,
+    producto,
+    orden,
+    deUnJalon,
+    porCajas,
+    pedir,
+    leido,
+    costo: (n: number) => (ve ? n : null),
+  }
 }
 
 async function operar(ve: boolean) {
@@ -134,7 +202,19 @@ async function operar(ve: boolean) {
     await n.pedir('put', `/inventory/raw-materials/${n.insumo.id}`, { name: 'Leche entera', costPerUnit: n.costo(13.57) }),
     await n.pedir('post', `/inventory/purchase-orders/${n.orden.id}/receive`, {
       receivedDate: new Date().toISOString(),
-      items: [{ purchaseOrderItemId: n.orden.items[0].id, quantityReceived: 10, quantityReceivedBefore: 0 }],
+      items: [{ purchaseOrderItemId: n.orden.items[0].id, quantityReceived: 3, quantityReceivedBefore: 0 }],
+    }),
+    await n.pedir('post', `/mobile/purchase-orders/${n.orden.id}/receive`, {
+      items: [{ purchaseOrderItemId: n.orden.items[0].id, receivedQuantity: 5, quantityReceivedBefore: 3 }],
+    }),
+    await n.pedir('post', `/inventory/purchase-orders/${n.deUnJalon.id}/receive-all`, {}),
+    await n.pedir('post', `/inventory/purchase-orders/${n.porCajas.id}/receive-weighed-delivery`, {
+      items: [
+        {
+          ...{ itemId: n.porCajas.items[0].id, receivedQuantity: 2, quantityReceivedBefore: 0 },
+          pesadas: [{ empaques: 2, bruto: 47.3, empaqueVacio: 4, nota: 43 }],
+        },
+      ],
     }),
     await n.pedir('post', `/inventory/raw-materials/${n.insumo.id}/adjust-stock`, { quantity: -4, type: 'ADJUSTMENT', reason: 'Conteo' }),
     await n.pedir('post', `/inventory/raw-materials/${n.insumo.id}/adjust-stock`, { quantity: 2, type: 'COUNT', reason: 'Conteo' }),
@@ -149,21 +229,23 @@ async function operar(ve: boolean) {
       idempotencyKey: randomUUID(),
     }),
     ...(await n.trasladar()),
+    ...(await n.vender()),
   ]
   const { venueId } = n
   const queda = {
     producto: await prisma.product.findFirst({
-      where: { venueId },
+      where: { id: n.producto.id },
       select: { name: true, price: true, cost: true, inventory: { select: { currentStock: true } } },
     }),
     insumo: await prisma.rawMaterial.findFirst({
-      where: { venueId },
+      where: { id: n.insumo.id },
       select: { name: true, currentStock: true, costPerUnit: true, avgCostPerUnit: true },
     }),
     lotes: await prisma.stockBatch.findMany({
       where: { venueId },
       orderBy: { receivedDate: 'asc' },
-      select: { initialQuantity: true, remainingQuantity: true, costPerUnit: true, status: true },
+      // `remainingValue`: el dinero que le queda al lote, aparte de su costo por unidad (Codex r2 #3).
+      select: { initialQuantity: true, remainingQuantity: true, costPerUnit: true, status: true, remainingValue: true, priceMissing: true },
     }),
     insumos: await prisma.rawMaterialMovement.findMany({
       where: { venueId },
@@ -172,7 +254,7 @@ async function operar(ve: boolean) {
     }),
     tienda: await prisma.stockBatch.findMany({
       where: { venueId: n.tiendaId },
-      select: { initialQuantity: true, remainingQuantity: true, costPerUnit: true },
+      select: { initialQuantity: true, remainingQuantity: true, costPerUnit: true, remainingValue: true },
     }),
     piezas: await prisma.inventoryMovement.findMany({
       where: { inventory: { venueId } },
@@ -183,6 +265,10 @@ async function operar(ve: boolean) {
   return { n, pasos, queda: JSON.parse(JSON.stringify(queda)) }
 }
 
+// Como en producción: cada lote guarda su dinero.
+beforeAll(() => ponerModoDeLotes(new Date()))
+afterAll(() => ponerModoDeLotes(null))
+
 it('🔴 los dos inventarios quedan iguales, al centavo', async () => {
   const con = await operar(true)
   const sin = await operar(false)
@@ -190,7 +276,16 @@ it('🔴 los dos inventarios quedan iguales, al centavo', async () => {
   expect(sin.pasos).toEqual(con.pasos)
   expect(sin.queda).toEqual(con.queda)
   expect(con.queda.producto).toMatchObject({ name: 'Agua mineral', cost: '17.53' })
-  expect(con.queda.insumos.map((m: { type: string }) => m.type)).toEqual(expect.arrayContaining(['PURCHASE', 'SPOILAGE', 'TRANSFER_OUT']))
+  expect(con.queda.insumos.map((m: { type: string }) => m.type)).toEqual(
+    expect.arrayContaining(['PURCHASE', 'SPOILAGE', 'TRANSFER_OUT', 'USAGE']),
+  )
+  // Las cuatro formas de recibir sí metieron mercancía: 3 + 5 + 4 litros, y 43 kilos pesados.
+  const entro = con.queda.insumos
+    .filter((m: { type: string }) => m.type === 'PURCHASE')
+    .map((m: { quantity: string }) => Number(m.quantity))
+  expect(entro).toEqual([3, 5, 4, 43])
+  expect(con.queda.piezas.map((m: { type: string }) => m.type)).toContain('SALE')
+  expect(con.queda.lotes.filter((l: { remainingValue: unknown }) => l.remainingValue === null)).toEqual([])
   expect(con.queda.tienda.length).toBeGreaterThan(0)
 
   // Cada gerente es quien dice ser.

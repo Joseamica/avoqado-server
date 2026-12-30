@@ -79,6 +79,15 @@ it('🔴 el importe dentro de una frase también se quita', async () => {
 it('🔴 el nombre de un producto que trae un importe se queda: con él se distinguen (Codex r1 #2)', async () => {
   const dos = { ok: false, error: 'Coincide con varios', matches: ['Vale $100', 'Vale $200'], product: { name: 'Vale $100' } }
   expect(await contesta('adjust_stock', dos, { venueId: NO_VE })).toMatchObject(dos)
+  // Y al confirmar, también dentro de la frase; el costo de al lado sí se quita (Codex r2 #2).
+  const confirma = {
+    change: { product: 'Vale $100', from: 4, to: 6 },
+    message: 'Esto ajustará el stock de "Vale $100": 4 + 2 → 6. Cuesta $80.',
+  }
+  expect(await contesta('adjust_stock', confirma, { venueId: NO_VE })).toEqual({
+    change: confirma.change,
+    message: 'Esto ajustará el stock de "Vale $100": 4 + 2 → 6. Cuesta (oculto).',
+  })
 })
 
 it('🔴 en una orden de compra el total es costo; en una venta, no', async () => {

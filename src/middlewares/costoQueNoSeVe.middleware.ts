@@ -1,6 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import prisma from '@/utils/prismaClient'
-import AppError, { ForbiddenError } from '@/errors/AppError'
+import { ForbiddenError } from '@/errors/AppError'
+import { costoGuardadoError } from '@/services/dashboard/quantityInventoryRow'
 import { veLosCostos } from './ocultarCostos.middleware'
 
 /**
@@ -8,7 +9,6 @@ import { veLosCostos } from './ocultarCostos.middleware'
  * antes de validar el cuerpo: una pantalla que no recibió el costo lo manda vacío o `null`, y eso no es una orden de borrarlo.
  */
 const NO_PUEDE_CAMBIARLO = 'Tu puesto no puede cambiar costos. Pídeselo a un gerente.'
-const TIENE_COSTO = 'Este producto tiene un costo guardado. Pídele a quien ve los costos que haga este cambio.'
 
 type Fila = Record<string, unknown>
 const esFila = (v: unknown): v is Fila => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -56,7 +56,7 @@ export const edicionSinCosto = (
     const cambiaDePiezaAKilo = typeof campos?.soldByWeight === 'boolean' && campos.soldByWeight !== actual.soldByWeight
     const dejaLaReceta = metodo === 'QUANTITY' && actual.inventoryMethod === 'RECIPE'
     if ((cambiaDePiezaAKilo && Number(actual.cost ?? 0) !== 0) || (dejaLaReceta && Number(actual.recipe?.totalCost ?? 0) !== 0))
-      throw new AppError(TIENE_COSTO, 409, true, 'COSTO_GUARDADO')
+      throw costoGuardadoError()
   })
 
 /** El alta del asistente: con existencias pide lo que costaron; sin ellas, el producto nace «sin costo». */
