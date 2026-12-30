@@ -1245,6 +1245,25 @@ describe('desde la terminal de cobro', () => {
     expect([otra.status, otra.body.code, otra.body.details.timeEntryId]).toEqual([409, 'YA_TIENE_SALIDA', timeEntryId])
   })
 
+  it('Codex código r10 #2: salió en la tablet, volvió a entrar aquí, y la salida nombra el turno de la mañana: cierra el que tenía abierto', async () => {
+    const manana = (await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(0) })).body.timeEntryId
+    await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(4) }) // en la tablet
+    const tarde = (await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(5) })).body.timeEntryId
+    // Tocada antes de volver a entrar: es otra salida del de la mañana, y no cierra el de la tarde.
+    const deAntes = await registrar({ tipo: 'SALIDA', firma: deLaTerminal, timeEntryId: manana, hora: a(4.5) })
+    expect([deAntes.status, deAntes.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
+
+    const salida = { tipo: 'SALIDA', firma: deLaTerminal, timeEntryId: manana, llave: randomUUID(), hora: a(9) }
+    const r = await registrar(salida)
+    expect([r.status, r.body.timeEntryId, r.body.totalHours]).toEqual([201, tarde, 4])
+    const otraVez = await registrar(salida) // se perdió la respuesta
+    expect([otraVez.status, otraVez.body.timeEntryId, otraVez.body.repetida]).toEqual([200, tarde, true])
+    expect((await lasDeAna()).map(e => [e.id, e.status, Number(e.totalHours)])).toEqual([
+      [manana, 'CLOCKED_OUT', 4],
+      [tarde, 'CLOCKED_OUT', 4],
+    ])
+  })
+
   it('la entrada del día siguiente entra aunque nadie haya marcado la salida de ayer', async () => {
     await olvidado(a(0), a(20))
     expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(24) })).status).toBe(201)
