@@ -91,6 +91,8 @@ const conTokenDe = (role: StaffRole = StaffRole.OWNER) =>
     .set('x-test-auth-context', JSON.stringify({ userId: STAFF, venueId: VENUE, role }))
 
 const miembro = (role: StaffRole, extra: Record<string, unknown> = {}) => ({
+  id: 'sv-1',
+  pinVersion: 3,
   role,
   active: true,
   permissionSetId: null,
@@ -118,6 +120,12 @@ describe('GET /tpv/auth/permissions · la lista sale del rol VIGENTE, no del tok
 
     expect(r.status).toBe(200)
     expect(r.body.data.permissions).toContain(PERMISO)
+  })
+
+  it('dice la versión del PIN, para que la terminal olvide el que recuerda si se lo cambiaron (hz:5930cb52:D1)', async () => {
+    staffVenueFindUnique.mockResolvedValue(miembro(StaffRole.WAITER))
+
+    expect((await conTokenDe(StaffRole.WAITER)).body.data.pinVersion).toBe('sv-1:3')
   })
 
   it('dado de baja en el negocio: lista VACÍA (autoritativa), no la del token', async () => {
@@ -178,6 +186,8 @@ describe('GET /tpv/auth/permissions · la lista sale del rol VIGENTE, no del tok
     const args = staffVenueFindUnique.mock.calls[0][0]
     expect(args.where).toEqual({ staffId_venueId: { staffId: STAFF, venueId: VENUE } })
     expect(args.select).toMatchObject({
+      id: true,
+      pinVersion: true,
       role: true,
       active: true,
       permissionSetId: true,
@@ -205,6 +215,7 @@ describe('GET /tpv/auth/permissions · identidades autorizadas sin membresía (C
     expect(r.status).toBe(200)
     expect(r.body.data.role).toBe(StaffRole.SUPERADMIN)
     expect(r.body.data.permissions).toContain(ajustes)
+    expect(r.body.data.pinVersion).toBeNull() // no tiene PIN en esta sucursal
     expect(r.body.data.permissions).not.toContain(PERMISO)
     // Superadmin DE VERDAD: fila activa de persona activa (Codex H6, 24-sep).
     expect(staffVenueFindFirst.mock.calls[0][0].where).toEqual({
