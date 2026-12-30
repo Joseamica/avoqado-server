@@ -45,3 +45,10 @@ it('🔴 una liga que ya usó otra persona sale con el código que las páginas 
   expect(res.status).toHaveBeenCalledWith(409)
   expect(res.json).toHaveBeenCalledWith({ success: false, error: 'Esta liga de pago ya fue utilizada', code: 'VENUE_NOT_OPERATIONAL' })
 })
+
+it('🔴 un pago que ya se está revisando sale con su código: la página deja de ofrecer «Reintentar» (hz:57ef22f9:D4)', async () => {
+  mockLiga.mockRejectedValue(new ConflictError('Hay un pago en proceso', 'PAYMENT_IN_FLIGHT'))
+  const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+  await pagarLiga({ params: { shortCode: 'abc12345' }, body: { sessionId: 'cs-1' } } as any, res)
+  expect(res.json).toHaveBeenCalledWith({ success: false, error: 'Hay un pago en proceso', code: 'PAYMENT_IN_FLIGHT' })
+})
