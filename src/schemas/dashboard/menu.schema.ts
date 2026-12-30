@@ -240,7 +240,8 @@ export const ClassLayoutConfigSchema = z.object({
 export const ProductBodyBase = z.object({
   sku: z.string().trim().regex(SKU_REGEX, SKU_FORMAT_MESSAGE),
   gtin: z.string().max(GTIN_MAX_LENGTH).optional().nullable(),
-  name: z.string().min(1, 'El nombre del producto es obligatorio').max(255),
+  // De puros espacios sale sin nombre en la caja (hz:e8fc64b1:D6). No se recorta: en una variante contaría como cambiar un dato del padre.
+  name: z.string().regex(/\S/, 'El nombre del producto es obligatorio').max(255),
   description: z.string().optional().nullable(),
   // Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; el servicio la limpia y reusa la forma que ya usa el
   // negocio (`resolverMarca`). Sin esta línea Zod haría strip del campo y la marca nunca se guardaría.
