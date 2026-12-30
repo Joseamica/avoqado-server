@@ -119,6 +119,13 @@ describe.each(CAMINOS)('%s: cobro de liga con descuento', camino => {
     expect(metadataDeSesion().tipAmount).toBe(50)
   })
 
+  it('🔴 propina con medio centavo (1.005) → guarda 1.01: venta + propina suman lo cobrado (hz:37752219:D3)', async () => {
+    prismaMock.paymentLink.findUnique.mockResolvedValue(liga(camino, { amount: new Decimal(10.05) }) as any)
+    await pagar(camino, { tipAmount: 1.005 })
+    expect(centavosCobrados(camino)).toBe(1106)
+    expect(Number(metadataDeSesion().tipAmount)).toBe(1.01)
+  })
+
   it('sin expectedTotal cobra el neto 850', async () => {
     prismaMock.paymentLink.findUnique.mockResolvedValue(liga(camino, { discount: MANUAL_15 }) as any)
     await pagar(camino, {})
