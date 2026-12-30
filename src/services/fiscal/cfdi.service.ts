@@ -48,7 +48,7 @@ import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
-import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
+import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
 import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
@@ -1696,6 +1696,8 @@ export type RenglonParaCfdi = {
   origen?: string
   /** Paquete en el folio (hz:433063d4:D18): su foto, de donde salen sus claves SAT (`clavesDelPaquete`). */
   creditPackSnapshot?: unknown
+  /** hz:08bf421d:D1: la marca del renglón que nació con una llegada (`marcaDeLoReservado`). No viaja al PAC. */
+  externalId?: string | null
 }
 
 const centavos = (d: any) => Math.round(Number(d ?? 0) * 100)
@@ -1954,10 +1956,11 @@ export function examinarRenglon(
   if (porPeso && it.product?.satUnitKey !== 'KGM') {
     return { motivos: [`«${nombreProducto}»: venta por peso sin clave SAT de unidad de peso (KGM) en el producto.`] }
   }
-  // hz:e1c9f36f:D1 · la otra forma de guardarlos: 2 cortes con un esmalte de $15 cada uno ⇒ $30. Pide el ORIGEN de la cuenta: en la TPV un
+  // hz:e1c9f36f:D1 · la otra forma de guardarlos: 2 cortes con un esmalte de $15 cada uno ⇒ $30. Pide el ORIGEN: en la TPV un
   // `unitPrice` viejo puede dar la misma suma por casualidad (2 × ($60 + $10) = 2 × $65 + $10). Y centavos exactos por pieza.
+  // hz:08bf421d:D1 · el origen de la cuenta o el del renglón: al separarlo o juntarlo, su cuenta nueva ya no dice de qué reserva es.
   const yaPorTodas =
-    extrasPorTodas &&
+    (extrasPorTodas || reservaDeSuMarca(it.externalId ?? null) !== null) &&
     extrasCents !== extrasEsperadosCents &&
     extrasCents === sumaExtrasCents &&
     conPrecio.every(m => centavos(m.price) % it.quantity === 0)
@@ -2454,6 +2457,8 @@ export async function loadOrderForCfdiFromDb(
           giftCardId: true,
           // Paquete en el folio: las claves SAT de un renglón sin producto (`clavesDelPaquete`).
           creditPackSnapshot: true,
+          // hz:08bf421d:D1: si nació con la llegada de una reserva, esté en la cuenta que esté (`examinarRenglon`).
+          externalId: true,
           modifiers: { select: { name: true, price: true, quantity: true } },
           product: {
             select: {
