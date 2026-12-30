@@ -13,6 +13,7 @@ import { payCash } from '@/controllers/mobile/order.mobile.controller'
 import { recordFastPayment as fast } from '@/controllers/mobile/payment.mobile.controller'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { avisarAprobadoTardioDeLaSolicitud } from '@/services/tpv/avisoDeCobroTardio'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { abrirCasosPorDetectores } from '@/services/moneyCases/casosDelVigilante'
 import { abrirCasosDeVentasCobradasDosVeces } from '@/services/moneyCases/ventaCobradaDosVeces'
 import { crearFixture, exigirBaseDesechable, type Fixture } from '../payments/webhookCheckpoint.fixture'
@@ -113,7 +114,7 @@ it('🔴 la tarjeta pasó y la caja, sin saberlo, cobra en efectivo: un caso y u
   expect(aviso.recipientId).toBe(gerente)
   expect(aviso.message).toBe(
     `La tarjeta de $100.00 (folio ${cuenta.orderNumber}) sí pasó, y la misma venta se cobró otra vez: $100.00 en Efectivo ` +
-      `(folio ${otra.orderNumber}). Si el cliente pagó las dos veces, haz el reembolso de la segunda.`,
+      `(folio ${otra.orderNumber}). Si el cliente pagó las dos veces, reembolsa $100.00 de la segunda.`,
   )
 
   // El mismo cobro llega otra vez, y el vigilante pasa después: ni otro caso ni otro aviso.
@@ -234,15 +235,128 @@ it('no abre nada: la tarjeta no pasó, es la misma cuenta, ya devolvieron una, o
   expect(await avisos()).toHaveLength(0)
 })
 
-it('conserva lo que ya traía el cobro (la copia del ticket) al anotar la tarjeta', async () => {
-  const { solicitud } = await tarjetaMandada()
-  const id = await efectivo((await f.nuevaVenta(100)).id)
-  await prisma.payment.update({ where: { id }, data: { processorData: { lineasDelTicket: ['x'] } } })
-  const { anotarTarjetaPorConfirmar } = await import('@/services/moneyCases/ventaCobradaDosVeces')
-  await anotarTarjetaPorConfirmar(f.venueId, id, solicitud.requestId)
-  await anotarTarjetaPorConfirmar('otra-sucursal', id, 'otra-solicitud')
-  expect((await prisma.payment.findUniqueOrThrow({ where: { id } })).processorData).toEqual({
-    lineasDelTicket: ['x'],
-    tarjetaPorConfirmar: solicitud.requestId,
+const devuelve = (orderId: string, originalPaymentId: string, monto: number) =>
+  prisma.payment.create({
+    data: {
+      venueId: f.venueId,
+      orderId,
+      amount: -monto,
+      tipAmount: 0,
+      netAmount: -monto,
+      feeAmount: 0,
+      feePercentage: 0,
+      method: 'CASH',
+      status: 'COMPLETED',
+      type: 'REFUND',
+      processorData: { originalPaymentId },
+    },
   })
+const aprobadaTarde = (solicitud: { requestId: string }, paymentId: string, orderId: string) =>
+  avisarAprobadoTardioDeLaSolicitud({ requestId: solicitud.requestId, venueId: f.venueId, paymentId, orderId, desde: new Date() })
+const titulos = async () => (await prisma.notification.findMany({ where: { venueId: f.venueId }, take: 10 })).map(n => n.title)
+
+it('🔴 nace con el cobro: junto a la copia del ticket, y un reintento con otra tarjeta no la cambia (Codex código r1 #6 y #7)', async () => {
+  const { solicitud } = await tarjetaMandada()
+  const otra = await f.nuevaVenta(200)
+  const idempotencyKey = randomUUID()
+  const renglon = { nombre: 'Café', cantidad: 1, unitarioCents: 10000, totalCents: 10000 }
+  const lineasDelTicket = { lineas: [renglon], subtotalCents: 10000, descuentoCents: 0 }
+  const id = await efectivo(otra.id, { idempotencyKey, lineasDelTicket, tarjetaPorConfirmar: solicitud.requestId })
+  expect(await efectivo(otra.id, { idempotencyKey, tarjetaPorConfirmar: 'otra-solicitud-0001', isOfflineReplay: true })).toBe(id)
+  const { processorData } = await prisma.payment.findUniqueOrThrow({ where: { id } })
+  expect(processorData).toEqual({ lineasDelTicket, tarjetaPorConfirmar: solicitud.requestId })
+})
+
+it('🔴 si la caja ya abrió el caso, el aprobado tardío no manda además el aviso general (Codex código r1 #4 A)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
+  expect(await f.esperar(async () => (await avisos()).length > 0)).toBe(true)
+  await aprobadaTarde(solicitud, pago.id, cuenta.id)
+  expect(await titulos()).toEqual([TITULO])
+})
+
+it('🔴 el caso general ya existía cuando llegó el efectivo de la caja sin red: se completa y se avisa (Codex código r1 #4 B)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  await prisma.moneyAnomaly.create({
+    data: {
+      category: 'CARD_APPROVED_LATE',
+      stripeEventId: `cobro-tras-liberar:${solicitud.id}`,
+      venueId: f.venueId,
+      amount: 100,
+      expectedState: { orderId: cuenta.id, motivo: 'general' },
+      observedState: { solicitud: solicitud.id, registrado: true },
+    },
+  })
+  const pagoId = await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId, isOfflineReplay: true })
+  expect(await f.esperar(async () => (await avisos()).length > 0)).toBe(true)
+  const todos = await casos()
+  expect(todos).toHaveLength(1)
+  expect(todos[0]).toMatchObject({ observedState: { registrado: true, otroPago: pagoId }, expectedState: { orderId: cuenta.id } })
+  await abrirCasosDeVentasCobradasDosVeces()
+  expect(await avisos()).toHaveLength(1)
+})
+
+it('🔴 el aprobado tardío, el caso general, la caja y el vigilante a la vez: un caso y un solo aviso', async () => {
+  for (let vuelta = 0; vuelta < 5; vuelta++) {
+    const { cuenta, solicitud } = await tarjetaMandada()
+    const otro = await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
+    await tiempo(100)
+    const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+    const general = {
+      category: 'CARD_APPROVED_LATE',
+      key: `cobro-tras-liberar:${solicitud.id}`,
+      venueId: f.venueId,
+      amount: '100.00',
+      expectedState: {},
+      observedState: { solicitud: solicitud.id },
+    }
+    await Promise.all([
+      aprobadaTarde(solicitud, pago.id, cuenta.id),
+      prisma.$transaction(tx => abrirCasos(tx, [general])),
+      abrirCasosDeVentasCobradasDosVeces({ otro }),
+      abrirCasosPorDetectores(undefined),
+    ])
+    expect(await titulos()).toEqual([TITULO])
+    expect(await casos()).toMatchObject([{ observedState: { otroPago: otro, tarjetaPago: pago.id } }])
+    await prisma.notification.deleteMany({ where: { venueId: f.venueId } })
+    await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } })
+    await f.limpiar()
+  }
+})
+
+it('🔴 si la campanita no se puede guardar, el caso tampoco: el aviso general sí sale y el vigilante lo completa (Codex código r1 #5)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
+  await tiempo()
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  const trampa = `trampa_${f.fixture.replace(/\W/g, '')}`
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "Notification" ADD CONSTRAINT "${trampa}" CHECK (NOT ("venueId" = '${f.venueId}' AND title = '${TITULO}')) NOT VALID`,
+  )
+  try {
+    await aprobadaTarde(solicitud, pago.id, cuenta.id)
+    expect(await casos()).toHaveLength(0)
+    expect(await titulos()).toEqual(['El banco aprobó tarde un cobro'])
+  } finally {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "Notification" DROP CONSTRAINT "${trampa}"`)
+  }
+  expect(await abrirCasosDeVentasCobradasDosVeces()).toBe(1)
+  expect(await casos()).toHaveLength(1)
+  expect(await avisos()).toHaveLength(1)
+})
+
+it('🔴 sólo cuentan las devoluciones de esos dos cobros, y se dice lo que sobra de verdad (Codex código r1 #8)', async () => {
+  // Devolvieron otro abono de la misma cuenta: el doble sigue ahí. Y de la tarjeta ya se devolvieron $30: sobran $70.
+  const { cuenta, solicitud } = await tarjetaMandada()
+  await prisma.order.update({ where: { id: cuenta.id }, data: { subtotal: 300, total: 300 } })
+  const abono = await efectivo(cuenta.id)
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  await devuelve(cuenta.id, abono, 100)
+  await devuelve(cuenta.id, pago.id, 30)
+  await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
+  expect(await f.esperar(async () => (await avisos()).length > 0)).toBe(true)
+  expect((await casos())[0].amount?.toFixed(2)).toBe('70.00')
+  expect((await avisos())[0].message).toContain('reembolsa $70.00 de la segunda')
 })

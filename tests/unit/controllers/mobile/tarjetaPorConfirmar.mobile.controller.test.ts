@@ -1,6 +1,6 @@
 /**
  * hz:15ec4b14:D11 · `/pay` y `/fast` aceptan `tarjetaPorConfirmar`: el cobro con tarjeta de esa misma venta que la caja no supo si pasó. Es
- * opcional (una app vieja no lo manda), se anota ANTES de contestar y no cambia lo que se registra. Qué hace con él, contra Postgres:
+ * opcional (una app vieja no lo manda), llega al registro del cobro y la caja no espera la revisión. Qué hace con él, contra Postgres:
  * `tests/integration/moneyCases/ventaCobradaDosVeces.integration.test.ts`.
  */
 import type { NextFunction, Request, Response } from 'express'
@@ -9,13 +9,16 @@ import { recordFastPayment } from '@/controllers/mobile/payment.mobile.controlle
 import { recordMobileFastPaymentBodySchema } from '@/schemas/tpv.schema'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
 import * as paymentTpvService from '@/services/tpv/payment.tpv.service'
-import { anotarTarjetaPorConfirmar } from '@/services/moneyCases/ventaCobradaDosVeces'
+import { revisarSiSeCobroDosVeces, tarjetaPorConfirmarParaGuardar } from '@/services/moneyCases/ventaCobradaDosVeces'
 
 jest.mock('@/services/mobile/order.mobile.service', () => ({ payCashOrder: jest.fn() }))
 jest.mock('@/services/tpv/payment.tpv.service', () => ({ recordFastPayment: jest.fn() }))
-jest.mock('@/services/moneyCases/ventaCobradaDosVeces', () => ({ anotarTarjetaPorConfirmar: jest.fn(async () => undefined) }))
+jest.mock('@/services/moneyCases/ventaCobradaDosVeces', () => ({
+  ...jest.requireActual('@/services/moneyCases/ventaCobradaDosVeces'),
+  revisarSiSeCobroDosVeces: jest.fn(),
+}))
 
-const anotar = anotarTarjetaPorConfirmar as jest.Mock
+const revisar = revisarSiSeCobroDosVeces as jest.Mock
 const cobro = {
   amount: 5000,
   tip: 0,
@@ -39,8 +42,8 @@ describe.each([
   ['/pay', payCash, 200],
   ['/fast', recordFastPayment, 201],
 ])('%s', (_ruta, controlador, codigo) => {
-  const mandar = async (body: object, alContestar: () => void = () => undefined) => {
-    const res = { set: jest.fn(), status: jest.fn(), json: jest.fn(alContestar) } as unknown as Response
+  const mandar = async (body: object) => {
+    const res = { set: jest.fn(), status: jest.fn(), json: jest.fn() } as unknown as Response
     ;(res.status as jest.Mock).mockReturnValue(res)
     const next = jest.fn() as NextFunction
     const req = { params: { venueId: 'venue-1', orderId: 'order-1' }, body, headers: {}, authContext: { userId: 'staff-1' } }
@@ -48,22 +51,26 @@ describe.each([
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(codigo)
   }
+  const loRegistrado = () =>
+    [...(orderMobileService.payCashOrder as jest.Mock).mock.calls, ...(paymentTpvService.recordFastPayment as jest.Mock).mock.calls].flat()
 
-  it('lo anota en ese cobro antes de contestarle a la caja', async () => {
-    const orden: string[] = []
-    anotar.mockImplementationOnce(async () => {
-      await new Promise(listo => setTimeout(listo, 5))
-      orden.push('anotado')
-    })
-    await mandar({ ...cobro, tarjetaPorConfirmar: 'solicitud-1' }, () => orden.push('contestado'))
-    expect(anotar).toHaveBeenCalledWith('venue-1', 'pago-1', 'solicitud-1')
-    expect(orden).toEqual(['anotado', 'contestado'])
+  it('la manda al registro del cobro, y ya registrado se revisa si se cobró dos veces', async () => {
+    await mandar({ ...cobro, tarjetaPorConfirmar: 'solicitud-1' })
+    expect(loRegistrado()).toContainEqual(expect.objectContaining({ tarjetaPorConfirmar: 'solicitud-1' }))
+    expect(revisar).toHaveBeenCalledWith('pago-1')
   })
 
-  it.each([[undefined], [null]])('una app que no lo manda (%s) cobra igual que siempre', async tarjetaPorConfirmar => {
+  it.each([[undefined], [null]])('una app que no la manda (%s) cobra igual que siempre', async tarjetaPorConfirmar => {
     await mandar({ ...cobro, tarjetaPorConfirmar })
-    expect(anotar).not.toHaveBeenCalled()
+    expect(revisar).not.toHaveBeenCalled()
   })
+})
+
+it('sólo se guarda lo que parece una solicitud; lo demás se ignora', () => {
+  expect(tarjetaPorConfirmarParaGuardar('solicitud-1')).toEqual({ tarjetaPorConfirmar: 'solicitud-1' })
+  for (const raro of [undefined, null, 42, '', { id: 'x' }, "x'; DROP TABLE", 'a'.repeat(65)]) {
+    expect(tarjetaPorConfirmarParaGuardar(raro)).toEqual({})
+  }
 })
 
 it('la validación de `/fast` lo deja pasar tal cual, aunque no se entienda: un cobro no se rechaza por esto', () => {
