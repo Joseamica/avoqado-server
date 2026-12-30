@@ -158,12 +158,17 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4579
+      "linea": 4624
     },
     {
       "permiso": "payments:refund-to-cash",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4580
+      "linea": 4625
+    },
+    {
+      "permiso": "payments:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 114
     }
   ],
   "plan": [],
@@ -211,21 +216,6 @@
       "linea": 649
     },
     {
-      "ruta": "Problema: qué falta, arriba del botón",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1159
-    },
-    {
-      "ruta": "Problema: qué falta (importe)",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1161
-    },
-    {
-      "ruta": "Problema: qué falta (motivo)",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1169
-    },
-    {
       "ruta": "Problema: «Esto sólo lo registra…» (por el mismo medio, sin terminal y no es efectivo)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
       "linea": 299
@@ -263,12 +253,12 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): pedido de una app de reparto que la app ya ajustó, rechazo del SERVIDOR por importe",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 785
+      "linea": 856
     },
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1709
+      "linea": 1592
     },
     {
       "ruta": "Problema: transferencia «Tú le haces la transferencia; aquí sólo queda registrado.»",
@@ -304,6 +294,36 @@
       "ruta": "Problema: «El reembolso no se hizo»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 167
+    },
+    {
+      "ruta": "Problema: Monto nace con todo lo que se puede reembolsar; el interruptor no lo borra",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Problema: Sólo desde la terminal que cobró",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 779
+    },
+    {
+      "ruta": "Problema: Nexgo: antes del corte de las 11 de la noche; después, soporte de AngelPay",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25
+    },
+    {
+      "ruta": "Problema: PAX, Reembolso parcial",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 272
+    },
+    {
+      "ruta": "Problema: PAX, el botón dice la cantidad",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 529
+    },
+    {
+      "ruta": "Problema: en la terminal, sin el permiso de reembolsar",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
+      "linea": 338
     }
   ],
   "aparato": {
@@ -321,10 +341,8 @@
       "docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros/recorrido/samsung-28-dic/23-pendiente.png",
       "docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros/recorrido/samsung-28-dic/25-sin-red.png"
     ],
-    "filasCreadas": [
-      "Payment REFUND, una por cobro aunque se perdió la respuesta"
-    ],
-    "nota": "Recorrido completo, con red lenta, SERVIDOR colgado, respuesta perdida y sin WiFi: docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros/recorrido-temprano.md"
+    "filasCreadas": ["Payment REFUND, una por cobro aunque se perdió la respuesta"],
+    "nota": "Recorrido completo, con red lenta, SERVIDOR colgado, respuesta perdida y sin WiFi: docs/audit/2026-12-25-reembolso-de-un-producto-en-dos-cobros/recorrido-temprano.md 30-dic, D3 con la 2.25.87: en dos reembolsos en efectivo la venta mostró el renglón en *Reembolsos* sin el aviso final. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 2,

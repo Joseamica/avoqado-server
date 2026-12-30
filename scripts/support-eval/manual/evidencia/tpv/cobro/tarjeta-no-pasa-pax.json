@@ -118,7 +118,7 @@
     "fecha": "2026-11-18",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "No se pudo provocar: la única tarjeta permitida en la PAX es la de laboratorio (contactless, ≤ $100) y siempre se aprobó; los avisos de *Error en el Pago* (chip, retiro rápido, varias tarjetas, «Pago rechazado») necesitan otra tarjeta o un rechazo del banco de pruebas. Lo único visto de *Error en el Pago* fue el de reembolso (TX_024) y el de cancelación desde el POS."
+    "nota": "No se pudo provocar: la única tarjeta permitida en la PAX es la de laboratorio (contactless, ≤ $100) y siempre se aprobó; los avisos de *Error en el Pago* (chip, retiro rápido, varias tarjetas, «Pago rechazado») necesitan otra tarjeta o un rechazo del banco de pruebas. Lo único visto de *Error en el Pago* fue el de reembolso (TX_024) y el de cancelación desde el POS. 30-dic: tampoco se pudo; la tarjeta del laboratorio está fija sobre el lector y sólo va sin contacto. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 8,

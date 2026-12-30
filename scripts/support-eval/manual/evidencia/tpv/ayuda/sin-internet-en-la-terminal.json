@@ -1,0 +1,145 @@
+{
+  "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "version": "2.25.1",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt",
+      "linea": 130,
+      "cita": "is DeviceAlert.NoInternet -> alert.message to alert.description"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 626,
+      "cita": "val message: String get() = \"Sin internet\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 623,
+      "cita": "* terminal también usa su chip."
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 658,
+      "cita": "val message: String get() = \"El WiFi de esta terminal no está pasando datos\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 660,
+      "cita": "if (reiniciando) \"Reiniciando el WiFi…\" else \"Apaga y prende el WiFi de la terminal, o usa el chip\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 649,
+      "cita": "val message: String get() = \"Sin conexión con Avoqado\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 366,
+      "cita": "if (connectionState.hasInternet && !connectionState.hasServer) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt",
+      "linea": 245,
+      "cita": "if (onRetry != null) BotonDeLaFranja(\"Reintentar\", letra, onRetry, enabled = !isRetrying)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 601,
+      "cita": "get() = this is NoInternet || this is ServerDown || this is PendingPayments"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 632,
+      "cita": "val message: String get() = \"Conectado\""
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/support/router.service.ts",
+      "linea": 640,
+      "cita": "} else if (!answer && command === 'PERSONA' && (!publicHelp || conversation.noticeAcceptedAt)) {"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La tarjeta necesita internet; el efectivo se guarda en la terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt",
+      "linea": 11
+    },
+    {
+      "afirmacion": "Lo cobrado se guarda y se envía solo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 590
+    },
+    {
+      "afirmacion": "Entrar con el PIN le pregunta al servidor: sin internet no se entra",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 147
+    },
+    {
+      "afirmacion": "Lo que sale al entrar sin internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/domain/models/Result.kt",
+      "linea": 162
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«No se pudo conectar» tras Reintentar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt",
+      "linea": 146
+    },
+    {
+      "ruta": "«Internet lento»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 677
+    },
+    {
+      "ruta": "«Los cobros pueden tardar más»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 678
+    },
+    {
+      "ruta": "«Señal WiFi débil»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 746
+    },
+    {
+      "ruta": "«Señal celular débil»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 745
+    },
+    {
+      "ruta": "«Preparando sistema de pagos...» en la PAX",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 392
+    },
+    {
+      "ruta": "«Esto está tomando más de lo normal…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 400
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

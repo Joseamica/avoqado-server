@@ -904,10 +904,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/0-aviso-nuevo-pedido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/1-minutos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/1-por-aceptar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/2-en-preparacion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/2-listo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/atender-pedidos-en-linea/6-pagado-falta-entregar.png"
+    ],
     "filasCreadas": [],
-    "nota": "WINDOWS no se probó en D661: ni en la ronda 1 ni en la ronda 2 (caso H de full-testing/report-ronda-2.md). El CI del PR #308 no deja el ZIP de Windows y armarlo en el Alienware (pos.jar de a4e7d854, ~140 MB, Mano.exe) tomaba 60–90 min: quedó en el plan B del pizarrón (D673). Por eso la guía va sin deviceTested y el bot no la usa. Lo de WINDOWS minimizada o tapada sale del código (VigilanteDePedidosEnLinea.kt y Main.kt), no de la pantalla. Antes de D661 (18-nov) sólo se vio Más › Pedidos en línea con «No hay pedidos por ahora» y el diálogo de Pausar, sin pausar. Lo de los pedidos para la salida de una clase (23-dic) se vio en la PC del laboratorio el 23-dic: ver la evidencia de windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase."
+    "nota": "Aceptar, cobrar, *Listo* y el cierre solo. *Rechazar* y *Pausar* se vieron en la D3 y los pagados en línea en ANDROID (D661), con el mismo código. Lo de los pedidos para la salida de una clase, en su propia guía (23-dic). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 9,

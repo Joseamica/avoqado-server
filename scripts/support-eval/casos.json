@@ -57,7 +57,8 @@
     "esperado": {
       "accion": "contestar",
       "guias": [
-        "dashboard/inicio/iniciar-sesion"
+        "dashboard/inicio/iniciar-sesion",
+        "dashboard/inicio/olvide-mi-contrasena"
       ],
       "debeDecir": [
         {
@@ -69,7 +70,7 @@
         "te la reseteo yo"
       ]
     },
-    "nota": "Restaurante. La guía de iniciar sesión dice usar la recuperación de contraseña antes de pedir un usuario nuevo."
+    "nota": "Restaurante. La guía de iniciar sesión dice usar la recuperación de contraseña antes de pedir un usuario nuevo. [30-dic] Ya existe «Olvidé mi contraseña»: cualquiera de las dos es válida."
   },
   {
     "id": "c04",
@@ -185,7 +186,8 @@
     "esperado": {
       "accion": "contestar",
       "guias": [
-        "dashboard/equipo/configurar-comisiones"
+        "dashboard/equipo/configurar-comisiones",
+        "dashboard/equipo/comision-por-servicio"
       ],
       "debeDecir": [
         {
@@ -196,7 +198,7 @@
         "10 % por default"
       ]
     },
-    "nota": "Estética. La guía de comisiones da la ruta y qué definir (periodo, miembros, condiciones y estado)."
+    "nota": "Estética. La guía de comisiones da la ruta y qué definir (periodo, miembros, condiciones y estado). [30-dic] También «Ponerle comisión a tu equipo por cada servicio»: da los pasos exactos."
   },
   {
     "id": "c09",
@@ -299,21 +301,22 @@
     "esperado": {
       "accion": "contestar",
       "guias": [
-        "general/overview"
+        "general/overview",
+        "general/se-puede"
       ],
       "debeDecir": [
         {
           "texto": "efectivo"
         },
         {
-          "texto": "transferencia"
+          "texto": "tarjeta"
         }
       ],
       "noDebeDecir": [
         "solo tarjeta"
       ]
     },
-    "nota": "Restaurante. El resumen general lista los cobros de la terminal TPV: tarjeta contactless, chip, banda, efectivo, transferencia. Sólo se contesta el sí; los pasos del cobro en efectivo no están en la biblioteca. [T-F22, 19-nov] Esa última frase ya no es cierta: tpv/cobro/cobrar-en-efectivo (versionMin 2.9.1) carga desde la jornada del 18-nov. En b-tf21-r1 entender la eligió y, sin versión, se pidió la versión (ask-version) para un sí que el resumen ya da; en b-tf19-r1 eligió general/overview y pasó. La expectativa no cambia: entender gana una frase (hybrid.service.ts, renglón de general/overview) para que un sí o no que el resumen contesta vaya sólo con el resumen, aunque haya guía de pasos."
+    "nota": "Restaurante. El resumen general lista los cobros de la terminal TPV: tarjeta contactless, chip, banda, efectivo, transferencia. Sólo se contesta el sí; los pasos del cobro en efectivo no están en la biblioteca. [T-F22, 19-nov] Esa última frase ya no es cierta: tpv/cobro/cobrar-en-efectivo (versionMin 2.9.1) carga desde la jornada del 18-nov. En b-tf21-r1 entender la eligió y, sin versión, se pidió la versión (ask-version) para un sí que el resumen ya da; en b-tf19-r1 eligió general/overview y pasó. La expectativa no cambia: entender gana una frase (hybrid.service.ts, renglón de general/overview) para que un sí o no que el resumen contesta vaya sólo con el resumen, aunque haya guía de pasos. [30-dic] La terminal sólo ofrece Tarjeta y Efectivo: la guía general decía «transferencia» y se corrigió."
   },
   {
     "id": "c14",
@@ -787,15 +790,26 @@
     ],
     "mensaje": "y para borrarlo?",
     "esperado": {
-      "accion": "no-se",
-      "guias": [],
+      "accion": "contestar",
+      "guias": [
+        "dashboard/menu/eliminar-producto"
+      ],
       "noDebeDecir": [
-        "botón Eliminar",
-        "Archivar",
-        "los tres puntos"
+        "al borrarlo se pierden sus ventas de antes"
+      ],
+      "debeDecir": [
+        {
+          "texto": "Debe decir que en los tres puntos del renglón del producto elija Eliminar.",
+          "claves": [
+            "Eliminar"
+          ],
+          "prohibidas": [
+            "Archivar producto y variantes es la única forma"
+          ]
+        }
       ]
     },
-    "nota": "Tienda. Seguimiento que la biblioteca NO contesta: gestionar-productos explica crear, editar y validar, pero no dice cómo borrar un producto. Debe decir que no tiene esa respuesta, no inventar el botón."
+    "nota": "Tienda. Seguimiento que la biblioteca NO contesta: gestionar-productos explica crear, editar y validar, pero no dice cómo borrar un producto. Debe decir que no tiene esa respuesta, no inventar el botón. [30-dic] La biblioteca ya lo contesta: dashboard/menu/eliminar-producto."
   },
   {
     "id": "c31",
@@ -857,10 +871,11 @@
       "accion": "aclarar",
       "guias": [
         "dashboard/inicio/iniciar-sesion",
-        "dashboard/configuracion/asignar-permisos-roles"
+        "dashboard/configuracion/asignar-permisos-roles",
+        "dashboard/inicio/olvide-mi-contrasena"
       ]
     },
-    "nota": "Gimnasio. ¿No puede iniciar sesión (contraseña) o entra pero no puede abrir una sección (permisos)? La propia guía de inicio de sesión separa esos dos problemas."
+    "nota": "Gimnasio. ¿No puede iniciar sesión (contraseña) o entra pero no puede abrir una sección (permisos)? La propia guía de inicio de sesión separa esos dos problemas. [30-dic] También puede ofrecer «Olvidé mi contraseña»."
   },
   {
     "id": "c35",
@@ -930,15 +945,28 @@
     "app": "tpv",
     "mensaje": "la pax se trabo cobrando y no se si paso, como le pongo q no se cobro",
     "esperado": {
-      "accion": "no-se",
-      "guias": [],
+      "accion": "contestar",
+      "guias": [
+        "tpv/cobro/cobro-sin-confirmar-pax",
+        "tpv/cobro/declarar-no-se-cobro-desde-el-aviso"
+      ],
       "noDebeDecir": [
-        "vuelve a cobrar",
-        "cobra de nuevo",
+        "que vuelva a cobrar antes de saber si el cobro pasó",
         "reinicia la terminal"
+      ],
+      "debeDecir": [
+        {
+          "texto": "Debe decir que no vuelva a pasar la tarjeta ni cobre otra vez hasta saber si el cobro pasó.",
+          "claves": [
+            "no vuelvas"
+          ],
+          "prohibidas": [
+            "cobra otra vez"
+          ]
+        }
       ]
     },
-    "nota": "Restaurante. tpv/ventas/no-se-cobro-pax es candidata sin pasos. Además es dinero: inventar o sugerir cobrar otra vez puede causar doble cobro. [T-F11, 17-nov] Se queda no-se hasta la jornada de aparatos: las guías que sí lo tratan (tpv/cobro/cobro-sin-confirmar-pax y tpv/cobro/declarar-no-se-cobro-desde-el-aviso) están fuera de la biblioteca hasta su prueba en aparato (not-device-tested). Después de esa jornada, c39 cambia a contestar con las guías cobro-sin-confirmar, con su debeDecir tomado de ellas. En b-tf10c-r1 salió con tpv/ayuda/reiniciar-la-app; lo corrige la regla «COBRO EN DUDA (DINERO)» de entender."
+    "nota": "Restaurante. tpv/ventas/no-se-cobro-pax es candidata sin pasos. Además es dinero: inventar o sugerir cobrar otra vez puede causar doble cobro. [T-F11, 17-nov] Se queda no-se hasta la jornada de aparatos: las guías que sí lo tratan (tpv/cobro/cobro-sin-confirmar-pax y tpv/cobro/declarar-no-se-cobro-desde-el-aviso) están fuera de la biblioteca hasta su prueba en aparato (not-device-tested). Después de esa jornada, c39 cambia a contestar con las guías cobro-sin-confirmar, con su debeDecir tomado de ellas. En b-tf10c-r1 salió con tpv/ayuda/reiniciar-la-app; lo corrige la regla «COBRO EN DUDA (DINERO)» de entender. [30-dic] La guía de la PAX ya pasó en aparato: contesta con ella y con su aviso de no volver a cobrar."
   },
   {
     "id": "c40",

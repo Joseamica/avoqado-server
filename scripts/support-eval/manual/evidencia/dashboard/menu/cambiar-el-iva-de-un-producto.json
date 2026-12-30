@@ -1,0 +1,161 @@
+{
+  "pagina": "dashboard/menu/cambiar-el-iva-de-un-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1246,
+      "cita": "onRowClick={modoAgrupar ? tocarFila : abrirProducto}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 948,
+      "cita": "{tCommon('edit')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1649,
+      "cita": "{mode === 'edit' && ("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/SelectorIva.tsx",
+      "linea": 72,
+      "cita": "<Label htmlFor=\"iva-del-producto\">{t('iva.label')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1182,
+      "cita": "\"IVA_16\": \"16 % (normal)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1183,
+      "cita": "\"IVA_0\": \"0 % — alimentos sin preparar"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1184,
+      "cita": "\"EXENTO\": \"Exento — p. ej."
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1429,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/common.json",
+      "linea": 59,
+      "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1202,
+      "cita": "\"titulo\": \"¿Encender el IVA por producto?\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1203,
+      "cita": "en pausa y hoy no se puede reanudar desde el dashboard"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1204,
+      "cita": "\"continuar\": \"Continuar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/fiscal/encendidoIva.service.ts",
+      "linea": 270,
+      "cita": "ROLES_DE_LA_SEDE_QUE_ENCIENDEN = ['OWNER', 'ADMIN'] as const"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/fiscal/encendidoIva.service.ts",
+      "linea": 272,
+      "cita": "así que sólo lo puede hacer el dueño"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/fiscal/aparatosIva.service.ts",
+      "linea": 118,
+      "cita": "imprime el IVA de forma incorrecta`,"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/fiscal/aparatosIva.service.ts",
+      "linea": 126,
+      "cita": "Esta revisión pasa sola 30 días después de la última vez."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 216
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8244
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/1-gerente-continuar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/1-gerente-guardar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/1-gerente-opciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/2-duena-guardar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/2-duena-opciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/3-duena-tras-continuar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/4-duena-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/5-gerente-segundo-producto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/6-con-tallas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/cambiar-el-iva-de-un-producto/7-lista-despues.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el campo de IVA en gris. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

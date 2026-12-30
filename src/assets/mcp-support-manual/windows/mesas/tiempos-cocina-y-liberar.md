@@ -48,6 +48,8 @@ keywords:
   - falta en barra al liberar un tiempo
   - reimprimir ticket repite la hoja que ya salió
   - le puse impresora a la estación y reimprimir no saca nada
+  - marcar que ya salió la comanda
+  - botón listo en cocina
 ---
 
 ## Antes de empezar
