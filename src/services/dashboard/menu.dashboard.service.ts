@@ -3008,6 +3008,12 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       const extrasDelArchivo = new Set<string>()
       // hz:5fad4f26:D8: los grupos que el archivo crea, reusa o enlaza a un producto; se revisan al final (Codex r1 y r2).
       const gruposConReglasDelArchivo = new Set<string>()
+      // hz:2cf27d4c:D2 (Codex r5): los grupos que ANTES del archivo no tenían ninguna opción viva: el exportado no los lleva. Se mira una vez:
+      // si otra fila le pone opciones a uno, el resultado no puede depender del orden.
+      const gruposVacios = (
+        await tx.modifierGroup.findMany({ where: { venueId, modifiers: { none: { active: true } } }, select: { id: true } })
+      ).map(g => g.id)
+      const productosNuevos: string[] = []
       // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
       const productosRestaurados: string[] = []
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
@@ -3288,6 +3294,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               await writeLegacyServiceProductCreationAuditForVenue(tx, { venueId, productId: product.id, actor })
             }
             productsCreated++
+            productosNuevos.push(product.id)
             await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
           }
 
@@ -3307,7 +3314,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             await tx.productModifierGroup.deleteMany({
               where: {
                 productId: product.id,
-                ...(existingProduct?.deletedAt ? {} : { group: { modifiers: { some: { active: true } } } }),
+                ...(existingProduct?.deletedAt ? {} : { groupId: { notIn: gruposVacios } }),
               },
             })
 
@@ -3316,11 +3323,12 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               // D16: «combinar» ignora los archivados y crea uno nuevo, como cuando se borraban: ni precios viejos ni cambiarle el precio a
               // una liga vieja. «Reemplazar» sí los reusa, porque acaba de apagar a todos (gana el último que estuvo vivo).
               // hz:2cf27d4c:D2: con dos del mismo nombre, el producto conserva el suyo; mandarlo al otro le cambiaba los precios callado. Luego
-              // gana el que se llama exactamente igual sobre el que sólo coincide sin espacios (Codex r3 #4).
+              // gana el que tiene opciones, que es el que sale en el archivo (Codex r5 #3), y el que se llama exactamente igual sobre el que
+              // sólo coincide sin espacios (Codex r3 #4).
               const [elegido] = await tx.$queryRaw<Array<{ id: string }>>`
                 SELECT "id" FROM "ModifierGroup"
                 WHERE "venueId" = ${venueId} AND btrim("name", ${ESPACIOS}) = ${groupData.name.trim()} AND ("active" OR ${data.mode === 'replace'})
-                ORDER BY "id" = ANY(${gruposDeAntes.get(product.id) ?? suyos}) DESC, "name" = ${groupData.name.trim()} DESC, "active" DESC, "updatedAt" DESC
+                ORDER BY "id" = ANY(${gruposDeAntes.get(product.id) ?? suyos}) DESC, "id" = ANY(${gruposVacios}), "name" = ${groupData.name.trim()} DESC, "active" DESC, "updatedAt" DESC
                 LIMIT 1`
               let modifierGroup = elegido ? await tx.modifierGroup.findUniqueOrThrow({ where: { id: elegido.id } }) : null
 
@@ -3482,17 +3490,20 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         ;(escrito.nueva ? familiasCreadasIds : familiasAmpliadas).push(escrito.groupId)
         tallasEnFamilias += escrito.ids.length
         productsCreated += escrito.ids.length
+        productosNuevos.push(...escrito.ids)
       }
 
       // hz:2cf27d4c:D2: ya con todo escrito (también las tallas nuevas), ¿es justo lo que la persona aceptó: los mismos precios, en los mismos
       // productos, ni uno más ni uno menos? Si no, se deshace todo y va la lista COMPLETA de ahora con su marca.
       if (vista !== undefined) {
-        const usos = new Map<string, { productos: number; skus: string }>()
+        const usos = new Map<string, { productos: number; cuales: string }>()
         for (const { groupId } of preciosCambiados.values())
           if (!usos.has(groupId)) {
-            // Por SKU y no por id: el de una talla que nace aquí cambia en cada intento.
-            const [uso] = await tx.$queryRaw<Array<{ productos: number; skus: string }>>`
-              SELECT count(*)::int AS "productos", md5(string_agg(p."sku", chr(10) ORDER BY p."sku")) AS "skus" FROM "Product" p
+            // Por id: el SKU se puede pasar a otro producto (Codex r5 #2). El que nace aquí, por SKU: su id cambia en cada intento.
+            const [uso] = await tx.$queryRaw<Array<{ productos: number; cuales: string }>>`
+              SELECT count(*)::int AS "productos",
+                md5(string_agg(CASE WHEN p."id" = ANY(${productosNuevos}) THEN p."sku" ELSE p."id" END, chr(10) ORDER BY p."sku")) AS "cuales"
+              FROM "Product" p
               WHERE p."venueId" = ${venueId} AND p."deletedAt" IS NULL AND (
                 EXISTS (SELECT 1 FROM "ProductModifierGroup" v WHERE v."productId" = p."id" AND v."groupId" = ${groupId})
                 OR EXISTS (SELECT 1 FROM "ProductGroupModifierGroup" f WHERE f."groupId" = p."productGroupId" AND f."modifierGroupId" = ${groupId}))`
