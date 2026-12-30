@@ -247,7 +247,7 @@ it.each(['liga', 'venue'] as const)('%s con la comisión en 0: cobra y la venta 
   expect(jest.mocked(paymentService.createPayment).mock.calls[0][0].applicationFeeMxn).toBe(0)
   const venta = prismaMock.payment.create.mock.calls[0][0].data as any
   expect(Number(venta.feeAmount)).toBe(0)
-  expect(Number(venta.netAmount)).toBe(Number(venta.amount))
+  expect(Number(venta.netAmount)).toBe(275) // todo lo cobrado, con la propina (hz:37752219:D3)
 })
 it('una sesión SIN comisión guardada (la del SDK del negocio) no es «comisión 0»: no se cobra', async () => {
   session.applicationFeeCents = null
