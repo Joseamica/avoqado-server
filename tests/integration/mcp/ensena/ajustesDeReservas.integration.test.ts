@@ -67,4 +67,6 @@ const cambiarCalendario = async (de: boolean, a: boolean) => {
 }
 
 ensena('configure_reservations', 'poner el Calendario en la caja', ['venueId', 'calendarInPos=true'], () => cambiarCalendario(false, true))
-ensena('configure_reservations', 'quitar el Calendario de la caja', ['venueId', 'calendarInPos=false'], () => cambiarCalendario(true, false))
+ensena('configure_reservations', 'quitar el Calendario de la caja', ['venueId', 'calendarInPos=false'], () =>
+  cambiarCalendario(true, false),
+)
