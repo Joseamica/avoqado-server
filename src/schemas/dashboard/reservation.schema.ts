@@ -405,6 +405,9 @@ export const updateReservationBodySchema = z
     tableId: z.string().optional().nullable(),
     productId: z.string().optional().nullable(),
     assignedStaffId: z.string().optional().nullable(),
+    // hz:15ec4b14:D14: la hora y la persona que enseñaba la pantalla de quien asigna. Opcionales: las apps no las mandan.
+    expectedStartsAt: z.coerce.date().optional(),
+    expectedStaffId: z.string().optional().nullable(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
     specialRequests: z.string().max(2000).optional().nullable(),
     internalNotes: z.string().max(2000).optional().nullable(),

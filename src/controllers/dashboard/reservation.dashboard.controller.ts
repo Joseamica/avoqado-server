@@ -284,7 +284,7 @@ export async function updateReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const { allowOverCapacity, ...data } = req.body
+    const { allowOverCapacity, expectedStartsAt, expectedStaffId, ...data } = req.body
 
     const reservation = await reservationService.updateReservation(
       venueId,
@@ -292,8 +292,8 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
-      // De aquí el panel sólo manda `assignedStaffId` (hz:15ec4b14:D14): el nombre lo mandan nada más las apps.
-      { desdeLaApp: true },
+      // De aquí el panel sólo manda a la persona (hz:15ec4b14:D14): el nombre lo mandan nada más las apps.
+      { desdeLaApp: true, citaVista: { expectedStartsAt, expectedStaffId } },
     )
     res.json(reservation)
   } catch (error) {

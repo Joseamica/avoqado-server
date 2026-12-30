@@ -2045,6 +2045,8 @@ interface UpdateReservationOptions {
   requireAppointment?: boolean
   enforceLegacyAppointmentPacing?: boolean
   horarioVisto?: HorarioVisto
+  /** hz:15ec4b14:D14: la hora y la persona que veía quien la asigna. */
+  citaVista?: { expectedStartsAt?: Date; expectedStaffId?: string | null }
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
   /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
@@ -2215,6 +2217,15 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
+    // Quien asigna puede llevar un rato con la lista abierta: si otra persona ya la movió o le puso a alguien, no se pisa. Con la misma persona
+    // sí pasa: es repetir el guardado cuya respuesta se perdió.
+    const { expectedStartsAt, expectedStaffId } = options.citaVista ?? {}
+    if (
+      (expectedStartsAt && expectedStartsAt.getTime() !== reservation.startsAt.getTime()) ||
+      (expectedStaffId !== undefined && ![expectedStaffId, data.assignedStaffId].includes(reservation.assignedStaffId))
+    ) {
+      throw new ConflictError('Alguien acaba de cambiar esta cita. Revisa cómo quedó y vuelve a intentarlo.', 'APPOINTMENT_CHANGED')
+    }
     options.alTomarla?.(reservation)
 
     // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras

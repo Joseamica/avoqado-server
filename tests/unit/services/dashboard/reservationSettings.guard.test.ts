@@ -341,7 +341,7 @@ describe('updateReservationSettings — transactional staff-aware activation gat
         type: 'APPOINTMENTS_SERVICE',
         active: true,
         deletedAt: null,
-        productStaff: { none: { venueId: VENUE } },
+        productStaff: { none: { venueId: VENUE, staffVenue: { active: true, staff: { active: true } } } },
       },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },

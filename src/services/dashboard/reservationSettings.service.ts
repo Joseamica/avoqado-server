@@ -4,6 +4,7 @@ import { logAction } from './activity-log.service'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
+import { PROFESIONISTA_ACTIVO } from './productStaff.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
 import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
@@ -387,13 +388,19 @@ export function exigirCuentaParaAprobar(
   }
 }
 
-/** hz:15ec4b14:D14: los servicios de cita que nadie tiene asignados. Con profesionistas activos no ofrecen ninguna hora en línea. */
+/** hz:15ec4b14:D14: los servicios de cita que nadie activo tiene asignados. Agendando por profesionista no ofrecen ninguna hora en línea. */
 export function serviciosSinNadie(
   db: Prisma.TransactionClient | typeof prisma,
   venueId: string,
 ): Promise<Array<{ id: string; name: string }>> {
   return db.product.findMany({
-    where: { venueId, type: 'APPOINTMENTS_SERVICE', active: true, deletedAt: null, productStaff: { none: { venueId } } },
+    where: {
+      venueId,
+      type: 'APPOINTMENTS_SERVICE',
+      active: true,
+      deletedAt: null,
+      productStaff: { none: { venueId, ...PROFESIONISTA_ACTIVO } },
+    },
     select: { id: true, name: true },
     orderBy: { name: 'asc' },
   })

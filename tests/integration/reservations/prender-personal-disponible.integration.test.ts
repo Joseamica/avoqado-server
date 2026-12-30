@@ -3,7 +3,7 @@
  * mismas rutas del panel y el guardado pasa.
  */
 import prisma from '@/utils/prismaClient'
-import { replaceProductStaff } from '@/services/dashboard/productStaff.service'
+import { getProductStaff, replaceProductStaff } from '@/services/dashboard/productStaff.service'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings, serviciosSinNadie, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
 
@@ -108,4 +108,48 @@ it('dice qué servicios y qué citas faltan, se asignan, y entonces sí se prend
     status: 'CONFIRMED',
     assignedStaffId: personas.ana.staffId,
   })
+})
+
+it('la asignación de alguien dado de baja no cuenta ni se enseña: el servicio sale como sin nadie y se puede dar a otra persona', async () => {
+  await replaceProductStaff(venueId, servicios[1], [personas.beto.staffVenueId], personas.ana.staffId)
+  await prisma.staffVenue.update({ where: { id: personas.beto.staffVenueId }, data: { active: false } })
+  try {
+    expect((await serviciosSinNadie(prisma, venueId)).map(s => s.name)).toEqual(['Facial'])
+    expect(await getProductStaff(venueId, servicios[1])).toMatchObject({ staffVenueIds: [], staff: [], explicit: false })
+    await replaceProductStaff(venueId, servicios[1], [personas.ana.staffVenueId], personas.ana.staffId)
+    expect(await serviciosSinNadie(prisma, venueId)).toEqual([])
+  } finally {
+    await prisma.staffVenue.update({ where: { id: personas.beto.staffVenueId }, data: { active: true } })
+  }
+})
+
+it('🔴 quien asigna con la lista abierta hace rato no pisa a quien ya la movió o le puso a alguien; repetir el mismo guardado sí pasa', async () => {
+  const [antes, despues] = [enDias(5), enDias(6)]
+  const { id } = await cita('VISTA', antes)
+  await replaceProductStaff(
+    venueId,
+    servicios[0],
+    Object.values(personas).map(p => p.staffVenueId),
+    personas.ana.staffId,
+  )
+  const poner = (quien: 'ana' | 'beto', citaVista: { expectedStartsAt?: Date; expectedStaffId?: string | null }) =>
+    updateReservation(venueId, id, { assignedStaffId: personas[quien].staffId }, { writeOrigin: 'DASHBOARD' }, personas.ana.staffId, {
+      citaVista,
+    })
+  const cambio = { statusCode: 409, code: 'APPOINTMENT_CHANGED' }
+  await poner('ana', { expectedStartsAt: antes, expectedStaffId: null })
+  expect(await falla(poner('beto', { expectedStartsAt: antes, expectedStaffId: null }))).toMatchObject(cambio)
+  await poner('ana', { expectedStartsAt: antes, expectedStaffId: null }) // se perdió la respuesta y lo repite
+  await prisma.reservation.update({
+    where: { id },
+    data: {
+      startsAt: despues,
+      endsAt: new Date(despues.getTime() + 3_600_000),
+      blockedEndsAt: new Date(despues.getTime() + 3_600_000),
+      assignedStaffId: null,
+    } as never,
+  })
+  expect(await falla(poner('beto', { expectedStartsAt: antes, expectedStaffId: null }))).toMatchObject(cambio)
+  expect(await prisma.reservation.findUnique({ where: { id }, select: { assignedStaffId: true } })).toEqual({ assignedStaffId: null })
+  await poner('beto', { expectedStartsAt: despues, expectedStaffId: null })
 })

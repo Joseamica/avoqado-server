@@ -1582,15 +1582,23 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .trim()
         .min(1)
         .optional()
-        .describe('Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time'),
+        .describe(
+          'Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time. Not for class reservations',
+        ),
     },
     async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const reservation = await prisma.reservation.findFirst({ where: { ...where, confirmationCode }, select: { id: true, venueId: true } })
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true },
+      })
       if (!reservation) return text({ ok: false, error: `No encontré una reserva con código "${confirmationCode}" en este local.` })
+      if (staffId !== undefined && reservation.classSessionId) {
+        return text({ ok: false, error: 'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.' })
+      }
 
       const data: UpdateReservationInput = {}
       if (partySize !== undefined) data.partySize = partySize

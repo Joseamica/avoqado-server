@@ -2,6 +2,9 @@ import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from './activity-log.service'
 
+/** La asignación de alguien dado de baja se queda guardada, pero ya no cuenta: ni atiende ni se enseña (hz:15ec4b14:D14). */
+export const PROFESIONISTA_ACTIVO = { staffVenue: { active: true, staff: { active: true } } } as const
+
 export interface ProductStaffResult {
   productId: string
   staffVenueIds: string[]
@@ -21,7 +24,7 @@ async function requireAppointmentProduct(venueId: string, productId: string) {
 export async function getProductStaff(venueId: string, productId: string): Promise<ProductStaffResult> {
   await requireAppointmentProduct(venueId, productId)
   const rows = await prisma.productStaff.findMany({
-    where: { productId, venueId },
+    where: { productId, venueId, ...PROFESIONISTA_ACTIVO },
     select: { staffVenueId: true, staffVenue: { select: { staffId: true } } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
