@@ -96,11 +96,11 @@ export function unidadDelPrecio({ unit, soldByWeight }: { unit: Unit | null; sol
  * Un emoji sale «Ø=Ü™» y mide de más, y un salto de línea escrito en el nombre encimaba el precio (hz:20bf198f:D14). Sólo se quita eso, a
  * propósito: una lista de «lo permitido» borraba «‰» y los espacios finos de «1 1/2”».
  */
-const imprimible = (texto: string) =>
+export const imprimible = (texto: string) =>
   texto
     .normalize('NFC')
-    .replace(/\s*[\r\n\t\u2028\u2029]+\s*/g, ' ')
-    .replace(/ ?[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]+/gu, '')
+    .replace(/[\r\n\t\v\f\u0085\u2028\u2029]+/g, ' ') // todos los saltos que pdfkit obedece (UAX #14: BK, CR, LF, NL)
+    .replace(/[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2B00-\u2BFF]|\uFE0F|\u200D/gu, '')
 
 type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold'; importa: number }
 
