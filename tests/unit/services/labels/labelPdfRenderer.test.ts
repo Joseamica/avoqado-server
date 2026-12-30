@@ -115,10 +115,13 @@ it.each([
   texto.mockRestore()
 })
 
+// Lo que de verdad se dibuja, renglón por renglón, ya con los cortes de pdfkit.
+const loDibujado = () =>
+  jest.spyOn(PDFDocument.prototype as any, '_fragment') as unknown as jest.SpyInstance<void, [string, number, number]>
+
 // Codex r4–r6: en una etiqueta angosta el «…» se comía la talla y dos tallas salían iguales. Baja de renglón en vez de cortarse.
 it.each(FORMATOS)('🔴 %s: un nombre largo baja de renglón y la talla, el SKU y el precio se leen enteros', async labelType => {
-  // Lo que de verdad se dibuja, renglón por renglón, ya con los cortes de pdfkit.
-  const dibujado = jest.spyOn(PDFDocument.prototype as unknown as { _fragment: (t: string, x: number, y: number) => void }, '_fragment')
+  const dibujado = loDibujado()
   const { height } = { ...AVERY_TEMPLATES, ...DYMO_TEMPLATES, ...ZEBRA_TEMPLATES }[labelType]
   for (const itemName of [true, false])
     for (const variantName of ['Azul marino oscuro · M', 'Talla M · Azul marino · Manga larga', 'W32 L30 · Azul marino · Slim Fit']) {
@@ -135,19 +138,25 @@ it.each(FORMATOS)('🔴 %s: un nombre largo baja de renglón y la talla, el SKU 
   dibujado.mockRestore()
 })
 
-it('🔴 un salto de línea o un emoji en el nombre no enciman el precio ni sacan la talla del papel (Codex r7)', async () => {
-  const dibujado = jest.spyOn(PDFDocument.prototype as unknown as { _fragment: (t: string, x: number, y: number) => void }, '_fragment')
+it.each([
+  [
+    'CHAMARRA IMPERMEABLE PARA CABALLERO CON CAPUCHA DESMONTABLE\nAZUL MARINO · M',
+    'CHAMARRA IMPERMEABLE PARA CABALLERO CON CAPUCHA DESMONTABLE AZUL MARINO · M',
+  ],
+  ['Playera deportiva de mujer · Azul marino 💙 · M', 'Playera deportiva de mujer · Azul marino · M'],
+  ['Cafe\u0301 de olla', 'Café de olla'],
+  ['Plata 925‰ · Cœur Š † «ñ» ½ €', 'Plata 925‰ · Cœur Š † «ñ» ½ €'], // lo que sí se imprime se queda
+  ['A  01', 'A  01'],
+])('🔴 un salto de línea o un emoji no enciman el precio ni sacan la talla del papel (Codex r7 y r8): %j', async (name, esperado) => {
+  const dibujado = loDibujado()
   const details = { sku: false, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
-  for (const name of [
-    'CHAMARRA IMPERMEABLE CON CAPUCHA\nDESMONTABLE AZUL · M',
-    'Playera deportiva de mujer · Azul marino 💙 · M',
-    'Cafe\u0301 de olla',
-  ]) {
-    dibujado.mockClear()
-    await renderLabelsPdf([{ name, sku: 'A01', price: '159', labelQuantity: 1 }], { labelType: 'zebra-1x1', barcodeFormat: 'SKU', details })
-    const dice = dibujado.mock.calls.map(c => c[0].trim())
-    expect(dice.join(' ')).toBe(`${name.replace('\n', ' ').replace('💙 ', '').normalize('NFC')} $159`)
-    expect(new Set(dibujado.mock.calls.map(c => c[2])).size).toBe(dice.length) // cada renglón a su altura
-  }
+  const imprime = (barcodeFormat: 'SKU' | 'NONE') =>
+    renderLabelsPdf([{ name, sku: 'A01', price: '159', labelQuantity: 1 }], { labelType: 'zebra-1x1', barcodeFormat, details })
+  await imprime('NONE')
+  expect(dibujado.mock.calls.map(c => c[0].trim()).join(' ')).toBe(`${esperado} $159`)
+  dibujado.mockClear()
+  await imprime('SKU') // con el código sobra menos alto: ahí se encimaban
+  const ys = dibujado.mock.calls.map(c => c[2])
+  for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(4)
   dibujado.mockRestore()
 })
