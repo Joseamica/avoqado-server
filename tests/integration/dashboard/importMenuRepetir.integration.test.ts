@@ -12,41 +12,34 @@ jest.setTimeout(120_000)
 
 const SERVICIO = { type: 'SERVICE' as const, servicePrincipalId: 'REPETIR_PRUEBA' }
 
-type Marcas = { allowRepeat?: boolean; maxQuantity?: number }
-/** «Rellenos»: obligatorio, de 2 a 3, con una sola opción. Pasa por el esquema de la ruta: lo que no conoce, lo tira. */
-const importar = (x: Negocio, mode: 'merge' | 'replace', { allowRepeat, maxQuantity }: Marcas) => {
+type Marcas = { allowRepeat?: boolean; maxQuantity?: number | null }
+/** «Rellenos»: obligatorio, de 2 a 3, con una sola opción. */
+const fila = (sku: string, { allowRepeat, maxQuantity }: Marcas, reglas = {}) => ({
+  name: `Producto ${sku}`,
+  sku,
+  price: 100,
+  modifierGroups: [
+    {
+      name: 'Rellenos',
+      required: true,
+      allowMultiple: true,
+      minSelections: 2,
+      maxSelections: 3,
+      ...reglas,
+      ...(allowRepeat === undefined ? {} : { allowRepeat }),
+      modifiers: [{ name: 'Papa', price: 0, ...(maxQuantity === undefined ? {} : { maxQuantity }) }],
+    },
+  ],
+})
+/** Pasa por el esquema de la ruta: lo que no conoce, lo tira. */
+const importarFilas = (x: Negocio, mode: 'merge' | 'replace', products: ReturnType<typeof fila>[]) => {
   const { body } = ImportMenuSchema.parse({
     params: { venueId: x.venueId },
-    body: {
-      mode,
-      categories: [
-        {
-          name: 'Comida',
-          slug: 'comida',
-          products: [
-            {
-              name: 'Orden de flautas',
-              sku: 'FLA',
-              price: 100,
-              modifierGroups: [
-                {
-                  name: 'Rellenos',
-                  required: true,
-                  allowMultiple: true,
-                  minSelections: 2,
-                  maxSelections: 3,
-                  ...(allowRepeat === undefined ? {} : { allowRepeat }),
-                  modifiers: [{ name: 'Papa', price: 0, ...(maxQuantity === undefined ? {} : { maxQuantity }) }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
+    body: { mode, categories: [{ name: 'Comida', slug: 'comida', products }] },
   })
   return importMenu(x.venueId, body, SERVICIO)
 }
+const importar = (x: Negocio, mode: 'merge' | 'replace', marcas: Marcas) => importarFilas(x, mode, [fila('A', marcas)])
 const guardado = async (x: Negocio) => {
   const grupo = await prisma.modifierGroup.findFirstOrThrow({ where: { venueId: x.venueId }, include: { modifiers: true } })
   return [grupo.allowRepeat, grupo.modifiers.map(m => m.maxQuantity)]
@@ -84,4 +77,37 @@ it('«Reemplazar» pone la marca y el tope del archivo en el grupo que ya exist�
   expect(await guardado(x)).toEqual([true, [3]])
   await importar(x, 'replace', { allowRepeat: true, maxQuantity: 2 })
   expect(await guardado(x)).toEqual([true, [2]])
+})
+
+// Codex r1 #1: en la otra sucursal, dos grupos que se llaman igual son uno solo. Con reglas distintas ganaba la primera fila, callada.
+it.each([
+  [
+    'un tope distinto',
+    { allowRepeat: true, maxQuantity: 2 },
+    { allowRepeat: true, maxQuantity: 3 },
+    /«Papa» del grupo «Rellenos».*hasta 2 veces.*hasta 3 veces/,
+  ],
+  [
+    'tope en uno y sin tope en el otro',
+    { allowRepeat: true, maxQuantity: 2 },
+    { allowRepeat: true, maxQuantity: null },
+    /hasta 2 veces.*sin tope/,
+  ],
+  [
+    'uno se repite y el otro no',
+    { allowRepeat: true, maxQuantity: 2 },
+    {},
+    /«Rellenos» se puede repetir en «Producto A».*en «Producto B».*no/,
+  ],
+] as const)('🔴 el mismo grupo con %s en dos productos no entra, y dice cuáles', async (_, a, b, motivo) => {
+  for (const mode of ['merge', 'replace'] as const) {
+    const x = await nuevoNegocio({ contabilidad: false })
+    const filas = [fila('A', a, { minSelections: 1 }), fila('B', b, { minSelections: 1 })]
+    for (const productos of [filas, [...filas].reverse()]) {
+      const e = await importarFilas(x, mode, productos).catch(e => e)
+      expect(e).toMatchObject({ statusCode: 400, code: 'MENU_IMPORT_MODIFIERS_REJECTED' })
+      if (productos === filas) expect(e.message).toMatch(motivo)
+    }
+    expect(await prisma.product.count({ where: { venueId: x.venueId } })).toBe(0)
+  }
 })

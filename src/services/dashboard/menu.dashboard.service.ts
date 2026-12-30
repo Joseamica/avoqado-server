@@ -2827,6 +2827,8 @@ type OpcionPedida = {
   veces: number
 }
 
+const hastaCuantas = (tope?: number | null) => (tope ? `hasta ${tope} ${tope === 1 ? 'vez' : 'veces'}` : 'sin tope')
+
 /** Lo que «combinar» le cambiaría de precio a un modificador que ya existe (hz:2cf27d4c:D2). */
 type PrecioPorConfirmar = { id: string; grupo: string; extra: string; precio: number; precioDelArchivo: number; productos: number }
 
@@ -2985,6 +2987,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // cae cada fila: dos grupos con el mismo nombre pueden costar distinto. Las filas sólo juntan; se escribe todo junto al final, así que
   // no importa su orden (dirección de la r8).
   const pedidas = new Map<string, OpcionPedida>()
+  /** Lo que dijo la primera fila de cada grupo sobre repetir una opción (hz:e8fc64b1:D9). */
+  const repetir = new Map<string, { si: boolean; donde: string }>()
   const modificadoresMalos = new Set<string>()
   const donde = (p: FilaImport) => `«${p.name}» (SKU ${boundedGovernanceDiagnosticSku(p.sku).sku})`
   // Una fila a medias (el grupo sin sus modificadores) no entra en ningún modo; el panel viejo sí la mandaba (Codex r2 #4, r10 #2). La de una
@@ -3488,6 +3492,16 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 update: { displayOrder: groupIndex },
               })
 
+              // Un grupo se repite o no en todos sus productos: si dos filas no dicen lo mismo, no se adivina (hz:e8fc64b1:D9, Codex r1 #1).
+              const aqui = { si: groupData.allowRepeat === true, donde: donde(productData) }
+              const antes = repetir.get(modifierGroup.id) ?? aqui
+              repetir.set(modifierGroup.id, antes)
+              if (antes.si !== aqui.si)
+                modificadoresMalos.add(
+                  `El grupo «${groupData.name}» se puede repetir en ${(antes.si ? antes : aqui).donde} y en ${(antes.si ? aqui : antes).donde} no: ` +
+                    'escríbelo igual en los dos, o ponle otro nombre en uno',
+                )
+
               // Sus opciones: aquí sólo se juntan
               const enEstaFila = new Map<string, number>()
               for (const { name, price: delArchivo, maxQuantity } of groupData.modifiers) {
@@ -3506,12 +3520,17 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     donde: donde(productData),
                     veces,
                   })
-                else if (ya.precio === price) ya.veces = Math.max(ya.veces, veces)
-                else
+                else if (ya.precio !== price)
                   modificadoresMalos.add(
                     `«${name}» del grupo «${groupData.name}» cuesta $${ya.precio.toFixed(2)} en ${ya.donde} y ` +
                       `$${price.toFixed(2)} en ${donde(productData)}: deja un solo precio, o ponle otro nombre al grupo en uno de los dos`,
                   )
+                else if (antes.si && aqui.si && ya.maxQuantity !== maxQuantity)
+                  modificadoresMalos.add(
+                    `«${name}» del grupo «${groupData.name}» se puede repetir ${hastaCuantas(ya.maxQuantity)} en ${ya.donde} y ` +
+                      `${hastaCuantas(maxQuantity)} en ${donde(productData)}: escríbelo igual en los dos, o ponle otro nombre al grupo en uno`,
+                  )
+                else ya.veces = Math.max(ya.veces, veces)
               }
             }
           }
