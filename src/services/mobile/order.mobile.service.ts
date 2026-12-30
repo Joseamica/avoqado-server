@@ -5554,14 +5554,15 @@ export async function removeOrderDiscountInTransaction(
   if (!row) throw new NotFoundError('Descuento no aplicado a esta orden')
   // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (la anulación sólo regresa canjes).
   if (!opciones.porAnulacion) rechazarSiQuitaUnDescuentoDeVale(row)
+  // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; todas sus promociones se toman aquí, en orden
+  // y de una vez, también la de esta fila (dos cuentas con las mismas no se cruzan).
+  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // Una parte de una aplicación separada con una hermana que todavía descuenta en otra cuenta le pasa su marca y no devuelve nada.
   await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, venueId, row, 'marca')
-  // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; su catálogo se toma antes de escribir filas.
-  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
   // R7-1 (ruling de B2 «al retirar un descuento, antes de borrarlo»): el recálculo de abajo es Σ filas, así que un resto de
   // cabecera sin fila se perdería con ésta; se congela antes de devolver, revertir y borrar.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
