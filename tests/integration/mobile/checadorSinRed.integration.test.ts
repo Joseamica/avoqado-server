@@ -1205,6 +1205,16 @@ describe('desde la terminal de cobro', () => {
     expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(24) })).status).toBe(201)
   })
 
+  it('Codex código r2 #3: la entrada que se repite dice si su turno ya terminó, para que la terminal no lo dé por abierto', async () => {
+    const toque = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: a(0) } as const
+    await registrar(toque)
+    const abierta = await registrar(toque)
+    expect([abierta.status, abierta.body.repetida, abierta.body.yaTerminada]).toEqual([200, true, undefined])
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: a(8) })
+    const cerrada = await registrar(toque)
+    expect([cerrada.status, cerrada.body.repetida, cerrada.body.yaTerminada]).toEqual([200, true, true])
+  })
+
   it('la entrada del día siguiente entra aunque nadie haya marcado la salida de ayer', async () => {
     await olvidado(a(0), a(20))
     expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(24) })).status).toBe(201)

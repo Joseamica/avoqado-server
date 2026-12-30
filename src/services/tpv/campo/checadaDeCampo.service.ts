@@ -136,11 +136,17 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     const misma = await tx.timeEntry.findUnique({
       where: { staffId_llaveEntrada: { staffId: q.staffId, llaveEntrada: v.llave } },
-      select: { id: true, venueId: true, clockInTime: true },
+      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true },
     })
     if (misma) {
       if (misma.venueId !== q.venueId) throw llaveReusada()
-      return { timeEntryId: misma.id, repetida: true, hora: misma.clockInTime.toISOString() }
+      return {
+        timeEntryId: misma.id,
+        repetida: true,
+        hora: misma.clockInTime.toISOString(),
+        // Entre la primera vez y ésta se pudo cerrar en otro aparato: sin saberlo, la terminal lo daría por abierto (hz:47a60776:D2).
+        ...(misma.clockOutTime ? { yaTerminada: true } : {}),
+      }
     }
 
     // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado se cierra aquí, sin esperar al job, y la entrada
