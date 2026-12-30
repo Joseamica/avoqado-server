@@ -25,4 +25,9 @@ describe('permisos conocidos', () => {
     const quitados = GUARDADA.filter(p => !permisosConocidos().includes(p))
     expect(quitados).toEqual([])
   })
+
+  it('🔴 permissions.ts no importa nada más del servidor: `check:permissions` del DASHBOARD lo lee solo y tronaba (hz:e255fb63:D1)', () => {
+    const codigo = readFileSync(join(__dirname, '../../../src/lib/permissions.ts'), 'utf8')
+    expect([...codigo.matchAll(/(?:\bfrom |\bimport |\brequire\()'([^'\n]+)'/g)].map(m => m[1])).toEqual(['@prisma/client'])
+  })
 })

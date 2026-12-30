@@ -24,6 +24,7 @@ import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
+import { exigirPanelEn, panelEnSucursales } from '../../services/access/accesoAlPanel'
 import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
@@ -761,6 +762,18 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       }
     }
 
+    // hz:e255fb63:D1: sin el campo, entra (así lo lee también un panel de antes). «Ver como» no lo mira. Si la base falla aquí no se cierra
+    // la sesión: el que manda es el freno de cada petición.
+    const panel = sesion.isImpersonating
+      ? new Map<string, boolean>()
+      : await panelEnSucursales(
+          staff.id,
+          directVenues.map(v => v.id),
+        ).catch((error: unknown) => {
+          logger.warn('[AUTH] No se pudo leer a qué sucursales entra por el panel', { userId: staff.id, error })
+          return new Map<string, boolean>()
+        })
+
     // Enrich all venues with custom role permissions
     const enrichedVenues = directVenues.map(venue => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
@@ -775,6 +788,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       return {
         ...venue,
         permissions, // Add permissions to each venue
+        ...(panel.get(venue.id) === false && { panel: false }),
       }
     })
 
@@ -1185,6 +1199,7 @@ export async function switchVenueController(req: Request, res: Response, next: N
       throw new AuthenticationError('Contexto de autenticación inválido.')
     }
 
+    await exigirPanelEn(req.authContext, targetVenueId)
     // Llamar al servicio para realizar la lógica y obtener los nuevos tokens
     const { accessToken, refreshToken } = await authService.switchVenueForStaff(staffId, orgId, targetVenueId, req.authContext)
 

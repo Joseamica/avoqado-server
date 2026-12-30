@@ -61,6 +61,11 @@ export function registerVenueTools(server: McpServer, scope: McpScope) {
                 note: `El usuario pertenece a ${otherOrgs} organización(es) más que NO están en esta conexión. Busca por nombre o recorre las páginas antes de concluir que falta un venue. Si está en otra organización, reconecta eligiéndola. No uses otro venue como sustituto.`,
               }
             : {}),
+        ...(scope.sinPanel
+          ? {
+              sinPanel: `La cuenta está activa, pero no entra al panel de ${scope.sinPanel} sucursal(es), y por eso no salen aquí. Su administrador puede activarlo en Roles y permisos.`,
+            }
+          : {}),
         venues: venues.map(v => ({
           ...v,
           role: scope.perVenueAccess.get(v.id)?.role ?? null,

@@ -1,5 +1,12 @@
 import { StaffRole } from '@prisma/client'
-import { PERMISO_VER_CONTACTO } from './contactoDelCliente'
+
+/**
+ * Los dos permisos que se prenden el mismo día (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
+ * traiga (publicación a medias, regreso de versión), pero no son casillas ni los da la fábrica.
+ *
+ * 🔴 Van escritos aquí: `npm run check:permissions` del DASHBOARD lee SÓLO este archivo, así que no puede importar otro del servidor.
+ */
+export const PERMISOS_SIN_PRENDER: readonly string[] = ['customers:view-contact', 'panel:access']
 
 /**
  * Default permissions matrix by role
@@ -1196,7 +1203,7 @@ export function isValidPermission(permission: string): boolean {
   if (permission === '*:*') return true
   // Etapa A de hz:e255fb63:D1: sólo se ACEPTA en una lista que ya lo traiga (si se regresa de la etapa C a ésta). No es conocido todavía: si
   // lo fuera, abrir un comodín lo guardaría en el puesto y cambiaría la versión del editor con todo apagado.
-  if (permission === PERMISO_VER_CONTACTO) return true
+  if (PERMISOS_SIN_PRENDER.includes(permission)) return true
 
   // Check if it's a resource:* or *:action wildcard
   if (permission.includes('*')) {
