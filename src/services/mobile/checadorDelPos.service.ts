@@ -13,7 +13,7 @@
 import { TimeEntryStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import AppError, { ConflictError, NotFoundError, ValidationError } from '../../errors/AppError'
-import type { ChecadaDelPosBody } from '../../schemas/mobile/checadorDelPos.schema'
+import { checadaDelPosSchema, type ChecadaDelPosBody, type ChecadasDelPosBody } from '../../schemas/mobile/checadorDelPos.schema'
 import type { EntradaDeCampoBody } from '../../schemas/tpv/campo.schema'
 import { firmarChecador, leerFirmaDelChecador } from '../../security'
 import prisma from '../../utils/prismaClient'
@@ -63,9 +63,6 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
 /**
  * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
  * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
- *
- * `marcaDeDescanso`: la hora de su última marca de descanso en ese turno (el inicio del que sigue abierto, o el último regreso). Lo que la caja
- * tenga por subir de antes de esa hora ya no cambia cómo está: aquí y allá manda lo último que marcó.
  */
 export const turnoAbierto = (q: Quien) =>
   prisma.$transaction(async tx => {
@@ -76,20 +73,12 @@ export const turnoAbierto = (q: Quien) =>
       where: { ...q, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } },
       include: { breaks: { where: { endTime: null }, orderBy: { startTime: 'desc' }, take: 1 } },
     })
-    let marcaDeDescanso = turno?.breaks[0]?.startTime ?? null
-    if (turno && !marcaDeDescanso) {
-      // El renglón (lo escriben también el gerente y las cajas de antes) y el toque, que puede no tener renglón: un regreso que subió antes que su inicio.
-      const renglon = await tx.timeEntryBreak.aggregate({ where: { timeEntryId: turno.id }, _max: { endTime: true } })
-      const toque = await tx.toqueDeDescanso.aggregate({ where: { ...q, hora: { gte: turno.clockInTime } }, _max: { hora: true } })
-      const [fin, hora] = [renglon._max.endTime, toque._max.hora]
-      marcaDeDescanso = fin && hora ? (fin > hora ? fin : hora) : (fin ?? hora)
-    }
-    return { turno, marcaDeDescanso, leidoEn }
+    return { turno, leidoEn }
   })
 
 /** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
 async function comoQuedo(q: Quien) {
-  const { turno, marcaDeDescanso, leidoEn } = await turnoAbierto(q)
+  const { turno, leidoEn } = await turnoAbierto(q)
   const descanso = turno?.breaks[0]
   return {
     turno: turno && {
@@ -97,7 +86,6 @@ async function comoQuedo(q: Quien) {
       clockInTime: turno.clockInTime.toISOString(),
       llaveEntrada: turno.llaveEntrada,
       descanso: descanso ? (descanso.llaveInicio ?? descanso.id) : null,
-      marcaDeDescanso: marcaDeDescanso?.toISOString() ?? null,
     },
     leidoEn,
   }
@@ -172,6 +160,34 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     }
     throw error
   }
+}
+
+/**
+ * POST …/time-clock/registrar-juntas (hz:47a60776:D7): lo que la caja tiene por subir de una persona, en el orden en que lo tocó. Es lo mismo que
+ * mandarlas una por una, cada una con su firma; juntas, la caja sabe cómo quedó la persona con TODO lo que tenía de ella (el `ahora` de la última) y
+ * no lo suma por su cuenta. En la primera que no se sabe cómo quedó se detiene, y la caja ve cuáles faltan. La mal formada se rechaza sola.
+ */
+export async function registrarChecadasDelPos(venueId: string, checadas: ChecadasDelPosBody['checadas']) {
+  const dichas: { llave: unknown; status: number; cuerpo: object }[] = []
+  for (const checada of checadas) {
+    const { llave } = checada
+    const leida = checadaDelPosSchema.shape.body.safeParse(checada)
+    if (!leida.success) {
+      dichas.push({ llave, status: 400, cuerpo: { message: leida.error.issues[0].message } })
+      continue
+    }
+    try {
+      const quedo = await registrarChecadaDelPos(venueId, leida.data)
+      dichas.push({ llave, status: quedo.repetida ? 200 : 201, cuerpo: quedo })
+    } catch (error) {
+      if (!(error instanceof AppError) || error.statusCode >= 500 || error.code === 'CHECADA_EN_PROCESO') {
+        logger.error('⏰ [CHECADOR POS] No se supo cómo quedó una checada; las que siguen se quedan en la caja', { venueId, llave, error })
+        break
+      }
+      dichas.push({ llave, status: error.statusCode, cuerpo: { message: error.message, code: error.code, details: error.details } })
+    }
+  }
+  return dichas
 }
 
 /** Lo que alguien trabajó antes de que lo dieran de baja se guarda aunque suba después (la base sella `endDate` en toda baja). */

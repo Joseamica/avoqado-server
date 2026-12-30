@@ -1016,9 +1016,7 @@ describe('iniciar un descanso sin internet', () => {
       const r = await registrar(tarde)
       const { id, clockInTime } = await suEntrada()
       const suyo = { timeEntryId: id, clockInTime: clockInTime.toISOString(), llaveEntrada: tarde.llave, descanso: inicio.llave }
-      const { marcaDeDescanso, ...dicho } = r.body.ahora.turno
-      expect(dicho).toEqual(suyo)
-      cercaDe(new Date(marcaDeDescanso), alas(15))
+      expect(r.body.ahora.turno).toEqual(suyo)
       cercaDe(clockInTime, alas(14))
     })
 
@@ -1046,40 +1044,6 @@ describe('iniciar un descanso sin internet', () => {
       expect((await identificar()).body).toMatchObject({ currentEntry: null, leidoEn: expect.any(Number) })
     })
 
-    // Con ella la caja sabe si lo que tiene por subir es de antes o de después de lo que él ya cuenta (código r5 #1 a #4).
-    it('dice a qué hora fue su última marca de descanso en ese turno, igual en las dos rutas', async () => {
-      const marca = async (t?: Checada) => {
-        const dicho = t && (await registrar(t)).body.ahora.turno.marcaDeDescanso
-        const { currentEntry } = (await identificar()).body
-        if (t) expect(dicho).toBe(currentEntry.marcaDeDescanso)
-        return currentEntry.marcaDeDescanso && Math.round((Date.parse(currentEntry.marcaDeDescanso) - +alas(9)) / 60_000)
-      }
-      // Las del turno de la mañana no son de éste.
-      for (const t of [entra(alas(9)), inicia(alas(10)), regresa(alas(10, 30)), sale(alas(11))]) await registrar(t)
-      expect(await marca(entra(alas(12)))).toBeNull()
-      const uno = inicia(alas(13))
-      // El regreso sube antes que su inicio (en otra caja), sin nombrarlo: también cuenta, aunque todavía no tenga renglón.
-      expect(await marca(regresa(alas(13, 20)))).toBe(260)
-      expect(await marca(uno)).toBe(260)
-      const dos = inicia(alas(15))
-      expect(await marca(dos)).toBe(360)
-      // La demora de la red puede dejar el regreso antes que el inicio que nombra: acaba a la hora del inicio.
-      expect(await marca(regresa(alas(14, 59), dos.llave))).toBe(360)
-      // Lo que escribió el gerente también es de su turno.
-      const e = await suEntrada()
-      const despues = { startTime: alas(16), endTime: alas(16, 15) }
-      await agregarDescanso({ venueId, timeEntryId: e.id, motivo: 'No lo marcó', actorStaffId, llave: randomUUID(), despues })
-      expect(await marca()).toBe(435)
-    })
-
-    it('también con los que inició una caja de antes, que no guardan su toque', async () => {
-      const e = await turno({ clockInTime: alas(9) }, [alas(12), alas(12, 30)])
-      const marca = async () => (await identificar()).body.currentEntry.marcaDeDescanso
-      expect(await marca()).toBe(alas(12, 30).toISOString())
-      await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(14) } })
-      expect(await marca()).toBe(alas(14).toISOString())
-    })
-
     it('el PIN espera a la checada que se está guardando: lo que contesta después ya la cuenta', async () => {
       await registrar(entra(alas(9)))
       const { id } = await suEntrada()
@@ -1092,6 +1056,61 @@ describe('iniciar un descanso sin internet', () => {
         await tx.timeEntry.update({ where: { id }, data: { clockOutTime: alas(13), status: 'CLOCKED_OUT' } })
       })
       expect((await pregunta).body.currentEntry).toBeNull()
+    })
+  })
+
+  // La hoja del reloj enseña esto tal cual: con todo lo que la caja tenía de ella, en una sola respuesta (dirección, código r6).
+  describe('lo que la caja tiene por subir, junto', () => {
+    const juntas = (...checadas: object[]) =>
+      request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/registrar-juntas`).set('X-Device-Id', APARATO).send({ checadas })
+    const enLaFila = ({ hora, ...c }: Checada) => ({ firma, ocurrioAt: hora!.toISOString(), edadMs: Date.now() - +hora!, ...c })
+    type Dicha = { llave: string; status: number; cuerpo: { code?: string; details?: { ahora: object }; ahora?: object } }
+    const estados = (r: { body: { checadas: Dicha[] } }) => r.body.checadas.map(c => [c.status, c.cuerpo.code].filter(Boolean).join(' '))
+
+    it('guarda todo en orden, dice qué pasó con cada una y cómo quedó; otra vez no repite nada', async () => {
+      const [entrada, uno, dos] = [entra(alas(9)), inicia(alas(11)), inicia(alas(15))]
+      const fila = [entrada, uno, regresa(alas(11, 30), uno.llave), dos].map(enLaFila)
+      const r = await juntas(...fila)
+      expect([r.status, estados(r)]).toEqual([200, ['201', '201', '201', '201']])
+      expect(r.body.checadas.map((c: Dicha) => c.llave)).toEqual(fila.map(c => c.llave))
+      const quedo = { turno: { llaveEntrada: entrada.llave, descanso: dos.llave }, leidoEn: expect.any(Number) }
+      expect(r.body.checadas[3].cuerpo.ahora).toMatchObject(quedo)
+
+      const otra = await juntas(...fila)
+      expect(estados(otra)).toEqual(['200', '200', '200', '200'])
+      expect(otra.body.checadas[3].cuerpo.ahora).toMatchObject(quedo)
+      expect((await lasDeAna()).map(renglones)).toEqual(['120-150 360-'])
+    })
+
+    it('la que se rechaza dice por qué y no detiene a las demás: ya salió', async () => {
+      const abierto = await turno({ clockInTime: alas(9) })
+      const entrada = entra(alas(9, 5))
+      const deNadie = { ...regresa(alas(13)), firma: 'otra' }
+      const salida = { ...sale(alas(14)), timeEntryId: abierto.id, entradaDeAntes: entrada.llave }
+      const r = await juntas(enLaFila(entrada), enLaFila(deNadie), { llave: 'x' }, enLaFila(salida))
+      expect(estados(r)).toEqual(['409 YA_TIENE_ENTRADA', '422 FIRMA_INVALIDA', '400', '201'])
+      expect(r.body.checadas[0].cuerpo.details.ahora.turno).toMatchObject({ timeEntryId: abierto.id })
+      expect(r.body.checadas[2]).toMatchObject({ llave: 'x', cuerpo: { message: expect.any(String) } })
+      expect(r.body.checadas[3].cuerpo.ahora.turno).toBeNull()
+    })
+
+    it('en la primera que no se sabe cómo quedó se detiene: la caja ve cuáles faltan', async () => {
+      const trabaja = prisma.staffVenue.findUnique
+      const falla = jest.spyOn(prisma.staffVenue, 'findUnique')
+      falla.mockImplementationOnce(trabaja as never).mockRejectedValueOnce(new Error('se cayó la base'))
+      try {
+        const r = await juntas(...[entra(alas(9)), inicia(alas(10)), sale(alas(12))].map(enLaFila))
+        expect([r.status, estados(r)]).toEqual([200, ['201']])
+      } finally {
+        falla.mockRestore()
+      }
+      expect((await lasDeAna()).map(e => [e.clockOutTime, renglones(e)])).toEqual([[null, '']])
+    })
+
+    it('sin lista, o con más de 50, no guarda nada', async () => {
+      const entrada = enLaFila(entra(alas(9)))
+      for (const r of [await juntas(), await juntas(...Array(51).fill(entrada))]) expect(r.status).toBe(400)
+      expect(await lasDeAna()).toHaveLength(0)
     })
   })
 

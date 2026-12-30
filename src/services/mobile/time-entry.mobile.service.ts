@@ -108,7 +108,7 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
   await cerrarOlvidadasAntesDeChecar(staffVenue.staffId, 'IDENTIFICAR')
 
   // `leidoEn`: la caja lo compara con el `ahora` de sus checadas para quedarse con lo más nuevo (hz:47a60776:D7).
-  const { turno: activeEntry, marcaDeDescanso, leidoEn } = await turnoAbierto({ venueId, staffId: staffVenue.staffId })
+  const { turno: activeEntry, leidoEn } = await turnoAbierto({ venueId, staffId: staffVenue.staffId })
 
   // Find the last completed entry (for auto clock-out notification)
   // Only fetch if there's no active entry (user is not currently clocked in)
@@ -171,7 +171,6 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
           activeBreak: activeEntry.breaks[0] || null,
           // El toque que lo abrió: la caja que perdió esta respuesta sabe que su Entrada ya está aquí (hz:5930cb52:D2).
           llaveEntrada: activeEntry.llaveEntrada,
-          marcaDeDescanso,
         }
       : null,
     // Last completed entry (for auto clock-out notification)

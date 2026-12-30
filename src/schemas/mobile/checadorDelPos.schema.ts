@@ -46,3 +46,14 @@ const checadaDelPosBodySchema = z
 
 export const checadaDelPosSchema = z.object({ body: checadaDelPosBodySchema })
 export type ChecadaDelPosBody = z.infer<typeof checadaDelPosBodySchema>
+
+/** Lo que una caja tiene por subir de una persona. Cada checada se revisa por separado: una mala no detiene a las demás. */
+export const checadasDelPosSchema = z.object({
+  body: z.object({
+    checadas: z
+      .array(z.record(z.unknown()))
+      .min(1, { message: 'Faltan las checadas.' })
+      .max(50, { message: 'Son demasiadas checadas juntas.' }),
+  }),
+})
+export type ChecadasDelPosBody = z.infer<typeof checadasDelPosSchema>['body']

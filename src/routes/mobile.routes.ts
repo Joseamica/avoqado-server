@@ -162,7 +162,7 @@ import {
 } from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
-import { checadaDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
+import { checadaDelPosSchema, checadasDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
@@ -1828,11 +1828,6 @@ router.delete(
  *                       format: date-time
  *                     isOnBreak:
  *                       type: boolean
- *                     marcaDeDescanso:
- *                       type: string
- *                       format: date-time
- *                       nullable: true
- *                       description: Su última marca de descanso en este turno (el inicio del abierto o el último regreso)
  *                 leidoEn:
  *                   type: number
  *                   description: Cuándo se leyó (microsegundos, reloj de la base); se compara con el `ahora` de `registrar`
@@ -1888,6 +1883,39 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  */
 // Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.
 router.post('/venues/:venueId/time-clock/registrar', validateRequest(checadaDelPosSchema), timeEntryMobileController.registrar)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/time-clock/registrar-juntas:
+ *   post:
+ *     tags: [Mobile - Time Clock]
+ *     summary: Registra, en orden, lo que la caja tiene por subir de una persona
+ *     description: |
+ *       Cada una es el cuerpo de `registrar`, con su firma, y se guarda igual. La respuesta trae, en el mismo orden, `llave`, `status` y `cuerpo` como los
+ *       habría contestado `registrar`; el `ahora` de la última cuenta todo lo anterior. Si de una no se sabe cómo quedó, la lista termina antes de
+ *       ella: ésa y las que siguen se mandan otra vez.
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [checadas]
+ *             properties:
+ *               checadas: { type: array, minItems: 1, maxItems: 50, items: { type: object } }
+ *     responses:
+ *       200: { description: Qué pasó con cada una }
+ */
+router.post(
+  '/venues/:venueId/time-clock/registrar-juntas',
+  validateRequest(checadasDelPosSchema),
+  timeEntryMobileController.registrarJuntas,
+)
 
 /**
  * @openapi
