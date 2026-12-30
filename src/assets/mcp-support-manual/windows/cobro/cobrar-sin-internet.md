@@ -7,6 +7,7 @@ task: cobrar-sin-internet
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.25.4
 sourceRepo: avoqado-android
 sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
@@ -34,4 +35,4 @@ Sin conexión, arriba sale la banda «Sin conexión — las ventas se guardan en
 - Si dice «No se pudo sincronizar esta venta. Revísala en Pendientes.», esa venta no subió y alguien tiene que revisarla.
 - Si sale «Sin conexión: el premio necesita internet…», cobra cuando vuelva la conexión o quita el premio.
 - Si aparece *Sin conexión: el cupón necesita internet…*, ese cobro no quedó guardado: cobra cuando vuelva la conexión, o quita el cupón y revisa el nuevo total.
-- Sin conexión no se cobra con terminal: en *Seleccionar terminal* sale «Sin conexión: el cobro con tarjeta necesita internet…».
+- Sin conexión no se cobra con terminal: en *Seleccionar terminal* sale «Sin conexión: el cobro con tarjeta necesita internet…» o «Error de conexión».

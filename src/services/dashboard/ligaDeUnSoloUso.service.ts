@@ -214,7 +214,7 @@ export async function reclamarCobro(
       if (!motivo) return { marca }
       if (mp?.pudoCobrar) throw new ConflictError(enProceso, 'PAYMENT_IN_FLIGHT')
       if (!mp) throw new ConflictError(motivo, 'PAYMENT_NOT_CHARGED') // Blumon: su sesión queda como estaba, con la tarjeta ya capturada
-      await tx.checkoutSession.update({ where: { id: sesion.id }, data: { status: 'CANCELLED', cancelledAt: marca } })
+      await tx.checkoutSession.update({ where: { id: sesion.id }, data: { status: 'CANCELLED', cancelledAt: marca, errorMessage: motivo } })
       return { marca, motivo }
     },
     { etiqueta: 'reclamarCobroDeLaLiga' },

@@ -125,7 +125,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '-20',
         reabierto: '0',
         devoluciones: 1,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       },
       {
         source: null,
@@ -139,7 +139,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '-20',
         reabierto: '0',
         devoluciones: 1,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
@@ -178,7 +178,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       })
     const cuentas = dosConjuntos({
       source: 'TPV',
@@ -252,7 +252,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       },
       {
         source: 'TPV',
@@ -266,7 +266,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
@@ -291,7 +291,7 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
@@ -329,7 +329,7 @@ describe('computeSalesByChannel', () => {
       devuelto: '0',
       reabierto: '0',
       devoluciones: 0,
-      devoluciones_de_abono: 0,
+      devoluciones_sin_venta: 0,
     })
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
     ;(logger.error as jest.Mock).mockClear()

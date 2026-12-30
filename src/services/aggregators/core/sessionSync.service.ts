@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
-import { sumOccupiedSeats, sumPassSeats } from '@/services/reservation/classBooking.service'
+import { cupoConMapa, sumOccupiedSeats, sumPassSeats } from '@/services/reservation/classBooking.service'
 import { resolvePassCap, spotsToPublish } from './capacityRules'
 // Ciclo de imports aceptado (ruling R2): outbox.service importa `buildSessionPublication` y este archivo importa
 // `enqueuePassOutbox`. Los dos sólo se usan DENTRO de funciones (al llamarlas), nunca al cargar el módulo.
@@ -42,7 +42,7 @@ export async function buildSessionPublication(
       duration: true,
       capacity: true,
       status: true,
-      product: { select: { name: true } },
+      product: { select: { name: true, layoutConfig: true } },
       assignedStaff: { select: { firstName: true, lastName: true } },
       venue: { select: { timezone: true } },
     },
@@ -86,8 +86,9 @@ export async function buildSessionPublication(
   const [hh, mm] = formatInTimeZone(s.startsAt, tz, 'HH:mm').split(':').map(Number)
   // 'i' = día ISO (lunes 1 … domingo 7) ⇒ % 7 deja domingo = 0, como guarda la regla semanal.
   const localWeekday = Number(formatInTimeZone(s.startsAt, tz, 'i')) % 7
-  const cap = resolvePassCap(rules, { id: s.id, capacity: s.capacity, localWeekday, localStartMinute: hh * 60 + mm })
-  const spots = spotsToPublish({ capacity: s.capacity, occupied, passOccupied, cap, providerActive })
+  const capacity = cupoConMapa(s.capacity, s.product.layoutConfig)
+  const cap = resolvePassCap(rules, { id: s.id, capacity, localWeekday, localStartMinute: hh * 60 + mm })
+  const spots = spotsToPublish({ capacity, occupied, passOccupied, cap, providerActive })
   const coachName = [s.assignedStaff?.firstName, s.assignedStaff?.lastName].filter(Boolean).join(' ') || 'Instructor'
   return {
     providerActive,

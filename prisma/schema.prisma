@@ -804,6 +804,11 @@ model Venue {
   plantillasDactilares PlantillaDactilar[]
   dactilarDeLaSucursal DactilarDeLaSucursal?
 
+  // Encargos (trabajo a la medida)
+  workOrderSettings WorkOrderSettings?
+  workOrderStages   WorkOrderStage[]
+  workOrders        WorkOrder[]
+
   @@unique([id, organizationId])
   @@index([organizationId])
   @@index([slug])
@@ -1772,6 +1777,14 @@ model Staff {
 
   /// CRM propio (spec 2026-10-30): negocios del CRM de los que esta persona es dueña.
   crmAccountsOwned CrmAccount[] @relation("CrmAccountOwner")
+
+  // Encargos (trabajo a la medida)
+  workOrdersSold          WorkOrder[]      @relation("WorkOrderSeller")
+  workOrdersCreated       WorkOrder[]      @relation("WorkOrderCreatedBy")
+  workOrdersCancelled     WorkOrder[]      @relation("WorkOrderCancelledBy")
+  workOrderQuotesCreated  WorkOrderQuote[] @relation("WorkOrderQuoteCreatedBy")
+  workOrderQuotesAccepted WorkOrderQuote[] @relation("WorkOrderQuoteAcceptedBy")
+  workOrderFilesCreated   WorkOrderFile[]
 
   // Email is now @unique on the field itself (globally unique)
   @@index([email])
@@ -9513,6 +9526,9 @@ model Customer {
 
   // Conector de pases (TotalPass/Wellhub)
   externalIdentities CustomerExternalIdentity[]
+
+  // Encargos (trabajo a la medida)
+  workOrders WorkOrder[]
 
   @@unique([venueId, email]) // Unique email per venue (not globally)
   @@unique([venueId, phone]) // Unique phone per venue (not globally)
@@ -24411,4 +24427,212 @@ model EnvioRetenidoDeCampo {
   @@unique([celularId, huella])
   @@index([organizationId, estado, createdAt])
   @@map("envios_retenidos_de_campo")
+}
+
+// ==========================================
+// ENCARGOS (trabajo a la medida: cotización, liga de aprobación, etapas y fotos)
+// ==========================================
+
+enum WorkOrderStatus {
+  QUOTED
+  ACCEPTED
+  DELIVERED
+  CANCELLED
+}
+
+enum WorkOrderAcceptedVia {
+  LINK // el cliente, desde su liga
+  STAFF // el personal, a nombre del cliente
+}
+
+/// Cómo trabaja encargos una sucursal. Sin fila = nunca los ha configurado.
+model WorkOrderSettings {
+  id             String         @id @default(cuid())
+  venueId        String         @unique
+  venue          Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  enabled        Boolean        @default(false)
+  preset         String         @default("general")
+  itemNoun       String         @default("pieza")
+  depositPercent Decimal        @default(50) @db.Decimal(5, 2)
+  markupPercent  Decimal        @default(30) @db.Decimal(6, 2)
+  validityDays   Int            @default(7)
+  ivaTratamiento IvaTratamiento @default(IVA_16)
+  terms          String?
+  howToPay       String?
+  contactPhone   String?
+  satProductKey  String?
+  satUnitKey     String?
+  /// Los datos que se piden por pieza: [{ key, label, visibleToCustomer }]
+  fields         Json           @default("[]")
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+/// Una etapa del taller. Se archiva, no se borra: hay piezas que se quedaron en ella.
+model WorkOrderStage {
+  id         String          @id @default(cuid())
+  venueId    String
+  venue      Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  name       String
+  position   Int
+  archivedAt DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  items      WorkOrderItem[]
+
+  @@index([venueId, position])
+}
+
+model WorkOrder {
+  id                 String           @id @default(cuid())
+  venueId            String
+  venue              Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  number             Int
+  customerId         String
+  customer           Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  /// Nombre y teléfono como estaban al crear el encargo.
+  customerName       String
+  customerPhone      String?
+  status             WorkOrderStatus  @default(QUOTED)
+  /// La llave de la liga del cliente.
+  publicToken        String           @unique
+  /// Nace al abrir el Cotizador: repetir el mismo «Guardar» encuentra el encargo que ya se creó.
+  altaKey            String
+  /// La vigente: la última versión mandada que no se quitó. Un borrador nunca lo es.
+  currentQuoteId     String?          @unique
+  currentQuote       WorkOrderQuote?  @relation("WorkOrderCurrentQuote", fields: [currentQuoteId], references: [id], onDelete: SetNull)
+  /// La versión acordada con el cliente.
+  acceptedQuoteId    String?          @unique
+  acceptedQuote      WorkOrderQuote?  @relation("WorkOrderAcceptedQuote", fields: [acceptedQuoteId], references: [id], onDelete: SetNull)
+  sellerStaffId      String?
+  seller             Staff?           @relation("WorkOrderSeller", fields: [sellerStaffId], references: [id], onDelete: SetNull)
+  createdByStaffId   String?
+  createdBy          Staff?           @relation("WorkOrderCreatedBy", fields: [createdByStaffId], references: [id], onDelete: SetNull)
+  cancelledByStaffId String?
+  cancelledBy        Staff?           @relation("WorkOrderCancelledBy", fields: [cancelledByStaffId], references: [id], onDelete: SetNull)
+  ivaTratamiento     IvaTratamiento
+  /// Día y hora prometidos en la zona de la sucursal; la hora es 'HH:mm'.
+  promisedOn         DateTime?        @db.Date
+  promisedTime       String?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  version            Int              @default(1)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  items              WorkOrderItem[]
+  quotes             WorkOrderQuote[] @relation("WorkOrderQuotes")
+
+  @@unique([venueId, number])
+  @@unique([venueId, altaKey])
+  @@index([venueId, status, promisedOn])
+  @@index([venueId, createdAt])
+  @@index([customerId])
+}
+
+/// Una pieza del encargo. Lo que dice de ella cada cotización vive en `WorkOrderQuoteItem`.
+model WorkOrderItem {
+  id          String               @id @default(cuid())
+  workOrderId String
+  workOrder   WorkOrder            @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  title       String
+  stageId     String?
+  stage       WorkOrderStage?      @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  /// Cuándo entró a lo acordado y cuándo salió. Sin `addedAt`, sólo existe en una cotización sin aprobar.
+  addedAt     DateTime?
+  removedAt   DateTime?
+  readyAt     DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  quoteItems  WorkOrderQuoteItem[]
+  files       WorkOrderFile[]
+
+  @@index([workOrderId])
+  @@index([stageId, readyAt])
+}
+
+/// Una versión de la cotización. Sin `sentAt` es el borrador, y la base sólo deja uno por encargo: índice único parcial
+/// "WorkOrderQuote_un_borrador" (migración 20261229230000), que Prisma no sabe expresar.
+model WorkOrderQuote {
+  id                String                @id @default(cuid())
+  workOrderId       String
+  workOrder         WorkOrder             @relation("WorkOrderQuotes", fields: [workOrderId], references: [id], onDelete: Cascade)
+  number            Int
+  ivaTratamiento    IvaTratamiento
+  total             Decimal               @db.Decimal(10, 2)
+  depositAmount     Decimal               @db.Decimal(10, 2)
+  validUntil        DateTime              @db.Date
+  promisedOn        DateTime?             @db.Date
+  promisedTime      String?
+  terms             String?
+  sentAt            DateTime?
+  withdrawnAt       DateTime?
+  acceptedAt        DateTime?
+  acceptedVia       WorkOrderAcceptedVia?
+  acceptedByName    String?
+  acceptedByStaffId String?
+  acceptedBy        Staff?                @relation("WorkOrderQuoteAcceptedBy", fields: [acceptedByStaffId], references: [id], onDelete: SetNull)
+  createdByStaffId  String?
+  createdBy         Staff?                @relation("WorkOrderQuoteCreatedBy", fields: [createdByStaffId], references: [id], onDelete: SetNull)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  items             WorkOrderQuoteItem[]
+  currentOf         WorkOrder?            @relation("WorkOrderCurrentQuote")
+  acceptedOf        WorkOrder?            @relation("WorkOrderAcceptedQuote")
+
+  @@unique([workOrderId, number])
+}
+
+/// Una pieza tal como la dice UNA versión de la cotización.
+model WorkOrderQuoteItem {
+  id            String               @id @default(cuid())
+  quoteId       String
+  quote         WorkOrderQuote       @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  itemId        String
+  item          WorkOrderItem        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  position      Int
+  title         String
+  total         Decimal              @db.Decimal(10, 2)
+  /// [{ key, label, value, visibleToCustomer }]
+  fields        Json
+  /// Las fotos (`WorkOrderFile.id`) que ve el cliente en esta versión.
+  photoIds      String[]             @default([])
+  /// Margen y costos: sólo para quien tiene permiso de costos, nunca para el cliente.
+  markupPercent Decimal?             @db.Decimal(6, 2)
+  costLines     Json?
+  lines         WorkOrderQuoteLine[]
+
+  @@unique([quoteId, itemId])
+  @@index([itemId])
+}
+
+model WorkOrderQuoteLine {
+  id            String             @id @default(cuid())
+  quoteItemId   String
+  quoteItem     WorkOrderQuoteItem @relation(fields: [quoteItemId], references: [id], onDelete: Cascade)
+  position      Int
+  concept       String
+  quantity      Decimal            @db.Decimal(12, 4)
+  unitPrice     Decimal            @db.Decimal(10, 2)
+  amount        Decimal            @db.Decimal(10, 2)
+  satProductKey String?
+  satUnitKey    String?
+
+  @@index([quoteItemId])
+}
+
+/// Una foto de la pieza. `clientKey` es del aparato que la sube: repetir la subida encuentra la misma.
+model WorkOrderFile {
+  id               String        @id @default(cuid())
+  itemId           String
+  item             WorkOrderItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  clientKey        String
+  path             String
+  mimeType         String
+  sizeBytes        Int
+  createdByStaffId String?
+  createdBy        Staff?        @relation(fields: [createdByStaffId], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+
+  @@unique([itemId, clientKey])
 }

@@ -15,6 +15,7 @@ import logger from '../../../config/logger'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate } from './commission-utils'
+import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { logAction } from '../activity-log.service'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { getContext } from '@/observability/executionContext'
@@ -39,6 +40,7 @@ export interface UpdateCommissionOverrideInput {
   effectiveFrom?: Date
   effectiveTo?: Date | null
   active?: boolean
+  expectedUpdatedAt?: string
 }
 
 // ============================================
@@ -164,6 +166,66 @@ export async function getOverrideById(overrideId: string, venueId: string): Prom
 // Create Operations
 // ============================================
 
+/** El porcentaje propio o la exclusión de UNA persona; lo mismo al agregarla después que al crear la regla. */
+function validarExcepcion(data: Pick<CreateCommissionOverrideInput, 'customRate' | 'excludeFromCommissions'>): void {
+  if (data.customRate !== undefined && data.customRate !== null) {
+    validateRate(data.customRate, 'La tasa propia de una persona')
+  }
+  // 0 % sí es una tasa: con `!customRate` se rechazaba y la regla quedaba activa sin su excepción (hz:15ec4b14:D15).
+  if (data.customRate == null && !data.excludeFromCommissions) {
+    throw new BadRequestError('Escribe el porcentaje de esta persona o exclúyela de la comisión.')
+  }
+}
+
+/** Desde y hasta cuándo aplica una excepción. Al revés nunca coincidía con una venta, y la persona cobraba la tasa general. */
+function vigencia(desde: Date | string, hasta: Date | string | null | undefined): { effectiveFrom: Date; effectiveTo: Date | null } {
+  const effectiveFrom = new Date(desde)
+  const effectiveTo = hasta ? new Date(hasta) : null
+  if (Number.isNaN(effectiveFrom.getTime()) || (effectiveTo && Number.isNaN(effectiveTo.getTime()))) {
+    throw new BadRequestError('La vigencia de la excepción no es una fecha válida.')
+  }
+  if (effectiveTo && effectiveTo < effectiveFrom) {
+    throw new BadRequestError('En una excepción, «Vigente hasta» no puede ser antes que «Vigente desde».')
+  }
+  return { effectiveFrom, effectiveTo }
+}
+
+/**
+ * Las excepciones de una regla que se CREA: nacen con ella, en la misma transacción. Aparte, un cobro en ese hueco pagaba la tasa general a
+ * quien se dejó en 0 % o fuera (hz:15ec4b14:D15). Devuelve cómo escribirlas, o `undefined` si no vienen.
+ */
+export async function excepcionesAlCrear(
+  excepciones: unknown,
+  venueId: string,
+  createdById: string,
+): Promise<((tx: Prisma.TransactionClient, config: { id: string; effectiveFrom: Date }) => Promise<unknown>) | undefined> {
+  if (excepciones === undefined || excepciones === null) return undefined
+  if (!Array.isArray(excepciones) || excepciones.some(e => !e || typeof e !== 'object' || typeof e.staffId !== 'string' || !e.staffId)) {
+    throw new BadRequestError('Cada excepción debe decir de qué persona es.')
+  }
+  const lista = excepciones as CreateCommissionOverrideInput[]
+  const staffIds = lista.map(e => e.staffId)
+  if (new Set(staffIds).size !== staffIds.length) throw new BadRequestError('Hay una persona repetida en las excepciones.')
+  lista.forEach(e => {
+    validarExcepcion(e)
+    vigencia(e.effectiveFrom ?? new Date(0), e.effectiveTo)
+  })
+  await asegurarIdsDelNegocio({ venueId }, { staffIds })
+  return (tx, config) =>
+    tx.commissionOverride.createMany({
+      data: lista.map(e => ({
+        configId: config.id,
+        venueId,
+        staffId: e.staffId,
+        customRate: e.customRate ?? 0,
+        excludeFromCommissions: e.excludeFromCommissions ?? false,
+        notes: e.notes,
+        ...vigencia(e.effectiveFrom ?? config.effectiveFrom, e.effectiveTo),
+        createdById,
+      })),
+    })
+}
+
 /**
  * Create a new commission override for a staff member
  */
@@ -185,51 +247,29 @@ export async function createCommissionOverride(
   // La persona tiene que ser del equipo ACTIVO de esta sede; 400 en español (FT-GRAVES T1-hermanos, `idsDelNegocio.ts`).
   await asegurarIdsDelNegocio({ venueId }, { staffIds: [data.staffId] })
 
-  // Validate rate if provided
-  if (data.customRate !== undefined && data.customRate !== null) {
-    validateRate(data.customRate, 'La tasa propia de una persona')
-  }
+  validarExcepcion(data)
 
-  // Must have either customRate or excludeFromCommissions
-  if (!data.customRate && !data.excludeFromCommissions) {
-    throw new BadRequestError('Must provide either customRate or set excludeFromCommissions to true')
-  }
-
-  // Check for overlapping active overrides
-  const effectiveFrom = data.effectiveFrom ?? new Date()
-  const effectiveTo = data.effectiveTo ?? null
-
-  const overlapping = await checkOverlapOverride(configId, data.staffId, effectiveFrom, effectiveTo)
-  if (overlapping) {
-    throw new BadRequestError(
-      `Overlapping override exists for this staff member from ${overlapping.effectiveFrom} to ${overlapping.effectiveTo ?? 'ongoing'}`,
-    )
-  }
+  const { effectiveFrom, effectiveTo } = vigencia(data.effectiveFrom ?? new Date(), data.effectiveTo)
 
   // customRate is required - use 0 when excluding from commissions
   const customRate = data.customRate ?? 0
 
-  const override = await prisma.commissionOverride.create({
-    data: {
-      configId,
-      venueId,
-      staffId: data.staffId,
-      customRate,
-      excludeFromCommissions: data.excludeFromCommissions ?? false,
-      notes: data.notes,
-      effectiveFrom,
-      effectiveTo,
-      createdById,
-    },
-    include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
+  const override = await conLaRegla(configId, async tx => {
+    await sinOtraIgual(tx, configId, data.staffId, effectiveFrom, effectiveTo)
+    return tx.commissionOverride.create({
+      data: {
+        configId,
+        venueId,
+        staffId: data.staffId,
+        customRate,
+        excludeFromCommissions: data.excludeFromCommissions ?? false,
+        notes: data.notes,
+        effectiveFrom,
+        effectiveTo,
+        createdById,
       },
-    },
+      include: { staff: { select: { id: true, firstName: true, lastName: true } } },
+    })
   })
 
   logger.info('Commission override created', {
@@ -276,29 +316,6 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
     throw new NotFoundError(`Commission override ${overrideId} not found`)
   }
 
-  // Validate rate if provided
-  if (data.customRate !== undefined && data.customRate !== null) {
-    validateRate(data.customRate, 'La tasa propia de una persona')
-  }
-
-  // Check for date overlap if dates are changing
-  if (data.effectiveFrom !== undefined || data.effectiveTo !== undefined) {
-    const effectiveFrom = data.effectiveFrom ?? existing.effectiveFrom
-    const effectiveTo = data.effectiveTo === undefined ? existing.effectiveTo : data.effectiveTo
-
-    const overlapping = await checkOverlapOverride(
-      existing.configId,
-      existing.staffId,
-      effectiveFrom,
-      effectiveTo,
-      overrideId, // Exclude self
-    )
-
-    if (overlapping) {
-      throw new BadRequestError(`Overlapping override exists from ${overlapping.effectiveFrom} to ${overlapping.effectiveTo ?? 'ongoing'}`)
-    }
-  }
-
   const updateData: Prisma.CommissionOverrideUpdateInput = {}
 
   // customRate is required - only update if it's a number, not null
@@ -311,18 +328,25 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
   if (data.effectiveTo !== undefined) updateData.effectiveTo = data.effectiveTo
   if (data.active !== undefined) updateData.active = data.active
 
-  const override = await prisma.commissionOverride.update({
-    where: { id: overrideId },
-    data: updateData,
-    include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-    },
+  // Se revisa lo que QUEDA, ya con la regla tomada: dos personas que la editan a la vez no la dejan como ninguna la quiso.
+  const override = await conLaRegla(existing.configId, async tx => {
+    const hoy = await tx.commissionOverride.findUniqueOrThrow({ where: { id: overrideId } })
+    exigirLoQueSeVio(hoy, data.expectedUpdatedAt)
+    // Quitarle «Excluir» sin escribir un porcentaje la dejaba callada en el 0 de antes.
+    const laDeAntes = hoy.excludeFromCommissions ? Number(hoy.customRate) || undefined : Number(hoy.customRate)
+    validarExcepcion({
+      customRate: data.customRate === undefined ? laDeAntes : (data.customRate ?? undefined),
+      excludeFromCommissions: data.excludeFromCommissions ?? hoy.excludeFromCommissions,
+    })
+    if (data.effectiveFrom !== undefined || data.effectiveTo !== undefined || data.active) {
+      const queda = vigencia(data.effectiveFrom ?? hoy.effectiveFrom, data.effectiveTo === undefined ? hoy.effectiveTo : data.effectiveTo)
+      if (data.active ?? hoy.active) await sinOtraIgual(tx, hoy.configId, hoy.staffId, queda.effectiveFrom, queda.effectiveTo, overrideId)
+    }
+    return tx.commissionOverride.update({
+      where: { id: overrideId },
+      data: updateData,
+      include: { staff: { select: { id: true, firstName: true, lastName: true } } },
+    })
   })
 
   logger.info('Commission override updated', {
@@ -425,53 +449,27 @@ export async function deleteOverride(overrideId: string, venueId: string): Promi
 // Helper Functions
 // ============================================
 
-/**
- * Check for overlapping overrides for the same staff/config
- */
-async function checkOverlapOverride(
+/** Una persona no tiene dos excepciones de la misma regla vigentes a la vez. */
+async function sinOtraIgual(
+  tx: Prisma.TransactionClient,
   configId: string,
   staffId: string,
   effectiveFrom: Date,
   effectiveTo: Date | null,
-  excludeId?: string,
-): Promise<any | null> {
-  const where: Prisma.CommissionOverrideWhereInput = {
-    configId,
-    staffId,
-    active: true,
-    // Date overlap logic
-    OR: [
-      // New range starts during existing range
-      {
-        effectiveFrom: { lte: effectiveFrom },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }],
-      },
-      // New range ends during existing range (if it has an end)
-      ...(effectiveTo
-        ? [
-            {
-              effectiveFrom: { lte: effectiveTo },
-              OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveTo } }],
-            },
-          ]
-        : []),
-      // Existing range is fully inside new range
-      {
-        effectiveFrom: { gte: effectiveFrom },
-        ...(effectiveTo
-          ? {
-              OR: [{ effectiveTo: null }, { effectiveTo: { lte: effectiveTo } }],
-            }
-          : {}),
-      },
-    ],
-  }
-
-  if (excludeId) {
-    where.id = { not: excludeId }
-  }
-
-  return prisma.commissionOverride.findFirst({ where })
+  excepto?: string,
+): Promise<void> {
+  const otra = await tx.commissionOverride.findFirst({
+    where: {
+      configId,
+      staffId,
+      active: true,
+      id: { not: excepto },
+      ...(effectiveTo && { effectiveFrom: { lte: effectiveTo } }),
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }],
+    },
+    select: { id: true },
+  })
+  if (otra) throw new BadRequestError('Esta persona ya tiene una excepción en esas fechas. Edita la que ya tiene o cambia la vigencia.')
 }
 
 // ============================================
@@ -503,35 +501,29 @@ export async function bulkExcludeStaff(
 
   for (const staffId of staffIds) {
     try {
-      // Check if override already exists
-      const existing = await prisma.commissionOverride.findFirst({
-        where: {
-          configId,
-          staffId,
-          active: true,
-        },
+      await conLaRegla(configId, async tx => {
+        const ahora = new Date()
+        const vigentes = { configId, staffId, active: true, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] }
+        // De hoy en adelante y sin huecos: la que corre se queda sin fin, y las que venían sobran.
+        const deHoy = await tx.commissionOverride.findFirst({ where: { ...vigentes, effectiveFrom: { lte: ahora } }, select: { id: true } })
+        await tx.commissionOverride.updateMany({ where: { ...vigentes, id: { not: deHoy?.id } }, data: { active: false } })
+        if (deHoy) {
+          await tx.commissionOverride.update({ where: { id: deHoy.id }, data: { excludeFromCommissions: true, effectiveTo: null } })
+        } else {
+          await tx.commissionOverride.create({
+            data: {
+              configId,
+              venueId,
+              staffId,
+              customRate: 0, // Required field - 0 when excluding from commissions
+              excludeFromCommissions: true,
+              notes: notes ?? 'Bulk exclusion',
+              effectiveFrom: ahora,
+              createdById,
+            },
+          })
+        }
       })
-
-      if (existing) {
-        // Update existing to exclude
-        await prisma.commissionOverride.update({
-          where: { id: existing.id },
-          data: { excludeFromCommissions: true },
-        })
-      } else {
-        // Create new exclusion override
-        await prisma.commissionOverride.create({
-          data: {
-            configId,
-            venueId,
-            staffId,
-            customRate: 0, // Required field - 0 when excluding from commissions
-            excludeFromCommissions: true,
-            notes: notes ?? 'Bulk exclusion',
-            createdById,
-          },
-        })
-      }
       created++
     } catch (error) {
       logger.warn('Failed to create exclusion override', {

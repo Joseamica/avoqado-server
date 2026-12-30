@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import prisma from '@/utils/prismaClient'
 import { enqueuePassSessionSync } from './core/sessionSync.service'
 
 /** Mismo horizonte que publica el job `aggregator-pass-worker` (HORIZON_DAYS): no se publica más allá. */
@@ -73,6 +74,22 @@ export async function enqueueLiveSessionsSync(
       return enqueued
     }
     after = links[links.length - 1].id
+  }
+}
+
+/**
+ * El mapa de un servicio quedó con otra cantidad de lugares: lo que los pases ya publicaron dice el cupo de antes, también más allá del
+ * horizonte (hz:02940462:D2). Se llama DESPUÉS de guardar: quien lo procese ya lee el mapa nuevo, y el guardado no espera a sus clases.
+ * Si falla, no tumba lo guardado: el cupo lo cuida `bookingIngestion` y el job lo pone al día al entrar la clase en su horizonte.
+ */
+export async function actualizarLoPublicadoEnLosPases(venueId: string, productId: string): Promise<void> {
+  try {
+    const conns = await prisma.aggregatorConnection.findMany({ where: { venueId, status: 'ACTIVE' }, select: { id: true }, take: 5 })
+    for (const c of conns) {
+      await prisma.$transaction(tx => enqueueLiveSessionsSync(tx, venueId, c.id, [productId], new Date()), { timeout: 30_000 })
+    }
+  } catch (error) {
+    logger.error('[PASES] no se pudo encolar el cupo nuevo tras cambiar el mapa', { venueId, productId, error })
   }
 }
 
