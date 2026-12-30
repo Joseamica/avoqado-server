@@ -103,6 +103,24 @@ describe('reembolso: la cuota fija se regresa si fue total y no se toca si fue p
     expect(recomputePaymentEconomics(reembolso('-100'), tarifa, costo, new Map()).after.feeAmount).toBeCloseTo(-3, 10)
   })
 
+  // Codex r1 #3: 2.5 % + $2 sobre $25 son $2.625. Redondear comisión y neto cada quien por su lado guardaba −2.63 y −22.38 = −25.01.
+  it.each([
+    ['cobro', { ...reembolso('25'), type: 'REGULAR' }, 2.63, 22.37],
+    ['reembolso', reembolso('-25'), -2.63, -22.37],
+  ])('%s: comisión y neto al centavo, y juntos dan el importe', (_caso, pago, comision, neto) => {
+    const { after } = recomputePaymentEconomics(pago, { ...tarifa, creditRate: 0.025, fixedFeePerTransaction: 2 }, costo, cobrado(25))
+    expect([after.feeAmount, after.netAmount]).toEqual([comision, neto])
+  })
+
+  // Codex r1 #2: 1 % + $0.10 contra un costo de 2 % + $3 da un margen de −15 y la columna es numeric(5,4): tronaba con la tarifa ya cambiada.
+  it('un margen que no cabe en su columna se guarda en el tope en vez de tirar la corrección', () => {
+    const barata = { ...tarifa, creditRate: 0.01, fixedFeePerTransaction: 0.1 }
+    const cara = { ...costo, creditRate: 0.02, fixedCostPerTransaction: 3 }
+    const { after } = recomputePaymentEconomics(reembolso('-10'), barata, cara, cobrado(10))
+    expect(after.profitMargin).toBe(-9.9999)
+    expect(after.grossProfit).toBeCloseTo(3, 10)
+  })
+
   it('un cobro sigue pagando su cuota fija', () => {
     const cobro = { ...reembolso('100'), type: 'REGULAR' }
     expect(recomputePaymentEconomics(cobro, tarifa, costo, cobrado(100)).after.feeAmount).toBe(7)

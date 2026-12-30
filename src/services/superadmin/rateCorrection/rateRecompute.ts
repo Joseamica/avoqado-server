@@ -1,4 +1,8 @@
 import { TransactionCardType } from '@prisma/client'
+import { proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
+
+/** `TransactionCost.profitMargin` es numeric(5,4): un margen mayor no cabe y tiraba la corrección con la tarifa vigente ya cambiada. */
+const MARGEN_TOPE = 9.9999
 
 /** Minimal shape of a VenuePricingStructure / ProviderCostStructure row (Decimal-or-number tolerant). */
 export interface RateStructureLike {
@@ -78,11 +82,12 @@ export function recomputeEconomics(input: RecomputeInput): RecomputeResult {
   }
   const providerCostAmount = amount * providerRate
 
-  const feeAmount = venueChargeAmount + venueFixedFee
-  const netAmount = amount - feeAmount
+  // Al centavo y juntos el importe, como los guarda `createTransactionCost`: por separado, $2.625 y $22.375 sumaban $25.01.
+  const { fee: feeAmount, net: netAmount } = proyectarComisionYNeto(amount, venueChargeAmount, venueFixedFee)
+  const cargo = venueChargeAmount + venueFixedFee
   const totalProviderCost = providerCostAmount + providerFixedFee
-  const grossProfit = feeAmount - totalProviderCost
-  const profitMargin = feeAmount !== 0 ? grossProfit / feeAmount : 0
+  const grossProfit = cargo - totalProviderCost
+  const profitMargin = cargo !== 0 ? Math.max(-MARGEN_TOPE, Math.min(MARGEN_TOPE, grossProfit / cargo)) : 0
 
   return {
     venueRate,
