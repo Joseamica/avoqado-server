@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { NotFoundError } from '@/errors/AppError'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
 
 /**
  * Primitivas de reserva de clase compartidas por el widget público, el dashboard y el conector de pases.
@@ -36,6 +36,56 @@ export async function lockClassSession(
   `
   if (rows.length === 0) throw new NotFoundError(notFoundMessage)
   return rows[0]
+}
+
+/** Los lugares que el mapa del servicio ofrece hoy, con el nombre que se ve en cada uno (vacío = sin mapa). */
+export function lugaresDelMapa(layoutConfig: unknown): Map<string, string> {
+  const spots = (layoutConfig as { spots?: { id: string; label?: string; enabled: boolean }[] } | null)?.spots ?? []
+  return new Map(spots.filter(s => s.enabled).map(s => [s.id, s.label || s.id]))
+}
+
+/**
+ * hz:02940462:D2: cuántas personas caben en línea o por un pase. Con mapa, nunca más que sus lugares: al quitarle una fila, las clases ya
+ * programadas conservan su cupo escrito, y sin esto seguían ofreciendo lugares que ya no existen. Recepción sí decide con el cupo escrito.
+ */
+export function cupoConMapa(capacity: number, layoutConfig: unknown): number {
+  const lugares = lugaresDelMapa(layoutConfig).size
+  return lugares > 0 ? Math.min(capacity, lugares) : capacity
+}
+
+type LugaresPedidos = { classSessionId: string; mapa: Map<string, string>; spotIds: string[]; menosLaReserva?: string }
+
+/** De esos lugares, los que ya tiene otra reserva o el mapa ya no ofrece. Llamar bajo el candado de la clase. */
+export async function lugaresNoDisponibles(tx: Prisma.TransactionClient, p: LugaresPedidos): Promise<string[]> {
+  const reservas = await tx.reservation.findMany({
+    where: {
+      classSessionId: p.classSessionId,
+      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+      spotIds: { hasSome: p.spotIds },
+      ...(p.menosLaReserva ? { id: { not: p.menosLaReserva } } : {}),
+    },
+    select: { spotIds: true },
+    take: p.spotIds.length, // cada lugar lo tiene a lo más una reserva
+  })
+  const ocupados = new Set(reservas.flatMap(r => r.spotIds))
+  return [...new Set(p.spotIds.filter(id => !p.mapa.has(id) || ocupados.has(id)))]
+}
+
+/**
+ * Los rechaza con 409 `SPOTS_TAKEN`. Un lugar que la dueña quitó con la pantalla abierta va igual que uno ocupado: la página de reservas ya
+ * sabe regresar al mapa sin él.
+ */
+export async function exigirLugaresLibres(tx: Prisma.TransactionClient, p: LugaresPedidos): Promise<void> {
+  const takenSpotIds = await lugaresNoDisponibles(tx, p)
+  if (takenSpotIds.length === 0) return
+  const nombres = takenSpotIds.flatMap(id => p.mapa.get(id) ?? [])
+  const mensaje =
+    nombres.length < takenSpotIds.length
+      ? 'Un lugar que elegiste ya no está en el mapa: elige otro.'
+      : nombres.length === 1
+        ? `El lugar ${nombres[0]} ya está ocupado: elige otro.`
+        : `Los lugares ${nombres.join(', ')} ya están ocupados: elige otros.`
+  throw new ConflictError(mensaje, 'SPOTS_TAKEN', { takenSpotIds })
 }
 
 /** Lugares ocupados por reservas activas (PENDING, CONFIRMED, CHECKED_IN). Llamar bajo el candado de la sesión. */

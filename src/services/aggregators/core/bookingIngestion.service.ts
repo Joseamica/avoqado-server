@@ -6,7 +6,13 @@ import { NotFoundError } from '@/errors/AppError'
 import { withSerializableRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { generateConfirmationCode } from '@/services/dashboard/reservation.dashboard.service'
-import { LockedClassSession, lockClassSession, sumOccupiedSeats, sumPassSeats } from '@/services/reservation/classBooking.service'
+import {
+  cupoConMapa,
+  LockedClassSession,
+  lockClassSession,
+  sumOccupiedSeats,
+  sumPassSeats,
+} from '@/services/reservation/classBooking.service'
 import { resolvePassCap } from './capacityRules'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { resolvePassCustomer } from './customerIdentity.service'
@@ -143,10 +149,11 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, match: Ma
   // segundos en el proveedor. Igual si ya no es una clase: un evento no se reserva en línea. Corre dentro de la misma transacción SERIALIZABLE que la aceptación (y que el desligue).
   const linked = await tx.aggregatorProductLink.findFirst({
     where: { connectionId: conn.id, productId: session.productId, active: true, product: { type: 'CLASS' } },
-    select: { id: true },
+    select: { product: { select: { layoutConfig: true } } },
   })
   if (!linked) return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')
 
+  const capacity = cupoConMapa(session.capacity, linked.product.layoutConfig)
   const occupied = await sumOccupiedSeats(tx, session.id)
   const passOccupied = await sumPassSeats(tx, session.id)
   const rules = await tx.aggregatorCapacityRule.findMany({
@@ -161,11 +168,11 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, match: Ma
   const [hh, mm] = formatInTimeZone(session.startsAt, tz, 'HH:mm').split(':').map(Number)
   const cap = resolvePassCap(rules, {
     id: session.id,
-    capacity: session.capacity,
+    capacity,
     localWeekday: Number(formatInTimeZone(session.startsAt, tz, 'i')) % 7, // ISO 1=lunes … 7=domingo ⇒ 0=domingo
     localStartMinute: hh * 60 + mm,
   })
-  if (occupied + 1 > session.capacity || passOccupied + 1 > cap) return denyTx(tx, conn, ev, session.id, 'CLASS_FULL')
+  if (occupied + 1 > capacity || passOccupied + 1 > cap) return denyTx(tx, conn, ev, session.id, 'CLASS_FULL')
 
   const { customerId } = await resolvePassCustomer(tx, {
     venueId: conn.venueId,

@@ -108,7 +108,15 @@ import {
   salonAlCambiar,
   sinMesa,
 } from '@/services/reservation/salonDeMesas'
-import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
+import {
+  cupoConMapa,
+  exigirLugaresLibres,
+  huellaDelCambio,
+  lockClassSession,
+  lugaresDelMapa,
+  lugaresNoDisponibles,
+  sumOccupiedSeats,
+} from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
@@ -3562,6 +3570,11 @@ export async function rescheduleClassReservation(args: {
         throw new BadRequestError('Solo puedes cambiar a otra clase del mismo servicio. Para otro servicio, cancela y reserva de nuevo.')
       }
 
+      const servicio = await tx.product.findFirst({ where: { id: newSession.productId, venueId }, select: { layoutConfig: true } })
+      // Mapa prendido = el servicio tiene al menos un lugar prendido.
+      const mapa = lugaresDelMapa(servicio?.layoutConfig)
+      const conMapa = mapa.size > 0
+
       // Cupo: la clienta, como al reservar en línea (anticipación y cupo en línea del negocio); recepción, el cupo completo.
       let capacidad = newSession.capacity
       if (esClienta) {
@@ -3576,7 +3589,9 @@ export async function rescheduleClassReservation(args: {
         if (bloqueo) throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
         const settings = await getReservationSettings(venueId, tx)
         enforceBookingWindow(newSession.startsAt, settings.scheduling)
-        capacidad = Math.floor((newSession.capacity * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100)
+        capacidad = Math.floor(
+          (cupoConMapa(newSession.capacity, servicio?.layoutConfig) * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100,
+        )
       }
       const ocupados = await sumOccupiedSeats(tx, newClassSessionId)
       if (ocupados + reservation.partySize > capacidad) {
@@ -3588,30 +3603,9 @@ export async function rescheduleClassReservation(args: {
         )
       }
 
-      // Lugares. Mapa prendido = el servicio tiene al menos un lugar prendido; con el mapa apagado no hay lugares y lo que llegue de
-      // una pantalla vieja no se guarda (Codex r1 #4).
-      const enabledSpotIds = await lugaresPrendidos(tx, venueId, reservation.productId)
-      const conMapa = enabledSpotIds.size > 0
-      const tomadosEnLaNueva = async (ids: string[]) =>
-        (
-          await tx.reservation.findMany({
-            where: { classSessionId: newClassSessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }, spotIds: { hasSome: ids } },
-            select: { spotIds: true },
-            take: ids.length, // cada lugar lo tiene a lo más una reserva
-          })
-        )
-          .flatMap(r => r.spotIds)
-          .filter(id => ids.includes(id))
+      // Lugares. Con el mapa apagado no hay lugares y lo que llegue de una pantalla vieja no se guarda (Codex r1 #4).
       if (requestedSpotIds.length > 0 && conMapa) {
-        for (const spotId of requestedSpotIds) {
-          if (!enabledSpotIds.has(spotId)) throw new BadRequestError(`Lugar "${spotId}" no es válido`)
-        }
-        const tomados = await tomadosEnLaNueva(requestedSpotIds)
-        if (tomados.length > 0) {
-          throw new ConflictError(`Los lugares ${[...new Set(tomados)].join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
-            takenSpotIds: [...new Set(tomados)],
-          })
-        }
+        await exigirLugaresLibres(tx, { classSessionId: newClassSessionId, mapa, spotIds: requestedSpotIds })
       }
 
       // D679 (C4): con un Ilimitado, la clase nueva cumple las reglas del pase (1 lugar, vigente, sin otro lugar suyo ahí). Va antes de
@@ -3653,9 +3647,8 @@ export async function rescheduleClassReservation(args: {
       let spotIds: string[] = conMapa ? requestedSpotIds : []
       if (requestedSpotIds.length === 0 && conMapa) {
         const kept = reservation.spotIds
-        const usable =
-          kept.length === reservation.partySize && new Set(kept).size === kept.length && kept.every(id => enabledSpotIds.has(id))
-        if (!usable || (await tomadosEnLaNueva(kept)).length > 0) {
+        const usable = kept.length === reservation.partySize && new Set(kept).size === kept.length
+        if (!usable || (await lugaresNoDisponibles(tx, { classSessionId: newClassSessionId, mapa, spotIds: kept })).length > 0) {
           const n = reservation.partySize
           throw new BadRequestError(`Elige ${n} ${n === 1 ? 'lugar' : 'lugares'} en la nueva clase.`, 'SPOT_SELECTION_REQUIRED')
         }
@@ -3870,14 +3863,6 @@ async function llaveQueChoco(err: unknown, venueId: string, reservationId: strin
     return { nueva: duena, vieja: vista, repetido: true }
   }
   throw llaveUsada()
-}
-
-/** Los lugares que el mapa del servicio ofrece hoy (vacío = mapa apagado). */
-async function lugaresPrendidos(tx: Prisma.TransactionClient, venueId: string, productId: string | null): Promise<Set<string>> {
-  if (!productId) return new Set()
-  const product = await tx.product.findFirst({ where: { id: productId, venueId }, select: { layoutConfig: true } })
-  const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
-  return new Set((layout?.spots ?? []).filter(s => s.enabled).map(s => s.id))
 }
 
 /**

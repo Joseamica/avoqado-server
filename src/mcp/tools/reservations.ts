@@ -87,7 +87,8 @@ import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/sta
 import { getProductStaff, replaceProductStaff, profesionistasActivos } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
 import AppError, { NotFoundError } from '@/errors/AppError'
-import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
+import { cambiarLugarEnLaClase } from '@/services/reservation/cambiarLugar.service'
+import { huellaDelCambio, horaDeLaHuella, lugaresDelMapa } from '@/services/reservation/classBooking.service'
 
 export const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -971,6 +972,67 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           })
         }
         return text(reservationToolError(err))
+      }
+    },
+  )
+
+  // hz:02940462:D1: otro lugar en la MISMA clase (como «Cambiar lugar» del panel). Un paso: no avisa a nadie, no mueve dinero y se deshace igual.
+  server.tool(
+    'change_reservation_seat',
+    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    {
+      venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
+      confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
+      seats: z.array(z.string().trim().min(1).max(64)).min(1).max(100).describe('New seat names as shown on the map, one per person'),
+    },
+    async ({ venueId, confirmationCode, seats }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('reservations:update', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true, spotIds: true, product: { select: { layoutConfig: true } } },
+      })
+      if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      if (!reservation.classSessionId) return text({ ok: false, error: 'Esta es una cita, no una clase: no tiene lugar en un mapa.' })
+      const mapa = [...lugaresDelMapa(reservation.product?.layoutConfig)]
+      const nombres = (ids: string[]) => ids.map(id => mapa.find(([suyo]) => suyo === id)?.[1] ?? id)
+      const libres = async () => {
+        const otras = await prisma.reservation.findMany({
+          where: { classSessionId: reservation.classSessionId, status: { in: OCCUPYING_STATUSES } },
+          select: { spotIds: true },
+          take: 500,
+        })
+        const ocupados = new Set(otras.flatMap(r => r.spotIds))
+        return mapa.filter(([id]) => !ocupados.has(id)).map(([, nombre]) => nombre)
+      }
+      if (mapa.length === 0) return text({ ok: false, code: 'CLASS_WITHOUT_MAP', error: 'Esa clase no tiene mapa de lugares.' })
+      // Dos lugares con el mismo nombre no se adivinan.
+      const elegidos = seats.map(nombre => mapa.filter(([, suyo]) => suyo.toLowerCase() === nombre.toLowerCase()))
+      const mal = seats.filter((_, i) => elegidos[i].length !== 1)
+      if (mal.length > 0) {
+        return text({
+          ok: false,
+          code: 'SEAT_NOT_FOUND',
+          error: `No hay un solo lugar con ese nombre en el mapa: ${mal.join(', ')}.`,
+          freeSeats: await libres(),
+        })
+      }
+      try {
+        const hecho = await cambiarLugarEnLaClase({
+          venueId: reservation.venueId,
+          reservationId: reservation.id,
+          spotIds: elegidos.map(([[id]]) => id),
+          previousSpotIds: reservation.spotIds,
+          staffId: scope.staffId,
+          procedencia: await mcpProvenance(scope),
+        })
+        return text({ ok: true, confirmationCode, previousSeats: nombres(hecho.previousSpotIds), seats: nombres(hecho.spotIds) })
+      } catch (err) {
+        const deSiempre = reservationToolError(err)
+        return text((err as { code?: string }).code === 'SPOTS_TAKEN' ? { ...deSiempre, freeSeats: await libres() } : deSiempre)
       }
     },
   )

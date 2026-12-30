@@ -81,7 +81,13 @@ import {
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
-import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
+import {
+  cupoConMapa,
+  exigirLugaresLibres,
+  lockClassSession,
+  lugaresDelMapa,
+  sumOccupiedSeats,
+} from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
   exigirCreditoDeLosServicios,
@@ -859,7 +865,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
           },
         },
         include: {
-          product: { select: { id: true, name: true, imageUrl: true } },
+          product: { select: { id: true, name: true, imageUrl: true, layoutConfig: true } },
           assignedStaff: { select: { firstName: true, lastName: true, photoUrl: true } },
           reservations: {
             where: { status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
@@ -877,7 +883,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 
       const slots = sessionsInHours.map(session => {
         const enrolled = session.reservations.reduce((sum, r) => sum + r.partySize, 0)
-        const effectiveCapacity = Math.floor((session.capacity * onlinePercent) / 100)
+        const effectiveCapacity = Math.floor((cupoConMapa(session.capacity, session.product.layoutConfig) * onlinePercent) / 100)
         const remaining = Math.max(0, effectiveCapacity - enrolled)
         const takenSpotIds: string[] = []
         for (const r of session.reservations) {
@@ -2778,7 +2784,7 @@ export async function createClassReservation(
 
       // Sum enrolled from active reservations (under the ClassSession lock + SERIALIZABLE)
       const enrolled = await sumOccupiedSeats(tx, body.classSessionId)
-      const effectiveCapacity = Math.floor((session.capacity * onlinePercent) / 100)
+      const effectiveCapacity = Math.floor((cupoConMapa(session.capacity, product.layoutConfig) * onlinePercent) / 100)
 
       if (enrolled + requestedPartySize > effectiveCapacity) {
         const available = Math.max(0, effectiveCapacity - enrolled)
@@ -2789,32 +2795,10 @@ export async function createClassReservation(
         )
       }
 
-      // Validate spotIds against product layout (if layout exists and spots were selected)
-      if (requestedSpotIds.length > 0 && product.layoutConfig) {
-        const layout = product.layoutConfig as { spots?: { id: string; enabled: boolean }[] }
-        const validSpotIds = new Set((layout.spots ?? []).filter(s => s.enabled).map(s => s.id))
-
-        for (const spotId of requestedSpotIds) {
-          if (!validSpotIds.has(spotId)) {
-            throw new BadRequestError(`Lugar "${spotId}" no es válido`)
-          }
-        }
-
-        // Check that requested spots are not already taken
-        const takenReservations = await tx.reservation.findMany({
-          where: {
-            classSessionId: body.classSessionId,
-            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-            spotIds: { hasSome: requestedSpotIds },
-          },
-          select: { spotIds: true },
-        })
-        if (takenReservations.length > 0) {
-          const takenIds = takenReservations.flatMap(r => r.spotIds).filter(id => requestedSpotIds.includes(id))
-          throw new ConflictError(`Los lugares ${takenIds.join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
-            takenSpotIds: [...new Set(takenIds)],
-          })
-        }
+      // Con el mapa apagado no hay lugares: el que traiga una página abierta desde antes no se guarda (hz:02940462:D2).
+      const mapa = lugaresDelMapa(product.layoutConfig)
+      if (requestedSpotIds.length > 0 && mapa.size > 0) {
+        await exigirLugaresLibres(tx, { classSessionId: body.classSessionId, mapa, spotIds: requestedSpotIds })
       }
 
       // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
@@ -2880,7 +2864,7 @@ export async function createClassReservation(
           guestPhone: body.guestPhone,
           guestEmail: body.guestEmail ?? null,
           partySize: requestedPartySize,
-          spotIds: requestedSpotIds,
+          spotIds: mapa.size > 0 ? requestedSpotIds : [],
           // La nota es del negocio (notas internas); la clienta sólo ve su propio texto (hz:cf6cbc51:D7).
           specialRequests: body.specialRequests ?? null,
           internalNotes: ownerAtVenueNote,
