@@ -604,6 +604,10 @@ describe('importar el menú: el precio de los extras', () => {
 
     await importMenu(x.venueId, archivo('replace', taza), SERVICIO)
     expect(await suyos()).toEqual(['Acabado', 'Color'])
+    // Igual si la taza estaba archivada y el archivo la regresa (Codex r10 #3).
+    await prisma.product.updateMany({ where: { venueId: x.venueId, sku: 'A' }, data: { deletedAt: new Date(), active: false } })
+    await importMenu(x.venueId, archivo('replace', taza), SERVICIO)
+    expect(await suyos()).toEqual(['Acabado', 'Color'])
     // Con opciones otra vez, la falta de «Color» en la fila de la taza sí lo quita; y una fila sin grupos, los deja sin ninguno.
     await importMenu(
       x.venueId,
@@ -696,15 +700,23 @@ describe('importar el menú: el precio de los extras', () => {
     await importar(x, '', producto('A', [{ name: 'Mediano', price: 10.005 }]))
   })
 
-  it('🔴 «reemplazar» con un grupo sin ningún modificador no apaga los que tiene: lo dice (Codex r2 #4)', async () => {
-    const x = await negocio()
-    await importar(x, '', producto('A', [{ name: 'Mediano', price: 15 }]))
-    await expect(importMenu(x.venueId, archivo('replace', producto('A', [])), SERVICIO)).rejects.toMatchObject({
-      statusCode: 400,
-      message: expect.stringContaining('El grupo «Tamaño» de «Producto A» (SKU A) no trae ningún modificador'),
-    })
-    expect(await precios(x)).toEqual({ Mediano: 15 })
-  })
+  it.each(['merge', 'replace'] as const)(
+    '🔴 un grupo sin ningún modificador en la fila no entra y lo dice (%s: un panel viejo sí lo deja pasar; Codex r2 #4, r10 #2)',
+    async mode => {
+      const x = await negocio()
+      const [conTamano] = producto('A', [{ name: 'Mediano', price: 15 }]).modifierGroups
+      await importar(x, '', {
+        ...producto('A', [{ name: 'Azul', price: 1 }], 'Color'),
+        modifierGroups: [conTamano, ...producto('A', [{ name: 'Azul', price: 1 }], 'Color').modifierGroups],
+      })
+      await expect(importMenu(x.venueId, archivo(mode, producto('A', [])), SERVICIO)).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining('El grupo «Tamaño» de «Producto A» (SKU A) no trae ningún modificador'),
+      })
+      expect(await precios(x)).toEqual({ Mediano: 15, Azul: 1 })
+      expect(await prisma.productModifierGroup.count({ where: { product: { venueId: x.venueId } } })).toBe(2)
+    },
+  )
 
   it('con otro nombre de grupo, cada producto lleva su precio', async () => {
     const x = await negocio()

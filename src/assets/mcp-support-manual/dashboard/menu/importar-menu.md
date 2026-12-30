@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:import
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1f6534a5b1ca60b3c6d3f7f2defd98227c65f3d5
+sourceRef: 124e92f2b98973b0881c47c170e309b1096d14fc
 browserTested: 2026-12-29
 keywords:
   - importar menu
@@ -66,7 +66,7 @@ El nombre de esta sección cambia según tu giro, por ejemplo *Menú* o *Catálo
 - «Tienes 2 grupos de modificadores que se llaman «Tamaño» y no sabemos cuál lleva …»: ese producto todavía no usa ninguno de los dos. En *Grupos Modificadores*, ponle otro nombre a cada uno y usa en tu archivo el que le toca.
 - «Tu archivo sólo trae una de las dos columnas de modificadores»: toca *Revisar Columnas* y asigna *Grupos de Modificadores* y *Modificadores*, o ninguna de las dos.
 - «… sólo está en una de las dos columnas de modificadores», «está dos veces» o «no trae ningún modificador»: en cada fila, *Grupos de Modificadores* y *Modificadores* llevan los mismos grupos, una vez cada uno y con sus opciones.
-- «Mientras revisabas, alguien cambió…»: otra persona movió un precio o qué productos usan ese grupo. No se guardó nada: revisa lo que dice ahora y vuelve a tocar el botón.
-- «No se importó el menú de …»: saliste de la página mientras se importaba y faltó confirmar los precios de tus modificadores. No se guardó nada: importa el archivo otra vez y revisa la lista.
+- «Mientras revisabas, alguien cambió…»: la lista que viste ya no es la misma, porque otra persona movió un precio o ahora lo usan otros productos. No se guardó nada: revisa lo que dice ahora y vuelve a tocar el botón.
+- «No se importó el menú de …»: saliste de la página mientras se importaba, y antes de guardar hay que revisar los precios de tus modificadores. No se guardó nada: importa el archivo otra vez.
 - «El SKU «…» está repetido»: dos renglones traen el mismo; cada producto lleva el suyo.
 - «Le faltan o le sobran columnas»: casi siempre es una coma dentro de un texto. Guárdalo otra vez como CSV desde Excel, que le pone comillas.

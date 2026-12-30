@@ -2944,7 +2944,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // Cada producto, una vez: con el mismo SKU en dos filas quedaban opciones de la que perdía (hz:2cf27d4c:D2, Codex r9 #2). El panel ya no lo deja.
   const skus = new Set<string>()
   for (const { sku } of data.categories.flatMap(c => c.products)) {
-    if (skus.has(sku))
+    // Vacío no es un SKU repetido: a esas tallas se les genera el suyo (Codex r10 #4).
+    if (sku && skus.has(sku))
       throw new AppError(
         `El SKU «${boundedGovernanceDiagnosticSku(sku).sku}» está en dos productos de tu archivo: cada producto lleva el suyo. No se guardó nada.`,
         400,
@@ -2975,11 +2976,14 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   const pedidas = new Map<string, OpcionPedida>()
   const modificadoresMalos = new Set<string>()
   const donde = (p: FilaImport) => `«${p.name}» (SKU ${boundedGovernanceDiagnosticSku(p.sku).sku})`
-  if (data.mode === 'replace')
-    for (const p of data.categories.flatMap(c => c.products))
-      for (const grupo of p.modifierGroups ?? [])
-        if (grupo.modifiers.length === 0)
-          modificadoresMalos.add(`El grupo «${grupo.name}» de ${donde(p)} no trae ningún modificador: se apagarían los que ya tiene`)
+  // Una fila a medias (el grupo sin sus modificadores) no entra en ningún modo; el panel viejo sí la mandaba (Codex r2 #4, r10 #2). La de una
+  // familia no: sus modificadores son los del padre y se rechaza sola, con su motivo.
+  for (const p of data.categories.flatMap(c => c.products).filter(p => !(conFamilias && p.family)))
+    for (const grupo of p.modifierGroups ?? [])
+      if (grupo.modifiers.length === 0)
+        modificadoresMalos.add(
+          `El grupo «${grupo.name}» de ${donde(p)} no trae ningún modificador: escríbelos o quita el grupo de esa fila`,
+        )
   if (modificadoresMalos.size) throw modificadoresRechazados(modificadoresMalos)
 
   const importacion = prisma.$transaction(
@@ -3159,12 +3163,15 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         )
 
         // Product-modifier links — only LOOSE products' (variants keep their parent's; rondas 2-3, N1). Not the one with a
-        // family's group that has no options: the file could not bring it, so its absence says nothing (hz:2cf27d4c:D2, Codex r8 #3). After
-        // archiving, so uploading the same file twice leaves the same links (r9 #1).
+        // family's group that has no options: the file could not bring it, so its absence says nothing (hz:2cf27d4c:D2, Codex r8 #3). Only
+        // for the products the file brings (also an archived one that comes back, r10 #3): uploading it twice leaves the same links (r9 #1).
         await tx.productModifierGroup.deleteMany({
           where: {
             product: { venueId, productGroupId: null },
-            NOT: { product: { deletedAt: null }, group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia } },
+            NOT: {
+              product: { sku: { in: incomingProducts.map(entry => entry.product.sku) } },
+              group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia },
+            },
           },
         })
 
@@ -3598,7 +3605,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       }
 
       // hz:2cf27d4c:D2: ya con todo escrito (también las tallas nuevas), ¿es justo lo que la persona aceptó: los mismos precios, en los mismos
-      // productos, ni uno más ni uno menos? Si no, se deshace todo y va la lista COMPLETA de ahora con su marca.
+      // productos, ni uno más ni uno menos? Si no, se deshace todo y va la lista COMPLETA de ahora con su marca. Se compara cómo QUEDA, no qué
+      // se movió en medio: si alguien le quitó a un producto un grupo que el archivo le pone, es lo mismo que haberlo quitado antes de importar.
       if (vista !== undefined) {
         const usos = new Map<string, { productos: number; cuales: string }>()
         for (const { groupId } of preciosCambiados.values())

@@ -222,6 +222,14 @@ describe('importMenu arma familias (V8)', () => {
     ])
   })
 
+  it('hz:2cf27d4c:D2: dos tallas con el SKU en blanco no son un SKU repetido: a cada una se le genera el suyo (Codex r10 #4)', async () => {
+    const n = await negocio()
+    await importMenu(n.venueId, archivo(n, [talla(' ', 'S'), talla('  ', 'M')]), n.actor)
+    const [g] = await familias(n)
+    expect(g.products.map(p => p.sku)).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)])
+    expect(new Set(g.products.map(p => p.sku)).size).toBe(2)
+  })
+
   it('sin la función quedan sueltas', async () => {
     const n = await negocio(false)
     const r = await importMenu(n.venueId, archivo(n, [talla('PL-S', 'S'), talla('PL-M', 'M')]), n.actor)
