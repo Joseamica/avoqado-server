@@ -1146,7 +1146,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/por-que-una-receta-no-descuenta": {
-      "sha256": "5c97b811a2a5f19e67fce424dea87a26773d067e3e2b648fc13fcd647e9a9f96",
+      "sha256": "d77bc297bd2785a97b4672f5eb5e7b0c709f6bae6e0f1de5619f6c2384707373",
       "requiredPermissions": [
         "menu:read"
       ],

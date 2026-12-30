@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d6b5bd7803a156a3e3f0fd862298be7ece211ef7",
+  "sourceRef": "78d0b9e0f6286df31237f5774b9ace49fc946548",
   "version": "main",
   "pasos": [
     {
@@ -248,17 +248,17 @@
     {
       "ruta": "Problema: título",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 986
+      "linea": 988
     },
     {
       "ruta": "Problema: aviso del diálogo",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 987
+      "linea": 989
     },
     {
       "ruta": "Problema: botón",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 988
+      "linea": 990
     },
     {
       "ruta": "Problema: al cambiar a receta deja de contar por cantidad y su historial se conserva",
