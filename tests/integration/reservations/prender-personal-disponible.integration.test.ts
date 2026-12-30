@@ -28,6 +28,7 @@ const cita = (codigo: string, startsAt: Date, extra: Record<string, unknown> = {
       status: 'CONFIRMED',
       startsAt,
       endsAt: new Date(startsAt.getTime() + 3_600_000),
+      blockedEndsAt: new Date(startsAt.getTime() + 3_600_000),
       duration: 60,
       productId: servicios[0],
       productIds: [servicios[0]],
