@@ -2827,7 +2827,8 @@ type OpcionPedida = {
   veces: number
 }
 
-const hastaCuantas = (tope?: number | null) => (tope ? `hasta ${tope} ${tope === 1 ? 'vez' : 'veces'}` : 'sin tope')
+const hastaCuantas = (tope?: number | null) =>
+  tope ? `hasta ${tope} ${tope === 1 ? 'vez' : 'veces'}` : tope === null ? 'sin tope' : 'sin decir cuántas veces'
 
 /** Lo que «combinar» le cambiaría de precio a un modificador que ya existe (hz:2cf27d4c:D2). */
 type PrecioPorConfirmar = { id: string; grupo: string; extra: string; precio: number; precioDelArchivo: number; productos: number }
@@ -3525,7 +3526,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     `«${name}» del grupo «${groupData.name}» cuesta $${ya.precio.toFixed(2)} en ${ya.donde} y ` +
                       `$${price.toFixed(2)} en ${donde(productData)}: deja un solo precio, o ponle otro nombre al grupo en uno de los dos`,
                   )
-                else if (antes.si && aqui.si && ya.maxQuantity !== maxQuantity)
+                else if (antes.si === aqui.si && ya.maxQuantity !== maxQuantity)
                   modificadoresMalos.add(
                     `«${name}» del grupo «${groupData.name}» se puede repetir ${hastaCuantas(ya.maxQuantity)} en ${ya.donde} y ` +
                       `${hastaCuantas(maxQuantity)} en ${donde(productData)}: escríbelo igual en los dos, o ponle otro nombre al grupo en uno`,

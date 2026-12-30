@@ -93,6 +93,9 @@ it.each([
     { allowRepeat: true, maxQuantity: null },
     /hasta 2 veces.*sin tope/,
   ],
+  // Codex r2 #1: por la API se puede mandar el tope sin la marca.
+  ['un tope distinto sin la marca', { maxQuantity: 1 }, { maxQuantity: 3 }, /«Papa» del grupo «Rellenos».*hasta 1 vez .*hasta 3 veces/],
+  ['tope en uno y nada en el otro', { maxQuantity: 1 }, {}, /hasta 1 vez .*sin decir cuántas veces/],
   [
     'uno se repite y el otro no',
     { allowRepeat: true, maxQuantity: 2 },
