@@ -2941,6 +2941,16 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   // El SKU de una fila de familia se guarda recortado (allocateSkus); si se buscara crudo, re-importar el mismo archivo no encontraría
   // la talla y diría «ya lo usa otro producto». Se recorta aquí, antes de cualquier búsqueda (Task 5, revisión). Edita la fila en su lugar.
   if (conFamilias) for (const p of filasConFamilia) p.sku = p.sku.trim()
+  // Cada producto, una vez: con el mismo SKU en dos filas quedaban opciones de la que perdía (hz:2cf27d4c:D2, Codex r9 #2). El panel ya no lo deja.
+  const skus = new Set<string>()
+  for (const { sku } of data.categories.flatMap(c => c.products)) {
+    if (skus.has(sku))
+      throw new AppError(
+        `El SKU «${boundedGovernanceDiagnosticSku(sku).sku}» está en dos productos de tu archivo: cada producto lleva el suyo. No se guardó nada.`,
+        400,
+      )
+    skus.add(sku)
+  }
   // Marca (hz:5fad4f26:D18): sólo las filas que la traen (un archivo sin la columna no lee nada más). Se resuelve DENTRO de la
   // transacción, después de la guardia del catálogo que bloquea el negocio (Codex D18 #4): ver `marcasDeLaImportacion` abajo.
   const filasConMarca = data.categories.flatMap(c => c.products).filter(p => p.brand !== undefined)
@@ -3129,15 +3139,6 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
         ).map(g => g.id)
         const familiaVivaOQueVuelve: Prisma.ProductGroupWhereInput = { OR: [{ deletedAt: null }, { id: { in: revivir } }] }
 
-        // 1. Remove product-modifier links first — only LOOSE products' (variants keep their parent's; rondas 2-3, N1). Not the one with a
-        //    family's group that has no options: the file could not bring it, so its absence says nothing (hz:2cf27d4c:D2, Codex r8 #3).
-        await tx.productModifierGroup.deleteMany({
-          where: {
-            product: { venueId, productGroupId: null },
-            NOT: { product: { deletedAt: null }, group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia } },
-          },
-        })
-
         // 2-3. Modifiers and groups (plan 5, P5-R15; D16, founder 9-nov, A): none is deleted. They are turned OFF with all their
         //      extras: deleting would cascade a live payment link's paid extra away, unlink a recipe, drop price history and reject
         //      an offline sale that still carries the extra. Lock the venue's groups and extras FIRST (after the Venue fence), so a
@@ -3156,6 +3157,16 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           actor.type === 'HUMAN' ? actor.staffId : null,
           familiasArchivadas,
         )
+
+        // Product-modifier links — only LOOSE products' (variants keep their parent's; rondas 2-3, N1). Not the one with a
+        // family's group that has no options: the file could not bring it, so its absence says nothing (hz:2cf27d4c:D2, Codex r8 #3). After
+        // archiving, so uploading the same file twice leaves the same links (r9 #1).
+        await tx.productModifierGroup.deleteMany({
+          where: {
+            product: { venueId, productGroupId: null },
+            NOT: { product: { deletedAt: null }, group: { active: true, modifiers: { none: { active: true } }, ...usadoPorFamilia } },
+          },
+        })
 
         // 5. Menu structure. Categories (D4): the ones with no product at all are deleted; the rest keep archived products
         //    (`Product.categoryId` is RESTRICT) and are turned OFF — the loop below turns back ON the ones the file brings.
@@ -3459,7 +3470,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
               // Sus opciones: aquí sólo se juntan
               const enEstaFila = new Map<string, number>()
-              for (const { name, price } of groupData.modifiers) {
+              for (const { name, price: delArchivo } of groupData.modifiers) {
+                const price = new Prisma.Decimal(delArchivo).toDecimalPlaces(2).toNumber() // como lo guarda la base
                 const clave = JSON.stringify([modifierGroup.id, name.trim()])
                 const veces = (enEstaFila.get(clave) ?? 0) + 1
                 enEstaFila.set(clave, veces)
@@ -3549,8 +3561,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       }
 
       // hz:2cf27d4c:D2 (Codex r4 #4, r5 #1, r6 #3): el archivo dice qué grupos lleva cada producto, y los demás se quitan. Al final, ya con las
-      // opciones que puso cualquier fila: un grupo que SIGUE sin ninguna no cabe en el archivo, su falta no dice nada y se queda. Con el
-      // producto en dos filas manda la última, en los dos modos (Codex r7 #4).
+      // opciones que puso cualquier fila: un grupo que SIGUE sin ninguna no cabe en el archivo, su falta no dice nada y se queda.
       if (gruposDeLaFila.size) {
         const quedan = [...gruposDeLaFila].flatMap(([productId, groupIds]) => groupIds.map(groupId => ({ productId, groupId })))
         await tx.$executeRaw`

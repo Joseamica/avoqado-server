@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:import
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1156fb4ed20f164cc06d02959e89df80775d1a23
+sourceRef: 1f6534a5b1ca60b3c6d3f7f2defd98227c65f3d5
 browserTested: 2026-12-29
 keywords:
   - importar menu
@@ -56,6 +56,7 @@ El nombre de esta sección cambia según tu giro, por ejemplo *Menú* o *Catálo
 - Las existencias no se importan. Cámbialas en *Inventario*.
 - *Reemplazar Todo* apagado: los productos que no vengan en tu archivo se quedan. Encendido: se quitan esos productos y modificadores, y se borran tus menús con sus horarios. No se puede deshacer, y ahí no pregunta por los precios de los modificadores: quedan los de tu archivo.
 - Un producto con variantes (tallas, colores) conserva sus modificadores: los que pongas en sus filas no se guardan. Cámbialos en *Productos*. Pero si otro producto de tu archivo usa ese mismo grupo, toman su precio.
+- Con *Reemplazar Todo*, un grupo que también usa un producto con variantes conserva todos sus modificadores en todos los productos que lo llevan, aunque no vengan en tu archivo. Quítalos en *Grupos Modificadores*.
 
 ## Problemas frecuentes
 
@@ -66,6 +67,6 @@ El nombre de esta sección cambia según tu giro, por ejemplo *Menú* o *Catálo
 - «Tu archivo sólo trae una de las dos columnas de modificadores»: toca *Revisar Columnas* y asigna *Grupos de Modificadores* y *Modificadores*, o ninguna de las dos.
 - «… sólo está en una de las dos columnas de modificadores», «está dos veces» o «no trae ningún modificador»: en cada fila, *Grupos de Modificadores* y *Modificadores* llevan los mismos grupos, una vez cada uno y con sus opciones.
 - «Mientras revisabas, alguien cambió…»: otra persona movió un precio o qué productos usan ese grupo. No se guardó nada: revisa lo que dice ahora y vuelve a tocar el botón.
-- «No se importó tu menú»: saliste de la página mientras se importaba y faltó que confirmaras los precios que cambian. No se guardó nada: importa el archivo otra vez y revisa la lista.
+- «No se importó el menú de …»: saliste de la página mientras se importaba y faltó confirmar los precios de tus modificadores. No se guardó nada: importa el archivo otra vez y revisa la lista.
 - «El SKU «…» está repetido»: dos renglones traen el mismo; cada producto lleva el suyo.
 - «Le faltan o le sobran columnas»: casi siempre es una coma dentro de un texto. Guárdalo otra vez como CSV desde Excel, que le pone comillas.

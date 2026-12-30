@@ -611,6 +611,13 @@ describe('importar el menú: el precio de los extras', () => {
       SERVICIO,
     )
     expect(await suyos()).toEqual([])
+    // El producto que el archivo no trae se archiva sin ese grupo desde la primera vez: subir el archivo dos veces deja lo mismo (Codex r9 #1).
+    await prisma.modifier.updateMany({ where: { group: { venueId: x.venueId, name: 'Color' } }, data: { active: false } })
+    const { id: productId } = await prisma.product.findFirstOrThrow({ where: { venueId: x.venueId, sku: taza.sku } })
+    const { id: groupId } = await prisma.modifierGroup.findFirstOrThrow({ where: { venueId: x.venueId, name: 'Color' } })
+    await prisma.productModifierGroup.create({ data: { productId, groupId } })
+    await importMenu(x.venueId, archivo('replace', producto('C', [mediano])), SERVICIO)
+    expect(await prisma.productModifierGroup.count({ where: { productId } })).toBe(0)
     // limpiarNegocios no conoce familias (ProductGroup → categoría es RESTRICT)
     await prisma.product.deleteMany({ where: { productGroupId: familia.groupId } })
     await prisma.productGroup.delete({ where: { id: familia.groupId } })
@@ -659,28 +666,35 @@ describe('importar el menú: el precio de los extras', () => {
     expect(new Set((await extrasDe(x)).map(e => e.name))).toEqual(new Set(['Chico', 'Mediano', 'Grande']))
   })
 
-  it('🔴 «reemplazar»: con el producto dos veces, la última fila manda también si viene sin grupos (Codex r8 #6)', async () => {
-    const x = await negocio()
-    const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
-    const vinculos = () => prisma.productModifierGroup.count({ where: { product: { venueId: x.venueId } } })
-    await importMenu(x.venueId, archivo('replace', taza, { ...taza, modifierGroups: [] }), SERVICIO)
-    expect(await vinculos()).toBe(0)
-    // «Combinar» con la lista vacía no dice nada: el panel viejo la mandaba así.
-    await importar(x, '', taza)
-    await importMenu(x.venueId, archivo('merge', { ...taza, modifierGroups: [] }), SERVICIO)
-    expect(await vinculos()).toBe(1)
-  })
-
   it.each(['merge', 'replace'] as const)(
-    '🔴 con el producto dos veces en el archivo, manda la última fila (%s, Codex r7 #4)',
+    '🔴 con el mismo SKU en dos filas no se importa nada y lo dice, como el panel (%s, Codex r7 #4, r8 #6, r9 #2 y #4)',
     async mode => {
       const x = await negocio()
-      const filas = [producto('A', [{ name: 'Mate', price: 5 }], 'Acabado'), producto('A', [{ name: 'Rojo', price: 1 }], 'Color')]
-      await importMenu(x.venueId, archivo(mode, ...filas), SERVICIO)
-      const suyos = await prisma.productModifierGroup.findMany({ where: { product: { venueId: x.venueId } }, include: { group: true } })
-      expect(suyos.map(v => v.group.name)).toEqual(['Color'])
+      const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
+      await importar(x, '', taza)
+      const filas = [taza, { ...taza, modifierGroups: undefined! }, producto('B', [{ name: 'Brillo', price: 10 }], 'Acabado')]
+      await expect(importMenu(x.venueId, archivo(mode, ...filas), SERVICIO)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'El SKU «A» está en dos productos de tu archivo: cada producto lleva el suyo. No se guardó nada.',
+      })
+      expect(await precios(x)).toEqual({ Mate: 5 })
     },
   )
+
+  it('en «combinar», una lista de grupos vacía no dice nada: el panel viejo la mandaba así', async () => {
+    const x = await negocio()
+    const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
+    await importar(x, '', taza)
+    await importMenu(x.venueId, archivo('merge', { ...taza, modifierGroups: [] }), SERVICIO)
+    expect(await prisma.productModifierGroup.count({ where: { product: { venueId: x.venueId } } })).toBe(1)
+  })
+
+  it('🔴 un precio con tres decimales (sólo por la API) se guarda redondeado y no vuelve a preguntar por él (Codex r9 #6)', async () => {
+    const x = await negocio()
+    await importar(x, '', producto('A', [{ name: 'Mediano', price: 10.005 }]))
+    expect(await precios(x)).toEqual({ Mediano: 10.01 })
+    await importar(x, '', producto('A', [{ name: 'Mediano', price: 10.005 }]))
+  })
 
   it('🔴 «reemplazar» con un grupo sin ningún modificador no apaga los que tiene: lo dice (Codex r2 #4)', async () => {
     const x = await negocio()

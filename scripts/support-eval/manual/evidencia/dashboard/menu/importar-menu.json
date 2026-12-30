@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/importar-menu",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1156fb4ed20f164cc06d02959e89df80775d1a23",
+  "sourceRef": "1f6534a5b1ca60b3c6d3f7f2defd98227c65f3d5",
   "version": "main",
   "pasos": [
     {
@@ -221,7 +221,7 @@
     {
       "ruta": "El SERVIDOR pregunta antes de cambiar el precio de un modificador",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3619
+      "linea": 3630
     },
     {
       "ruta": "La pantalla enseña la lista",
@@ -236,7 +236,7 @@
     {
       "ruta": "Problema: su texto con los dos productos",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3479
+      "linea": 3491
     },
     {
       "ruta": "Problema: una sola de las dos columnas",
