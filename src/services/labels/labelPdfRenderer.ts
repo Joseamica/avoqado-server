@@ -92,13 +92,15 @@ export function unidadDelPrecio({ unit, soldByWeight }: { unit: Unit | null; sol
   return unit && getUnitType(unit) !== UnitType.COUNT ? Unit.PIECE : unit
 }
 
-/** Helvetica no tiene emojis (salen «Ø=Ü™» y miden de más) y un salto de línea escrito en el nombre encimaba el precio (hz:20bf198f:D14). */
+/**
+ * Helvetica sólo tiene los signos de Windows-1252: un emoji sale «Ø=Ü™» y mide de más, y un salto de línea escrito en el nombre encimaba el precio
+ * (hz:20bf198f:D14).
+ */
 const imprimible = (texto: string) =>
   texto
     .normalize('NFC')
-    .replace(/[^\x20-\x7E\xA0-\xFF–—‘’“”•…™€]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+    .replace(/\s*[\r\n\t]+\s*/g, ' ')
+    .replace(/ ?[^\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]+/g, '')
 
 type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold'; importa: number }
 
