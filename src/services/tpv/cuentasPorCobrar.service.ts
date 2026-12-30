@@ -109,6 +109,7 @@ export async function cuentasPorCobrar(
         id: true,
         orderNumber: true,
         createdAt: true,
+        clientCreatedAt: true,
         customerName: true,
         customer: cliente,
         orderCustomers: { select: { customer: cliente }, orderBy: { isPrimary: 'desc' }, take: 1 },
@@ -139,7 +140,7 @@ export async function cuentasPorCobrar(
       productos: o.items.map(i => i.productName).filter((nombre): nombre is string => !!nombre),
       totalDeProductos: o._count.items,
       saldoCents: Math.max(0, saldoPorCobrar(o, o.payments).times(100).round().toNumber()),
-      createdAt: o.createdAt,
+      createdAt: o.clientCreatedAt ?? o.createdAt, // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
     })),
   }
 }

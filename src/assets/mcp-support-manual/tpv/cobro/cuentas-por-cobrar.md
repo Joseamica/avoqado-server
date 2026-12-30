@@ -8,10 +8,10 @@ requiredPermissions:
   - orders:read
   - payments:create
 money: true
-versionMin: 2.25.3
+versionMin: 2.25.4
 sourceRepo: avoqado-tpv
-sourceRef: f269092ab29927f459e803c03d0330497146b160
-deviceTested: 2026-12-25
+sourceRef: 6651693694072d009647a67398868d2faa43bc31
+deviceTested: 2026-12-29
 keywords:
   - cuentas por cobrar
   - cobrar una cita en la terminal
@@ -26,6 +26,10 @@ keywords:
   - cobrar lo que quedó pendiente
   - la clienta quedó a deber
   - fiado
+  - por subir
+  - sin confirmar
+  - regresar a cobrar
+  - quedó dos veces la cuenta que dejé a deber
   - cobrar un saldo pendiente
   - esta cuenta ya no está por cobrar
   - no hay cuentas por cobrar
@@ -51,6 +55,7 @@ Ahí están las cuentas abiertas sin mesa que todavía deben: la que se abre sol
 - Cobra sólo lo que falta: si la clienta pagó un anticipo en línea o ya dejó una parte, el importe ya viene descontado.
 - «Se ven 50 de …. Busca por nombre o folio para encontrar las demás.»: la lista enseña las 50 más nuevas. Las demás salen al buscarlas.
 - «No encontramos «…»»: revisa cómo se escribe. Si ya se pagó, está en *Pagos*.
+- Desde la versión 2.25.4, un *Pagar después* sin respuesta sale arriba de la lista. «Por subir» o «Sin confirmar»: se arregla solo, no lo captures otra vez. Con *Regresar a Cobrar*: no se guardó; tócalo y vuelve a guardarlo. Si dice «Tu puesto no puede hacerlo», pídeselo a un gerente. Con *Entendido*: sí se guardó, pero alguien la juntó, le cobró una parte o le cambió el importe o el cliente en otro aparato; el aviso dice cuál.
 - «Esta cuenta ya no está por cobrar»: se cobró o se cerró en otro aparato mientras veías la lista. No la cobres otra vez.
 - «Hay un cobro de esta cuenta subiéndose»: esta terminal ya la cobró y todavía no termina de avisar. Espera a que suba; no la cobres otra vez.
 - «La tarjeta de esta cuenta ya se aprobó»: la terminal lo está registrando sola. No la cobres otra vez.
@@ -61,5 +66,7 @@ Ahí están las cuentas abiertas sin mesa que todavía deben: la que se abre sol
 - Si no sale *Cuentas por cobrar* en el inicio, actualiza la app de la terminal. Si tampoco sale *Cobrar*, el negocio lo apagó para esa terminal.
 
 ## Sin internet
+
+*Pagar después* sí funciona sin internet desde la versión 2.25.4, si ya habías elegido al cliente: la cuenta sube sola al volver. Con cupón, descuento del cliente o PIN de gerente, no.
 
 La lista necesita internet. Si se va mientras la ves, se queda en pantalla con «Sin conexión: estas cuentas se cobran cuando vuelva la conexión.» y *Cobrar* apagado: la terminal no puede saber si otro aparato ya la cobró. Al volver el internet, la lista se pone al día sola en unos segundos.
