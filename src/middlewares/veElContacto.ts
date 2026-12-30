@@ -1,16 +1,17 @@
 import type { NextFunction, Request, Response } from 'express'
 import logger from '@/config/logger'
-import { contactoSePuedeOcultar, PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
+import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
+import { appQueNoSabeOcultar } from '@/services/customers/appsSinContactoOculto'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
 const preguntas = new WeakMap<object, Map<string, Promise<boolean>>>()
 
 /**
- * ¿Quien pide ve el teléfono y el correo de los clientes? (hz:e255fb63:D1). Mientras nada se oculta contesta que sí sin leer nada. Falla
- * CERRADO. El controlador se lo pasa a su servicio como dato.
+ * ¿Quien pide ve el teléfono y el correo de los clientes? (hz:e255fb63:D1). Una caja o terminal de una versión que todavía no sabe de
+ * contactos ocultos recibe lo de siempre: se trabaría cobrando. Falla CERRADO. El controlador se lo pasa a su servicio como dato.
  */
 export async function veElContacto(req: Request<any, any, any, any>): Promise<boolean> {
-  if (!contactoSePuedeOcultar()) return true
+  if (!req.authContext?.esDelPanel && appQueNoSabeOcultar(req.headers)) return true
   // Lo preguntan la validación, el servicio y la salida de la misma petición: una sola lectura por negocio.
   const venueId = String(req.params?.venueId ?? '')
   const yaPreguntado = preguntas.get(req) ?? new Map<string, Promise<boolean>>()

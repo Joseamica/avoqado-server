@@ -42,15 +42,7 @@ describe('sinPisarLoOculto', () => {
 })
 
 describe('el vacío se descarta ANTES de validar', () => {
-  const antes = process.env.CONTACTO_SE_PUEDE_OCULTAR
-  beforeEach(() => {
-    process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
-    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
-  })
-  afterAll(() => {
-    if (antes === undefined) delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-    else process.env.CONTACTO_SE_PUEDE_OCULTAR = antes
-  })
+  beforeEach(() => void (tienePermisoEnVenue as jest.Mock).mockResolvedValue(false))
   const app = express().use(express.json())
   const eco = (req: any, res: any) => res.json(req.body)
   app.put('/panel/:venueId/:customerId', descartarContactoVacio, validateRequest(UpdateCustomerSchema), eco)
@@ -64,11 +56,9 @@ describe('el vacío se descarta ANTES de validar', () => {
     expect(r.body).toEqual({ firstName: 'Ana' })
   })
 
-  it('quien sí lo ve, y con la constante apagada: como hoy', async () => {
+  it('quien sí lo ve: como hoy', async () => {
     ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(true)
     expect((await guardar('panel', { firstName: 'Ana', phone: null })).status).toBe(400)
-    ;(tienePermisoEnVenue as jest.Mock).mockResolvedValue(false)
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
     expect((await guardar('caja', { firstName: 'Ana', email: '' })).status).toBe(400)
   })
 

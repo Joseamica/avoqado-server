@@ -1,7 +1,7 @@
 import { StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
 import { ForbiddenError } from '@/errors/AppError'
-import { contactoSePuedeOcultar, esContacto, NOMBRE_DE_QUIEN_NO_TIENE, PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE, PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
 import { permissionListGrants } from '@/lib/permissions'
 import { getUserAccess } from '@/services/access/access.service'
 import { phonesMatch } from '@/utils/phone'
@@ -20,10 +20,9 @@ const mismoCorreo = (a: string, b: string) => a.trim().toLowerCase() === b.trim(
 
 /**
  * ¿Esa persona ve el contacto de los clientes de ese negocio? Para lo que no tiene la petición a la mano: el asistente del panel. Con
- * petición, `veElContacto(req)`. Mientras nada se oculta contesta que sí sin leer nada; falla CERRADO.
+ * petición, `veElContacto(req)`. Falla CERRADO.
  */
 export async function personaVeElContacto(staffId: string | null | undefined, venueId: string): Promise<boolean> {
-  if (!contactoSePuedeOcultar()) return true
   if (!staffId) return false
   try {
     const { role, corePermissions } = await getUserAccess(staffId, venueId)

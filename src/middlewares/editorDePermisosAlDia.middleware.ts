@@ -10,8 +10,10 @@ import { ConflictError } from '../errors/AppError'
  * Al subirlo, sube también `EDITOR_DE_PERMISOS` del DASHBOARD (`src/lib/permissions/editorDePermisos.ts`) en el mismo cambio.
  * 3 (hz:58b9ff48:D2): en un Conjunto de Permisos cada casilla concede sólo lo suyo (lista exacta), ya no lo que el mapa viejo le
  * sumaba sin verse; una pestaña de antes abría los niveles sin sus dependencias marcadas.
+ * 4 (hz:e255fb63:D1): ver el contacto del cliente y entrar al panel dejaron de venir incluidos y son casillas; una pestaña de antes
+ * crearía un conjunto sin ellas sin que el dueño lo viera.
  */
-export const EDITOR_DE_PERMISOS = 3
+export const EDITOR_DE_PERMISOS = 4
 
 /**
  * Código propio y no `EDITOR_DESACTUALIZADO`: aquí no basta con volver a leer el puesto (el «Recargar» del editor sólo relee), hay

@@ -2,7 +2,7 @@ import { StaffRole } from '@prisma/client'
 import { Server } from 'socket.io'
 import { v4 as uuidv4 } from 'uuid'
 import logger from '../../../config/logger'
-import { contactoSePuedeOcultar, taparContacto } from '@/lib/contactoDelCliente'
+import { taparContacto } from '@/lib/contactoDelCliente'
 import {
   BroadcastOptions,
   CardReaderStatusPayload,
@@ -484,12 +484,7 @@ export class BroadcastingService {
     this.broadcastToUser(recipientId, SocketEventType.NOTIFICATION_READ, payload, options)
 
     // Also broadcast count update to venue
-    this.broadcastToVenue(
-      venueId,
-      SocketEventType.NOTIFICATION_COUNT_UPDATED,
-      this.countPayload('decrement', venueId, payload),
-      options,
-    )
+    this.broadcastToVenue(venueId, SocketEventType.NOTIFICATION_COUNT_UPDATED, this.countPayload('decrement', venueId, payload), options)
 
     logger.info('Notification read status broadcasted', {
       correlationId: payload.correlationId,
@@ -519,12 +514,7 @@ export class BroadcastingService {
 
     // Also broadcast count update to venue if was unread
     if (wasUnread) {
-      this.broadcastToVenue(
-        venueId,
-        SocketEventType.NOTIFICATION_COUNT_UPDATED,
-        this.countPayload('decrement', venueId, payload),
-        options,
-      )
+      this.broadcastToVenue(venueId, SocketEventType.NOTIFICATION_COUNT_UPDATED, this.countPayload('decrement', venueId, payload), options)
     }
 
     logger.info('Notification deleted status broadcasted', {
@@ -1046,7 +1036,7 @@ export class BroadcastingService {
     }
 
     // Un aviso le llega igual a todo el cuarto: nunca lleva el contacto de un cliente. Quien sí lo ve lo lee por su ruta (hz:e255fb63:D1).
-    return contactoSePuedeOcultar() ? taparContacto(enriched) : enriched
+    return taparContacto(enriched)
   }
 
   private sanitizeOptions(options: BroadcastOptions): any {

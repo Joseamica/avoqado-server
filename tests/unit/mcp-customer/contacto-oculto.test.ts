@@ -66,13 +66,7 @@ const conHerramientas = async <T>(hacer: (c: Awaited<ReturnType<typeof conectarP
   }
 }
 
-beforeEach(() => {
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
-  mockUpdate.mockReset()
-})
-afterEach(() => {
-  delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-})
+beforeEach(() => void mockUpdate.mockReset())
 
 const FICHA = { customers: [{ id: 'c1', name: 'Ana', phone: TEL, email: CORREO }], total: 1 }
 
@@ -87,11 +81,6 @@ describe('la respuesta', () => {
       contactoOculto: { telefono: true, correo: true },
     })
     expect(await contesta('list_reviews', FICHA, { venueId: VE })).toEqual(FICHA)
-  })
-
-  it('con la constante apagada nada cambia, ni sin el permiso', async () => {
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-    expect(await contesta('list_reviews', FICHA, { venueId: NO_VE })).toEqual(FICHA)
   })
 
   it('sin negocio en el pedido decide el de cada renglón, y el que no lo dice se tapa', async () => {

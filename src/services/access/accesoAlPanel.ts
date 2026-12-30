@@ -5,7 +5,7 @@
 import type { Request } from 'express'
 import { OrgRole, StaffRole, type Prisma } from '@prisma/client'
 import { ForbiddenError } from '@/errors/AppError'
-import { entraAlPanel, entraPorSuPuesto, panelSePuedeQuitar } from '@/lib/panelDelNegocio'
+import { entraAlPanel, entraPorSuPuesto } from '@/lib/panelDelNegocio'
 import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import { resolveUserRoleForVenue, roleFromMemberships } from '@/middlewares/checkPermission.middleware'
 import prisma from '@/utils/prismaClient'
@@ -23,7 +23,7 @@ export async function panelEnSucursales(
 ): Promise<Map<string, boolean>> {
   const ids = [...new Set(venueIds)]
   if (ids.length === 0) return new Map()
-  if (!panelSePuedeQuitar() || (await esSuperadminReal(staffId))) return new Map(ids.map(id => [id, true]))
+  if (await esSuperadminReal(staffId)) return new Map(ids.map(id => [id, true]))
 
   const [fichas, deSuOrg, filas] = await Promise.all([
     db.staffVenue.findMany({
@@ -52,7 +52,6 @@ export async function panelEnSucursales(
 
 /** Para el correo de invitación: quien llega con este puesto, ¿se queda sin panel? Es sólo el texto: si no se puede leer, sale el de siempre. */
 export async function puestoSinPanel(venueId: string, role: StaffRole): Promise<boolean> {
-  if (!panelSePuedeQuitar()) return false
   try {
     const fila = await prisma.venueRolePermission.findUnique({ where: { venueId_role: { venueId, role } }, select: SELECT_FILA_DE_ROL })
     return !entraAlPanel({ role, fila })
@@ -115,7 +114,7 @@ function sucursalPedida(req: Request, ruta: string): string | undefined {
  */
 export async function sinAccesoAlPanel(req: Request): Promise<{ code: string; venueId: string | null; message: string } | null> {
   const sesion = req.authContext
-  if (!panelSePuedeQuitar() || !sesion?.esDelPanel || sesion.role === StaffRole.SUPERADMIN) return null
+  if (!sesion?.esDelPanel || sesion.role === StaffRole.SUPERADMIN) return null
   const ruta = (req.originalUrl ?? req.url ?? '').split('?')[0]
   if (NO_SON_DEL_NEGOCIO.test(ruta)) return null
 
@@ -132,7 +131,7 @@ export async function exigirPanelEn(sesion: { userId: string; esDelPanel?: true 
 
 /** Con cuál nace la sesión del panel: la primera en la que entra; si no entra en ninguna, la de siempre. */
 export async function primeraConPanel<T extends { venueId: string }>(staffId: string, fichas: T[]): Promise<T | undefined> {
-  if (!panelSePuedeQuitar() || fichas.length < 2) return fichas[0]
+  if (fichas.length < 2) return fichas[0]
   const panel = await panelEnSucursales(
     staffId,
     fichas.map(f => f.venueId),

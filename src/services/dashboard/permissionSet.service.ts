@@ -9,7 +9,6 @@ import {
   permissionListGrants,
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
-import { sinLosQueYaTraia } from '../../lib/permisosSinPrender'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
 import { Prisma } from '@prisma/client'
 import type { StaffRole } from '@prisma/client'
@@ -256,7 +255,7 @@ async function actualizar(
   if (permissions && data.permissions) {
     validatePermissions(data.permissions)
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
-    assertCanGrant(callerRole, sinLosQueYaTraia(existing.permissions, data.permissions))
+    assertCanGrant(callerRole, data.permissions)
     exigirDependencias(existing.permissions, permissions)
     // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
     // Con la MISMA transacción: pedir otra conexión mientras ésta retiene la fila puede agotar el grupo (Codex 4d código r4 #5).
@@ -327,7 +326,7 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
   // Privilege-escalation guard: can't duplicate a set whose permissions exceed the caller's
   // role (e.g. an ADMIN duplicating an OWNER-made `*:*` set to then assign it to themselves).
   const permissions = sinNombresQueNoSeGuardan(existing.permissions)
-  assertCanGrant(callerRole, sinLosQueYaTraia(existing.permissions, permissions))
+  assertCanGrant(callerRole, permissions)
 
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })

@@ -1,6 +1,6 @@
 /**
- * El puesto que nadie personalizó y que conserva «Ver teléfono y correo del cliente» (hz:e255fb63:D1, etapa A): la fila con
- * `fabricaConContacto` en `true` es otra lista de FÁBRICA, no la lista de nadie. Ninguna fila la trae hasta la etapa C.
+ * El puesto que nadie personalizó y que conserva «Ver teléfono y correo del cliente» (hz:e255fb63:D1): la fila con
+ * `fabricaConContacto` en `true` es otra lista de FÁBRICA, no la lista de nadie. La escribe la migración que prende las dos casillas.
  */
 const getUserAccess = jest.fn()
 jest.mock('@/services/access/access.service', () => ({
@@ -11,11 +11,10 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
-import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/permisosSinPrender'
-import { PERMISOS_SIN_PRENDER } from '@/lib/permissions'
+import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/panelDelNegocio'
 import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
-import { efectivosDeFila, filaConcede, listaTrasCambios, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
+import { efectivosDeFila, filaConcede, listaTrasCambios, LO_QUE_YA_TENIAN, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
 import {
   deleteRolePermissions,
   getAllRolePermissions,
@@ -27,9 +26,9 @@ import {
 import { update as guardarConjunto } from '@/services/dashboard/permissionSet.service'
 
 const VENUE_ID = 'venue-1'
-const { WAITER, CASHIER, OWNER, ADMIN } = StaffRole
+const { WAITER, CASHIER, OWNER } = StaffRole
 type Fila = FilaDeRol & { updatedAt: Date }
-/** Como la escribirá la etapa C: con una lista que el SERVIDOR anterior sabe leer, y que éste no lee mientras la marca esté. */
+/** Como la escribe la migración: con una lista que el SERVIDOR anterior sabe leer, y que éste no lee mientras la marca esté. */
 const deFabrica = (): Fila => ({ exactPermissions: ['menu:read'], fabricaConContacto: true, updatedAt: new Date('2026-12-29T10:00:00Z') })
 let fila: Fila
 
@@ -61,35 +60,23 @@ const guardar = (cambios: { marcar: string[]; desmarcar: string[] }, extra = {})
     ...extra,
   })
 
-describe('el permiso en la etapa A: ni conocido, ni casilla, ni de fábrica', () => {
-  it.each(PERMISOS_SIN_PRENDER)('%s no sale en el editor ni en la lista de ningún puesto', permiso => {
-    expect(getAllIndividualPermissions()).not.toContain(permiso)
-    expect(Object.values(DEFAULT_PERMISSIONS).flat()).not.toContain(permiso)
+describe('las dos casillas prendidas', () => {
+  it('de fábrica: gerente, recepción y lector; mesero, cajera y cocina no; dueño y administrador, siempre', () => {
+    for (const permiso of LO_QUE_YA_TENIAN) {
+      const conEl = Object.values(StaffRole).filter(r => filaConcede(r, null, permiso))
+      expect([permiso, [...conEl].sort()]).toEqual([permiso, ['ADMIN', 'HOST', 'MANAGER', 'OWNER', 'SUPERADMIN', 'VIEWER']])
+      expect(getAllIndividualPermissions()).toContain(permiso)
+    }
   })
 
-  it('un conjunto que ya lo trae (regreso de la etapa C a la A) se puede guardar', async () => {
-    const lista = ['customers:read', PERMISO_VER_CONTACTO]
-    const conjunto = { id: 'ps-1', venueId: VENUE_ID, name: 'Barra', permissions: lista }
+  it('un GERENTE puede darlas en un conjunto: él las tiene', async () => {
+    const conjunto = { id: 'ps-1', venueId: VENUE_ID, name: 'Barra', permissions: ['customers:read'] }
     prismaMock.permissionSet.findFirst.mockResolvedValue(conjunto as any)
     prismaMock.permissionSet.update.mockImplementation(async (a: any) => ({ ...conjunto, ...a.data }) as any)
     prismaMock.staffVenue.findMany.mockResolvedValue([] as any)
-    const r = await guardarConjunto(VENUE_ID, 'ps-1', { permissions: [...lista, 'menu:read'], basePermissions: lista }, ADMIN)
-    expect(r.permissions).toEqual(expect.arrayContaining([PERMISO_VER_CONTACTO, 'menu:read']))
-  })
-
-  it('🔴 un GERENTE cambia otra casilla de un conjunto que ya lo trae; ponérselo a uno que no lo traía, no (Codex código r2 #3)', async () => {
-    const conjunto = (permissions: string[]) => ({ id: 'ps-1', venueId: VENUE_ID, name: 'Barra', permissions })
-    prismaMock.permissionSet.update.mockImplementation(async (a: any) => ({ ...conjunto([]), ...a.data }) as any)
-    prismaMock.staffVenue.findMany.mockResolvedValue([] as any)
-    const guardarDesde = (lista: string[], nueva: string[]) => {
-      prismaMock.permissionSet.findFirst.mockResolvedValue(conjunto(lista) as any)
-      return guardarConjunto(VENUE_ID, 'ps-1', { permissions: nueva, basePermissions: lista }, StaffRole.MANAGER)
-    }
-    for (const permiso of PERMISOS_SIN_PRENDER) {
-      const conEl = ['customers:read', permiso]
-      expect((await guardarDesde(conEl, [...conEl, 'menu:read'])).permissions).toContain(permiso)
-      await expect(guardarDesde(['customers:read'], conEl)).rejects.toMatchObject({ code: 'TECHO_DE_PERMISOS' })
-    }
+    const nueva = ['customers:read', ...LO_QUE_YA_TENIAN]
+    const r = await guardarConjunto(VENUE_ID, 'ps-1', { permissions: nueva, basePermissions: conjunto.permissions }, StaffRole.MANAGER)
+    expect(r.permissions).toEqual(expect.arrayContaining([...LO_QUE_YA_TENIAN]))
   })
 })
 
@@ -97,7 +84,7 @@ describe('la fila `fabricaConContacto`', () => {
   it('concede la fábrica de HOY más el permiso; no lee la lista guardada', () => {
     expect(SELECT_FILA_DE_ROL).toMatchObject({ fabricaConContacto: true })
     for (const role of [WAITER, CASHIER, StaffRole.KITCHEN]) {
-      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...PERMISOS_SIN_PRENDER])
+      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...LO_QUE_YA_TENIAN])
       expect(filaConcede(role, deFabrica(), PERMISO_VER_CONTACTO)).toBe(true)
       expect(filaConcede(role, null, PERMISO_VER_CONTACTO)).toBe(false)
     }
@@ -160,15 +147,11 @@ describe('la fila `fabricaConContacto`', () => {
   })
 })
 
-it('🔴 apagada no es un permiso conocido: abrir `customers:*` no lo guarda y el editor abierto antes de publicar sigue valiendo; el que ya venía se queda', () => {
-  expect(permisosConocidos()).not.toContain(PERMISO_VER_CONTACTO)
+it('abrir `customers:*` para quitar una casilla conserva «Ver teléfono y correo»', () => {
   const sinEliminar = listaTrasCambios(['customers:*'], { marcar: [], desmarcar: ['customers:delete'] })
-  expect(sinEliminar).toEqual({ lista: expect.not.arrayContaining([PERMISO_VER_CONTACTO]) })
-  // De regreso de la etapa C: lo que ya estaba por su nombre no se pierde al cambiar otra casilla.
-  const deC = listaTrasCambios(['customers:read', 'menu:read', PERMISO_VER_CONTACTO], { marcar: [], desmarcar: ['menu:read'] })
-  expect(deC).toEqual({ lista: ['customers:read', PERMISO_VER_CONTACTO] })
+  expect(sinEliminar).toEqual({ lista: expect.arrayContaining([PERMISO_VER_CONTACTO]) })
 })
 
-it('la lista escrita en permissions.ts son justo esos dos permisos', () => {
-  expect(PERMISOS_SIN_PRENDER).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
+it('lo que ya tenían son justo esos dos permisos', () => {
+  expect(LO_QUE_YA_TENIAN).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
 })

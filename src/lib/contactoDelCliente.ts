@@ -11,12 +11,6 @@
  */
 export const PERMISO_VER_CONTACTO = 'customers:view-contact'
 
-/**
- * Etapa A: apagado. Todos siguen viendo todo hasta que el panel, la caja y la terminal sepan qué hacer con un contacto oculto (etapa C).
- * Fuera de producción se prende con `CONTACTO_SE_PUEDE_OCULTAR=1`, para probar esas apps.
- */
-export const contactoSePuedeOcultar = (): boolean => process.env.NODE_ENV !== 'production' && process.env.CONTACTO_SE_PUEDE_OCULTAR === '1'
-
 export const NOMBRE_DE_QUIEN_NO_TIENE = 'Cliente'
 
 export interface ContactoOculto {

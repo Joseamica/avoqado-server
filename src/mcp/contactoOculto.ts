@@ -1,12 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import {
-  cambiarContactos,
-  contactoSePuedeOcultar,
-  esContacto,
-  NOMBRE_DE_QUIEN_NO_TIENE,
-  PERMISO_VER_CONTACTO,
-  taparContacto,
-} from '@/lib/contactoDelCliente'
+import { cambiarContactos, esContacto, NOMBRE_DE_QUIEN_NO_TIENE, PERMISO_VER_CONTACTO, taparContacto } from '@/lib/contactoDelCliente'
 import { clientesDelContacto } from '@/services/shared/customerSearch'
 import { createGuard } from './guard'
 import { personSearchWhere } from './personSearch'
@@ -18,9 +11,8 @@ import type { McpScope } from './scope'
  */
 type Guard = Pick<ReturnType<typeof createGuard>, 'tienePermiso'>
 
-/** ¿Quien se conectó ve el contacto de los clientes de ESE negocio? Mientras nada se oculta contesta que sí sin preguntar. */
-export const veContacto = (guard: Guard, venueId: string): boolean =>
-  !contactoSePuedeOcultar() || guard.tienePermiso(PERMISO_VER_CONTACTO, venueId)
+/** ¿Quien se conectó ve el contacto de los clientes de ESE negocio?  */
+export const veContacto = (guard: Guard, venueId: string): boolean => guard.tienePermiso(PERMISO_VER_CONTACTO, venueId)
 
 /** Para el nombre que va dentro de una frase: si ES un teléfono o un correo, «Cliente». */
 export const nombreVisible = <T extends string | null | undefined>(guard: Guard, venueId: string, nombre: T): T | string =>
@@ -115,7 +107,7 @@ const sinRepetir = (repetidos: Map<string, string>, visto: string): string => {
 
 /** La respuesta de una herramienta sin contacto de clientes, para quien no lo ve en el negocio de ese dato. Sin nada que tapar, la misma. */
 export function sinContactoDeClientes<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
-  if (!contactoSePuedeOcultar() || HAY_QUE_PODER_LLAMAR.has(tool) || !r?.content) return r
+  if (HAY_QUE_PODER_LLAMAR.has(tool) || !r?.content) return r
   const guard = createGuard(scope)
   const venueId = (args as { venueId?: unknown } | undefined)?.venueId
   const lugares = typeof venueId === 'string' && venueId ? [venueId] : scope.allowedVenueIds
