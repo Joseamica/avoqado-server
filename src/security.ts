@@ -472,16 +472,18 @@ export function leerFirmaDeAutorTpv(
 }
 
 const AUDIENCIA_DEL_CHECADOR = 'avoqado-checador-pos'
+/** La terminal de cobro (PAX, Nexgo) o la caja. Una firma sin él es de la caja (hz:47a60776:D2). */
+export type OrigenDelChecador = 'PAX' | 'POS'
 
 /**
  * hz:45c542ef:D4 — la firma del reloj checador. La caja la recibe cuando alguien se identifica con su PIN o su huella y la guarda en cada
  * checada: así sube días después, sin sesión y sin guardar el PIN, y la persona sale de aquí y no de lo que diga la app. No abre sesión
  * (`type` y audiencia propios, como `firmarAutorTpv`) y sólo sirve para registrar checadas de ESA persona en ESE negocio.
  */
-export function firmarChecador(de: { staffId: string; venueId: string; deviceUid: string }): string {
+export function firmarChecador(de: { staffId: string; venueId: string; deviceUid: string; origen?: OrigenDelChecador }): string {
   const secret = process.env.ACCESS_TOKEN_SECRET
   if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
-  return jwt.sign({ sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, type: 'checador-pos' }, secret, {
+  return jwt.sign({ sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, origen: de.origen, type: 'checador-pos' }, secret, {
     algorithm: 'HS256',
     issuer: 'avoqado-api',
     audience: AUDIENCIA_DEL_CHECADOR,
@@ -493,7 +495,11 @@ export function firmarChecador(de: { staffId: string; venueId: string; deviceUid
  * De quién es y de qué aparato, o `null` si no es válida, no es de ESTE negocio o ya estaba vencida a la `hora` de la checada (la espera en
  * la fila no la vence).
  */
-export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date): { staffId: string; deviceUid: string } | null {
+export function leerFirmaDelChecador(
+  firma: string,
+  venueId: string,
+  hora: Date,
+): { staffId: string; deviceUid: string; origen: OrigenDelChecador } | null {
   // 🔴 hz:1122f93f:D4: sólo con la vigente, nunca con la anterior. Esta ruta no pide sesión: con una llave retirada se podrían inventar checadas.
   const secret = process.env.ACCESS_TOKEN_SECRET
   if (!secret) return null
@@ -504,7 +510,9 @@ export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date)
       audience: AUDIENCIA_DEL_CHECADOR,
       clockTimestamp: Math.floor(hora.getTime() / 1000),
     }) as jwt.JwtPayload
-    return de.type === 'checador-pos' && de.venueId === venueId && de.sub ? { staffId: de.sub, deviceUid: String(de.deviceUid) } : null
+    return de.type === 'checador-pos' && de.venueId === venueId && de.sub
+      ? { staffId: de.sub, deviceUid: String(de.deviceUid), origen: de.origen === 'PAX' ? 'PAX' : 'POS' }
+      : null
   } catch {
     return null
   }

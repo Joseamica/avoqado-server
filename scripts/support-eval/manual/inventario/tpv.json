@@ -1892,8 +1892,8 @@
       "superficie": "nav:Timeclock",
       "tipo": "pantalla",
       "nombre": "ENTRADA / SALIDA",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:54",
-      "quienLaVe": "Desde la tarjeta de asistencia del inicio, que se ve si el negocio exige registrar entrada o hay una entrada abierta (WelcomeScreen.kt:1088-1095; «Toca para registrar» TimeclockStatusCard.kt:171, «Registrar Salida» TimeclockStatusCard.kt:195)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:42",
+      "quienLaVe": "Desde la tarjeta de asistencia del inicio, que se ve si el negocio exige registrar entrada o hay una entrada abierta (WelcomeScreen.kt:1126; «Toca para registrar» TimeclockStatusCard.kt:179, «Registrar salida» TimeclockStatusCard.kt:190)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": ["tpv/asistencia/registrar-entrada-y-salida"]
     },
@@ -1901,8 +1901,8 @@
       "id": "accion:nav:Timeclock/registrar-entrada",
       "tipo": "accion",
       "nombre": "ENTRADA",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:522",
-      "quienLaVe": "Todos con su PIN; con «Foto al Registrar Entrada» pide selfie (TimeclockScreen.kt:613)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt:136",
+      "quienLaVe": "Quien está adentro, con un toque en la tarjeta del inicio; con «Foto al Registrar Entrada» pide selfie (TimeclockViewModel.kt:86)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": ["tpv/asistencia/registrar-entrada-y-salida"]
     },
@@ -1910,8 +1910,8 @@
       "id": "accion:nav:Timeclock/registrar-salida",
       "tipo": "accion",
       "nombre": "SALIDA",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:531",
-      "quienLaVe": "Todos con una entrada abierta; con «Foto al Registrar Salida» pide selfie",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt:190",
+      "quienLaVe": "Quien tiene una entrada abierta; confirma en «¿Registrar tu salida?»; con «Foto al Registrar Salida» pide selfie",
       "equipos": ["PAX", "NEXGO"],
       "paginas": ["tpv/asistencia/registrar-entrada-y-salida"]
     },
@@ -1919,8 +1919,8 @@
       "id": "accion:nav:Timeclock/tomar-foto",
       "tipo": "accion",
       "nombre": "Tomar Foto",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:709",
-      "quienLaVe": "Al registrar entrada o salida cuando la terminal pide foto («Foto al Registrar Entrada/Salida», SettingsScreen.kt:416, :424; requireClockInPhoto/requireClockOutPhoto, TimeclockViewModel.kt:244-246, :298-300); «Omitir (Admin)» sólo ADMIN, OWNER o SUPERADMIN (TimeclockViewModel.kt:330-334)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt:263",
+      "quienLaVe": "Al registrar entrada o salida cuando la terminal pide foto («Foto al Registrar Entrada/Salida», SettingsScreen.kt:416, :424; requireClockInPhoto/requireClockOutPhoto, TimeclockViewModel.kt:86, :84); «Omitir (Admin)» sólo ADMIN, OWNER o SUPERADMIN (TimeclockViewModel.kt:115)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": ["tpv/asistencia/registrar-entrada-y-salida"]
     },

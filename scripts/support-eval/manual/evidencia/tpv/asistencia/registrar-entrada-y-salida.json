@@ -1,138 +1,153 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2",
+  "sourceRef": "3e75d72b0f1f05598354117ec00185c444efa041",
   "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 164,
+      "linea": 173,
       "cita": "text = \"Sin registro de entrada\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 170,
+      "linea": 179,
       "cita": "text = \"Toca para registrar\","
     },
     {
       "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 136,
+      "cita": ".clickable(enabled = turno == null) { onChecar(ENTRADA, \"\") }"
+    },
+    {
+      "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1640,
-      "cita": "navController.navigate(NavRoute.Timeclock.createRoute(vId, pin, fromHome = true, autoAction = \"clockIn\"))"
+      "linea": 1642,
+      "cita": "navController.navigate(NavRoute.Timeclock.createRoute(accion, turno))"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 265,
-      "cita": "\"clockIn\" -> {"
-    },
-    {
-      "paso": 1,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt",
-      "linea": 80,
-      "cita": "if (hasAutoAction) onAutoLogin()"
-    },
-    {
-      "paso": 1,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
       "linea": 142,
-      "cita": "text = if (currentEntry?.isOnBreak == true) \"EN DESCANSO\" else \"TRABAJANDO\","
+      "cita": "is Checada.Registrada -> TimeclockState.Terminado"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 151,
+      "cita": "text = if (turno.isOnBreak) \"EN DESCANSO\" else \"TRABAJANDO\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 194,
-      "cita": "text = \"Registrar Salida\","
+      "linea": 190,
+      "cita": "boton = \"Registrar salida\","
     },
     {
       "paso": 2,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1651,
-      "cita": "navController.navigate(NavRoute.Timeclock.createRoute(vId, pin, fromHome = true, autoAction = \"clockOut\"))"
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 275,
+      "cita": "title = \"¿Registrar tu $cual?\","
     },
     {
       "paso": 2,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 274,
-      "cita": "\"clockOut\" -> {"
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 278,
+      "cita": "confirmText = \"Registrar $cual\","
     }
   ],
   "permisos": [],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Registrar la entrada llama directo al servidor, sin cola",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt",
-      "linea": 50
+      "afirmacion": "La checada se guarda en la terminal, con su hora, antes de tocar la red",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
+      "linea": 293
     },
     {
-      "afirmacion": "Registrar la salida llama directo al servidor, sin cola",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt",
-      "linea": 94
+      "afirmacion": "Sube sola al volver el internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
+      "linea": 267
+    },
+    {
+      "afirmacion": "La tarjeta dice que falta mandarla",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 197
+    },
+    {
+      "afirmacion": "«Marcar entrada» o «Marcar salida» si registró en otro aparato",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 205
+    },
+    {
+      "afirmacion": "Entrar con el PIN le pregunta al servidor",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 127
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: la tarjeta sale si el negocio pide la entrada o hay una abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1112
+      "linea": 1126
     },
     {
-      "ruta": "Problema: el botón ENTRADA",
+      "ruta": "Problema: «Ese turno ya se cerró…»: la salida queda anotada para el gerente",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
+      "linea": 560
+    },
+    {
+      "ruta": "Problema: recuadro rojo «…no se registró» con el motivo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
+      "linea": 561
+    },
+    {
+      "ruta": "Problema: el recuadro se queda hasta tocar «Entendido»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
+      "linea": 258
+    },
+    {
+      "ruta": "Problema: «guardada»: ya quedó en la terminal con su hora",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
+      "linea": 144
+    },
+    {
+      "ruta": "Problema: la primera vez en la terminal necesita internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
+      "linea": 109
+    },
+    {
+      "ruta": "Problema: «Tu PIN ya cambió»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 435
+    },
+    {
+      "ruta": "Problema: «Reintentar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt",
-      "linea": 544
-    },
-    {
-      "ruta": "Problema: error con «Volver»",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt",
-      "linea": 982
-    },
-    {
-      "ruta": "Problema: al regresar al inicio se vuelve a leer la asistencia",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1506
+      "linea": 512
     },
     {
       "ruta": "Problema: si la terminal pide foto (requireClockInPhoto / requireClockOutPhoto)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 324
+      "linea": 86
     },
     {
       "ruta": "Problema: «Tomar Foto»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt",
-      "linea": 730
+      "linea": 263
     },
     {
       "ruta": "Problema: «Confirmar y Continuar»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt",
-      "linea": 931
+      "linea": 463
     },
     {
-      "ruta": "Problema: recuadro rojo «No se registró…» con el motivo",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 230
-    },
-    {
-      "ruta": "Problema: recuadro rojo «No se pudo confirmar…»: si ya quedó, no se repite",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 232
-    },
-    {
-      "ruta": "Problema: tras un fallo se vuelve a leer; si sí quedó, sigue como un registro normal",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 226
-    },
-    {
-      "ruta": "Problema: sin internet al abrir: «No se registró tu salida. No hubo conexión.» con «Reintentar»",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 250
-    },
-    {
-      "ruta": "Problema: la foto no sube",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
-      "linea": 559
+      "ruta": "Problema: al regresar al inicio se vuelve a leer la asistencia",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
+      "linea": 1510
     },
     {
       "ruta": "Si los botones dicen «Cargando…»: está leyendo la asistencia",
@@ -152,7 +167,7 @@
     {
       "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
-      "linea": 684
+      "linea": 674
     },
     {
       "ruta": "Problema: con el inicio a la vista, los botones se ponen al día solos cada 15 segundos",
