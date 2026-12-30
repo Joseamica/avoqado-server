@@ -817,7 +817,7 @@ interface AddOrderItemInput {
   /** TABLE_SERVICE course/tiempo ("Aperitivos"...). Null = prepare immediately. */
   course?: string | null
   serviceCourse?: ServiceCourseSnapshot | null
-  promotionRef?: { promotionId: string; promotionInstanceId: string; selections: PromotionSelection[] }
+  promotionRef?: { promotionId: string; promotionInstanceId: string; selections: PromotionSelection[]; addedAt?: string }
   /** Custom-amount line (no catalog product): label + unit price in cents. */
   customName?: string | null
   customUnitPriceCents?: number | null
@@ -2428,6 +2428,7 @@ export async function addItemsToOrder(
             // De la cola, la hora del aparato sin el piso de 24 h de la cocina: con él, la marca «por revisar» saldría de una hora inventada.
             soldAt: (combosVendidosEn && precioMostrado?.horaDeLaVenta) ?? combosVendidosEn ?? roundSentAt!,
             deLaCola: combosVendidosEn !== undefined, // sólo la cola la manda
+            addedAt: ref.addedAt,
           },
           tx,
           {

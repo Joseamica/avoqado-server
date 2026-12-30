@@ -20,6 +20,7 @@ import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, Co
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
+import { conLaRegla, exigirLoQueSeVio, exigirMismaMedida } from './conLaRegla'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -50,6 +51,7 @@ export interface UpdateCommissionTierInput {
   rate?: number
   period?: TierPeriod
   active?: boolean
+  expectedUpdatedAt?: string
 }
 
 export interface StaffTierProgress {
@@ -177,19 +179,22 @@ export async function createCommissionTier(configId: string, venueId: string, da
     )
   }
 
-  const tier = await prisma.commissionTier.create({
-    data: {
-      configId,
-      tierLevel: data.tierLevel,
-      tierName: data.name,
-      tierType: data.tierType ?? TierType.BY_AMOUNT,
-      minThreshold: data.minThreshold,
-      maxThreshold: data.maxThreshold,
-      minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
-      maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
-      rate: data.rate,
-      tierPeriod: data.period ?? TierPeriod.MONTHLY,
-    },
+  const tier = await conLaRegla(configId, async tx => {
+    await exigirMismaMedida(tx, configId, data)
+    return tx.commissionTier.create({
+      data: {
+        configId,
+        tierLevel: data.tierLevel,
+        tierName: data.name,
+        tierType: data.tierType ?? TierType.BY_AMOUNT,
+        minThreshold: data.minThreshold,
+        maxThreshold: data.maxThreshold,
+        minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
+        maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
+        rate: data.rate,
+        tierPeriod: data.period ?? TierPeriod.MONTHLY,
+      },
+    })
   })
 
   logger.info('Commission tier created', {
@@ -350,9 +355,10 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   if (data.period !== undefined) updateData.tierPeriod = data.period
   if (data.active !== undefined) updateData.active = data.active
 
-  const tier = await prisma.commissionTier.update({
-    where: { id: tierId },
-    data: updateData,
+  const tier = await conLaRegla(existing.configId, async tx => {
+    exigirLoQueSeVio(await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } }), data.expectedUpdatedAt)
+    if (data.expectedUpdatedAt) await exigirMismaMedida(tx, existing.configId, data, tierId)
+    return tx.commissionTier.update({ where: { id: tierId }, data: updateData })
   })
 
   logger.info('Commission tier updated', {
@@ -448,13 +454,15 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
 // ============================================
 
 /**
- * Get staff's current tier progress for a config
+ * Get staff's current tier progress for a config. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
+ * medianoche cuenta en SU mes (hz:15ec4b14:D21).
  */
 export async function getStaffTierProgress(
   configId: string,
   staffId: string,
   venueId: string,
   db: Prisma.TransactionClient = prisma,
+  fecha: Date = new Date(),
 ): Promise<StaffTierProgress | null> {
   // Get config with tiers
   const config = await db.commissionConfig.findFirst({
@@ -473,7 +481,7 @@ export async function getStaffTierProgress(
 
   const firstTier = config.tiers[0]
   const timezone = await getVenueTimezone(venueId, db)
-  const { start, end } = getPeriodDateRange(firstTier.tierPeriod, new Date(), timezone)
+  const { start, end } = getPeriodDateRange(firstTier.tierPeriod, fecha, timezone)
 
   // Calculate current period value
   let currentValue: number
@@ -510,8 +518,11 @@ export async function getStaffTierProgress(
     currentValue = decimalToNumber(sum._sum.baseAmount)
   }
 
-  // Resolve STAFF_GOAL boundaries to the staff member's active goal (matching period).
-  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db)
+  // Resolve STAFF_GOAL boundaries to the staff member's active goal: la del periodo y tipo de los niveles.
+  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, {
+    period: firstTier.tierPeriod,
+    goalType: firstTier.tierType === TierType.BY_QUANTITY ? 'QUANTITY' : 'AMOUNT',
+  })
   const goalValue = staffGoal?.goal ?? null
 
   const resolveBoundary = (threshold: Prisma.Decimal | null, type: ThresholdType, nullFallback: number): number => {
@@ -578,8 +589,9 @@ export async function getApplicableTierRate(
   staffId: string,
   venueId: string,
   db: Prisma.TransactionClient = prisma,
+  fecha?: Date,
 ): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
-  const progress = await getStaffTierProgress(configId, staffId, venueId, db)
+  const progress = await getStaffTierProgress(configId, staffId, venueId, db, fecha)
 
   if (!progress || progress.currentTier === null) {
     return null
@@ -631,7 +643,7 @@ export async function resolveGoalBasedTier(
   const defaultRate = decimalToNumber(config.defaultRate)
 
   // Try staff-specific goal first
-  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db)
+  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, { period: 'MONTHLY', goalType: 'AMOUNT' })
 
   if (staffGoal) {
     if (currentPeriodSales >= staffGoal.goal) {

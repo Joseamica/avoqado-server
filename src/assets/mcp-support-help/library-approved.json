@@ -181,13 +181,13 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "2731c3104126fec1df678d6e70be68886c3d48f723a5550245f4b13210b69aee",
+      "sha256": "de8044727e3d4b733968ec13daa225f6250bac53314ce3db370a65b551607588",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/cobrar-en-efectivo": {
-      "sha256": "10c7a7230809be46d9ee3a2596a77df941a7c1228a530ecd4078a9e48d0e8cf3",
+      "sha256": "43a975d1d6a1926699dd34ecdad92a585dea0d18d7b44fb1c86605363513482c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1102,7 +1102,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "69d165cb871f88751bcc9b22dbd975a33bbdf038b46d93bbe09fe407e17639a2",
+      "sha256": "1704981b4fdddb6aed54345fb6a36c53186de25d292932af777eedbb9b848a39",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"
@@ -1111,7 +1111,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/equipo/configurar-comisiones": {
-      "sha256": "3c52fbac26e203d283d77e27c374cd8729d971e60ff7dba9ae0870c25f89dba8",
+      "sha256": "afdb5ef65166c96104f1024c6446b97c1ae1b05523cf11030e39a11fa5084014",
       "requiredPermissions": [
         "commissions:update"
       ],
@@ -1379,7 +1379,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago": {
-      "sha256": "3f9c1360bdbf021b8eb6dea3e85a41f8db82217bcc70081dd54ea9c5a427ce64",
+      "sha256": "540b0711bface9b2a5512a7c31847371f5d682f52403ce8221c771122c1fc770",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
@@ -1387,7 +1387,7 @@
       ]
     },
     "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago": {
-      "sha256": "810f719907166891c785451f8508864861e256fe2b31d61ada3f25307ac27c1a",
+      "sha256": "883bd81d5aefb7fa7278a936308402ca1f48077133b7102dafe17e36869f3633",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
@@ -2582,13 +2582,13 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "d53a66e037cf1135249ccfb4be9cfe062baa096f81898b0b2994f17c8b8361ae",
+      "sha256": "ff77a348135f520715651a62037d5873d4264569c0b9793646452273d5b6fc67",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/cobrar-en-efectivo": {
-      "sha256": "f250330bd3bf6dae83dc427a149fb2dd77dad8a5c22251f657d655cf879974eb",
+      "sha256": "88b27b5ec1ea7362c6a239d5b2a29296b32f158244a47eb073a1fe1fddd2ab59",
       "requiredPermissions": [
         "payments:create"
       ]

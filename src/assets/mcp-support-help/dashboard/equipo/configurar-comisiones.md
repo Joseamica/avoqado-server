@@ -52,7 +52,7 @@ La meta sola sólo mide el avance. Para que pague más, únela a una regla de po
 2. En **Configuración**, en tu regla, toca **Ver Detalles > Editar Configuración** y prende **Meta como escalón**.
 3. Escribe la **Tasa base** y la **Tasa al superar**. Toca **Guardar**.
 
-Gana la tasa base hasta llegar a su meta del mes; la otra cuenta para lo que venda después. Una meta de toda la sucursal también sirve, pero cada persona tiene que alcanzarla con sus propias ventas.
+Gana la tasa base hasta llegar a su meta del mes; la otra cuenta para lo que venda después. Una meta de toda la sucursal también sirve, pero cada persona tiene que alcanzarla con sus propias ventas. Las metas por día, por semana o por piezas sólo miden el avance: no suben la tasa.
 
 ## Cómo pago las comisiones
 

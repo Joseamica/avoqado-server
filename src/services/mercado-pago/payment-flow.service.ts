@@ -20,6 +20,7 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { plazoDeRevision, SIN_NOTICIAS_MS } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
+import { motivoSinCobro } from './motivos'
 import { getPayment, mpToCheckoutStatus } from './payment.service'
 import { loadCredentials, type DecryptedCredentials } from './connection.service'
 import type { MercadoPagoWebhookPayload } from './types'
@@ -167,6 +168,7 @@ export async function procesarPagoDeMercadoPago(
     mpPaymentId: String(payment.id),
     mpMerchantOrderId: payment.order?.id ? String(payment.order.id) : null,
     status: checkoutStatus,
+    motivo: motivoSinCobro(payment),
   })
 
   const base = { checkoutSessionId: session.id, paymentId: String(payment.id), mpStatus: payment.status }
@@ -217,10 +219,13 @@ export async function escribirDesenlaceDeMercadoPago(args: {
   mpPaymentId: string
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
   mpMerchantOrderId?: string | null
+  /** Por qué no se cobró, dicho para quien paga (`motivoSinCobro`): lo lee al consultar o al recargar. */
+  motivo: string | null
 }): Promise<boolean> {
   const data = {
     mpPaymentId: args.mpPaymentId,
     status: args.status,
+    errorMessage: args.motivo,
     ...(args.mpMerchantOrderId !== undefined && { mpMerchantOrderId: args.mpMerchantOrderId }),
   }
   const ahora = new Date()
