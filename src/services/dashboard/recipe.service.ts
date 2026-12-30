@@ -339,19 +339,37 @@ export async function createRecipeEnTx(tx: Prisma.TransactionClient, venueId: st
 }
 
 /**
- * Update an existing recipe
+ * Update an existing recipe. `lineQuantity`: la cantidad de un ingrediente junto con lo demás que cambió; entra todo o nada. Va por ingrediente y
+ * unidad, no por renglón: guardar la receta en otra computadora le cambia el id a todos, y 300 g no son 300 kg (hz:2cf27d4c:D3).
  */
 export async function updateRecipe(venueId: string, productId: string, data: UpdateRecipeDto): Promise<Recipe> {
-  const recipe = await prisma.$transaction(tx => updateRecipeEnTx(tx, venueId, productId, data))
-
-  logAction({
-    staffId: getContext()?.userId,
-    venueId,
-    action: 'RECIPE_UPDATED',
-    entity: 'Recipe',
-    entityId: recipe.id,
-    data: { productId },
+  const { lineQuantity, ...cambios } = data
+  const staffId = getContext()?.userId
+  const { recipe, renglon } = await prisma.$transaction(async tx => {
+    const renglon =
+      lineQuantity &&
+      (await updateRecipeLineEnTx(
+        tx,
+        venueId,
+        productId,
+        line => line.rawMaterialId === lineQuantity.rawMaterialId && line.unit === lineQuantity.unit,
+        { quantity: lineQuantity.quantity },
+      ))
+    if (renglon === null) {
+      throw new AppError(
+        'No se guardó nada: otra persona quitó ese ingrediente de la receta o le cambió la unidad. Revísalo y vuelve a guardar.',
+        409,
+        true,
+        'RECIPE_LINE_CHANGED',
+      )
+    }
+    return { renglon, recipe: await updateRecipeEnTx(tx, venueId, productId, cambios) }
   })
+
+  if (renglon) registrarRenglon(venueId, productId, renglon, staffId)
+  if (!renglon || Object.keys(cambios).length) {
+    logAction({ staffId, venueId, action: 'RECIPE_UPDATED', entity: 'Recipe', entityId: recipe.id, data: { productId } })
+  }
   return recipe as any
 }
 
@@ -614,80 +632,92 @@ export async function addRecipeLine(
  * post-fix unit conversion + recipe.totalCost. Validates dimensional unit
  * compatibility before saving.
  */
-export async function updateRecipeLine(
+export async function updateRecipeLine(venueId: string, productId: string, recipeLineId: string, data: CambioDeRenglon, staffId?: string) {
+  const mutation = await prisma.$transaction(tx => updateRecipeLineEnTx(tx, venueId, productId, line => line.id === recipeLineId, data))
+  if (!mutation) throw new AppError(`Recipe line not found`, 404)
+  registrarRenglon(venueId, productId, mutation, staffId)
+  return mutation.updatedLine
+}
+
+type CambioDeRenglon = { quantity?: number; unit?: string; isOptional?: boolean; substituteNotes?: string | null }
+
+/** `null`: la receta ya no tiene ese renglón. */
+async function updateRecipeLineEnTx(
+  tx: Prisma.TransactionClient,
   venueId: string,
   productId: string,
-  recipeLineId: string,
-  data: {
-    quantity?: number
-    unit?: string
-    isOptional?: boolean
-    substituteNotes?: string | null
-  },
+  esElRenglon: (line: { id: string; rawMaterialId: string; unit: Unit }) => boolean,
+  data: CambioDeRenglon,
+) {
+  await acquireRecipeCostGraphVenueLockV1(tx, venueId)
+  const recipe = await findAndLockRecipeGraphByProductV1(tx, venueId, productId)
+  if (!recipe) throw new AppError(`Recipe not found for product ${productId}`, 404)
+  assertRecipeGraphVenueV1(recipe, venueId)
+
+  const line = recipe.lines.find(esElRenglon)
+  if (!line) return null
+  const recipeLineId = line.id
+  const nextUnit = (data.unit ?? line.unit) as Unit
+  const nextQuantity = data.quantity ?? line.quantity.toNumber()
+  assertRecipeLinesUnitsAreValid([{ rawMaterialId: line.rawMaterialId, unit: nextUnit }], [line.rawMaterial])
+  assertRecipeLineQuantitiesAreStorable([{ quantity: nextQuantity, ingredientName: line.rawMaterial.name }])
+  if (data.isOptional) exigirNoOpcionalYVariable({ isOptional: true, isVariable: line.isVariable }, line.rawMaterial.name)
+
+  // WHY: The modified input and every untouched line share one post-lock
+  // calculation, so aggregate and derived rows commit from the same snapshot.
+  const calculated = calculateRecipeCostForMutationV1(
+    {
+      portionYield: recipe.portionYield,
+      lines: recipe.lines.map(candidate =>
+        candidate.id === recipeLineId ? { ...candidate, quantity: new Decimal(nextQuantity), unit: nextUnit } : candidate,
+      ),
+    },
+    describeRecipeLinesV1(recipe.lines),
+  )
+  let updatedLine: any = null
+  for (const lineCost of calculated.lines) {
+    if (lineCost.id === recipeLineId) {
+      updatedLine = await tx.recipeLine.update({
+        where: { id: recipeLineId },
+        data: {
+          quantity: new Decimal(nextQuantity),
+          unit: nextUnit,
+          isOptional: data.isOptional ?? line.isOptional,
+          substituteNotes: data.substituteNotes !== undefined ? data.substituteNotes : line.substituteNotes,
+          costPerServing: lineCost.costPerServing,
+        },
+        include: { rawMaterial: true },
+      })
+    } else {
+      await tx.recipeLine.update({ where: { id: lineCost.id }, data: { costPerServing: lineCost.costPerServing } })
+    }
+  }
+  await tx.recipe.update({ where: { id: recipe.id }, data: { totalCost: calculated.costPerPortion } })
+  return {
+    recipeLineId,
+    updatedLine,
+    ingredientName: line.rawMaterial.name,
+    oldQuantity: line.quantity.toNumber(),
+    nextQuantity,
+    oldUnit: line.unit,
+    nextUnit,
+    oldCost: (line.costPerServing ?? new Decimal(0)).toNumber(),
+    newCost: calculated.lines.find(lineCost => lineCost.id === recipeLineId)!.costPerServing.toNumber(),
+  }
+}
+
+function registrarRenglon(
+  venueId: string,
+  productId: string,
+  mutation: NonNullable<Awaited<ReturnType<typeof updateRecipeLineEnTx>>>,
   staffId?: string,
 ) {
-  const mutation = await prisma.$transaction(async tx => {
-    await acquireRecipeCostGraphVenueLockV1(tx, venueId)
-    const recipe = await findAndLockRecipeGraphByProductV1(tx, venueId, productId)
-    if (!recipe) throw new AppError(`Recipe not found for product ${productId}`, 404)
-    assertRecipeGraphVenueV1(recipe, venueId)
-
-    const line = recipe.lines.find(candidate => candidate.id === recipeLineId)
-    if (!line) throw new AppError(`Recipe line not found`, 404)
-    const nextUnit = (data.unit ?? line.unit) as Unit
-    const nextQuantity = data.quantity ?? line.quantity.toNumber()
-    assertRecipeLinesUnitsAreValid([{ rawMaterialId: line.rawMaterialId, unit: nextUnit }], [line.rawMaterial])
-    assertRecipeLineQuantitiesAreStorable([{ quantity: nextQuantity, ingredientName: line.rawMaterial.name }])
-    if (data.isOptional) exigirNoOpcionalYVariable({ isOptional: true, isVariable: line.isVariable }, line.rawMaterial.name)
-
-    // WHY: The modified input and every untouched line share one post-lock
-    // calculation, so aggregate and derived rows commit from the same snapshot.
-    const calculated = calculateRecipeCostForMutationV1(
-      {
-        portionYield: recipe.portionYield,
-        lines: recipe.lines.map(candidate =>
-          candidate.id === recipeLineId ? { ...candidate, quantity: new Decimal(nextQuantity), unit: nextUnit } : candidate,
-        ),
-      },
-      describeRecipeLinesV1(recipe.lines),
-    )
-    let updatedLine: any = null
-    for (const lineCost of calculated.lines) {
-      if (lineCost.id === recipeLineId) {
-        updatedLine = await tx.recipeLine.update({
-          where: { id: recipeLineId },
-          data: {
-            quantity: new Decimal(nextQuantity),
-            unit: nextUnit,
-            isOptional: data.isOptional ?? line.isOptional,
-            substituteNotes: data.substituteNotes !== undefined ? data.substituteNotes : line.substituteNotes,
-            costPerServing: lineCost.costPerServing,
-          },
-          include: { rawMaterial: true },
-        })
-      } else {
-        await tx.recipeLine.update({ where: { id: lineCost.id }, data: { costPerServing: lineCost.costPerServing } })
-      }
-    }
-    await tx.recipe.update({ where: { id: recipe.id }, data: { totalCost: calculated.costPerPortion } })
-    return {
-      updatedLine,
-      ingredientName: line.rawMaterial.name,
-      oldQuantity: line.quantity.toNumber(),
-      nextQuantity,
-      oldUnit: line.unit,
-      nextUnit,
-      oldCost: (line.costPerServing ?? new Decimal(0)).toNumber(),
-      newCost: calculated.lines.find(lineCost => lineCost.id === recipeLineId)!.costPerServing.toNumber(),
-    }
-  })
-
   logAction({
     venueId,
     staffId,
     action: 'RECIPE_LINE_UPDATED',
     entity: 'RecipeLine',
-    entityId: recipeLineId,
+    entityId: mutation.recipeLineId,
     data: {
       productId,
       ingredient: mutation.ingredientName,
@@ -699,8 +729,6 @@ export async function updateRecipeLine(
       newCostPerServing: mutation.newCost,
     },
   })
-
-  return mutation.updatedLine
 }
 
 /**

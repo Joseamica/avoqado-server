@@ -379,6 +379,8 @@ export const UpdateRecipeSchema = z.object({
         }),
       )
       .optional(),
+    // La cantidad de UN ingrediente que ya está, junto con lo de arriba y sin mandar los demás. `unit`: en la que se escribió; si ya es otra, 409.
+    lineQuantity: z.object({ rawMaterialId: cuidLikeId(), unit: z.nativeEnum(Unit), quantity: recipeLineQuantity() }).optional(),
   }),
 })
 

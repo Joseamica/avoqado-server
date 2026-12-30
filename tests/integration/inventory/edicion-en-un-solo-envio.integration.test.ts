@@ -2,7 +2,8 @@
  * hz:2cf27d4c:D3, dirección C: la ventana del producto guarda en UNA petición y UNA transacción el producto, sus existencias y su receta.
  * O queda todo, o nada; y si otra persona cambió lo que se iba a reemplazar, 409 PRODUCT_CHANGED sin escribir. Contra Postgres REAL.
  */
-import { EditProductWithInventorySchema } from '@/schemas/dashboard/inventory.schema'
+import { EditProductWithInventorySchema, UpdateRecipeSchema } from '@/schemas/dashboard/inventory.schema'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
 import { editProductWithInventory, setupSimpleStockStep3 } from '@/services/dashboard/productWizard.service'
@@ -269,6 +270,70 @@ describe('lo que otra persona cambió mientras tanto', () => {
       c.guardar({ expectedInventoryMethod: 'QUANTITY', expectedSoldByWeight: true }, { method: 'QUANTITY', initialStock: 1 }, null),
     ).rejects.toMatchObject(CAMBIO)
     expect(await c.quedo()).toEqual(antes)
+  })
+})
+
+// «Editar Receta»: eran dos peticiones, y entre una y otra la ventana decía «Receta actualizada» con la cantidad sin guardar (Codex un envío r8 #2 y #4).
+describe('«Editar Receta» guarda lo que cambió y la cantidad con el lápiz abierto', () => {
+  const conDos = async () => {
+    const c = await caso()
+    await c.conReceta([c.linea(c.cafe, 0.02), c.linea(c.azucar, 0.01)], { portionYield: 1, notes: 'De la gerente' })
+    const editar = async (body: object) =>
+      updateRecipe(
+        c.venueId,
+        c.productId,
+        UpdateRecipeSchema.parse({ params: { venueId: c.venueId, productId: c.productId }, body }).body as any,
+      )
+    const costo = async () => Number((await prisma.recipe.findUniqueOrThrow({ where: { productId: c.productId } })).totalCost)
+    return { ...c, editar, costo, kilos: (rawMaterialId: string, quantity: number) => ({ rawMaterialId, unit: 'KILOGRAM', quantity }) }
+  }
+
+  it('🔴 las porciones y la cantidad en una, con su costo; los demás ingredientes y las notas no se tocan', async () => {
+    const c = await conDos()
+    const antes = (await c.receta())!
+    await c.editar({ portionYield: 2, lineQuantity: c.kilos(c.cafe, 0.05) })
+    expect(await c.receta()).toEqual({ ...antes, portionYield: 2, lines: [{ ...antes.lines[0], quantity: 0.05 }, antes.lines[1]] })
+    expect(await c.costo()).toBe(6) // (0.05 + 0.01) kg × $200 ÷ 2 porciones
+  })
+
+  it('🔴 sólo la cantidad: queda en la bitácora de cuánto a cuánto', async () => {
+    const c = await conDos()
+    jest.mocked(logAction).mockClear()
+    await c.editar({ lineQuantity: c.kilos(c.azucar, 0.03) })
+    expect((await c.receta())!.lines.map(l => l.quantity)).toEqual([0.02, 0.03])
+    expect(await c.costo()).toBe(10)
+    expect(jest.mocked(logAction).mock.calls.map(([x]) => x)).toEqual([
+      expect.objectContaining({
+        action: 'RECIPE_LINE_UPDATED',
+        data: expect.objectContaining({ ingredient: 'Azúcar', oldQuantity: 0.01, newQuantity: 0.03 }),
+      }),
+    ])
+  })
+
+  it('🔴 si otra persona quitó el ingrediente o lo puso en otra unidad: 409, y tampoco se guardan las porciones', async () => {
+    const c = await conDos()
+    const antes = await c.receta()
+    const cambio = { statusCode: 409, code: 'RECIPE_LINE_CHANGED' }
+    await expect(c.editar({ portionYield: 5, lineQuantity: { ...c.kilos(c.cafe, 300), unit: 'GRAM' } })).rejects.toMatchObject(cambio)
+    expect(await c.receta()).toEqual(antes)
+    await updateRecipe(c.venueId, c.productId, { lines: [c.linea(c.azucar, 0.01)] } as any)
+    await expect(c.editar({ portionYield: 5, lineQuantity: c.kilos(c.cafe, 0.05) })).rejects.toMatchObject(cambio)
+    expect(await c.receta()).toMatchObject({ portionYield: 1, lines: [{ rawMaterialId: c.azucar }] })
+  })
+
+  it('🔴 si la cantidad no se puede guardar, tampoco las porciones', async () => {
+    const c = await conDos()
+    const antes = await c.receta()
+    await expect(c.editar({ portionYield: 5, lineQuantity: c.kilos(c.cafe, 0) })).rejects.toThrow()
+    await expect(c.editar({ portionYield: 5, lineQuantity: c.kilos(c.cafe, 1e12) })).rejects.toThrow()
+    expect(await c.receta()).toEqual(antes)
+  })
+
+  it('🔴 otra persona guardó la receta y le cambió el id a los renglones: la cantidad entra en el suyo', async () => {
+    const c = await conDos()
+    await updateRecipe(c.venueId, c.productId, { lines: [c.linea(c.cafe, 0.02), c.linea(c.azucar, 0.09)] } as any)
+    await c.editar({ lineQuantity: c.kilos(c.cafe, 0.05) })
+    expect((await c.receta())!.lines.map(l => l.quantity)).toEqual([0.05, 0.09])
   })
 })
 
