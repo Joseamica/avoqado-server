@@ -17,7 +17,12 @@ import { utcTsParam } from '@/utils/sqlDates'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import {
+  sqlCobroDeCuentaSinCobrar,
+  sqlComisionDeTerceros,
+  sqlLateralDeLaCuenta,
+  sqlNoEsAjusteDeLaApp,
+} from '@/services/dashboard/salesSummaryPoblacion'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -396,8 +401,9 @@ export async function computeSalesByChannel(
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
         -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
+        -- hz:2949dded:D1: sin el ajuste de la app de reparto, que ya bajó la cuenta.
         SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}

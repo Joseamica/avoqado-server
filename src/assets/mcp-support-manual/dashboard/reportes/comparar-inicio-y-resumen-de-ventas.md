@@ -28,6 +28,7 @@ keywords:
   - mesa abierta
   - cargos por servicio
   - comisión de uber
+  - uber quitó un producto
   - comisiones de terceros
   - hasta la misma hora
   - hasta 12:00 p.m.
@@ -64,6 +65,7 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 - Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
 - Lo que la clienta pagó en línea al reservar y se puso en su cuenta al llegar («Pagado en línea») sí es venta de esa cuenta (entra a *Ventas brutas* y *Ventas netas*), pero no entra a *Neto cobrado*, al número de *cobros*, a la gráfica de *Inicio*, *Transacciones* ni *Venta media*: ese dinero se cobró al reservar y sale en *Depósitos de reservas* el día del pago. Por eso, ese día, *Neto cobrado* sale menor que la suma del paso 4.
 - Si reembolsaste una venta con propina, sin filtros *Reembolsos* trae sólo la venta; la propina se resta en *Propinas* del *Resumen de Ventas* (devolviste $1,050: $1,000 y $50).
+- Si Uber Eats le quitó un producto a un pedido ya cobrado (por ejemplo, porque la cocina no lo tenía), la venta ya sale sin ese producto en *Ventas brutas*. Por eso, sin filtros, no aparece también en *Reembolsos*: un pedido de $100 que quedó en $80 dice $80 de ventas y $0 de reembolsos. En *Pagos* sí ves el reembolso de $20, y con el filtro de forma de pago *Otro* también sale en *Reembolsos*, porque ahí se cuentan los cobros completos.
 - El número de *cobros* del *Resumen de Ventas* no cuenta los reembolsos: van en su renglón, con su número (sin filtros, si devolviste sólo la propina no suma ahí: baja *Propinas*). Una cuenta pagada en tres pagos cuenta tres cobros.
 - Si en *Inicio* *Ventas netas* y sus renglones dicen «—» con el aviso «No pudimos calcular las ventas netas y brutas», toca *Reintentar*. Si sigue, revisa el *Resumen de Ventas* del mismo periodo.
 - En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. *Hoy* empieza a las 4:00 a. m. (a la 1:00 a. m. todavía es el día anterior). Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.

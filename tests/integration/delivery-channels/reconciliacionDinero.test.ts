@@ -23,6 +23,10 @@ import { liberarSellosDe, sellarRenglones } from '@/services/fiscal/sellosIva'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
+import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
+import { computeSalesByChannel } from '@/services/dashboard/salesSummaryCanales'
+import { ventasPorSucursal } from '@/services/negocios/ventasPorSucursal'
+import { getOrderSourcesBreakdown } from '@/jobs/nightly-sales-summary.job'
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { writeRefundInTx, type WriteRefundInput } from '@/services/shared/writeRefundInTx'
@@ -766,6 +770,136 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: order.id } })
       await issueRefund({ venueId, paymentId: cobro.id, reason: 'OTHER', amount: 16_000 })
       expect(await netoDe(order.id)).toBe('0.00')
+    })
+  })
+
+  // hz:2949dded:D1: el ajuste ya bajó la cuenta (`reprecio`), así que su reembolso no se vuelve a restar de las ventas.
+  describe('el producto que la app retiró se resta UNA vez de las ventas', () => {
+    const TZ = 'America/Mexico_City'
+    const DIA_MS = 24 * 60 * 60 * 1000
+    const c = (n: number | null | undefined) => Math.round(Number(n ?? 0) * 100)
+    const dosProductos: Renglon[] = [
+      { linea: 'a', nombre: 'Cochinita', precio: '150.00' },
+      { linea: 'b', nombre: 'Horchata', precio: '50.00' },
+    ]
+
+    /** Lo que dicen las cinco lecturas de las ventas del negocio, en centavos: [reembolsos, ventas netas]. */
+    const leer = async (desde = new Date(Date.now() - DIA_MS / 2), hasta = new Date(Date.now() + DIA_MS / 2)) => {
+      const rango = { startDate: desde.toISOString(), endDate: hasta.toISOString(), timezone: TZ }
+      const [r, canales, sucursal, correo, movimientos] = await Promise.all([
+        getSalesSummary(venueId, { ...rango, reportType: 'days' }),
+        computeSalesByChannel(venueId, desde, hasta),
+        ventasPorSucursal([venueId], TZ, desde, hasta, 'dia'),
+        getOrderSourcesBreakdown(venueId, desde, hasta),
+        getSalesSummary(venueId, { ...rango, paymentMethod: 'OTHER', reportType: 'days' }),
+      ])
+      const suma = <T>(filas: T[], de: (f: T) => number | null | undefined) => filas.reduce((s, f) => s + c(de(f)), 0)
+      return {
+        brutas: c(r.summary.grossSales),
+        propinas: c(r.summary.tips),
+        cobrado: c(r.summary.totalCollected),
+        cuantos: r.summary.refundCount ?? 0,
+        cuantosPorCanal: canales.byChannel.reduce((s, f) => s + f.refundCount, 0),
+        cabecera: [c(r.summary.refunds), c(r.summary.netSales)],
+        porPeriodo: [suma(r.byPeriod ?? [], p => p.metrics.refunds), suma(r.byPeriod ?? [], p => p.metrics.netSales)],
+        porCanal: [suma(canales.byChannel, f => f.refunds), suma(canales.byChannel, f => f.netSales)],
+        porTipo: [suma(canales.byOrderType, f => f.refunds), suma(canales.byOrderType, f => f.netSales)],
+        porSucursal: [suma(sucursal, f => f.refunds), suma(sucursal, f => f.netSales)],
+        correo: suma(correo, f => f.netSales),
+        movimientos: [c(movimientos.summary.refunds), movimientos.summary.refundCount ?? 0, c(movimientos.summary.totalCollected)],
+        movimientosPorPeriodo: [
+          suma(movimientos.byPeriod ?? [], p => p.metrics.refunds),
+          suma(movimientos.byPeriod ?? [], p => p.metrics.totalCollected),
+        ],
+      }
+    }
+    type Lectura = Awaited<ReturnType<typeof leer>>
+    const resta = (a: unknown, b: unknown): unknown =>
+      Array.isArray(a) ? a.map((x, i) => x - (b as number[])[i]) : (a as number) - (b as number)
+    /** El negocio es de todo el archivo: se mide lo que cambió. */
+    const cambio = (despues: Lectura, antes: Lectura) =>
+      Object.fromEntries(Object.keys(antes).map(k => [k, resta(despues[k as keyof Lectura], antes[k as keyof Lectura])]))
+
+    it('de $200 − $20 a $150 − $15 con propina de 20 a 10: netas $135, sin reembolso, en las cinco lecturas', async () => {
+      const antes = await leer()
+      const { order, foto } = await sembrar(dosProductos, pago('200.00', '20.00', '20.00'))
+      proveedorDevuelve(foto(['a'], pago('150.00', '15.00', '10.00'), { providerAccepted: true }))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+
+      expect(cambio(await leer(), antes)).toEqual({
+        brutas: 15_000,
+        propinas: 1_000,
+        cobrado: 14_500,
+        cuantos: 0,
+        cuantosPorCanal: 0,
+        cabecera: [0, 13_500],
+        porPeriodo: [0, 13_500],
+        porCanal: [0, 13_500],
+        porTipo: [0, 13_500],
+        porSucursal: [0, 13_500],
+        correo: 13_500,
+        // Con filtro de método son los movimientos: $180 + $20 cobrados y $45 + $10 devueltos.
+        movimientos: [5_500, 1, 14_500],
+        movimientosPorPeriodo: [5_500, 14_500],
+      })
+    })
+
+    it('el ajuste llega otro día: corrige la venta del día en que se hizo y no toca las de hoy', async () => {
+      const { order, foto } = await sembrar(dosProductos, pago('200.00', '0.00'))
+      const haceTresDias = new Date(Date.now() - 3 * DIA_MS)
+      await prisma.order.update({ where: { id: order.id }, data: { createdAt: haceTresDias } })
+      await prisma.payment.updateMany({ where: { orderId: order.id }, data: { createdAt: haceTresDias } })
+      const aquelDia = [new Date(haceTresDias.getTime() - DIA_MS / 2), new Date(haceTresDias.getTime() + DIA_MS / 2)] as const
+      const [antesHoy, antesAquel] = [await leer(), await leer(...aquelDia)]
+      expect(antesAquel.cabecera).toEqual([0, 20_000])
+
+      proveedorDevuelve(foto(['a'], pago('150.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })).outcome).toBe('REFUNDED')
+
+      const hoy = cambio(await leer(), antesHoy)
+      expect(hoy).toMatchObject({
+        brutas: 0,
+        cuantos: 0,
+        cabecera: [0, 0],
+        porPeriodo: [0, 0],
+        porCanal: [0, 0],
+        porSucursal: [0, 0],
+        correo: 0,
+      })
+      expect(cambio(await leer(...aquelDia), antesAquel)).toMatchObject({
+        cabecera: [0, -5_000],
+        porPeriodo: [0, -5_000],
+        porCanal: [0, -5_000],
+        porTipo: [0, -5_000],
+        porSucursal: [0, -5_000],
+        correo: -5_000,
+      })
+    })
+
+    it('las devoluciones que NO bajan la cuenta se siguen restando: la del panel y el contracargo de la app (sin `processorData`)', async () => {
+      const antes = await leer()
+      const { order } = await sembrar(dosProductos, pago('200.00', '0.00'))
+      await manual(order.id, 3_000)
+      const contracargo = await applyDeliveryRefund({
+        externalOrderId: order.externalId!.split(':')[1],
+        provider: 'UBER_EATS',
+        montoDevuelto: '20.00',
+        motivo: 'reporte',
+      })
+      expect(contracargo.outcome).toBe('APPLIED')
+      expect((await reembolsos(order.id)).filter(r => r.processorData === null)).toHaveLength(1)
+
+      expect(cambio(await leer(), antes)).toMatchObject({
+        brutas: 20_000,
+        cuantos: 2,
+        cuantosPorCanal: 2,
+        cabecera: [5_000, 15_000],
+        porPeriodo: [5_000, 15_000],
+        porCanal: [5_000, 15_000],
+        porTipo: [5_000, 15_000],
+        porSucursal: [5_000, 15_000],
+        correo: 15_000,
+      })
     })
   })
 

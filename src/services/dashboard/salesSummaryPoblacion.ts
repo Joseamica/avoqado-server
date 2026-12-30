@@ -6,12 +6,32 @@
  * D6 · base de caja (founder 15-sep-2026, «como Square»): una cuenta es VENTA cuando ya se cobró. Lo demás abierto es «Sin cobrar».
  * `o` es el alias de la fila de `Order`: `"Order"` (sin alias) u `o`. Texto de confianza (código propio), nunca entrada de usuario.
  */
+import { Prisma } from '@prisma/client'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlFilaEsperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { pagadoQueCubreSql } from '@/services/shared/pagadaPeroAbierta'
 
 export type AliasDeOrden = '"Order"' | 'o'
+
+/**
+ * hz:2949dded:D1 · ¿esta devolución baja las ventas de la cabecera? El ajuste de una app de reparto (Uber retiró un producto) no: la misma
+ * transacción que lo escribe ya bajó la cuenta (`reprecio`, `deliveryReconciliation.service.ts`), y restarlo otra vez contaba el producto
+ * dos veces. Una devolución hecha a mano y un contracargo de la app no bajan la cuenta: se restan. Sólo en la vista de ventas: con filtro
+ * de método o de comercio la vista es de movimientos y este dinero sí salió.
+ * NULL-safe las dos: el contracargo no trae `processorData` y las devoluciones viejas no traen `provenance` (un `NOT` a secas las perdía).
+ */
+export const WHERE_NO_ES_AJUSTE_DE_LA_APP = {
+  OR: [
+    { processorData: { path: ['provenance'], equals: Prisma.DbNull } },
+    { NOT: { processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } } },
+  ],
+} satisfies Prisma.PaymentWhereInput
+
+/** La gemela en SQL; `p` es el alias del cobro. Texto de confianza (código propio), nunca entrada de usuario. */
+export function sqlNoEsAjusteDeLaApp(p: 'p' | '"Payment"'): Prisma.Sql {
+  return Prisma.raw(`${p}."processorData"->>'provenance' IS DISTINCT FROM 'PROVIDER_ADJUSTMENT'`)
+}
 
 /** Lo que la cuenta cobra sin propina, en las unidades de las ventas brutas: mercancía (con tope en 0) + IVA aparte + cargos. */
 export function sqlLoQueCobraLaCuenta(o: AliasDeOrden): string {
