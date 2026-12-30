@@ -309,6 +309,18 @@ describe('IVA por cobro: importes persistidos, B2, cargos y sellos', () => {
     expect(query.select.order.select.serviceCharges).toMatchObject({ orderBy: { id: 'asc' }, select: { amount: true, taxable: true } })
   })
 
+  it('el concepto dice la forma de pago en español, nunca su código (hz:f2a5395e:D1)', async () => {
+    p.payment.findMany.mockResolvedValue([
+      pay({ id: 'p1', amount: 116, method: PaymentMethod.CREDIT_CARD }),
+      pay({ id: 'p2', amount: 116, method: PaymentMethod.CASH }),
+    ])
+    await generatePoliciesForVenue('v1')
+    expect(mockPost.mock.calls.map(c => c[1].concept)).toEqual([
+      expect.stringMatching(/^Venta .*· Tarjeta de crédito$/),
+      expect.stringMatching(/^Venta .*· Efectivo$/),
+    ])
+  })
+
   it('recorre todos los cobros por páginas sin truncar las pólizas', async () => {
     p.payment.findMany
       .mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => pay({ id: `p${i}`, amount: 116 })))
