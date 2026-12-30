@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:import
 sourceRepo: avoqado-web-dashboard
-sourceRef: cb2bc22baec40e0489c01a38c6eb4bf3be70ec99
+sourceRef: 5fb685638f0c9ca223d260b083d09c382f2e7d8a
 browserTested: 2026-12-30
 keywords:
   - importar menu
@@ -56,7 +56,7 @@ El nombre de esta sección cambia según tu giro, por ejemplo *Menú*, *Catálog
 - Para quitarle a un producto todas sus etiquetas o alérgenos, ábrelo en *Productos* y quítalos ahí.
 - El precio de un modificador (un extra) es uno por grupo: si lo cambias en el archivo, cambia en todos los productos que usan ese grupo, también en los que no vienen en él.
 - *Exportar Avanzado* también guarda qué modificadores se pueden repetir: el grupo termina en `:repeat` (Rellenos:required:true:2:3:repeat) y la opción con tope lleva `:x2` después de su precio (Papa:0.00:x2). Si tu archivo no lo dice, un grupo que ya tienes se queda como está y uno nuevo entra sin poder repetir.
-- Los minutos que un extra suma a la cita van al final: `:15min` (Largo extra:50.00:15min), de 1 a 480. Un extra que ya tiene minutos los conserva, salvo con *Reemplazar Todo*. ¿Copiaste tu menú y los extras llegaron sin minutos? Exporta otra vez en la sucursal de origen e importa ese archivo.
+- Los minutos que un extra suma a la cita van al final: `:15min` (Largo extra:50.00:15min), de 1 a 480. Son uno por grupo, como el precio: cambian en todos los productos que lo usan. Un extra que ya tiene minutos los conserva, salvo con *Reemplazar Todo*. ¿Copiaste tu menú y los extras llegaron sin minutos? Exporta otra vez en la sucursal de origen e importa ese archivo.
 - Si tienes dos grupos con el mismo nombre, cada producto conserva el que ya usa.
 - Las existencias no se importan. Cámbialas en *Inventario*.
 - *Reemplazar Todo* apagado: los productos que no vengan en tu archivo se quedan. Encendido: se quitan esos productos y modificadores, y se borran tus menús con sus horarios. No se puede deshacer, y ahí no pregunta por los precios de los modificadores: quedan los de tu archivo.

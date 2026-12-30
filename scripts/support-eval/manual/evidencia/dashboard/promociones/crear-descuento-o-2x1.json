@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "cb2bc22baec40e0489c01a38c6eb4bf3be70ec99",
+  "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {

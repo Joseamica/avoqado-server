@@ -9,7 +9,7 @@ requiredPermissions:
   - menu:import
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: cb2bc22baec40e0489c01a38c6eb4bf3be70ec99
+sourceRef: 5fb685638f0c9ca223d260b083d09c382f2e7d8a
 keywords:
   - copiar productos de una tienda a otra
   - pasar mi menú a otra sucursal
@@ -56,7 +56,7 @@ No hay un botón que los copie; los pasas con un archivo que descargas en una su
 - Costo, descripción, etiquetas, alérgenos, marca, duración y extras sólo cambian si el archivo los trae: con la celda vacía o sin la columna, se quedan como estaban. Su IVA, su receta y sus existencias no se tocan.
 - Si lo habían borrado, vuelve a la venta (una talla, no siempre).
 - Si ahí es una talla o color de otro producto, cambia su precio, pero no su nombre, descripción, tipo, categoría ni extras.
-- Un extra que ya existía ahí, con el mismo nombre y grupo, toma el precio del archivo en todos los productos que lo usan. Avoqado te enseña cada cambio antes de guardar (paso 6). Si no tenía minutos, también toma los del archivo.
+- Un extra que ya existía ahí, con el mismo nombre y grupo, toma el precio del archivo en todos los productos que lo usan. Avoqado te enseña cada cambio antes de guardar (paso 6). Si no tenía minutos, también toma los del archivo, en todos los productos que lo usan.
 
 Revisa esos productos y sus extras antes de vender.
 

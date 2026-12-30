@@ -12,7 +12,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: cb2bc22baec40e0489c01a38c6eb4bf3be70ec99
+sourceRef: 5fb685638f0c9ca223d260b083d09c382f2e7d8a
 keywords:
   - como creo una promo 2x1 los martes
   - cómo agrego un descuento
@@ -67,7 +67,6 @@ En la caja no se pone solo: tu equipo lo escoge al cobrar. Que revisen que ya sa
 - ¿No sale *Promociones* en la caja? En *Combos y paquetes*, en *Dónde se ven en el POS* › *Pantalla del cajero*, elige *Pestaña* o *Panel lateral*, no *Ocultas*.
 - ¿El 2x1 dice *Borrador*? No está publicado: haz el paso 6.
 - ¿Sale «Así no se puede publicar»? Corrige lo que dice el aviso, guarda y publica otra vez.
-- ¿Ya está publicado y lo quieres cambiar? Ábrelo y toca *Guardar y publicar*: la caja lo cobra así desde ese momento.
 - ¿Ya está publicado y lo quieres cambiar? Ábrelo y toca *Guardar y publicar*: la caja lo cobra así en cuanto se actualiza.
 - ¿Quieres que elijan entre varios productos? Usa *Agregar opción* dentro de la misma parte.
 - ¿Ya no lo quieres? En los tres puntos, *Archivar*: deja de salir en la caja y lo ya vendido no cambia.
