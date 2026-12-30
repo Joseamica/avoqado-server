@@ -87,11 +87,13 @@ jest.mock('@/services/dashboard/paymentLink.service', () => ({
   completeCharge: (...args: unknown[]) => mockCharge(...args),
   sendPaymentLinkReceiptEmail: async () => ({ sent: true }),
   getSessionStatus: async () => ({}),
+  getPaymentLinkByShortCode: async () => ({}),
 }))
 jest.mock('@/services/dashboard/venueCheckout.service', () => ({
   executeMercadoPagoPaymentForVenue: (...args: unknown[]) => mockVenuePay(...args),
   createMercadoPagoPaymentIntentForVenue: async () => ({ sessionId: 'cs-1' }),
   getVenueCheckoutSessionStatus: async () => ({}),
+  getVenueCheckoutInfo: async () => ({}),
 }))
 import routes from '@/routes/public.routes'
 
@@ -169,27 +171,48 @@ describe('varias personas pagan desde el mismo WiFi', () => {
   it.each([
     ['liga', liga, '198.51.100.1'],
     ['página de cobro del negocio', '/venues/venue1/checkout', '198.51.100.2'],
-  ])('%s: 25 personas abren, cambian la propina, pagan y consultan en el mismo minuto', async (_n, base, ip) => {
-    for (let persona = 0; persona < 25; persona++) {
-      expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 10 })).status).toBe(201)
-      expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 12 })).status).toBe(201)
-      expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
-      for (let i = 0; i < 4; i++) expect((await desde(ip, 'get', `${base}/session/cs-1`)).status).toBe(200)
-    }
+  ])(
+    '%s: 25 personas escriben su importe, cambian la propina, pagan y esperan su SPEI en el mismo minuto',
+    async (_n, base, ip) => {
+      const abrir = base === liga ? liga : '/venues/venue1/checkout-info'
+      for (let persona = 0; persona < 25; persona++) {
+        expect((await desde(ip, 'get', abrir)).status).toBe(200)
+        // La página prepara el pago con cada dígito del importe ($8, $85, $850, $8500) y otra vez con la propina.
+        for (const amount of [8, 85, 850, 8500]) expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount })).status).toBe(201)
+        expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 8500, tipAmount: 850 })).status).toBe(201)
+        expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
+        // «Pago pendiente» pregunta cada 2 s, 30 veces, y no le quita a los demás el abrir su liga.
+        for (let i = 0; i < 30; i++) expect((await desde(ip, 'get', `${base}/session/cs-1`)).status).toBe(200)
+      }
+    },
+    30_000,
+  )
+
+  it('25 pagos buenos al mismo tiempo pasan aunque en esa red ya hubiera 20 tarjetas rechazadas', async () => {
+    const ip = '198.51.100.7'
+    mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
+    for (let i = 0; i < 20; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+    let contestar!: () => void
+    const banco = new Promise<void>(r => (contestar = r))
+    mockLinkPay.mockReset().mockImplementation(async () => (await banco, { paymentId: 1, status: 'approved' }))
+    const pagos = Array.from({ length: 25 }, () => desde(ip, 'post', `${liga}/mp-pay`, valid).then(r => r.status))
+    while (mockLinkPay.mock.calls.length < 25) await new Promise(r => setTimeout(r, 5)) // todos llegaron al banco, ninguno ha contestado
+    contestar()
+    expect(await Promise.all(pagos)).toEqual(Array(25).fill(201))
   })
 
-  it('probar tarjetas sí se frena: 30 que no se cobraron en 10 minutos, aunque Mercado Pago conteste 201 «rejected»', async () => {
+  it('probar tarjetas sí se frena: 50 que no se cobraron en 10 minutos, aunque Mercado Pago conteste 201 «rejected»', async () => {
     const ip = '198.51.100.3'
     mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'approved' })
     for (let i = 0; i < 10; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201) // las buenas no gastan
     mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockVenuePay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockCharge.mockRejectedValue(Object.assign(new Error('Tarjeta rechazada'), { statusCode: 400 }))
-    // Las tres puertas gastan del mismo cupo: cambiar de puerta no da otros 30.
-    for (let i = 0; i < 10; i++) {
-      expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
-      expect((await desde(ip, 'post', '/venues/venue1/checkout/mp-pay', valid)).status).toBe(201)
-      expect((await desde(ip, 'post', `${liga}/charge`, { sessionId: 'cs-1' })).status).toBe(400)
+    // Las tres puertas gastan del mismo cupo: cambiar de puerta no da otros 50.
+    for (let i = 0; i < 50; i++) {
+      if (i % 3 === 0) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+      if (i % 3 === 1) expect((await desde(ip, 'post', '/venues/venue1/checkout/mp-pay', valid)).status).toBe(201)
+      if (i % 3 === 2) expect((await desde(ip, 'post', `${liga}/charge`, { sessionId: 'cs-1' })).status).toBe(400)
     }
     mockLinkPay.mockClear()
     const frenado = await desde(ip, 'post', `${liga}/mp-pay`, valid)

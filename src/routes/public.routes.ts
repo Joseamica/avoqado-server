@@ -236,37 +236,52 @@ const reservaLimit = rateLimit({
     message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
   },
 })
-// Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5): abrir el pago, cambiar la propina, pagar y pedir el
-// recibo gastaban de `writeLimit` (5 por IP), y en el WiFi de un local la segunda o tercera persona del minuto no podía pagar. 120 = unos
-// 4 o 5 pasos por persona, ~25 personas por minuto.
-const pagoLimit = rateLimit({
+// Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes de aquí abajo dan para ~25 personas por minuto.
+const muchoMovimiento = {
+  success: false,
+  code: 'RATE_LIMIT_EXCEEDED',
+  message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
+}
+// Abrir la liga.
+const pagoReadLimit = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   keyGenerator: porVisitante,
   standardHeaders: true,
   legacyHeaders: false,
-  message: {
-    success: false,
-    code: 'RATE_LIMIT_EXCEEDED',
-    message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
-  },
+  message: muchoMovimiento,
 })
-// 🔴 Quien prueba tarjetas robadas: en las rutas donde viaja una tarjeta cuenta SÓLO lo que no se cobró, con un cupo para todas. 30 en 10
-// minutos es lo que ya dejaba pasar `writeLimit` (abrir + pagar = 2 o 3 tarjetas por minuto); un pago bueno no lo gasta. Mercado Pago
-// contesta 201 aunque el banco diga que no: el controlador lo marca en `sinCobrar`. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
+// Preparar el pago (la página lo repite con cada dígito de un importe libre y con cada propina), pagar y pedir el recibo.
+const pagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// «¿Cómo va mi pago?»: la página pregunta cada 2 s, hasta 30 veces. Aparte, para que quien espera su SPEI no le quite a otro el abrir su liga.
+const estadoDelPagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 900,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// 🔴 Quien prueba tarjetas robadas: en las rutas donde viaja una tarjeta cuenta SÓLO lo que no se cobró, con un cupo para todas. 50 en 10
+// minutos son los mismos 5 por minuto de `writeLimit`. Un pago bueno ocupa un lugar mientras el banco contesta y luego lo regresa. Mercado
+// Pago contesta 201 aunque el banco diga que no: el controlador lo marca en `sinCobrar`. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
 const tarjetasSinCobrarLimit = rateLimit({
   windowMs: 10 * 60_000,
-  max: 30,
+  max: 50,
   keyGenerator: porVisitante,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   requestWasSuccessful: (_req, res) => res.statusCode < 400 && !res.locals.sinCobrar,
-  message: {
-    success: false,
-    code: 'RATE_LIMIT_EXCEEDED',
-    message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.',
-  },
+  message: { ...muchoMovimiento, message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.' },
 })
 // Cada recibo manda un WhatsApp o un correo a donde diga quien pagó: el tope es por PAGO, para que uno solo no sirva para mandar muchos.
 const reciboLimit = rateLimit({
@@ -275,14 +290,8 @@ const reciboLimit = rateLimit({
   keyGenerator: req => req.body.sessionId,
   standardHeaders: true,
   legacyHeaders: false,
-  message: {
-    success: false,
-    code: 'RATE_LIMIT_EXCEEDED',
-    message: 'Ya pediste varios recibos de este pago. Espera un minuto y vuelve a intentar.',
-  },
+  message: { ...muchoMovimiento, message: 'Ya pediste varios recibos de este pago. Espera un minuto y vuelve a intentar.' },
 })
-// Abrir la liga y preguntar cómo va el pago (cada 2 s mientras se confirma): con `readLimit` (60), dos o tres esperando frenaban a los demás.
-const pagoReadLimit = rateLimit({ windowMs: 60_000, max: 300, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const authLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // El actualizador del POS: cada aparato pregunta al abrir y al volver la red; 120 por minuto por visitante.
 const posAppVersionLimit = rateLimit({
@@ -764,7 +773,7 @@ router.post(
 
 router.get(
   '/payment-links/:shortCode/session/:sessionId',
-  pagoReadLimit,
+  estadoDelPagoLimit,
   validateRequest(publicSessionSchema),
   paymentLinkPublicController.getSessionStatus,
 )
@@ -856,7 +865,7 @@ router.post(
 
 router.get(
   '/venues/:venueSlug/checkout/session/:sessionId',
-  pagoReadLimit,
+  estadoDelPagoLimit,
   validateRequest(venueCheckoutSessionSchema),
   venueCheckoutController.getSessionStatus,
 )
