@@ -6,7 +6,7 @@ category: personal
 task: iniciar-sesion
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: dedd4b4cebeb6607fecd316ab54ed3a36c92b64f
+sourceRef: 0b3f024dc147a6b39fdad564d68022c69e21e011
 keywords:
   - iniciar sesión
   - entrar al POS
