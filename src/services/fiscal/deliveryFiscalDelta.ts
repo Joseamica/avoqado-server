@@ -223,3 +223,32 @@ export async function processorDataDeDevoluciones(venueId: string, ids: string[]
   })
   return new Map(filas.map(f => [f.id, f.processorData]))
 }
+
+/**
+ * hz:42319dbd:D4: la devolución de un cobro en línea no guarda su comercio, así que su alcance contable (`includeInAccounting`) es el de
+ * su cobro: la raíz de la cadena o el original, como en `sqlDeLasDevoluciones` de los libros. Devolución → interruptor, sólo si lo hay.
+ */
+export async function alcanceDelCobroOriginal(venueId: string, processorDataDe: Map<string, unknown>): Promise<Map<string, boolean>> {
+  const cobroDe = new Map<string, string>()
+  for (const [id, pd] of processorDataDe) {
+    const { rootPaymentId, originalPaymentId } = (pd ?? {}) as { rootPaymentId?: unknown; originalPaymentId?: unknown }
+    const cobro = rootPaymentId ?? originalPaymentId
+    if (typeof cobro === 'string') cobroDe.set(id, cobro)
+  }
+  if (cobroDe.size === 0) return new Map()
+  const ids = [...new Set(cobroDe.values())]
+  const cobros = await prisma.payment.findMany({
+    where: { venueId, id: { in: ids } },
+    select: {
+      id: true,
+      merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+      ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+    },
+    take: ids.length,
+    orderBy: { id: 'asc' },
+  })
+  const incluir = new Map(
+    cobros.map(c => [c.id, c.merchantAccount?.fiscalConfig?.includeInAccounting ?? c.ecommerceMerchant?.fiscalConfig?.includeInAccounting]),
+  )
+  return new Map([...cobroDe].flatMap(([id, cobro]) => (typeof incluir.get(cobro) === 'boolean' ? [[id, incluir.get(cobro)!]] : [])))
+}

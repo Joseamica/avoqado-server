@@ -12,7 +12,7 @@ import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, type OrdenParaIva, type RenglonParaIva } from './ivaDeOrden'
 import { esDevolucionASaldoAFavor, paymentInFiscalScope, metodoParaAlcanceFiscal } from './fiscalScope'
 import { generateCogsPolicyForVenue } from './cogs.service'
-import { ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
+import { alcanceDelCobroOriginal, ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
 import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } from './exclusionContable'
 import logger from '../../config/logger'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
@@ -174,15 +174,20 @@ export function buildRefundLines(
   // `ivaDeDevolucion` lea las dos formas del mapa congelado. Su respaldo usa la misma mezcla corregida de la venta.
   const { netCents, taxCents } = ivaDeDevolucion(p.id, rG, processorData, mezclaDesdeTasas(grossByRateFromOrder(p.order)))
   const isCash = p.method === PaymentMethod.CASH
+  // hz:42319dbd:D2: negativo en la devolución de un centavo que completa un cobro de Mercado Pago: regresa más comisión que lo devuelto y
+  // el banco recibe la diferencia.
   const refundCents = rG + rT - rF
-  if (refundCents < 0) return null
 
   const lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] = []
   if (netCents > 0) lines.push({ ledgerAccountId: acct('SALES_RETURN'), debitCents: netCents, creditCents: 0 })
   if (taxCents > 0) lines.push({ ledgerAccountId: acct('IVA_OUTPUT'), debitCents: taxCents, creditCents: 0 })
   if (rT > 0) lines.push({ ledgerAccountId: acct('TIPS_PAYABLE'), debitCents: rT, creditCents: 0 })
-  if (refundCents > 0)
-    lines.push({ ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'), debitCents: 0, creditCents: refundCents })
+  if (refundCents !== 0)
+    lines.push({
+      ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'),
+      debitCents: Math.max(0, -refundCents),
+      creditCents: Math.max(0, refundCents),
+    })
   if (rF > 0) lines.push({ ledgerAccountId: acct('PROCESSOR_FEE'), debitCents: 0, creditCents: rF })
   return lines.length >= 2 ? { lines } : null
 }
@@ -377,6 +382,8 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
+    const incluirCobroOriginal = await alcanceDelCobroOriginal(venueId, processorDataDeAjustes)
+
     const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
     for (const p of eligible) {
       // Tarjetas de regalo (spec §7, fase 1): ni la venta de una tarjeta ni lo pagado con saldo se postean; el motor los trataría como
@@ -394,7 +401,10 @@ export async function generatePoliciesForVenue(
       }
       // Alcance fiscal configurable: merchant excluido o efectivo sin opt-in → no se postea a los libros
       // (el gerencial lo sigue mostrando). Mismo predicado que el read-model de ingresos.
-      const merchantFlag = p.merchantAccount?.fiscalConfig?.includeInAccounting ?? p.ecommerceMerchant?.fiscalConfig?.includeInAccounting
+      const merchantFlag =
+        p.merchantAccount?.fiscalConfig?.includeInAccounting ??
+        p.ecommerceMerchant?.fiscalConfig?.includeInAccounting ??
+        incluirCobroOriginal.get(p.id)
       // Una devolución es type=REFUND O cualquier pago con monto NEGATIVO (voids/ajustes legacy que el
       // read-model de ingresos también resta). Enrutar por SIGNO evita contar un negativo como venta positiva.
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
