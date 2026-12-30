@@ -199,9 +199,24 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/1-venta-abierta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/2-emitir-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/2-por-importe.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/3-motivos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/4-listo-para-reembolsar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/4-reembolsado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/si-todavia-no-cobras-1-renglon-propina-sin-lapiz.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/si-todavia-no-cobras-2-cerrar-y-cobrar-de-nuevo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/corregir-la-propina/si-todavia-no-cobras-mesa-propina.png"
+    ],
+    "filasCreadas": [],
+    "nota": "En efectivo, completa. Con tarjeta, hasta *Reembolsar* en la PAX con sólo la diferencia; la PAX de pruebas no termina reembolsos, así que el final del paso 6 sale del código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

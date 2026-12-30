@@ -7,6 +7,7 @@ task: cobrar-un-importe-suelto
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:
@@ -41,7 +42,7 @@ Sí, escribes el importe y lo cobras: el producto no tiene que existir. Los dos 
 
 ## En la cuenta de una mesa
 
-Con la mesa abierta, toca *Acciones* › *Importe personalizado*. Escribe *Concepto (opcional)* y *Monto (pesos)*, toca *Agregar* y luego *Enviar*. Aquí sí son pesos: 85 es $85.00.
+Con la mesa abierta, toca *Acciones*, baja la lista y toca *Importe personalizado*. Escribe *Concepto (opcional)* y *Monto (pesos)*, toca *Agregar* y luego *Enviar*. Aquí sí son pesos: 85 es $85.00.
 
 ## Problemas frecuentes
 

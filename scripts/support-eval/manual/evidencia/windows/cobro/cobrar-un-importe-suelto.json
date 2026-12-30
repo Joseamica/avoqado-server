@@ -92,9 +92,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/2-teclas-8-5.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/3-con-nota.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/4-en-la-venta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/6-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/mesa-2-hoja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/mesa-4-en-la-cuenta.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida completa, también en la cuenta de una mesa. El teclado de la computadora no escribe importes. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

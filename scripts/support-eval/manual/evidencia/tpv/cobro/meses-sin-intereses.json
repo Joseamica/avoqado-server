@@ -105,7 +105,8 @@
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": " 30-dic, PAX: con una cuenta de cobro sin meses no sale *Elige tu promoción* y cobra de una vez. La pantalla de elegir meses no se ha visto. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

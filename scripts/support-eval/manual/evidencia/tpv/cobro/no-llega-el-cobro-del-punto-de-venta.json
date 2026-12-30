@@ -47,6 +47,12 @@
       "cita": "text = \"Seleccionar terminal\","
     },
     {
+      "paso": 3,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 493,
+      "cita": "} ?: \"Finalizar cobro\","
+    },
+    {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
       "linea": 964,
@@ -83,7 +89,13 @@
       "cita": "imageVector = Icons.Default.Settings,"
     }
   ],
-  "permisos": [],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 3168
+    }
+  ],
   "plan": [],
   "sinInternet": [
     {
@@ -150,9 +162,18 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/no-llega-el-cobro-del-punto-de-venta/1-ingresa-tu-pin.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/no-llega-el-cobro-del-punto-de-venta/2-sin-pin-tras-mandar-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/no-llega-el-cobro-del-punto-de-venta/3-cancelar-en-la-terminal.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Los mismos cobros que en la guía de ANDROID, vistos desde la terminal. No se vieron «Abre la caja antes de iniciar otra venta», «Sistema de pagos no inicializado» ni «No se pudo verificar que esta terminal sea la dueña». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

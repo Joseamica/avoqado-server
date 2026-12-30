@@ -161,9 +161,27 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/1-atajos-bajando.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/1-atajos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/2-elegir-cliente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/2-pagar-despues.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/3-cliente-elegido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/4-cuentas-abiertas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/4-cuentas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/4-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/5-cuenta-abierta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/6-cobrada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/6-cobrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/6-minimo-no-deja-abonar.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Pasos 1 a 6 vistos y cobrada en efectivo. No se vieron el pago de sólo una parte ni «Sin internet». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

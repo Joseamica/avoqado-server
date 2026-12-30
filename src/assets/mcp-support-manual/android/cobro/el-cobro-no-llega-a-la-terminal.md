@@ -7,6 +7,7 @@ task: el-cobro-no-llega-a-la-terminal
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:
@@ -31,15 +32,20 @@ Mientras la caja diga *Esperando respuesta de la terminal* o «Estamos confirman
 
 ## Pasos
 
-1. Mira la terminal. Si está pidiendo la tarjeta o ya dice que se aprobó, sí llegó: déjala terminar.
-2. Si no muestra nada, revisa que tenga la app Avoqado abierta, con alguien adentro con su PIN y sin el aviso «Sin internet» o «Sin conexión con Avoqado».
-3. En la caja, espera: suele resolverse solo cerca de un minuto. Si no quieres esperar, toca *Cancelar* y espera a leer «El cobro se canceló. No se cobró la tarjeta.».
+1. Mira la terminal. Si dice *Seleccionar Cuenta*, toca *Tarjeta*. Si ya pide la tarjeta o dice que se aprobó, sí llegó: déjala terminar.
+2. Si no muestra nada y cobras una mesa, toca *Finalizar cobro* en la caja. Revisa que la terminal tenga Avoqado abierto con su PIN, sin otro aviso encima y sin «Sin internet» o «Sin conexión con Avoqado».
+3. En la caja, espera: si nadie toca la terminal, puede tardar unos 3 minutos. Si no quieres esperar, toca *Cancelar* y espera a leer «El cobro se canceló. No se cobró la tarjeta.».
 4. Si dice que se canceló o que no se envió, y la cuenta se sigue debiendo, toca *Reintentar tarjeta* o *Reintentar* y elige bien la terminal. Si sólo sale *Volver al carrito*, lee el aviso antes de cobrar otra vez.
 5. Sólo si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar…», antes de cobrar mira *Pagos* en la terminal y *Ventas* en la caja (si tu puesto tiene «Ventas») y pregúntale al cliente si le llegó el cargo.
-6. Si sale aprobado o le llegó el cargo, no cobres otra vez, tampoco en efectivo, y avísale a un gerente. Si no hay nada en ningún lado, ya puedes volver a cobrar.
+6. Si sale aprobado o le llegó el cargo, no cobres otra vez, tampoco en efectivo, y avísale a un gerente. Sólo si *Pagos* sí cargó y no hay nada en ningún lado, ya puedes volver a cobrar.
+
+## Si la terminal no tiene conexión
+
+Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Cuando se quite el aviso, espera un minuto, toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»): no se actualizan solas. Si la conexión no regresa pronto, llama a un gerente antes de cobrar.
 
 ## Qué quiere decir cada aviso
 
+- «Ya elegiste cómo se paga todo. Toca «Finalizar cobro».», en la cuenta de una mesa: elegir la terminal todavía no le manda nada. Toca *Finalizar cobro*.
 - «No hay terminales conectadas»: ninguna está lista. Haz el paso 2 y toca *Reintentar*. No se cobró nada.
 - «La terminal no está conectada. Este cobro NO se envió; no se cobró nada.»: haz el paso 2 y mándalo otra vez, o elige otra terminal.
 - «Terminal ocupada: otro cobro de … Este cobro NO se envió a la terminal, no se cobró nada. …»: espera a que termine el otro o elige otra terminal.

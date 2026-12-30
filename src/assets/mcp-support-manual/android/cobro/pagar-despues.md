@@ -10,6 +10,7 @@ requiredPermissions:
   - payments:create
   - customers:read
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:
@@ -35,7 +36,7 @@ Sí, puedes dar fiado: la venta se guarda a nombre del cliente con *Pagar despu�
 
 ## Pasos
 
-1. En *Cobrar*, con los productos ya en la venta, abre la pestaña *Atajos* y toca *Pagar después*.
+1. En *Cobrar*, con los productos ya en la venta, abre la pestaña *Atajos* y toca *Pagar después* (si no lo ves, baja la lista).
 2. Toca *Seleccionar cliente* y elígelo. Si es otro, *Cambiar cliente*. El *Total a diferir* es lo que queda a deber.
 3. Toca *Continuar*. Al salir «¡Venta enviada a pagar después!», quedó guardada: no la captures otra vez.
 4. Cuando el cliente pague, entra a *Más* › *Cuentas* y toca el filtro *Abiertas*.
@@ -56,6 +57,7 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 - No encuentras la cuenta: *Buscar por folio...* sólo busca el número, no el nombre. En la terminal, *Cuentas por cobrar* sí busca por nombre o teléfono.
 - «La venta de … no se pudo dejar para después: quedó en Carritos guardados.»: todavía no está a deber. Ábrela ahí y repítelo.
 - «Esta venta ya se dejó para pagar después.»: ya está; no la repitas.
+- «No hay productos válidos para crear la orden»: la venta sólo lleva *Otro importe*, y hasta la versión 2.25.87 así no se puede dejar a deber. Agrega un producto del catálogo.
 - «Los paquetes se cobran en el momento: no se pueden dejar para pagar después.»: cobra el paquete aparte.
 - Si pagó sólo una parte, la cuenta sigue en *Abiertas* con lo que falta.
 

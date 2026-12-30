@@ -8,6 +8,7 @@ requiredPermissions:
   - payments:pos-section
   - payments:refund
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:
@@ -52,7 +53,7 @@ El reembolso se reparte entre la venta y la propina: el cliente recibe lo correc
 
 ## Si todavía no cobras
 
-En la pantalla de pago, toca *Propina ✎*, elige otra o *Sin propina* y luego cobra.
+En la cuenta de una mesa, toca *Propina ✎* o *+ Agregar propina*, elige otra o *Sin propina* y luego cobra. En *Cobrar* ese botón no sale: cierra la pantalla de pago con la ✕, toca *Cobrar* otra vez y elige otra propina.
 
 ## Problemas frecuentes
 

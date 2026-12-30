@@ -4,8 +4,10 @@ description: Qué revisar en la terminal cuando el punto de venta no le puede ma
 product: tpv
 category: cobro
 task: terminal-ocupada
-requiredPermissions: []
+requiredPermissions:
+  - payments:create
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.11.1
 sourceRepo: avoqado-tpv
 sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
@@ -39,6 +41,7 @@ El punto de venta dice que la terminal está ocupada mientras tiene un cobro en 
 - Si aparece «El POS canceló este cobro. No se cobró.» o «El cobro se cerró sin cobrar. Vuelve a cobrar desde el punto de venta.», manda el cobro otra vez desde el punto de venta. El primero también sale si nadie tocó la terminal en unos minutos.
 - Si aparece «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.», toca *Cancelar* y vuelve a mandarlo desde el punto de venta. Pasa cuando la terminal todavía muestra un cobro que ya se cerró, por ejemplo después de quedarse sin internet.
 - Si aparece «Hay otro cobro en curso en esta terminal», espera a que termine; si no ves ningún cobro en la pantalla, reinicia la app.
+- Si en el punto de venta aparece «La terminal tiene otro cobro en curso: este cobro NO se inició…», alguien está cobrando otra venta en la terminal: no se cobró nada. Espera a que termine y mándalo otra vez, o cobra con otra terminal.
 - Si aparece «Este cobro del POS NO se inició», espera a que termine el otro cobro; si es de otra venta, también puedes cobrar con otra terminal.
 - Si aparece «En la terminal: Está bloqueada desde Avoqado. Este cobro NO se inició.», no se cobró nada: la terminal muestra *Terminal bloqueada* y no acepta cobros. Pide a quien administra el negocio que la desbloquee desde Avoqado, o cobra con otra terminal.
 - Si aparece «En la terminal: Está en mantenimiento. Este cobro NO se inició.», no se cobró nada: en la terminal toca *Salir de mantenimiento* y vuelve a mandar el cobro desde el punto de venta.

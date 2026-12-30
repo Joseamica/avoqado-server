@@ -442,10 +442,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/2-menu-usar-puntos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/3-aviso-continuar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/3-solo-otro-importe-no-deja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/4-canjeada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/4-recompensas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/lealtad/canjear-puntos/5-salir-sin-cobrar.png"
+    ],
     "filasCreadas": [],
-    "nota": "El POS de WINDOWS compila las mismas fuentes; la prueba de Compose MenuDelCarritoEnLaEscenaTest (desktop/) monta el carrito compartido. Falta recorrerlo en el POS de WINDOWS."
+    "nota": "Vistos *Usar puntos* desde *Cobrar* y el canje en una cuenta de *Pagar después*, cobrada. El canje en *Mesas*, *Quitar* y «Sin internet» se vieron en ANDROID, con el mismo código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 4,

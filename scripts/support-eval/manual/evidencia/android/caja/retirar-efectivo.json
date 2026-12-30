@@ -135,9 +135,28 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/1-caja-abierta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/2-registrar-retiro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/3-con-concepto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/3-sin-concepto-confirmar-apagado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/4-autorizar-retiro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/4-cajera-caja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/5-cajera-retiro-hecho.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/5-en-movimientos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/mas-de-lo-que-hay.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/sin-internet-cajera.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/sin-internet-duena-1.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/sin-internet-duena-2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/caja/retirar-efectivo/sin-internet-movimientos.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida completa: como dueña, como cajera con el PIN de la gerente y sin internet (subió una sola vez). No se vio el comprobante en papel. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

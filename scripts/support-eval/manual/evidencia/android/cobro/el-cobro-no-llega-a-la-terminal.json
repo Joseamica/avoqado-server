@@ -11,6 +11,12 @@
       "cita": "text = \"Esperando respuesta de la terminal\","
     },
     {
+      "paso": 1,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 1329,
+      "cita": "text = \"Seleccionar Cuenta\","
+    },
+    {
       "paso": 2,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
       "linea": 649,
@@ -21,6 +27,12 @@
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
       "linea": 626,
       "cita": "val message: String get() = \"Sin internet\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 493,
+      "cita": "} ?: \"Finalizar cobro\","
     },
     {
       "paso": 3,
@@ -147,9 +159,28 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/1-llego-pero-pide-tocar-Tarjeta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/3-cancelar-4s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/3-cancelar-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/3-esperando-respuesta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/4-cancelado-solo-2min45-tableta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/4-cancelado-solo-2min45-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/6-aprobado-tableta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/6-aprobado-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/7-terminal-cerrada-5s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/8-terminal-sin-pin-5s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/8-terminal-sin-pin-tableta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/9-cancelado-en-la-terminal-tableta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/el-cobro-no-llega-a-la-terminal/aviso-no-hay-terminales-conectadas.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Vistos: cobro aprobado, terminal sin sesión, app de la terminal cerrada, cancelar desde cada lado y nadie toca la terminal (2 min 45 s). De ahí salieron *Seleccionar Cuenta*, *Finalizar cobro*, los 3 minutos y «Si la terminal no tiene conexión». No se vieron «La cuenta ya está pagada…» ni «Esta venta tiene un cobro pendiente de confirmar.». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

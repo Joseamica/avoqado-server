@@ -168,9 +168,26 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-con-abono.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-saldo-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-sin-abono-dice-Pagar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/5-lo-cobraste-en-una-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/5-pagar-la-mesa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-abono-no-deja-cancelar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-cancelar-con-abono.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-cancelar-cuenta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-tras-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/7-abono-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/7-abono-registrado.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida cobrada aparte sin abono (se canceló la cuenta y el otro cobro no cambió) y con abono (no deja cancelar; al pagar el resto la mesa se liberó sola). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

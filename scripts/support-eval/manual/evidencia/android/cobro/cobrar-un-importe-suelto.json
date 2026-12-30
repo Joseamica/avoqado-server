@@ -92,9 +92,30 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/1-sin-centavos-0-85.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/2-85-00.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/3-nota.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/3-sin-tocar-mas-carrito-vacio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/4-en-la-venta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/5-varios-importes-y-producto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/6-calificacion-antes-de-cobrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/6-formas-de-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/6-propina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/7-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/mesa-1-acciones-abajo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/mesa-1-acciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/mesa-2-hoja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/mesa-3-monto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/cobrar-un-importe-suelto/mesa-4-en-la-cuenta.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida completa en la tableta, también en la cuenta de una mesa. En un teléfono no se vio. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 28,

@@ -40,7 +40,7 @@ keywords:
 3. Si sale *Reabastecer existencias*, marca sólo los productos que sí regresaron al inventario.
 4. Si sale *Incluir propina en el reembolso*, revísala: marcada, también se devuelve propina, y puede venir ya marcada. En *Motivo del reembolso*, elige el motivo.
 5. Si sale *Reembolsar con*, elige el medio. Si dice *Este cobro fue con tarjeta*, se termina en la terminal, y ahí sale todo el cobro: para devolver sólo una parte, lee antes cómo, abajo. Toca *Abrir en la terminal*.
-6. Si no, toca *Reembolsar* con el importe. Al ver «Reembolso completado» o «registrado», toca *Listo*.
+6. Si no, toca *Reembolsar* con el importe. Ya quedó cuando la venta lo muestra en *Reembolsos*. Si sale «Reembolso completado» o «registrado», toca *Listo*.
 
 ## Problemas frecuentes
 

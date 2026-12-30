@@ -7,6 +7,7 @@ task: cobrar-un-importe-suelto
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
 keywords:
@@ -33,7 +34,7 @@ Sí, escribes el importe y lo cobras: el producto no tiene que existir. Los dos 
 ## Pasos
 
 1. En *Cobrar*, abre la pestaña *Teclado*.
-2. Teclea el importe con centavos y revisa arriba cuánto dice. Los botones de $50, $100, $200 y $500 ponen esa cantidad completa; *C* borra todo.
+2. Toca en la pantalla los números del importe, con centavos, y revisa arriba cuánto dice: el teclado de la computadora no escribe aquí. Los botones de $50, $100, $200 y $500 ponen esa cantidad completa; *C* borra todo.
 3. Si quieres que diga qué fue, toca *+ Nota* antes de agregarlo, escríbelo y toca *Guardar*. Sin nota sale como «Otro importe».
 4. Toca la tecla *+*. El importe pasa a la venta; si no la tocas, no se cobra.
 5. Repite para otro importe o agrega productos del catálogo a la misma venta.

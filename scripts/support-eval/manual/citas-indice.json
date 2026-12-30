@@ -12487,6 +12487,16 @@
         "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
+    "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt": [
+      {
+        "pagina": "android/cobro/el-cobro-no-llega-a-la-terminal",
+        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+      },
+      {
+        "pagina": "windows/cobro/el-cobro-no-llega-a-la-terminal",
+        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+      }
+    ],
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
@@ -15331,12 +15341,20 @@
         "sourceRef": "6651693694072d009647a67398868d2faa43bc31"
       },
       {
+        "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
+        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+      },
+      {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       },
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-pax",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      },
+      {
+        "pagina": "tpv/cobro/terminal-ocupada",
+        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
       },
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",

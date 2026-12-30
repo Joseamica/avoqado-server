@@ -9,6 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
+deviceTested: 2026-12-30
 sourceRepo: avoqado-android
 sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
 keywords:
@@ -62,4 +63,4 @@ Es para productos que ya están guardados en la cuenta de una mesa en *Mesas*: l
 - Sin internet el botón *Cancelar producto* no se ve en gris: al tocarlo aparece «Sin conexión — cancelar un producto enviado necesita internet; se habilita al volver la señal» y no se canceló: hazlo cuando vuelva la conexión. La cortesía de un producto enviado también necesita internet.
 - Si aparece «Sin conexión: no supimos si el producto se canceló…», la red se cortó a media cancelación: cuando vuelva, revisa la cuenta antes de cancelarlo otra vez.
 - «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano: saliste de la mesa antes de que el servidor contestara. No se guarda para después: abre la mesa y, si el producto sigue igual, hazlo otra vez. Si dijo que no, sale el motivo. Una versión anterior del POS no avisaba.
-- Sin internet, *Volver a imprimir pedido* no saca lo que ya se envió, porque otra caja pudo cancelar algo: aparece «Sin conexión: lo que ya se envió no se puede reimprimir porque otra caja pudo cambiarlo; se podrá al volver el internet.». Sí sale una ronda que esta caja mandó y que el servidor todavía no le confirma. Reimprime lo demás cuando vuelva la conexión; si la cocina lo necesita ya, díctaselo. Si aparece «Esta ronda se acaba de confirmar…» o «Una ronda de esta caja todavía no tiene confirmación del servidor…», lo que faltó sale al volver a tocar *Volver a imprimir pedido* cuando se confirme.
+- Sin internet, *Volver a imprimir comanda* no saca lo que ya se envió, porque otra caja pudo cancelar algo: aparece «Sin conexión: lo que ya se envió no se puede reimprimir porque otra caja pudo cambiarlo; se podrá al volver el internet.». Sí sale una ronda que esta caja mandó y que el servidor todavía no le confirma. Reimprime lo demás cuando vuelva la conexión; si la cocina lo necesita ya, díctaselo. Si aparece «Esta ronda se acaba de confirmar…» o «Una ronda de esta caja todavía no tiene confirmación del servidor…», lo que faltó sale al volver a tocar *Volver a imprimir comanda* cuando se confirme.
