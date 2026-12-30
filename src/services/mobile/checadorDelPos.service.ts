@@ -62,9 +62,10 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
  * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
  * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
  *
- * `yaGuardadas`: de las [pendientes] de esa caja, las que ya están aquí (se perdió la respuesta). Va en la misma lectura: la caja no se las suma otra vez.
+ * `marcaDeDescanso`: la hora de su última marca de descanso en ese turno (el inicio del que sigue abierto, o el último regreso). Lo que la caja
+ * tenga por subir de antes de esa hora ya no cambia cómo está: aquí y allá manda lo último que marcó.
  */
-export const turnoAbierto = (q: Quien, pendientes: string[] = []) =>
+export const turnoAbierto = (q: Quien) =>
   prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
     const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
@@ -73,26 +74,20 @@ export const turnoAbierto = (q: Quien, pendientes: string[] = []) =>
       where: { ...q, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } },
       include: { breaks: { where: { endTime: null }, orderBy: { startTime: 'desc' }, take: 1 } },
     })
-    const entradas = pendientes.length
-      ? await tx.timeEntry.findMany({
-          where: { ...q, OR: [{ llaveEntrada: { in: pendientes } }, { llaveSalida: { in: pendientes } }] },
-          select: { id: true, llaveEntrada: true, llaveSalida: true },
-          take: pendientes.length,
-        })
-      : []
-    const toques = pendientes.length
-      ? await tx.toqueDeDescanso.findMany({ where: { ...q, llave: { in: pendientes } }, select: { llave: true }, take: pendientes.length })
-      : []
-    const yaGuardadas = [
-      ...entradas.flatMap(e => [e.llaveEntrada, e.llaveSalida].map(llave => ({ llave, timeEntryId: e.id as string | null }))),
-      ...toques.map(({ llave }) => ({ llave, timeEntryId: null })),
-    ].filter(x => x.llave && pendientes.includes(x.llave))
-    return { turno, leidoEn, yaGuardadas }
+    let marcaDeDescanso = turno?.breaks[0]?.startTime ?? null
+    if (turno && !marcaDeDescanso) {
+      // El renglón (lo escriben también el gerente y las cajas de antes) y el toque, que puede no tener renglón: un regreso que subió antes que su inicio.
+      const renglon = await tx.timeEntryBreak.aggregate({ where: { timeEntryId: turno.id }, _max: { endTime: true } })
+      const toque = await tx.toqueDeDescanso.aggregate({ where: { ...q, hora: { gte: turno.clockInTime } }, _max: { hora: true } })
+      const [fin, hora] = [renglon._max.endTime, toque._max.hora]
+      marcaDeDescanso = fin && hora ? (fin > hora ? fin : hora) : (fin ?? hora)
+    }
+    return { turno, marcaDeDescanso, leidoEn }
   })
 
 /** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
 async function comoQuedo(q: Quien) {
-  const { turno, leidoEn } = await turnoAbierto(q)
+  const { turno, marcaDeDescanso, leidoEn } = await turnoAbierto(q)
   const descanso = turno?.breaks[0]
   return {
     turno: turno && {
@@ -100,6 +95,7 @@ async function comoQuedo(q: Quien) {
       clockInTime: turno.clockInTime.toISOString(),
       llaveEntrada: turno.llaveEntrada,
       descanso: descanso ? (descanso.llaveInicio ?? descanso.id) : null,
+      marcaDeDescanso: marcaDeDescanso?.toISOString() ?? null,
     },
     leidoEn,
   }

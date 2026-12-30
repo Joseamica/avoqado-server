@@ -1789,10 +1789,6 @@ router.delete(
  *               pin:
  *                 type: string
  *                 description: Staff PIN (4-10 digits)
- *               pendientes:
- *                 type: array
- *                 items: { type: string }
- *                 description: "Opcional: las llaves que la caja tiene por subir de esta persona; `yaGuardadas` dice cuáles ya están (hasta 200)"
  *     responses:
  *       200:
  *         description: Staff identified
@@ -1832,13 +1828,14 @@ router.delete(
  *                       format: date-time
  *                     isOnBreak:
  *                       type: boolean
+ *                     marcaDeDescanso:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *                       description: Su última marca de descanso en este turno (el inicio del abierto o el último regreso)
  *                 leidoEn:
  *                   type: number
  *                   description: Cuándo se leyó (microsegundos, reloj de la base); se compara con el `ahora` de `registrar`
- *                 yaGuardadas:
- *                   type: array
- *                   description: "Sólo si mandó `pendientes`: `llave` y, en una entrada o salida, su `timeEntryId`"
- *                   items: { type: object }
  *       401:
  *         description: Invalid PIN
  */
