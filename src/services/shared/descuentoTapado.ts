@@ -4,7 +4,7 @@
  * Antes el producto se cobraba a precio lleno sin avisar.
  *
  * Mientras tenga una cortesía de la terminal, la cuenta guarda sus descuentos como estarían sin ninguna (`RepartoDescuento.mesa`), al día en
- * cada recálculo. Dar otra o quitar cualquiera deja en la cuenta esos descuentos menos lo que tapan las que siguen (`dejarComoEnLaMesaEnTx`):
+ * cada recálculo. Dar otra o quitar cualquiera deja en la cuenta esos descuentos menos lo que tapan las que siguen (`reponerLoTapadoEnTx`):
  * quitar una deja la cuenta como si ésa nunca se hubiera dado, en cualquier orden. Los dos «Quitar» (la terminal, `removeDiscountFromOrder`,
  * y la tableta, `removeOrderDiscountInTransaction`) corren en su transacción, con la cuenta tomada.
  */
@@ -32,11 +32,12 @@ type LaMesa = { mesa: FilaDeLaMesa[]; enCatalogo: Set<string> }
 
 /**
  * ANTES de escribir filas de la cuenta (Order → Discount → filas, el orden de `usoDelDescuento.ts`): toma los descuentos del catálogo que
- * pueden volver o irse. Sin ninguna cortesía, la mesa es lo que hay.
+ * pueden volver o irse. Sin ninguna cortesía, la mesa es lo que hay si van a dar la primera (`alDar`); «Quitar» no tiene nada que regresar.
  */
-export async function tomarLaMesaEnTx(tx: TxConReintento, venueId: string, orderId: string): Promise<LaMesa> {
+export async function tomarLaMesaEnTx(tx: TxConReintento, venueId: string, orderId: string, alDar = false): Promise<LaMesa> {
   const filas = await filasDeLaOrden(tx, orderId)
   const guardada = laMesaDe(filas)
+  if (guardada.length === 0 && !alDar) return { mesa: [], enCatalogo: new Set() }
   const mesa = guardada.length > 0 ? guardada : filas.flatMap(filaDeLaMesa)
   const ids = [
     ...filas.flatMap(f => (f.usoContado && f.discountId ? [f.discountId] : [])),
@@ -53,6 +54,7 @@ export async function reponerLoTapadoEnTx(
   tx: TxConReintento,
   v: Donde & LaMesa & { quitada?: OrderDiscount },
 ): Promise<{ regresaron: Array<{ id: string; name: string; amount: number }>; mesa: FilaDeLaMesa[] }> {
+  if (v.mesa.length === 0) return { regresaron: [], mesa: [] }
   if (v.quitada && !esCortesiaDeLaTerminal(v.quitada)) {
     // Quitaron a propósito un descuento que una cortesía también tiene escondido: ya no vuelve con ella (Codex código r2 #3).
     const { id, reparto } = v.quitada

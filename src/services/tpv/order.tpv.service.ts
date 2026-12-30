@@ -3889,7 +3889,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
       // retira con sus beneficios ANTES de marcarlos: la cortesía ya regala el renglón entero y no se le encima otro descuento.
       // hz:87f4b879:D1: los puntos que devuelve el recorte van a nombre de la sesión, como el resto de la cortesía (D5).
       // hz:2eb4740a:D16: los descuentos de la cuenta sin ninguna cortesía. Si ya tenía otra, la cuenta vuelve a lo que ésa deja.
-      const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
+      const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId, true)
       const { mesa } = await reponerLoTapadoEnTx(tx, { venueId, orderId, ...deLaMesa, quien: autor })
       const recorte = await recortarDescuentosDeRenglones(tx, orderId, {
         renglones: itemsToComp.map(item => item.id),

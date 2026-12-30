@@ -737,6 +737,24 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
     expect(await prisma.orderDiscount.count({ where: { orderId } })).toBe(1)
   })
 
+  it('la misma promoción fija puesta otra vez entre dos cortesías: da igual cuál quiten primero (Codex código r2 #2)', async () => {
+    const totales: number[] = []
+    for (const quitan of ['A y luego B', 'B y luego A', 'A, sin haber regalado B']) {
+      const orderId = await cuenta(['A', 'C'])
+      const d = await catalogo({ type: 'FIXED_AMOUNT', value: 80, scope: 'CATEGORY', targetCategoryIds: [categoriaX] })
+      await aplicar(orderId, d.id)
+      await regalar(orderId, 'A')
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      await addItemsToOrder(venueId, orderId, [{ productId: productos.B, quantity: 1 }] as any, version, true)
+      await aplicar(orderId, d.id)
+      if (quitan !== 'A, sin haber regalado B') await regalar(orderId, 'B')
+      const cortesias = await prisma.orderDiscount.findMany({ where: { orderId, type: 'COMP' }, orderBy: { createdAt: 'asc' } })
+      for (const { id } of quitan === 'B y luego A' ? cortesias.reverse() : cortesias) await quitar[camino](orderId, id)
+      totales.push(await total(orderId))
+    }
+    expect(totales).toEqual([130, 130, 130]) // 100 + 60 + 50 − 80, como la mesa que nunca tuvo cortesías
+  })
+
   it.each([
     ['desde la lista (sólo era de la anterior: no vuelve)', 'lista', 150],
     ['a mano en el producto (se queda aunque cambie la clienta: vuelve)', 'a mano', 130],
