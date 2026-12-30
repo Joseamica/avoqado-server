@@ -73,7 +73,7 @@ import {
   type AutomaticoDelRenglon,
   type DecisionAutomatica,
 } from '../shared/decidirAutomatico'
-import { recordarLoDeLaMesaEnTx, volverALoDeLaMesaEnTx } from '../shared/descuentoTapado'
+import { antesDeLaCortesiaEnTx } from '../shared/descuentoTapado'
 import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
 import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
@@ -3886,7 +3886,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
       // P5 (founder, 1-oct): lo DIRIGIDO a los renglones que se regalan —su descuento propio, un 2×1, un premio— se recorta o
       // retira con sus beneficios ANTES de marcarlos: la cortesía ya regala el renglón entero y no se le encima otro descuento.
       // hz:87f4b879:D1: los puntos que devuelve el recorte van a nombre de la sesión, como el resto de la cortesía (D5).
-      await recordarLoDeLaMesaEnTx(tx, orderId)
+      await antesDeLaCortesiaEnTx(tx, venueId, orderId)
       const recorte = await recortarDescuentosDeRenglones(tx, orderId, {
         renglones: itemsToComp.map(item => item.id),
         venueId,
@@ -3950,13 +3950,11 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
               ...nuevoRepartoDirigido(compAmount, Object.fromEntries(itemsToComp.map(item => [item.id, Number(item.total)])), {
                 espejo: true,
               }),
-              ...(recorte.tapadas.length > 0 ? { tapado: { clienteId: order.customerId, filas: recorte.tapadas } } : {}),
+              ...(recorte.tapadas.length > 0 ? { tapado: recorte.tapadas } : {}),
             }),
           },
         })
       }
-      // La segunda cortesía parte de lo mismo que la primera: así no importa en qué orden se dan ni se quitan.
-      await volverALoDeLaMesaEnTx(tx, orderId, true)
       // Ruling de la revisión de T4 (Tarea 4b): la cortesía también RECALCULA — los % (de cuenta y dirigidos con ámbito) se
       // re-derivan sin lo ya regalado (R8), con la regla única de los recalculadores, sobre los renglones ya marcados. Sin esto la
       // misma cortesía cobraba distinto en la terminal ($5) que en el móvil ($35).

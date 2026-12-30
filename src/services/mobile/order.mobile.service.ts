@@ -187,7 +187,7 @@ import {
   tomarDescuentoEnTx,
   tomarFilas,
 } from '../shared/usoDelDescuento'
-import { reponerLoTapadoEnTx, tomarLoTapadoEnTx } from '../shared/descuentoTapado'
+import { olvidarLoTapadoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLoTapadoEnTx } from '../shared/descuentoTapado'
 import {
   anotarCortesiaEnTx,
   anotarEnvioEnTx,
@@ -5608,6 +5608,8 @@ export async function quitarDescuentosDeOtraClientaEnTx(
 ): Promise<Array<{ orderDiscountId: string; discountId: string | null; name: string }>> {
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
+  // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
+  await olvidarLoTapadoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 

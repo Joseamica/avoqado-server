@@ -2155,7 +2155,7 @@ describe('B2c: renglones que cambian debajo de un descuento (P4, P5)', () => {
     expect(todas).toHaveLength(1) // el espejo del 10 % se retiró; queda la cortesía
     expect(todas[0]).toMatchObject({ type: 'COMP', isComp: true, appliedToItemIds: [cafe.id] })
     // hz:2eb4740a:D16: y la cortesía recuerda el que retiró, para devolverlo si la quitan.
-    const tapado = { clienteId: null, filas: [expect.objectContaining({ id: espejoDelDiez.id, renglones: { [cafe.id]: 1000 } })] }
+    const tapado = [expect.objectContaining({ id: espejoDelDiez.id, renglones: { [cafe.id]: 1000 } })]
     const renglones = { [cafe.id]: 10000 }
     expect(todas[0].reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones, tapado })
     expect((await renglonDe(orderId, cafeId)).appliedDiscountId).toBeNull()

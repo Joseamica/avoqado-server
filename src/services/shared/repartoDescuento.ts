@@ -114,20 +114,19 @@ export type RepartoDescuento = {
   /** hz:a9657299:D2: sólo DIRIGIDO a extras. Ausente = una fila de antes: su tope sigue siendo el producto. */
   extras?: ExtrasPorRenglon
   /** hz:2eb4740a:D16: sólo la fila «Cortesía» de la terminal: lo que rebajaba a sus productos antes de regalarlos. Ausente = nada. */
-  tapado?: LoTapado
+  tapado?: FilaTapada[]
   /**
    * hz:2eb4740a:D16: sólo un fijo, mientras la cuenta tenga una cortesía de la terminal: lo que la fila daba antes de la primera. Un fijo que
    * perdió lugar no lo recupera solo; al quitar una cortesía se calcula otra vez desde aquí (como el `tope` de D15), no desde lo último que
-   * cupo: si no, con dos cortesías el resultado dependía del orden. Ningún recálculo lo usa ni lo cambia.
+   * cupo: si no, con dos cortesías el resultado dependía del orden. Los recálculos no lo usan; sólo lo bajan (`deLaMesaAlDia`).
    */
   deLaMesa?: { importe: number; renglones: Record<string, number>; extras?: ExtrasPorRenglon }
 }
 
 /**
  * hz:2eb4740a:D16: lo que una cortesía quitó de la cuenta al darse (P5: el producto regalado no carga además su descuento). Vive en la fila
- * de la cortesía y se va con ella: al quitarla, `reponerLoTapadoEnTx` lo regresa tal como estaba. `clienteId`: de quién era la cuenta.
+ * de la cortesía y se va con ella: al quitarla, `reponerLoTapadoEnTx` lo regresa tal como estaba.
  */
-export type LoTapado = { clienteId: string | null; filas: FilaTapada[] }
 export type FilaTapada = {
   /** El `OrderDiscount.id` de antes: dos cortesías que taparon partes de la misma fila la vuelven a armar entre las dos. */
   id: string
@@ -373,10 +372,9 @@ function extrasValidos(x: unknown): x is ExtrasPorRenglon {
 }
 
 /** hz:2eb4740a:D16: lo tapado que se puede reponer. Lo mal formado se ignora (vuelve a precio lleno, como antes), nunca impide leer la cuenta. */
-function leerTapado(x: unknown): LoTapado | null {
-  const t = x as { clienteId?: unknown; filas?: unknown } | null | undefined
-  if (!t || typeof t !== 'object' || !Array.isArray(t.filas)) return null
-  const filas = t.filas.flatMap((f): FilaTapada[] => {
+function leerTapado(x: unknown): FilaTapada[] | null {
+  if (!Array.isArray(x)) return null
+  const filas = x.flatMap((f): FilaTapada[] => {
     const reparto = leerReparto(f?.reparto)
     const c = f?.columnas
     const sirve =
@@ -388,7 +386,7 @@ function leerTapado(x: unknown): LoTapado | null {
       [c?.type, c?.name, c?.value, c?.createdAt].every(y => typeof y === 'string')
     return sirve ? [{ ...(f as FilaTapada), reparto: reparto! }] : []
   })
-  return filas.length > 0 ? { clienteId: typeof t.clienteId === 'string' ? t.clienteId : null, filas } : null
+  return filas.length > 0 ? filas : null
 }
 
 /** El contrato v1 con combinaciones coherentes, o null (la factura aplica D8). Nunca lanza. */
@@ -458,7 +456,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
   const tapado = r.tapado === undefined || r.alcance !== 'DIRIGIDO' ? null : leerTapado(r.tapado)
   const mesa = r.deLaMesa as RepartoDescuento['deLaMesa']
-  const deLaMesa = mesa && Number.isInteger(mesa.importe) ? enteros(mesa.renglones) : null
+  const deLaMesa = mesa && Number.isInteger(mesa.importe) && (!mesa.extras || extrasValidos(mesa.extras)) ? enteros(mesa.renglones) : null
   return {
     v: REPARTO_VERSION,
     alcance: r.alcance,
@@ -492,10 +490,24 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(guardadoPorRenglon && r.conCombos === true ? { conCombos: true } : {}),
     ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
     ...(tapado ? { tapado } : {}),
-    ...(deLaMesa
-      ? { deLaMesa: { importe: mesa!.importe, renglones: deLaMesa, ...(extrasValidos(mesa!.extras) ? { extras: mesa!.extras } : {}) } }
-      : {}),
+    ...(deLaMesa ? { deLaMesa: { ...mesa!, renglones: deLaMesa } } : {}),
   }
+}
+
+/**
+ * hz:2eb4740a:D16: `deLaMesa` sigue a la cuenta en cada recálculo. Lo de un producto anulado se va con él, aunque estuviera regalado, y un
+ * fijo de unos productos nunca vale más que ellos, contando los regalados: sin esto, quitar piezas con la cortesía puesta y volver a ponerlas
+ * revivía al quitarla lo que sin cortesía ya se había perdido (Codex código r2 #1).
+ * ponytail: no descuenta los demás descuentos de esos productos; haría falta calcular la cuenta entera sin sus cortesías.
+ */
+export function deLaMesaAlDia(r: RepartoDescuento, renglones: RenglonParaReparto[]): RepartoDescuento {
+  if (!r.deLaMesa || r.alcance !== 'DIRIGIDO') return r
+  const suyos = renglones.filter(x => x.id in r.deLaMesa!.renglones)
+  const daba = Object.fromEntries(suyos.map(x => [x.id, r.deLaMesa!.renglones[x.id]] as const))
+  const valen = Object.fromEntries(suyos.map(x => [x.id, aCentavos(x.total)] as const))
+  const suma = (mapa: Record<string, number>) => Object.values(mapa).reduce((s, c) => s + c, 0)
+  const quedan = suma(valen) < suma(daba) ? valen : daba
+  return { ...r, deLaMesa: { ...r.deLaMesa, importe: suma(quedan), renglones: quedan } }
 }
 
 /** Mismo contenido, sin importar el orden de llaves ni de listas. Compara también `tope`, `reduceImpuesto` y `ambito` (preflight R-7). */

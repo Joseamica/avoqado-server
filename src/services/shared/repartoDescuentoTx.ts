@@ -15,6 +15,7 @@ import {
   cuentaLlena,
   impuestoQueSeLlevan,
   importesDeLasFilas,
+  deLaMesaAlDia,
   leerReparto,
   loAgregado,
   mismoReparto,
@@ -295,7 +296,8 @@ export async function sincronizarRepartos(
     }
   }
   for (const fila of filas) {
-    const final = finales.get(fila.id)
+    const calculado = finales.get(fila.id)
+    const final = calculado && deLaMesaAlDia(calculado, renglones)
     const cambia = final && !mismoReparto(leerReparto(fila.reparto), final)
     const data: Prisma.OrderDiscountUpdateInput = {}
     if (montos.has(fila.id)) data.amount = montos.get(fila.id)
