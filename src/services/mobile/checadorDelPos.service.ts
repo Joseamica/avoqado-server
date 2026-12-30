@@ -77,10 +77,11 @@ export const turnoAbierto = (q: Quien, pendientes: string[] = []) =>
       ? await tx.timeEntry.findMany({
           where: { ...q, OR: [{ llaveEntrada: { in: pendientes } }, { llaveSalida: { in: pendientes } }] },
           select: { id: true, llaveEntrada: true, llaveSalida: true },
+          take: pendientes.length,
         })
       : []
     const toques = pendientes.length
-      ? await tx.toqueDeDescanso.findMany({ where: { ...q, llave: { in: pendientes } }, select: { llave: true } })
+      ? await tx.toqueDeDescanso.findMany({ where: { ...q, llave: { in: pendientes } }, select: { llave: true }, take: pendientes.length })
       : []
     const yaGuardadas = [
       ...entradas.flatMap(e => [e.llaveEntrada, e.llaveSalida].map(llave => ({ llave, timeEntryId: e.id as string | null }))),
