@@ -2832,6 +2832,8 @@ interface PaymentFilters {
   fromDate?: string
   toDate?: string
   staffId?: string
+  /** El que una caja pidió abrir para reembolsarlo: puede no estar entre los últimos que la terminal ya bajó (hz:15ec4b14:D7). */
+  paymentId?: string
   /** «Ver el historial de ventas de todo el equipo»: sin él, sólo los cobros propios o de una cuenta propia. */
   alcance?: AlcanceDeHistorial
 }
@@ -2881,11 +2883,12 @@ export async function getPayments(
   filters: PaymentFilters = {},
   _orgId?: string,
 ): Promise<PaginationResponse<PaymentHistoryItem>> {
-  const { fromDate, toDate, staffId, alcance } = filters
+  const { fromDate, toDate, staffId, paymentId, alcance } = filters
 
   // Build the query filters
   const whereClause: any = {
     venueId: venueId,
+    ...(paymentId && { id: paymentId }),
   }
 
   // Historial de ventas de todo el equipo (`orders:read-all`): en un AND aparte, así que el `staffId` que mande la terminal sólo

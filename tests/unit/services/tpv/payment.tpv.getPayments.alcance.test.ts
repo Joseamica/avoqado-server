@@ -51,3 +51,11 @@ it('cada cobro trae el origen y el tipo de su orden', async () => {
   const { include } = (prismaMock.payment.findMany as jest.Mock).mock.calls[0][0]
   expect(include.order.select).toMatchObject({ source: true, type: true, externalId: true, table: true })
 })
+
+// hz:15ec4b14:D7: la terminal busca el cobro que le pidió abrir una caja aunque no esté entre los últimos.
+it('🔴 un cobro por su id: sólo el de esa sucursal, y sin el permiso sólo si es visible', async () => {
+  await getPayments('venue-1', 1, 1, { paymentId: 'pay-1', alcance: PROPIO })
+  const where = whereDeLaLista()
+  expect(where).toMatchObject({ id: 'pay-1', venueId: 'venue-1' })
+  expect(where.AND).toEqual([wherePagosVisibles(PROPIO)])
+})

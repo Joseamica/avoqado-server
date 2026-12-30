@@ -74,3 +74,7 @@ export class GiftCardError extends AppError {
     this.name = 'GiftCardError'
   }
 }
+
+/** Ya iniciada la cancelación, sólo se devuelve el cobro entero: una parte apagaría tarjetas que el cliente todavía pagó. */
+export const ventaDeTarjetasSeDevuelveCompleta = () =>
+  new GiftCardError('GIFT_CARD_SALE_REFUND_MUST_BE_FULL', 'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.', 409)

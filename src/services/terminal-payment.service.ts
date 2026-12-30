@@ -70,7 +70,12 @@ import AppError, {
   type TerminalBusyBlockingRequest,
 } from '../errors/AppError'
 import { exigirImporteQueRespete, resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
-import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos } from './shared/devueltoDeUnCobro'
+import {
+  centavosYaDevueltos,
+  esCantidadNoNegativaEnCentavos,
+  esCantidadPositivaEnCentavos,
+  repartoDelReembolso,
+} from './shared/devueltoDeUnCobro'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
 import { aperturaEnviada, marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from './shared/paymentShiftClaim'
@@ -79,6 +84,7 @@ import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VE
 import { computeOrderBalance } from './shared/orderBalance'
 import { isCardOnlineOrderInTx, MENSAJE_PAGADO_CON_TARJETA, ONLINE_ORDER_PAID_BY_CARD } from './online-ordering/card/guards'
 import { exigirCancelacionParaDevolverEnTerminal } from './giftCards/giftCardCancel.service'
+import { ventaDeTarjetasSeDevuelveCompleta } from './giftCards/giftCardErrors'
 import { INSTANCIA } from '../utils/instancia'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { logAction } from './dashboard/activity-log.service'
@@ -6889,24 +6895,49 @@ class TerminalPaymentService {
       })
       throw new BadRequestError(target.message)
     }
-    return { orderId: payment?.orderId ?? null, remainingRefundableCents: target.remainingRefundableCents }
+    return { payment: payment!, orderId: payment?.orderId ?? null, remainingRefundableCents: target.remainingRefundableCents }
   }
 
-  /** hz:15ec4b14:D7: lo que eligió la caja, contra lo que queda y contra lo que esa terminal sabe devolver. */
-  private async exigirQueRespeteElImporte({ amountCents, terminalId, venueId }: TerminalRefundRequest, quedanCents: number) {
-    if (amountCents === undefined) return
+  /** hz:15ec4b14:D7: lo que eligió la caja, contra lo que queda (también de venta y de propina) y contra lo que esa terminal sabe devolver. */
+  private async exigirQueRespeteElImporte(
+    { amountCents, tipRefundCents, terminalId, venueId, paymentId }: TerminalRefundRequest,
+    { payment, remainingRefundableCents: quedanCents }: Awaited<ReturnType<typeof this.exigirDevolvibleEnTerminal>>,
+  ) {
+    const yaDevolvioUnaParte = Number((payment.processorData as { refundedAmount?: number | string } | null)?.refundedAmount ?? 0) > 0
+    if (amountCents === undefined && !yaDevolvioUnaParte) return
     const terminal = await prisma.terminal.findFirst({
       where: { venueId, OR: serialDeLaFila(normalizeTerminalId(terminalId)) },
       select: { brand: true },
     })
-    exigirImporteQueRespete(amountCents, quedanCents, terminal?.brand)
+    exigirImporteQueRespete({ amountCents, quedanCents, yaDevolvioUnaParte }, terminal?.brand)
+    if (amountCents === undefined || tipRefundCents === undefined) return
+    // Con otro reembolso de por medio, el registro ajustaría en silencio la propina que la caja eligió (`refund.tpv.service.ts`). Ahí ya no
+    // se puede rechazar, porque el banco ya devolvió; aquí todavía sí.
+    const filas = await prisma.payment.findMany({
+      where: { venueId, type: PaymentType.REFUND, processorData: { path: ['originalPaymentId'], equals: paymentId } },
+      select: { amount: true, tipAmount: true, status: true },
+      take: 1_000,
+    })
+    const { tipRefundCents: quedaria } = repartoDelReembolso({
+      cobro: payment,
+      filas,
+      yaDevueltoCents: centavosYaDevueltos({ processorData: payment.processorData, filas }),
+      refundCents: amountCents,
+      requestedTipCents: tipRefundCents,
+    })
+    if (quedaria !== tipRefundCents)
+      throw new BadRequestError(
+        'De este cobro ya se devolvió otra parte y lo que elegiste ya no cabe igual. Vuelve a abrir la venta y elígelo otra vez.',
+      )
   }
 
   private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
     const { terminalId, venueId, paymentId } = request
-    const { orderId } = await this.exigirDevolvibleEnTerminal(prisma, request)
+    const { orderId, remainingRefundableCents } = await this.exigirDevolvibleEnTerminal(prisma, request)
     // A2 (cierre): una venta de tarjetas de regalo pagada sólo se devuelve con su cancelación iniciada (R2), igual que en el panel.
-    if (orderId) await exigirCancelacionParaDevolverEnTerminal(venueId, orderId)
+    const enCancelacion = orderId ? await exigirCancelacionParaDevolverEnTerminal(venueId, orderId) : undefined
+    if (enCancelacion && request.amountCents !== undefined && request.amountCents < remainingRefundableCents)
+      throw ventaDeTarjetasSeDevuelveCompleta()
     // «Sólo saldo a favor» (spec §5.5, Codex plan r2 h6): sin la excepción se rechaza ANTES de mandar nada a la terminal. El registro de
     // lo que la terminal YA devolvió (`refund.tpv.service.ts`) no pasa por aquí y nunca se rechaza por esto: el banco ya devolvió. Lo que
     // una cajera devuelve desde el menú de la terminal, sin el POS, el interruptor no lo alcanza.
@@ -6968,7 +6999,7 @@ class TerminalPaymentService {
       )
       if (alFinal.orderId !== orderId) throw new BadRequestError('Este cobro acaba de cambiar de cuenta. Ábrelo otra vez.')
       maxRefundableCents = alFinal.remainingRefundableCents
-      await this.exigirQueRespeteElImporte(request, maxRefundableCents)
+      await this.exigirQueRespeteElImporte(request, alFinal)
     } catch (error) {
       olvidarAperturaRechazada(requestId)
       throw error

@@ -11,7 +11,7 @@ import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { exigirImporteQueRespete, resolveTerminalRefundTarget } from '@/services/tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from '@/services/storeCredit/soloSaldoEnTerminal'
 import AppError from '@/errors/AppError'
-import { GiftCardError } from '@/services/giftCards/giftCardErrors'
+import { GiftCardError, ventaDeTarjetasSeDevuelveCompleta } from '@/services/giftCards/giftCardErrors'
 import { readOperatorResolution } from '@/services/tpv/no-instrument-resolution.service'
 import {
   SOLO_BLOQUEA_EN_ESTRICTO,
@@ -1210,13 +1210,19 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
       }
 
       // La misma revisión del servicio al confirmar: la vista previa nunca promete «ABRIRÁ» lo que se va a rechazar (hz:15ec4b14:D7).
-      if (amountCents !== undefined) {
-        try {
-          exigirImporteQueRespete(amountCents, target.remainingRefundableCents, targetDevice.brand)
-        } catch (error) {
-          if (error instanceof AppError) return text({ ok: false, code: error.code, error: error.message })
-          throw error
-        }
+      try {
+        if (apagan && amountCents !== undefined && amountCents < target.remainingRefundableCents) throw ventaDeTarjetasSeDevuelveCompleta()
+        exigirImporteQueRespete(
+          {
+            amountCents,
+            quedanCents: target.remainingRefundableCents,
+            yaDevolvioUnaParte: Number(processorData.refundedAmount ?? 0) > 0,
+          },
+          targetDevice.brand,
+        )
+      } catch (error) {
+        if (error instanceof AppError) return text({ ok: false, code: error.code, error: error.message })
+        throw error
       }
 
       const laTerminal = targetDevice.name || targetDevice.serialNumber || terminalId

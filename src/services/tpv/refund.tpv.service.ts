@@ -29,8 +29,6 @@ import {
 import { assertCardRefundGoesThroughOnlineOrders } from '../online-ordering/card/guards'
 import {
   acumuladoPersistido,
-  ajustarRepartoAComponentesRestantes,
-  centavosDevueltosPorComponente,
   centavosYaDevueltos,
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
@@ -989,19 +987,11 @@ export async function recordRefund(
         // requested component, then spill only the unavoidable remainder into the other one.
         // New TPVs prevent this combination in their UI; this branch keeps installed APKs and
         // retries safe during rollout.
-        const { salesCents: refundedSalesCents, tipCents: refundedTipsCents } = centavosDevueltosPorComponente(filasDeReembolso)
-        const classifiedRefundedCents = refundedSalesCents + refundedTipsCents
-        const unclassifiedPriorRefundCents = Math.max(0, lockedAlreadyRefundedCents - classifiedRefundedCents)
-        const originalSalesCents = Math.round(Number(locked.amount) * 100)
-        const originalTipsCents = Math.round(Number(locked.tipAmount ?? 0) * 100)
         const requestedTipCents = Math.round(tipRefundPedido * 100)
-        const reparto = ajustarRepartoAComponentesRestantes({
-          originalSalesCents,
-          originalTipsCents,
-          // Si falta historia clasificable, estos ceros sólo validan que el split del EVENTO
-          // actual cabe en los componentes originales; no pretenden asignar el delta histórico.
-          refundedSalesCents: unclassifiedPriorRefundCents > 0 ? 0 : refundedSalesCents,
-          refundedTipsCents: unclassifiedPriorRefundCents > 0 ? 0 : refundedTipsCents,
+        const { sinClasificarCents: unclassifiedPriorRefundCents, ...reparto } = repartoDelReembolso({
+          cobro: locked,
+          filas: filasDeReembolso,
+          yaDevueltoCents: lockedAlreadyRefundedCents,
           refundCents: esteReembolsoCents,
           requestedTipCents,
         })

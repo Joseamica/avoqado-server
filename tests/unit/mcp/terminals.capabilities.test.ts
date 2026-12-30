@@ -14,7 +14,10 @@ jest.mock('@/services/terminal-payment.service', () => ({
   },
 }))
 // A2 del cierre (r1): la regla de la terminal para ventas de tarjetas de regalo; aquí se decide por prueba.
-jest.mock('@/services/giftCards/giftCardCancel.service', () => ({ exigirCancelacionParaDevolverEnTerminal: jest.fn() }))
+jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
+  exigirCancelacionParaDevolverEnTerminal: jest.fn(),
+  sobresDeLaCuenta: jest.fn(async () => ['gc-1']),
+}))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn(async () => null) }))
 
 const NOW = new Date('2026-08-30T12:00:00.000Z')
@@ -578,6 +581,19 @@ describe('🔴 A2 del cierre (r1): refund_card_on_terminal y las ventas de tarje
     expect(regla).toHaveBeenCalledWith('venue-1', 'order-gc')
     expect(body).toEqual({ ok: false, code: 'GIFT_CARD_CANCEL_NOT_STARTED', error: SIN_INICIAR.message })
     expect(requestRefundOnTerminal).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con la cancelación en curso sólo se devuelve completo: una parte se rechaza desde la vista previa', async () => {
+    regla.mockResolvedValue('IN_PROGRESS')
+    prismaMock.giftCard.aggregate.mockResolvedValue({ _count: 1, _sum: { balance: 500 } })
+    const pedir = (extra: object) =>
+      captureRefundHandler()({ venueId: 'venue-1', paymentId: 'payment-1', terminalId: 'device-row-1', ...extra }).then(parseBody)
+    expect(await pedir({ amount: 50 })).toEqual({
+      ok: false,
+      code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
+      error: 'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.',
+    })
+    expect(await pedir({})).toMatchObject({ ok: false, requiresConfirmation: true })
   })
 
   it('con la cancelación iniciada la vista previa sigue como siempre', async () => {

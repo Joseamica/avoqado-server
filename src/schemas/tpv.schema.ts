@@ -78,6 +78,7 @@ export const paymentsQuerySchema = z.object({
       fromDate: z.string().datetime().optional(),
       toDate: z.string().datetime().optional(),
       staffId: z.string().optional(),
+      paymentId: z.string().optional(),
     })
     .optional(),
 })

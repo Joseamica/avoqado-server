@@ -447,8 +447,11 @@ export async function requestRefundOnTerminal(req: Request, res: Response) {
       return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message })
     }
     // «Sólo saldo a favor»: 422 STORE_CREDIT_ONLY con el texto para mostrar tal cual (las apps leen el prefijo `STORE_CREDIT_`).
-    // Y la terminal que sólo devuelve completo (hz:15ec4b14:D7).
-    if (error instanceof AppError && (error.code?.startsWith('STORE_CREDIT_') || error.code === 'TERMINAL_FULL_REFUND_ONLY')) {
+    // Y la terminal que sólo devuelve completo, o un número que ya abrió otro importe (hz:15ec4b14:D7).
+    if (
+      error instanceof AppError &&
+      (error.code?.startsWith('STORE_CREDIT_') || ['TERMINAL_FULL_REFUND_ONLY', 'REFUND_REQUEST_ID_REUSED'].includes(error.code ?? ''))
+    ) {
       return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message })
     }
 

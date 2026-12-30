@@ -13,6 +13,7 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { BadRequestError, TerminalBusyError } from '@/errors/AppError'
+import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { hayDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => ({
@@ -28,6 +29,12 @@ jest.mock('@/communication/sockets/terminal-registry', () => {
     terminalRegistry: { getTerminal: jest.fn(), getAllTerminalIds: jest.fn(() => []) },
   }
 })
+
+// Sólo la regla de las tarjetas de regalo: sin una cuenta de tarjetas contesta `undefined`, como la de verdad.
+jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
+  ...jest.requireActual('@/services/giftCards/giftCardCancel.service'),
+  exigirCancelacionParaDevolverEnTerminal: jest.fn(),
+}))
 
 const prismaMock = prisma as any
 const mockedGetServer = (socketManager as unknown as { getServer: jest.Mock }).getServer
@@ -207,6 +214,7 @@ describe('requestRefundOnTerminal — el importe que se eligió en la caja', () 
   beforeEach(() => {
     prismaMock.venueSettings.findUnique.mockResolvedValue(null)
     prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'PAX' })
+    prismaMock.payment.findMany.mockResolvedValue([])
   })
 
   it('🔴 el importe y su propina llegan a la terminal, y la caja sabe con cuánto abrió', async () => {
@@ -252,6 +260,60 @@ describe('requestRefundOnTerminal — el importe que se eligió en la caja', () 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue-1' }) }),
     )
+  })
+
+  it.each([[undefined], [7000]])(
+    '🔴 Nexgo con una parte ya devuelta (importe %p): no se abre algo que al confirmar se niega',
+    async amountCents => {
+      prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'NEXGO' })
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-nexgo-2', processorData: { refundedAmount: 50 } })
+      await expect(abrir({ paymentId: 'pay-nexgo-2', amountCents })).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'TERMINAL_FULL_REFUND_ONLY',
+        message:
+          'Esta terminal sólo reembolsa cobros completos y de éste ya se devolvió una parte: no se abrió. Devuelve los $70.00 de otra forma.',
+      })
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-nexgo-2')).toBe(false)
+    },
+  )
+
+  // Quedan $20 de venta y $20 de propina: «$30 sin propina» se registraba como $20 + $10 sin decirlo.
+  describe('con otro reembolso de por medio', () => {
+    const conDevueltos = { ...cardPayment, id: 'pay-reparto', processorData: { refundedAmount: 80 } }
+    beforeEach(() => {
+      prismaMock.payment.findUnique.mockResolvedValue(conDevueltos)
+      prismaMock.payment.findMany.mockResolvedValue([{ amount: -80, tipAmount: 0, status: 'COMPLETED' }])
+      repiteElImporte()
+    })
+
+    it.each([
+      ['sin propina, pero ya sólo quedan $20 de venta', { amountCents: 3000, tipRefundCents: 0 }],
+      ['más propina de la que queda', { amountCents: 2500, tipRefundCents: 2100 }],
+      ['justo todo lo que queda, pero sin propina', { amountCents: 4000, tipRefundCents: 0 }],
+    ])('🔴 %s: no se abre, y no se registra con otro reparto', async (_caso, extra) => {
+      await expect(abrir({ paymentId: 'pay-reparto', ...extra })).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'De este cobro ya se devolvió otra parte y lo que elegiste ya no cabe igual. Vuelve a abrir la venta y elígelo otra vez.',
+      })
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-reparto')).toBe(false)
+    })
+
+    it('lo que sí cabe como se eligió, se abre', async () => {
+      expect(await abrir({ paymentId: 'pay-reparto', amountCents: 2000, tipRefundCents: 0 })).toMatchObject({ openedAmountCents: 2000 })
+      expect(await abrir({ paymentId: 'pay-reparto', amountCents: 3000 })).toMatchObject({ openedAmountCents: 3000 })
+    })
+  })
+
+  it('🔴 la venta de una tarjeta de regalo en cancelación se devuelve completa: una parte no se abre', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-regalo', orderId: 'order-gc' })
+    ;(exigirCancelacionParaDevolverEnTerminal as jest.Mock).mockResolvedValueOnce('IN_PROGRESS')
+    await expect(abrir({ paymentId: 'pay-regalo', amountCents: 5000 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
+    })
+    expect(emit).not.toHaveBeenCalled()
   })
 
   it('🔴 más de lo que queda no se abre, y dice cuánto queda', async () => {
