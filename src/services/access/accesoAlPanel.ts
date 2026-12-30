@@ -94,10 +94,10 @@ async function entraEnAlguna(staffId: string): Promise<boolean> {
 
 /**
  * Lo que es de la PERSONA y no de un negocio, o tiene sus propias llaves. Sin esto, quien no entra al panel tampoco podría salir, aceptar otra
- * invitación o pedir ayuda. Lo demás nace protegido: una ruta nueva no necesita acordarse.
+ * invitación, cambiar su PIN o pedir ayuda. Lo demás nace protegido: una ruta nueva no necesita acordarse.
  */
 const NO_SON_DEL_NEGOCIO =
-  /^\/api\/v1\/(?:dashboard\/(?:auth|superadmin|impersonation)|superadmin|crm|onboarding|invitations|live-demo|me\/support-whatsapp)(?:\/|$)/i
+  /^\/api\/v1\/(?:dashboard\/(?:auth|superadmin|impersonation|[^/]+\/account)|superadmin|crm|onboarding|invitations|live-demo|me\/support-whatsapp)(?:\/|$)/i
 
 /** La sucursal que la petición DICE: la dirección, la consulta o el encabezado. Nunca la de la sesión, que puede ser otra. */
 function sucursalPedida(req: Request, ruta: string): string | undefined {

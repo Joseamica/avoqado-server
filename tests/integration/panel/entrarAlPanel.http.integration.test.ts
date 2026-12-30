@@ -120,6 +120,20 @@ describe('quién entra', () => {
     expect((await pedir(t, '/me/support-whatsapp/link')).body?.code).not.toBe('PANEL_SIN_ACCESO')
   })
 
+  it('cambia su teléfono y su PIN, que son suyos, sin entrar al panel', async () => {
+    const cambiar = (body: object) =>
+      request(server)
+        .patch(`/api/v1/dashboard/${centro}/account`)
+        .set({ Authorization: `Bearer ${delPanel('cajera', CASHIER)}`, 'x-venue-id': centro })
+        .send(body)
+    expect((await cambiar({ phone: '5500000001', pin: '7306' })).status).toBe(200)
+    const ficha = await prisma.staffVenue.findFirstOrThrow({
+      where: { staffId: personas.cajera },
+      select: { pin: true, staff: { select: { phone: true } } },
+    })
+    expect([ficha.pin, ficha.staff.phone]).toEqual(['7306', '5500000001'])
+  })
+
   it('🔴 con dos sucursales, cada una con su decisión, sin importar en cuál se quedó la sesión', async () => {
     const t = delPanel('dos', CASHIER, centro)
     expect((await pedir(t, `/me/access?venueId=${norte}`)).status).toBe(200)
@@ -303,6 +317,6 @@ it('🔴 ninguna ruta del personal, leída o escrita, le contesta a una sesión 
   expect(Object.entries(otras).flatMap(([s, l]) => (Number(s) >= 200 && Number(s) < 300 ? l : []))).toEqual(
     expect.arrayContaining(['get /api/v1/dashboard/auth/status', 'post /api/v1/dashboard/auth/logout']),
   )
-  const PERSONALES = /^\w+ \/api\/v1\/(dashboard\/(auth|impersonation)|mobile\/auth)\//
+  const PERSONALES = /^\w+ \/api\/v1\/(dashboard\/(auth\/|impersonation\/|:venueId\/account$)|mobile\/auth\/)/
   expect((otras['200'] ?? []).concat(otras['201'] ?? [], otras['204'] ?? []).filter(r => !PERSONALES.test(r))).toEqual([])
 })
