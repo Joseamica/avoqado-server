@@ -29,7 +29,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "2fe86329feaa48bd173eadc35ba72eb14e0ec5a9db363d5c5b3ae08bbb037d2a",
+      "sha256": "bc25b9a4ca87ada11184a0ce9d87677e8f1b0d4e46d672ac365406f6d06a3859",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -224,7 +224,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "47d024ffa74e08bfed33e765ff5b32c6e5a586d1b87358cf0cf52c4ad63a421c",
+      "sha256": "ef69955c0c5389f6533e04705ea1e658b81d84371e6855e99c24ef046d5063b9",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -498,7 +498,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mesa-pagada-que-sigue-abierta": {
-      "sha256": "4e90c62ad985fb3e5f36ed24a650beb19e3e679f0279b326b91d713ec6579be9",
+      "sha256": "554f5e692671ae15a7d60766e8d652060030ae9641eff7913035b34beffd462a",
       "requiredPermissions": [
         "tables:read",
         "orders:read",
@@ -550,7 +550,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "3aefd09c309f05918ac638c3b8f87420902614fde5f12de850c116703d4c3f7c",
+      "sha256": "39d34ad4f3c36259e8c058cde35935a5f4ceb96967bfd78a6f47dd1bda1ee780",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "10c9d9ffa05ee7c1ecf3704a1d81ca83188dc632d93b410cd2bb8a9e572034e0",
+      "sha256": "b76118d3cf1137280d5574cce88a89316c424c33d3899bfe4e2b49c02d12625e",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1879,7 +1879,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "1b5f2232d88349eae3a268e30014fcbc0eb3466c7bff383279fa9677729206db",
+      "sha256": "1ba32bfcd39c6ccddaef9121bfc4923d2b719e23fca3ccab9dd067d78b1db2c7",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2418,7 +2418,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "3b775cb930928548b24df9d59679e30b2014256f146d09fb15b83b51414e4961",
+      "sha256": "4d44c774a8ac6c516cf1f826c480b3689975284f3a88fc1cb10be997d794dbcd",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2611,7 +2611,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "9ef073bc0ffdf6189d322c38173ab96e8cc6f274529b5191d2f174d3271dbe73",
+      "sha256": "8d287f437cb69fb184912c34782ab07c56eb2dec0d8cc0c90df7a891127f66aa",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2899,7 +2899,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mesa-pagada-que-sigue-abierta": {
-      "sha256": "8e823140eaac79a568546a5b61a9566b718a64e1e1db780f1c8065a80be6b3a5",
+      "sha256": "b3e0449bdf2beca27e27e8c5530472dfc45905957304c66a7f55fc463f8c533b",
       "requiredPermissions": [
         "tables:read",
         "orders:read",
@@ -2951,7 +2951,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "3dfa459e0f2a2c140935b7d1e1e1b575d8152cb2c401588498243bcf2221885c",
+      "sha256": "44ba27a52fec2c1412c2737b7e534b622b56c594ab2290f2bceadee13ccf0234",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -3080,7 +3080,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "7d28fe37ccccfc3fea95af2dc774e1e91cb06acb1b2457e62c0a3e4963ee12d4",
+      "sha256": "0555882bfafb6e85776834f8c6a815c157d03c4f4ca4c3320af463c5be19b179",
       "requiredPermissions": [
         "reservations:update"
       ],

@@ -10,6 +10,7 @@ versionMin: 2.25.4
 sourceRepo: avoqado-android
 sourceRef: 681013d98ffb699e53cb476ff384fbdfad8114b6
 keywords:
+  - la pistola no lee los códigos
   - agregar producto
   - tomar la orden
   - vender un producto

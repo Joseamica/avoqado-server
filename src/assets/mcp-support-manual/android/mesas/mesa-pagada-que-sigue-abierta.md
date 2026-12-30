@@ -38,7 +38,7 @@ No la cobres otra vez. El POS no tiene un botón para liberar la mesa: se libera
 
 1. En *Mesas*, toca la mesa. Si el botón dice *Ya pagada*, no la cobres: el pago ya quedó o falta que suba. Regresa al plano; si con internet sigue ocupada, sigue con el paso 2 y, si no hay otra cuenta, avisa a soporte.
 2. Si arriba dice *Cuenta 1 de 2*, tócalo y revisa cada cuenta: la mesa sigue ocupada hasta que se paguen todas.
-3. Si dice *Pagar* o *Por pagar*, eso es lo que falta registrar en esta cuenta. Si el cliente dice que ya pagó, aunque haya un abono, haz el paso 4 antes de cobrarle. Si no, cobra sólo eso.
+3. Si dice *Pagar* o *Por pagar*, eso es lo que falta registrar en esta cuenta. Si el cliente dice que ya pagó, aunque haya un abono, no le cobres: busca antes ese pago (paso 4). Si no, cobra sólo eso.
 4. Un gerente compara el comprobante del cliente con *Ventas* (si su puesto tiene «Ventas») y con *Pagos* de la terminal: folio, importe y terminal. Que coincidan la hora y el importe no basta.
 5. Si lo cobraron aparte, por ejemplo con *Pago rápido* en la terminal, no lo registres también en la mesa: saldría dos veces. Si sale «¿Lo cobraste en una terminal de Avoqado?», toca *No registrar*.
 6. Sólo si ese cobro cubrió toda la cuenta y no se usaron puntos ni premios, el gerente que lo comprobó lee lo de abajo, toca *Acciones* › *Cancelar cuenta*, elige el motivo y confirma. Si no, escribe *persona*.
