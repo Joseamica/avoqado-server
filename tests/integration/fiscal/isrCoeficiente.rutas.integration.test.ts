@@ -131,6 +131,7 @@ it('🔴 el GERENTE lo lee pero no lo cambia; el DUEÑO lo valida, lo guarda «d
     { period: '2026-13', coeficiente: 0.5 },
     { period: '2026-01', coeficiente: 0.5, ptuPagadaCents: -1 },
     { period: '2026-01', coeficiente: 0.5, ptuPagadaCents: 1.5 },
+    { period: '2026-01', ptuPagadaCents: 100 }, // sin coeficiente, y todavía no hay uno vigente
   ]) {
     const r = await request(server).put(`${base()}/isr-coefficient`).set('Authorization', `Bearer ${dueno}`).send(malo)
     expect([JSON.stringify(malo), r.status]).toEqual([JSON.stringify(malo), 400])
@@ -167,6 +168,14 @@ it('🔴 el GERENTE lo lee pero no lo cambia; el DUEÑO lo valida, lo guarda «d
     antes: { coeficiente: null },
     despues: { coeficiente: 0.5, desde: '2026-01' },
   })
+
+  // hz:f2a864fc:D7: cambiar sólo la PTU conserva el coeficiente que otra persona acaba de guardar.
+  const manda = (cuerpo: object) => request(server).put(`${base()}/isr-coefficient`).set('Authorization', `Bearer ${dueno}`).send(cuerpo)
+  await manda({ period: '2026-07', coeficiente: 0.2 })
+  const soloPtu = await manda({ period: '2026-07', ptuPagadaCents: 150_00 })
+  expect([soloPtu.status, soloPtu.body.coeficiente, soloPtu.body.ptuPagadaCents]).toEqual([200, 0.2, 150_00])
+  const julio = await prisma.isrProfitCoefficient.findFirstOrThrow({ where: { organizationId: x.organizationId, period: '2026-07' } })
+  expect([Number(julio.profitCoefficient), julio.ptuPaidCents]).toEqual([0.2, 150_00])
 })
 
 it('una persona física (RFC de 13) no lo usa: 400 que lo dice', async () => {

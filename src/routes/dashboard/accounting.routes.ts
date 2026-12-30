@@ -666,7 +666,7 @@ const profitCoefficientSetSchema = z.object({
   params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: periodo,
-    coeficiente: z.number().min(0).lt(10_000),
+    coeficiente: z.number().min(0).lt(10_000).optional(), // sin él se conserva el vigente
     ptuPagadaCents: cents('PTU pagada').optional(),
   }),
 })

@@ -20,7 +20,7 @@ const MAX_CENTAVOS = 2_147_483_647
  */
 export function validarCoeficiente(coeficiente: unknown, ptuPagadaCents?: unknown): void {
   const c = coeficiente
-  if (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c >= 10_000 || !/^\d+(\.\d{1,4})?$/.test(String(c)))
+  if (c !== undefined && (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c >= 10_000 || !/^\d+(\.\d{1,4})?$/.test(String(c))))
     throw new BadRequestError('El coeficiente de utilidad va de 0 a 9999.9999, con hasta 4 decimales (Reglamento de la LISR, art. 10).')
   const p = ptuPagadaCents
   if (p !== undefined && (typeof p !== 'number' || !Number.isInteger(p) || p < 0 || p > MAX_CENTAVOS))
@@ -136,13 +136,14 @@ export async function getProfitCoefficient(venueId: string, period: string): Pro
 }
 
 /**
- * Guarda el coeficiente (y la PTU pagada) «desde» `period`. Sin PTU en la captura, se queda la que ya aplicaba. Con `huellaEsperada`
- * (la del MCP), compara el estado vigente y escribe en la MISMA transacción, con candado por contribuyente: si cambió, no guarda.
+ * Guarda el coeficiente (y la PTU pagada) «desde» `period`. Lo que no viene en la captura se queda como ya aplicaba: cambiar uno no regresa
+ * el otro, que alguien pudo guardar mientras tanto (hz:f2a864fc:D7). Con `huellaEsperada` (la del MCP), compara el estado vigente y escribe
+ * en la MISMA transacción, con candado por contribuyente: si cambió, no guarda.
  */
 export async function setProfitCoefficient(
   venueId: string,
   period: string,
-  input: { coeficiente: number; ptuPagadaCents?: number },
+  input: { coeficiente?: number; ptuPagadaCents?: number },
   actorStaffId: string | null,
   origen: 'DASHBOARD' | 'MCP',
   huellaEsperada?: string,
@@ -160,10 +161,8 @@ export async function setProfitCoefficient(
       'RFC_EN_VARIAS_ORGANIZACIONES',
     )
   if (base.rfcEnVariasOrganizaciones) throw enVarias()
-  const coeficiente = input.coeficiente
-  const texto = coeficiente.toFixed(4)
 
-  const { ptu } = await prisma.$transaction(async tx => {
+  const { coeficiente, ptu } = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`isr-coeficiente:${organizationId}:${rfc}`}, 0))`
     // Otra vez dentro de la transacción, ya con el candado: el RFC pudo aparecer en otra organización mientras tanto (Codex código r2 #6).
     if (await rfcEnVariasOrganizaciones(organizationId, rfc, tx)) throw enVarias()
@@ -171,6 +170,9 @@ export async function setProfitCoefficient(
     if (huellaEsperada !== undefined && huellaEsperada !== huellaDelCoeficiente(antes))
       throw new ConflictError('El coeficiente de ese mes cambió desde la vista previa; vuelve a pedirla.', 'EL_COEFICIENTE_CAMBIO')
     const ptu = ptuIn ?? antes.ptuPagadaCents
+    const coeficiente = input.coeficiente ?? antes.coeficiente
+    if (coeficiente === null) throw new BadRequestError('Falta el coeficiente de utilidad: todavía no hay uno capturado en este ejercicio.')
+    const texto = coeficiente.toFixed(4)
     const fila = await tx.isrProfitCoefficient.upsert({
       where: { organizationId_rfc_period: { organizationId, rfc, period } },
       create: { organizationId, rfc, period, profitCoefficient: texto, ptuPaidCents: ptu },
@@ -197,7 +199,7 @@ export async function setProfitCoefficient(
         },
       },
     })
-    return { ptu }
+    return { coeficiente, ptu }
   })
 
   return { ...base, coeficiente, desde: period, ptuPagadaCents: ptu, capturadoEnEsteMes: true }
