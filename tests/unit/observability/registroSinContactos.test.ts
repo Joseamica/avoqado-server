@@ -146,9 +146,8 @@ describe('buscar a una persona: la dirección no guarda a quién', () => {
     expect(sale).not.toMatch(/1234567|juana|perez/)
   })
 
-  it.each(['/c?q=latte&page=2', '/c?search=ORD-1767100000000', '/c?q=1042', '/c?startDate=2026-12-01&endDate=2026-12-30'])(
-    'se queda igual: %s',
-    url => expect(redactUrlSecrets(url)).toBe(url),
+  it.each(['/c?q=latte&page=2', '/c?q=1042', '/c?startDate=2026-12-01&endDate=2026-12-30'])('se queda igual: %s', url =>
+    expect(redactUrlSecrets(url)).toBe(url),
   )
 })
 
@@ -162,12 +161,17 @@ describe('Codex r2: lo que alguien escribe (buscador, motivo o nota)', () => {
     '52/55/1234/5678',
     '55 1234 -  5678',
     '5512    345678',
+    `5512${' '.repeat(13)}345678`,
+    'WA-5512345678',
+    'tel5512345678',
+    'Tel-5512378',
+    'ORD-1796543210178',
   ])('%s', texto => {
     expect(taparLoEscrito(texto)).toMatch(/…78$/)
     expect(taparLoEscrito(texto).replace(/\D/g, '')).toBe('78')
   })
 
-  it.each(['El cliente pidió 2 lattes y 1 pan', 'Mesa 12, se cobró $1,250.00', 'ORD-1796543210123', ''])('se sigue leyendo: %s', texto =>
+  it.each(['El cliente pidió 2 lattes y 1 pan', 'Mesa 12, se cobró $1,250.00', ''])('se sigue leyendo: %s', texto =>
     expect(taparLoEscrito(texto)).toBe(texto),
   )
 
@@ -200,3 +204,44 @@ it.each([
   'c5512345678abcdefghijklmn 3f2a1b4c-5512-4345-9678-551234567890',
   'total 5512345678.50',
 ])('lo que no es un teléfono se queda: %s', linea => expect(taparContactos(linea)).toBe(linea))
+
+// Codex r4: no se enumeran formas; se cuentan 10 dígitos, y la etiqueta y el JSON se reconocen completos.
+describe.each([
+  ['texto', (t: string) => t],
+  ['JSON', (t: string) => JSON.stringify({ reason: t, n: 1 })],
+])('Codex r4: un teléfono en un motivo no queda (%s)', (_n, como) => {
+  it.each([
+    'Llamar al 55 12345678',
+    'Llamar al 442 123 45 67 u 442 1234567',
+    'Llamar al 55 123 456 78, 555 123 4567',
+    'Avisar a David: (55) 1234-5678',
+    'DAVID 5512345678, Madrid 5512345678, paid 5512345678',
+    'Contacto:5512345678, llamar',
+    'tels:5512345678,5512345678',
+    '[5512345678]',
+    'Llamar\n5512345678\ngracias',
+    'https://wa.me/525512345678 https://wa.me/5512345678',
+    'Contacto-5512345678 WA-5512345678 5512345678-casa',
+    'mesa 24 5512345678 2 personas',
+    'marcar 52 1 55 1234 5678 o 01 55 1234 5678',
+    'orden cancelada, llamar al 5512345678',
+  ])('%j', motivo => {
+    const sale = taparContactos(como(motivo))
+    expect(sale.replace(/[^\p{L}\p{N}]/gu, '')).not.toMatch(/12345678|1234567|4421234/)
+    if (como('') !== '') expect(() => JSON.parse(sale)).not.toThrow()
+  })
+})
+
+it.each([
+  'serial number: 2841234567',
+  '{"terminal":"2841234567"}',
+  '{"authorizationNumber":"2345678901","operationNumber":"2345678901"}',
+  "terminalSerial: '2841234567' order_id=2841234567 orderNumber 2841234567",
+  'número de serie: 2841234567, no. de referencia 2841234567',
+  'GET /api/v1/terminals/2841234567',
+  '2026-12-30 09:34:14 30-12-2026 09:34:14',
+  '7d1bfa9c-9d3a-4d11-935d-525512345678',
+  'ip 34.211.200.85:443, durationMs: 45.12345678, lat 25.68661426',
+  '450.00 120.50 y 1200.00 - 450.50',
+  '{"a":[2147483648,3221225472,2147483649],"b":{"c":2147483648}}',
+])('Codex r4: lo que sirve para investigar un cobro se queda: %s', linea => expect(taparContactos(linea)).toBe(linea))
