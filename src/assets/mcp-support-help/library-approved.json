@@ -901,7 +901,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "473bf4fc375c9809a8e0b3ab818cf5789e73868aa5293e4ebabaa7b1f7544fe0",
+      "sha256": "df3e3eefdc9b18d7185f68c8722519433e9edc3f98ced3b77913ecbcd54b59bb",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -1111,7 +1111,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/equipo/configurar-comisiones": {
-      "sha256": "d1c86bec6f5b06efd4defc9ff2902884182f6eb5cd67a00afcecabe50ac0c4e9",
+      "sha256": "3c52fbac26e203d283d77e27c374cd8729d971e60ff7dba9ae0870c25f89dba8",
       "requiredPermissions": [
         "commissions:update"
       ],
@@ -1232,7 +1232,7 @@
       ]
     },
     "dashboard/inicio/iniciar-sesion": {
-      "sha256": "1db5cd7e6c1d64ed081f8399d273c84baa56340cbbca9bb8979ac6958d2a96b7",
+      "sha256": "22ae205b11e33bba34e18f01b71e5c92b31b3b1e0c50c34243327febcfea7294",
       "requiredPermissions": []
     },
     "dashboard/inicio/olvide-mi-contrasena": {
@@ -2000,7 +2000,7 @@
       ]
     },
     "dashboard/ventas/horario-margen-y-modo-de-aceptacion": {
-      "sha256": "768db69b1d4a8bb75c6bf85e8a5bd98ffd3a26747b657db60eb5a87a8abdbdfc",
+      "sha256": "a2e05271a3e69a2bc0cb099969edc00ee074f6a87b3ed9a9eedbaef6d3dfefae",
       "requiredPermissions": [],
       "featureCode": "DELIVERY_CHANNELS",
       "gateKind": "FEATURE"
@@ -2032,7 +2032,7 @@
       ]
     },
     "dashboard/ventas/solicitar-activacion-uber-eats": {
-      "sha256": "a2729e66532a9ca96e777a02612e0c6e8cbb28ee2bd0d1c9c152b04ee027821f",
+      "sha256": "6d574a83547c1fc28db43b789f7461db91b0900e33e4ace8b81d4cf1687db4ca",
       "requiredPermissions": [],
       "featureCode": "DELIVERY_CHANNELS",
       "gateKind": "FEATURE"

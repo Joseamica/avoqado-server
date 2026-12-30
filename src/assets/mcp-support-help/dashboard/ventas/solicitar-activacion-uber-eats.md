@@ -1,6 +1,6 @@
 ---
 title: Solicitar la activación de Uber Eats
-description: Pide desde Ventas > Delivery que el equipo de Avoqado active Uber Eats (y DiDi Food) para que sus pedidos entren solos a Avoqado.
+description: Pide desde Ventas > Delivery que el equipo de Avoqado active Uber Eats para que sus pedidos entren solos a Avoqado.
 product: dashboard
 category: ventas
 featureCode: DELIVERY_CHANNELS
@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-18
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - horario-margen-y-modo-de-aceptacion
@@ -33,12 +33,12 @@ Quién puede qué:
 
 ## Pasos
 
-**Uber Eats** (y DiDi Food):
+**Uber Eats**:
 
 Si ya tienes otro canal activo o pausado (por ejemplo, Rappi), la pantalla muestra **Tus canales** y no aparece **Solicitar activación**: pídele la activación de Uber Eats al equipo de Avoqado (ve **Cuándo pedir ayuda**).
 
 1. Abre **Ventas > Delivery**.
-2. Presiona **Solicitar activación**, marca las plataformas que tienes o quieres y, si quieres, escribe una nota (por ejemplo, «ya tengo cuenta en Uber Eats»).
+2. Presiona **Solicitar activación**, marca **Uber Eats** y, si quieres, escribe una nota (por ejemplo, «ya tengo cuenta en Uber Eats»).
 3. Presiona **Enviar solicitud**. La pantalla dice **Recibimos tu solicitud** y el equipo de Avoqado te contacta para dejar el canal activo.
 
 Cuando el canal queda activo, la pantalla muestra **Tus canales** con su estado (**Activo**, **Pausado**, **Pendiente** o **Desactivado**) y los pedidos de **Hoy**.
@@ -48,6 +48,10 @@ Cuando el canal queda activo, la pantalla muestra **Tus canales** con su estado 
 **No me aparece Solicitar activación.** Pasa si ya tienes otro canal activo o pausado: pídele la activación de Uber Eats al equipo de Avoqado (ve **Cuándo pedir ayuda**).
 
 **Pedí la activación de Uber Eats y nadie me contactó.** Escala el caso (ve **Cuándo pedir ayuda**).
+
+**También puedo marcar Rappi o DiDi Food.** Rappi no necesita solicitud: lo conectas tú desde esa misma pantalla. Con DiDi Food Avoqado todavía no se conecta: si la marcas, sólo queda anotada y sus pedidos no van a entrar.
+
+**Pedí sólo DiDi Food y ya no sale Solicitar activación.** Mientras tu solicitud está en revisión no puedes mandar otra: pídele Uber Eats al equipo de Avoqado.
 
 ## Cuándo pedir ayuda
 

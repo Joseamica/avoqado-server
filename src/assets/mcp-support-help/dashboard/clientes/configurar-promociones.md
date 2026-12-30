@@ -11,7 +11,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-29
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-clientes
@@ -32,6 +32,8 @@ keywords:
   - descuento automático sin comprobar
   - el cupón no funciona
   - el equipo no ve la promoción
+  - happy hour
+  - descuento por día
 ---
 
 ## Antes de empezar
@@ -44,7 +46,7 @@ Un descuento se pone solo únicamente donde lo marques: en la **Caja** (la table
 
 1. Abre **Clientes > Promociones > Descuentos** y toca **Crear Descuento**. Los códigos están en **Códigos de Cupón**.
 2. En **Información Básica** escribe el nombre, el tipo y el valor; en **Alcance y Objetivos**, a qué aplica.
-3. En **Reglas y Tiempo** elige días, horas y fechas. Una hora feliz lleva **Hora de Inicio** y **Hora de Fin**.
+3. En **Reglas y Tiempo** elige días (por ejemplo, sólo los martes), horas y fechas. Una hora feliz (happy hour) lleva **Hora de Inicio** y **Hora de Fin**.
 4. En **Opciones Avanzadas**, en **¿Dónde se pone solo?**, prende **Caja**, **Tienda en línea** o las dos.
 5. Con **Activo** prendido, toca **Crear Descuento**.
 6. Antes de anunciarlo, prueba un producto que debe llevarlo y otro que no.
