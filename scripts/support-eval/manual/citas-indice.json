@@ -14666,7 +14666,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -15280,7 +15280,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/order.dashboard.service.ts": [
@@ -15655,6 +15655,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/menus/minimoDelGrupo.ts": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
@@ -16672,7 +16678,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -16904,7 +16910,7 @@
     "avoqado-web-dashboard:src/components/menu/MenuImportDialog.tsx": [
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
@@ -16966,7 +16972,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
@@ -17450,7 +17456,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -17468,7 +17474,7 @@
     "avoqado-web-dashboard:src/locales/es/menuImport.json": [
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
@@ -18846,7 +18852,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Menus/Menus.tsx": [
@@ -20348,7 +20354,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "d96215be1a6b1749d2c34de45997349da5963e6f"
+        "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e"
       }
     ],
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
