@@ -147,7 +147,7 @@
       "requiredPermissions": []
     },
     "android/clientes/vender-un-paquete-de-clases": {
-      "sha256": "afe711e5482d4ea0e9d8d7d0f283fb6434aa362d32eac994aa4409f5167191ba",
+      "sha256": "bdf93fc1843632ccca000b3e0889f87200e947f04b12e5d3f7e114063cf0fc4f",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "b45ebb1ef96cb050d76cfa2abe201169c90d4bab4e8b7f199c195ef3091af797",
+      "sha256": "7799d2038deccbeeca793b82a8a265d0f7b914e47fb519a116ffa3f63d92dd0a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "17076c37102db0e9fb3c3b61f2d03e6d631aaa4088c9835c292c9f729d43d9e5",
+      "sha256": "27a592235de87778baa53ef54f5027bb8dcbbfed0df89b7e2fadc4714ab33872",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -414,7 +414,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "f8c6fe8d388c956f87befe79b0326b70f9b85c0d3999c5b95321c934712a61f1",
+      "sha256": "bacaff534b1f53f222d5980f7143821bb0f725993f579b62ce0f72def5d84388",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -573,7 +573,7 @@
       "gateKind": "FEATURE"
     },
     "android/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "bcae9a9ea1c5a015d8bcd7872dc03fbebe9b7adeb656436167bb11e931783e68",
+      "sha256": "21b566bb682889d5b0ab2143f60d483cad0bec5d6ff2b5ee03d63061783919ff",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -616,7 +616,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "58193d96babe8bf4746397e4c9d46885b35179b994755ba10ed7a064cd39a317",
+      "sha256": "d5a4dbeeaa3343e9080057af179d49ca98f5e588714a330f744627af178266ea",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "146d8e3bff8bccb59701075356fda94929527324776b1c30fdb5668c61c7bb9d",
+      "sha256": "b958297d6ac218652d5ef9fa042c06d8824976a011b7107241059eec11af7fb4",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -678,7 +678,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "27063591a213030a4c0b9ac83f39bb35ac4f9e79921e26e3cd140e1286c274e2",
+      "sha256": "fdbec2a58e8991da851b69e04db089131fbc2e43a0a0f39417abd97658a96103",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -686,7 +686,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "ee8647f4775e51955f8030ecd012bfd903d00c6e12954494068c7e5ef8113fa3",
+      "sha256": "cdf0c586df4b5f0b021c0d8f1e047bed5603c15701bb3323429d16f9211bcc5e",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -697,7 +697,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "8fac35bc5f42eb311bf59d03ef9fc0dc593b727b138df315da68bbd4251b84e8",
+      "sha256": "7c32374d214656933d95241431996767b082f4f66fe40e7ba1244327960cd087",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -707,7 +707,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "3851fef1747c51adb194c74a1a18ba36d62b7f9aad52a2e0075c2654b9fdb1e3",
+      "sha256": "5ee2d8403f7822517325e157b20234b9e1576ec361d4fe486aec52e2366a40a5",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -733,7 +733,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/ver-quien-llego-a-una-clase": {
-      "sha256": "069712b99fde87a3a401834c5790a20e81255f05d066f599fa8f6b4895839de8",
+      "sha256": "f5e9b919c59363620cc7cb91a2b276afbe5e99c69b9aff59e917ed5a5fc2289c",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2534,7 +2534,7 @@
       "requiredPermissions": []
     },
     "windows/clientes/vender-un-paquete-de-clases": {
-      "sha256": "182cde516808b02bbbfbf205d50b9bca77c77278ec9d0eaa024f6fca15ec1f95",
+      "sha256": "cfc7a876747084ea77db86d142b719c13012ca604171042b2e765bac6a7bc385",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -2562,7 +2562,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "180ac0a2393f1f96dd77a2bd843f5e8ad790b1ac251587c9ff02bdf15c7c1613",
+      "sha256": "837b5510ffb59a4a458f677dc1fe960ff4d58b66c474a360e597729891b5e984",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2598,7 +2598,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "6536902cd84352221c01202a3b983617085599ec7209daa716d907f7fe1e351e",
+      "sha256": "0a4a433a69db5d5d4571a1c0da18b16f1babaf9dc30cecb580fbe5843bee386a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2807,7 +2807,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "ae17a7fc504a177c109b70ff40fa5b1e4b0f0512421fe43cbec3ea021098e34c",
+      "sha256": "9e7385df8929f5e136bb0378ad951e42cad3e4574cb7dd3e7a3850af942d5682",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -2980,7 +2980,7 @@
       "gateKind": "FEATURE"
     },
     "windows/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "a5fe274c4b23f89587a6197e62fb83cd441c25288369cc8e30ec62d24443225b",
+      "sha256": "158fff30a1d553bdae4326fd19313728883b79e98db2ce9e518904da413d5ac7",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -3027,7 +3027,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "da222948d84a5ce6508b70b216da1e194c6c72011781177189ed52d84acefde9",
+      "sha256": "090e24c91fc970b827f46b5f4e982b380517761d546cfd5a455f31823ef09353",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -3086,7 +3086,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "7a6c14b1675d65abd1bcb563950a3bfeabf38bd1e6c3931970f2211e70946b1f",
+      "sha256": "fda4277c48656b8e6abba9f771bc1a4e0227139e8ac2787181d79cd90b23b18c",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -3094,7 +3094,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "5b2d6cf163935fe316968aed8cbf40005c963a5c7aaa7303c117ecefe2d498c1",
+      "sha256": "2c887e714b25e0c6597642f5ba8a3e46bb0fc660b929209ffe74e3d501305751",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -3102,7 +3102,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "8c8d8fc9fbb18d8dcbdb6efb0abe33e1538be8e95ed3bc51b10804f665e30ea9",
+      "sha256": "83e4df140ff25a192e4d3acfcfc3a644a62925e77195695b5221190d5b48a994",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
@@ -3112,7 +3112,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "fee99c706c4ab6b9b4929ef6f2e6439c36d87dfdb030d6933706d5ac2dcac1c8",
+      "sha256": "9ee9c1e151efc3df0f42c4ff15c724b69956ca6f2430b675b97d0098afbe9d17",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -3122,7 +3122,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "82fa4b883d24727ae4827462c03a4048051190fd702cb2be7549fab65d361d41",
+      "sha256": "29ce09611877cf3aa51c6c94394515e4cf7596a2087c8647b1c6ddac95449871",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -3148,7 +3148,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/ver-quien-llego-a-una-clase": {
-      "sha256": "c94051e26159566f21ac27a4a3fb09fcc9d6d8de117b28dfd634752dbe2129ef",
+      "sha256": "2cb207aad937c1d78dcc9b46cb8f9e7d22211d56d64da66c3c502d008c383eca",
       "requiredPermissions": [
         "reservations:read"
       ],

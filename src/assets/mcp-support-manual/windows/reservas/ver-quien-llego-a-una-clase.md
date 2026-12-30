@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 versionMin: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: 681064f48606b08bc51babb9c9300710dea47f13
+sourceRef: 08d6c87067e98c4126831b3b741c358e08befcac
 keywords:
   - quién llegó a la clase
   - quién vino a la clase

@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
+  "sourceRef": "08d6c87067e98c4126831b3b741c358e08befcac",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -207,7 +207,7 @@
     {
       "ruta": "Antes: al activar se guarda en el SERVIDOR para toda la sucursal y después aquí",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 88
+      "linea": 92
     },
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
@@ -217,7 +217,7 @@
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 100
+      "linea": 104
     },
     {
       "ruta": "Antes: interruptor local Y plan",
@@ -427,7 +427,7 @@
     {
       "ruta": "Problemas: se activa una vez para todas las cajas",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 85
+      "linea": 89
     },
     {
       "ruta": "Problemas: activar pide internet",

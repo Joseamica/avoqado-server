@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/inscribir-a-una-clase",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
+  "sourceRef": "08d6c87067e98c4126831b3b741c358e08befcac",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -87,7 +87,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
-      "linea": 41
+      "linea": 37
     }
   ],
   "sinInternet": [

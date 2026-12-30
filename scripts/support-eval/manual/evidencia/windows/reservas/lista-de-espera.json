@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
+  "sourceRef": "08d6c87067e98c4126831b3b741c358e08befcac",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -274,7 +274,7 @@
     {
       "ruta": "Antes: al activar se guarda en el SERVIDOR para toda la sucursal y después aquí",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 88
+      "linea": 92
     },
     {
       "ruta": "Antes: el interruptor es de la sucursal y se queda al cerrar sesión",
@@ -309,7 +309,7 @@
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 831
+      "linea": 836
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
