@@ -76,7 +76,10 @@ export const createPromotionBodySchema = z.object({
 
 // El update permite mandar sólo lo que cambió; si vienen groups, REEMPLAZAN a
 // los existentes (el editor siempre manda la estructura completa).
-export const updatePromotionBodySchema = createPromotionBodySchema.partial()
+export const updatePromotionBodySchema = createPromotionBodySchema.partial().extend({
+  /** El `updatedAt` que vio quien la edita: si ya cambió, no se guarda encima (hz:15ec4b14:D17). */
+  seenUpdatedAt: z.coerce.date().optional(),
+})
 
 export type CreatePromotionRequest = z.infer<typeof createPromotionBodySchema>
 export type UpdatePromotionRequest = z.infer<typeof updatePromotionBodySchema>
