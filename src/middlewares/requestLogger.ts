@@ -5,6 +5,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from '../observability/corre
 import { parseVersionCode } from '../utils/appHeaders'
 import { ipDelCliente } from '../utils/clientIp'
 import { normalizeEntrypoint, redactPathSecrets } from '../observability/entrypoint'
+import { taparLoEscrito } from '../observability/contactosTapados'
 
 /** Parámetros de query cuyo VALOR nunca puede llegar a un log. */
 const PARAMS_SENSIBLES = new Set([
@@ -29,6 +30,9 @@ const PARAMS_SENSIBLES = new Set([
   'salida', // el código de una reserva (`GET /ordering/menu?salida=`), tapado como en `/ordering/salida/:codigo` (hz:a5bfc2b4:D1)
 ])
 
+/** Donde se busca a una persona: `?q=5512345678`. Sólo se tapa el teléfono o el correo; «latte» o un folio se siguen leyendo. */
+const PARAMS_CON_CONTACTO = /^(q|query|search|term|buscar|busqueda)$|phone|tel[eé]fono|celular|e-?mail|correo/i
+
 /**
  * Redacta credenciales del query string, dejando el resto de la URL legible.
  *
@@ -49,15 +53,37 @@ export function redactUrlSecrets(url: string): string {
   const query = url.slice(i + 1)
 
   try {
-    const params = new URLSearchParams(query)
-    let tocado = false
-    for (const clave of [...params.keys()]) {
-      if (PARAMS_SENSIBLES.has(clave.toLowerCase())) {
-        params.set(clave, '[redactado]')
-        tocado = true
-      }
+    // Una sola pasada: `getAll`/`set` por cada clave repetida crecía al cuadrado con lo que mande quien sea (Codex r2 B5).
+    const valores = new Map<string, string[]>()
+    for (const [clave, valor] of new URLSearchParams(query)) {
+      const previos = valores.get(clave)
+      if (previos) previos.push(valor)
+      else valores.set(clave, [valor])
     }
-    return tocado ? `${ruta}?${params.toString()}` : `${ruta}?${query}`
+    const params = new URLSearchParams()
+    let tocado = false
+    for (const [clave, lista] of valores) {
+      let salida = lista
+      if (PARAMS_SENSIBLES.has(clave.toLowerCase())) {
+        salida = ['[redactado]']
+        tocado = true
+      } else if (PARAMS_CON_CONTACTO.test(clave)) {
+        const valor = lista.join(',')
+        const tapado = taparLoEscrito(valor)
+        if (tapado !== valor) {
+          salida = [tapado]
+          tocado = true
+        }
+      }
+      for (const v of salida) params.append(clave, v)
+    }
+    // «…» y «•» se dejan legibles: `q=…78`, no `q=%E2%80%A678`.
+    const legible = () =>
+      params
+        .toString()
+        .replace(/%E2%80%A6/g, '…')
+        .replace(/%E2%80%A2/g, '•')
+    return tocado ? `${ruta}?${legible()}` : `${ruta}?${query}`
   } catch {
     return `${ruta}?[query-redactada]`
   }
