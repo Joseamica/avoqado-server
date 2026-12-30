@@ -16,7 +16,7 @@ import path from 'path'
 import prisma from '@/utils/prismaClient'
 import { adapterFor, hasAdapter } from '@/services/delivery-channels/core/adapterRegistry'
 import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDeliveryOrder.service'
-import { tomarReserva } from '@/services/delivery-channels/core/deliveryOrderLock'
+import { soltarReserva, tomarReserva } from '@/services/delivery-channels/core/deliveryOrderLock'
 import { denyDeliveryOrder } from '@/services/delivery-channels/core/respondToDeliveryOrder.service'
 import { rappiAdapter } from '@/services/delivery-channels/providers/rappi/rappi.adapter'
 import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
@@ -284,6 +284,43 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
       expect(api).not.toHaveBeenCalled()
       expect(cancelDeliveryOrder).not.toHaveBeenCalled()
     })
+  })
+
+  // Codex servidor r2 #1: la comanda se termina antes que la venta, que se cierra sola minutos después.
+  it.each([
+    ['todas las estaciones terminaron ⇒ ya no se cancela', ['COMPLETED', 'READY'], false],
+    ['una estación sigue preparando ⇒ todavía se puede', ['COMPLETED', 'PREPARING'], true],
+    ['sin comanda no hay cocina que lo haya terminado ⇒ se puede', [], true],
+  ])('🔴 la venta sigue abierta y el «listo» a Uber falló: %s', async (_caso, comandas, seCancela) => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    venta({ externalId: 'UBER_EATS:uuid-uber-1', status: 'PENDING' })
+    canal('UBER_EATS', 'store-uber')
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({
+      status: 'PENDING',
+      readyReportedAt: null,
+      providerAcceptedAt: new Date(),
+      kdsOrders: comandas.map(status => ({ status })),
+    })
+
+    const r = await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS', 'staff1', true)
+
+    expect(r.outcome).toBe(seCancela ? 'CANCELLED' : 'PROVEEDOR_NO_CANCELA')
+    expect(api).toHaveBeenCalledTimes(seCancela ? 1 : 0)
+    expect(cancelDeliveryOrder).toHaveBeenCalledTimes(seCancela ? 1 : 0)
+  })
+
+  // Codex servidor r2 #2: el barrido se llevó la reserva mientras se guardaba.
+  it.each([
+    ['Uber dijo que sí y quedó cancelada ⇒ se dice que se canceló', 200, { outcome: 'CANCELLED' }],
+    ['Uber dijo que no ⇒ no se afirma nada', 400, { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }],
+  ])('se perdió la reserva a media cancelación: %s', async (_caso, status, esperado) => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    venta({ externalId: 'UBER_EATS:uuid-uber-1' })
+    canal('UBER_EATS', 'store-uber')
+    api.mockResolvedValue({ status, json: {}, text: '{}' })
+    ;(soltarReserva as jest.Mock).mockResolvedValueOnce(false)
+
+    expect(await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS')).toEqual(esperado)
   })
 
   it.each([

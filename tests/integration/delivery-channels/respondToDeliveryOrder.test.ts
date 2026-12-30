@@ -166,6 +166,29 @@ describe('responder a un pedido de marketplace desde el POS', () => {
     },
   )
 
+  it('🔴 la cocina ya terminó todas sus comandas, el «listo» a Uber falló y la venta sigue abierta ⇒ no se cancela lo ya preparado', async () => {
+    jest.spyOn(uberAdapter, 'acceptOrder').mockResolvedValue(ok)
+    const cancelar = jest.spyOn(uberAdapter, 'cancelOrder').mockResolvedValue(ok)
+    jest.spyOn(uberAdapter, 'markOrderReady').mockResolvedValue({ ok: false, status: 500, raw: '' })
+    const o = await nuevaOrden(OrderStatus.PENDING, `UBER_EATS:terminado-${Date.now()}`)
+    expect((await acceptDeliveryOrder(venueId, o.id, 'staff-1')).outcome).toBe('ACCEPTED')
+    const comanda = (status: 'COMPLETED' | 'PREPARING') =>
+      prisma.kdsOrder.create({ data: { venueId, orderId: o.id, orderNumber: o.orderNumber, orderType: 'DELIVERY', status } })
+    await comanda('COMPLETED')
+    const barra = await comanda('PREPARING')
+    await prisma.kdsOrder.update({ where: { id: barra.id }, data: { status: 'COMPLETED' } })
+    expect((await markDeliveryOrderReady(venueId, o.id)).outcome).toBe('FAILED')
+
+    expect((await denyDeliveryOrder(venueId, o.id, 'TOO_BUSY', 'staff-1', true)).outcome).toBe('PROVEEDOR_NO_CANCELA')
+    expect(cancelar).not.toHaveBeenCalled()
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('PENDING')
+
+    // «Deshacer» en la barra: vuelve a estar en la cocina y sí se puede.
+    await prisma.kdsOrder.update({ where: { id: barra.id }, data: { status: 'PREPARING' } })
+    expect((await denyDeliveryOrder(venueId, o.id, 'TOO_BUSY', 'staff-1', true)).outcome).toBe('CANCELLED')
+    expect(cancelar).toHaveBeenCalledTimes(1)
+  })
+
   it('una orden que NO es de delivery no se toca', async () => {
     const o = await nuevaOrden(OrderStatus.PENDING, `mostrador-${Date.now()}`)
     expect((await acceptDeliveryOrder(venueId, o.id)).outcome).toBe('NOT_A_DELIVERY_ORDER')

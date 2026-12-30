@@ -107,7 +107,7 @@ async function conReserva(
     })
     soltada = true
     if (!aTiempo) {
-      logger.error('🚨 [Delivery] resultado TARDÍO de Uber: la reserva ya era de otra operación, NO se aplica', {
+      logger.error('🚨 [Delivery] resultado TARDÍO de Uber: la reserva ya no era de esta operación', {
         orderId,
         op,
         status: r.status,
@@ -370,17 +370,25 @@ export async function denyDeliveryOrder(
   const releer = async (): Promise<RespuestaPedido | null> => {
     const o = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { status: true, readyReportedAt: true, providerAcceptedAt: true },
+      select: { status: true, readyReportedAt: true, providerAcceptedAt: true, kdsOrders: { select: { status: true } } },
     })
     const respuesta = yaNoSeCancela(o)
-    if (respuesta || yaAceptado || !o?.providerAcceptedAt) return respuesta
+    if (respuesta) return respuesta
+    if (yaAceptado) {
+      // 🔴 La cocina termina la comanda ANTES de que la venta se cierre sola: con el «listo» a Uber fallido, en ese rato sólo la
+      // comanda lo dice. La misma regla que cierra la venta (`laCocinaLoTerminoSql`): hay comanda y ninguna sigue en la cocina.
+      const comandas = o?.kdsOrders ?? []
+      const termino = comandas.length > 0 && !comandas.some(k => k.status === 'NEW' || k.status === 'PREPARING')
+      return termino ? { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO } : null
+    }
+    if (!o?.providerAcceptedAt) return null
     // Otra persona lo aceptó mientras ésta decía «No puedo»: no se rechaza ni se cancela por ella, se le dice.
     return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN }
   }
 
   /**
-   * Le avisa al proveedor y cancela aquí: sale de la cocina, deja de contar como venta y el inventario regresa (la misma rutina que
-   * una cancelación del proveedor). 🔴 Las dos cosas CON la reserva en mano: soltarla en medio dejaba un instante en que otra
+   * Le avisa al proveedor y cancela aquí: sale de la cocina, deja de contar como venta y la cocina decide si el inventario regresa (la
+   * misma rutina que una cancelación del proveedor). 🔴 Las dos cosas CON la reserva en mano: soltarla en medio dejaba un instante en que otra
    * pantalla todavía leía el pedido vivo, y a Uber le llegaba un «listo» u otro aviso igual después de cancelado.
    */
   const avisarYCancelar = async (
@@ -388,15 +396,20 @@ export async function denyDeliveryOrder(
     porque: string,
     outcome: 'CANCELLED' | 'DENIED',
   ): Promise<RespuestaPedido> => {
+    let guardada = false
     const avisarYGuardar = async () => {
       const r = await avisar()
-      if (r.ok) await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `${porque}: ${motivo}`, staffId)
+      if (r.ok) {
+        await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `${porque}: ${motivo}`, staffId)
+        guardada = true
+      }
       return r
     }
     const s = await conReserva(venueId, orderId, 'DENY', avisarYGuardar, undefined, releer)
     if (s.tipo === 'BLOQUEADA') return s.respuesta
-    if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
-    if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
+    // Perdió la reserva mientras guardaba (tardó más de 2 min), pero ya quedó cancelada en los dos lados: decir que falló mentiría.
+    if (s.tipo === 'TARDIA' && !guardada) return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
+    if (s.tipo === 'HECHA' && !s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
     logger.info('🚫 [Delivery] pedido cancelado por el negocio', { orderId, motivo, staffId, outcome })
     return { outcome }
   }
