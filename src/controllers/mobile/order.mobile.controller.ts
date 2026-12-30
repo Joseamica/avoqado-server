@@ -18,6 +18,7 @@ import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { faltaDeLaPromocion } from '../../services/promotions/validatePromotion'
 import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
 import { enteroQueVio } from '../../services/mobile/separarCuenta/juntarLoQueNoVio'
 import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
@@ -308,36 +309,8 @@ export function leerVentaDeMostrador(
     // motor con ids undefined y reventaría como 500 DESPUÉS de crear la
     // orden, en vez de decirle al POS qué mandó mal.
     if (item?.promotionRef) {
-      const ref = item.promotionRef
-      const formaValida =
-        typeof ref.promotionId === 'string' &&
-        ref.promotionId.length > 0 &&
-        typeof ref.promotionInstanceId === 'string' &&
-        ref.promotionInstanceId.length > 0 &&
-        Array.isArray(ref.selections)
-      if (!formaValida) {
-        return { error: 'promotionRef requiere promotionId, promotionInstanceId y selections' }
-      }
-      // 🔴 Una línea es promoción O producto, nunca las dos. El servicio manda
-      // al motor todo lo que traiga promotionRef, así que un item mixto
-      // perdería su producto EN SILENCIO: se cobraría el combo y no la
-      // hamburguesa que el cajero también capturó. Es subcobro, así que se
-      // rechaza en vez de adivinar cuál de los dos quiso decir.
-      const traeLineaNormal =
-        (typeof item.productId === 'string' && item.productId.length > 0) ||
-        (typeof item.name === 'string' && item.name.length > 0) ||
-        typeof item.unitPrice === 'number'
-      if (traeLineaNormal) {
-        return { error: 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón' }
-      }
-      // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se
-      // ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
-      // valor. El contrato es una instancia por combo. Se tolera `quantity: 1`
-      // porque es lo que emite un carrito normal (su modelo de línea trae
-      // quantity=1 por default) y no cambia un centavo.
-      if (item.quantity != null && item.quantity !== 1) {
-        return { error: 'Una promoción no lleva cantidad: manda una línea por combo, cada una con su propio promotionInstanceId' }
-      }
+      const falta = faltaDeLaPromocion(item)
+      if (falta) return { error: falta }
       continue
     }
     if (!item.quantity || item.quantity < 1) {

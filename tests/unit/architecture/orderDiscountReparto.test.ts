@@ -134,8 +134,10 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   // Cobrar sin red S4: la cortesía y el descuento de catálogo de la cuenta, con las mismas filas que «Cobrar» de la terminal.
   'src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx': {
     clase: 'ESCRIBE',
-    marcas: ['filaDeCortesias(', 'buildItemDiscountRow(', 'filaDeDescuentoDeCatalogoEnCuenta(', 'filaDeDescuentoDeCuenta(', SYNC],
+    marcas: ['registrarCortesiasEnTx(', 'buildItemDiscountRow(', 'filaDeDescuentoDeCatalogoEnCuenta(', 'filaDeDescuentoDeCuenta(', SYNC],
   },
+  // hz:afea9bc6:D2: su fila «Cortesía», compartida con la venta de vales (que la marca `deValeV7`).
+  'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx': { clase: 'ESCRIBE', marcas: ['filaDeCortesias(', SYNC] },
   // hz:2eb4740a:D15: la cuenta de una cita nace con el descuento que se pone solo; no hay resto histórico ni otras filas que repartir.
   'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation': {
     clase: 'ESCRIBE',
@@ -529,7 +531,9 @@ describe('B2: inventario de quien escribe descuentos (spec §4.1)', () => {
     expect(de('src/services/shared/discount.service.ts#buildItemDiscountRow')).toContain('nuevoRepartoDirigido(')
   })
   it('la fila de cortesías guarda su reparto espejo y la de catálogo de la cuenta su reparto de cuenta', () => {
-    expect(de('src/services/shared/discount.service.ts#filaDeCortesias')).toMatch(/nuevoRepartoDirigido\([^;]*\{\s*espejo: true\s*\}\s*\)/)
+    expect(de('src/services/shared/discount.service.ts#filaDeCortesias')).toMatch(
+      /nuevoRepartoDirigido\([^;]*\{\s*espejo: true,\s*deValeV7: p\.deValeV7,?\s*\}\s*\)/,
+    )
     expect(de('src/services/shared/discount.service.ts#filaDeDescuentoDeCatalogoEnCuenta')).toContain('nuevoRepartoDeCuenta(')
   })
   it('toda función que escribe Order.discountAmount declara de dónde sale', () => {
@@ -665,7 +669,7 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout': {
     clase: 'CREACION',
-    marcas: ['crearEspejosDeLosVales(', 'crearEspejosDeLosSueltos('],
+    marcas: ['crearEspejosDeLosVales(', 'crearEspejosDeLosSueltos(', 'registrarCortesiasEnTx('],
     nota: 'na24531d (cierra el residual R1 de B2c): la venta de vales nace con la fila espejo de cada renglón con descuento, vale o suelto',
   },
   'src/services/mobile/estimate.mobile.service.ts#convertToOrder': {
