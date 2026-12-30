@@ -91,12 +91,16 @@ export const DICEN_UN_COSTO: ReadonlySet<string> = new Set([
   ...['dispatch_inter_venue_transfer', 'resolve_inter_venue_transfer_variance', 'close_purchase_order_remaining'],
 ])
 /**
- * Lo que contestó una vez y se guardó (`confirmationReceipt.ts`): si entonces sí veía costos y hoy no, su frase ya trae el importe escrito. Esa
- * respuesta no se repite; el recibo sigue diciendo que ya se hizo y que consulte cómo está (Codex código r6 #1).
+ * Lo que contestó una vez y se guardó (`confirmationReceipt.ts`): si entonces sí veía costos y hoy no, su frase ya trae el importe escrito y no se
+ * repite; el recibo sigue diciendo que ya se hizo y que consulte cómo está (Codex código r6 #1). Si no trae ningún importe se repite: por qué se
+ * rechazó o que no se sabe si quedó hace falta para saber qué sigue (r7 #2).
  */
-export const loGuardadoDiceCostos = (scope: McpScope, tool: string, args: unknown): boolean =>
-  costoNegado(scope, tool, args) !== null ||
-  (costosSePuedenOcultar() && DICEN_UN_COSTO.has(tool) && !lugares(scope, args).every(losVe(scope)))
+export function loGuardadoDiceCostos(scope: McpScope, tool: string, args: unknown, guardada: Resultado): boolean {
+  if (!costosSePuedenOcultar()) return false
+  const dijo = JSON.stringify(guardada.content ?? [])
+  if (costoNegado(scope, tool, args) !== null) return !guardada.isError || /\$\s?\d/.test(dijo)
+  return DICEN_UN_COSTO.has(tool) && /\$\s?\d/.test(dijo) && !lugares(scope, args).every(losVe(scope))
+}
 
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */
 export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {

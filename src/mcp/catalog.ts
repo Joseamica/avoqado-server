@@ -693,7 +693,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         return profile === 'directory' ? redactDirectoryResult(visible, name) : visible
       }
     const filtrarLoGuardado = (args: unknown) => (r: Parameters<typeof redactDirectoryResult>[0]) =>
-      loGuardadoDiceCostos(scope, name, args) ? null : filtrarCon(args)(r)
+      loGuardadoDiceCostos(scope, name, args, r) ? null : filtrarCon(args)(r)
     const ejecutar = async (...a: any[]) => {
       const negado = costoNegado(scope, name, a[0])
       return negado ? text({ ok: false, error: negado }) : filtrarCon(a[0])(await callback(...a))

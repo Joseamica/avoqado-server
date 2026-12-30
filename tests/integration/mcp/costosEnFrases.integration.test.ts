@@ -280,3 +280,17 @@ it('🔴 si le quitan la casilla, repetir la confirmación no le enseña la fras
   expect(recupera.avisoDeRepeticion).toContain('ya no se puede enseñar')
   expect(JSON.stringify(recupera)).not.toMatch(/\$15|\b15\b/)
 })
+
+it('🔴 si la confirmación se rechazó, al repetirla se recupera por qué: esa respuesta no dice ningún costo (Codex r7 #2)', async () => {
+  const { venueId } = mundo.m
+  const r = await insumo(venueId, 'Naranja')
+  const pedido = { venueId, rawMaterialId: r.id, delta: -2, unit: 'KILOGRAM', type: 'ADJUSTMENT', reason: 'Conteo' }
+  const vista = await sinCostos.call('adjust_raw_material_stock', pedido)
+  expect(vista.requiresConfirmation).toBe(true)
+  await prisma.rawMaterial.update({ where: { id: r.id }, data: { currentStock: 1 } }) // se vendió en otra caja
+  const confirma = { ...pedido, ...vista.confirmationArgs, confirm: true, confirmationToken: vista.confirmationToken }
+  const primera = await sinCostos.call('adjust_raw_material_stock', confirma)
+  expect(primera.ok).toBe(false)
+  const otra = await sinCostos.call('adjust_raw_material_stock', confirma)
+  expect(otra).toMatchObject({ ok: false, alreadyConfirmed: true, primeraRespuesta: { error: primera.error } })
+})
