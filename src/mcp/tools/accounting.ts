@@ -658,7 +658,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'accounting_iva_cashflow',
-    'IVA en flujo de efectivo de un contribuyente (Capa B, PREMIUM): el IVA del mes calculado sobre flujo (LIVA art 1-B), sumando TODOS los locales del mismo RFC. Da el IVA TRASLADADO COBRADO (ventas) MENOS el IVA ACREDITABLE PAGADO (gastos del Buzón de CFDIs) MENOS el IVA que le RETUVIERON sus clientes = IVA a pagar (o saldo a favor). Responde "¿cuánto IVA debo este mes?". Reporta APARTE el IVA que retuviste a proveedores (obligación a enterar). ⚠️ Sigue siendo preliminar: ivaRetenidoPorClientes es lo capturado en ESTE negocio (null = no se ha capturado y no se restó nada; se captura con set_sales_retention): si el RFC opera más de un negocio de Avoqado, las de los otros no están aquí. El IVA sale de la tasa de cada venta (16 %, 8 %, 0 %); lo exento y lo no objeto no llevan IVA y se reportan aparte. Si una venta o devolución mezcla productos de distinto IVA y no se sabe a qué producto le tocó un descuento o una devolución, o viene de un sistema que no dice si su precio ya incluía el IVA, su IVA se calcula en proporción; movimientosConIvaAproximado dice cuántos fueron (0 = todo se pudo atribuir; null = no se sabe). El IVA se calcula por tasa sobre lo cobrado y puede diferir por centavos del desglose de las facturas. devoluciones dice cuántas devoluciones hubo en el periodo (un conteo, no pesos; null = no se sabe). Pasa venueId y opcionalmente period (YYYY-MM; default = mes actual).',
+    'IVA en flujo de efectivo de un contribuyente (Capa B, PREMIUM): el IVA del mes calculado sobre flujo (LIVA art 1-B), sumando TODOS los locales del mismo RFC. Da el IVA TRASLADADO COBRADO (ventas) MENOS el IVA ACREDITABLE (gastos pagados del Buzón de CFDIs) MENOS el IVA que le RETUVIERON sus clientes = IVA a pagar (o saldo a favor). Responde "¿cuánto IVA debo este mes?". Reporta APARTE el IVA que retuviste a proveedores (obligación a enterar): ese IVA no se acredita en el mes del pago, sino en el siguiente, cuando ya se enteró (LIVA 5-IV), y sólo el de gastos deducibles: lo que sí se acreditará es retenidoQueSeAcreditaElMesSiguiente. ivaAcreditablePagado ya incluye incluyeRetenidoDelMesAnterior y no incluye retenidoQueSeAcreditaElMesSiguiente; supone que las retenciones se enteraron a tiempo, dilo si no es 0. ⚠️ Sigue siendo preliminar: ivaRetenidoPorClientes es lo capturado en ESTE negocio (null = no se ha capturado y no se restó nada; se captura con set_sales_retention): si el RFC opera más de un negocio de Avoqado, las de los otros no están aquí. El IVA sale de la tasa de cada venta (16 %, 8 %, 0 %); lo exento y lo no objeto no llevan IVA y se reportan aparte. Si una venta o devolución mezcla productos de distinto IVA y no se sabe a qué producto le tocó un descuento o una devolución, o viene de un sistema que no dice si su precio ya incluía el IVA, su IVA se calcula en proporción; movimientosConIvaAproximado dice cuántos fueron (0 = todo se pudo atribuir; null = no se sabe). El IVA se calcula por tasa sobre lo cobrado y puede diferir por centavos del desglose de las facturas. devoluciones dice cuántas devoluciones hubo en el periodo (un conteo, no pesos; null = no se sabe). sinVentasRecuerdaDeclararEnCeros es true sólo si Avoqado no tiene nada de ese mes: ni ventas, ni devoluciones, ni gastos pagados, ni retenciones; antes de decirle que declare en ceros, pregúntale si tuvo algo por fuera. Pasa venueId y opcionalmente period (YYYY-MM; default = mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -688,6 +688,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         baseNoObjeto: pesos(r.noObjetoBaseCents ?? 0),
         ivaAmparadoPorCfdiContraste: pesos(r.ivaAmparadoPorCfdiCents),
         ivaAcreditablePagado: r.acreditablePagadoCents === null ? null : pesos(r.acreditablePagadoCents),
+        incluyeRetenidoDelMesAnterior: pesos(r.retenidoMesAnteriorCents ?? 0), // ya sumado en ivaAcreditablePagado
+        retenidoQueSeAcreditaElMesSiguiente: pesos(r.retenidoPorAcreditarCents ?? 0), // aún no sumado
         ivaRetenidoPorClientes: r.retencionesCents === null ? null : pesos(r.retencionesCents), // null = sin capturar, no se restó
         ivaRetenidoAProveedores: r.ivaRetenidoTercerosCents === null ? null : pesos(r.ivaRetenidoTercerosCents),
         ivaAPagarPreliminar: pesos(r.ivaAPagarPreliminarCents),
@@ -700,7 +702,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         sinVentasRecuerdaDeclararEnCeros: r.zeroActivity,
         diotDisponible: r.diotDisponible,
         nota:
-          'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs) y el IVA que te retuvieron tus clientes, si se capturó. El IVA retenido a proveedores se entera APARTE (no resta aquí). Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte). No lo uses como pago final sin tu contador.' +
+          'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs) y el IVA que te retuvieron tus clientes, si se capturó. El IVA retenido a proveedores se entera APARTE. De ése, sólo retenidoQueSeAcreditaElMesSiguiente se acredita el mes que sigue; lo retenido en gastos no deducibles, nunca. Lo del mes anterior que ya se sumó está en incluyeRetenidoDelMesAnterior. El libro diario y la DIOT llevan todo el IVA en el mes del pago, por eso pueden no ser iguales a este acreditable. Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte). No lo uses como pago final sin tu contador.' +
           (r.rfcSpansMultipleOrgs
             ? ' Este RFC opera más de un negocio de Avoqado: el IVA que te retuvieron es sólo el capturado en éste.'
             : ''),
@@ -879,7 +881,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           : {}),
         nota: `${
           e.deducible && e.ivaAcreditable
-            ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis).'
+            ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis); lo que se le retuvo al proveedor, el mes siguiente al del pago.'
             : 'El IVA de este gasto no se acredita.'
         } Corre generate_expense_policies para postear su póliza.`,
       })
@@ -908,6 +910,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           fechaEmision: e.fechaEmision,
           subtotal: pesos(e.subtotalCents),
           iva: pesos(e.ivaCents),
+          impuestosLocales: pesos(e.impuestosLocalesCents), // hospedaje: va al costo, no es IVA
+          retencionesLocales: pesos(e.retencionesLocalesCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
           formaPago: e.formaPago,
@@ -923,7 +927,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           e.metodoPago === 'PUE' &&
             e.paymentStatus !== 'PAID' &&
             'La factura no dice con qué se pagó, así que quedó pendiente: pregúntaselo al usuario y márcalo con mark_expense_paid.',
-          'Corre generate_expense_policies para postear su póliza.',
+          e.comprobanteTipo === 'EGRESO'
+            ? 'Es una nota de crédito: quedó registrada, pero Avoqado no le hace póliza ni la resta de tu IVA o tu ISR; díselo al usuario para que lo vea con su contador.'
+            : 'Corre generate_expense_policies para postear su póliza.',
         ]
           .filter(Boolean)
           .join(' '),
@@ -1017,7 +1023,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_expense_paid',
-    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo, y si no será deducible avísale antes de guardarlo.',
+    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis; lo que se le retuvo al proveedor, en el mes siguiente) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo, y si no será deducible avísale antes de guardarlo.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       expenseId: z.string().describe('Id del gasto a marcar pagado'),
@@ -1049,7 +1055,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         nota: !r.marked
           ? 'NO se marcó como pagado: le falta una cuenta en Configuración contable.'
           : r.ivaAcreditable
-            ? 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.'
+            ? 'El IVA de este gasto ya es acreditable en el mes del pago (lo que le hayas retenido al proveedor, en el siguiente) y entra a la DIOT.'
             : r.deducible
               ? 'Quedó pagado y es deducible, pero su IVA no se acredita.'
               : 'Quedó pagado, pero no es deducible: no baja el ISR y su IVA no se acredita.',
@@ -1059,7 +1065,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. comprobantesSinTasa cuenta los que no dicen cuánto se compró a cada tasa: su compra se calcula del IVA (al 16 % si tampoco dicen la tasa) y lo comprado sin IVA puede faltar. Si hay alguno, dilo. cuadraConIvaFlujo compara sólo el IVA, no las bases. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. ivaAcreditable va completo en el mes del pago, con ivaRetenido aparte; accounting_iva_cashflow acredita lo retenido un mes después, por eso pueden no ser iguales. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. comprobantesSinTasa cuenta los que no dicen cuánto se compró a cada tasa: su compra se calcula del IVA (al 16 % si tampoco dicen la tasa) y lo comprado sin IVA puede faltar. Si hay alguno, dilo. cuadraConIvaFlujo dice si el IVA por tasa suma todo el IVA de las facturas (no compara las bases ni el mes en que se acredita). Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z

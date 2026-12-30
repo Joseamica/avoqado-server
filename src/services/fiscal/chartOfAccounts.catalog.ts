@@ -306,6 +306,15 @@ export const BASE_CHART: SeedAccount[] = [
     level: 2,
     parentCode: '216',
   },
+  {
+    code: '216.12',
+    name: 'Otros impuestos retenidos',
+    satGroupingCode: '216.12',
+    type: 'PASIVO',
+    nature: 'ACREEDORA',
+    level: 2,
+    parentCode: '216',
+  },
   { code: '301', name: 'Capital social', satGroupingCode: '301', type: 'CAPITAL', nature: 'ACREEDORA', level: 1, parentCode: null },
   { code: '301.01', name: 'Capital fijo', satGroupingCode: '301.01', type: 'CAPITAL', nature: 'ACREEDORA', level: 2, parentCode: '301' },
   {

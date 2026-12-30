@@ -47,6 +47,84 @@ describe('parseCfdiXml', () => {
     expect(r.source).toBe('XML_UPLOAD')
   })
 
+  describe('impuestos locales (hospedaje) del complemento implocal (hz:f2a864fc:D1)', () => {
+    const conLocales = (nodo: string, total: string) =>
+      cfdi()
+        .replace('Total="1160.00"', `Total="${total}"`)
+        .replace(
+          'Importe="1000.00"/></cfdi:Conceptos>',
+          'Importe="1000.00"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="1000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="160.00"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto></cfdi:Conceptos>',
+        )
+        .replace('<cfdi:Complemento>', `<cfdi:Complemento>${nodo}`)
+    const HOTEL =
+      '<implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" version="1.0" TotaldeRetenciones="0.00" TotaldeTraslados="30.00">' +
+      '<implocal:TrasladosLocales ImpLocTrasladado="ISH" TasadeTraslado="3.00" Importe="30.00"/></implocal:ImpuestosLocales>'
+
+    it('🔴 si sus totales no son la suma de sus renglones, no entra aunque el total cuadre (Codex plan r1 #1)', () => {
+      const infla = HOTEL.replace('TotaldeTraslados="30.00"', 'TotaldeTraslados="50.00"').replace(
+        'TotaldeRetenciones="0.00"',
+        'TotaldeRetenciones="20.00"',
+      )
+      expect(() => parseCfdiXml(conLocales(infla, '1190.00'), OUR_RFC)).toThrow(/impuestos locales/)
+      expect(() => parseCfdiXml(conLocales(HOTEL.replace('Importe="30.00"', 'Importe="x"'), '1190.00'), OUR_RFC)).toThrow(/inválido/)
+    })
+
+    it('🔴 «.50» es un importe válido del SAT (sin el cero), y no detiene la factura (Codex código r1 #1)', () => {
+      const cincuenta = HOTEL.replace(/"30\.00"/g, '".50"')
+      expect(parseCfdiXml(conLocales(cincuenta, '1160.50'), OUR_RFC)).toMatchObject({ impuestosLocalesCents: 50, totalCents: 1160_50 })
+    })
+
+    it.each([
+      ['un total', HOTEL.replace(' TotaldeRetenciones="0.00"', '')],
+      ['el importe de un renglón', HOTEL.replace(' Importe="30.00"', '')],
+    ])('🔴 sin %s no se supone cero: no entra (Codex código r1 #2)', (_, nodo) => {
+      expect(() => parseCfdiXml(conLocales(nodo, '1190.00'), OUR_RFC)).toThrow(BadRequestError)
+    })
+
+    it('🔴 un timbre vacío antes del bueno no le quita su folio fiscal, y con dos folios distintos no entra (Codex código r1 #3)', () => {
+      const timbre = (uuid: string) =>
+        `<tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1"${uuid}/>`
+      expect(parseCfdiXml(conLocales(HOTEL + timbre(''), '1190.00'), OUR_RFC).uuid).toBe('A1B2C3D4-0001-0002-0003-ABCDEF123456')
+      const dos = conLocales(HOTEL + timbre(' UUID="B1B2C3D4-0001-0002-0003-ABCDEF123456"'), '1190.00')
+      expect(() => parseCfdiXml(dos, OUR_RFC)).toThrow(/más de un folio fiscal/)
+    })
+
+    it('🔴 con el timbre en otro nodo Complemento, el folio fiscal se lee igual: no se registra dos veces (Codex plan r1 #2)', () => {
+      const separado = conLocales(`${HOTEL}</cfdi:Complemento><cfdi:Complemento>`, '1190.00')
+      expect(parseCfdiXml(separado, OUR_RFC)).toMatchObject({ impuestosLocalesCents: 30_00, uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456' })
+    })
+
+    it('🔴 un hotel: $1,000 + IVA $160 + hospedaje $30 = $1,190', () => {
+      const r = parseCfdiXml(conLocales(HOTEL, '1190.00'), OUR_RFC)
+      expect(r).toMatchObject({
+        subtotalCents: 1000_00,
+        ivaCents: 160_00,
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 0,
+        totalCents: 1190_00,
+        uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456',
+      })
+      // No es base de IVA: la DIOT sigue con lo del hospedaje.
+      expect(r.iva16BaseCents).toBe(1000_00)
+    })
+
+    it('la retención local va aparte del impuesto que se paga', () => {
+      const nodo = HOTEL.replace('TotaldeRetenciones="0.00"', 'TotaldeRetenciones="20.00"').replace(
+        '<implocal:TrasladosLocales',
+        '<implocal:RetencionesLocales ImpLocRetenido="Cedular" TasadeRetencion="2.00" Importe="20.00"/><implocal:TrasladosLocales',
+      )
+      expect(parseCfdiXml(conLocales(nodo, '1170.00'), OUR_RFC)).toMatchObject({
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 20_00,
+      })
+    })
+
+    it('una factura sin ese complemento queda en cero, y un importe ilegible detiene la importación', () => {
+      expect(parseCfdiXml(cfdi(), OUR_RFC)).toMatchObject({ impuestosLocalesCents: 0, retencionesLocalesCents: 0 })
+      expect(() => parseCfdiXml(conLocales(HOTEL.replace('"30.00"', '"treinta"'), '1190.00'), OUR_RFC)).toThrow(BadRequestError)
+    })
+  })
+
   describe('cuánto se compró a cada tasa, sumando los renglones de la factura (hz:45f9fb9c:D1)', () => {
     const iva = (tasa: string, base?: string, importe = '0.00') =>
       `<cfdi:Traslado ${base ? `Base="${base}" ` : ''}Impuesto="002" TipoFactor="${tasa === 'Exento' ? tasa : `Tasa" TasaOCuota="${tasa}" Importe="${importe}`}"/>`

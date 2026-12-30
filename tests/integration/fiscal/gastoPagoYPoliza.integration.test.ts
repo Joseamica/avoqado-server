@@ -119,6 +119,36 @@ describe('gasto, póliza y pago a la vez', () => {
   <cfdi:Complemento><tfd:TimbreFiscalDigital UUID="${uuid}"/></cfdi:Complemento>
 </cfdi:Comprobante>`
 
+  it('🔴 lo que se le retuvo al proveedor se acredita el mes siguiente al del pago, una sola vez, también de diciembre a enero (hz:f2a864fc:D2)', async () => {
+    const honorarios = { categoria: 'HONORARIOS' as const, ivaRetenidoCents: 106_67, isrRetenidoCents: 100_00, totalCents: 953_33 }
+    const base = { proveedorRfc: 'HOBB800101AB1', proveedorNombre: 'Honorarios', subtotalCents: 1000_00, ivaCents: 160_00, formaPago: '03' }
+    await createExpense(x.venueId, { ...base, ...honorarios, fechaEmision: '2028-12-10' }, nadie)
+    const acreditable = async (mes: string) => (await getAcreditablePagado(x.venueId, mes))!.acreditablePagadoCents
+    expect([await acreditable('2028-12'), await acreditable('2029-01'), await acreditable('2029-02')]).toEqual([53_33, 106_67, 0])
+    // Lo que hay que enterar es de lo que se retuvo en el mes: no se recorre.
+    expect(await getAcreditablePagado(x.venueId, '2028-12')).toMatchObject({
+      ivaRetenidoTercerosCents: 106_67,
+      retenidoPorAcreditarCents: 106_67,
+    })
+    expect(await getAcreditablePagado(x.venueId, '2029-01')).toMatchObject({
+      ivaRetenidoTercerosCents: 0,
+      retenidoMesAnteriorCents: 106_67,
+    })
+  })
+
+  it('🔴 factura de hotel con impuesto y retención del estado: entra, el IVA no cambia y su póliza cuadra (hz:f2a864fc:D1)', async () => {
+    const hotel = xmlDe('90111800', '6F9619FF-8B86-4D01-B42D-00CF4FC964FA', 'FormaPago="03"')
+      .replace('Total="1160.00"', 'Total="1170.00"')
+      .replace(
+        '<cfdi:Complemento>',
+        '<cfdi:Complemento><implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" version="1.0" TotaldeRetenciones="20.00" TotaldeTraslados="30.00"/>',
+      )
+    const e = await importExpenseFromXml(x.venueId, hotel, nadie)
+    expect(e).toMatchObject({ ivaCents: 160_00, impuestosLocalesCents: 30_00, retencionesLocalesCents: 20_00, totalCents: 1170_00 })
+    expect(await generateExpensePoliciesForVenue(x.venueId, { period: '2026-04' })).toMatchObject({ skipped: 0, missingMappings: [] })
+    expect(await saldos(e.id)).toEqual({ '601.84': 1030_00, '118.01': 160_00, '216.12': -20_00, '102.01': -1170_00 })
+  })
+
   it('factura de gasolina importada: entra como combustible, y en efectivo no es deducible aunque sea poco', async () => {
     const magna = await importExpenseFromXml(x.venueId, xmlDe('15101514', '6F9619FF-8B86-4D01-B42D-00CF4FC964F1'), nadie)
     expect(magna).toMatchObject({ categoria: 'COMBUSTIBLE', formaPago: '01', deducible: false, ivaAcreditable: false })

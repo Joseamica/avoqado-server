@@ -505,6 +505,8 @@ describe('accounting_iva_cashflow (read) — gated CFDI + accounting:read', () =
       ivaAmparadoPorCfdiCents: 0,
       cfdiCount: 0,
       acreditablePagadoCents: 10000,
+      retenidoMesAnteriorCents: 300,
+      retenidoPorAcreditarCents: 500,
       retencionesCents: null,
       ivaRetenidoTercerosCents: 500,
       saldoAFavorAplicadoCents: null,
@@ -527,6 +529,8 @@ describe('accounting_iva_cashflow (read) — gated CFDI + accounting:read', () =
     expect(out.localesIncluidos).toBe(2)
     expect(out.ivaAcreditablePagado).toBeCloseTo(100) // 10000 centavos
     expect(out.ivaRetenidoAProveedores).toBeCloseTo(5) // obligación aparte
+    expect(out.incluyeRetenidoDelMesAnterior).toBeCloseTo(3) // hz:f2a864fc:D2 · ya sumado en el acreditable
+    expect(out.retenidoQueSeAcreditaElMesSiguiente).toBeCloseTo(5)
     expect(out.ivaAPagarPreliminar).toBeCloseTo(78.62) // 17862 − 10000
     expect(out.ivaTrasladadoPorTasa).toEqual({ '16%': 178.62 }) // desglose por tasa en pesos
     expect(out.estimadoAl16Pct).toBe(false) // IVA por tasa real
@@ -1021,6 +1025,13 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
     expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false, ivaAcreditable: false })
     expect(out.nota).toMatch(/no es deducible/)
+  })
+
+  it('🔴 import_expense_xml de una nota de crédito no manda generar una póliza que no existe (hz:f2a864fc, Codex código r2 #3)', async () => {
+    mockImportXml.mockResolvedValue({ ...GASTO, comprobanteTipo: 'EGRESO', metodoPago: 'PUE', paymentStatus: 'PAID', deducible: true })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.nota).toMatch(/nota de crédito/)
+    expect(out.nota).not.toMatch(/generate_expense_policies/)
   })
 
   it('import_expense_xml de contado que no dice con qué se pagó → avisa que quedó pendiente', async () => {

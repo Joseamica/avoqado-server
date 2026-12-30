@@ -10,7 +10,7 @@ import type { TrasladoDelXml, XmlConceptos } from './saldoFiscal'
  *
  * Lee el XML timbrado, valida que el RECEPTOR sea nuestro contribuyente (guard anti-error: no importar
  * un CFDI ajeno), y extrae emisor, fechas, importes y el desglose de impuestos por tasa (IVA 16/8/0,
- * IEPS, retenciones de ISR/IVA) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
+ * IEPS, retenciones de ISR/IVA), los impuestos locales (hospedaje) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
  */
 
 const IMP_IVA = '002'
@@ -72,7 +72,8 @@ export const TOPE_XML_TIMBRADO_PROPIO_BYTES = 4 * 1024 * 1024
 const decimal = (s: string | number | undefined): number => {
   const text = String(s ?? '0').trim()
   const value = Number(text)
-  if (!/^-?\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(value)) {
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) || !Number.isFinite(value)) {
+    // «.50» también es un decimal del SAT
     throw new BadRequestError('El CFDI contiene un valor numérico inválido.')
   }
   return value
@@ -86,6 +87,23 @@ const pesos = (s: string | number | undefined): number => {
   return cents
 }
 const toArray = <T>(x: T | T[] | undefined): T[] => (x == null ? [] : Array.isArray(x) ? x : [x])
+
+/**
+ * Total de impuestos locales, trasladados o retenidos. Sus renglones son opcionales, pero si vienen tienen que sumar ese total. Se acepta
+ * 1¢ de redondeo del sistema del proveedor, como en el total de la factura: rechazar una factura timbrada por un centavo es peor.
+ */
+function totalLocal(total: string | undefined, renglones: unknown): number {
+  const obligatorio = (importe: string | undefined): number => {
+    if (importe == null) throw new BadRequestError('A los impuestos locales de la factura les falta un importe.')
+    return pesos(importe)
+  }
+  const cents = obligatorio(total)
+  const detalle = toArray<any>(renglones).map(r => obligatorio(r?.['@_Importe']))
+  if (detalle.length > 0 && Math.abs(detalle.reduce((a, b) => a + b, 0) - cents) > 1) {
+    throw new BadRequestError('Los impuestos locales de la factura no suman lo que dice su total. Pídele al proveedor que la corrija.')
+  }
+  return cents
+}
 
 /**
  * Comparte el lector del comprobante; nunca suma impuestos de cada concepto. `topeBytes`: el del buzón por omisión (XML de terceros); el XML
@@ -295,9 +313,22 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     else if (code === IMP_ISR) isrRetenido += importe
   }
 
-  // Complemento → TimbreFiscalDigital → UUID (folio fiscal).
-  const tfd = c.Complemento?.TimbreFiscalDigital
-  const uuid = tfd ? String((Array.isArray(tfd) ? tfd[0] : tfd)['@_UUID'] ?? '').trim() || null : null
+  // Impuestos del estado (el de hospedaje de un hotel): no vienen en `Impuestos`, sino en su complemento, y el Total ya los cuenta.
+  const complementos = toArray<any>(c.Complemento)
+  let impuestosLocalesCents = 0
+  let retencionesLocalesCents = 0
+  for (const locales of complementos.flatMap(x => toArray<any>(x?.ImpuestosLocales))) {
+    impuestosLocalesCents += totalLocal(locales['@_TotaldeTraslados'], locales.TrasladosLocales)
+    retencionesLocalesCents += totalLocal(locales['@_TotaldeRetenciones'], locales.RetencionesLocales)
+  }
+
+  // Complemento → TimbreFiscalDigital → UUID (folio fiscal). Con varios nodos Complemento también: sin él, la misma factura entra dos veces.
+  const folios = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital)).map(t => String(t?.['@_UUID'] ?? '').trim())
+  const uuids = new Set(folios.filter(Boolean))
+  if (uuids.size > 1) {
+    throw new BadRequestError('Esta factura trae más de un folio fiscal. Descarga su XML del portal del SAT y súbelo otra vez.')
+  }
+  const uuid = [...uuids][0] ?? null
 
   const ivaCents = iva16 + iva8
   const subtotalCents = pesos(c['@_SubTotal'])
@@ -341,6 +372,8 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     iepsCents: ieps,
     ivaRetenidoCents: ivaRetenido,
     isrRetenidoCents: isrRetenido,
+    impuestosLocalesCents,
+    retencionesLocalesCents,
     totalCents,
     uuid,
     serie: c['@_Serie'] ? String(c['@_Serie']) : null,
