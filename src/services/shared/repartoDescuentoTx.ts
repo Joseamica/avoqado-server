@@ -413,18 +413,8 @@ function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, rengl
     return suyo !== null && nuevas.some(n => !n.reparto.espejo && catalogoDe({ ...n.columnas, reparto: n.reparto }) === suyo)
   }
   const siguen = guardada.filter(g => (g.escondida ? !loVolvieronAPoner(g) : vivas.some(f => f.id === g.id)))
-  const regalados = losRegalados(filas)
-  // Un fijo del catálogo que pusieron con un producto suyo regalado nació topado a lo que se cobraba, y sólo en los demás: en la mesa vale su
-  // importe entre todos sus productos, como al ponerlo sin la cortesía (`mesaAlDia` lo topa a lo que quepa).
-  const pesos = new Map(renglones.map(x => [x.id, aCentavos(x.total)] as const))
-  const entero = (f: FilaDeLaMesa): FilaDeLaMesa => {
-    const ids = Object.keys(f.reparto.renglones)
-    const { alcance, guardaLoQueCabe, extras } = f.reparto
-    if (alcance !== 'DIRIGIDO' || !guardaLoQueCabe || extras || !ids.some(id => regalados.has(id))) return f
-    const reparto = { ...f.reparto, renglones: Object.fromEntries(ids.map(id => [id, pesos.get(id) ?? 0] as const)) }
-    return { ...f, amountCents: aCentavos(f.columnas.value), reparto }
-  }
-  return mesaAlDia([...siguen, ...nuevas.map(entero)], renglones, regalados)
+  // Un fijo que pusieron con la cortesía ya dada entra con lo que le cupo, y así se queda: quitarla no lo agranda (hz:2a215c44:D1).
+  return mesaAlDia([...siguen, ...nuevas], renglones, losRegalados(filas))
 }
 
 export type ResultadoDeRecorte = {
@@ -483,9 +473,9 @@ export async function recortarDescuentosDeRenglones(
     .map(fila => ({ fila, recorte: recorteDeFila(fila, renglonesQueCambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
-  // hz:2eb4740a:D16: al salir un renglón de la cuenta, también sale de lo que la cuenta sería sin sus cortesías. Va al final: el recorte escribe
-  // el reparto completo de la fila que la guarda.
-  const mesa = o.seQuedanEnLaCuenta ? [] : laMesaDe(filas)
+  // hz:2eb4740a:D16: al salir un renglón de la cuenta, o si lo regala la tableta (no tiene «Quitar»), también sale de lo que la cuenta sería sin
+  // sus cortesías; la terminal (`compItems`) guarda la suya después. Va al final: el recorte escribe el reparto completo de la fila que la guarda.
+  const mesa = laMesaDe(filas)
   const recortarSuMesa = async () => {
     if (mesa.length === 0) return
     const quedan = recortarMesa(mesa, vivos, losRegalados(filas), renglonesQueCambian).filter(f => f !== null)
