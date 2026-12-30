@@ -1,7 +1,7 @@
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
-import { exigirLugaresLibres, lockClassSession, lugaresDelMapa } from '@/services/reservation/classBooking.service'
+import { exigirLugaresDistintos, exigirLugaresLibres, lockClassSession, lugaresDelMapa } from '@/services/reservation/classBooking.service'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 
@@ -67,6 +67,7 @@ export async function cambiarLugarEnLaClase(args: {
           'SPOT_COUNT_MISMATCH',
         )
       }
+      exigirLugaresDistintos(spotIds)
       await exigirLugaresLibres(tx, { classSessionId, mapa, spotIds, menosLaReserva: reservationId })
 
       await tx.reservation.update({ where: { id: reservationId }, data: { spotIds } })

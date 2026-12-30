@@ -59,6 +59,13 @@ export function cupoConMapa(capacity: number, layoutConfig: unknown): number {
   return lugares > 0 ? Math.min(capacity, lugares) : capacity
 }
 
+/** Un lugar por persona: el mismo dos veces es un 400. */
+export function exigirLugaresDistintos(spotIds: string[]): void {
+  if (new Set(spotIds).size !== spotIds.length) {
+    throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
+  }
+}
+
 type LugaresPedidos = { classSessionId: string; mapa: Map<string, string>; spotIds: string[]; menosLaReserva?: string }
 
 /** De esos lugares, los que ya tiene otra reserva o el mapa ya no ofrece. Llamar bajo el candado de la clase. */
@@ -79,12 +86,9 @@ export async function lugaresNoDisponibles(tx: Prisma.TransactionClient, p: Luga
 
 /**
  * Los rechaza con 409 `SPOTS_TAKEN`. Un lugar que la dueña quitó con la pantalla abierta va igual que uno ocupado: la página de reservas ya
- * sabe regresar al mapa sin él. El mismo lugar para dos personas es un 400.
+ * sabe regresar al mapa sin él.
  */
 export async function exigirLugaresLibres(tx: Prisma.TransactionClient, p: LugaresPedidos): Promise<void> {
-  if (new Set(p.spotIds).size !== p.spotIds.length) {
-    throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
-  }
   const takenSpotIds = await lugaresNoDisponibles(tx, p)
   if (takenSpotIds.length === 0) return
   const nombres = takenSpotIds.flatMap(id => p.mapa.get(id) ?? [])

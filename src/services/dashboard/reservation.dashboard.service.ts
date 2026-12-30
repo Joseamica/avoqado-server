@@ -110,6 +110,7 @@ import {
 } from '@/services/reservation/salonDeMesas'
 import {
   cupoConMapa,
+  exigirLugaresDistintos,
   exigirLugaresLibres,
   huellaDelCambio,
   lockClassSession,
@@ -3631,9 +3632,7 @@ export async function rescheduleClassReservation(args: {
       }
 
       // hz:cf6cbc51:D2 (Codex r1 #2): las personas SON los lugares elegidos, sin repetir.
-      if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
-        throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
-      }
+      exigirLugaresDistintos(requestedSpotIds)
       if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
         const n = reservation.partySize
         throw new BadRequestError(

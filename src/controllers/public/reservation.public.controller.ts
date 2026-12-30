@@ -83,6 +83,7 @@ import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import {
   cupoConMapa,
+  exigirLugaresDistintos,
   exigirLugaresLibres,
   lockClassSession,
   lugaresDelMapa,
@@ -2798,6 +2799,7 @@ export async function createClassReservation(
       // Con el mapa apagado no hay lugares: el que traiga una página abierta desde antes no se guarda (hz:02940462:D2).
       const mapa = lugaresDelMapa(product.layoutConfig)
       if (requestedSpotIds.length > 0 && mapa.size > 0) {
+        exigirLugaresDistintos(requestedSpotIds)
         await exigirLugaresLibres(tx, { classSessionId: body.classSessionId, mapa, spotIds: requestedSpotIds })
       }
 
