@@ -19,8 +19,9 @@ import { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { assertSinPagosDeReservasEnCurso, reservasDelCanal } from '@/services/dashboard/ecommerceMerchant.service'
+import { assertSinPagosDeReservasEnCurso, borrarCanalDeCobro, reservasDelCanal } from '@/services/dashboard/ecommerceMerchant.service'
 import { ipDelCliente } from '@/utils/clientIp'
+import { BadRequestError } from '@/errors/AppError'
 
 /**
  * GET /api/v1/dashboard/superadmin/ecommerce-merchants/:id/fee-history
@@ -114,7 +115,10 @@ export async function deleteEcommerceMerchant(req: Request, res: Response) {
     }
     // hz:ea4f509b:D7 F1: 400 con el porqué si una clienta todavía está pagando su cita por este canal.
     await assertSinPagosDeReservasEnCurso(id, 'borrar el canal e-commerce')
-    await prisma.ecommerceMerchant.delete({ where: { id } })
+    await borrarCanalDeCobro(id, async tx => {
+      const sesiones = await tx.checkoutSession.count({ where: { ecommerceMerchantId: id } })
+      if (sesiones > 0) throw new BadRequestError(`No se puede borrar el canal e-commerce: tiene ${sesiones} sesión(es) de checkout.`)
+    })
     await logAction({
       // El staff id vive en req.authContext.userId (req.user.uid es undefined).
       staffId: req.authContext?.userId ?? null,

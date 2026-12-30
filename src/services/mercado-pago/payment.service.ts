@@ -164,18 +164,16 @@ const ESPERA_AL_REPETIR_MS = 10_000
 export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
 
 /**
- * Cobra. Con `tope`, si se pierde la respuesta repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese
+ * Cobra. Si se pierde la respuesta repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese
  * cobro y no hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número,
- * hz:57ef22f9:D4). Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró. Al cumplirse el
- * tope, corta el envío y no sale otro.
- * 🔴 Lo pone sólo la liga, que después busca ese cobro y abre su caso. La venta directa no tiene quien lo busque: un solo envío, y se espera
- * su respuesta.
+ * hz:57ef22f9:D4). Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró.
+ * 🔴 Al cumplirse el tope, corta el envío y no sale otro: así, cuando nace el caso (`reclamarCobro`), ya no hay un envío que pueda cobrar.
  */
-export async function createPayment(p: CreatePaymentParams, tope?: AbortSignal): Promise<PaymentResult> {
+export async function createPayment(p: CreatePaymentParams, tope = AbortSignal.timeout(ENVIO_COMPLETO_MS)): Promise<PaymentResult> {
   try {
     return await enviarPago(p, ESPERA_MS, tope)
   } catch (primero) {
-    if (!tope || mpDijoQueNo(primero) || tope.aborted) throw primero
+    if (mpDijoQueNo(primero) || tope.aborted) throw primero
     for (const pausa of PAUSAS_MS) {
       await new Promise(listo => setTimeout(listo, pausa))
       try {
@@ -188,7 +186,7 @@ export async function createPayment(p: CreatePaymentParams, tope?: AbortSignal):
   }
 }
 
-async function enviarPago(p: CreatePaymentParams, timeout: number, signal?: AbortSignal): Promise<PaymentResult> {
+async function enviarPago(p: CreatePaymentParams, timeout: number, signal: AbortSignal): Promise<PaymentResult> {
   try {
     const { data } = await axios.post<PaymentResult>(
       `${API_BASE}/v1/payments`,
@@ -265,7 +263,9 @@ export async function getPayment(accessToken: string, paymentId: string): Promis
     return data
   } catch (err) {
     if (err instanceof AxiosError && err.response) {
-      throw new Error(`MP getPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`)
+      throw Object.assign(new Error(`MP getPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`), {
+        mpStatus: err.response.status,
+      })
     }
     throw err
   }

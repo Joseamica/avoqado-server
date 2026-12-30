@@ -44,7 +44,10 @@ let requestNumber: number
 const paths = ['liga', 'venue', 'IPN'] as const
 async function execute(path: (typeof paths)[number]) {
   if (path === 'liga') return executeMercadoPagoPaymentForPaymentLink('link1', session.sessionId, input)
-  if (path === 'venue') return executeMercadoPagoPaymentForVenue('venue1', session.sessionId, input)
+  if (path === 'venue') {
+    session.paymentLink = null
+    return executeMercadoPagoPaymentForVenue('venue1', session.sessionId, input)
+  }
   return handleIpn({ payload, requestId: `request-${++requestNumber}` })
 }
 
@@ -123,44 +126,51 @@ beforeEach(() => {
   jest.mocked(paymentService.getPayment).mockImplementation(async () => payment() as any)
 })
 
-it('🔴 el tope de tiempo del envío lo pone sólo la liga: la venta directa espera la respuesta como siempre (hz:57ef22f9:D4, Codex r11)', async () => {
-  await execute('liga')
-  Object.assign(session, { status: 'PENDING', mpPaymentId: null })
-  await execute('venue')
-  expect(jest.mocked(paymentService.createPayment).mock.calls.map(([, tope]) => tope)).toEqual([expect.any(AbortSignal), undefined])
+// hz:3e3883b6:D4: una liga y la página de cobro del negocio mandan el mismo envío.
+it.each(['liga', 'venue'] as const)('🔴 %s: guarda su plazo ANTES de mandar el cobro', async path => {
+  let alMandar: object = {}
+  jest.mocked(paymentService.createPayment).mockImplementationOnce(async () => {
+    alMandar = { ...session }
+    throw new Error('se perdió la respuesta')
+  })
+  await expect(execute(path)).rejects.toThrow('se perdió la respuesta')
+  expect(alMandar).toMatchObject({ status: 'CHARGING', chargeReviewAt: expect.any(Date), metadata: { mpUserId: '123' } })
+  expect(session.status).toBe('CHARGING')
 })
 
-describe('la venta directa guarda lo que dijo Mercado Pago igual que antes de hz:57ef22f9:D4 (Codex r12)', () => {
-  const guardado = () => prismaMock.checkoutSession.updateMany.mock.calls[0][0]
-  beforeEach(() => Object.assign(session, { paymentLink: null, paymentLinkId: null, metadata: { type: 'venue_checkout' } }))
-
-  it.each(['venue', 'IPN'] as const)('%s: la aprobación es lo primero que se escribe, sin leer nada antes', async path => {
+it.each(paths)(
+  '%s: ya que MP contestó, la aprobación es lo primero que se escribe; antes, a lo más el aviso busca su sesión',
+  async path => {
     providerStatus = 'approved'
-    const lecturas: number[] = []
-    prismaMock.checkoutSession.updateMany.mockImplementationOnce(async ({ data }: any) => {
-      lecturas.push(prismaMock.checkoutSession.findUnique.mock.calls.length)
-      Object.assign(session, data)
-      return { count: 1 }
+    const { updateMany } = prismaMock.checkoutSession
+    // Todo lo que se le pide a la base que no sea ese `updateMany`: en cualquier tabla y también directo (`$queryRaw`, `$transaction`).
+    const veces = (f: any): number => (f === updateMany ? 0 : (f?.mock?.calls.length ?? 0))
+    const lecturas = () =>
+      Object.values(prismaMock).reduce<number>(
+        (n, t: any) => n + veces(t) + Object.values(t ?? {}).reduce<number>((k, f) => k + veces(f), 0),
+        0,
+      )
+    // Cuántas escrituras y lecturas llevaba cuando MP contestó: a su envío o, si es su aviso, a la consulta.
+    let alContestar = { escrituras: 0, lecturas: 0 }
+    const respuesta = jest.mocked(path === 'IPN' ? paymentService.getPayment : paymentService.createPayment) as jest.Mock
+    const contesta = respuesta.getMockImplementation()!
+    respuesta.mockImplementationOnce(async (...a) => {
+      alContestar = { escrituras: updateMany.mock.calls.length, lecturas: lecturas() }
+      return contesta(...a)
     })
+    const leidoAlEscribir: number[] = []
+    const guardar = updateMany.getMockImplementation() as any
+    updateMany.mockImplementation(async (args: any) => (leidoAlEscribir.push(lecturas()), guardar(args)))
     await execute(path)
-    expect(lecturas).toEqual([path === 'venue' ? 1 : 0]) // la de la sesión, antes de cobrar
-    const { mpMerchantOrderId: _, ...data } = guardado().data as any
-    expect(data).toEqual({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
-    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
+    expect(leidoAlEscribir[alContestar.escrituras] - alContestar.lecturas).toBe(path === 'IPN' ? 1 : 0)
+    const guardado = updateMany.mock.calls[alContestar.escrituras][0] as any
+    expect(guardado.data).toMatchObject({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
+    expect(guardado.where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
-  })
+  },
+)
 
-  it.each(['venue', 'IPN'] as const)('%s: un «en revisión» tampoco cambió', async path => {
-    providerStatus = 'in_process'
-    await execute(path)
-    const { mpMerchantOrderId: _, ...data } = guardado().data as any
-    expect(data).toEqual({ mpPaymentId: '777', status: 'PENDING' })
-    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { notIn: ['COMPLETED', 'FAILED'] } })
-  })
-})
-
-it('🔴 en una liga, si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
-  session.paymentLinkId = 'pl-1'
+it('🔴 si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
   providerStatus = 'approved'
   const guardar = prismaMock.checkoutSession.updateMany.getMockImplementation() as any
   prismaMock.checkoutSession.updateMany.mockImplementationOnce(guardar).mockRejectedValueOnce(new Error('se cayó la base un segundo'))
@@ -190,8 +200,8 @@ for (const path of paths) {
       expect(session.mpPaymentId).toBe('777')
       // The first operation of the real finalizer is findUnique; no extra read means no entry.
       expect(prismaMock.checkoutSession.findUnique).toHaveBeenCalledTimes(path === 'IPN' ? 0 : 1)
-      // La única transacción es la que aparta la liga antes de cobrar (hz:57ef22f9:D4); la del finalizador no corre.
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(path === 'liga' ? 1 : 0)
+      // La única transacción es la que reclama el cobro antes de mandarlo (hz:57ef22f9:D4); la del finalizador no corre.
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(path === 'IPN' ? 0 : 1)
       expect(prismaMock.order.create).not.toHaveBeenCalled()
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
       expect(mockCreatePosting).not.toHaveBeenCalled()
