@@ -102,7 +102,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     throw new ValidationError('No pudimos comprobar de quién es esta checada.', 'FIRMA_INVALIDA')
   }
   const q: Quien = { venueId, staffId: de.staffId }
-  const delPos: DelPos = { nota: v.nota ?? undefined, origen: de.origen }
+  const delPos: DelPos = { nota: v.nota ?? undefined, origen: de.origen, aparato: de.deviceUid }
 
   try {
     if (!hora) throw new ValidationError('No pudimos saber a qué hora se hizo esta checada.', 'HORA_FUERA_DE_RANGO')

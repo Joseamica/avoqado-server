@@ -1842,6 +1842,16 @@ describe('desde la terminal de cobro', () => {
       expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
     })
 
+    it.each([
+      ['58 s antes', -58_000],
+      ['2 s antes', -2000],
+    ])('Codex r18 #1: una entrada por error en OTRO aparato, %s de su salida, no abre otro turno', async (_cuanto, ms) => {
+      const suSalida = await enTerminal({ ...salida, timeEntryId: manana })
+      const r = await registrar({ tipo: 'ENTRADA', hora: new Date(new Date(suSalida.body.hora).getTime() + ms) })
+      expect([r.status, r.body.code]).toEqual([409, 'ENTRADA_SE_ENCIMA'])
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+    })
+
     it('Codex r17 #2: con dos entradas y dos salidas, la que cierra el turno anota las dos, y ninguna abre otro cuando se reintente', async () => {
       const [K1, K2, S1, S2] = [0, 1, 2, 3].map(() => randomUUID())
       const antes = (s: number) => new Date(salida.hora.getTime() - s * 1000)
