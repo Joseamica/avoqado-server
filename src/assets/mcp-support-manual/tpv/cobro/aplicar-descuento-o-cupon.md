@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.14.0
 sourceRepo: avoqado-tpv
-sourceRef: ee0ba6b004c9d926781b30cb182df0977abf44f0
+sourceRef: cbac5959465fd53fb3300ed2be7b019f6a80e8b0
 deviceTested: 2026-12-28
 keywords:
   - descuento en la terminal
@@ -24,11 +24,12 @@ keywords:
   - descuento sin autorizar
   - el descuento no cambia al agregar productos
   - no puedo quitar el descuento sin internet
+  - quitar el descuento que se puso solo
 ---
 
 ## Antes de empezar
 
-Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene en el plan Pro. La venta lleva un solo descuento: uno nuevo reemplaza al que tenía.
+Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene en el plan Pro. La venta lleva un solo descuento de éstos: uno nuevo reemplaza al que tenía. El que se puso solo en un producto va aparte: en el carrito, *Quitar* o *Volver a poner*.
 
 - Con el permiso de aplicar descuentos (para el descuento) o el de canjear cupones (para el cupón; de fábrica, del mesero para arriba), se aplica al momento.
 - Sin ese permiso, se pone igual: en *Descuento* o en *Cupón* sale «Al cobrar, un gerente lo autoriza con su PIN». Al tocar *Cobrar*, un gerente pone su PIN («Descuento de $…» o «Cupón de $…»). El PIN vale sólo para esa venta y ese importe.
@@ -48,7 +49,6 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 - Si al tocar *Descuento* o *Cupón* sale «Agrega items al carrito primero» (o «El carrito está vacío»), agrega productos primero.
 - Si no ves *Aplicar cupón*, desliza la pantalla: el botón queda más abajo (en la versión más nueva de la app).
 - Si el código del cupón no es válido, debajo sale por qué. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario.
-- Si ya había un descuento, sale «Descuento actual: … Si aplicas uno manual, este será reemplazado.».
 - El descuento en *Porcentaje* sigue a la venta si agregas o quitas productos. En la 2.25.3 y anteriores no: quítalo y ponlo otra vez al final.
 - Si el gerente cancela el PIN, sale «Descuento sin autorizar» (o «Cupón sin autorizar») y la venta no se crea: vuelve a tocar *Cobrar* con un gerente, o quita el descuento o el cupón.
 - Si el descuento o el cupón cambió después del PIN, o el PIN ya se usó, la venta no se crea y dice por qué: quítalo y vuelve a ponerlo para que el gerente lo autorice otra vez.

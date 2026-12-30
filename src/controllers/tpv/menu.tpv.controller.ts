@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import * as menuCategoryService from '../../services/dashboard/menu.dashboard.service'
+import { automaticosDeLaCaja } from '../../services/mobile/automaticosDeLaCaja.service'
 import { listadoConCopia, mensajeDelListado } from '../dashboard/product.dashboard.controller'
 
 /**
@@ -27,20 +28,23 @@ import { listadoConCopia, mensajeDelListado } from '../dashboard/product.dashboa
  * query. La versión se lee ANTES que los productos (un cambio a media lectura queda guardado bajo la versión vieja y la
  * siguiente bajada rearma). `correlationId` y `catalogAt` son de cada petición: nunca se guardan. D2 (30-nov): el panel usa
  * la misma copia (`listadoConCopia`), y la huella y los productos se leen en una sola foto.
+ *
+ * hz:2eb4740a:D13: `automaticos` (los descuentos que se ponen solos) también es de cada petición, igual que en `/mobile`: apagar uno no
+ * cambia la versión del catálogo. Si no se pueden leer, la bajada falla: con una lista vacía la terminal borraría los que ya tiene.
  */
 export const getProducts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const catalogAt = new Date().toISOString()
     const { venueId } = req.params
     // La copia es la misma del panel (D2): misma llave por combinación de la query, misma huella.
-    const listado = await listadoConCopia(req)
+    const [listado, automaticos] = await Promise.all([listadoConCopia(req), automaticosDeLaCaja(venueId, new Date(catalogAt))])
     if ('body' in listado) {
-      res.status(200).json({ ...listado.body, catalogAt })
+      res.status(200).json({ ...listado.body, catalogAt, automaticos })
       return
     }
-    // Lo mismo que escribiría `res.json({ message, data, correlationId, catalogAt })`, sin volver a convertir `data`
+    // Lo mismo que escribiría `res.json({ message, data, correlationId, catalogAt, automaticos })`, sin volver a convertir `data`
     // (el replacer de la app va por llave: da lo mismo aplicarlo por partes). Sin correlationId, la llave no sale.
-    const cola = JSON.stringify({ correlationId: (req as any).correlationId, catalogAt }, req.app?.get('json replacer'))
+    const cola = JSON.stringify({ correlationId: (req as any).correlationId, catalogAt, automaticos }, req.app?.get('json replacer'))
     res
       .status(200)
       .type('json')

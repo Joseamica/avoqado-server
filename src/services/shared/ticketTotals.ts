@@ -366,7 +366,7 @@ export async function nombrarDescuentos(
     where: { orderId },
     select: { ...NOMBRE_DEL_DESCUENTO_SELECT, amount: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: 50, // con más, no cuadran y sale el «Descuento» de siempre
+    take: 2_000, // lo mismo que caben renglones en una orden: el que se pone solo deja una fila por renglón
   })
   return conNombresDelDescuento(
     t,

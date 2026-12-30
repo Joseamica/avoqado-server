@@ -6,7 +6,7 @@ import logger from '@/config/logger'
 import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
-const MINIMA = { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: '2.26.0' }
+const MINIMA = { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: '2.26.0', AUTO_DISCOUNT_MIN_TPV_ANDROID_VERSION: '2.25.4' }
 const aparato = (name: string, type: string, version: string | null, brand: string | null = null) => ({ name, type, version, brand })
 const hay = (...filas: ReturnType<typeof aparato>[]) => prismaMock.terminal.findMany.mockResolvedValue(filas as never)
 
@@ -38,24 +38,40 @@ describe('aparatosQuePonenSoloElDescuento', () => {
     })
   })
 
-  it('🔴 en esta fase las terminales, los iPad y la app de escritorio vieja no lo hacen, por alta que sea su versión', async () => {
+  // hz:2eb4740a:D13: PAX y Nexgo salen de la misma versión, así que aquí no se mira la marca.
+  it('la terminal cuenta desde SU versión, sea PAX o Nexgo; una anterior sale con su marca', async () => {
     hay(
-      aparato('T1', 'TPV_ANDROID', '99.0.0', 'nexgo'),
-      aparato('T2', 'TPV_IOS', '99.0.0'),
-      aparato('iPad', 'POS_IOS', '99.0.0'),
-      aparato('Vieja de escritorio', 'POS_DESKTOP', '99.0.0'),
+      aparato('T1', 'TPV_ANDROID', '2.25.4', 'PAX'),
+      aparato('T2', 'TPV_ANDROID', '2.25.4-nexgo-prod', 'nexgo'),
+      aparato('T3', 'TPV_ANDROID', '2.25.3', 'nexgo'),
+      aparato('T4', 'TPV_ANDROID', null),
     )
     const r = await aparatosQuePonenSoloElDescuento('v1', MINIMA)
-    expect(r.supporting).toBe(0)
-    expect(r.notSupporting.map(a => a.platform)).toEqual(['TPV_ANDROID', 'TPV_IOS', 'POS_IOS', 'POS_DESKTOP'])
-    // El panel dice cuál terminal es: la marca con las mayúsculas de siempre.
-    expect(r.notSupporting[0].brand).toBe('NEXGO')
+    expect([r.supporting, r.notSupporting.map(a => [a.name, a.brand])]).toEqual([
+      2,
+      [
+        ['T3', 'NEXGO'], // el panel dice cuál es: la marca con las mayúsculas de siempre
+        ['T4', null],
+      ],
+    ])
   })
 
-  it('🔴 sin variable: desde la 2.25.88, la primera que lo trae; la 2.25.87, que ya está en la calle, no', async () => {
-    hay(aparato('Al día', 'POS_ANDROID', '2.25.88'), aparato('De hoy', 'POS_ANDROID', '2.25.87'))
+  it('🔴 los iPad y la app de escritorio vieja no lo hacen, por alta que sea su versión', async () => {
+    hay(aparato('T2', 'TPV_IOS', '99.0.0'), aparato('iPad', 'POS_IOS', '99.0.0'), aparato('Vieja de escritorio', 'POS_DESKTOP', '99.0.0'))
+    const r = await aparatosQuePonenSoloElDescuento('v1', MINIMA)
+    expect(r.supporting).toBe(0)
+    expect(r.notSupporting.map(a => a.platform)).toEqual(['TPV_IOS', 'POS_IOS', 'POS_DESKTOP'])
+  })
+
+  it('🔴 sin variables: la caja desde la 2.25.88 y la terminal desde la 2.25.4, las primeras que lo traen; las de antes no', async () => {
+    hay(
+      aparato('Caja al día', 'POS_ANDROID', '2.25.88'),
+      aparato('Caja de antes', 'POS_ANDROID', '2.25.87'),
+      aparato('Terminal al día', 'TPV_ANDROID', '2.25.4'),
+      aparato('Terminal de antes', 'TPV_ANDROID', '2.25.3'),
+    )
     const r = await aparatosQuePonenSoloElDescuento('v1', {})
-    expect([r.supporting, r.notSupporting.map(a => a.name)]).toEqual([1, ['De hoy']])
+    expect([r.supporting, r.notSupporting.map(a => a.name)]).toEqual([2, ['Caja de antes', 'Terminal de antes']])
     expect(logger.warn).not.toHaveBeenCalled()
   })
 
@@ -63,6 +79,13 @@ describe('aparatosQuePonenSoloElDescuento', () => {
   it.each(['', '2,26,0', '2.26', 'v2.26.0'])('🔴 un mínimo mal escrito (%j) no prende nada y avisa una sola vez', async valor => {
     hay(aparato('Barra', 'POS_ANDROID', '99.0.0'), aparato('PC', 'POS_ANDROID', '99.0.0-escritorio'))
     expect((await aparatosQuePonenSoloElDescuento('v1', { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: valor })).supporting).toBe(0)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 la variable de las terminales mal escrita las apaga sólo a ellas', async () => {
+    hay(aparato('Barra', 'POS_ANDROID', '2.26.0'), aparato('T1', 'TPV_ANDROID', '99.0.0'))
+    const r = await aparatosQuePonenSoloElDescuento('v1', { ...MINIMA, AUTO_DISCOUNT_MIN_TPV_ANDROID_VERSION: '2,25,4' })
+    expect([r.supporting, r.notSupporting.map(a => a.name)]).toEqual([1, ['T1']])
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 

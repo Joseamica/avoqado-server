@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
-  "version": "2.25.1",
+  "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0",
+  "version": "2.25.4 (en su rama, sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 503,
+      "linea": 526,
       "cita": "title = \"Cobrar · ${session.titulo(nombreDeLaCuenta(state.check, session))}\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 591,
+      "linea": 620,
       "cita": "text = \"Descuento\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1266,
+      "linea": 1353,
       "cita": "else -> \"Restante ${pesos(state.remaining)}\""
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 981,
+      "linea": 1067,
       "cita": "bloqueadaPor = it.missingPermission?.let { p -> textoDePermiso(p, \"Lo aplica alguien con otro permiso\") },"
     },
     {
@@ -55,81 +55,81 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 845,
+      "linea": 916,
       "cita": "}) { Text(\"Quitar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 357,
+      "linea": 365,
       "cita": "onPayCash = { viewModel.payCash(chargeableAmount, restanteDeLaPantalla = restanteDelBoton, cuentaDeLaPantalla = pantalla.check) },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 774,
-      "cita": "PreguntaDeQuitar(\"¿Quitar el descuento?\""
+      "linea": 843,
+      "cita": "PreguntaDeQuitar(\"¿Quitar el descuento?\", \"${check.conSuProducto(it.name.ifBlank { \"Descuento\" }, it)} · ${pesos(importe)}\")"
     }
   ],
   "permisos": [
     {
       "permiso": "discounts:apply",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/api/TablesApiService.kt",
-      "linea": 205
+      "linea": 190
     },
     {
       "permiso": "discounts:apply",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/api/TablesApiService.kt",
-      "linea": 241
+      "linea": 226
     },
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5746
+      "linea": 5802
     },
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5965
+      "linea": 6021
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 604
+      "linea": 615
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Quitar descuento siempre online",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 185
+      "linea": 188
     },
     {
       "afirmacion": "Lista sin cargar: «Sin conexión: la lista de descuentos necesita internet.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 2107
+      "linea": 2381
     },
     {
       "afirmacion": "Descuento de toda la cuenta sin red: «Sin conexión — descuento guardado; se sincronizará solo»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 2141
+      "linea": 2408
     },
     {
       "afirmacion": "Descuento de producto o categoría sin red: aviso «Sin conexión: no pudimos confirmar el descuento…» hasta «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1906
+      "linea": 2038
     },
     {
       "afirmacion": "El aviso se queda abajo de la cuenta con su botón «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1460
+      "linea": 1551
     },
     {
       "afirmacion": "La mesa no se cobra: «Falta confirmar el último cambio de esta cuenta…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 2372
+      "linea": 2628
     },
     {
       "afirmacion": "La mesa no se cobra: «Esta mesa tiene cambios sin sincronizar…»",
@@ -139,7 +139,7 @@
     {
       "afirmacion": "Motivo en «Acciones rechazadas»: «El descuento no estaba en la cuenta cuando la terminal intentó sincronizarlo…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineViewModel.kt",
-      "linea": 232
+      "linea": 236
     }
   ],
   "rutas": [
@@ -166,22 +166,42 @@
     {
       "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1436
+      "linea": 1491
     },
     {
       "ruta": "Fijo o cortesía automáticos de toda la cuenta: a lo más lo que les queda a los demás productos, sin el combo (hz:6bbbf4a8:D2)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1095
+      "linea": 1108
     },
     {
       "ruta": "El cargo por servicio automático: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 966
+      "linea": 1036
     },
     {
       "ruta": "El cargo por servicio automático: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
       "linea": 36
+    },
+    {
+      "ruta": "Problema (hz:2eb4740a:D13): «Hora feliz · Café americano»: el descuento de un solo producto dice de cuál es",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/OrderDetail.kt",
+      "linea": 240
+    },
+    {
+      "ruta": "Problema (hz:2eb4740a:D13): ya enviado, se quita aquí con el «Quitar» de siempre",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 959
+    },
+    {
+      "ruta": "Problema (hz:2eb4740a:D13): antes de enviar se quita en «Por enviar», bajo su producto",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 920
+    },
+    {
+      "ruta": "Problema (hz:2eb4740a:D13): desde la versión 2.25.4 de la terminal",
+      "archivo": "avoqado-server/src/services/dashboard/descuentoEnLaCaja/aparatos.service.ts",
+      "linea": 19
     }
   ],
   "aparato": {
@@ -199,7 +219,7 @@
     "filasCreadas": [
       "av-db-25: mesas de prueba con el descuento FULLTEST-D2 Bebidas 20% (categoría) y uno de toda la cuenta; cuentas canceladas y descuento borrado al terminar; sin cobro con tarjeta"
     ],
-    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/. Quitar el cobro por servicio automático de una cuenta ya separada no se probó en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4)."
+    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/. Quitar el cobro por servicio automático de una cuenta ya separada no se probó en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4). hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
   },
   "codex": {
     "lote": 4,

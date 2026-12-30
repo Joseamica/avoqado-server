@@ -38,7 +38,7 @@ keywords:
 
 Un **descuento** es la regla: cuánto, a qué productos y cuándo. Un **cupón** es un código ligado a un descuento.
 
-Un descuento se pone solo únicamente donde lo marques: en la **Caja** (el POS de la tableta o la computadora, con y sin internet) o en la **Tienda en línea** (a quien entra con su cuenta). Donde no, lo escoge tu equipo. En la terminal y en el iPad todavía no se pone solo.
+Un descuento se pone solo únicamente donde lo marques: en la **Caja** (la tableta, la computadora y, desde su versión 2.25.4, la terminal de cobro; con y sin internet) o en la **Tienda en línea** (a quien entra con su cuenta). Donde no, lo escoge tu equipo. En el iPad todavía no se pone solo.
 
 ## Pasos
 
@@ -52,8 +52,8 @@ Un descuento se pone solo únicamente donde lo marques: en la **Caja** (el POS d
 ## Problemas frecuentes
 
 - **No me deja prender Caja:** la razón sale ahí mismo. Por ahora sólo se puede con un porcentaje mayor que 0 y menor que 100, de productos o de categorías, sin compra mínima, máximo en pesos, tope de usos, cantidad mínima, grupo de clientes, aprobación, cupón, clientes asignados ni premio de referidos. Los demás los escoge tu equipo. Si al editar **Caja** se apagó sola, corrige lo que dice y vuelve a prenderla.
-- **No se pone solo en una caja:** mira debajo de **Caja**. «Listo en …» son las que ya lo hacen; «Falta actualizar: …», las que tienen una versión anterior: ahí actualiza la app en **Más > Ajustes > Actualizar la app**. Mientras, lo escoge tu equipo.
-- **Lo acabo de cambiar y la caja sigue igual:** con internet lo toma sola en unos 5 minutos, o al momento con ⟳ en **Cobrar**. Sin internet usa lo último que bajó.
+- **No se pone solo en una caja:** mira debajo de **Caja**. «Listo en …» son las que ya lo hacen; «Falta actualizar: …», las que tienen una versión anterior: ahí actualiza la app en **Más > Ajustes > Actualizar la app** (en la terminal PAX, con el engrane del inicio, en **Buscar Actualizaciones**). Mientras, lo escoge tu equipo.
+- **Lo acabo de cambiar y la caja sigue igual:** con internet, la tableta y la computadora lo toman solas en unos 5 minutos, o al momento con ⟳ en **Cobrar**; la terminal, con ⟳ o al volver a entrar a **Cobrar**. Sin internet usa lo último que bajó.
 - **Se cobró sin descuento, o con él ya pasada la hora:** cuenta la hora en que se agregó el producto, no la del cobro. Lo agregado en la hora feliz conserva su descuento, también las piezas que se sumen con + a ese renglón; lo que se agregue antes o después tocando el producto va a precio completo. No entra en combos ni en los servicios con los que se abre la cuenta de una cita, y tu equipo lo puede quitar.
 - **Dos descuentos en un producto:** en la caja entra uno solo, el de mayor **Prioridad**; si empatan, el de mayor porcentaje.
 - **«Descuento automático sin comprobar» en Configuración > Bitácora:** al guardar la venta, el descuento ya no coincidía con el panel, casi siempre porque se cambió o se borró mientras la caja vendía. Se cobró lo que vio el cliente.
