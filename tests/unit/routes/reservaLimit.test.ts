@@ -46,6 +46,7 @@ beforeEach(() => {
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'cvenueprueba0000000000000', slug: 'estetica' } as any)
 })
 
+const veces = <T>(n: number, x: T): T[] => Array.from({ length: n }, () => x)
 const V = '/venues/estetica'
 const RESERVAR = ['post', `${V}/reservations`] as const
 const APARTAR = ['post', `${V}/reservations/hold`] as const
@@ -58,6 +59,11 @@ const HORARIOS = ['get', `${V}/availability`] as const
 const VER_RESERVA = ['get', `${V}/reservations/secreto`] as const
 const HORARIOS_PARA_MOVER = ['get', `${V}/reservations/secreto/reschedule/availability`] as const
 const ENTRAR_CON_GOOGLE = ['post', `${V}/auth/google`] as const
+// El negocio, los paquetes, su cuenta, su saldo y sus clases gastan del mismo cupo (`portalReadLimit`); ésta no pide sesión.
+const LEER_SU_CUENTA = ['get', `${V}/credit-packs`] as const
+const PEDIR_CODIGO = ['post', `${V}/auth/otp/request`] as const
+const VERIFICAR_CODIGO = ['post', `${V}/auth/otp/verify`] as const
+const CREAR_FICHA = ['post', `${V}/auth/session/nueva-ficha`] as const
 const ENTRAR_CON_CONTRASENA = ['post', `${V}/customer/login`] as const
 // Una de las que sí se quedan en `writeLimit`.
 const DE_LAS_DE_CINCO = ['post', '/labs/submit'] as const
@@ -69,7 +75,6 @@ async function desde(ip: string, ...envios: (readonly ['get' | 'post' | 'delete'
   for (const [metodo, ruta] of envios) codigos.push((await request(app)[metodo](ruta).set('cf-connecting-ip', ip)).status)
   return codigos
 }
-const veces = <T>(n: number, x: T): T[] => Array.from({ length: n }, () => x)
 
 it('tres citas completas (apartar + reservar) desde el mismo WiFi en un minuto entran todas', async () => {
   expect(await desde('198.51.100.1', APARTAR, RESERVAR, APARTAR, RESERVAR, APARTAR, RESERVAR)).toEqual(veces(6, 200))
@@ -98,32 +103,47 @@ it('pagar el anticipo 12 veces en un minuto desde el WiFi del negocio entra (hz:
   expect(await desde('198.51.100.7', ...veces(12, PAGAR_ANTICIPO))).toEqual(veces(12, 200))
 })
 
-it('25 clientas compran su paquete y otras 25 apartan y reservan en el mismo minuto, desde el WiFi del estudio (hz:fdfb76ce:D1)', async () => {
-  const ip = '198.51.100.8'
-  expect(await desde(ip, ...veces(25, [COMPRAR_PAQUETE, APARTAR, RESERVAR]).flat())).toEqual(veces(75, 200))
-  // Sigue habiendo un techo: el de pagar en línea.
-  expect((await request(app).post(COMPRAR_PAQUETE[1]).set('cf-connecting-ip', ip)).headers['ratelimit-limit']).toBe('600')
+// hz:fdfb76ce:D1: los envíos de cada recorrido, contados en la página publicada el 30-dic. El más largo de cada uno: sin sesión, con ficha nueva
+// y desde «Mi cuenta». 25 personas por minuto en el mismo WiFi.
+const RECORRIDOS: Record<string, (readonly ['get' | 'post' | 'delete', string])[]> = {
+  'compran un paquete y entran con código': [
+    ...veces(7, LEER_SU_CUENTA),
+    ...veces(2, HORARIOS),
+    ...[PEDIR_CODIGO, VERIFICAR_CODIGO, CREAR_FICHA, COMPRAR_PAQUETE],
+  ],
+  'compran un paquete y entran con Google, que además les pide confirmar el correo': [
+    ...veces(7, LEER_SU_CUENTA),
+    ...veces(2, HORARIOS),
+    ...[ENTRAR_CON_GOOGLE, VERIFICAR_CODIGO, CREAR_FICHA, COMPRAR_PAQUETE],
+  ],
+  'mueven su cita y cambian de opinión una vez': [
+    ...veces(7, LEER_SU_CUENTA),
+    ...[PEDIR_CODIGO, VERIFICAR_CODIGO, HORARIOS, VER_RESERVA, VER_RESERVA, HORARIOS_PARA_MOVER, APARTAR_PARA_MOVER],
+    ...[SOLTAR, SOLTAR, APARTAR_PARA_MOVER, MOVER, VER_RESERVA],
+  ],
+}
+it.each(Object.entries(RECORRIDOS))('25 clientas en un minuto %s: ninguna se frena', async (nombre, pasos) => {
+  const codigos = await desde('198.51.100.8' + Object.keys(RECORRIDOS).indexOf(nombre), ...veces(25, pasos).flat())
+  expect(codigos).toEqual(veces(codigos.length, 200))
 })
 
-it('25 clientas mueven su cita con todo lo que pide la página, y 4 cambian de opinión (hz:fdfb76ce:D1)', async () => {
-  // Abrir la liga (la reserva y el calendario de clases), elegir la fecha, apartar, confirmar y releer la reserva.
-  const antes = [VER_RESERVA, HORARIOS, HORARIOS_PARA_MOVER, APARTAR_PARA_MOVER],
-    despues = [MOVER, VER_RESERVA]
-  const otraHora = [SOLTAR, SOLTAR, APARTAR_PARA_MOVER]
-  const todas = [...veces(21, [...antes, ...despues]).flat(), ...veces(4, [...antes, ...otraHora, ...despues]).flat()]
-  expect(await desde('198.51.100.9', ...todas)).toEqual(veces(todas.length, 200))
+it('Google no le quita lugar a quien entra con código, ni mover una cita a quien reserva (Codex r1 y r2)', async () => {
+  const entran = [...veces(25, ENTRAR_CON_GOOGLE), ...veces(30, VERIFICAR_CODIGO), ...veces(30, CREAR_FICHA)]
+  expect(await desde('198.51.100.9', ...entran)).toEqual(veces(entran.length, 200))
+  const citas = [...veces(25, [APARTAR, RESERVAR]).flat(), PAGAR_ANTICIPO, ...veces(25, [APARTAR_PARA_MOVER, MOVER]).flat()]
+  expect(await desde('198.51.100.10', ...citas)).toEqual(veces(citas.length, 200))
 })
 
-it('mover la cita no le quita cupo a quien reserva, ni al revés: 25 citas nuevas, un anticipo y 25 cambios en el mismo minuto', async () => {
-  const ip = '198.51.100.10'
-  const todas = [...veces(25, [APARTAR, RESERVAR]).flat(), PAGAR_ANTICIPO, ...veces(25, [APARTAR_PARA_MOVER, MOVER]).flat()]
-  expect(await desde(ip, ...todas)).toEqual(veces(todas.length, 200))
-})
-
-it('entrar con Google para comprar les sale a 25 en el mismo minuto; la contraseña sigue en 10', async () => {
-  const ip = '198.51.100.11'
-  expect(await desde(ip, ...veces(25, ENTRAR_CON_GOOGLE))).toEqual(veces(25, 200))
-  expect(await desde(ip, ...veces(11, ENTRAR_CON_CONTRASENA))).toEqual([...veces(10, 200), 429])
+it('sigue habiendo techo: Google en 60, mover la cita en 120, comprar en 600 y la contraseña en 10', async () => {
+  const techo = async ([metodo, ruta]: readonly ['get' | 'post' | 'delete', string]) =>
+    (await request(app)[metodo](ruta).set('cf-connecting-ip', '198.51.100.11')).headers['ratelimit-limit']
+  expect(await Promise.all([ENTRAR_CON_GOOGLE, MOVER, APARTAR_PARA_MOVER, COMPRAR_PAQUETE, ENTRAR_CON_CONTRASENA].map(techo))).toEqual([
+    '60',
+    '120',
+    '120',
+    '600',
+    '10',
+  ])
 })
 
 it('gastar el cupo de reservas no gasta el de las demás rutas, que siguen en 5 y en 10', async () => {

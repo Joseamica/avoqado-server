@@ -115,8 +115,8 @@ describe('los limitadores del código viven en un solo módulo', () => {
     expect(cadena('/venues/:venueSlug/customer/phone/request')).toMatch(
       /phone\/request',\s*writeLimit,\s*otpRequestLimit,\s*resolveVenueBySlug/,
     )
-    // Google también sale de ese cupo (hz:fdfb76ce:D1): antes compartía los 10 de la contraseña.
-    expect(cadena('/venues/:venueSlug/auth/google')).toMatch(/auth\/google',\s*otpAccessLimit,/)
+    // Google, el suyo (hz:fdfb76ce:D1): no gasta del de los códigos ni de los 10 de la contraseña.
+    expect(cadena('/venues/:venueSlug/auth/google')).toMatch(/auth\/google',\s*googleLimit,\s*validateRequest/)
   })
 
   it('30 códigos pedidos en un minuto desde la misma IP pasan; el 31 recibe 429', async () => {

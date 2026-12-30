@@ -248,9 +248,12 @@ const checkInLimit = rateLimit({ windowMs: 60_000, max: 120, keyGenerator: porVi
 // Entrar con código (founder, 16-nov, «A: subir a 30»): alumnas SIN sesión llegan juntas por el WiFi del estudio, o sea por
 // UNA IP. Pedir el código iba en `writeLimit` (5 por minuto por IP) y verificarlo + crear la ficha en `authLimit` (10, entonces compartido
 // con Google): la sexta del minuto se frenaba. Topes propios por IP: 30 códigos por minuto, y 60 para verificar y crear la ficha
-// (dos pasos por persona; Google gasta de aquí). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
+// (dos pasos por persona). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
 const otpRequestLimit = rateLimit({ windowMs: 60_000, max: 30, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
+// Entrar con Google (hz:fdfb76ce:D1): con los 10 de `authLimit`, la clienta 11 del WiFi no entraba a comprar. Cupo propio, para no quitarle
+// lugar a quien entra con código.
+const googleLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
 // mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
 // no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
@@ -275,9 +278,9 @@ const muchoMovimiento = {
   code: 'RATE_LIMIT_EXCEEDED',
   message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
 }
-// Mover la cita (hz:fdfb76ce:D1): apartar la hora nueva y confirmar. Cupo propio, el doble de lo que hacen 25 personas: en el de reservar,
-// quien ya había apartado se podía quedar sin confirmar. Lo que lee la página para reservar o mover (horarios, cotización y la reserva; 4 lecturas
-// por persona al mover) sale de su propio cupo, como `portalReadLimit`.
+// Mover la cita (hz:fdfb76ce:D1): apartar la hora nueva y confirmar. Cupo propio, con holgura para 25 personas que cambian de opinión: en el
+// de reservar, quien ya había apartado se podía quedar sin confirmar. Lo que lee la página para reservar o mover (horarios, cotización y la
+// reserva; hasta 5 lecturas por persona) sale de su propio cupo, como `portalReadLimit`.
 const cambioLimit = rateLimit({
   windowMs: 60_000,
   max: 120,
@@ -750,7 +753,7 @@ router.post(
 )
 router.post(
   '/venues/:venueSlug/auth/google',
-  otpAccessLimit, // hz:fdfb76ce:D1: Google ya comprobó quién es; con los 10 de `authLimit` la clienta 11 del WiFi no entraba a comprar
+  googleLimit,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: googleSessionSchema })),
   otpAuthController.entrarConGoogle,
 )
