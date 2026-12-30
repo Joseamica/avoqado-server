@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "08d6c87067e98c4126831b3b741c358e08befcac",
+  "sourceRef": "64aa8bc7210aa3a8c5a3d467bb3409411bc69c77",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -222,7 +222,7 @@
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 104
+      "linea": 106
     },
     {
       "ruta": "Antes: interruptor local Y plan",
@@ -432,7 +432,7 @@
     {
       "ruta": "Problemas: se activa una vez para todas las cajas",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 89
+      "linea": 91
     },
     {
       "ruta": "Problemas: activar pide internet",
