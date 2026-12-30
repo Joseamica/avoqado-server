@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "b095409548a80fd3ff557b05b354a8e150f1180e5ec4f04be459546ecb9f3dbc",
+      "sha256": "c12a1eb6dd435eff7b65781d395a528340f7dc843942e7c4706462754d129dbb",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -224,7 +224,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "ef69955c0c5389f6533e04705ea1e658b81d84371e6855e99c24ef046d5063b9",
+      "sha256": "ff2f13de4d4b370f1324137e705d96e4cfbf33939b2114e93aa75958f24cc5bd",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -573,7 +573,7 @@
       "gateKind": "FEATURE"
     },
     "android/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "e653a45e77375284c8695316eb80614038c7a0f34bc17cb840d2cd3b230cf310",
+      "sha256": "7f8a26f3964fc2a1034fb97cdfe869519d60ceac0d59f58735704b96f63d7c28",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "c0c170e01c5f12f14be2f17d949591bf8737df18efd44e156b515da81f3608fd",
+      "sha256": "c64d4aea3aa0fe186d1df274fe8d8d72d071bb9b6cc427df9a8ec8f9a0400cf1",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1635,7 +1635,7 @@
       ]
     },
     "dashboard/reembolsos/le-cobraron-doble": {
-      "sha256": "8450b8eb1118cc5ae90d0c1b3b65df2e15ea851f18f27b328cb1ce5ed7adc88c",
+      "sha256": "1c87655415acb119cb30ed7a02857180b3a2457d97c8c1555d2eaa9cfccc4153",
       "requiredPermissions": [
         "payments:read",
         "orders:read",
@@ -1852,7 +1852,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "17361df2101708831dc7aba5fbd83d04d15a919f1444ce474c369a5002b5c6a6",
+      "sha256": "6be07f17bb70a30058c85b900002e66fdf2634bea379d940e139b244c0f6cd43",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",
@@ -2592,7 +2592,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "1f4356b7f20e9737d09f32bce3ab69c87468f4fac8a36f42c49dc48fcf296510",
+      "sha256": "8e567b457f493065f924a25d3ae354dfe6a300e7c8866467950a54ba8ab8f1fa",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2611,7 +2611,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "8d287f437cb69fb184912c34782ab07c56eb2dec0d8cc0c90df7a891127f66aa",
+      "sha256": "e5a0ddc2c547610a6624e26af55fa2f30011cbec33fb9277131c7534cb75f278",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2974,7 +2974,7 @@
       "gateKind": "FEATURE"
     },
     "windows/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "03aacaf513243e4fa2cdd39d472b64f977c586db596f8c24295665b18630846b",
+      "sha256": "32d56942a3a127b0a18ff91f0d632d6a2207c01170f8fc80065c91d73cfb3456",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -3080,7 +3080,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "7204fc1e2205b29b4ecfdb3781b63c107d5541aa2cebb49b6b57c9646eadf680",
+      "sha256": "da540902a30df1e7faf15d4500a343f9fc0e987b51fc4b4e7679de4af5a76db9",
       "requiredPermissions": [
         "reservations:update"
       ],

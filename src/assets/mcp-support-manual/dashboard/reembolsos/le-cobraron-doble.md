@@ -48,7 +48,7 @@ No vuelvas a cobrar ni devuelvas nada. Es lo que Avoqado tiene anotado hasta aho
 ## Problemas frecuentes
 
 - ¿No sale *Propina* en la venta? No hubo: usa el *Total* tal cual.
-- ¿Los dos cobros traen distinta propina? Pregúntale al cliente cuál autorizó y devuelve el otro.
+- ¿Los dos cobros traen distinta propina? Sólo si en el paso 4 viste que cada uno cubre toda la cuenta, pregúntale al cliente qué importe autorizó, con propina: el del paso 5 es el otro. Si la cuenta se dividió, no devuelvas nada.
 - ¿Los dos cobros son de ventas distintas? Abre las dos y compara los productos: pudo comprar dos veces. Si no estás seguro, no devuelvas nada y pregunta a quien cobró.
 - En la terminal Nexgo sólo se puede antes de las 11 pm del día de la venta; si cobraste a las 11 pm o después, antes de las 11 pm del día siguiente (hora del centro de México). Pasada esa hora, escribe *persona* en este chat.
 - En la PAX, el cliente tiene que acercar o insertar la misma tarjeta.
