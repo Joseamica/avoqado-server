@@ -12,7 +12,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5fb685638f0c9ca223d260b083d09c382f2e7d8a
+sourceRef: 0e6f5f37396899f62f174972202f49a1bb65623a
 keywords:
   - como creo una promo 2x1 los martes
   - cómo agrego un descuento

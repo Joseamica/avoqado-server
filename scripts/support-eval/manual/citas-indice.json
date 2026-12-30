@@ -15878,7 +15878,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -15888,19 +15888,19 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -16050,7 +16050,7 @@
       },
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
@@ -16452,7 +16452,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -16484,7 +16484,7 @@
       },
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -17130,7 +17130,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/menu.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -17142,7 +17142,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
@@ -17592,7 +17592,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/menus/minimoDelGrupo.ts": [
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/auth.mobile.service.ts": [
@@ -18682,7 +18682,7 @@
       },
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -18710,7 +18710,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -18754,7 +18754,7 @@
       },
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -18884,7 +18884,7 @@
     "avoqado-web-dashboard:src/components/Sidebar/venues-switcher.tsx": [
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
@@ -18984,11 +18984,11 @@
     "avoqado-web-dashboard:src/components/menu/MenuImportDialog.tsx": [
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
@@ -19062,7 +19062,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -19618,7 +19618,7 @@
       },
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -19646,7 +19646,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -19672,11 +19672,11 @@
     "avoqado-web-dashboard:src/locales/es/menuImport.json": [
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
@@ -19808,7 +19808,7 @@
     "avoqado-web-dashboard:src/locales/es/promotions.json": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -21214,7 +21214,7 @@
     "avoqado-web-dashboard:src/pages/Menu/MenuOverview.tsx": [
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -21222,7 +21222,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
@@ -21648,7 +21648,7 @@
     "avoqado-web-dashboard:src/pages/Promotions/Bundles.tsx": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       }
     ],
     "avoqado-web-dashboard:src/pages/Promotions/CouponForm.tsx": [
@@ -21666,7 +21666,7 @@
     "avoqado-web-dashboard:src/pages/Promotions/Discounts.tsx": [
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -22682,7 +22682,7 @@
       },
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -22746,7 +22746,7 @@
       },
       {
         "pagina": "dashboard/promociones/crear-descuento-o-2x1",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -22920,11 +22920,11 @@
       },
       {
         "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5fb685638f0c9ca223d260b083d09c382f2e7d8a"
+        "sourceRef": "0e6f5f37396899f62f174972202f49a1bb65623a"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
