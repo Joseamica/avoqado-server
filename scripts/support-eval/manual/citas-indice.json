@@ -13268,7 +13268,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
@@ -13399,6 +13399,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/ShiftStatusBanner.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
@@ -13422,7 +13428,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13552,7 +13558,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13572,7 +13578,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
@@ -13686,11 +13692,11 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14174,7 +14180,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
@@ -14194,7 +14200,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14218,7 +14224,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14280,7 +14286,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14316,7 +14322,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
@@ -14348,7 +14354,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14406,7 +14412,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -14494,7 +14500,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
@@ -14742,7 +14748,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14760,13 +14766,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14776,13 +14782,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14792,7 +14798,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14806,7 +14812,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15242,7 +15248,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -15352,7 +15358,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15380,7 +15386,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
