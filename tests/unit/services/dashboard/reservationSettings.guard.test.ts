@@ -356,7 +356,7 @@ describe('updateReservationSettings — transactional staff-aware activation gat
     prismaMock.reservation.count.mockResolvedValue(61)
     prismaMock.reservation.findMany.mockResolvedValue([
       { ...cita, product, id: 'r-z', confirmationCode: 'RES-Z', guestName: 'Laura Pérez', customer: null },
-      { ...cita, product, id: 'r-a', confirmationCode: 'RES-A', guestName: null, customer: { firstName: 'Sofía', lastName: null } },
+      { ...cita, product, id: 'r-a', confirmationCode: 'RES-A', guestName: 'Sofi', customer: { firstName: 'Sofía', lastName: null } },
     ] as never)
 
     let failure: unknown

@@ -499,7 +499,7 @@ export async function updateReservationSettings(venueId: string, data: Reservati
           reservations: unstaffedReservations.map(({ product, customer, guestName, ...reservation }) => ({
             ...reservation,
             serviceName: product?.name ?? null,
-            customerName: guestName || [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || null,
+            customerName: [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || guestName || null, // como lo dice la ficha de la cita
           })),
         })
       }

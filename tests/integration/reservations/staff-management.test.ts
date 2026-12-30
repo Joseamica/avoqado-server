@@ -227,12 +227,14 @@ describe('staff-management tenant and atomicity invariants', () => {
   it('accepts an explicit empty mapping and exposes an unambiguous bridge response', async () => {
     await expect(replaceProductStaff(ownVenueId, ownAppointmentProductId, [], staffIds[0])).resolves.toEqual({
       productId: ownAppointmentProductId,
+      requiresStaff: true,
       staffVenueIds: [],
       staff: [],
       explicit: false,
     })
     await expect(getProductStaff(ownVenueId, ownAppointmentProductId)).resolves.toEqual({
       productId: ownAppointmentProductId,
+      requiresStaff: true,
       staffVenueIds: [],
       staff: [],
       explicit: false,
