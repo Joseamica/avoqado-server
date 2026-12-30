@@ -15,6 +15,7 @@ venue y a qué usuario pertenece sin que su sitio de llamada pase nada. Todo viv
 | `socketContext.ts`    | `onWithContext`: reemplazo directo de `socket.on`                         |
 | `venueNames.ts`       | `getVenueName`: cache venueId → **nombre**, síncrono y tolerante a fallos |
 | `preserveContext.ts`  | Envuelve un middleware que rompe el contexto (multer)                     |
+| `contactosTapados.ts` | Tapa teléfonos y correos en la línea ya armada, en todas las salidas      |
 
 ## 🔴 El `venueId` solo no sirve: la línea lleva el NOMBRE
 
@@ -95,10 +96,10 @@ const wrap =
 solo `next()` los deja fuera y el log de cierre —el que la gente busca— pierde el tenant. El contexto se hereda en el momento del
 **registro** del callback, no en el de su ejecución.
 
-**4. El campo explícito del sitio de llamada siempre gana** sobre el ambiental. Quien llama sabe algo que el contexto no.
-🔴 Corolario (7-oct-2026): **no escribas `authContext.venueId` (el del TOKEN) como campo de un log de petición.** `checkPermission` publica
-al contexto el venue de la OPERACIÓN (URL → `x-venue-id` → token) y tu campo explícito lo pisa: la línea sale con el `venueId` de un negocio
-y el `venueName` de otro. Le pasó a `Request End` —ahora lee `getContext()?.venueId` y deja el token de respaldo, fijado en
+**4. El campo explícito del sitio de llamada siempre gana** sobre el ambiental. Quien llama sabe algo que el contexto no. 🔴 Corolario
+(7-oct-2026): **no escribas `authContext.venueId` (el del TOKEN) como campo de un log de petición.** `checkPermission` publica al contexto
+el venue de la OPERACIÓN (URL → `x-venue-id` → token) y tu campo explícito lo pisa: la línea sale con el `venueId` de un negocio y el
+`venueName` de otro. Le pasó a `Request End` —ahora lee `getContext()?.venueId` y deja el token de respaldo, fijado en
 `tests/unit/observability/effectiveVenueContext.test.ts`—; el patrón sigue en dos líneas de error de `checkFeatureAccess.middleware.ts`.
 
 **5. Nada de texto crudo del cliente como campo de log.** El `X-Correlation-ID` entrante pasa por `sanitizeCorrelationId`: acota longitud y
@@ -108,17 +109,22 @@ y se sigue.
 **6. Usa `normalizeEntrypoint`, no la URL cruda.** Sin normalizar, cada id crea su propia etiqueta y la agrupación deja de servir; además el
 query string puede cargar datos personales.
 
-**7. 🔴 Una ruta montada ANTES de `configureCoreMiddlewares` no tiene logger** — es donde vive. Los webhooks (raw body de las firmas)
-se quedaron así sin `X-Correlation-ID` ni `Request End` hasta el 27-sep. Monta `requestLoggerMiddleware` explícito, como
-`/api/v1/webhooks` y `/api/v1/public`. Es seguro repetirlo: el logger usa `req.originalUrl` (dentro de un `app.use('/prefijo', …)`
-Express recorta `req.url`) y no hace nada si ya lo abrió otro más arriba (`req.correlationId`). Un secreto nuevo en un query string
-se agrega a `PARAMS_SENSIBLES`. Prueba contra la app real: `tests/unit/observability/webhookContext.test.ts`. Un webhook no
-trae token con el negocio: se estampa `venueId`/`venueName` en cuanto se conoce el comercio (AngelPay lo hace en la misma búsqueda).
+**6 bis. Ningún teléfono ni correo completo llega al registro** (`hz:aadb4841:D3`). `sinContactos()` va al final de cada salida de
+`config/logger.ts` y deja `ju•••@dominio` y `…78`. 🔴 Un número SIN «+» y sin su palabra al lado («phone», «teléfono», «whatsapp») no lo
+tapa, a propósito: el folio, la serie de la terminal o la referencia del banco miden lo mismo y con ellos se investiga un cobro. Si tu texto
+dice `sent to ${phone}`, pásalo por `telefonoTapado`. Un buscador nuevo de personas en el query string va en `PARAMS_CON_CONTACTO`.
 
-**8. 🔴 El trabajo diferido que CONTINÚA una operación corre con una copia del contexto de ESA operación**, no con el de quien lo
-despierta. Un temporizador hereda el contexto donde se crea: el reingreso de avisos de AngelPay, despertado por la consulta de una
-terminal, logueaba con el correlationId de la terminal y le escribía encima su negocio (27-sep). Captura `getContext()` al programar
-y corre cada vuelta con `runWithContext({ ...capturado }, …)`, o con `runOutsideContext` si no había ninguno (`avisosNoGuardados.ts`).
+**7. 🔴 Una ruta montada ANTES de `configureCoreMiddlewares` no tiene logger** — es donde vive. Los webhooks (raw body de las firmas) se
+quedaron así sin `X-Correlation-ID` ni `Request End` hasta el 27-sep. Monta `requestLoggerMiddleware` explícito, como `/api/v1/webhooks` y
+`/api/v1/public`. Es seguro repetirlo: el logger usa `req.originalUrl` (dentro de un `app.use('/prefijo', …)` Express recorta `req.url`) y
+no hace nada si ya lo abrió otro más arriba (`req.correlationId`). Un secreto nuevo en un query string se agrega a `PARAMS_SENSIBLES`.
+Prueba contra la app real: `tests/unit/observability/webhookContext.test.ts`. Un webhook no trae token con el negocio: se estampa
+`venueId`/`venueName` en cuanto se conoce el comercio (AngelPay lo hace en la misma búsqueda).
+
+**8. 🔴 El trabajo diferido que CONTINÚA una operación corre con una copia del contexto de ESA operación**, no con el de quien lo despierta.
+Un temporizador hereda el contexto donde se crea: el reingreso de avisos de AngelPay, despertado por la consulta de una terminal, logueaba
+con el correlationId de la terminal y le escribía encima su negocio (27-sep). Captura `getContext()` al programar y corre cada vuelta con
+`runWithContext({ ...capturado }, …)`, o con `runOutsideContext` si no había ninguno (`avisosNoGuardados.ts`).
 
 ## Trampas al escribir tests (costaron dos intentos)
 

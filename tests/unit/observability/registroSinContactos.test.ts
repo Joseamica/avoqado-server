@@ -1,0 +1,124 @@
+/**
+ * hz:aadb4841:D3 — El registro del SERVIDOR no guarda completos el teléfono ni el correo de nadie, venga por donde venga, y sigue
+ * sirviendo para investigar: folios, series y referencias se quedan. Se usa el logger DE VERDAD (la suite lo simula).
+ */
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import winston from 'winston'
+import { taparContactos, telefonoTapado } from '@/observability/contactosTapados'
+import { redactUrlSecrets } from '@/middlewares/requestLogger'
+
+const TEL = '5512345678'
+const CORREO = 'juana.perez@example.com'
+
+function loggerDeVerdad(env: Record<string, string>): winston.Logger {
+  const antes = { ...process.env }
+  Object.assign(process.env, { LOG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'registro-')) }, env)
+  let real!: winston.Logger
+  try {
+    jest.isolateModules(() => (real = jest.requireActual('@/config/logger').default))
+  } finally {
+    process.env = antes
+  }
+  return real
+}
+
+const LINEAS: [string, Record<PropertyKey, unknown>][] = [
+  ['correo en el texto', { message: `Password reset email sent successfully to: ${CORREO}` }],
+  ['correo en un campo', { message: 'Email sent', to: CORREO, id: 're_1' }],
+  ['lista de correos', { message: 'Recipients', to: [CORREO, CORREO] }],
+  ['correo en una dirección', { message: `Request End: GET /x?email=${encodeURIComponent(CORREO)} - 200` }],
+  ['teléfono con +', { message: `Ya existe un cliente con el teléfono +52${TEL}` }],
+  ['teléfono con espacios', { message: 'Ya existe un cliente con el teléfono +52 55 1234 5678' }],
+  ['teléfono sin +', { message: `TPV Customer search by phone: ${TEL}` }],
+  ['campo phone', { message: 'Receipt WhatsApp sent via mobile', phone: `52${TEL}` }],
+  ['campo phone numérico', { message: 'x', cliente: { phone: Number(TEL) } }],
+  ['código de un solo uso', { message: `[OTP] send failed for whatsapp:+52${TEL}: x` }],
+  [
+    'dentro de un error',
+    { message: 'falló', error: Object.assign(new Error('x'), { meta: { where: `{ phone: "${TEL}", email: "${CORREO}" }` } }) },
+  ],
+]
+
+describe.each([
+  ['production', { NODE_ENV: 'production' }],
+  ['development', { NODE_ENV: 'development' }],
+  ['development simple', { NODE_ENV: 'development', SIMPLE_LOGGING: 'true' }],
+])('🔴 la bitácora de verdad en %s', (_modo, env) => {
+  it.each(LINEAS)('%s: en ninguna salida queda completo', (_n, campos) => {
+    const real = loggerDeVerdad(env)
+    expect(real.transports.length).toBeGreaterThan(1)
+    for (const t of real.transports) {
+      const info = { level: 'error', [Symbol.for('level')]: 'error', ...campos }
+      const linea = String((t.format!.transform(info as any, t.format!.options) as any)[Symbol.for('message')])
+      expect(linea).toContain(String(campos.message).slice(0, 5))
+      expect(linea.replace(/[ ().-]/g, '')).not.toContain(TEL)
+      expect(linea).not.toMatch(/juana|perez/)
+      if (env.NODE_ENV === 'production') expect(() => JSON.parse(linea)).not.toThrow()
+    }
+    real.close()
+  })
+})
+
+it('queda lo que alcanza para reconocerlo: el dominio y los 2 últimos dígitos', () => {
+  expect(taparContactos(`a ${CORREO}, tel +52${TEL}.`)).toBe('a ju•••@example.com, tel …78.')
+  expect(taparContactos('a@example.com')).toBe('•••@example.com')
+  expect(telefonoTapado(`52${TEL}`)).toBe('…78')
+  expect(telefonoTapado(undefined)).toBe('…')
+})
+
+it.each([
+  ['serie de la terminal', "terminalSerial: 'AVQD-2841548624' serial 2841548624"],
+  ['referencia y autorización', '"referenceNumber":"523412345678","authorizationNumber":"123456"'],
+  ['folio', 'ORD-1767100000000'],
+  ['horas', 'createdAtLocal: 1767100000000, 2026-12-30T08:28:00.000-06:00, GMT+0600'],
+  ['id del número de Meta', 'phoneNumberId: "123456789012345"'],
+  ['cuid', 'cms1qzg6o02jxi32bkm2ta66g'],
+  ['paquete en un stack', 'at /app/node_modules/@prisma/client@6.1.0/runtime/library.js:12:3'],
+  ['importe', 'amount: 1234567.89'],
+  ['ya tapado', 'to: an•••@example.com, phone: …78'],
+])('🔴 lo que sirve para investigar sale idéntico: %s', (_n, linea) => {
+  expect(taparContactos(linea)).toBe(linea)
+})
+
+it('un carácter escapado pegado al correo no rompe el JSON', () => {
+  const linea = JSON.stringify({ a: `\u001bjuana@example.com`, b: `x\njuana@example.com`, c: `\\juana@example.com` })
+  expect(() => JSON.parse(taparContactos(linea))).not.toThrow()
+  expect(taparContactos(linea)).not.toContain('juana')
+})
+
+it('una línea enorme no detiene el servidor', () => {
+  const lineas = ['a'.repeat(1_000_000) + '@', '1'.repeat(1_000_000), 'phone '.repeat(150_000), '+1 '.repeat(300_000), 'a@'.repeat(300_000)]
+  const t0 = performance.now()
+  lineas.forEach(taparContactos)
+  expect(performance.now() - t0).toBeLessThan(2_000)
+})
+
+describe('buscar a una persona: la dirección no guarda a quién', () => {
+  it.each([
+    [`/c?q=${TEL}&limit=20`, '/c?q=…78&limit=20'],
+    ['/c?search=55%201234%205678', '/c?search=…78'],
+    [`/c?q=%2B52${TEL}`, null],
+    [`/c?q=+52${TEL}`, null],
+    [`/c?phone=${TEL}`, '/c?phone=…78'],
+    [`/c?customerPhone=${TEL}`, '/c?customerPhone=…78'],
+    [`/c?filters[phone]=${TEL}`, null],
+    ['/c?q=551234567', '/c?q=…67'],
+    ['/c?q=juana.perez%40gm', null],
+    [`/c?email=${encodeURIComponent(CORREO)}`, null],
+    [`/c?q=latte&q=${TEL}`, null],
+  ])('%s', (url, esperado) => {
+    const sale = redactUrlSecrets(url)
+    if (esperado) expect(sale).toBe(esperado)
+    expect(sale).not.toMatch(/1234567|juana|perez/)
+  })
+
+  it.each([
+    '/c?q=latte&page=2',
+    '/c?search=ORD-1767100000000',
+    '/c?q=1042',
+    '/c?q=7501234567890',
+    '/c?startDate=2026-12-01&endDate=2026-12-30',
+  ])('se queda igual: %s', url => expect(redactUrlSecrets(url)).toBe(url))
+})

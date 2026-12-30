@@ -37,6 +37,7 @@ import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
+import { telefonoTapado } from '../../observability/contactosTapados'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing, maximoALaVez } from './reservationAvailability.service'
@@ -2913,7 +2914,7 @@ export async function rescheduleReservation(
             message: [fin.nota, data.customMessage?.trim()].filter(Boolean).join(' ') || undefined,
           })
           notificationSentVia = 'whatsapp'
-          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${phone}`)
+          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${telefonoTapado(phone)}`)
           break
         } catch (err) {
           logger.error(`❌ [RESERVATION] WhatsApp reschedule failed for ${rescheduled.confirmationCode}: ${(err as Error).message}`)

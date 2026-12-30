@@ -5,6 +5,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from '../observability/corre
 import { parseVersionCode } from '../utils/appHeaders'
 import { ipDelCliente } from '../utils/clientIp'
 import { normalizeEntrypoint, redactPathSecrets } from '../observability/entrypoint'
+import { taparBusqueda } from '../observability/contactosTapados'
 
 /** Parámetros de query cuyo VALOR nunca puede llegar a un log. */
 const PARAMS_SENSIBLES = new Set([
@@ -28,6 +29,9 @@ const PARAMS_SENSIBLES = new Set([
   'invitationtoken', // 🔴 el código de una invitación (`GET /auth/google/url?invitationToken=`): con él se llena su formulario (hz:77148fd2:D2)
   'salida', // el código de una reserva (`GET /ordering/menu?salida=`), tapado como en `/ordering/salida/:codigo` (hz:a5bfc2b4:D1)
 ])
+
+/** Donde se busca a una persona: `?q=5512345678`. Sólo se tapa el teléfono o el correo; «latte» o un folio se siguen leyendo. */
+const PARAMS_CON_CONTACTO = /^(q|query|search|term|buscar|busqueda)$|phone|tel[eé]fono|celular|e-?mail|correo/i
 
 /**
  * Redacta credenciales del query string, dejando el resto de la URL legible.
@@ -55,9 +59,22 @@ export function redactUrlSecrets(url: string): string {
       if (PARAMS_SENSIBLES.has(clave.toLowerCase())) {
         params.set(clave, '[redactado]')
         tocado = true
+      } else if (PARAMS_CON_CONTACTO.test(clave)) {
+        const valor = params.getAll(clave).join(',')
+        const tapado = taparBusqueda(valor)
+        if (tapado !== valor) {
+          params.set(clave, tapado)
+          tocado = true
+        }
       }
     }
-    return tocado ? `${ruta}?${params.toString()}` : `${ruta}?${query}`
+    // «…» y «•» se dejan legibles: `q=…78`, no `q=%E2%80%A678`.
+    const legible = () =>
+      params
+        .toString()
+        .replace(/%E2%80%A6/g, '…')
+        .replace(/%E2%80%A2/g, '•')
+    return tocado ? `${ruta}?${legible()}` : `${ruta}?${query}`
   } catch {
     return `${ruta}?[query-redactada]`
   }
