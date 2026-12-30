@@ -73,6 +73,7 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
     label: 'Propinas',
     beneficio: 'La propina se registra por mesero y sale sola en el corte, sin repartirla a mano al cierre.',
   },
+  // El kiosko de autoservicio se queda aunque todavía no exista: se construye después, no se quita (founder, 30-dic-2026): hz:957077e6:D1.
   kiosko: {
     label: 'Kiosko de autoservicio',
     beneficio: 'El cliente ordena y paga solo en la pantalla; tu gente atiende en vez de capturar.',
@@ -91,6 +92,7 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
   },
   delivery: {
     label: 'Apps de delivery',
+    // Anunciar Uber Eats y DiDi se queda aunque todavía no exista: se construye después, no se quita (founder, 30-dic-2026): hz:957077e6:D1.
     beneficio: 'Rappi, Uber Eats y DiDi Food entran al mismo lugar vía Deliverect; dejas de capturar la orden dos veces.',
   },
   lealtad: {
