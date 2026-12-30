@@ -12,7 +12,7 @@ import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, type OrdenParaIva, type RenglonParaIva } from './ivaDeOrden'
 import { esDevolucionASaldoAFavor, paymentInFiscalScope, metodoParaAlcanceFiscal } from './fiscalScope'
 import { generateCogsPolicyForVenue } from './cogs.service'
-import { devolucionesDeMercadoPago, ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
+import { ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
 import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } from './exclusionContable'
 import logger from '../../config/logger'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
@@ -249,6 +249,34 @@ export function esPendienteDeRevisionContable(p: {
   return (p.order?.items ?? []).some(it => !!it.giftCardId)
 }
 
+/** hz:42319dbd:D2: de estas devoluciones, las de un cobro de Mercado Pago (devolución → cobro), y cuáles de esos cobros tienen su póliza de venta. */
+async function cobrosDeMercadoPagoEnElLibro(
+  venueId: string,
+  { organizationId, rfc }: { organizationId: string; rfc: string },
+  processorDataDe: Map<string, unknown>,
+): Promise<{ cobroDe: Map<string, string>; enElLibro: Set<string> }> {
+  const originales = [...processorDataDe].flatMap(([id, pd]) => {
+    const original = (pd as { originalPaymentId?: unknown } | null)?.originalPaymentId
+    return typeof original === 'string' ? [[id, original] as const] : []
+  })
+  if (originales.length === 0) return { cobroDe: new Map(), enElLibro: new Set() }
+  const deMp = await prisma.payment.findMany({
+    where: { venueId, id: { in: originales.map(([, original]) => original) }, processor: 'mercadopago' },
+    select: { id: true },
+    take: originales.length,
+    orderBy: { id: 'asc' },
+  })
+  if (deMp.length === 0) return { cobroDe: new Map(), enElLibro: new Set() }
+  const polizas = await prisma.journalEntry.findMany({
+    where: { organizationId, rfc, status: 'POSTED', idempotencyKey: { in: deMp.map(c => `pay:${c.id}:v1`) } },
+    select: { sourceId: true },
+    take: deMp.length,
+    orderBy: { id: 'asc' },
+  })
+  const ids = new Set(deMp.map(c => c.id))
+  return { cobroDe: new Map(originales.filter(([, original]) => ids.has(original))), enElLibro: new Set(polizas.map(e => e.sourceId!)) }
+}
+
 /**
  * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local, y anula con su espejo las ya escritas
  * de un pedido que se canceló después (D15). Idempotente: re-correr no duplica. Si falta algún mapeo, no postea y lo reporta.
@@ -384,7 +412,7 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
-    const deMercadoPago = await devolucionesDeMercadoPago(venueId, scope, processorDataDeAjustes)
+    const { cobroDe, enElLibro } = await cobrosDeMercadoPagoEnElLibro(venueId, scope, processorDataDeAjustes)
 
     const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
     for (const p of eligible) {
@@ -403,10 +431,7 @@ export async function generatePoliciesForVenue(
       }
       // Alcance fiscal configurable: merchant excluido o efectivo sin opt-in → no se postea a los libros
       // (el gerencial lo sigue mostrando). Mismo predicado que el read-model de ingresos.
-      const merchantFlag =
-        p.merchantAccount?.fiscalConfig?.includeInAccounting ??
-        p.ecommerceMerchant?.fiscalConfig?.includeInAccounting ??
-        deMercadoPago.get(p.id)
+      const merchantFlag = p.merchantAccount?.fiscalConfig?.includeInAccounting ?? p.ecommerceMerchant?.fiscalConfig?.includeInAccounting
       // Una devolución es type=REFUND O cualquier pago con monto NEGATIVO (voids/ajustes legacy que el
       // read-model de ingresos también resta). Enrutar por SIGNO evita contar un negativo como venta positiva.
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
@@ -437,8 +462,17 @@ export async function generatePoliciesForVenue(
         if (comision === 'SIN_CALCULAR') base.costoSinCalcular++
         continue
       }
+      // hz:42319dbd:D2: la comisión que regresó Mercado Pago sólo se revierte si el libro la había cargado con la venta. Si la venta no está
+      // (comercio excluido, mes cerrado sin ella), la póliza de la devolución sale sin comisión, como antes de D2.
+      const cobroMp = cobroDe.get(p.id)
+      const sinComision = cobroMp !== undefined && !enElLibro.has(cobroMp)
       const built = isRefund
-        ? buildRefundLines(p, acct, processorDataDeAjustes.get(p.id), deMercadoPago.has(p.id))
+        ? buildRefundLines(
+            sinComision ? { ...p, feeAmount: new Prisma.Decimal(0) } : p,
+            acct,
+            processorDataDeAjustes.get(p.id),
+            cobroMp !== undefined,
+          )
         : buildSaleLines(p, acct)
       if (!built) {
         base.skipped++ // anomalía no balanceable (ej. comisión > cobro)
@@ -461,6 +495,7 @@ export async function generatePoliciesForVenue(
         { staffId: opts.actorStaffId ?? null },
       )
       base.posted++
+      if (!isRefund) enElLibro.add(p.id) // su devolución puede venir en esta misma página
     }
 
     if (payments.length < pageSize) break

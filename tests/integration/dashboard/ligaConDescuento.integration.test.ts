@@ -9,6 +9,7 @@
  *   --runTestsByPath tests/integration/dashboard/ligaConDescuento.integration.test.ts --ci
  */
 import { Prisma } from '@prisma/client'
+import { subMonths } from 'date-fns'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
@@ -24,7 +25,6 @@ import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.s
 import { issueRefund, type AbonarSaldoAFavor } from '@/services/dashboard/refund.dashboard.service'
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
-import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { seedDefaultMappings } from '@/services/fiscal/accountMapping.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
@@ -577,22 +577,29 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
     })
 
-    it('🔴 un comercio fuera de la contabilidad: ni su venta ni su devolución entran, aunque sólo se devuelva la propina (Codex r2 #1)', async () => {
-      await prisma.merchantFiscalConfig.updateMany({ where: { ecommerceMerchantId: w.canal }, data: { includeInAccounting: false } })
+    const incluir = (includeInAccounting: boolean) =>
+      prisma.merchantFiscalConfig.updateMany({ where: { ecommerceMerchantId: w.canal }, data: { includeInAccounting } })
+
+    it('🔴 la venta no está en el libro (comercio excluido, luego incluido con el mes cerrado): devolver no inventa comisión (Codex r2 #1, r4 #1)', async () => {
+      await incluir(false)
       const cobro = await pagada('mercadopago')
       await devolver(cobro.id, 5000, { tipRefundCents: 5000 })
+      // Que esa devolución entre sin su venta es de antes (hz:42319dbd:D4): sale igual que antes de D2, sin tocar el resultado.
+      const sinSuVenta = { 'Bancos nacionales': -5000, 'Otros acreedores diversos a corto plazo': 5000 }
+      expect((await saldosDelLibro()).saldos).toEqual(sinSuVenta)
+
+      await prisma.payment.update({ where: { id: cobro.id }, data: { createdAt: subMonths(new Date(), 1) } })
+      await incluir(true)
       await devolver(cobro.id, 11600, { tipRefundCents: 0 })
-      expect(await saldosDelLibro()).toEqual({ movimientos: 0, saldos: {} })
-      const hoy = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM-dd')
-      const { fiscalRevenue, revenue } = await getIncomeStatement(m.venueId, { from: hoy, to: hoy })
-      expect(fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0 })
-      expect(revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 11600 })
+      const { saldos } = await saldosDelLibro()
+      expect(saldos).not.toHaveProperty('Comisiones bancarias')
+      expect(saldos['Bancos nacionales']).toBe(-16600)
     })
 
     it('🔴 el dueño excluye el comercio con la venta ya en el libro: su devolución entra y la anula (Codex r3 #2)', async () => {
       const cobro = await pagada('mercadopago')
       expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218 })
-      await prisma.merchantFiscalConfig.updateMany({ where: { ecommerceMerchantId: w.canal }, data: { includeInAccounting: false } })
+      await incluir(false)
       await devolver(cobro.id, 105000)
       const { saldos } = await saldosDelLibro()
       expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
