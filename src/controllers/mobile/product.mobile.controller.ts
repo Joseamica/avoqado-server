@@ -402,6 +402,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     if (req.body?.priceType === 'VARIABLE') {
       return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
     }
+    if (req.body?.name !== undefined && !String(req.body.name ?? '').trim()) {
+      return res.status(400).json({ success: false, message: 'El nombre del producto es obligatorio' })
+    }
 
     // Verify the product belongs to this venue and is not deleted
     const existing = await prisma.product.findFirst({

@@ -6,6 +6,7 @@
 
 import { z } from 'zod'
 import { OnboardingType, ProductType } from '@prisma/client'
+import { nombreDeProducto } from './dashboard/menu.schema'
 import { zTimezone } from '@/utils/sanitizeTimezone'
 import { optionalLaunchCampaignCode, optionalHybridOfferSlug, optionalLigaDelPlan, utmSchema, optionalReferrer } from './acquisition.schema'
 
@@ -131,7 +132,7 @@ export const UpdateStep4Schema = z.object({
     products: z
       .array(
         z.object({
-          name: z.string().min(1, 'El nombre del producto es obligatorio'),
+          name: nombreDeProducto,
           sku: z.string().min(1, 'El SKU del producto es obligatorio'),
           gtin: z.string().max(14).optional(),
           description: z.string().optional(),

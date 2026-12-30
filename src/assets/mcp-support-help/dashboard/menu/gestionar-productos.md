@@ -31,6 +31,9 @@ keywords:
   - cambiar el precio de un producto
   - este producto cambió mientras se guardaba
   - no sabemos si se guardó el producto
+  - sólo puedes ver este producto
+  - no me deja editar un producto
+  - descartar cambios
   - quitar un producto de la venta
   - producto inactivo
   - en el panel dice agotado
@@ -77,7 +80,11 @@ Si dos personas editan el mismo producto, cada una guarda sólo lo que cambió.
 
 ### No me deja cambiarlo
 
-Si no puedes editar, tu rol puede no tener permiso de menú. Pídeselo al dueño o a un administrador.
+Si no puedes editar, tu rol puede no tener permiso de menú. Pídeselo al dueño o a un administrador. En ese caso, al abrir el producto dice arriba «Sólo puedes ver este producto».
+
+### Al cerrar pregunta «¿Descartar cambios?»
+
+Cambiaste algo y no lo has guardado. Toca **Seguir editando** y luego **Guardar** para no perderlo. Si tocas **Descartar**, el producto se queda como estaba.
 
 ### Tiene tallas, colores u otras variantes
 

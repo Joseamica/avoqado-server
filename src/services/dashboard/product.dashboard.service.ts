@@ -5,6 +5,7 @@ import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.ser
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { logAction } from './activity-log.service'
+import { NOMBRE_DE_PRODUCTO_OBLIGATORIO } from '../../schemas/dashboard/menu.schema'
 import { resolverMarca } from '../menus/marcaDelProducto'
 import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.service'
 import {
@@ -204,6 +205,9 @@ const _NO_INVENTORY_TYPES: ProductType[] = ['SERVICE', 'APPOINTMENTS_SERVICE', '
  * Validate product data based on its type (Square-aligned rules)
  */
 function validateProductByType(data: CreateProductDto | UpdateProductDto, _isUpdate: boolean = false): void {
+  // Aquí y no sólo en el esquema: la IA conectada y las altas por lote entran directo al servicio.
+  if (data.name !== undefined && !data.name.trim()) throw new BadRequestError(NOMBRE_DE_PRODUCTO_OBLIGATORIO)
+
   const type = data.type
 
   if (!type) return // Type not being changed in update
