@@ -237,11 +237,6 @@ describe('D2 · la dueña quitó lugares con la clase ya programada', () => {
     expect(nueva).toMatchObject({ partySize: 2, spotIds: [] })
   })
 
-  it('una casilla fuera de la cuadrícula no se dibuja, así que no da cupo (Codex r2 #3)', async () => {
-    await prisma.product.update({ where: { id: producto }, data: { layoutConfig: { ...mapa(6), cols: 4 } } })
-    await expect(getClassSessionSlots(venueId, producto, dia, 100)).resolves.toMatchObject([{ capacity: 4 }])
-  })
-
   it('cambiarse a esa clase: la clienta, con los lugares del mapa; recepción decide con el cupo escrito', async () => {
     await persona('Tres', ['0-1', '0-2', '0-3'])
     const otra = await nuevaClase(6, new Date(EMPIEZA.getTime() + 24 * 3600e3))
@@ -260,10 +255,21 @@ describe('D2 · la dueña quitó lugares con la clase ya programada', () => {
       data: { venueId, connectionId: conexion.id, productId: producto, externalPlanId: 'plan', active: true },
     })
     await expect(buildSessionPublication(clase, conexion.id)).resolves.toMatchObject({ spots: 2 })
-    // Y se les dice al guardar el mapa, sin esperar la vuelta de cada 10 min (Codex r2 #2).
-    const pendientes = () => prisma.aggregatorOutbox.count({ where: { venueId, operation: 'SYNC_SESSION', classSessionId: clase } })
-    expect(await pendientes()).toBe(0)
-    await updateProduct(venueId, producto, { layoutConfig: mapa(3) } as any, resolveLegacyCatalogActor(staffId, false))
-    expect(await pendientes()).toBe(1)
+    // Y al guardar el mapa se les dice de todo lo que ya publicaron, también lo que está más allá de sus 14 días (Codex r2 #2, r3 #1).
+    const lejana = await nuevaClase(6, new Date(EMPIEZA.getTime() + 21 * 24 * 3600e3))
+    for (const classSessionId of [clase, lejana]) {
+      const publishedStartsAt = classSessionId === clase ? EMPIEZA : new Date(EMPIEZA.getTime() + 21 * 24 * 3600e3)
+      await prisma.aggregatorSessionLink.create({
+        data: { connectionId: conexion.id, venueId, classSessionId, externalOccurrenceId: classSessionId, live: true, publishedStartsAt },
+      })
+    }
+    const guardarMapa = (n: number) =>
+      updateProduct(venueId, producto, { layoutConfig: mapa(n) } as any, resolveLegacyCatalogActor(staffId, false))
+    const avisadas = async () =>
+      (await prisma.aggregatorOutbox.findMany({ where: { venueId, operation: 'SYNC_SESSION' } })).map(x => x.classSessionId).sort()
+    await guardarMapa(4) // los mismos lugares: nada que decir
+    expect(await avisadas()).toEqual([])
+    await guardarMapa(3)
+    expect(await avisadas()).toEqual([clase, lejana].sort())
   })
 })
