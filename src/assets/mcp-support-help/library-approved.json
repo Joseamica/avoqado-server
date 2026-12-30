@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "c64d4aea3aa0fe186d1df274fe8d8d72d071bb9b6cc427df9a8ec8f9a0400cf1",
+      "sha256": "4f7acf5d96b18104305e1016f59cf593313433d8f543e9c39bcfcc88d001cd03",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1448,7 +1448,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "b67a72d2f51b55f770a908e3657b56577cb13abd519c1c2803acaf468e20ff15",
+      "sha256": "2ad162530f648fc29133ceca032bc3fcdbbba74d1c05354beb3792648e8005d8",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1792,6 +1792,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-lugar-en-una-clase": {
+      "sha256": "3624d77b19d7454189a9244875c79735db2b980ce352df3af26bc6f5f4c76c95",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
       "sha256": "5da6ca79535eafb394085274251e23554f1fad24e2968165efe8d15ce3776ae0",
       "requiredPermissions": [
@@ -1861,7 +1870,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/lista-de-una-clase": {
-      "sha256": "b0ca4b54d75e3e6c454d47fbf74e3d57459f4f6222d01b744b410fad1e540503",
+      "sha256": "f50cffd774873ae7b9a93a0b9871fbe7a6f4c15643b04d26ff21833a43498ab6",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2197,6 +2206,12 @@
     },
     "tpv/cobro/tarjeta-no-pasa-nexgo": {
       "sha256": "444c2c9b7554e598dcd0b45b4f8de0dd0a5efea01a546a000a921801cb510da9",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
+    "tpv/cobro/tarjeta-no-pasa-pax": {
+      "sha256": "994638489e1b169811e74a0d359c9da718e8da16da63d82b3cc2a94c211a31c7",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -3079,7 +3094,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "da540902a30df1e7faf15d4500a343f9fc0e987b51fc4b4e7679de4af5a76db9",
+      "sha256": "6aef97cfe73f72ebc40a0958cb6e1595db08676f52f038f7de433c668a761d35",
       "requiredPermissions": [
         "reservations:update"
       ],

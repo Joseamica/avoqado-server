@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4",
+  "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443",
   "version": "develop (sin publicar; hz:99e19f75:D2)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1202,
+      "linea": 1232,
       "cita": "title: term('menu'),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 364,
+      "linea": 366,
       "cita": "{ title: t('menu:menumaker.nav.services'), url: 'menumaker/services', permission: 'menu:read' },"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/menu.json",
-      "linea": 863,
+      "linea": 872,
       "cita": "\"new\": \"Crear servicio\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/menu.json",
-      "linea": 881,
+      "linea": 890,
       "cita": "\"serviceTitle\": \"Servicio con cita\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/menu.json",
-      "linea": 883,
+      "linea": 892,
       "cita": "\"classTitle\": \"Clase / Taller\","
     },
     {
@@ -79,61 +79,61 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 357,
+      "linea": 436,
       "cita": "<Label htmlFor=\"name\">{t('services.form.nameLabel')} *</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 889,
+      "linea": 898,
       "cita": "\"nameLabel\": \"Nombre\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 371,
+      "linea": 451,
       "cita": "<Label htmlFor=\"price\">{t('services.form.priceLabel')} *</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 895,
+      "linea": 904,
       "cita": "\"priceLabel\": \"Precio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 669,
+      "linea": 752,
       "cita": "<Label>{t('services.form.categoryLabel')} *</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 909,
+      "linea": 918,
       "cita": "\"categoryLabel\": \"Categoría\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 697,
+      "linea": 781,
       "cita": "createNewLabel={term => `${term} (${t('services.form.createCategory', { defaultValue: 'Crear categoría' })})`}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 920,
+      "linea": 929,
       "cita": "\"createCategory\": \"Crear categoría\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 389,
+      "linea": 469,
       "cita": "<p className=\"text-xs text-muted-foreground\">{t('services.form.priceHelp')}</p>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 897,
+      "linea": 906,
       "cita": "\"priceHelp\": \"Pon 0 si es gratis.\","
     },
     {
@@ -145,31 +145,31 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 877,
+      "linea": 886,
       "cita": "\"free\": \"Gratis\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 325,
+      "linea": 394,
       "cita": "{isSaving ? t('services.form.saving') : mode === 'edit' ? tCommon('save') : tCommon('create')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 116,
+      "linea": 132,
       "cita": "\"create\": \"Crear\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 225,
+      "linea": 305,
       "cita": "title: t('services.toasts.created'),"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 931,
+      "linea": 949,
       "cita": "\"created\": \"Servicio creado\","
     },
     {
@@ -193,19 +193,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/common.json",
-      "linea": 48,
+      "linea": 59,
       "cita": "\"save\": \"Guardar\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 271,
+      "linea": 335,
       "cita": "toast({ title: t('services.toasts.saved') })"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 937,
+      "linea": 955,
       "cita": "\"saved\": \"Cambios guardados\","
     }
   ],
@@ -213,7 +213,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 215
+      "linea": 219
     },
     {
       "permiso": "menu:create",
@@ -242,7 +242,7 @@
     {
       "ruta": "Antes: crear llama a inventory/wizard/complete",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 218
+      "linea": 298
     },
     {
       "ruta": "Antes: crear un servicio no pide la función de inventario; el SERVIDOR sólo pide INVENTORY_TRACKING si el alta lleva receta",
@@ -252,27 +252,27 @@
     {
       "ruta": "Antes: el alta de un servicio va siempre sin inventario",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 216
+      "linea": 296
     },
     {
       "ruta": "Antes: editar llama a PUT products (sin ese candado)",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 263
+      "linea": 327
     },
     {
       "ruta": "Antes: «(Crear categoría)» sale también al editar (sin revisar el modo) y crea la categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 91
+      "linea": 145
     },
     {
       "ruta": "Antes: la opción sale cuando lo escrito no coincide con una categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 691
+      "linea": 775
     },
     {
       "ruta": "Problema: regla del nombre",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 362
+      "linea": 441
     },
     {
       "ruta": "Problema: texto del nombre",
@@ -282,67 +282,67 @@
     {
       "ruta": "Problema: regla del precio (hz:99e19f75:D2: 0 vale)",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 384
+      "linea": 464
     },
     {
       "ruta": "Problema: texto del precio vacío",
       "archivo": "src/locales/es/menu.json",
-      "linea": 578
+      "linea": 576
     },
     {
       "ruta": "Problema: regla de la categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 673
+      "linea": 756
     },
     {
       "ruta": "Problema: texto de la categoría",
       "archivo": "src/locales/es/menu.json",
-      "linea": 609
+      "linea": 607
     },
     {
-      "ruta": "Problema: el error de crear no trae la razón",
+      "ruta": "Problema: el error de crear trae la razón del SERVIDOR; sin ella, el texto general",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 235
+      "linea": 315
     },
     {
       "ruta": "Problema: texto del error",
       "archivo": "src/locales/es/menu.json",
-      "linea": 938
+      "linea": 956
     },
     {
       "ruta": "T11-10: el panel reintenta sola una petición tras un error de red sólo si se puede repetir sin duplicar (D6); crear no se repite solo",
       "archivo": "src/api.ts",
-      "linea": 197
+      "linea": 234
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 199
+      "linea": 236
     },
     {
       "ruta": "T11-10: el error al crear o guardar",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 278
+      "linea": 346
     },
     {
       "ruta": "T11-12: crear un servicio es un POST sin llave; el servidor acepta dos iguales",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 197
+      "linea": 277
     },
     {
       "ruta": "D5: el ajuste en la ficha del servicio",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 599
+      "linea": 682
     },
     {
       "ruta": "D5: texto del ajuste",
       "archivo": "src/locales/es/menu.json",
-      "linea": 638
+      "linea": 635
     },
     {
       "ruta": "D5: al apagarlo, aviso de paquetes que dejan de venderse",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 601
+      "linea": 684
     },
     {
       "ruta": "D5: nombra los paquetes activos que la incluyen",
@@ -417,7 +417,7 @@
     {
       "ruta": "hz:99e19f75:D2: texto del precio negativo",
       "archivo": "src/locales/es/menu.json",
-      "linea": 898
+      "linea": 907
     },
     {
       "ruta": "hz:99e19f75:D2: si todo es gratis, la llegada no abre cuenta",
@@ -427,32 +427,32 @@
     {
       "ruta": "Paso 4 (hz:0adff0ce:D9): «Disponible» viaja al crear",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 206
+      "linea": 286
     },
     {
       "ruta": "Paso 4 (hz:0adff0ce:D9): texto «Disponible»",
       "archivo": "src/locales/es/menu.json",
-      "linea": 908
+      "linea": 917
     },
     {
       "ruta": "Problema (hz:0adff0ce:D9): uno apagado no queda elegido en la cita",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 230
+      "linea": 310
     },
     {
       "ruta": "Problema (hz:0adff0ce:D12): el tiempo de limpieza, de 0 a 240",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 445
+      "linea": 525
     },
     {
       "ruta": "Problema (hz:0adff0ce:D12): texto del campo",
       "archivo": "src/locales/es/menu.json",
-      "linea": 923
+      "linea": 932
     },
     {
       "ruta": "Problema (hz:0adff0ce:D12): al cliente se le enseña la hora en que termina su servicio",
       "archivo": "src/locales/es/menu.json",
-      "linea": 928
+      "linea": 937
     },
     {
       "ruta": "Problema (hz:bea1acdf:D4): la página de reservas enseña citas y clases, nunca un boleto de evento",
@@ -468,6 +468,16 @@
       "ruta": "Problema (hz:3558a552:D6): un lugar del mapa con reservas próximas no se quita sin decir de quién es",
       "archivo": "avoqado-server/src/services/reservation/lugaresReservados.ts",
       "linea": 50
+    },
+    {
+      "ruta": "Problema (hz:02940462:D1): darles otro lugar antes de guardar",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 988
+    },
+    {
+      "ruta": "Problema (hz:02940462:D2): en línea se ofrecen a lo más los lugares del mapa",
+      "archivo": "avoqado-server/src/services/reservation/classBooking.service.ts",
+      "linea": 51
     }
   ],
   "aparato": {

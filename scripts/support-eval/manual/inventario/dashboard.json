@@ -6920,6 +6920,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/reservations/calendar/cambiar-lugar-en-una-clase",
+      "tipo": "accion",
+      "nombre": "Cambiar lugar (al abrir una clase con mapa)",
+      "origen": "src/pages/Reservations/components/EditClassSessionDialog.tsx:593",
+      "quienLaVe": "Quien tiene reservations:update, si la clase tiene mapa de lugares.",
+      "paginas": ["dashboard/reservaciones/cambiar-lugar-en-una-clase"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/calendar/descargar-lista-de-una-clase",
       "tipo": "accion",
       "nombre": "Descargar lista (al abrir una clase)",

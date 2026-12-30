@@ -500,7 +500,6 @@
     "fuera dashboard ruta:venue/bancos/spei: dashboard/bancos/enviar-spei (NO PROBADO EN NAVEGADOR)",
     "fuera tpv accion:nav:AngelPayPayment/confirmar-con-codigo-de-supervisor: tpv/cobro/cobro-sin-confirmar-nexgo (NO PROBADO EN APARATO)",
     "fuera tpv accion:nav:AngelPayPayment/declarar-cliente-no-presento-tarjeta: tpv/cobro/cobro-sin-confirmar-nexgo (NO PROBADO EN APARATO)",
-    "fuera tpv accion:nav:Payment/reintentar: tpv/cobro/tarjeta-no-pasa-pax (NO PROBADO EN APARATO)",
     "tpv accion:nav:AngelPayPayment/calificar: sin página",
     "tpv accion:nav:AngelPayPayment/cobrar-con-cripto: sin página",
     "tpv accion:nav:Checkout/agregar-impuesto: sin página",
