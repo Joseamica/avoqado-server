@@ -17,6 +17,7 @@ export async function cobradoEnLosOriginales(
   const originales = await prisma.payment.findMany({
     where: { venueId, id: { in: ids } },
     select: { id: true, amount: true, tipAmount: true },
+    take: ids.length,
   })
   return new Map(originales.map(o => [o.id, Number(o.amount) + Number(o.tipAmount)]))
 }
