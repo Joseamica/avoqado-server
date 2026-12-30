@@ -88,6 +88,8 @@ const recipeLineQuantity = () =>
       message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
     })
     .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
+    // Como queda en la base: con 0.0015 se guardaba 0.002 y el costo era el de 0.0015 (hz:2cf27d4c:D3).
+    .transform(quantity => new Decimal(quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toNumber())
 
 // ==========================================
 // RAW MATERIAL SCHEMAS
@@ -359,29 +361,31 @@ export const UpdateRecipeSchema = z.object({
     venueId: z.string().cuid(),
     productId: cuidLikeId(),
   }),
-  body: z.object({
-    portionYield: z.number().int().positive().optional(),
-    // .nullish() (= .optional().nullable()) so the dashboard can send null for
-    // empty time fields. CreateRecipeSchema already does this; UpdateRecipeSchema
-    // didn't and rejected legitimate "I cleared the field" submissions.
-    prepTime: z.number().int().positive().nullish(),
-    cookTime: z.number().int().positive().nullish(),
-    notes: z.string().nullish(),
-    lines: z
-      .array(
-        z.object({
-          rawMaterialId: cuidLikeId(),
-          quantity: recipeLineQuantity(),
-          unit: z.nativeEnum(Unit),
-          isOptional: z.boolean().default(false),
-          substituteNotes: z.string().nullish(), // Accept null, undefined, or string
-          ...ingredienteVariable,
-        }),
-      )
-      .optional(),
-    // La cantidad de UN ingrediente que ya está, junto con lo de arriba y sin mandar los demás. `unit`: en la que se escribió; si ya es otra, 409.
-    lineQuantity: z.object({ rawMaterialId: cuidLikeId(), unit: z.nativeEnum(Unit), quantity: recipeLineQuantity() }).optional(),
-  }),
+  body: z
+    .object({
+      portionYield: z.number().int().positive().optional(),
+      // .nullish() (= .optional().nullable()) so the dashboard can send null for
+      // empty time fields. CreateRecipeSchema already does this; UpdateRecipeSchema
+      // didn't and rejected legitimate "I cleared the field" submissions.
+      prepTime: z.number().int().positive().nullish(),
+      cookTime: z.number().int().positive().nullish(),
+      notes: z.string().nullish(),
+      lines: z
+        .array(
+          z.object({
+            rawMaterialId: cuidLikeId(),
+            quantity: recipeLineQuantity(),
+            unit: z.nativeEnum(Unit),
+            isOptional: z.boolean().default(false),
+            substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+            ...ingredienteVariable,
+          }),
+        )
+        .optional(),
+      // La cantidad de UN ingrediente que ya está, junto con lo de arriba y sin mandar los demás. `unit`: en la que se escribió; si ya es otra, 409.
+      lineQuantity: z.object({ rawMaterialId: cuidLikeId(), unit: z.nativeEnum(Unit), quantity: recipeLineQuantity() }).optional(),
+    })
+    .refine(b => !(b.lines && b.lineQuantity), { message: 'Manda la lista completa de ingredientes o la cantidad de uno, no las dos' }),
 })
 
 export const AddRecipeLineSchema = z.object({

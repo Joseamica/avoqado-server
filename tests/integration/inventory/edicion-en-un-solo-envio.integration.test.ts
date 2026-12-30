@@ -291,9 +291,28 @@ describe('«Editar Receta» guarda lo que cambió y la cantidad con el lápiz ab
   it('🔴 las porciones y la cantidad en una, con su costo; los demás ingredientes y las notas no se tocan', async () => {
     const c = await conDos()
     const antes = (await c.receta())!
+    jest.mocked(logAction).mockClear()
     await c.editar({ portionYield: 2, lineQuantity: c.kilos(c.cafe, 0.05) })
     expect(await c.receta()).toEqual({ ...antes, portionYield: 2, lines: [{ ...antes.lines[0], quantity: 0.05 }, antes.lines[1]] })
     expect(await c.costo()).toBe(6) // (0.05 + 0.01) kg × $200 ÷ 2 porciones
+    // La bitácora dice el costo que quedó, no el de antes de cambiar las porciones (Codex un envío r9 #3).
+    const bitacora = jest.mocked(logAction).mock.calls.map(([x]) => x)
+    expect(bitacora.map(x => x.action)).toEqual(['RECIPE_LINE_UPDATED', 'RECIPE_UPDATED'])
+    expect(bitacora[0].data).toMatchObject({ oldCostPerServing: 4, newCostPerServing: 5 })
+  })
+
+  it('🔴 más de tres decimales: el costo es el de la cantidad que queda guardada (Codex un envío r9 #1)', async () => {
+    const c = await conDos()
+    await c.editar({ lineQuantity: c.kilos(c.cafe, 0.0015) })
+    expect((await c.receta())!.lines.map(l => l.quantity)).toEqual([0.002, 0.01])
+    expect(await c.costo()).toBe(2.4) // (0.002 + 0.01) kg × $200
+  })
+
+  it('🔴 lo que con las porciones nuevas sí cabe, entra; y la lista completa junto con una cantidad suelta, no (Codex un envío r9 #4 y #5)', async () => {
+    const c = await conDos()
+    await c.editar({ portionYield: 10, lineQuantity: c.kilos(c.cafe, 5000) }) // $1,000,000 entre una porción no cabría
+    expect(await c.costo()).toBeCloseTo(100000.2)
+    await expect(c.editar({ lines: [c.linea(c.cafe, 0.02)], lineQuantity: c.kilos(c.cafe, 0.05) })).rejects.toThrow()
   })
 
   it('🔴 sólo la cantidad: queda en la bitácora de cuánto a cuánto', async () => {

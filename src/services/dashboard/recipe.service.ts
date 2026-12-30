@@ -354,6 +354,7 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
         productId,
         line => line.rawMaterialId === lineQuantity.rawMaterialId && line.unit === lineQuantity.unit,
         { quantity: lineQuantity.quantity },
+        cambios.portionYield,
       ))
     if (renglon === null) {
       throw new AppError(
@@ -641,13 +642,14 @@ export async function updateRecipeLine(venueId: string, productId: string, recip
 
 type CambioDeRenglon = { quantity?: number; unit?: string; isOptional?: boolean; substituteNotes?: string | null }
 
-/** `null`: la receta ya no tiene ese renglón. */
+/** `null`: la receta ya no tiene ese renglón. `portionYield`: las porciones, si cambian en la misma petición: el costo sale una vez, con las que quedan. */
 async function updateRecipeLineEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   productId: string,
   esElRenglon: (line: { id: string; rawMaterialId: string; unit: Unit }) => boolean,
   data: CambioDeRenglon,
+  portionYield?: number,
 ) {
   await acquireRecipeCostGraphVenueLockV1(tx, venueId)
   const recipe = await findAndLockRecipeGraphByProductV1(tx, venueId, productId)
@@ -667,7 +669,7 @@ async function updateRecipeLineEnTx(
   // calculation, so aggregate and derived rows commit from the same snapshot.
   const calculated = calculateRecipeCostForMutationV1(
     {
-      portionYield: recipe.portionYield,
+      portionYield: portionYield ?? recipe.portionYield,
       lines: recipe.lines.map(candidate =>
         candidate.id === recipeLineId ? { ...candidate, quantity: new Decimal(nextQuantity), unit: nextUnit } : candidate,
       ),
