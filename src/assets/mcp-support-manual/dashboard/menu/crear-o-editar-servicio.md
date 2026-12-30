@@ -51,7 +51,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 ## Problemas frecuentes
 
 - Si arriba sale «Sólo puedes ver esta información. Para cambiarla, pídele el permiso a un administrador.», no hay *Guardar* y todo está en gris: a tu puesto le falta el permiso para editar. Te lo da tu administrador.
-- Si al cerrar la ventana sale «¿Descartar cambios?», escribiste algo sin guardar. *Seguir editando* te regresa con lo que llevabas; *Descartar* cierra y el servicio se queda como estaba.
+- Si al cerrar la ventana sale «¿Descartar cambios?», escribiste algo sin guardar. *Seguir editando* te regresa con lo que llevabas; *Descartar* cierra y el servicio se queda como estaba. Si dice «No supimos si se guardó…» o «No supimos si se creó…», se cortó el internet al guardar: ábrelo otra vez, o búscalo en *Servicios* antes de crearlo de nuevo.
 - Si te agendan citas pegadas y necesitas un rato para limpiar o preparar, abre ⋯ › *Editar* en ese servicio con cita y escríbelo en *Tiempo de limpieza después (minutos)*, de 0 a 240. Ese rato queda apartado después de cada cita; al cliente se le muestra la hora en que termina su servicio.
 - Un taller, curso o evento con fecha y lugares va como *Clase / Taller*, y tus clientes lo reservan en su día y a su hora. Lo que diste de alta en *Productos* como *Boleto de evento* no sale en tu página de reservas.
 - A un servicio, una clase o un evento ya creado no se le puede cambiar el tipo: sus reservas dependen de él. En su ficha de *Productos*, *Tipo* sale en gris. Si te equivocaste, crea otro con el tipo correcto y apaga el anterior cuando ya no tenga reservas pendientes.
