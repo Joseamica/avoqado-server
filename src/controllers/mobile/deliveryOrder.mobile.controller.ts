@@ -130,7 +130,7 @@ export const denyOrder = async (req: Request, res: Response, next: NextFunction)
     const { userId } = (req as any).authContext
     const motivo = MOTIVOS.includes(req.body?.reason) ? (req.body.reason as MotivoRechazo) : 'OUT_OF_ITEMS'
 
-    const r = await denyDeliveryOrder(venueId, orderId, motivo, userId)
+    const r = await denyDeliveryOrder(venueId, orderId, motivo, userId, req.body?.cancelAccepted === true)
 
     if (r.outcome === 'NOT_A_DELIVERY_ORDER') {
       return responderError(res, 404, { error: 'Este pedido no viene de una app de delivery.' })

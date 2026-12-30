@@ -62,6 +62,8 @@ const exp = (over: Record<string, unknown> = {}) => ({
   iepsCents: 0,
   isrRetenidoCents: 0,
   ivaRetenidoCents: 0,
+  impuestosLocalesCents: 0,
+  retencionesLocalesCents: 0,
   totalCents: 116_00,
   deducible: true,
   ivaAcreditable: true,
@@ -93,6 +95,32 @@ describe('planExpenseEntry — cuadre + cuentas por escenario', () => {
     expect(byMov(lines, 'IVA_WITHHELD')!.creditCents).toBe(1066_67)
     expect(byMov(lines, 'ISR_WITHHELD')!.creditCents).toBe(1000_00)
     expect(byMov(lines, 'BANK_RECEIPT')!.creditCents).toBe(9533_33)
+  })
+
+  it('🔴 hotel con impuesto local (hz:f2a864fc:D1): va al gasto, no al IVA, y cuadra sin redondeo', () => {
+    const { lines, movements, unbalanceable } = planExpenseEntry(
+      exp({ subtotalCents: 1000_00, ivaCents: 160_00, impuestosLocalesCents: 30_00, totalCents: 1190_00 }) as any,
+    )
+    expect(unbalanceable).toBe(false)
+    expect(sum(lines)).toEqual({ debe: 1190_00, haber: 1190_00 })
+    expect(byMov(lines, 'EXPENSE_GENERAL')!.debitCents).toBe(1030_00)
+    expect(byMov(lines, 'IVA_INPUT')!.debitCents).toBe(160_00)
+    expect(movements).not.toContain('ROUNDING_DIFFERENCE')
+  })
+
+  it('🔴 retención local (hz:f2a864fc:D1): se le debe al estado en su propia cuenta, y la póliza cuadra', () => {
+    const { lines, unbalanceable } = planExpenseEntry(
+      exp({
+        subtotalCents: 1000_00,
+        ivaCents: 160_00,
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 20_00,
+        totalCents: 1170_00,
+      }) as any,
+    )
+    expect(unbalanceable).toBe(false)
+    expect(sum(lines)).toEqual({ debe: 1190_00, haber: 1190_00 })
+    expect(byMov(lines, 'LOCAL_TAX_WITHHELD')!.creditCents).toBe(20_00)
   })
 
   it('S3 IVA NO acreditable: el IVA se va al COSTO (sin 118.01)', () => {

@@ -9,6 +9,8 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as customerTpvService from '@/services/tpv/customer.tpv.service'
+import { conNombreRepetido } from '@/services/customers/nombreRepetido'
+import { veElContacto } from '@/middlewares/veElContacto'
 
 interface SearchQuery {
   phone?: string
@@ -46,21 +48,23 @@ export async function searchCustomers(
     const pedido = parseInt(limit ?? '', 10)
     const maxResults = pedido > 0 ? Math.min(pedido, 50) : 10
 
+    const sinContacto = !(await veElContacto(req))
     let results
 
     if (phone) {
       // Phone search (most common at checkout)
-      results = await customerTpvService.findCustomerByPhone(venueId, phone, maxResults)
+      results = await customerTpvService.findCustomerByPhone(venueId, phone, maxResults, sinContacto)
     } else if (email) {
       // Email search
-      results = await customerTpvService.findCustomerByEmail(venueId, email, maxResults)
+      results = await customerTpvService.findCustomerByEmail(venueId, email, maxResults, sinContacto)
     } else if (q) {
       // General search
-      results = await customerTpvService.searchCustomers(venueId, q, maxResults)
+      results = await customerTpvService.searchCustomers(venueId, q, maxResults, sinContacto)
     } else {
       // No search criteria - return recent customers
       results = await customerTpvService.getRecentCustomers(venueId, maxResults)
     }
+    if (sinContacto) results = await conNombreRepetido(venueId, results)
 
     res.status(200).json({
       success: true,
@@ -139,7 +143,8 @@ export async function getRecentCustomers(
     const { venueId } = req.params
     const limit = req.query.limit ? parseInt(req.query.limit, 10) : 10
 
-    const customers = await customerTpvService.getRecentCustomers(venueId, limit)
+    let customers = await customerTpvService.getRecentCustomers(venueId, limit)
+    if (!(await veElContacto(req))) customers = await conNombreRepetido(venueId, customers)
 
     res.status(200).json({
       success: true,

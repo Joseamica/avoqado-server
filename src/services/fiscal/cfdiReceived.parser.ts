@@ -10,7 +10,7 @@ import type { TrasladoDelXml, XmlConceptos } from './saldoFiscal'
  *
  * Lee el XML timbrado, valida que el RECEPTOR sea nuestro contribuyente (guard anti-error: no importar
  * un CFDI ajeno), y extrae emisor, fechas, importes y el desglose de impuestos por tasa (IVA 16/8/0,
- * IEPS, retenciones de ISR/IVA) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
+ * IEPS, retenciones de ISR/IVA), los impuestos locales (hospedaje) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
  */
 
 const IMP_IVA = '002'
@@ -72,7 +72,8 @@ export const TOPE_XML_TIMBRADO_PROPIO_BYTES = 4 * 1024 * 1024
 const decimal = (s: string | number | undefined): number => {
   const text = String(s ?? '0').trim()
   const value = Number(text)
-  if (!/^-?\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(value)) {
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) || !Number.isFinite(value)) {
+    // «.50» también es un decimal del SAT
     throw new BadRequestError('El CFDI contiene un valor numérico inválido.')
   }
   return value
@@ -86,6 +87,23 @@ const pesos = (s: string | number | undefined): number => {
   return cents
 }
 const toArray = <T>(x: T | T[] | undefined): T[] => (x == null ? [] : Array.isArray(x) ? x : [x])
+
+/**
+ * Total de impuestos locales, trasladados o retenidos. Sus renglones son opcionales, pero si vienen tienen que sumar ese total. Se acepta
+ * 1¢ de redondeo del sistema del proveedor, como en el total de la factura: rechazar una factura timbrada por un centavo es peor.
+ */
+function totalLocal(total: string | undefined, renglones: unknown): number {
+  const obligatorio = (importe: string | undefined): number => {
+    if (importe == null) throw new BadRequestError('A los impuestos locales de la factura les falta un importe.')
+    return pesos(importe)
+  }
+  const cents = obligatorio(total)
+  const detalle = toArray<any>(renglones).map(r => obligatorio(r?.['@_Importe']))
+  if (detalle.length > 0 && Math.abs(detalle.reduce((a, b) => a + b, 0) - cents) > 1) {
+    throw new BadRequestError('Los impuestos locales de la factura no suman lo que dice su total. Pídele al proveedor que la corrija.')
+  }
+  return cents
+}
 
 /**
  * Comparte el lector del comprobante; nunca suma impuestos de cada concepto. `topeBytes`: el del buzón por omisión (XML de terceros); el XML
@@ -212,6 +230,39 @@ export function avisoSiNoEstaEnPesos({ expense, currency, total, tipoCambio, cfd
   return `${aviso} La factura trae un tipo de cambio de ${tipoCambio}: su total son $${enPesos} pesos.`
 }
 
+/** A qué tasa de IVA va un traslado. Una atípica cuenta como 16 % (el contador ajusta). */
+function tasaDeIva(tr: Record<string, string | undefined>): 'exento' | '0' | '8' | '16' {
+  if (tr['@_TipoFactor'] === 'Exento') return 'exento'
+  const tasa = decimal(tr['@_TasaOCuota'])
+  return tasa === 0 ? '0' : tasa >= 0.075 && tasa <= 0.085 ? '8' : '16'
+}
+
+/**
+ * Cuánto se compró a cada tasa de IVA, sumando los renglones: ahí la factura lo dice siempre. Si un renglón no se entiende, sus tasas no son
+ * las del resumen o suman más que la compra, no se adivina: va vacío, y la DIOT dice que esa factura no trae su tasa (hz:45f9fb9c:D1).
+ */
+function compradoPorTasa(
+  c: any,
+  compradoCents: number,
+): Pick<CreateExpenseInput, 'iva16BaseCents' | 'iva8BaseCents' | 'iva0BaseCents' | 'exentoBaseCents'> {
+  const deIva = (nodo: any) => toArray<any>(nodo?.Impuestos?.Traslados?.Traslado).filter(tr => String(tr['@_Impuesto']) === IMP_IVA)
+  const conceptos = toArray<any>(c.Conceptos?.Concepto)
+  const suma = { '16': new Prisma.Decimal(0), '8': new Prisma.Decimal(0), '0': new Prisma.Decimal(0), exento: new Prisma.Decimal(0) }
+  for (const tr of conceptos.flatMap(deIva)) {
+    if (!esDecimal(tr['@_Base'])) return {}
+    const tasa = tasaDeIva(tr)
+    suma[tasa] = suma[tasa].plus(tr['@_Base'])
+  }
+
+  const enResumen = new Set<string>(deIva(c).map(tasaDeIva))
+  const mismasTasas = Object.entries(suma).every(([tasa, base]) => enResumen.has(tasa) === base.gt(0))
+  const cents = (d: Prisma.Decimal) => d.mul(100).toDecimalPlaces(0).toNumber()
+  const [iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents] = [suma['16'], suma['8'], suma['0'], suma.exento].map(cents)
+  // La factura puede redondear cada renglón: hasta un centavo por cada uno, y 5 en los totales.
+  const cabe = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents <= compradoCents + conceptos.length + 5
+  return mismasTasas && cabe ? { iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents } : {}
+}
+
 /**
  * Lee un CFDI 4.0 recibido: sus totales y el detalle de renglones que la conciliación necesita. `ourRfc` = RFC del contribuyente receptor
  * (debe coincidir). Los importes van en la moneda del XML (`currency`).
@@ -238,8 +289,6 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   // Impuestos: traslados (IVA por tasa, IEPS) + retenciones (ISR, IVA).
   let iva16 = 0
   let iva8 = 0
-  let iva0Base = 0
-  let exentoBase = 0
   let ieps = 0
   let ivaRetenido = 0
   let isrRetenido = 0
@@ -248,15 +297,11 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   for (const tr of toArray<any>(imp?.Traslados?.Traslado)) {
     const code = String(tr['@_Impuesto'] ?? '')
     const importe = pesos(tr['@_Importe'])
-    const base = pesos(tr['@_Base'])
-    const tasa = decimal(tr['@_TasaOCuota'])
-    const factor = String(tr['@_TipoFactor'] ?? '')
+    pesos(tr['@_Base']) // un número ilegible detiene la importación, aunque lo comprado se sume de los renglones
     if (code === IMP_IVA) {
-      if (factor === 'Exento') exentoBase += base
-      else if (tasa >= 0.155 && tasa <= 0.165) iva16 += importe
-      else if (tasa >= 0.075 && tasa <= 0.085) iva8 += importe
-      else if (tasa === 0) iva0Base += base
-      else iva16 += importe // tasa atípica → al 16% por defecto (el contador ajusta)
+      const tasa = tasaDeIva(tr)
+      if (tasa === '16') iva16 += importe
+      else if (tasa === '8') iva8 += importe
     } else if (code === IMP_IEPS) {
       ieps += importe
     }
@@ -268,9 +313,22 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     else if (code === IMP_ISR) isrRetenido += importe
   }
 
-  // Complemento → TimbreFiscalDigital → UUID (folio fiscal).
-  const tfd = c.Complemento?.TimbreFiscalDigital
-  const uuid = tfd ? String((Array.isArray(tfd) ? tfd[0] : tfd)['@_UUID'] ?? '').trim() || null : null
+  // Impuestos del estado (el de hospedaje de un hotel): no vienen en `Impuestos`, sino en su complemento, y el Total ya los cuenta.
+  const complementos = toArray<any>(c.Complemento)
+  let impuestosLocalesCents = 0
+  let retencionesLocalesCents = 0
+  for (const locales of complementos.flatMap(x => toArray<any>(x?.ImpuestosLocales))) {
+    impuestosLocalesCents += totalLocal(locales['@_TotaldeTraslados'], locales.TrasladosLocales)
+    retencionesLocalesCents += totalLocal(locales['@_TotaldeRetenciones'], locales.RetencionesLocales)
+  }
+
+  // Complemento → TimbreFiscalDigital → UUID (folio fiscal). Con varios nodos Complemento también: sin él, la misma factura entra dos veces.
+  const folios = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital)).map(t => String(t?.['@_UUID'] ?? '').trim())
+  const uuids = new Set(folios.filter(Boolean))
+  if (uuids.size > 1) {
+    throw new BadRequestError('Esta factura trae más de un folio fiscal. Descarga su XML del portal del SAT y súbelo otra vez.')
+  }
+  const uuid = [...uuids][0] ?? null
 
   const ivaCents = iva16 + iva8
   const subtotalCents = pesos(c['@_SubTotal'])
@@ -310,11 +368,12 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     ivaCents,
     iva16Cents: iva16,
     iva8Cents: iva8,
-    iva0BaseCents: iva0Base,
-    exentoBaseCents: exentoBase,
+    ...compradoPorTasa(c, subtotalCents - descuentoCents + ieps),
     iepsCents: ieps,
     ivaRetenidoCents: ivaRetenido,
     isrRetenidoCents: isrRetenido,
+    impuestosLocalesCents,
+    retencionesLocalesCents,
     totalCents,
     uuid,
     serie: c['@_Serie'] ? String(c['@_Serie']) : null,

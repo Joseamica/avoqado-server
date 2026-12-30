@@ -2881,8 +2881,7 @@ export async function closeShiftForVenueWithResult(
   let operation: PreparedCloseOperation | undefined
   if (context.operation) {
     operation = prepareCloseOperation(venueId, shiftId, rawBody, context)
-    const terminal = await prisma.terminal.findFirst({ where: { venueId, serialNumber: operation.terminalSerial }, select: { id: true } })
-    if (!operation.terminalSerial || !terminal) throw new ForbiddenError('Se requiere una terminal autorizada en este negocio')
+    if (!operation.terminalSerial) throw new ForbiddenError('Se requiere una terminal autenticada para este cierre')
     if (context.autorizacionDelCierre) {
       // Permisos 4d-3: una sola regla (Codex plan r4 #2). Con autorización, SIEMPRE se exige la de ESTE cierre, aunque quien lo sube
       // tenga el permiso; y se revisa ANTES de reclamar el turno (r3 #1).

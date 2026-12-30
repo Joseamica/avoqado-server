@@ -133,7 +133,7 @@ describe('globalLinesFromOrder — la línea global cuadra con el ticket (misma 
       ],
     } as any)
     expect(suma(lines)).toBe(23000)
-    expect(ORDER_SELECT).toMatchObject({ reservationId: true, originSystem: true })
+    expect(ORDER_SELECT).toMatchObject({ reservationId: true, originSystem: true, items: { select: { externalId: true } } })
   })
 
   it('GROSS venta por peso: la línea vale lo cobrado (precio × kilos)', () => {

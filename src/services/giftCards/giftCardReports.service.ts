@@ -21,11 +21,19 @@ import {
 import type { Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { formatInVenueTimezone, parseDbDateRange } from '@/utils/datetime'
 import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { clampPage } from '@/services/dashboard/listSummary.shared'
+import {
+  interpretarBusquedaDeClientes,
+  sqlDeContactoCompleto,
+  clientesDelContacto,
+  LIMITE_DE_COINCIDENCIAS,
+  sinCallarLoQueFalta,
+} from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
 import { WHERE_PAGO_CONTABILIZABLE_SIN_ESTADO_DE_ORDEN } from '@/services/fiscal/autoPosting.service'
 import { esDevolucionASaldoAFavor } from '@/services/fiscal/fiscalScope'
@@ -67,6 +75,8 @@ export interface ListGiftCardsQuery {
   /** Folio de la venta (`Order.orderNumber`) exacto, sin importar mayúsculas: el MCP escoge así la tarjeta (tarea 4). */
   folio?: string
   status?: EstadoDeListaDeTarjetas[]
+  /** Quien busca no ve teléfonos ni correos (hz:e255fb63:D1). */
+  sinContacto?: boolean
 }
 
 /** Decisión 1 del coordinador: el filtro acepta además `EXPIRED` = ACTIVE con `expiresAt` ya pasado (comparación en UTC). */
@@ -307,6 +317,34 @@ async function nombresDeClientes(venueId: string, ids: Array<string | null>): Pr
  * filtra con `customer: { is: … }` dentro del mismo `OR`, nunca con una lista intermedia de ids topada (se perdían las
  * tarjetas del cliente 51 de la página Y del total). `total` y `totalBalance` usan este mismo WHERE.
  */
+/**
+ * Quien no ve el contacto (hz:e255fb63:D1): el nombre, como siempre; el teléfono, su terminación o el correo, sólo completos. Los demás filtros los
+ * pone `listGiftCards` encima.
+ */
+async function busquedaSinContactoWhere(venueId: string, termino: string): Promise<Prisma.GiftCardWhereInput> {
+  const porCodigo = /^[0-9A-Za-z]{4}$/.test(termino) ? [{ codeLast4: termino.toUpperCase() }] : []
+  const clientes = await clientesDelContacto(venueId, termino)
+  if (!clientes) {
+    const con = (texto: string) => ({ contains: texto, mode: 'insensitive' as const })
+    const palabras = termino.split(/\s+/).filter(Boolean)
+    const customer = { is: { AND: palabras.map(p => ({ OR: [{ firstName: con(p) }, { lastName: con(p) }] })) } }
+    return { OR: [{ recipientName: con(termino) }, { purchaserName: con(termino) }, { customer }, ...porCodigo] }
+  }
+  const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })!
+  const texto = (columna: string) => Prisma.raw(`"${columna}"`)
+  const escrito = [
+    sqlDeContactoCompleto(busqueda, { telefono: texto('recipientPhone') }),
+    sqlDeContactoCompleto(busqueda, { correo: texto('recipientEmail') }),
+    sqlDeContactoCompleto(busqueda, { telefono: texto('purchaserContact') }),
+    sqlDeContactoCompleto(busqueda, { correo: texto('purchaserContact') }),
+  ].filter(c => c !== null)
+  const filas = escrito.length
+    ? await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
+        WHERE "venueId" = ${venueId} AND ((${Prisma.join(escrito, ') OR (')})) LIMIT ${LIMITE_DE_COINCIDENCIAS}`
+    : []
+  return { OR: [{ id: { in: sinCallarLoQueFalta(filas).map(f => f.id) } }, { customerId: { in: clientes } }, ...porCodigo] }
+}
+
 function busquedaWhere(termino: string): Prisma.GiftCardWhereInput {
   const palabras = termino.split(/\s+/).filter(Boolean)
   const or: Prisma.GiftCardWhereInput[] = [
@@ -368,7 +406,7 @@ export async function listGiftCards(venueId: string, q: ListGiftCardsQuery, ahor
     ...(q.status?.length ? filtroDeEstados(q.status, ahora) : {}),
     ...(q.last4 ? { codeLast4: q.last4.toUpperCase() } : {}),
     ...(folio ? { orderItem: { is: { order: { orderNumber: { equals: folio, mode: 'insensitive' as const } } } } } : {}),
-    ...(termino ? busquedaWhere(termino) : {}),
+    ...(termino ? (q.sinContacto ? await busquedaSinContactoWhere(venueId, termino) : busquedaWhere(termino)) : {}),
   }
   // Total y saldo del filtro en UN agregado con el MISMO where (decisión 1): nunca la suma de la página.
   const [agregado, filas] = await Promise.all([
@@ -804,6 +842,9 @@ const ESTADO_ES: Record<GiftCardStatus, string> = {
 }
 const ENCABEZADO = ['Últimos 4', 'Estado', 'Monto inicial', 'Saldo', 'Activada', 'Vence', 'Cliente', 'Destinatario', 'Comprador', 'Cuenta']
 
+/** Quien no ve el contacto (hz:e255fb63:D1): un nombre que es un teléfono o un correo sale «Cliente», como en la lista. */
+const sinContactoEnElNombre = (nombre: string | null): string | null => (nombre && esContacto(nombre) ? NOMBRE_DE_QUIEN_NO_TIENE : nombre)
+
 /** Celda CSV a prueba de fórmulas: Excel ejecuta lo que empieza con = + - @ (o tab/CR); un nombre de cliente no debe poder. */
 export function celdaCsv(valor: string | number | null | undefined): string {
   if (valor === null || valor === undefined) return ''
@@ -833,7 +874,8 @@ const CSV_SELECT = Prisma.validator<Prisma.GiftCardSelect>()({
  * C4 r1 #1: una respuesta ya destruida (el cliente se fue antes de colgar el `'close'`, p. ej. durante la lectura de la zona)
  * cuenta como cerrada: su `write` devuelve `false` y nunca emite `'drain'` ni `'close'`, así que esperarlos la colgaba para siempre.
  */
-export async function streamGiftCardBalancesCsv(venueId: string, res: Response): Promise<void> {
+export async function streamGiftCardBalancesCsv(venueId: string, res: Response, sinContacto = false): Promise<void> {
+  const nombre = sinContacto ? sinContactoEnElNombre : (n: string | null) => n
   const timezone = await getVenueTimezone(venueId)
   const dia = (d: Date | null): string | null => (d ? formatInVenueTimezone(d, timezone, 'yyyy-MM-dd') : null)
   let cerrada = false
@@ -883,9 +925,9 @@ export async function streamGiftCardBalancesCsv(venueId: string, res: Response):
           pesos(t.balance),
           dia(t.activatedAt),
           dia(t.expiresAt),
-          t.customerId ? (clientes.get(t.customerId) ?? '(sin nombre)') : null,
-          t.recipientName,
-          t.purchaserName,
+          nombre(t.customerId ? (clientes.get(t.customerId) ?? '(sin nombre)') : null),
+          nombre(t.recipientName),
+          nombre(t.purchaserName),
           t.orderItem?.order.orderNumber ?? null,
         ]
         await escribir(`${celdas.map(c => celdaCsv(c)).join(',')}\r\n`)

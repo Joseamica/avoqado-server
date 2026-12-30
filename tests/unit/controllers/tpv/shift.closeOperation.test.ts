@@ -18,7 +18,7 @@ function http(delta: object = {}) {
       terminalSerial: 'untrusted',
     },
     params: { venueId: 'venue', shiftId: 'shift', operationId: OP },
-    authContext: { userId: 'real-actor', terminalSerialNumber: 'AVQD-real', orgId: 'org' },
+    authContext: { userId: 'real-actor', venueId: 'venue', terminalSerialNumber: 'AVQD-real', orgId: 'org' },
     headers: {},
     ...delta,
   }

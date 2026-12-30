@@ -139,7 +139,13 @@ describe('lista y detalle', () => {
     m(reportes.listGiftCards).mockResolvedValue({ items: [], page: 2, pageSize: 100, total: 0 })
     const r = await request(app).get(`${B}?page=2&pageSize=500&search=ana&status=active,BLOCKED`)
     expect(r.body).toEqual({ success: true, data: { items: [], page: 2, pageSize: 100, total: 0 } })
-    expect(reportes.listGiftCards).toHaveBeenCalledWith('v1', { page: 2, pageSize: 500, search: 'ana', status: ['ACTIVE', 'BLOCKED'] })
+    expect(reportes.listGiftCards).toHaveBeenCalledWith('v1', {
+      page: 2,
+      pageSize: 500,
+      search: 'ana',
+      status: ['ACTIVE', 'BLOCKED'],
+      sinContacto: false,
+    })
   })
 
   it('decisión 1: el filtro acepta EXPIRED y la respuesta lleva el saldo de todo el filtro (`totalBalance`)', async () => {
@@ -151,6 +157,7 @@ describe('lista y detalle', () => {
       pageSize: undefined,
       search: undefined,
       status: ['EXPIRED', 'BLOCKED'],
+      sinContacto: false,
     })
   })
 
@@ -464,7 +471,7 @@ describe('reportes para el contador', () => {
     const r = await request(app).get(`${B}/export.csv`)
     expect(r.status).toBe(200)
     expect(r.headers['content-type']).toMatch(/text\/csv/)
-    expect(reportes.streamGiftCardBalancesCsv).toHaveBeenCalledWith('v1', expect.anything())
+    expect(reportes.streamGiftCardBalancesCsv).toHaveBeenCalledWith('v1', expect.anything(), false)
   })
 })
 

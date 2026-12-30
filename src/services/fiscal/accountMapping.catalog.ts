@@ -120,6 +120,13 @@ export const MOVEMENT_TYPES: MovementTypeDef[] = [
     side: 'CREDIT',
     group: 'IMPUESTOS',
   },
+  {
+    movementType: 'LOCAL_TAX_WITHHELD',
+    label: 'Impuestos locales retenidos a proveedores',
+    defaultCode: '216.12',
+    side: 'CREDIT',
+    group: 'IMPUESTOS',
+  },
   // Nómina (sueldos y salarios)
   { movementType: 'PAYROLL_SALARIES', label: 'Sueldos y salarios (nómina)', defaultCode: '601.01', side: 'DEBIT', group: 'NOMINA' },
   {

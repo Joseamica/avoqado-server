@@ -7,7 +7,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { MOVEMENT_TYPES } from './accountMapping.catalog'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
-import { efectivoNoDeducible, isCashForma } from './expense.service'
+import { costoSinIvaCents, efectivoNoDeducible, isCashForma } from './expense.service'
 import { fechaFiscal } from './fechaFiscal'
 import { escribirPoliza, postJournalEntry, type PostEntryInput } from './journalEntry.service'
 
@@ -34,6 +34,8 @@ type ExpenseForPlan = Pick<
   | 'iepsCents'
   | 'isrRetenidoCents'
   | 'ivaRetenidoCents'
+  | 'impuestosLocalesCents'
+  | 'retencionesLocalesCents'
   | 'totalCents'
   | 'deducible'
   | 'ivaAcreditable'
@@ -93,7 +95,7 @@ export function planExpenseEntry(e: ExpenseForPlan): ExpensePlan {
   }
 
   const acreditable = e.deducible && e.ivaAcreditable
-  const gastoBase = e.subtotalCents - e.descuentoCents + e.iepsCents
+  const gastoBase = costoSinIvaCents(e)
   // IVA no acreditable ⇒ se va al COSTO del gasto, NO a 118.01/119.01 (MUST-FIX).
   const gastoDebit = gastoBase + (acreditable ? 0 : e.ivaCents)
   const ivaDebit = acreditable ? e.ivaCents : 0
@@ -116,10 +118,11 @@ export function planExpenseEntry(e: ExpenseForPlan): ExpensePlan {
   }
   if (e.ivaRetenidoCents > 0) lines.push({ movement: 'IVA_WITHHELD', debitCents: 0, creditCents: e.ivaRetenidoCents })
   if (e.isrRetenidoCents > 0) lines.push({ movement: 'ISR_WITHHELD', debitCents: 0, creditCents: e.isrRetenidoCents })
+  if (e.retencionesLocalesCents > 0) lines.push({ movement: 'LOCAL_TAX_WITHHELD', debitCents: 0, creditCents: e.retencionesLocalesCents })
   if (e.totalCents > 0) lines.push({ movement: payMovement, debitCents: 0, creditCents: e.totalCents })
 
   // Cuadre por construcción: residuo = Σdebe − (retenciones + total). Debe ser 0 (exacto) o ≤1¢.
-  const residual = debitTotal - e.ivaRetenidoCents - e.isrRetenidoCents - e.totalCents
+  const residual = debitTotal - e.ivaRetenidoCents - e.isrRetenidoCents - e.retencionesLocalesCents - e.totalCents
   if (residual !== 0) {
     if (Math.abs(residual) > 1) return { lines: [], movements: [], unbalanceable: true, skipReason: null }
     if (residual > 0) lines.push({ movement: 'ROUNDING_DIFFERENCE', debitCents: 0, creditCents: residual })

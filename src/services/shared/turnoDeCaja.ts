@@ -681,11 +681,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     if (!/^c[a-z0-9]{24}$/.test(tpvOperation.operationId)) throw new BadRequestError('operationId debe ser un cuid v1 válido')
     if (localId !== tpvOperation.operationId) throw openingContractMismatch()
     if (parametros.openedAt && !Number.isFinite(parametros.openedAt.getTime())) throw new BadRequestError('openedAt no es válido')
-    const terminal = await prisma.terminal.findFirst({
-      where: { venueId, serialNumber: tpvOperation.terminalSerial },
-      select: { id: true },
-    })
-    if (!tpvOperation.terminalSerial || !terminal) throw new ForbiddenError('La terminal autenticada no pertenece a este negocio')
+    if (!tpvOperation.terminalSerial) throw new ForbiddenError('Se requiere una terminal autenticada para esta apertura')
   }
 
   const venue = await prisma.venue.findUnique({

@@ -501,8 +501,8 @@ function dondeElEstado(status: CreditPurchaseStatus, ahora: Date): Prisma.Credit
 }
 
 /** Las clientas con compras que cumplen la búsqueda, con la regla de la lista de Clientes. Aquí también cuentan las fichas dadas de baja. */
-async function clientasConCompras(venueId: string, texto: string | undefined): Promise<string[] | null> {
-  const busqueda = interpretarBusquedaDeClientes(texto)
+async function clientasConCompras(venueId: string, texto: string | undefined, sinContacto?: boolean): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto })
   if (!busqueda) return null
   const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
     WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}
@@ -520,14 +520,17 @@ export async function getCustomerPurchases(
     page?: number
     limit?: number
   },
-  /** hz:433063d4:D18: cuánto se devolvió, sólo si quien pregunta puede ver los pagos (`payments:read`). Sin decirlo, no. */
-  opciones: { conImportes?: boolean } = {},
+  /**
+   * hz:433063d4:D18: cuánto se devolvió, sólo si quien pregunta puede ver los pagos (`payments:read`). Sin decirlo, no.
+   * `sinContacto` (hz:e255fb63:D1): no ve teléfonos ni correos, y su búsqueda es exacta.
+   */
+  opciones: { conImportes?: boolean; sinContacto?: boolean } = {},
 ) {
   const conImportes = opciones.conImportes === true
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
-  const clientas = await clientasConCompras(venueId, filters.search)
+  const clientas = await clientasConCompras(venueId, filters.search, opciones.sinContacto)
   // Más clientas que el tope: se buscan las más nuevas y se dice, no se recorta callado.
   const tope = clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}
   const ahora = new Date()
@@ -733,12 +736,13 @@ export async function getTransactionHistory(
     page?: number
     limit?: number
   },
+  opciones: { sinContacto?: boolean } = {},
 ) {
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
   // Todo movimiento sale de una compra de la misma clienta: quien tiene movimientos está en `clientasConCompras`.
-  const clientas = await clientasConCompras(venueId, filters.search)
+  const clientas = await clientasConCompras(venueId, filters.search, opciones.sinContacto)
 
   const where: Prisma.CreditTransactionWhereInput = {
     venueId,

@@ -3,6 +3,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as paymentDashboardService from '../../services/dashboard/payment.dashboard.service'
 import { cobroConAfiliacionPublica } from '../../utils/afiliacionPublica'
+import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
 
@@ -125,13 +126,13 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
 
 // Ruta: POST /payments/:paymentId/send-receipt
 export async function sendPaymentReceipt(
-  req: Request<{ venueId: string; paymentId: string }, {}, { recipientEmail: string }>,
+  req: Request<{ venueId: string; paymentId: string }, {}, { recipientEmail?: string; recipientCustomerId?: string }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     const { venueId, paymentId } = req.params
-    const { recipientEmail } = req.body
+    const recipientEmail = req.body.recipientEmail || (await contactoParaElRecibo(venueId, req.body.recipientCustomerId, 'email'))
 
     // Generar y almacenar el recibo digital
     const receipt = await receiptDashboardService.generateAndStoreReceipt(venueId, paymentId, recipientEmail)

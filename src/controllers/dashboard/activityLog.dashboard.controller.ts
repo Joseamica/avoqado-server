@@ -17,6 +17,8 @@ import {
   type ExportColumnDef,
 } from '../../services/dashboard/export.helpers'
 import { BadRequestError } from '../../errors/AppError'
+import { taparContacto } from '@/lib/contactoDelCliente'
+import { veElContacto } from '@/middlewares/veElContacto'
 
 /**
  * La sucursal de la URL (`/venues/:venueId/...`), no la del token: con dos pestañas en sucursales distintas la cookie es una
@@ -114,10 +116,9 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       return
     }
 
-    const [{ logs: rows, personas }, zona] = await Promise.all([
-      fetchVenueActivityLogsForExport({ ...filters, cap }),
-      zonaDelNegocio(venueId),
-    ])
+    const [{ logs, personas }, zona] = await Promise.all([fetchVenueActivityLogsForExport({ ...filters, cap }), zonaDelNegocio(venueId)])
+    // Un archivo no pasa por la salida única que tapa el contacto (hz:e255fb63:D1).
+    const rows = (await veElContacto(req)) ? logs : taparContacto(logs)
     type Row = (typeof rows)[number]
 
     const allColumns: ExportColumnDef<Row>[] = [

@@ -5,7 +5,7 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
-import { personSearchWhere } from '../personSearch'
+import { clientesQueCoinciden } from '../contactoOculto'
 import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { BadRequestError } from '@/errors/AppError'
@@ -93,7 +93,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'LOYALTY_PROGRAM', 'El programa de lealtad') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const matches = await prisma.customer.findMany({
-        where: { ...base, active: true, ...personSearchWhere(search, { contact: true }) },
+        where: { ...base, active: true, ...(await clientesQueCoinciden(guard, venueId, search)) },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -228,7 +228,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true, loyaltyPoints: true },
         orderBy: { totalSpent: 'desc' },
@@ -328,7 +328,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       if (motivo.length < 5 || motivo.length > 500) return text({ ok: false, error: 'El motivo debe tener de 5 a 500 caracteres.' })
 
       const matches = await prisma.customer.findMany({
-        where: { ...base, active: true, ...personSearchWhere(search, { contact: true }) },
+        where: { ...base, active: true, ...(await clientesQueCoinciden(guard, venueId, search)) },
         select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
@@ -609,7 +609,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         where: {
           active: true,
           ...base,
-          ...personSearchWhere(search, { contact: true }),
+          ...(await clientesQueCoinciden(guard, venueId, search)),
         },
         select: { id: true, firstName: true, lastName: true, loyaltyPoints: true },
         orderBy: { totalSpent: 'desc' },

@@ -122,6 +122,7 @@ const LECTORES: Inventario = {
   'services/dashboard/venue.dashboard.service.ts': 'NO-APLICA: borrar una sucursal',
   'services/delivery-channels/core/deliveryCashPending.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
   'services/delivery-channels/core/deliverySummary.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
+  'services/delivery-channels/core/respondToDeliveryOrder.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros, por id',
   'services/delivery-channels/providers/rappi/rappi.pedidosEnCurso.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
   'services/exchanges/exchangeAccountingAt.ts': 'FINANCIERO: fecha contable de un cambio',
   'services/exchanges/exchangeDetail.ts': 'FINANCIERO: detalle de un cambio',

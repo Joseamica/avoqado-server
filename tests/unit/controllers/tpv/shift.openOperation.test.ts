@@ -7,7 +7,7 @@ const OP = 'cm00000000000000000000003'
 const call = (extra: Record<string, unknown> = {}, authExtra: Record<string, unknown> = {}) => {
   const req: any = {
     params: { venueId: 'venue-1' },
-    authContext: { orgId: 'org-1', userId: 'actual-actor', terminalSerialNumber: 'AVQD-123', ...authExtra },
+    authContext: { orgId: 'org-1', venueId: 'venue-1', userId: 'actual-actor', terminalSerialNumber: 'AVQD-123', ...authExtra },
     body: { staffId: 'declared-only', startingCash: 500, ...extra },
   }
   const json = jest.fn()

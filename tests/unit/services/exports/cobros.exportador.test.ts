@@ -160,7 +160,7 @@ describe('exportador cobros', () => {
     expect(JSON.parse(JSON.stringify(viejo))).toEqual({ methods: ['CASH'] })
   })
   it('autorizar: hoy no hay función de plan para cobros', async () => {
-    expect(await cobros.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false }, {})).toBeNull()
+    expect(await cobros.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false, veContacto: true }, {})).toBeNull()
   })
   it('pagina pide por keyset', async () => {
     const corte = new Date()

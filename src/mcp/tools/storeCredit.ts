@@ -11,6 +11,7 @@ import { storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from '../guard'
+import { nombreVisible } from '../contactoOculto'
 import { cayoEnOtro } from '../loQueSeVio'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { text } from '../respond'
@@ -132,7 +133,7 @@ export function registerStoreCreditTools(server: McpServer, scope: McpScope): vo
           customer: { select: { id: true, firstName: true, lastName: true } },
         },
       })
-      const deQuien = nombreDeLaClienta(card?.customer) ?? card?.recipientName ?? 'un cliente sin nombre'
+      const deQuien = nombreVisible(guard, venueId, nombreDeLaClienta(card?.customer) ?? card?.recipientName) ?? 'un cliente sin nombre'
       // El saldo es de referencia: cambia a cada rato y no cambia lo que se pide. El teléfono de antes lo compara el servicio, ya con el saldo tomado.
       const otro = cayoEnOtro([card?.customer?.id ?? null, deQuien])
       if (otro) return otro

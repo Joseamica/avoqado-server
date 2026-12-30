@@ -4263,11 +4263,11 @@ describe('PAY_CASH referencia de turno TPV autenticada', () => {
     expect(args.shiftIdDeLaVenta).toBeUndefined()
     expect(prisma.shift.findFirst).not.toHaveBeenCalled()
   })
-  it('serial autenticado ajeno no acredita referencia aunque deviceId/body digan otra cosa', async () => {
+  it('la terminal que ya movieron a otra sucursal conserva el turno de su venta: lo prueba su sesión (hz:f41aa8e2:D1)', async () => {
     ;(prisma.terminal.findFirst as jest.Mock).mockResolvedValue(null)
-    const result = await processIntents({ ...baseParams(input()), terminalSerialNumber: 'AVQD-foreign' } as any)
-    expect(result[0].status).toBe('REJECTED')
-    expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+    const result = await processIntents({ ...baseParams(input()), terminalSerialNumber: 'AVQD-movida' } as any)
+    expect(result[0].status).toBe('ACKED')
+    expect((orderMobileService.payCashOrder as jest.Mock).mock.calls[0][2]).toMatchObject({ shiftIdDeLaVenta: shiftId })
   })
 })
 

@@ -343,23 +343,10 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado no entra a la caja que se abri�
 })
 
 describe('hz:4c6cc82a:D5 · lo de otro negocio se sigue rechazando', () => {
-  const rechazado = async (n: Negocio, intent: object, serial?: string) => {
-    expect((await acuses(subir(n, [intent], serial)))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
+  const rechazado = async (n: Negocio, intent: object) => {
+    expect((await acuses(subir(n, [intent])))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
     expect(await pagos(n)).toHaveLength(0)
   }
-
-  it.each(['ACTIVE', 'RETIRED'] as const)('la terminal %s es de otro negocio', async status => {
-    const [n, otro] = [await negocio(), await negocio()]
-    await poner(otro, status)
-    await rechazado(n, await cobro(n, await turno(n)), otro.serial)
-  })
-
-  it('la terminal que borraron retirada era de otro negocio', async () => {
-    const [n, otro] = [await negocio(), await negocio()]
-    await poner(otro, 'RETIRED')
-    await deleteTerminal(otro.terminalId)
-    await rechazado(n, await cobro(n, await turno(n)), otro.serial)
-  })
 
   it('la sesión de otra sucursal contra la ruta de ésta: no entra', async () => {
     const [n, otro] = [await negocio(), await negocio()]
@@ -369,15 +356,132 @@ describe('hz:4c6cc82a:D5 · lo de otro negocio se sigue rechazando', () => {
     expect(await pagos(n)).toHaveLength(0)
   })
 
-  it('una serie que nadie dio de alta', async () => {
-    const n = await negocio()
-    await rechazado(n, await cobro(n, await turno(n)), `AVQD-${cuid()}`)
-  })
-
   it.each(['ACTIVE', 'RETIRED'] as const)('el turno es de otro negocio, con la terminal %s', async status => {
     const [n, otro] = [await negocio(), await negocio()]
     await poner(n, status)
     await rechazado(n, await cobro(n, await turno(otro)))
+  })
+})
+
+/**
+ * hz:f41aa8e2:D1: la sesión firmada en A prueba que la terminal entró en A. De quién es HOY no cambia dónde se hizo la venta ni la caja.
+ */
+describe('hz:f41aa8e2:D1 · lo que la terminal hizo en A entra a A aunque ya la hayan movido a B', () => {
+  const mover = (n: Negocio, a: Negocio, status: TerminalStatus = 'ACTIVE') =>
+    prisma.terminal.update({ where: { id: n.terminalId }, data: { venueId: a.venueId, status } })
+  const caja = (n: Negocio, ruta: string, body: object, quien = sesion(n)) =>
+    request(app).post(`/api/v1/tpv/venues/${n.venueId}/shifts/${ruta}`).set('Authorization', quien).send(body)
+  const apertura = (n: Negocio) => {
+    const operationId = cuid()
+    return { operationId, localId: operationId, startingCash: 100, staffId: n.staffId, openedAt: hace(60), isOfflineReplay: true }
+  }
+  const cierre = (n: Negocio) => ({
+    operationId: cuid(),
+    closedAtLocal: hace(2),
+    isOfflineReplay: true,
+    cashReconciliationAction: 'COUNTED',
+    countedCash: '150.00',
+    staffId: n.staffId,
+  })
+  const hace = (segundos: number) => new Date(Date.now() - segundos * 1000).toISOString()
+
+  it.each(Object.values(TerminalStatus))(
+    'en B está %s: un pago, en el turno de A, aunque se reenvíe y aunque la regresen',
+    async status => {
+      const [n, b] = [await negocio(), await negocio()]
+      const shiftId = await turno(n)
+      const intent = await cobro(n, shiftId)
+      await mover(n, b, status)
+
+      const [primero] = await acuses(subir(n, [intent]))
+      const [reenvio] = await acuses(subir(n, [intent]))
+      await prisma.terminal.update({ where: { id: n.terminalId }, data: { venueId: n.venueId } })
+      const [enCasa] = await acuses(subir(n, [intent]))
+
+      expect(primero).toMatchObject({ status: 'ACKED', result: { paymentId: expect.any(String) } })
+      expect([reenvio, enCasa].map(a => a.result?.paymentId)).toEqual([primero.result?.paymentId, primero.result?.paymentId])
+      const guardados = await pagos(n)
+      expect(guardados).toHaveLength(1)
+      // Sin terminal: la fila ya es de B, y un pago de A nunca apunta a una terminal de otro negocio.
+      expect(guardados[0]).toMatchObject({ status: 'COMPLETED', method: 'CASH', shiftId, terminalId: null })
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: intent.payload.orderId } })).toMatchObject({ paymentStatus: 'PAID' })
+      expect(await pagos(b)).toHaveLength(0)
+    },
+  )
+
+  it('dos envíos a la vez del mismo cobro: un pago', async () => {
+    const [n, b] = [await negocio(), await negocio()]
+    const intent = await cobro(n, await turno(n))
+    await mover(n, b)
+    await Promise.all([subir(n, [intent]), subir(n, [intent])])
+    expect(await pagos(n)).toHaveLength(1)
+  })
+
+  it('la mueven justo mientras entra el cobro: queda un pago', async () => {
+    const [n, b] = [await negocio(), await negocio()]
+    const intent = await cobro(n, await turno(n))
+    mockVentana.gancho = () => mover(n, b)
+    await acuses(subir(n, [intent]))
+    const [reenvio] = await acuses(subir(n, [intent]))
+    expect(reenvio.status).toBe('ACKED')
+    expect(await pagos(n)).toHaveLength(1)
+  })
+
+  it('la borraron de la lista sin haberla retirado: entra igual', async () => {
+    const n = await negocio()
+    const intent = await cobro(n, await turno(n))
+    await prisma.terminal.delete({ where: { id: n.terminalId } })
+    expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
+    expect(await pagos(n)).toHaveLength(1)
+  })
+
+  it('la caja entera sin internet: abrir, cobrar con ella y cerrarla, repetido', async () => {
+    const [n, b] = [await negocio(), await negocio()]
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { cashReconciliationEnabled: true } })
+    await mover(n, b)
+
+    const abrir = apertura(n)
+    const abierta = await caja(n, 'open', abrir)
+    expect({ status: abierta.status, body: abierta.body }).toMatchObject({ status: 201 })
+    const shiftId = abierta.body.data.id as string
+    expect((await caja(n, 'open', abrir)).body.data.id).toBe(shiftId)
+
+    expect((await acuses(subir(n, [await cobro(n, shiftId)])))[0].status).toBe('ACKED')
+
+    const cerrar = cierre(n)
+    const cerrada = await caja(n, `${shiftId}/close`, cerrar)
+    expect({ status: cerrada.status, body: cerrada.body }).toMatchObject({ status: 200 })
+    expect((await caja(n, `${shiftId}/close`, cerrar)).status).toBe(200)
+
+    expect(await prisma.shift.findMany({ where: { venueId: n.venueId } })).toMatchObject([{ id: shiftId, status: 'CLOSED' }])
+    expect((await pagos(n)).map(p => p.shiftId)).toEqual([shiftId])
+    expect(await prisma.shift.count({ where: { venueId: b.venueId } })).toBe(0)
+  })
+
+  describe('la caja de una sucursal con la sesión de otra', () => {
+    /** La dueña trabaja en las dos; su sesión y la terminal son de B, y pide la caja de A. */
+    const dosSucursales = async () => {
+      const [a, b] = [await negocio(), await negocio()]
+      await prisma.staffVenue.create({ data: { venueId: a.venueId, staffId: b.staffId, role: 'OWNER' } })
+      return { a, b }
+    }
+
+    it('no abre ni cierra: la terminal ni entró en A ni es de A', async () => {
+      const { a, b } = await dosSucursales()
+      const shiftId = await turno(a)
+      expect((await caja(a, `${shiftId}/close`, cierre(b), sesion(b))).status).toBe(403)
+      expect(await prisma.shift.findMany({ where: { venueId: a.venueId } })).toMatchObject([{ id: shiftId, status: 'OPEN' }])
+      await prisma.shift.delete({ where: { id: shiftId } })
+      expect((await caja(a, 'open', apertura(b), sesion(b))).status).toBe(403)
+      expect(await prisma.shift.count({ where: { venueId: a.venueId } })).toBe(0)
+    })
+
+    // Hasta la 2.25.1, la activación a distancia cambia la sucursal de la terminal sin cerrar la sesión de la anterior.
+    it('sí abre si la terminal ya es de A: una versión vieja que activaron a distancia', async () => {
+      const { a, b } = await dosSucursales()
+      await mover(b, a)
+      expect((await caja(a, 'open', apertura(b), sesion(b))).status).toBe(201)
+    })
   })
 })
 

@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
 import { resolveRequestVenueId } from '../../middlewares/checkPermission.middleware'
+import { veElContacto } from '@/middlewares/veElContacto'
 
 /** El mismo negocio en el que `checkPermission` acaba de revisar el permiso. */
 function negocioDelPermiso(req: Request): string {
@@ -31,7 +32,9 @@ export async function getReviewsData(
     if ('page' in req.query) {
       const query = ReviewsPageQuery.safeParse(req.query)
       if (!query.success) throw new BadRequestError(`Error de validación: ${motivosDeZod(query.error.issues)}`)
-      const pagina = await reviewsDashboardService.getReviewsPage(venueId, query.data)
+      const pagina = await reviewsDashboardService.getReviewsPage(venueId, query.data, {
+        sinContacto: !(await veElContacto(req)),
+      })
       res.status(200).json(pagina)
       return
     }
