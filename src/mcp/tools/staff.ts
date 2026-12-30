@@ -68,6 +68,9 @@ function pasoDosVeces(fechas: DateTime[]) {
   })
 }
 
+/** Nómina y las horas extra dejan fuera una checada rechazada: ahí no se promete que cambie lo que se paga. */
+const RECHAZADA = 'Está rechazada: sus horas no cuentan en la nómina.'
+
 /** 8.5 → «8 h 30 min». */
 const enHoras = (horas: number) => {
   const min = Math.round(horas * 60)
@@ -485,7 +488,13 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           startTime: true,
           endTime: true,
           updatedAt: true,
-          timeEntry: { select: { staff: { select: { firstName: true, lastName: true } }, venue: { select: { timezone: true } } } },
+          timeEntry: {
+            select: {
+              validationStatus: true,
+              staff: { select: { firstName: true, lastName: true } },
+              venue: { select: { timezone: true } },
+            },
+          },
         },
       })
       if (!b) return text({ ok: false, error: 'Ese descanso ya no está en la checada.' })
@@ -534,7 +543,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           requiresConfirmation: true,
           expectedRevision: vista, // arriba: es lo que el catálogo firma para el paso 2
           preview: { persona: nombre, antes, despues: queda, motivo: reason },
-          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. Cambia sus horas en la nómina. Confirma con confirm:true y expectedRevision:'${vista}'.`,
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. ${b.timeEntry.validationStatus === 'REJECTED' ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
       const { repetida, ...checada } = await corregirDescanso({
@@ -569,7 +578,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
       const e = await prisma.timeEntry.findFirst({
         where: { ...where, id: timeEntryId },
-        select: { staff: { select: { firstName: true, lastName: true } }, venue: { select: { timezone: true } } },
+        select: {
+          validationStatus: true,
+          staff: { select: { firstName: true, lastName: true } },
+          venue: { select: { timezone: true } },
+        },
       })
       if (!e) return text({ ok: false, error: 'No encontramos esa checada.' })
       const horas = horasDelNegocio([start, end], e.venue.timezone || 'America/Mexico_City')
@@ -602,7 +615,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         const f = 'dd/MM/yyyy HH:mm'
         const sus = cambio
-          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}, y así cuentan en la nómina.`
+          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${e.validationStatus === 'REJECTED' ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
           : 'Sigue en turno: sus horas se calculan cuando marque su salida.'
         return text({
           ok: false,

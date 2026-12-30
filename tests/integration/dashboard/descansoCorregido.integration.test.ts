@@ -522,6 +522,18 @@ describe('agregar el que faltó', () => {
     expect(await leer(e.id)).toMatchObject({ breakMinutes: 30, breaks: [{ endTime: cdmx('14:30') }] })
   })
 
+  it('🔴 y si las horas que escribe después son las de OTRO descanso que ya estaba: dice que el suyo sí entró, no «listo»', async () => {
+    const e = await sinDescansos()
+    await agregar(e, [cdmx('11:00'), cdmx('11:15')])
+    const misma = { llave: llave() }
+    await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)
+    await expect(agregar(e, [cdmx('11:00'), cdmx('11:15')], misma)).rejects.toMatchObject({
+      code: 'DESCANSO_YA_GUARDADO',
+      message: 'Ese descanso ya se había guardado: ahora va de 14:00 a 14:30. Revísalo en la lista.',
+    })
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 45 })
+  })
+
   it('🔴 dos gerentes agregan a la vez dos que se enciman: entra uno', async () => {
     const e = await sinDescansos()
     const rs = await Promise.allSettled([agregar(e, [cdmx('14:00'), cdmx('14:30')]), agregar(e, [cdmx('14:15'), cdmx('14:45')])])

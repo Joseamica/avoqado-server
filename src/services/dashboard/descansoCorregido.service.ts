@@ -94,11 +94,11 @@ export async function revisarDescanso(
     nuevo.endTime > nuevo.startTime &&
     +alMinuto(b.startTime) === +nuevo.startTime &&
     +alMinuto(b.endTime) === +nuevo.endTime
-  const yaAgregado = !actual && e.breaks.some(mismasHoras)
-  // Su guardado sí había entrado y ya no dice eso (escribió otras horas antes de repetirlo, u otra persona lo movió): ni se agrega otro
-  // ni se le dice que quedaron las que está viendo.
-  const guardado = llave && !yaAgregado && e.breaks.find(b => b.llaveInicio === llave)
-  if (guardado) {
+  // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
+  // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
+  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
+  const yaAgregado = !actual && (guardado ? mismasHoras(guardado) : e.breaks.some(mismasHoras))
+  if (guardado && !yaAgregado) {
     throw new ConflictError(
       `Ese descanso ya se había guardado${descansoQuitado(guardado) ? ' y otra persona lo quitó' : `: ahora va de ${texto(guardado)}`}. Revísalo en la lista.`,
       'DESCANSO_YA_GUARDADO',

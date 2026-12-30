@@ -83,3 +83,11 @@ it('🔴 una conexión de sólo lectura no agrega, y una checada de otro negocio
   expect(await montar()({ ...pedido, confirm: true })).toMatchObject({ ok: false, error: 'No encontramos esa checada.' })
   expect(mockAgregar).not.toHaveBeenCalled()
 })
+
+it('🔴 en una checada rechazada no promete que cuente en la nómina', async () => {
+  mockChecada.mockResolvedValue({ ...RAUL, validationStatus: 'REJECTED' })
+  const { message } = await montar()(pedido)
+  expect(message).toContain('pasan de 9 h a 8 h 30 min')
+  expect(message).toContain('Está rechazada: sus horas no cuentan en la nómina.')
+  expect(message).not.toContain('así cuentan')
+})
