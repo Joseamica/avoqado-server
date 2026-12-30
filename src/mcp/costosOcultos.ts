@@ -92,14 +92,16 @@ export const DICEN_UN_COSTO: ReadonlySet<string> = new Set([
 ])
 /**
  * Lo que contestó una vez y se guardó (`confirmationReceipt.ts`): si entonces sí veía costos y hoy no, su frase ya trae el importe escrito y no se
- * repite; el recibo sigue diciendo que ya se hizo y que consulte cómo está (Codex código r6 #1). Si no trae ningún importe se repite: por qué se
- * rechazó o que no se sabe si quedó hace falta para saber qué sigue (r7 #2).
+ * repite; el recibo sigue diciendo que ya se hizo y que consulte cómo está (Codex código r6 #1). Un rechazo sí se repite: por qué no se hizo hace
+ * falta para saber qué sigue, y las de `DICEN_UN_COSTO` sólo lo dicen al hacerlo o en la vista previa, que no se guarda (r7 #2, r8 #1).
  */
 export function loGuardadoDiceCostos(scope: McpScope, tool: string, args: unknown, guardada: Resultado): boolean {
   if (!costosSePuedenOcultar()) return false
-  const dijo = JSON.stringify(guardada.content ?? [])
-  if (costoNegado(scope, tool, args) !== null) return !guardada.isError || /\$\s?\d/.test(dijo)
-  return DICEN_UN_COSTO.has(tool) && /\$\s?\d/.test(dijo) && !lugares(scope, args).every(losVe(scope))
+  const dijo = guardada.content?.[0]?.text ?? ''
+  const seNego = /^\s*\{\s*"ok":\s*false/.test(dijo)
+  const conImporte = /\$\s?\d/.test(dijo)
+  if (costoNegado(scope, tool, args) !== null) return !seNego || conImporte
+  return DICEN_UN_COSTO.has(tool) && !seNego && conImporte && !lugares(scope, args).every(losVe(scope))
 }
 
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */

@@ -294,3 +294,16 @@ it('🔴 si la confirmación se rechazó, al repetirla se recupera por qué: esa
   const otra = await sinCostos.call('adjust_raw_material_stock', confirma)
   expect(otra).toMatchObject({ ok: false, alreadyConfirmed: true, primeraRespuesta: { error: primera.error } })
 })
+
+it('🔴 aunque el producto se llame «Combo $99», se recupera por qué no se hizo (Codex r8 #1)', async () => {
+  const { venueId } = mundo.m
+  const r = await insumo(venueId, 'Toronja')
+  const p = await producto('Combo $99')
+  const pedido = { venueId, product: 'Combo $99', portionYield: 1, lines: [{ ingredient: r.id, quantity: 0.5, unit: 'KILOGRAM' }] }
+  const vista = await sinCostos.call('create_recipe', pedido)
+  await prisma.product.update({ where: { id: p.id }, data: { name: 'Combo de la semana' } })
+  const confirma = { ...pedido, ...vista.confirmationArgs, confirm: true, confirmationToken: vista.confirmationToken }
+  const primera = await sinCostos.call('create_recipe', confirma)
+  expect(primera).toMatchObject({ ok: false, error: expect.stringContaining('Combo $99') })
+  expect((await sinCostos.call('create_recipe', confirma)).primeraRespuesta).toMatchObject({ error: primera.error })
+})
