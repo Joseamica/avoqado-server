@@ -2938,7 +2938,11 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       it.each<[string, object, string]>([
         ['not_charged', { status: 'CHECKED_IN', ...INTACTO }, 'Se marca su llegada y se abre su cuenta con los $300 ya descontados.'],
         ['charged_remainder', { status: 'CHECKED_IN', ...YA_DESCONTADO }, 'sus $300 se quedan en el negocio'],
-        ['charged_all', { status: 'CHECKED_IN', ...DEVUELTO }, 'Se le regresan $300 a su tarjeta. Sólo si ya pagó los $800 completos.'],
+        [
+          'charged_all',
+          { status: 'CHECKED_IN', ...DEVUELTO },
+          'Se le regresan $300 a su tarjeta. Sólo si ya pagó completo, sin que se los descontaran.',
+        ],
         ['no_show', { status: 'NO_SHOW', ...INTACTO }, 'Sus $300 quedan por decidir: después contesta refund o keep.'],
       ])('lo pagado al reservar, %s: como con lo que pidió el personal', async (answer, queda, texto) => {
         const c = await empezada()

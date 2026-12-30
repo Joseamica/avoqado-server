@@ -5351,6 +5351,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
@@ -10997,6 +11007,24 @@
         "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",
@@ -11129,12 +11157,20 @@
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",

@@ -138,6 +138,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   },
   // hz:afea9bc6:D2: su fila «Cortesía», compartida con la venta de vales (que la marca `deValeV7`).
   'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx': { clase: 'ESCRIBE', marcas: ['filaDeCortesias(', SYNC] },
+  // hz:2eb4740a:D15: la cuenta de una cita nace con el descuento que se pone solo; no hay resto histórico ni otras filas que repartir.
+  'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation': {
+    clase: 'ESCRIBE',
+    marcas: ['buildItemDiscountRow(', 'sumarUsosDeVentaEnTx('],
+  },
   'src/services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
@@ -340,6 +345,10 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
   'src/services/tpv/order.tpv.service.ts#createOrderWithItems': {
     origen: 'FILAS',
     nota: 'cortesía, artículo, orden y el descuento libre (P2), cada uno con fila',
+  },
+  'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation': {
+    origen: 'FILAS',
+    nota: 'el descuento que se pone solo: una fila espejo por renglón, en la misma transacción (hz:2eb4740a:D15)',
   },
   'src/services/tpv/order.tpv.service.ts#applyDiscount': {
     origen: 'FILAS',
