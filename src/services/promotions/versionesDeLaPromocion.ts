@@ -7,7 +7,9 @@
  * agregó el combo ([cuandoSeAgrego], hz:afea9bc6:D8).
  */
 import { Prisma } from '@prisma/client'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { VENTANA_DEL_CATALOGO_MS } from '@/services/mobile/precioQueVioElCliente'
+import { isWithinVenueSchedule, zonaValida } from '@/utils/datetime'
 
 // ponytail: las últimas 100. Una venta más vieja que 100 ediciones se queda «por revisar» en la caja; si pasa, van en su propia tabla.
 const MAXIMO = 100
@@ -36,6 +38,7 @@ const estructura = {
 
 type Fila = Prisma.PromotionGetPayload<{ select: typeof estructura }>
 type Condiciones = Omit<Fila, 'id' | 'status' | 'versionesAnteriores'>
+type Vigencia = Pick<Condiciones, 'validFrom' | 'validUntil' | 'daysOfWeek' | 'timeFrom' | 'timeUntil'>
 export type VersionAnterior = Condiciones & { hasta: Date }
 
 /** Guarda cómo está publicada, en la transacción que la va a cambiar. Un borrador o una archivada no se guardan: ninguna caja los vende. */
@@ -73,6 +76,30 @@ function leer(json: Prisma.JsonValue): VersionAnterior[] {
   }))
 }
 
+/** Vigencia = FECHAS (validFrom/validUntil) ∧ horario (días/horas), en la hora del negocio. */
+export const valiaA = (p: Vigencia, hora: Date, zona: string) =>
+  (!p.validFrom || hora >= p.validFrom) && (!p.validUntil || hora <= p.validUntil) && isWithinVenueSchedule(p, hora, zona)
+
+/**
+ * ¿Esta versión se pudo vender en algún momento de la ventana del catálogo que termina en `llegada`, antes de que la quitaran?
+ *
+ * Una vigencia sólo empieza en `validFrom`, al empezar un día o a su hora de inicio. Si hubo un momento bueno, también lo fue el primero de la
+ * ventana o uno de esos: con mirarlos basta, y no se escapa ningún horario (Codex r3 #2 y #3: el que cruza la medianoche y el de días sueltos).
+ */
+export function sePudoVender(
+  version: Vigencia & { desde: Date | null; hasta: Date },
+  llegada: Date,
+  zonaDelNegocio: string | null | undefined,
+): boolean {
+  const zona = zonaValida(zonaDelNegocio)
+  const inicio = new Date(Math.max(llegada.getTime() - VENTANA_DEL_CATALOGO_MS, version.desde?.getTime() ?? 0))
+  const dias = [0, 1, 2, 3, 4].map(d => formatInTimeZone(new Date(version.hasta.getTime() - d * 24 * 60 * 60 * 1000), zona, 'yyyy-MM-dd'))
+  const arranques = dias.flatMap(dia => ['00:00', version.timeFrom ?? '00:00'].map(hora => fromZonedTime(`${dia}T${hora}:00`, zona)))
+  return [inicio, version.validFrom ?? inicio, ...arranques].some(
+    hora => hora >= inicio && hora <= version.hasta && valiaA(version, hora, zona),
+  )
+}
+
 /** ¿Lo que eligió la caja sale de estos grupos? Cada edición del panel cambia sus ids: así se sabe qué versión tenía. */
 export const loElegidoEsDe = (grupos: Condiciones['groups'], elegidas: Array<{ groupId: string; optionId: string }>) =>
   grupos.every(g => elegidas.some(e => e.groupId === g.id && g.options.some(o => o.id === e.optionId)))
@@ -87,11 +114,14 @@ export function versionConQueSeVendio(
   promocion: { status: string; versionesAnteriores: Prisma.JsonValue; groups: Condiciones['groups'] },
   elegidas: Array<{ groupId: string; optionId: string }>,
   soldAt: Date,
-): (VersionAnterior & { tarde: boolean }) | null {
-  const suyas = leer(promocion.versionesAnteriores).filter(v => loElegidoEsDe(v.groups, elegidas))
+): (VersionAnterior & { desde: Date | null; tarde: boolean }) | null {
+  const todas = leer(promocion.versionesAnteriores)
+  const suyas = todas.filter(v => loElegidoEsDe(v.groups, elegidas))
+  // Desde cuándo las cajas la podían tener: al guardar la última con otros ids (cambiar sólo el nombre no los cambia). `null` = no consta.
+  const desde = todas[todas.indexOf(suyas[0]) - 1]?.hasta ?? null
   const deEntonces = suyas.find(v => v.hasta > soldAt)
-  if (deEntonces) return { ...deEntonces, tarde: false }
+  if (deEntonces) return { ...deEntonces, desde, tarde: false }
   if (promocion.status === 'PUBLISHED' && loElegidoEsDe(promocion.groups, elegidas)) return null
   const ultima = suyas.at(-1)
-  return ultima ? { ...ultima, tarde: true } : null
+  return ultima ? { ...ultima, desde, tarde: true } : null
 }
