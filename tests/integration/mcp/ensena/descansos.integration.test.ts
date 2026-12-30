@@ -114,6 +114,20 @@ it('🔴 add_break y correct_break · si rechazan la checada antes del «sí», 
   expect(await prisma.timeEntryBreak.count({ where: { timeEntryId: id } })).toBe(2)
 })
 
+it('🔴 correct_break · sólo se dijo el fin y otra persona movió el inicio antes del «sí»: no se guarda; con otra vista previa, el siguiente «sí» sí', async () => {
+  const { id } = await cerrada()
+  const b = await prisma.timeEntryBreak.create({ data: { timeEntryId: id, startTime: cdmx('14:00'), endTime: cdmx('15:00') } })
+  const pide = { venueId: mundo.m.venueId, timeEntryId: id, breakId: b.id, end: '2026-12-15T14:30', reason: 'Volvió antes' }
+  await comprobarQueSeDetiene(mundo.c, 'correct_break', {
+    pedir: pide,
+    entretanto: () => prisma.timeEntryBreak.update({ where: { id: b.id }, data: { startTime: cdmx('13:50') } }),
+  })
+  const otra = await mundo.c.call('correct_break', pide)
+  expect(otra.preview).toMatchObject({ despues: '15/12/2026 13:50 a 15/12/2026 14:30' })
+  const si = { ...otra.confirmationArguments, confirm: true, confirmationToken: otra.confirmationToken }
+  expect(await mundo.c.call('correct_break', si)).toMatchObject({ ok: true, breakMinutes: 40 })
+})
+
 it('add_break · si la persona sí lo había marcado, lo dice y no pide un «sí»', async () => {
   const { id } = await cerrada()
   await prisma.timeEntryBreak.create({ data: { timeEntryId: id, startTime: cdmx('14:00'), endTime: cdmx('14:30') } })

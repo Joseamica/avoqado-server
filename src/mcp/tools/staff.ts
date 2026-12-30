@@ -517,14 +517,14 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      const rechazada = b.timeEntry.validationStatus === 'REJECTED'
-      const otro = cayoEnOtro([rechazada])
-      if (otro) return otro
       const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
       const queda = remove ? 'sin ese descanso' : `${f(inicio)} a ${f(fin)}`
-      // La versión que se enseñó y la huella de cómo iba a quedar: con otra hora (también la que no dijo y otra persona movió), otro motivo,
-      // o quitarlo, se enseña otra vez.
-      const pedido = operationHash({ breakId, queda, reason })
+      const rechazada = b.timeEntry.validationStatus === 'REJECTED'
+      // Cómo iba a quedar: si sólo se dijo una hora y otra persona movió la otra, ya no es lo que se enseñó.
+      const otro = cayoEnOtro([rechazada, queda])
+      if (otro) return otro
+      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez.
+      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
       const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
       const [version, aprobado] = (expectedRevision ?? '').split('|')

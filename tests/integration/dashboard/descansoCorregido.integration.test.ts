@@ -519,6 +519,14 @@ describe('agregar el que faltó', () => {
     expect((await leer(e.id)).breaks).toHaveLength(2)
   })
 
+  it('🔴 a la misma hora del mismo día pero de OTRO mes no es el mismo: queda fuera del turno, no «ya estaba»', async () => {
+    const e = await jornada([[cdmx('14:00'), cdmx('14:30')]], { totalHours: 8.5, breakMinutes: 30 })
+    const noviembre = (hora: string) => new Date(`2026-11-15T${hora}:00-06:00`)
+    await expect(agregar(e, [noviembre('14:00'), noviembre('14:30')], { llave: llave() })).rejects.toMatchObject({
+      code: 'DESCANSO_FUERA_DEL_TURNO',
+    })
+  })
+
   it('🔴 Tijuana, la noche en que la 1:00 pasa dos veces: el que se lee igual en la lista ya está, no se descuenta otra vez', async () => {
     await prisma.venue.update({ where: { id: m.venueId }, data: { timezone: 'America/Tijuana' } })
     // 22:00 a 3:00 (seis horas de verdad). La persona marcó 1:10 a 1:30 de la SEGUNDA vuelta (UTC-8); el gerente escribe la primera (UTC-7).

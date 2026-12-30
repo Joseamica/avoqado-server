@@ -103,7 +103,8 @@ export async function revisarDescanso(
   // Al agregar, «ya está» = en la lista se lee lo mismo que él escribió, tal cual o ya pegado a los demás: ese guardado ya había entrado
   // (con esta ventana o con otra), o la persona sí lo había marcado. Se compara lo que se LEE en la hora del negocio: la noche en que se
   // atrasa el reloj, la 1:10 de una vuelta y la de la otra son el mismo renglón para quien lo escribe.
-  const seLee = (t: Tramo) => `${local(t.startTime, 'dd HH:mm')} a ${t.endTime && local(t.endTime, 'dd HH:mm')}`
+  const alLeer = 'yyyy-MM-dd HH:mm'
+  const seLee = (t: Tramo) => `${local(t.startTime, alLeer)} a ${t.endTime && local(t.endTime, alLeer)}`
   const esElMismo = (b: (typeof e.breaks)[number]) =>
     !descansoQuitado(b) && [escrito!, pegadoA(e.breaks.filter(x => x !== b))].some(t => seLee(t) === seLee(b))
   // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
