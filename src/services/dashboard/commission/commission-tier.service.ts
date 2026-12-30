@@ -176,29 +176,9 @@ export async function createCommissionTier(configId: string, venueId: string, da
     }
   }
 
-  // Check tier level doesn't already exist
-  const existingTier = await prisma.commissionTier.findFirst({
-    where: {
-      configId,
-      tierLevel: data.tierLevel,
-      active: true,
-    },
-  })
-
-  if (existingTier) {
-    throw new BadRequestError(`El nivel ${data.tierLevel} ya existe para esta configuración`)
-  }
-
-  // Check for overlapping thresholds
-  const overlapping = await checkTierOverlap(configId, data.minThreshold, data.maxThreshold ?? null)
-  if (overlapping) {
-    throw new BadRequestError(
-      `El rango se sobrepone con el nivel "${overlapping.tierName}" ($${overlapping.minThreshold} - $${overlapping.maxThreshold ?? '∞'})`,
-    )
-  }
-
   const tier = await conSusNiveles(configId, async (tx, hermano) => {
     const medida = medidaDeLosNiveles([data], hermano)
+    await queQuepan(tx, configId, [data])
     await tx.commissionTier.updateMany({ where: { configId }, data: medida })
     return tx.commissionTier.create({
       data: {
@@ -281,6 +261,7 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
   // Create all tiers in transaction
   const createdTiers = await conSusNiveles(configId, async (tx, hermano) => {
     const medida = medidaDeLosNiveles(tiers, hermano)
+    await queQuepan(tx, configId, tiers)
     await tx.commissionTier.updateMany({ where: { configId }, data: medida })
     const creados = []
     for (const tier of tiers) {
@@ -347,25 +328,6 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
     validateRate(data.rate, 'La tasa de un nivel')
   }
 
-  // Validate thresholds
-  const minThreshold = data.minThreshold ?? decimalToNumber(existing.minThreshold)
-  const maxThreshold =
-    data.maxThreshold === undefined ? (existing.maxThreshold ? decimalToNumber(existing.maxThreshold) : null) : data.maxThreshold
-
-  if (maxThreshold !== null && minThreshold >= maxThreshold) {
-    throw new BadRequestError('El mínimo debe ser menor que el máximo')
-  }
-
-  // Check for overlapping thresholds (excluding self)
-  if (data.minThreshold !== undefined || data.maxThreshold !== undefined) {
-    const overlapping = await checkTierOverlap(existing.configId, minThreshold, maxThreshold, tierId)
-    if (overlapping) {
-      throw new BadRequestError(
-        `El rango se sobrepone con el nivel "${overlapping.tierName}" ($${overlapping.minThreshold} - $${overlapping.maxThreshold ?? '∞'})`,
-      )
-    }
-  }
-
   const updateData: Prisma.CommissionTierUpdateInput = {}
 
   if (data.name !== undefined) updateData.tierName = data.name
@@ -377,6 +339,13 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   if (data.active !== undefined) updateData.active = data.active
 
   const tier = await conSusNiveles(existing.configId, async tx => {
+    if (data.minThreshold !== undefined || data.maxThreshold !== undefined || data.active) {
+      const hoy = await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } })
+      const minThreshold = data.minThreshold ?? decimalToNumber(hoy.minThreshold)
+      const maxThreshold = data.maxThreshold === undefined ? hoy.maxThreshold && decimalToNumber(hoy.maxThreshold) : data.maxThreshold
+      if (maxThreshold !== null && minThreshold >= maxThreshold) throw new BadRequestError('El mínimo debe ser menor que el máximo')
+      await rangoLibre(tx, existing.configId, minThreshold, maxThreshold, tierId)
+    }
     await tx.commissionTier.updateMany({
       where: { configId: existing.configId },
       data: { tierType: data.tierType, tierPeriod: data.period },
@@ -557,7 +526,8 @@ export async function getStaffTierProgress(
   let currentTier: number | null = null
   let nextTier: number | null = null
 
-  for (const tier of config.tiers) {
+  // Del más alto al más bajo: con «Meta del empleado» en uno y un importe en el vecino los rangos pueden encimarse, y manda el que ya alcanzó.
+  for (const tier of [...config.tiers].reverse()) {
     const min = resolveBoundary(tier.minThreshold, tier.minThresholdType as ThresholdType, 0)
     const max = resolveBoundary(tier.maxThreshold, tier.maxThresholdType as ThresholdType, Infinity)
 
@@ -722,38 +692,32 @@ export async function resolveGoalBasedTier(
 // Helper Functions
 // ============================================
 
-/**
- * Check for overlapping tier thresholds
- */
-async function checkTierOverlap(
+/** Ningún nivel se encima con otro. Con la regla tomada: dos personas que ensanchan a la vez dos niveles vecinos pasaban las dos. */
+async function rangoLibre(
+  tx: Prisma.TransactionClient,
   configId: string,
   minThreshold: number,
   maxThreshold: number | null,
-  excludeId?: string,
-): Promise<any | null> {
-  const tiers = await prisma.commissionTier.findMany({
-    where: {
-      configId,
-      active: true,
-      ...(excludeId ? { id: { not: excludeId } } : {}),
-    },
-  })
-
-  const newMax = maxThreshold ?? Infinity
-
-  for (const tier of tiers) {
-    const existingMin = decimalToNumber(tier.minThreshold)
-    const existingMax = tier.maxThreshold ? decimalToNumber(tier.maxThreshold) : Infinity
-
-    // Check for overlap
-    if (
-      (minThreshold >= existingMin && minThreshold < existingMax) ||
-      (newMax > existingMin && newMax <= existingMax) ||
-      (minThreshold <= existingMin && newMax >= existingMax)
-    ) {
-      return tier
-    }
+  excepto?: string,
+): Promise<void> {
+  const tiers = await tx.commissionTier.findMany({ where: { configId, active: true, id: { not: excepto } } })
+  const choca = tiers.find(
+    t =>
+      minThreshold < (t.maxThreshold ? decimalToNumber(t.maxThreshold) : Infinity) &&
+      decimalToNumber(t.minThreshold) < (maxThreshold ?? Infinity),
+  )
+  if (choca) {
+    throw new BadRequestError(
+      `El rango se sobrepone con el nivel "${choca.tierName}" ($${choca.minThreshold} - $${choca.maxThreshold ?? '∞'})`,
+    )
   }
+}
 
-  return null
+/** Los niveles que se agregan a una regla: ni su número ni su rango están ocupados. Uno apagado no se ve y ocupaba su número: se quita. */
+async function queQuepan(tx: Prisma.TransactionClient, configId: string, nuevos: CreateCommissionTierInput[]): Promise<void> {
+  const tierLevel = { in: nuevos.map(n => n.tierLevel) }
+  const ocupado = await tx.commissionTier.findFirst({ where: { configId, active: true, tierLevel } })
+  if (ocupado) throw new BadRequestError(`El nivel ${ocupado.tierLevel} ya existe para esta configuración`)
+  for (const n of nuevos) await rangoLibre(tx, configId, n.minThreshold, n.maxThreshold ?? null)
+  await tx.commissionTier.deleteMany({ where: { configId, active: false, tierLevel } })
 }

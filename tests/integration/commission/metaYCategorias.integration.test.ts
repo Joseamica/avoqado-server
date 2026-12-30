@@ -196,6 +196,46 @@ describe('D15 · 0 % es una tasa, no «sin tasa»', () => {
     expect(await prisma.commissionOverride.findUnique({ where: { id } })).toMatchObject({ excludeFromCommissions: false })
   })
 
+  it('🔴 la excepción que nace con la regla conserva su vigencia y sus notas', async () => {
+    const [desde, hasta] = ['2026-01-01T06:00:00.000Z', '2026-02-01T05:59:59.999Z']
+    const alReves = { staffId: m.ana, customRate: 0.12, effectiveFrom: hasta, effectiveTo: desde }
+    expect((await post('/configs', esquema({ overrides: [alReves] }))).status).toBe(400)
+    const { body } = await post(
+      '/configs',
+      esquema({ overrides: [{ staffId: m.ana, customRate: 0.12, effectiveFrom: desde, effectiveTo: hasta, notes: 'Sólo enero' }] }),
+    )
+    expect(await prisma.commissionOverride.findFirst({ where: { configId: body.id } })).toMatchObject({
+      effectiveFrom: new Date(desde),
+      effectiveTo: new Date(hasta),
+      notes: 'Sólo enero',
+    })
+  })
+
+  it('🔴 editar una excepción: se borran el fin y las notas, no acepta fechas al revés ni choca con otra que no se cruza', async () => {
+    const r = `/configs/${m.configId}/overrides`
+    const enero = { effectiveFrom: '2026-01-01T06:00:00.000Z', effectiveTo: '2026-02-01T05:59:59.999Z' }
+    const { id } = (await post(r, { staffId: m.ana, customRate: 0.12, notes: 'x', ...enero })).body
+    expect((await put(`/overrides/${id}`, { effectiveTo: '2025-12-01T06:00:00.000Z' })).body.message).toBe(
+      'En una excepción, «Vigente hasta» no puede ser antes que «Vigente desde».',
+    )
+    const febrero = await post(r, { staffId: m.ana, customRate: 0.05, effectiveFrom: '2026-02-01T06:00:00.000Z' })
+    expect(febrero.status).toBe(201)
+    expect((await put(`/overrides/${id}`, enero)).status).toBe(200)
+    const cruzada = await put(`/overrides/${id}`, { effectiveTo: null })
+    expect([cruzada.status, cruzada.body.message]).toEqual([
+      400,
+      'Esta persona ya tiene una excepción en esas fechas. Edita la que ya tiene o cambia la vigencia.',
+    ])
+    await prisma.commissionOverride.delete({ where: { id: febrero.body.id } })
+    expect((await put(`/overrides/${id}`, { effectiveTo: null, notes: null })).status).toBe(200)
+    expect(await prisma.commissionOverride.findUnique({ where: { id } })).toMatchObject({ effectiveTo: null, notes: null })
+  })
+
+  it('🔴 dos altas a la vez para la misma persona dejan una sola excepción', async () => {
+    const alta = () => post(`/configs/${m.configId}/overrides`, { staffId: m.ana, customRate: 0.12 })
+    expect((await Promise.all([alta(), alta(), alta()])).map(x => x.status).sort()).toEqual([201, 400, 400])
+  })
+
   it('🔴 un puesto en 0 % no cobra la tasa general', async () => {
     const { role } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana } })
     expect((await put(`/configs/${m.configId}`, { defaultRate: 0.1, roleRates: { [role]: 0 } })).status).toBe(200)
@@ -360,6 +400,37 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
       const distintos = await prisma.commissionTier.count({ where: { configId: m.configId, tierPeriod: { not: period } } })
       expect(distintos).toBe(0)
     }
+  })
+
+  it('🔴 con la meta por debajo del importe del nivel de al lado, manda el nivel más alto que ya alcanzó', async () => {
+    await nivelesHastaLaMeta('MONTHLY')
+    await prisma.commissionTier.updateMany({
+      where: { configId: m.configId, tierLevel: 1 },
+      data: { maxThreshold: 10_000, maxThresholdType: 'FIXED' },
+    })
+    await meta(m.ana, 200, 'MONTHLY')
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+    await tasaDeLaSiguienteVenta(100)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2) // van $200: los dos niveles la cubren
+  })
+
+  it('🔴 dos niveles vecinos que se ensanchan a la vez no quedan encimados; ni uno nuevo o en lote encima de los que hay', async () => {
+    const nivel = (tierLevel: number, minThreshold: number, maxThreshold: number) => ({
+      tierLevel,
+      name: `N${tierLevel}`,
+      minThreshold,
+      maxThreshold,
+      rate: 0.1,
+    })
+    const { body } = await post('/configs', esquema({ calcType: 'TIERED', tiers: [nivel(1, 0, 100), nivel(2, 200, 300)] }))
+    const [bajo, alto] = await prisma.commissionTier.findMany({ where: { configId: body.id }, orderBy: { tierLevel: 'asc' } })
+    const res = await Promise.all([put(`/tiers/${bajo.id}`, { maxThreshold: 175 }), put(`/tiers/${alto.id}`, { minThreshold: 150 })])
+    expect(res.map(x => x.status).sort()).toEqual([200, 400])
+    expect((await post(`/configs/${body.id}/tiers`, nivel(3, 250, 400))).status).toBe(400)
+    expect((await post(`/configs/${body.id}/tiers/batch`, { tiers: [nivel(3, 50, 90)] })).status).toBe(400)
+    // Uno apagado no se ve en la lista: su número se puede volver a usar.
+    expect((await put(`/tiers/${alto.id}`, { active: false })).status).toBe(200)
+    expect((await post(`/configs/${body.id}/tiers`, nivel(2, 200, 300))).status).toBe(201)
   })
 
   it.each(['meta como escalón', 'niveles hasta la meta'])(
