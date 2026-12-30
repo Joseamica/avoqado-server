@@ -7,6 +7,7 @@ import socketManager from '../../communication/sockets'
 import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
 import { canalesAlCrear } from '../notifications/avisosSinCobro'
+import { di } from '../../mcp/tools/existencias'
 import logger from '../../config/logger'
 
 /**
@@ -466,11 +467,11 @@ export async function sendLowStockAlertNotification(
     const notificationType = NotificationType.LOW_INVENTORY
     const isOutOfStock = alertType === 'OUT_OF_STOCK'
 
-    const title = isOutOfStock ? `⚠️ Out of Stock Alert` : `📉 Low Stock Alert`
+    const title = isOutOfStock ? `⚠️ Se acabó: ${rawMaterial.name}` : `📉 Queda poco: ${rawMaterial.name}`
 
     const message = isOutOfStock
-      ? `${rawMaterial.name} (${rawMaterial.sku}) is out of stock. Please reorder immediately.`
-      : `${rawMaterial.name} (${rawMaterial.sku}) is running low. Current stock: ${currentStock} ${unit} (Threshold: ${threshold} ${unit})`
+      ? `Ya no queda ${rawMaterial.name} (${rawMaterial.sku}) en tu inventario.`
+      : `Tienes ${di(currentStock, unit)} de ${rawMaterial.name} (${rawMaterial.sku}). Su punto de reorden es ${di(threshold, unit)}.`
 
     // Get venue slug for proper URL construction
     const venue = await prisma.venue.findUnique({

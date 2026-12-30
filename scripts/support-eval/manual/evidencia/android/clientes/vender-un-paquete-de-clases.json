@@ -1,0 +1,128 @@
+{
+  "pagina": "android/clientes/vender-un-paquete-de-clases",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 125,
+      "cita": "PRODUCTS(\"Todos los productos\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
+      "linea": 453,
+      "cita": "text = \"${pack.creditsLabel} · ${pack.displayPrice}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1002,
+      "cita": "onPackTap = if (vendeMembresias) {"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 638,
+      "cita": "text = customerName ?: \"Agregar cliente\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 517,
+      "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3026,
+      "cita": "Las membresías se cobran en un solo pago."
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 718,
+      "cita": "label = \"Clientes\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 80,
+      "cita": "text = \"Membresías\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2194
+    },
+    {
+      "permiso": "creditPacks:sell",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2210
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 161
+    },
+    {
+      "permiso": "customers:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2103
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El cobro queda y el paquete se entrega al volver la conexión",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2347
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Más › Clientes › ficha › Vender paquete (no cobra)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 87
+    },
+    {
+      "ruta": "Los paquetes salen sólo a quien puede verlos y venderlos",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 150
+    },
+    {
+      "ruta": "«No hay productos»: sin categorías ni productos sueltos no se pintan los paquetes",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
+      "linea": 197
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/1-paquetes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/2-en-la-venta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/3-con-cliente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/4-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/4-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/5-ficha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/problema-asigna-un-cliente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/problema-dividir.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/clientes/vender-un-paquete-de-clases/vender-paquete-no-cobra.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida completa en efectivo, también desde la ficha del cliente. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

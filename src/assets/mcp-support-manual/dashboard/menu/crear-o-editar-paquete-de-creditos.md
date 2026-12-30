@@ -70,6 +70,7 @@ keywords:
   - le dio 8 de cada clase
   - no me deja cambiar el paquete en la tablet
   - quita la clase del paquete ya no está disponible
+  - no puedo poner a la venta un paquete
 ---
 
 ## Antes de empezar
@@ -80,7 +81,7 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Paquetes de Créditos* y toca *Crear Paquete*.
+1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Paquetes de Créditos* y toca *Crear Paquete*.
 2. Escribe el *Nombre del Paquete* y el *Precio*; si quieres, también *Días de Validez* y *Máximo por Cliente*.
 3. Si quieres destacarlo, en *Destacar este paquete (opcional)* escribe la *Etiqueta (opcional)*, de hasta 40 caracteres (por ejemplo, «Más popular»), y elige un ícono; la *Vista previa* enseña cómo saldrá.
 4. En *Productos del paquete*, abre *Se puede usar en*, marca una o varias clases, productos o servicios y escribe la *Cantidad*. Con *Agregar otro renglón* sumas algo aparte, con su propia cantidad.
@@ -125,6 +126,7 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 
 ## Problemas frecuentes
 
+- Si el interruptor *A la venta* sale en gris y no aparece ⋯, a tu puesto le falta el permiso para editar paquetes: te lo da tu administrador.
 - En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días» (o «primera cita»): el paquete cuenta los días desde la primera clase o cita y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
 - En la lista sale «No se vende» junto al paquete: en uno de sus renglones ya no queda ninguna clase, producto o servicio que acepte paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo. Si el renglón sirve para varias clases y alguna todavía los acepta, el paquete se sigue vendiendo y sólo deja de servir para reservar la que apagaste.
 - En la lista sale «Sólo en caja» junto al paquete: en uno de sus renglones, nada de lo que acepta paquetes está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuáles; para venderlo en línea, vuelve a marcar al menos una como *Disponible* en el menú.

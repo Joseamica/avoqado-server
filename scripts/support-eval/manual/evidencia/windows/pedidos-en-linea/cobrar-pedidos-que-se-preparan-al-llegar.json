@@ -352,9 +352,22 @@
     "veredicto": "PENDIENTE"
   },
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/2-se-prepara-al-llegar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/3-ya-llego.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/4-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/4-entregado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/4-por-entregar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/5-cancelado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/5-cancelar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar/problema-cambio-de-precio.png"
+    ],
     "filasCreadas": [],
-    "nota": "El POS Windows es la misma app (desktop/ de avoqado-android). No se corrió en una computadora; sus pruebas de escritorio pasaron (1,297 en avq-verify y en el CI del PR #448). Lo de los pedidos para la salida de una clase (23-dic) se vio en la PC del laboratorio el 23-dic: ver la evidencia de windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase."
+    "nota": "Los 5 pasos y el cambio de precio. El PIN, los de la salida de una clase y «Sin internet» se vieron en ANDROID, con el mismo código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   }
 }

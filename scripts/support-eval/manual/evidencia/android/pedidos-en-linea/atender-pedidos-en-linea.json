@@ -883,7 +883,7 @@
     "aparato": "SAMSUNG del laboratorio del Alien (serial R8YL200592L)",
     "version": "2.25.55-dev (72), copia de QA com.avoqado.pos.d661ft compilada en a4e7d854 (PR #308) en el Alienware, contra el SERVIDOR de D661 en el 3005 (feat/d661-tarjeta-en-nadie 50c6526da, base desechable av-db-25-d661-ft) y Stripe de prueba",
     "apkSha256": "9038c2872d862e651980549948df7b0537e68e8a3c57c191a88de1bb4bb668c2",
-    "fecha": "2026-11-21",
+    "fecha": "2026-12-30",
     "fotos": [
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-02-banda-pagado.png",
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-03-pagados-en-linea.png",
@@ -897,12 +897,24 @@
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-41-c7-sin-red.png",
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-42-c7-vuelve-red.png",
       "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-51-host-sin-permiso.png",
-      "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-53-host-pagado.png"
+      "docs/audit/2026-11-18-tarjeta-en-nadie/full-testing/capturas/pos-53-host-pagado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/0-aviso-nuevo-pedido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/1-minutos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/1-por-aceptar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/1-rechazar-motivos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/2-en-preparacion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/2-listo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/3-en-pausa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/3-pausar-pide-pin.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/3-pausar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/6-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/6-cobrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/pedidos-en-linea/atender-pedidos-en-linea/6-se-cerro-solo.png"
     ],
     "filasCreadas": [
       "Todo en la base desechable av-db-25-d661-ft, borrada al terminar (de av-db-25 sólo se leyó): los pedidos que este POS abrió con *Abrir y cobrar* (POST /mobile/venues/:id/online-orders/:id/accept con abrirPagadoEnLinea, 6 en el log), cada uno con su cargo CAPTURED y un solo Payment. Cuadre al centavo contra Stripe de prueba en full-testing/report.md."
     ],
-    "nota": "Recorrido real de D661 (ronda 1, 21-nov, full-testing/report.md): banda «Pedido pagado en línea · ábrelo para cobrar» con *Ver* y sonido cada 4 s (logcat Ringtone, pasos 4); *Abrir y cobrar* con «El pedido … ya está en «Por entregar».» y un solo POST aunque se toque dos veces (paso 5); dos cajas a la vez: el POS recibe 200 y la TPV 409 (caso 8); sin red «Abrir y cobrar necesita conexión», apagado y sin petición, y al volver la red suena y abre (caso 7); HOST ve «Pide a quien pueda atender pedidos que lo abra.»; «No lo recogió» al cierre del día simulado (caso 5). Sin impresora en este POS la comanda no salió y el POS no avisó (W2): la guía lo dice. Los pasos 1 a 3 (Aceptar o Rechazar, Listo/Entregado/Reimprimir de «Mi equipo», Pausar y Reanudar) y el 6 (Listo y Entregado de «Por entregar» desde el POS) NO se recorrieron en el aparato: el recorrido de D661 sólo tocó los pagados en línea, y Listo/Entregado se hicieron en la TPV. Tampoco se vieron aquí «(2 por abrir)», «Cobrándose en otra caja…», el aviso de un POS viejo (OPEN_FROM_CAJA, sólo por API) ni la comanda saliendo del POS (no tenía impresora: W2). Lo de los pedidos para la salida de una clase (23-dic) se vio en la SAMSUNG el 23-dic: ver la evidencia de android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase."
+    "nota": "Recorrido real de D661 (ronda 1, 21-nov, full-testing/report.md): banda «Pedido pagado en línea · ábrelo para cobrar» con *Ver* y sonido cada 4 s (logcat Ringtone, pasos 4); *Abrir y cobrar* con «El pedido … ya está en «Por entregar».» y un solo POST aunque se toque dos veces (paso 5); dos cajas a la vez: el POS recibe 200 y la TPV 409 (caso 8); sin red «Abrir y cobrar necesita conexión», apagado y sin petición, y al volver la red suena y abre (caso 7); HOST ve «Pide a quien pueda atender pedidos que lo abra.»; «No lo recogió» al cierre del día simulado (caso 5). Sin impresora en este POS la comanda no salió y el POS no avisó (W2): la guía lo dice. Los pasos 1 a 3 (Aceptar o Rechazar, Listo/Entregado/Reimprimir de «Mi equipo», Pausar y Reanudar) y el 6 (Listo y Entregado de «Por entregar» desde el POS) NO se recorrieron en el aparato: el recorrido de D661 sólo tocó los pagados en línea, y Listo/Entregado se hicieron en la TPV. Tampoco se vieron aquí «(2 por abrir)», «Cobrándose en otra caja…», el aviso de un POS viejo (OPEN_FROM_CAJA, sólo por API) ni la comanda saliendo del POS (no tenía impresora: W2). Lo de los pedidos para la salida de una clase (23-dic) se vio en la SAMSUNG el 23-dic: ver la evidencia de android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase. 30-dic, tableta D3 con la 2.25.87 publicada (03ba45a34): *Aceptar*, *Rechazar*, *Listo*, *Cobrar*, *Entregado*, *Pausar pedidos* y *Reanudar* con el PIN de un gerente. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 9,

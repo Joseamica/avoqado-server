@@ -1,0 +1,153 @@
+{
+  "pagina": "dashboard/reportes/ver-ventas-desde-el-celular",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/ui/sidebar.tsx",
+      "linea": 58,
+      "cita": "const isMobile = useIsMobile()"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/hooks/use-mobile.tsx",
+      "linea": 3,
+      "cita": "const MOBILE_BREAKPOINT = 1024"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/dashboard.tsx",
+      "linea": 474,
+      "cita": "<SidebarTrigger className=\"-ml-1 shrink-0\" />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1198,
+      "cita": "title: t('sidebar:routes.home'),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 155,
+      "cita": "\"home\": \"Inicio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/organization.json",
+      "linea": 231,
+      "cita": "\"quickAccess\": \"Acceso Rápido\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/home.json",
+      "linea": 261,
+      "cita": "\"overview\": \"Vista general\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/home.json",
+      "linea": 426,
+      "cita": "\"title\": \"Rendimiento\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/home.json",
+      "linea": 427,
+      "cita": "\"netSales\": \"Ventas netas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/home.json",
+      "linea": 436,
+      "cita": "\"grossSales\": \"Ventas brutas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/home.json",
+      "linea": 437,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/home.json",
+      "linea": 439,
+      "cita": "\"avgSale\": \"Venta media\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/home.json",
+      "linea": 441,
+      "cita": "\"tips\": \"Propinas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/home.json",
+      "linea": 438,
+      "cita": "\"refunds\": \"Reembolsos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 607,
+      "cita": "<HomeDatePicker"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/components/home/HomeDatePicker.tsx",
+      "linea": 132,
+      "cita": "{t('newHome.datePicker.label')}"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "home:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 203
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/home",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 206
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/1-entrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/10-resumen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/10b-resumen-completo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/11-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/12-no-pudimos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/2-al-entrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/3-menu-todas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/4-inicio-sucursal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/5-rendimiento.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/6-tarjetas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/7-fecha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/8-ayer.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ver-ventas-desde-el-celular/9-menu.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. En el navegador a 375 px de ancho, no en un teléfono. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

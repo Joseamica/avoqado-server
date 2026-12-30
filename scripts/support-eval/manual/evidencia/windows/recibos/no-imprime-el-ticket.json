@@ -1,0 +1,145 @@
+{
+  "pagina": "windows/recibos/no-imprime-el-ticket",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 632,
+      "cita": "label = \"Impresoras y cajón\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 607,
+      "cita": "Text(text = \"Tickets y cajón de esta caja\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 624,
+      "cita": "text = \"No configurada\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 447,
+      "cita": "text = \"Disponibles para agregar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 477,
+      "cita": "Text(\"Buscar de nuevo\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 936,
+      "cita": "text = \"¿No aparece tu impresora?\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 1024,
+      "cita": "\"Conectando…\" else \"Agregar impresora\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 654,
+      "cita": ") { Text(\"Imprimir prueba\") }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 649,
+      "cita": "\"No se pudo imprimir: ${e.message}\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 245,
+      "cita": "SectionHeader(\"Funciones\")"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
+      "linea": 41,
+      "cita": "RECEIPT -> \"Tickets\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 439,
+      "cita": "Text(\"Imprimir tickets automáticamente\", modifier = Modifier.weight(1f))"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "ANDROID: permiso de Bluetooth",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt",
+      "linea": 690
+    },
+    {
+      "ruta": "ANDROID: USB",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/UsbPrinterManager.kt",
+      "linea": 186
+    },
+    {
+      "ruta": "Red: no contesta",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ImpresoraMovida.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "De fábrica no imprime solo",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
+      "linea": 127
+    },
+    {
+      "ruta": "Al terminar el cobro › Imprimir ticket",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 456
+    },
+    {
+      "ruta": "Al terminar el cobro › Imprimir en la terminal",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 598
+    },
+    {
+      "ruta": "WINDOWS: avisos de la cola de impresión",
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt",
+      "linea": 94
+    },
+    {
+      "ruta": "Imprimir en la terminal sale sólo si el cobro se hizo con una terminal elegida",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 6573
+    },
+    {
+      "ruta": "Al terminar el cobro › Imprimir en TPV",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 643
+    },
+    {
+      "ruta": "WINDOWS: puertos COM en la lista",
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt",
+      "linea": 118
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

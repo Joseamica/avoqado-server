@@ -30,7 +30,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 ## Pasos
 
 1. En *Inventario* › *Recetas*, busca el producto. Si en su renglón sale *Agregar Receta* en lugar de *Editar*, todavía no tiene receta: créala.
-2. Abre el producto en *Productos*, dentro del menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), y entra a la pestaña *Inventario*.
+2. Abre el producto en *Productos*, dentro del menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), y entra a la pestaña *Inventario*.
 3. En *Seguimiento de Inventario*, elige *Rastrear por receta* y toca *Guardar*.
 
 ## Problemas frecuentes
