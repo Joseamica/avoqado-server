@@ -203,6 +203,12 @@ const puedeVerReservas = async (req: Request): Promise<boolean> =>
     'reservations:read',
   )
 
+/** Quien edita un producto no siempre puede ver las reservas: se entera de cuántas son, no de quién (hz:3558a552:D6). */
+export const sinNombresDeReservas = async (req: Request, error: unknown): Promise<unknown> =>
+  error instanceof ConflictError && error.code === LUGARES_RESERVADOS && !(await puedeVerReservas(req).catch(() => false))
+    ? new ConflictError(error.message, error.code, { ...(error.details as object), reservas: [] })
+    : error
+
 /**
  * Update an existing product
  */
@@ -230,11 +236,7 @@ export const updateProductHandler = async (req: Request, res: Response, next: Ne
       correlationId,
     })
   } catch (error) {
-    // Quien edita el menú no siempre puede ver las reservas: se entera de cuántas son, no de quién (hz:3558a552:D6).
-    if (error instanceof ConflictError && error.code === LUGARES_RESERVADOS && !(await puedeVerReservas(req).catch(() => false))) {
-      return next(new ConflictError(error.message, error.code, { ...(error.details as object), reservas: [] }))
-    }
-    next(error)
+    next(await sinNombresDeReservas(req, error))
   }
 }
 
