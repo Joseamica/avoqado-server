@@ -664,9 +664,9 @@
       "linea": 156
     },
     {
-      "ruta": "En la terminal todavía no se pone solo",
-      "archivo": "avoqado-web-dashboard/src/locales/es/promotions.json",
-      "linea": 193
+      "ruta": "En la terminal también se pone solo, desde su versión 2.25.4 (hz:2eb4740a:D13)",
+      "archivo": "avoqado-server/src/services/dashboard/descuentoEnLaCaja/aparatos.service.ts",
+      "linea": 19
     },
     {
       "ruta": "No entra con cortesía, precio o descuento a mano, ni en combos o vales; al quitar lo puesto a mano, vuelve",

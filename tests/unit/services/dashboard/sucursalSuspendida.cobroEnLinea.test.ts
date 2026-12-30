@@ -41,6 +41,7 @@ jest.mock('@/services/whatsapp.service', () => ({ sendReceiptWhatsApp: jest.fn()
 import { VenueStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '@tests/__helpers__/setup'
+import { ligaTomadaPorDefault } from '@tests/__helpers__/ligaTomada'
 import { chargeWithToken } from '@/controllers/sdk/tokenize.sdk.controller'
 import { resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { createCheckoutSession as comprarPaquete } from '@/services/dashboard/creditPack.public.service'
@@ -63,6 +64,8 @@ import {
   finalizeVenueCheckout,
   getVenueCheckoutInfo,
 } from '@/services/dashboard/venueCheckout.service'
+
+ligaTomadaPorDefault()
 
 const MENSAJE = 'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.'
 const FRENADO = { statusCode: 400, code: 'VENUE_NOT_OPERATIONAL', message: MENSAJE }

@@ -132,9 +132,29 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
     expect(result.orderDiscounts).toEqual([
-      { id: 'od-vale', name: '10 % producto', amount: expect.anything(), congeladoPorVales: true },
-      { id: 'od-cortesia', name: 'Cortesía', amount: expect.anything(), congeladoPorVales: false },
+      { id: 'od-vale', name: '10 % producto', amount: expect.anything(), congeladoPorVales: true, itemId: null },
+      { id: 'od-cortesia', name: 'Cortesía', amount: expect.anything(), congeladoPorVales: false, itemId: null },
     ])
+  })
+
+  // hz:2eb4740a:D13: la terminal enseña junto a cada producto el descuento que se le puso solo, como la caja (`/mobile`).
+  it('🔴 D13: cada descuento dice de qué renglón es (`null` si es de la cuenta o de varios), sin nada más de lo que se leyó', async () => {
+    const enUno = { v: 1, espejo: true, alcance: 'DIRIGIDO', conPromociones: null, renglones: { cafe: 2000 } }
+    const enVarios = { ...enUno, renglones: { cafe: 1000, pan: 1000 } }
+    const deLaCuenta = { v: 1, espejo: false, alcance: 'CUENTA', conPromociones: false, renglones: { cafe: 2000 } }
+    const fila = { name: 'Tardes', amount: new Decimal('20.00'), type: 'PERCENTAGE', value: new Decimal('20') }
+    const soloParaDecidir = { taxReduction: new Decimal(0), isComp: false, loyaltyTransactionId: null, aplicacionId: null }
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        orderDiscounts: [enUno, enVarios, deLaCuenta].map((reparto, i) => ({ id: `od-${i}`, ...fila, ...soloParaDecidir, reparto })),
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.orderDiscounts).toEqual(
+      ['cafe', null, null].map((itemId, i) => ({ id: `od-${i}`, ...fila, congeladoPorVales: false, itemId })),
+    )
   })
 
   // QA del descuento del cliente en la PAX (11-nov): el mapper de la TPV (`OrderDiscountDto`) exige `type`; con la línea
@@ -159,7 +179,9 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
-    expect(result.orderDiscounts).toEqual([{ id: 'od-1', name: '10% cumpleaños', amount: expect.anything(), congeladoPorVales: false }])
+    expect(result.orderDiscounts).toEqual([
+      { id: 'od-1', name: '10% cumpleaños', amount: expect.anything(), congeladoPorVales: false, itemId: null },
+    ])
     // Decimal('10.00') — pesos 1:1, never *100
     expect(Number(result.orderDiscounts[0].amount)).toBe(10)
   })

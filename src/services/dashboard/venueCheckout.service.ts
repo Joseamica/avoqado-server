@@ -363,6 +363,8 @@ export async function executeMercadoPagoPaymentForVenue(
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
+  // Las sesiones de una liga van por su propio flujo, que revisa si la liga se puede cobrar (hz:57ef22f9:D4).
+  if (session.paymentLinkId) throw new BadRequestError('Este pago es de una liga de pago: se paga desde su página')
   // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
   await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
   // Sin comisión guardada no es «comisión 0»: esa sesión no nació aquí (p. ej. la del SDK del negocio) y se cobraría sin la de Avoqado.
@@ -394,7 +396,12 @@ export async function executeMercadoPagoPaymentForVenue(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: un «pendiente» de esta respuesta no baja un COMPLETED que el aviso de MP ya escribió.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({
+    sessionDbId: session.id,
+    mpPaymentId: String(payment.id),
+    status: optimisticStatus,
+    esLiga: false,
+  })
 
   // Record Order + Payment on approval (idempotent; IPN also calls this).
   if (optimisticStatus === 'COMPLETED') {

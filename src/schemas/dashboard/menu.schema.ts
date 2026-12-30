@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
-import { MenuType, ProductType } from '@prisma/client'
+import { InventoryMethod, MenuType, ProductType } from '@prisma/client'
 import {
   aceptaPrecioCero,
   isNonInventoriable,
@@ -375,7 +375,15 @@ export type CreateProductDto = z.infer<typeof CreateProductSchema>['body']
 export const UpdateProductSchema = z.object({
   body: ProductBodyBase.partial()
     // Versión que el panel obtuvo en su paso anterior (asistente de producto): si cambió en medio, 409 PRODUCT_CHANGED. Opcional.
-    .extend({ expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional() })
+    .extend({
+      expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
+      // Con qué forma de venta se vio el precio que viaja (por kilo o por pieza): si ya es otra, el mismo 409. Opcional.
+      expectedSoldByWeight: z.boolean({ invalid_type_error: 'La forma de venta esperada no es válida' }).optional(),
+      // Con qué método de inventario se vio (null = sin inventario): si ya es otro, el mismo 409. Opcional.
+      expectedInventoryMethod: z
+        .nativeEnum(InventoryMethod, { errorMap: () => ({ message: 'El inventario esperado no es válido' }) })
+        .nullish(),
+    })
     .refine(nonInventoriableRefine, nonInventoriableMessage),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),
@@ -768,6 +776,9 @@ export type BulkUpdateProductsDto = z.infer<typeof BulkUpdateProductsSchema>['bo
 export const ImportMenuSchema = z.object({
   body: z.object({
     mode: z.enum(['merge', 'replace']).default('merge'),
+    // La marca de la lista de precios de modificadores que la persona ya vio y aceptó; '' = ninguna (hz:2cf27d4c:D2). Un panel que no la
+    // manda sigue como siempre.
+    modifierPricesSeen: z.string().max(64).optional(),
     categories: z.array(
       z.object({
         name: z.string().min(1),
@@ -816,14 +827,14 @@ export const ImportMenuSchema = z.object({
             modifierGroups: z
               .array(
                 z.object({
-                  name: z.string().min(1),
+                  name: z.string().trim().min(1),
                   required: z.boolean(),
                   allowMultiple: z.boolean(),
                   minSelections: z.number().nonnegative(),
                   maxSelections: z.number().nonnegative().nullable(),
                   modifiers: z.array(
                     z.object({
-                      name: z.string().min(1),
+                      name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
                     }),
                   ),
