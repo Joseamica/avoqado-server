@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "64aa8bc7210aa3a8c5a3d467bb3409411bc69c77",
+  "sourceRef": "90510562962c883f994c07f13b4536f281499e29",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -222,7 +222,7 @@
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 106
+      "linea": 101
     },
     {
       "ruta": "Antes: interruptor local Y plan",
