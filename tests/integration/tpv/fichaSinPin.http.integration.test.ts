@@ -12,6 +12,7 @@ import { StaffRole, TerminalType } from '@prisma/client'
 import app from '@/app'
 import { generateAccessToken } from '@/jwt.service'
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 const PIN = { OWNER: '9173645201', MANAGER: '9173645202', WAITER: '9173645203' } as const
 type Puesto = keyof typeof PIN
@@ -61,6 +62,7 @@ afterAll(async () => {
   if (venueId) {
     await prisma.activityLog.deleteMany({ where: { venueId } })
     await prisma.terminal.deleteMany({ where: { venueId } })
+    await prisma.venueRolePermission.deleteMany({ where: { venueId } })
     await prisma.staffVenue.deleteMany({ where: { venueId } })
     await prisma.staff.deleteMany({ where: { id: { in: Object.values(staffIds) } } })
     await prisma.venue.deleteMany({ where: { id: venueId } })
@@ -100,6 +102,10 @@ describe('la ficha de la sucursal no trae el PIN del personal', () => {
   })
 
   it('🔴 un MESERO con su sesión del panel, sin terminal, tampoco los recibe', async () => {
+    // De fábrica no entra al panel (hz:e255fb63:D1): el dueño se lo dio.
+    await prisma.venueRolePermission.create({
+      data: { venueId: venueId!, role: 'WAITER', modifiedBy: staffIds.OWNER!, ...listaExacta('WAITER', ['panel:access']) },
+    })
     sinPinDeNadie(await ficha(generateAccessToken(staffIds.WAITER!, orgId!, venueId!, StaffRole.WAITER)))
   })
 })

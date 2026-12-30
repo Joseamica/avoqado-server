@@ -119,7 +119,7 @@ async function pedir(orderId: string, items: object[]) {
   const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
   return request(caja)
     .post(`/m/venues/${venueId}/orders/${orderId}/items`)
-    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER, undefined, { pos: true })}`)
     .send({ items, version })
 }
 async function enviar(orderId: string, items: object[]): Promise<Cuenta> {
@@ -413,7 +413,7 @@ describe('🔴 hz:2eb4740a:D13 · la ronda con internet de la TERMINAL', () => {
 
     const releida = await request(caja)
       .get(`/t/venues/${venueId}/orders/${cuenta.id}`)
-      .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+      .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER, undefined, { pos: true })}`)
     expect(releida.body.data.orderDiscounts).toMatchObject([{ discountId: descuento.id, type: 'PERCENTAGE', itemId: conEl.id }])
   })
 

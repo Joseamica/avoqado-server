@@ -35,8 +35,11 @@ const MARCADO = { name: 'Martes', type: 'PERCENTAGE' as const, value: 20, scope:
 const guardar = (cambio: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =>
   prisma.discount.create({ data: { ...MARCADO, venueId, ...cambio }, select: { id: true } })
 
-const pedir = (ruta: string, token = generateAccessToken(cajeraId, orgId, venueId, StaffRole.CASHIER), app = 'm') =>
-  request(pos).get(`/${app}/venues/${venueId}/${ruta}`).set('Authorization', `Bearer ${token}`)
+const pedir = (
+  ruta: string,
+  token = generateAccessToken(cajeraId, orgId, venueId, StaffRole.CASHIER, undefined, { pos: true }),
+  app = 'm',
+) => request(pos).get(`/${app}/venues/${venueId}/${ruta}`).set('Authorization', `Bearer ${token}`)
 /** El texto de `data` tal como salió por la red. */
 const datos = (r: request.Response) => r.text.match(/^\{"success":true,"data":(\[.*\]),"catalogAt":"/s)![1]
 const nombres = async () => (await pedir('products').expect(200)).body.automaticos.map((r: { name: string }) => r.name)

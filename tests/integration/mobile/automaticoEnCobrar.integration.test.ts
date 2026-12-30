@@ -97,7 +97,7 @@ const renglon = (productId: string, autoDiscount: unknown = firmada(), extra: ob
 const pedir = (items: object[], cuerpo: object = {}) =>
   request(caja)
     .post(`/m/venues/${venueId}/orders`)
-    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER, undefined, { pos: true })}`)
     .send({ staffId, source: 'AVOQADO_ANDROID', paymentMethod: 'CASH', externalId: randomUUID(), items, ...cuerpo })
 const DE_LA_COLA = () => ({ isOfflineReplay: true, createdAtLocal: Date.now() - 60_000 })
 /** Vende y regresa lo que quedó GUARDADO. */
