@@ -1258,7 +1258,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "5bfdab2a6c09cf4298769d21f6cd6949657c1fee01c3023e781f99f90f3c6424",
+      "sha256": "619b962fdeabeaafe236634a293f2d3a2d5ab41e7a3f42192a28fc6e58f25853",
       "requiredPermissions": [
         "menu:read"
       ]
