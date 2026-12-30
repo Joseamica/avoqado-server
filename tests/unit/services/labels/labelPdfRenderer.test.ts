@@ -114,3 +114,33 @@ it.each([
   expect(texto.mock.calls.map(c => c[0])).toEqual(esperado)
   texto.mockRestore()
 })
+
+// Codex r4: en una Zebra chica se recortaba el final, que es donde va la talla: dos tallas salían iguales.
+it.each(FORMATOS)('🔴 %s: con nombres largos la talla y el precio se siguen leyendo', async labelType => {
+  const texto = jest.spyOn(PDFDocument.prototype, 'text')
+  const color = 'Azul marino jaspeado oscuro'
+  for (const itemName of [true, false]) {
+    const details = { sku: false, gtin: false, variantName: true, price: true, unitAbbr: false, itemName }
+    const talla = (t: string) => ({
+      name: `Playera deportiva de manga larga · ${color} · ${t}`,
+      variantName: `${color} · ${t}`,
+      price: '159',
+      labelQuantity: 1,
+    })
+    texto.mockClear()
+    await renderLabelsPdf([talla('M'), talla('L')], { labelType, barcodeFormat: 'NONE', details })
+    const dice = texto.mock.calls.map(c => c[0])
+    expect(dice).toEqual([expect.stringMatching(/ · M$/), '$159', expect.stringMatching(/ · L$/), '$159'])
+    // Y cabe a lo ancho: `pdfkit` ya no le quita nada.
+    texto.mock.calls.forEach(([t, , , o], i) => {
+      const doc = texto.mock.contexts[i] as InstanceType<typeof PDFDocument>
+      expect(
+        doc
+          .font(i % 2 ? 'Helvetica-Bold' : itemName ? 'Helvetica-Bold' : 'Helvetica')
+          .fontSize(5)
+          .widthOfString(t),
+      ).toBeLessThanOrEqual((o as { width: number }).width)
+    })
+  }
+  texto.mockRestore()
+})
