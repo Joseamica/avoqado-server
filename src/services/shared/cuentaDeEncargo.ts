@@ -1,0 +1,26 @@
+import type { Prisma } from '@prisma/client'
+
+/**
+ * La cuenta de un encargo guarda sus abonos semanas antes de ser venta. Dos preguntas, y ninguna le quita nada a una cuenta sin encargo:
+ *
+ * - `YA_ES_VENTA`: pagada completa. Para ventas, metas y reportes: antes de eso, los abonos son dinero adelantado.
+ * - `NO_ESTA_EN_CURSO`: además vale la entregada debiendo (`payLater`), que es una cuenta por cobrar como cualquier otra. Para las
+ *   listas de cuentas abiertas.
+ *
+ * 🔴 Las dos son un `OR`: van dentro de `AND: [...]`, nunca con `...`, que se pisa sin error con el `OR` de una búsqueda.
+ * En positivo y nunca con `NOT`: `payLater` vacío (cuentas viejas) desaparecería, como en `porCobrar.ts`.
+ * Qué hace cada lector está en `tests/unit/architecture/encargosLectores.test.ts`.
+ */
+export const YA_ES_VENTA: Prisma.OrderWhereInput = { OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }] }
+
+export const NO_ESTA_EN_CURSO: Prisma.OrderWhereInput = { OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }, { payLater: true }] }
+
+/** `YA_ES_VENTA` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
+export function sqlYaEsVenta(o: string): string {
+  return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID')`
+}
+
+/** `NO_ESTA_EN_CURSO` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
+export function sqlNoEstaEnCurso(o: string): string {
+  return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
+}
