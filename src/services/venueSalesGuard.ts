@@ -30,13 +30,12 @@ export async function assertVenueSalesEnabled(venueId: string, client: VenueRead
 export const ventasApagadasEn = (nombre: string) =>
   new AppError(`La sucursal "${nombre}" no está habilitada para registrar ventas`, 403, true, 'VENUE_SALES_DISABLED')
 
+export const NO_RECIBE_PAGOS = 'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.'
+
 /** 400 si la sucursal está suspendida o cerrada, para quien ya leyó su estado. Es 400 porque la página de pago sólo enseña ese mensaje. */
 export function assertVenueOperational(status: VenueStatus | undefined): void {
   if (status && NON_OPERATIONAL_VENUE_STATUSES.includes(status)) {
-    throw new BadRequestError(
-      'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.',
-      'VENUE_NOT_OPERATIONAL',
-    )
+    throw new BadRequestError(NO_RECIBE_PAGOS, 'VENUE_NOT_OPERATIONAL')
   }
 }
 

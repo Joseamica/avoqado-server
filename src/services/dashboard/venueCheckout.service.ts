@@ -35,9 +35,12 @@ import {
   fundsFlowForStripePayment,
   mapStripeCardBrandToEnum,
   enviarCobroDeMercadoPago,
+  exigirQueSePuedaRepetir,
   fichaPorPagar,
+  pagoParaElCliente,
   type PagoDeMercadoPago,
 } from '@/services/dashboard/paymentLink.service'
+import { codigoSinCobro } from '@/services/mercado-pago/motivos'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 
@@ -348,10 +351,7 @@ export async function executeMercadoPagoPaymentForVenue(venueSlug: string, sessi
     include: { ecommerceMerchant: { include: { provider: { select: { code: true } } } } },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
-  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
-    throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
-  }
+  exigirQueSePuedaRepetir(session)
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
@@ -377,6 +377,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     where: { sessionId },
     select: {
       sessionId: true,
+      paymentId: true,
       mpPaymentId: true,
       status: true,
       amount: true,
@@ -391,22 +392,6 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     throw new NotFoundError('Sesión de pago no encontrada')
   }
 
-  let payment: { receiptUrl: string | null; cardBrand: string | null; last4: string | null } | null = null
-  if (session.status === 'COMPLETED') {
-    const p = await prisma.payment.findFirst({
-      where: { processorId: sessionId },
-      select: { receiptUrl: true, cardBrand: true, maskedPan: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    if (p) {
-      payment = {
-        receiptUrl: p.receiptUrl,
-        cardBrand: p.cardBrand,
-        last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
-      }
-    }
-  }
-
   return {
     sessionId: session.sessionId,
     status: session.status,
@@ -414,7 +399,8 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     currency: session.currency,
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
-    payment,
+    errorCode: codigoSinCobro(session),
+    payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
   }
 }

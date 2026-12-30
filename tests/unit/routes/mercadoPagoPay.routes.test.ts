@@ -82,9 +82,11 @@ const mockLinkPay = jest.fn()
 const mockVenuePay = jest.fn()
 jest.mock('@/services/dashboard/paymentLink.service', () => ({
   executeMercadoPagoPaymentForPaymentLink: (...args: unknown[]) => mockLinkPay(...args),
+  getSessionStatus: async () => ({}),
 }))
 jest.mock('@/services/dashboard/venueCheckout.service', () => ({
   executeMercadoPagoPaymentForVenue: (...args: unknown[]) => mockVenuePay(...args),
+  getVenueCheckoutSessionStatus: async () => ({}),
 }))
 import routes from '@/routes/public.routes'
 
@@ -92,7 +94,7 @@ let visitor = 0
 const app = express()
 app.use(express.json())
 app.use('/api/v1/public', routes)
-app.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode ?? 500).json({ message: err.message }))
+app.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode ?? 500).json({ message: err.message, code: err.code }))
 const valid = {
   sessionId: 'cs-1',
   paymentMethodId: 'visa',
@@ -138,8 +140,16 @@ for (const [name, url, service, source] of [
         .set('CF-Connecting-IP', `192.0.2.${++visitor}`)
         .send({ ...valid, ...invalid })
       expect(response.status).toBe(400)
-      expect(response.body.message ?? response.body.error).toContain('Error de validación')
+      // hz:3e3883b6:D5: el envío no salió; con este código la página lo sabe y deja corregirlo.
+      expect(response.body.code).toBe('PAYMENT_DATA_REJECTED')
       expect(service).not.toHaveBeenCalled()
+    })
+    it('el correo mal escrito se dice en llano, sin «Error de validación»', async () => {
+      const response = await request(app)
+        .post(url)
+        .set('CF-Connecting-IP', `192.0.2.${++visitor}`)
+        .send({ ...valid, payer: { email: 'ana.@example.com' } })
+      expect(response.body.message).toBe('Tu correo no es válido. No se te cobró: revísalo e inténtalo otra vez.')
     })
   })
 }
