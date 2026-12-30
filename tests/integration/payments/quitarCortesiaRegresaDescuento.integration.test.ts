@@ -1370,19 +1370,22 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
     const { armar, dadas, unDescuento, entre, uno } = await cuentaAlAzar(azar(n))
     const mesas = [await armar(), await armar()]
     for (const g of dadas) {
-      const puestos = [await unDescuento(), await unDescuento()]
+      const puestos = [await unDescuento(), await unDescuento(), await unDescuento()]
       const [anulan, quitan] = [entre(0, 9), entre(0, 9)] // en la mitad de las cuentas, además anulan un producto o quitan un descuento
       for (const m of mesas) {
         if ((await prisma.orderItem.count({ where: { id: { in: g.map(i => m.items[i]) }, isCortesia: false } })) === 0) continue // ya los anularon
         await dar(m, g)
         await anularUno(m, anulan)
+        // Poner dos, quitar uno y poner otro mueve un fijo a otro producto que en la copia (Codex código r6 #1).
+        const poner = (d: Discount) => applyDiscountToOrder(m.orderId, d.id, staffVenueId, undefined, venueId, true).catch(() => null) // el que no cabe, no entra
+        for (const d of puestos.slice(0, 2)) await poner(d)
         const deLista = await prisma.orderDiscount.findMany({
           where: { orderId: m.orderId, isComp: false },
           orderBy: { createdAt: 'asc' },
           take: 20,
         })
         if (deLista[quitan]) await quitar.movil(m.orderId, deLista[quitan].id)
-        for (const d of puestos) await applyDiscountToOrder(m.orderId, d.id, staffVenueId, undefined, venueId, true).catch(() => null) // el que no cabe, no entra
+        await poner(puestos[2])
       }
     }
     for (const [i, m] of mesas.entries()) {
@@ -1390,5 +1393,62 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
       for (const id of i === 0 ? ids : ids.reverse()) await quitarSinEncarecer(uno(CAMINOS), m.orderId, id)
     }
     expect(await sinIva(mesas[1].orderId)).toBe(await sinIva(mesas[0].orderId))
+  })
+
+  /**
+   * Lo que llega a que lo que se ve gane (Codex código r6 y r7; al azar casi nunca sale): un % con tope que comparte el producto regalado, un fijo que
+   * por él cabe en otro producto, quitan el % y ponen otro fijo ahí. Antes o después de la cortesía, con una o dos, y anulando o regalando otro.
+   */
+  it.each(semillas)('cuenta %i, con un fijo que cambia de producto', async n => {
+    const r = azar(n)
+    const entre = (a: number, b: number) => a + Math.floor(r() * (b - a + 1))
+    const [regalado, otro, tercero, cuarto] = [...'ABCDE'].sort(() => r() - 0.5)
+    const propio =
+      r() < 0.3
+        ? await catalogo({
+            value: 60,
+            maxDiscountAmount: 80,
+            targetItemIds: [regalado, otro].map(x => productos[x]),
+          })
+        : null
+    const orderId = await cuenta(
+      [...'ABCDE'].map(p => (propio && p === regalado ? { p, itemDiscountId: propio.id, baja: PRECIO[p] * 0.6 } : p)),
+    )
+    const poner = async (data: Partial<Prisma.DiscountUncheckedCreateInput>, ...p: string[]) => {
+      const d = await catalogo({
+        ...data,
+        targetItemIds: p.map(x => productos[x]),
+      })
+      await applyDiscountToOrder(orderId, d.id, staffVenueId, undefined, venueId, true).catch(() => null) // el que no cabe, no entra
+      return d.id
+    }
+    const fijo = (...p: string[]) => poner({ type: 'FIXED_AMOUNT', value: entre(20, 110) }, ...p)
+    const seguir = async (p: string, hacer: (id: string, p: string) => Promise<unknown>) =>
+      (await prisma.orderItem.findFirst({
+        where: { orderId, productId: productos[p], isCortesia: false },
+      })) && (await hacer(orderId, p))
+    const antes = r() < 0.5
+    if (r() < 0.5) await fijo(regalado)
+    if (!antes) await regalar(orderId, regalado)
+    if (r() < 0.5) await regalar(orderId, cuarto)
+    if (propio && !antes && r() < 0.7) await aplicar(orderId, propio.id).catch(() => null) // el mismo, puesto otra vez
+    const conTope = await poner(
+      {
+        value: [40, 50, 60, 80][entre(0, 3)],
+        maxDiscountAmount: entre(40, 130),
+      },
+      regalado,
+      otro,
+    )
+    await fijo(...(r() < 0.5 ? [otro, tercero] : [regalado, otro, tercero]))
+    if (antes) await regalar(orderId, regalado)
+    if (r() < 0.4) await seguir(tercero, r() < 0.5 ? anular : regalarEnTableta)
+    const suya = await prisma.orderDiscount.findFirst({
+      where: { orderId, discountId: conTope },
+    })
+    if (suya && r() < 0.9) await quitar.tpv(orderId, suya.id)
+    for (let i = entre(1, 2); i > 0; i--) await fijo(...(r() < 0.7 ? [otro] : [otro, tercero]))
+    for (const c of (await cortesias(orderId)).filter(x => (x.reparto as any)?.espejo).sort(() => r() - 0.5))
+      await quitarSinEncarecer(CAMINOS[entre(0, 1)], orderId, c.id)
   })
 })
