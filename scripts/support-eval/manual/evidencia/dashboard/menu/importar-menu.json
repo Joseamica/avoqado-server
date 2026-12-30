@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/importar-menu",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "124e92f2b98973b0881c47c170e309b1096d14fc",
+  "sourceRef": "fb17b58582a76e9918a1416c8c1f63b70dfccf47",
   "version": "main",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 577,
+      "linea": 589,
       "cita": "{t('export.basicButton')}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 509,
+      "linea": 521,
       "cita": "{t('download.button')}"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 611,
+      "linea": 623,
       "cita": "accept=\".csv\""
     },
     {
@@ -221,12 +221,12 @@
     {
       "ruta": "El SERVIDOR pregunta antes de cambiar el precio de un modificador",
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3638
+      "linea": 3640
     },
     {
       "ruta": "La pantalla enseña la lista",
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 415
+      "linea": 427
     },
     {
       "ruta": "Problema: dos precios para el mismo modificador",

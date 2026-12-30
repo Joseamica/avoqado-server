@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:import
 sourceRepo: avoqado-web-dashboard
-sourceRef: 124e92f2b98973b0881c47c170e309b1096d14fc
+sourceRef: fb17b58582a76e9918a1416c8c1f63b70dfccf47
 browserTested: 2026-12-29
 keywords:
   - importar menu
