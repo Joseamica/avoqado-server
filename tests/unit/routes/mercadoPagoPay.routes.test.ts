@@ -82,9 +82,11 @@ const mockLinkPay = jest.fn()
 const mockVenuePay = jest.fn()
 jest.mock('@/services/dashboard/paymentLink.service', () => ({
   executeMercadoPagoPaymentForPaymentLink: (...args: unknown[]) => mockLinkPay(...args),
+  getSessionStatus: async () => ({}),
 }))
 jest.mock('@/services/dashboard/venueCheckout.service', () => ({
   executeMercadoPagoPaymentForVenue: (...args: unknown[]) => mockVenuePay(...args),
+  getVenueCheckoutSessionStatus: async () => ({}),
 }))
 import routes from '@/routes/public.routes'
 

@@ -176,7 +176,9 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
       return res.status(400).json({ success: false, error: 'sessionId es requerido' })
     }
     const result = await paymentLinkService.executeMercadoPagoPaymentForPaymentLink(shortCode, sessionId, payInput)
-    res.status(201).json({ success: true, data: result })
+    // Lo mismo que contesta la consulta, en el mismo viaje: la página no vuelve a preguntar algo que ya se le puede decir (hz:3e3883b6:D5).
+    const session = await paymentLinkService.getSessionStatus(shortCode, sessionId).catch(() => undefined)
+    res.status(201).json({ success: true, data: { ...result, session } })
   } catch (error: any) {
     logger.error('Error executing MP payment for payment link:', error)
     res.status(error.statusCode || 500).json({

@@ -40,6 +40,7 @@ import {
   pagoParaElCliente,
   type PagoDeMercadoPago,
 } from '@/services/dashboard/paymentLink.service'
+import { codigoSinCobro } from '@/services/mercado-pago/motivos'
 import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 
@@ -398,6 +399,7 @@ export async function getVenueCheckoutSessionStatus(venueSlug: string, sessionId
     currency: session.currency,
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
+    errorCode: codigoSinCobro(session),
     payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
   }

@@ -22,6 +22,7 @@ import {
   sendPaymentLinkReceiptWhatsapp,
 } from '../../../../src/services/dashboard/paymentLink.service'
 import { getVenueCheckoutSessionStatus } from '../../../../src/services/dashboard/venueCheckout.service'
+import { MOTIVOS } from '@/services/mercado-pago/motivos'
 import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
 import { sendReceiptWhatsApp } from '@/services/whatsapp.service'
 import emailService from '@/services/email.service'
@@ -111,6 +112,23 @@ describe('ligas de pago — recibo de la sesión (D7)', () => {
       const r = await consultar({}, {})
       expect(prismaMock.payment.findFirst.mock.calls[0][0]?.where).toEqual({ id: 'pay-mp-1' })
       expect(r.payment).toEqual({ receiptUrl: `${FRONTEND}/receipts/public/ak-5`, cardBrand: null, last4: null })
+    })
+
+    // hz:3e3883b6:D5
+    it.each([
+      ['un dato que corrige el cliente', { errorMessage: MOTIVOS.correo }, 'PAYMENT_DATA_REJECTED'],
+      ['un rechazo del banco', { errorMessage: MOTIVOS.tarjeta }, 'PAYMENT_DATA_REJECTED'],
+      ['el negocio no recibe pagos', { errorMessage: 'Este negocio no está recibiendo pagos en línea por ahora.' }, 'PAYMENT_NOT_CHARGED'],
+      ['no consta por qué', { errorMessage: null }, null],
+      ['no terminó', { status: 'CHARGING', errorMessage: MOTIVOS.correo }, null],
+    ])('🔴 dice si no se cobró y si lo puede corregir: %s', async (_que, como, errorCode) => {
+      const session = { status: 'CANCELLED', ...como }
+      prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-1' } as any)
+      prismaMock.checkoutSession.findUnique
+        .mockResolvedValueOnce({ ...sesionMP, ecommerceMerchant: { venueId: 'venue-1' }, ...session } as any)
+        .mockResolvedValueOnce({ ...sesionMP, ...session } as any)
+      expect(await getVenueCheckoutSessionStatus('estetica', 'cs_mp_abc')).toMatchObject({ ...como, errorCode })
+      expect(await getSessionStatus('abc12345', 'cs_mp_abc')).toMatchObject({ ...como, errorCode })
     })
 
     it('Stripe: conserva su recibo y su tarjeta', async () => {

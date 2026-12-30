@@ -184,27 +184,36 @@ describe.each(['liga', 'venue'] as const)('%s: Mercado Pago dice que no', path =
     expect(error.code).toBeUndefined()
   })
 
+  // Lo que ya consta se contesta con lo guardado: no depende de que MP conteste ni de que el negocio siga conectado.
   it.each([
-    ['approved', 'COMPLETED'],
-    ['rejected', 'CANCELLED'],
-  ])('🔴 MP contestó %s y se perdió esa respuesta: al repetir se le pregunta a MP y sale lo mismo, sin otro envío', async (dice, queda) => {
+    ['approved', 'COMPLETED', { status: 'approved' }],
+    ['refunded', 'FAILED', { status: 'refunded' }],
+    ['rejected', 'CANCELLED', { code: 'PAYMENT_DATA_REJECTED', message: expect.stringMatching(/^Tu pago fue rechazado y no se te cobró/) }],
+    ['cancelled', 'CANCELLED', { code: 'PAYMENT_DATA_REJECTED', message: expect.stringMatching(/se canceló y no se te cobró/) }],
+  ])('🔴 MP contestó %s y se perdió esa respuesta: al repetir sale lo guardado, sin preguntarle a nadie', async (dice, queda, contesta) => {
     providerStatus = dice
     await execute(path)
-    await expect(execute(path)).resolves.toMatchObject({ paymentId: 777, status: dice })
     expect(session.status).toBe(queda)
+    jest.mocked(paymentService.getPayment).mockRejectedValue(dijo(503))
+    jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)
+    expect(await execute(path).catch(e => e)).toMatchObject(contesta)
     expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
+    expect(paymentService.getPayment).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['MP no contesta', () => jest.mocked(paymentService.getPayment).mockRejectedValue(dijo(503))],
-    ['el negocio cambió de cuenta', () => jest.mocked(paymentService.getPayment).mockRejectedValue(dijo(403))],
-    ['el negocio desconectó su cuenta', () => jest.mocked(connectionService.loadCredentials).mockResolvedValue(null)],
-  ])('🔴 el pago ya consta como cobrado y %s: al repetir sale aprobado, sin preguntarle a nadie', async (_que, falla) => {
-    providerStatus = 'approved'
-    await execute(path)
-    falla()
-    await expect(execute(path)).resolves.toMatchObject({ paymentId: 777, status: 'approved' })
-    expect(paymentService.createPayment).toHaveBeenCalledTimes(1)
+    ['cc_rejected_duplicated_payment', /parece repetido.*confírmalo con el negocio/],
+    ['cc_rejected_bad_filled_date', /El banco no reconoció los datos de tu tarjeta/],
+    ['cc_rejected_insufficient_amount', /^Tu tarjeta fue rechazada y no se te cobró/],
+  ])('🔴 rechazó la tarjeta (%s): el motivo queda guardado para quien consulte', async (detalle, texto) => {
+    jest.mocked(paymentService.createPayment).mockResolvedValueOnce({
+      id: 777,
+      status: 'rejected',
+      status_detail: detalle,
+      payment_type_id: 'credit_card',
+    } as any)
+    await expect(execute(path)).resolves.toMatchObject({ status: 'rejected' })
+    expect(session.errorMessage).toMatch(texto)
   })
 
   it.each([
@@ -278,6 +287,20 @@ it.each(paths)(
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
   },
 )
+
+it('🔴 el aviso de MP de una ficha que ya no se pagó guarda por qué: al consultar, el cliente puede pagar otra vez', async () => {
+  Object.assign(session, { status: 'PENDING', mpPaymentId: '777' })
+  providerStatus = 'cancelled'
+  await execute('IPN')
+  expect(session).toMatchObject({ status: 'CANCELLED', errorMessage: expect.stringMatching(/se canceló y no se te cobró/) })
+})
+
+it('un cobro aprobado no arrastra el motivo de antes', async () => {
+  Object.assign(session, { status: 'CANCELLED', errorMessage: 'Este pago se canceló y no se te cobró.' })
+  providerStatus = 'approved'
+  await execute('IPN')
+  expect(session).toMatchObject({ status: 'COMPLETED', errorMessage: null })
+})
 
 it('🔴 si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
   providerStatus = 'approved'

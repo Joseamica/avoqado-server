@@ -44,6 +44,7 @@ import {
   reclamarCobro,
   vencerLiga,
 } from '@/services/dashboard/ligaDeUnSoloUso.service'
+import { codigoSinCobro, MOTIVOS, motivoSinCobro } from '@/services/mercado-pago/motivos'
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
@@ -4233,6 +4234,7 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     currency: session.currency,
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
+    errorCode: codigoSinCobro(session),
     redirectUrl: session.paymentLink?.redirectUrl,
     payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
@@ -4774,28 +4776,21 @@ export type PagoDeMercadoPago = {
   }
 }
 
-const NO_ACEPTO_EL_CORREO = 'Mercado Pago no aceptó tu correo y no se te cobró. Revísalo e inténtalo otra vez.'
-const NO_ACEPTO_LOS_DATOS =
-  'Mercado Pago no aceptó los datos de este pago y no se te cobró. Revísalos e inténtalo otra vez, o usa otra forma de pago.'
-
-/** Un intento que el SERVIDOR cerró sin cobrar, por su motivo. Sólo si el dato lo puede corregir el cliente, la página le abre otro. */
-const cerradoSinCobrar = (motivo: string) =>
-  new BadRequestError(motivo, [NO_ACEPTO_EL_CORREO, NO_ACEPTO_LOS_DATOS].includes(motivo) ? 'PAYMENT_DATA_REJECTED' : 'PAYMENT_NOT_CHARGED')
-
 /** Lo que lee el cliente cuando MP dijo que no y consta que no se cobró. 401 y 403 son de la cuenta del negocio: él no los puede corregir. */
 function porQueNoLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): string {
   if ([401, 403].includes(mpStatus)) return NO_RECIBE_PAGOS
-  return mpCausas.some(causa => ['4050', '4051'].includes(causa)) ? NO_ACEPTO_EL_CORREO : NO_ACEPTO_LOS_DATOS
+  return mpCausas.some(causa => ['4050', '4051'].includes(causa)) ? MOTIVOS.correo : MOTIVOS.datos
 }
 
 /**
  * ¿Este intento se puede mandar, o repetir porque al cliente se le perdió la respuesta? En CHARGING sí: el mismo envío lleva la misma llave y
- * MP devuelve el mismo cobro. Con número de MP también, aunque ya terminó: no sale otro, se contesta cómo quedó. Uno que se cerró sin
- * cobrar repite su motivo (`errorMessage`); uno cancelado por otra razón no asegura nada (hz:3e3883b6:D5).
+ * MP devuelve el mismo cobro. Uno que terminó sin cobrar repite su motivo (`errorMessage`), y con número de MP se contesta cómo quedó: no sale
+ * otro. Uno cancelado por otra razón no asegura nada (hz:3e3883b6:D5).
  */
 export function exigirQueSePuedaRepetir(session: Pick<CheckoutSession, 'status' | 'mpPaymentId' | 'errorMessage'>): void {
+  const sinCobro = codigoSinCobro(session)
+  if (sinCobro) throw new BadRequestError(session.errorMessage!, sinCobro)
   if (session.status === 'PENDING' || session.status === 'CHARGING' || session.mpPaymentId) return
-  if (session.status === 'CANCELLED' && session.errorMessage) throw cerradoSinCobrar(session.errorMessage)
   throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
 }
 
@@ -4815,9 +4810,11 @@ export async function enviarCobroDeMercadoPago(
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
   const { sessionId } = session
 
-  // Ya consta que se cobró: no depende de que MP conteste ni de que el negocio siga conectado. Si faltó guardar su venta, la hace el repaso.
-  if (session.status === 'COMPLETED' && session.mpPaymentId)
-    return { paymentId: Number(session.mpPaymentId), status: 'approved', statusDetail: undefined, threeDsRedirectUrl: undefined }
+  // Ya terminó: se contesta con lo guardado, sin depender de que MP conteste ni de que el negocio siga conectado. Si a un cobro le faltó
+  // guardar su venta, la hace el repaso.
+  const comoQuedo = ({ COMPLETED: 'approved', CANCELLED: 'cancelled', FAILED: 'refunded' } as Record<string, string>)[session.status]
+  if (session.mpPaymentId && comoQuedo)
+    return { paymentId: Number(session.mpPaymentId), status: comoQuedo, statusDetail: undefined, threeDsRedirectUrl: undefined }
 
   // Negocio suspendido o canal desactivado: no sale ningún envío (preguntar por uno que MP ya tiene no cobra). Va antes que todo: así la
   // página sabe que su primer envío no se cobró. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró: nunca lo invites a
@@ -4834,7 +4831,7 @@ export async function enviarCobroDeMercadoPago(
       where: { id: session.id, mpPaymentId: null, ...como },
       data: { status: 'CANCELLED', cancelledAt: new Date(), chargeReviewAt: null, errorMessage: motivo },
     })
-    if (count > 0) throw cerradoSinCobrar(motivo)
+    if (count > 0) throw new BadRequestError(motivo, codigoSinCobro({ status: 'CANCELLED', errorMessage: motivo })!)
   }
 
   const creds = await loadCredentials(session.ecommerceMerchantId)
@@ -4893,7 +4890,12 @@ export async function enviarCobroDeMercadoPago(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: si el aviso de MP ya marcó COMPLETED mientras esperábamos esta respuesta, un «pendiente» viejo no lo baja.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({
+    sessionDbId: session.id,
+    mpPaymentId: String(payment.id),
+    status: optimisticStatus,
+    motivo: motivoSinCobro(payment),
+  })
 
   // Record the Payment + Order now if the charge is already approved. The MP
   // IPN webhook does the same on its authoritative callback — both are
