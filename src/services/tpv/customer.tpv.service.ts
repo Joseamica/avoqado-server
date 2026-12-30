@@ -11,6 +11,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
+import { taparBusqueda, telefonoTapado } from '@/observability/contactosTapados'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes, type CustomerSearch } from '@/services/shared/customerSearch'
@@ -109,7 +110,7 @@ export async function findCustomerByPhone(
   limit: number = 5,
   sinContacto = false,
 ): Promise<CustomerSearchResult[]> {
-  logger.debug(`🔍 TPV Customer search by phone: ${phone}`, { venueId })
+  logger.debug(`🔍 TPV Customer search by phone: ${telefonoTapado(phone)}`, { venueId })
 
   // Normalize phone: remove spaces, dashes, parentheses
   const normalizedPhone = phone.replace(/[\s\-()]/g, '')
@@ -146,7 +147,7 @@ export async function findCustomerByPhone(
 
   logger.info(`✅ Found ${customers.length} customers by phone`, {
     venueId,
-    phone: normalizedPhone,
+    phone: telefonoTapado(normalizedPhone),
     count: customers.length,
   })
 
@@ -169,7 +170,7 @@ export async function findCustomerByEmail(
   limit: number = 5,
   sinContacto = false,
 ): Promise<CustomerSearchResult[]> {
-  logger.debug(`🔍 TPV Customer search by email: ${email}`, { venueId })
+  logger.debug(`🔍 TPV Customer search by email: ${taparBusqueda(email)}`, { venueId })
 
   const customers = await prisma.customer.findMany({
     where: {
@@ -202,7 +203,7 @@ export async function findCustomerByEmail(
 
   logger.info(`✅ Found ${customers.length} customers by email`, {
     venueId,
-    email,
+    email: taparBusqueda(email),
     count: customers.length,
   })
 
@@ -226,7 +227,7 @@ export async function searchCustomers(
   limit: number = 10,
   sinContacto = false,
 ): Promise<CustomerSearchResult[]> {
-  logger.debug(`🔍 TPV Customer general search: ${query}`, { venueId })
+  logger.debug(`🔍 TPV Customer general search: ${taparBusqueda(query ?? '')}`, { venueId })
 
   if (!query || query.trim().length < 2) {
     return []
@@ -273,7 +274,7 @@ export async function searchCustomers(
 
   logger.info(`✅ Found ${customers.length} customers by search`, {
     venueId,
-    query: searchTerm,
+    query: taparBusqueda(searchTerm),
     count: customers.length,
   })
 
@@ -336,7 +337,7 @@ export async function getCustomerForCheckout(venueId: string, customerId: string
  * @param data - Customer data (at least phone or email required)
  */
 export async function quickCreateCustomer(venueId: string, data: QuickCreateCustomerData): Promise<CustomerSearchResult> {
-  logger.info(`🆕 TPV Quick create customer`, { venueId, data })
+  logger.info(`🆕 TPV Quick create customer`, { venueId })
 
   // Validate at least phone or email provided
   if (!data.phone && !data.email) {

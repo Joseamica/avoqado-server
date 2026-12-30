@@ -112,7 +112,8 @@ query string puede cargar datos personales.
 **6 bis. Ningún teléfono ni correo completo llega al registro** (`hz:aadb4841:D3`). `sinContactos()` va al final de cada salida de
 `config/logger.ts` y deja `ju•••@dominio` y `…78`. 🔴 Un número SIN «+» y sin su palabra al lado («phone», «teléfono», «whatsapp») no lo
 tapa, a propósito: el folio, la serie de la terminal o la referencia del banco miden lo mismo y con ellos se investiga un cobro. Si tu texto
-dice `sent to ${phone}`, pásalo por `telefonoTapado`. Un buscador nuevo de personas en el query string va en `PARAMS_CON_CONTACTO`.
+dice `sent to ${phone}`, pásalo por `telefonoTapado`. Lo que alguien teclea en un buscador llega suelto y a medias: en la dirección lo tapa
+`PARAMS_CON_CONTACTO` y, si tu línea lo escribe, pásalo por `taparBusqueda`.
 
 **7. 🔴 Una ruta montada ANTES de `configureCoreMiddlewares` no tiene logger** — es donde vive. Los webhooks (raw body de las firmas) se
 quedaron así sin `X-Correlation-ID` ni `Request End` hasta el 27-sep. Monta `requestLoggerMiddleware` explícito, como `/api/v1/webhooks` y

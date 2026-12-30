@@ -6,7 +6,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import winston from 'winston'
-import { taparContactos, telefonoTapado } from '@/observability/contactosTapados'
+import { taparBusqueda, taparContactos, telefonoTapado } from '@/observability/contactosTapados'
 import { redactUrlSecrets } from '@/middlewares/requestLogger'
 
 const TEL = '5512345678'
@@ -34,6 +34,9 @@ const LINEAS: [string, Record<PropertyKey, unknown>][] = [
   ['teléfono sin +', { message: `TPV Customer search by phone: ${TEL}` }],
   ['campo phone', { message: 'Receipt WhatsApp sent via mobile', phone: `52${TEL}` }],
   ['campo phone numérico', { message: 'x', cliente: { phone: Number(TEL) } }],
+  ['campo phone con espacio al inicio', { message: 'Recibo', phone: ` ${TEL}` }],
+  ['campo phone con espacios duros', { message: 'Recibo', phone: '55\u00a01234\u00a05678' }],
+  ['correo con signos', { message: 'correo', email: 'juana!@example.org' }],
   ['código de un solo uso', { message: `[OTP] send failed for whatsapp:+52${TEL}: x` }],
   [
     'dentro de un error',
@@ -53,7 +56,7 @@ describe.each([
       const info = { level: 'error', [Symbol.for('level')]: 'error', ...campos }
       const linea = String((t.format!.transform(info as any, t.format!.options) as any)[Symbol.for('message')])
       expect(linea).toContain(String(campos.message).slice(0, 5))
-      expect(linea.replace(/[ ().-]/g, '')).not.toContain(TEL)
+      expect(linea.replace(/[\s().-]/g, '')).not.toContain(TEL)
       expect(linea).not.toMatch(/juana|perez/)
       if (env.NODE_ENV === 'production') expect(() => JSON.parse(linea)).not.toThrow()
     }
@@ -88,10 +91,23 @@ it('un carácter escapado pegado al correo no rompe el JSON', () => {
   expect(taparContactos(linea)).not.toContain('juana')
 })
 
+it.each([`{"phone":${TEL}}`, 'x\u0001juana@example.com', 'x\\u00juana@example.com', `"phone": ${TEL}`, `\\"phone":${TEL}`])(
+  'Codex r1: alguien pega %j en un buscador y la línea sigue siendo JSON',
+  pegado => {
+    const sale = taparContactos(JSON.stringify({ query: pegado, phone: Number(TEL) }))
+    expect(() => JSON.parse(sale)).not.toThrow()
+    expect(sale).not.toContain(TEL)
+    expect(sale).not.toContain('juana@')
+  },
+)
+
 it('una línea enorme no detiene el servidor', () => {
   const lineas = ['a'.repeat(1_000_000) + '@', '1'.repeat(1_000_000), 'phone '.repeat(150_000), '+1 '.repeat(300_000), 'a@'.repeat(300_000)]
   const t0 = performance.now()
-  lineas.forEach(taparContactos)
+  for (const l of [...lineas, '1 ('.repeat(300_000), 'a!'.repeat(300_000), '%40'.repeat(300_000)]) {
+    taparContactos(l)
+    taparBusqueda(l)
+  }
   expect(performance.now() - t0).toBeLessThan(2_000)
 })
 
@@ -105,6 +121,10 @@ describe('buscar a una persona: la dirección no guarda a quién', () => {
     [`/c?customerPhone=${TEL}`, '/c?customerPhone=…78'],
     [`/c?filters[phone]=${TEL}`, null],
     ['/c?q=551234567', '/c?q=…67'],
+    [`/c?q=0052${TEL}`, '/c?q=…78'],
+    [`/c?q=044${TEL}`, '/c?q=…78'],
+    ['/c?q=%2B44%2020%201234%20567', null],
+    ['/c?q=juana!%40example.org', null],
     ['/c?q=juana.perez%40gm', null],
     [`/c?email=${encodeURIComponent(CORREO)}`, null],
     [`/c?q=latte&q=${TEL}`, null],
@@ -114,11 +134,8 @@ describe('buscar a una persona: la dirección no guarda a quién', () => {
     expect(sale).not.toMatch(/1234567|juana|perez/)
   })
 
-  it.each([
-    '/c?q=latte&page=2',
-    '/c?search=ORD-1767100000000',
-    '/c?q=1042',
-    '/c?q=7501234567890',
-    '/c?startDate=2026-12-01&endDate=2026-12-30',
-  ])('se queda igual: %s', url => expect(redactUrlSecrets(url)).toBe(url))
+  it.each(['/c?q=latte&page=2', '/c?search=ORD-1767100000000', '/c?q=1042', '/c?startDate=2026-12-01&endDate=2026-12-30'])(
+    'se queda igual: %s',
+    url => expect(redactUrlSecrets(url)).toBe(url),
+  )
 })

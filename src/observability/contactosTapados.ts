@@ -14,33 +14,35 @@ export const telefonoTapado = (telefono: string | null | undefined): string => `
 
 const correoTapado = (usuario: string): string => `${usuario.slice(0, Math.min(2, usuario.length - 1))}•••`
 
-// La mirada hacia atrás hace que cada tramo se lea una sola vez: sin ella, un texto de 100 KB sin espacios (base64) congela el servidor.
-// `\\u001b` es un carácter escapado de JSON pegado al correo: se salta para no romper la línea.
-const CORREO = /(?<![\p{L}\p{N}_%+.-])((?:\\u[\da-f]{4})?)([\p{L}\p{N}_%+.-]+)(?=(?:@|%40)[\p{L}\p{N}.-]{1,255}\.\p{L}{2})/giu
-const CON_MAS = /(?:\+|%2B)[1-9](?:[ ().-]{0,2}\d){9,13}(?!\d)/gi
+// Cada tramo se consume una sola vez, sea correo o no: un texto de 100 KB sin espacios (base64) no congela el servidor. Lo escapado de
+// JSON (`\n`, `\u001b`) se salta entero para no partirlo.
+const USUARIO = String.raw`[\p{L}\p{N}_%+.!#$*^~-]+`
+const CORREO = new RegExp(String.raw`\\u[\da-f]{4}|\\.|(${USUARIO})(?=(?:@|%40)[\p{L}\p{N}.-]{1,255}\.\p{L}{2})|${USUARIO}`, 'giu')
+const CON_MAS = /(?:\+|%2B)[1-9](?:[\s().-]{0,2}\d){9,13}(?!\d)/gi
 const CON_SU_PALABRA =
-  /((?:tel[eé]fono|celular|whatsapp|phone|mobile|msisdn|wa_id|recipient_id)\w{0,12}[\\"']{0,3}\s{0,2}[:=]?\s{0,2})([\\"'(]{0,3})(\d(?:[ ().-]{0,2}\d){9,12})(?!\d)/gi
+  /((?:tel[eé]fono|celular|whatsapp|phone|mobile|msisdn|wa_id|recipient_id)\w{0,12}[\\"']{0,3}\s{0,2}[:=]?\s{0,2}[\\"'(]{0,3}\s{0,3})(\d(?:[\s().-]{0,2}\d){9,13})(?!\d)/gi
 
 export function taparContactos(texto: string): string {
-  return texto
-    .replace(CORREO, (_t, escapado: string, usuario: string) => escapado + correoTapado(usuario))
+  const sinCorreos = /@|%40/.test(texto)
+    ? texto.replace(CORREO, (tramo, usuario?: string) => (usuario ? correoTapado(usuario) : tramo))
+    : texto
+  return sinCorreos
     .replace(CON_MAS, t => telefonoTapado(t))
-    .replace(CON_SU_PALABRA, (_t, palabra: string, abre: string, telefono: string) => {
-      const tapado = telefonoTapado(telefono)
-      // Un número sin comillas en JSON (`"phone":5512345678`) las necesita al volverse texto, o la línea deja de ser JSON.
-      return palabra + abre + (!abre && /":$/.test(palabra) ? `"${tapado}"` : tapado)
-    })
+    .replace(CON_SU_PALABRA, (_t, palabra: string, telefono: string) =>
+      // Un número sin comillas en JSON (`"phone":5512345678`) se cambia por otro número: con texto, la línea dejaría de ser JSON.
+      /":$/.test(palabra) ? `${palabra}0` : palabra + telefonoTapado(telefono),
+    )
 }
 
 /**
- * Lo que alguien escribió en un buscador: ahí un teléfono o un correo llega suelto y a medias. Un código de barras de 12 o 13 dígitos se
- * queda, salvo que empiece como un teléfono de México (52…).
+ * Lo que alguien escribió en un buscador: ahí un teléfono o un correo llega suelto, a medias o con otra clave de país. Todo número de 7
+ * dígitos o más se tapa, aunque a veces sea un código de barras o una serie: no hay cómo distinguirlos, y la venta, el cobro o la terminal
+ * que se encontró ya traen los suyos en sus propias líneas.
  */
 export function taparBusqueda(texto: string): string {
-  return texto.replace(/[^\s@]+(?=@)/g, correoTapado).replace(/(?<![\w-])\d(?:[\s().-]*\d){6,}/g, n => {
-    const digitos = n.replace(/\D/g, '')
-    return digitos.length < 12 || digitos.startsWith('52') ? telefonoTapado(digitos) : n
-  })
+  return texto
+    .replace(/[^\s@]+@?/g, t => (t.endsWith('@') ? `${correoTapado(t.slice(0, -1))}@` : t))
+    .replace(/(?<![\w-])\d(?:[\s().-]*\d){6,}/g, t => telefonoTapado(t))
 }
 
 const LINEA = Symbol.for('message')

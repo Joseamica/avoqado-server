@@ -60,6 +60,7 @@ import type { ContratoDePrecio, OrderStatus, OriginSystem, PaymentStatus, Paymen
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
+import { taparBusqueda } from '@/observability/contactosTapados'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import {
@@ -1093,7 +1094,7 @@ function saldoPorCobrarCents(orden: any, completados: any[]): number {
  * @returns Paginated list of order summaries
  */
 export async function listOrders(venueId: string, input: ListOrdersInput) {
-  logger.info(`📱 [ORDER.MOBILE] Listing orders | venue=${venueId} | page=${input.page} | search=${input.search || 'none'}`)
+  logger.info(`📱 [ORDER.MOBILE] Listing orders | venue=${venueId} | page=${input.page} | search=${taparBusqueda(input.search || 'none')}`)
 
   const skip = (input.page - 1) * input.pageSize
   const take = input.pageSize
