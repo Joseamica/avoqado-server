@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/horario-de-una-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8b82a3aaedf2b2fd9cd6dd235821316364be27e2",
-  "version": "Panel 8b82a3aae y SERVIDOR ba82314c41 (rama citas-asignar-persona): la lista de citas sin nadie y «Asignar» se recorrieron el 30-dic contra el SERVIDOR (docs/audit/2026-12-30-comisiones-y-citas/full-testing-citas/report.md).",
+  "sourceRef": "b2edf396d1946b22a96e87ec70af3927ccad5006",
+  "version": "Panel b2edf396d y SERVIDOR 0059b27c5f (rama citas-asignar-persona): la lista de citas sin nadie y «Asignar» se recorrieron el 30-dic contra el SERVIDOR (docs/audit/2026-12-30-comisiones-y-citas/full-testing-citas/report.md).",
   "pasos": [
     {
       "paso": 1,
@@ -155,48 +155,6 @@
       "cita": "{t(persona ? 'person.change' : 'person.choose')}"
     },
     {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 860,
-      "cita": "\"servicesWithoutStaff\": \"Falta decir quién atiende: {{services}}. Por profesionista, un servicio sin nadie no se puede reservar en línea. Elígelo aquí abajo, en «Profesionistas por servicio».\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 864,
-      "cita": "\"appointmentsWithoutStaff_other\": \"Falta decir quién atiende {{count}} citas próximas. Asígnalas aquí y vuelve a guardar.\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 868,
-      "cita": "\"appointmentsReady\": \"Listo: ya puedes guardar los cambios.\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 871,
-      "cita": "\"appointmentInProgress\": \"Ya llegó: podrás guardar cuando termine su cita.\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 455,
-      "cita": "\"choose\": \"Asignar\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 457,
-      "cita": "\"change\": \"Cambiar\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/pages/Reservations/components/PersonaDeLaCita.tsx",
-      "linea": 100,
-      "cita": "{t(persona ? 'person.change' : 'person.choose')}"
-    },
-    {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
       "linea": 887,
@@ -265,7 +223,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 459,
+      "linea": 461,
       "cita": "t('settings.staffing.saveSchedule')"
     },
     {
