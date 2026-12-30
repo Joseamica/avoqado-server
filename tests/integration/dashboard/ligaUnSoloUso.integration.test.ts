@@ -1354,6 +1354,46 @@ describe('lo que dejó mandado el SERVIDOR anterior al publicar (sin fecha de re
     expect((await sesion(s.sessionId)).paymentId).toBeNull()
   })
 
+  // Todo lo que aparta una liga vigente termina con un caso, sin importar su edad; lo viejo que ya no estorba a nadie no llena la bandeja.
+  describe('de hace más de 30 días', () => {
+    const hace31 = () => ({ updatedAt: new Date(Date.now() - 31 * 24 * 60 * 60_000) })
+    const alDia = 24 * 60 + 1
+
+    it.each([
+      ['Mercado Pago en revisión', 'MERCADO_PAGO', { status: 'PENDING', mpPaymentId: '88' }],
+      ['Mercado Pago aprobado sin venta', 'MERCADO_PAGO', { status: 'COMPLETED', mpPaymentId: '88' }],
+      ['Blumon sin respuesta', 'BLUMON', { status: 'CHARGING' }],
+    ] as const)('🔴 %s: aparta la liga vigente, y nace su caso', async (_que, proveedor, data) => {
+      mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 401'))
+      await heredada(proveedor, { ...data, ...hace31() })
+      for (const min of [0, alDia]) await barrer(min)
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('🔴 Mercado Pago contesta que lo rechazó: la liga se suelta sola y otra persona la paga', async () => {
+      const { liga, s } = await heredada('MERCADO_PAGO', { status: 'PENDING', mpPaymentId: '88', ...hace31() })
+      const { sessionId } = await createMercadoPagoPaymentIntentForPaymentLink(liga.shortCode, {})
+      await expect(executeMercadoPagoPaymentForPaymentLink(liga.shortCode, sessionId, TARJETA_MP)).rejects.toThrow()
+      mockMpConsultar.mockResolvedValue({ id: '88', status: 'rejected', external_reference: s.sessionId, payment_type_id: 'credit_card' })
+      for (const min of [0, 16]) await barrer(min)
+      const otra = await createMercadoPagoPaymentIntentForPaymentLink(liga.shortCode, {})
+      await executeMercadoPagoPaymentForPaymentLink(liga.shortCode, otra.sessionId, TARJETA_MP)
+      expect(await ventas()).toBe(1)
+      expect(await sinConfirmar()).toEqual([])
+    })
+
+    it.each([
+      ['reutilizable', { isReusable: true }],
+      ['archivada', { status: 'ARCHIVED' }],
+      ['ya cobrada', { paymentCount: 1 }],
+    ] as const)('regresión: en una liga %s no abre caso', async (_que, cambio) => {
+      const { liga } = await heredada('MERCADO_PAGO', { status: 'PENDING', mpPaymentId: '88', ...hace31() })
+      await prisma.paymentLink.update({ where: { id: liga.id }, data: cambio })
+      for (const min of [0, alDia]) await barrer(min)
+      expect(await sinConfirmar()).toEqual([])
+    })
+  })
+
   it('🔴 el SERVIDOR anterior todavía la cobra y Blumon la rechaza: no se adopta a medias ni abre caso', async () => {
     const { s } = await heredada('BLUMON', { status: 'CHARGING', updatedAt: new Date() })
     await barrer(1)

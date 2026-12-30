@@ -322,15 +322,22 @@ export class MercadoPagoCierrePerdidoJob {
   /**
    * Los cobros que mandó el SERVIDOR anterior (también mientras conviven los dos al publicar) no traen fecha de revisión, y sin ella nadie los
    * buscaría. Con el mismo plazo que uno de hoy, y sólo los que llevan 2 min quietos: antes, el SERVIDOR anterior puede seguir cobrándolos.
-   * ponytail: sobra cuando esto lleve un mes en producción.
+   * 🔴 De más de 30 días, sólo el que aparta una liga vigente (`quienLaOcupa`): si no, nadie la podría pagar y nadie se enteraría.
+   * ponytail: sobra cuando ya no quede ninguno sin fecha.
    */
   private async ponerFechaALosDeAntes(now: Date): Promise<void> {
     const deAntes = {
       paymentLinkId: { not: null },
       paymentId: null,
       chargeReviewAt: null,
-      updatedAt: { gte: new Date(now.getTime() - VENTANA_MS), lte: new Date(now.getTime() - 2 * 60_000) },
-    }
+      updatedAt: { lte: new Date(now.getTime() - 2 * 60_000) },
+      AND: {
+        OR: [
+          { updatedAt: { gte: new Date(now.getTime() - VENTANA_MS) } },
+          { paymentLink: { status: 'ACTIVE', isReusable: false, paymentCount: 0 } },
+        ],
+      },
+    } satisfies Prisma.CheckoutSessionWhereInput
     await this.d.prisma.checkoutSession.updateMany({
       where: { ...deAntes, OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', mpPaymentId: { not: null } }] },
       data: { chargeReviewAt: plazoDeRevision(null, now) },
