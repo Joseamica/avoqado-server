@@ -1131,6 +1131,7 @@ describe('desde la terminal de cobro', () => {
   const GPS = { latitude: 19.4326, longitude: -99.1332, accuracy: 12 }
   const url = (n: string) => `https://firebasestorage.googleapis.com/v0/b/prueba/o/${n}.jpg?alt=media`
   let deLaTerminal: string
+  let sesion: string
 
   beforeAll(async () => {
     await prisma.terminal.create({
@@ -1139,6 +1140,7 @@ describe('desde la terminal de cobro', () => {
     const r = await request(server).post(`/api/v1/tpv/venues/${venueId}/auth`).send({ pin: PIN, serialNumber: SERIE })
     expect(r.status).toBe(200)
     deLaTerminal = r.body.firmaChecador
+    sesion = r.body.accessToken
   })
 
   it('entrar con PIN trae la firma del checador, de esa persona y esa terminal', () => {
@@ -1217,6 +1219,22 @@ describe('desde la terminal de cobro', () => {
     await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: a(8) })
     const cerrada = await registrar(toque)
     expect([cerrada.status, cerrada.body.repetida, cerrada.body.yaTerminada]).toEqual([200, true, true])
+  })
+
+  it('Codex dirección r2: la lectura dice qué toque abrió cada turno, abierto o cerrado, a la terminal y a la tablet', async () => {
+    const llave = randomUUID()
+    const enLaTerminal = async () =>
+      (
+        await request(server)
+          .get(`/api/v1/tpv/venues/${venueId}/staff/${staffId}/time-entries?limit=10`)
+          .set('Authorization', `Bearer ${sesion}`)
+      ).body.data
+    await registrar({ tipo: 'ENTRADA', llave, firma: deLaTerminal, hora: a(28) })
+    expect(await enLaTerminal()).toMatchObject([{ status: 'CLOCKED_IN', llaveEntrada: llave }])
+    expect((await identificar()).body).toMatchObject({ currentEntry: { llaveEntrada: llave }, lastEntry: null })
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: llave, hora: a(29) })
+    expect(await enLaTerminal()).toMatchObject([{ status: 'CLOCKED_OUT', llaveEntrada: llave }])
+    expect((await identificar()).body).toMatchObject({ currentEntry: null, lastEntry: { llaveEntrada: llave } })
   })
 
   it('Codex código r3 #5: YA_TIENE_SALIDA dice de qué turno habla aunque la salida sólo nombre la llave de su entrada', async () => {
