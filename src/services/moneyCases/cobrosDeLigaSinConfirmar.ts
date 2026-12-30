@@ -8,8 +8,8 @@ import { abrirCasos } from './abrirCasos'
  * 🔴 Cuándo nace lo dice `CheckoutSession.chargeReviewAt`, que se guarda ANTES de mandar el cobro. Nunca se deduce de los avisos de Mercado
  * Pago (se dejan de seguir por muchas razones) ni de `updatedAt` (lo mueve el barrido): cada una de esas pistas escondió un cobro.
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
- * bastan. El que cerró una persona no se reabre, salvo que haya algo que no pudo ver: el cobro entró después, o su plazo se movió después
- * (Mercado Pago contestó «en revisión», o el cliente repetía su envío justo cuando lo cerraba).
+ * bastan. El que cerró una persona no se reabre, salvo que el procesador diga algo: el cobro entró después, o quedó «en revisión» y lleva un
+ * día callado. Cuando existe un caso ya no hay ningún envío en camino (`reclamarCobro`), así que quien lo cierra ve lo definitivo.
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
@@ -21,16 +21,6 @@ export function plazoDeRevision(previo: Date | null | undefined, ahora: Date): D
   const en15 = new Date(ahora.getTime() + 15 * 60_000)
   return previo && previo < en15 ? previo : en15
 }
-
-/** Lo más que tarda un envío con sus repeticiones (`createPayment`: 53 s), con holgura. */
-const ENVIO_MS = 2 * 60_000
-
-/**
- * Se va a mandar el cobro. Si el plazo ya se venció, su caso puede estar abierto y alguien cerrándolo: se mueve al final de este envío, así
- * un cierre hecho mientras todavía podía cobrar no cuenta. Se guarda antes de mandarlo: si el proceso muere a la mitad, también vale.
- */
-export const plazoAlMandar = (previo: Date | null | undefined, ahora: Date): Date =>
-  previo && previo <= ahora ? new Date(ahora.getTime() + ENVIO_MS) : plazoDeRevision(previo, ahora)
 
 type Sesion = {
   sessionId: string
@@ -89,20 +79,6 @@ export async function abrirCasosDeCobrosSinConfirmar(
       dueAt: new Date(now.getTime() + 3 * 24 * 60 * 60_000),
     },
   })
-}
-
-/** Una persona ya revisó ese cobro y lo cerró: como el caso ya no avisaría, su formulario no debe mandar otro. */
-export async function loCerroUnaPersona(db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>, sessionId: string): Promise<boolean> {
-  const caso = await db.moneyAnomaly.findFirst({
-    where: {
-      stripeEventId: `${LLAVE}${sessionId}`,
-      category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
-      resolvedAt: { not: null },
-      resolvedBy: { not: 'SYSTEM' },
-    },
-    select: { id: true },
-  })
-  return !!caso
 }
 
 export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClient, '$executeRaw'>, now: Date): Promise<number> {

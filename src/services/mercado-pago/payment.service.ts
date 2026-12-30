@@ -156,8 +156,12 @@ export function mpToCheckoutStatus(mpStatus: string): 'PENDING' | 'COMPLETED' | 
   }
 }
 
+const ESPERA_MS = 30_000
 /** Pausas antes de repetir un envío del que no se supo nada. Con el cliente esperando: en el peor caso (MP mudo) agregan 23 s. */
 const PAUSAS_MS = [1_000, 2_000]
+const ESPERA_AL_REPETIR_MS = 10_000
+/** Lo más que un `createPayment` puede tardar en cobrar: pasado esto, ya no hay ningún envío suyo en camino. */
+export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
 
 /**
  * Cobra. Si se pierde la respuesta, repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese cobro y no
@@ -166,13 +170,13 @@ const PAUSAS_MS = [1_000, 2_000]
  */
 export async function createPayment(p: CreatePaymentParams): Promise<PaymentResult> {
   try {
-    return await enviarPago(p, 30_000)
+    return await enviarPago(p, ESPERA_MS)
   } catch (primero) {
     if (mpDijoQueNo(primero)) throw primero
     for (const pausa of PAUSAS_MS) {
       await new Promise(listo => setTimeout(listo, pausa))
       try {
-        return await enviarPago(p, 10_000)
+        return await enviarPago(p, ESPERA_AL_REPETIR_MS)
       } catch (error) {
         if (mpDijoQueNo(error)) break
       }

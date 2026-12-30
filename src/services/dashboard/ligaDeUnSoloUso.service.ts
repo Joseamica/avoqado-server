@@ -14,7 +14,8 @@ import { Prisma, type CheckoutSession } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { loCerroUnaPersona, plazoAlMandar } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
+import { ENVIO_COMPLETO_MS } from '@/services/mercado-pago/payment.service'
+import { plazoDeRevision } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -22,6 +23,9 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 export const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
 export const LIGA_YA_USADA = 'Esta liga de pago ya fue utilizada'
 export const PAGO_EN_PROCESO = 'Hay un pago en proceso para esta liga. Espera la confirmación antes de intentar de nuevo.'
+
+/** Con esto, un envío de Mercado Pago se puede repetir hasta unos 13 min después del primero. */
+const HOLGURA_MS = 60_000
 
 /** Estados de un intento de Stripe que el cliente todavía puede confirmar: también los que se pueden cancelar. */
 export const INTENTO_REUSABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
@@ -177,12 +181,16 @@ export async function reclamarCobro(
         data: {
           status: 'CHARGING',
           updatedAt: marca,
-          chargeReviewAt: plazoAlMandar(sesion.chargeReviewAt, marca),
+          chargeReviewAt: plazoDeRevision(sesion.chargeReviewAt, marca),
           ...(mp && !anotada && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
         },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
-      if (mp?.pudoCobrar && (await loCerroUnaPersona(tx, sesion.sessionId))) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+      // 🔴 Un caso de dinero y un envío en camino nunca coinciden: el mismo envío se repite sólo si alcanza a terminar antes de que venza su
+      // plazo. Así quien cierra el caso ve lo definitivo, y repetir no aplaza la revisión ni cobra después de que lo cerraron.
+      if (mp?.pudoCobrar && sesion.chargeReviewAt && +sesion.chargeReviewAt <= +marca + ENVIO_COMPLETO_MS + HOLGURA_MS) {
+        throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+      }
       const motivo = await porQueNoSeCobra(tx, sesion, !!mp && !!anotada && anotada !== mp.cuenta)
       if (!motivo) return { marca }
       if (mp?.pudoCobrar) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')

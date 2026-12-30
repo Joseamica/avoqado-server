@@ -786,7 +786,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       const { liga, a } = await enDuda()
       await barrer(16)
       await cerrarCaso(17)
-      await expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+      await alMinuto(18, () => expect(pagar(liga.shortCode, a)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' }))
       expect(mockMpCrear).toHaveBeenCalledTimes(1)
       expect((await sesion(a)).status).toBe('CHARGING')
       // Un aviso tardío del cobro anterior sí se registra.
@@ -849,66 +849,68 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         expect(await sinConfirmar()).toEqual([ABIERTO])
       })
 
-      describe('soporte cierra el caso mientras el cliente repite su envío', () => {
-        const caido = () => mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
-        /** El caso ya nació; el cliente repite al minuto 20 y, con el envío en camino, soporte (que no ve ningún cobro) lo cierra. */
-        const cierranAMedias = async (contesta: () => Promise<unknown>) => {
-          const { liga, a } = await enDuda()
-          await barrer(16)
-          mockMpCrear.mockImplementationOnce(async () => {
-            await prisma.moneyAnomaly.updateMany({
-              where: { venueId: m.venueId },
-              data: { resolvedAt: new Date(), resolvedBy: 'staff' },
-            })
-            return contesta()
-          })
-          await alMinuto(20, () => pagar(liga.shortCode, a).catch(() => undefined))
-          expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
-          return { liga, a }
-        }
-        const sinRespuesta = () => Promise.reject(new Error('timeout of 30000ms exceeded'))
+      describe('un caso y un envío en camino nunca coinciden: el envío se repite hasta el minuto 13 y el caso nace al 15', () => {
+        const repetir = (min: number, liga: { shortCode: string }, a: string) => alMinuto(min, () => pagar(liga.shortCode, a))
+        const CERRADO = { ...ABIERTO, resolvedBy: 'staff' }
 
-        it('🔴 y tampoco se supo: el caso se vuelve a abrir, porque ese envío pudo cobrar después de que lo cerraron', async () => {
-          await cierranAMedias(sinRespuesta)
-          await barrer(26)
+        it('🔴 al minuto 12 todavía se repite; desde el 13 ya no sale otro cobro, haya caso o no', async () => {
+          const { liga, a } = await enDuda()
+          mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+          await expect(repetir(12, liga, a)).rejects.toThrow('timeout')
+          for (const min of [13.5, 14.9, 15.1, 20, 22]) {
+            await expect(repetir(min, liga, a)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT', message: PAGO_EN_PROCESO })
+          }
+          expect([mockMpCrear.mock.calls.length, (await sesion(a)).status]).toEqual([2, 'CHARGING'])
+        })
+
+        it('🔴 el cliente toca «Reintentar» cada cinco minutos: el caso nace igual y nada lo aplaza', async () => {
+          const { liga, a } = await enDuda()
+          for (const min of [5, 10, 15.1, 20.1, 25.1]) {
+            mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+            await repetir(min, liga, a).catch(() => undefined)
+            await barrer(min + 1)
+          }
           expect(await sinConfirmar()).toEqual([ABIERTO])
         })
 
-        it('🔴 y MP lo dejó «en revisión» y dejó de contestar: al día sin noticias se vuelve a abrir', async () => {
-          await cierranAMedias(async () => ({ id: 88, status: 'in_process', status_detail: 'x', payment_type_id: 'credit_card' }))
-          caido()
-          await barrer(40)
-          await aviso({ errorMessage: '[barrido 72/72] x', processingStatus: 'abandonado' })
+        it('🔴 repite cada cinco minutos y MP ya tiene el cobro: el repaso lo encuentra igual', async () => {
+          const { liga, a } = await enDuda()
+          siCobro(a)
+          for (const min of [15.1, 20.1]) {
+            mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+            await repetir(min, liga, a).catch(() => undefined)
+            await barrer(min + 1)
+          }
+          expect(await ventas()).toBe(1)
+        })
+
+        it('🔴 soporte lo cierra a los segundos de que el cliente quiso repetir: se queda cerrado y ese formulario no cobra', async () => {
+          const { liga, a } = await enDuda()
+          await barrer(16)
+          await repetir(20, liga, a).catch(() => undefined)
+          await cerrarCaso(20.5)
+          for (const min of [26, 60, UN_DIA + 60]) await barrer(min)
+          await expect(repetir(27, liga, a)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+          expect([await sinConfirmar(), mockMpCrear.mock.calls.length]).toEqual([[CERRADO], 1])
+        })
+
+        it('🔴 ya cerrado, MP avisa que lo tiene «en revisión» y deja de contestar: al día sin noticias se vuelve a abrir', async () => {
+          const { a } = await enDuda()
+          await barrer(16)
+          await cerrarCaso(17)
+          const { id } = await sesion(a)
+          await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' }))
+          mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
           await barrer(20 + UN_DIA - 5)
-          expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+          expect(await sinConfirmar()).toEqual([CERRADO])
           await barrer(20 + UN_DIA + 1)
           expect(await sinConfirmar()).toEqual([ABIERTO])
         })
 
-        it('🔴 y MP sí lo cobró pero no deja consultarlo por su número: no queda cerrado', async () => {
-          const { a } = await cierranAMedias(sinRespuesta)
-          siCobro(a)
-          caido()
-          await barrer(26)
-          await aviso({ errorMessage: '[barrido 72/72] x', processingStatus: 'abandonado' })
-          await barrer(500)
-          expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
-        })
-
-        it('regresión: si entró al momento, hay venta y nadie lo vuelve a abrir', async () => {
-          await cierranAMedias(async () => ({ id: 88, status: 'approved', status_detail: 'ok', payment_type_id: 'credit_card' }))
-          await barrer(26)
-          expect([await ventas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'staff' }]])
-        })
-
-        it('regresión: lo cerró cuando el envío ya había terminado: se respeta', async () => {
-          const { liga, a } = await enDuda()
-          await barrer(16)
-          mockMpCrear.mockImplementationOnce(sinRespuesta)
-          await alMinuto(20, () => pagar(liga.shortCode, a).catch(() => undefined))
-          await cerrarCaso(23)
-          for (const min of [26, 60, UN_DIA + 60]) await barrer(min)
-          expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+        it('regresión: con una ficha de OXXO o SPEI ya emitida, repetir su envío sí le devuelve sus instrucciones', async () => {
+          const { liga, a } = await enRevision()
+          await repetir(40, liga, a)
+          expect(mockMpCrear).toHaveBeenCalledTimes(2)
         })
       })
 
@@ -1014,7 +1016,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     it('🔴 el cliente repite su envío cada rato y ninguno contesta: los 15 min se cuentan desde el primero', async () => {
       const { liga, a } = await enDuda()
       mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
-      await alMinuto(14, () => expect(pagar(liga.shortCode, a)).rejects.toThrow('timeout'))
+      await alMinuto(12, () => expect(pagar(liga.shortCode, a)).rejects.toThrow('timeout'))
       await barrer(16)
       expect(await sinConfirmar()).toEqual([ABIERTO])
     })
@@ -1055,10 +1057,9 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect([mockMpCrear.mock.calls.length, await ventas()]).toEqual([2, 1])
     })
 
-    it('regresión: con el caso todavía abierto, el mismo cliente sí puede repetir su mismo envío', async () => {
+    it('regresión: a los pocos minutos, el mismo cliente sí puede repetir su mismo envío', async () => {
       const { liga, a } = await enDuda()
-      await barrer(16)
-      await pagar(liga.shortCode, a)
+      await alMinuto(5, () => pagar(liga.shortCode, a))
       expect([mockMpCrear.mock.calls.length, await ventas()]).toEqual([2, 1])
     })
 
@@ -1174,6 +1175,7 @@ describe('lo que dejó mandado el SERVIDOR anterior al publicar (sin fecha de re
         paymentLinkId: liga.id,
         amount: 500,
         expiresAt: new Date(Date.now() + 1e8),
+        updatedAt: new Date(Date.now() - 3 * 60_000),
         ...data,
       } as any,
     })
@@ -1198,6 +1200,14 @@ describe('lo que dejó mandado el SERVIDOR anterior al publicar (sin fecha de re
     await barrer(cuando)
     expect(await sinConfirmar()).toEqual([ABIERTO])
     expect((await sesion(s.sessionId)).paymentId).toBeNull()
+  })
+
+  it('🔴 el SERVIDOR anterior todavía la cobra y Blumon la rechaza: no se adopta a medias ni abre caso', async () => {
+    const { s } = await heredada('BLUMON', { status: 'CHARGING', updatedAt: new Date() })
+    await barrer(1)
+    await prisma.checkoutSession.update({ where: { id: s.id }, data: { status: 'PROCESSING' } }) // el SERVIDOR anterior no conoce la fecha
+    for (const min of [16, 24 * 60 + 1]) await barrer(min)
+    expect(await sinConfirmar()).toEqual([])
   })
 
   it.each([
