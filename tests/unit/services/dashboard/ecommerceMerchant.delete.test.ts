@@ -65,6 +65,27 @@ describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 
+  describe('[repetirNoDuplica:borrarCanalDeCobro] la base aborta el primer intento (40P01) ya al borrar', () => {
+    beforeEach(() => {
+      prismaMock.ecommerceMerchant.delete.mockReset()
+      prismaMock.ecommerceMerchant.delete.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+      prismaMock.ecommerceMerchant.delete.mockResolvedValue({ id: 'm1' } as any)
+    })
+
+    it('se repite completo y la bitácora dice UN borrado', async () => {
+      await expect(deleteEcommerceMerchant('m1', 'v1')).resolves.toEqual({ success: true, merchantId: 'm1' })
+      expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledTimes(2)
+      expect(logAction).toHaveBeenCalledTimes(1)
+    })
+
+    it('🔴 si mientras tanto alguien empezó a pagar, manda el segundo intento: no se borra ni se anota', async () => {
+      prismaMock.checkoutSession.count.mockResolvedValueOnce(0 as any).mockResolvedValue(1 as any)
+      await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledTimes(1)
+      expect(logAction).not.toHaveBeenCalled()
+    })
+  })
+
   it('🔴 un pago que pasa de abierto a cobrando ENTRE dos lecturas no se escapa', async () => {
     let estado = 'PENDING'
     prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) => {
