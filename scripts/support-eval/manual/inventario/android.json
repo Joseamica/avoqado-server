@@ -1902,7 +1902,7 @@
       "tipo": "accion",
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:858",
-      "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); monto inicial (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:56-106); funciona sin red («Caja abierta sin conexión», app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1577).",
+      "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); monto inicial (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:56-106); funciona sin red (« · Por sincronizar» junto a quién abrió, app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1620).",
       "paginas": ["android/caja/abrir-y-cerrar-caja", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {

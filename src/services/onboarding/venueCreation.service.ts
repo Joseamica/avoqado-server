@@ -32,6 +32,7 @@ import { ventaSueltaAbierta } from '../access/ventaSuelta'
 import { CODIGOS_DE_PILOTO } from '../access/basePlan.service'
 import { utmLegible } from './atribucionLegible'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
+import { puestoSinPanel } from '@/services/access/accesoAlPanel'
 import {
   assertLegacyCatalogGovernanceForVenue,
   resolveLegacyCatalogActor,
@@ -873,6 +874,7 @@ export async function processTeamInvites(
         venueName,
         role: invite.role as StaffRole,
         inviteLink,
+        sinPanel: await puestoSinPanel(venueId, invite.role as StaffRole),
       })
 
       if (emailSent) {

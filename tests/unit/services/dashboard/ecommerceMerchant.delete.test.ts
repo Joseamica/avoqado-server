@@ -53,6 +53,60 @@ describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 
+  // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que no se ha aclarado.
+  it('🔴 con un cobro sin aclarar → 409 claro y no se borra', async () => {
+    prismaMock.checkoutSession.count.mockResolvedValue(1 as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+      message:
+        'No se puede eliminar este canal: tiene 1 cobro sin aclarar (se necesita para encontrarlo). Usa "Desactivar" para pausar el canal.',
+    })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
+  describe('[repetirNoDuplica:borrarCanalDeCobro] la base aborta el primer intento (40P01) ya al borrar', () => {
+    beforeEach(() => {
+      prismaMock.ecommerceMerchant.delete.mockReset()
+      prismaMock.ecommerceMerchant.delete.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+      prismaMock.ecommerceMerchant.delete.mockResolvedValue({ id: 'm1' } as any)
+    })
+
+    it('se repite completo y la bitácora dice UN borrado', async () => {
+      await expect(deleteEcommerceMerchant('m1', 'v1')).resolves.toEqual({ success: true, merchantId: 'm1' })
+      expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledTimes(2)
+      expect(logAction).toHaveBeenCalledTimes(1)
+    })
+
+    it('🔴 si mientras tanto alguien empezó a pagar, manda el segundo intento: no se borra ni se anota', async () => {
+      prismaMock.checkoutSession.count.mockResolvedValueOnce(0 as any).mockResolvedValue(1 as any)
+      await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledTimes(1)
+      expect(logAction).not.toHaveBeenCalled()
+    })
+  })
+
+  it('🔴 un pago que pasa de abierto a cobrando ENTRE dos lecturas no se escapa', async () => {
+    let estado = 'PENDING'
+    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) => {
+      const visto = [where, ...(where.OR ?? [])].some(w => w.status?.in?.includes(estado) || w.status === estado)
+      estado = 'CHARGING' // la clienta toca «Pagar» justo después de cada lectura
+      return visto ? 1 : 0
+    }) as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toThrow('No se puede eliminar este canal')
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
+  it('regresión: con un formulario abierto que nadie mandó → el 400 de siempre', async () => {
+    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) =>
+      (where.OR ?? []).some((w: any) => w.status?.in?.includes('PENDING')) ? 1 : 0) as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede eliminar este canal: tiene 1 sesión de pago activa. Cancela esas sesiones e inténtalo de nuevo.',
+    })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
   it('sin cargos se borra como siempre', async () => {
     await expect(deleteEcommerceMerchant('m1', 'v1')).resolves.toEqual({ success: true, merchantId: 'm1' })
     expect(prismaMock.ecommerceMerchant.delete).toHaveBeenCalledWith({ where: { id: 'm1' } })

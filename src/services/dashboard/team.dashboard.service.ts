@@ -16,6 +16,7 @@ import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
+import { sinLosQueYaTraia } from '../../lib/permisosSinPrender'
 import {
   exigirRangoSobreMiembro,
   FILA_DE_SUPERADMIN,
@@ -36,6 +37,7 @@ import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from 
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
 // Las mismas reglas que la lista del equipo de la org usa para enseñar los botones (hz:720bed89:D4): no pueden divergir.
 import { PUESTOS_DE_ADMINISTRADOR, dejariaSinAdministrador, esDuenoProtegido, puedeAsignarPuesto } from '../access/accionesSobreMiembro'
+import { puestoSinPanel } from '@/services/access/accesoAlPanel'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -951,6 +953,7 @@ export async function inviteTeamMember(
         role: request.role,
         roleDisplayName,
         inviteLink,
+        sinPanel: await puestoSinPanel(venueId, request.role),
       })
 
   logger.info('Team invitation created', {
@@ -1673,6 +1676,7 @@ export async function resendInvitation(
         role: invitation.role,
         roleDisplayName,
         inviteLink,
+        sinPanel: await puestoSinPanel(venueId, invitation.role),
       })
     }
 
@@ -1761,7 +1765,7 @@ export async function assignPermissionSet(
     // within their own role's grant. Blocks an ADMIN assigning an OWNER-made `*:*` set
     // (to themselves or anyone) to exceed their level — mirrors the role ceiling above.
     if (callerRole) {
-      const ungrantable = ungrantablePermissions(callerRole, permissionSet.permissions as string[])
+      const ungrantable = ungrantablePermissions(callerRole, sinLosQueYaTraia(permissionSet.permissions, permissionSet.permissions))
       if (ungrantable.length > 0) {
         throw new ForbiddenError(
           `No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`,

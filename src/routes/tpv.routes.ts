@@ -6772,7 +6772,7 @@ export async function createTpvQuickAddProductHandler(req: Request, res: Respons
     const { barcode, name, price, categoryId, trackInventory } = req.body
 
     // Validate required fields. `categoryId` es opcional: sin él va la primera del negocio o «General» (cuenta nueva).
-    if (!barcode || !name || price === undefined) {
+    if (!barcode || !String(name ?? '').trim() || price === undefined) {
       return next(new AppError('Missing required fields: barcode, name and price are required', 400))
     }
 

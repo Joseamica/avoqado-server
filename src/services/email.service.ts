@@ -140,7 +140,11 @@ interface InvitationEmailData {
   role: string
   roleDisplayName?: string // Custom role name from venue settings
   inviteLink: string
+  /** Su puesto no entra al panel (`puestoSinPanel`): el correo no le promete reportes. */
+  sinPanel?: boolean
 }
+
+const EN_LA_CAJA = 'Acepta la invitación para crear tu cuenta. Trabajarás desde los aparatos del negocio, como la caja o la terminal.'
 
 /**
  * D3 (hz:abdd85a0:D3): la forma de pago como la lee el CLIENTE en su ticket. Cubre los 7 de `PaymentMethod` del schema
@@ -1080,7 +1084,10 @@ Ticket enviado por ${data.venueName} vía Avoqado
         <strong>${h.venueName}</strong> como <strong>${h.roleDisplayName || data.role}</strong>.
       </p>
 
-      <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
+      ${
+        data.sinPanel
+          ? `<p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">${EN_LA_CAJA}</p>`
+          : `<p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
         Esto te dará acceso al panel de administración de ${h.organizationName} donde podrás:
       </p>
 
@@ -1089,7 +1096,8 @@ Ticket enviado por ${data.venueName} vía Avoqado
         <li style="margin-bottom: 8px;">Ver reportes y estadísticas</li>
         <li style="margin-bottom: 8px;">Administrar el menú y productos</li>
         <li style="margin-bottom: 8px;">Supervisar las operaciones del negocio</li>
-      </ul>
+      </ul>`
+      }
     </div>
 
     <!-- CTA Button -->
@@ -1134,7 +1142,7 @@ Ticket enviado por ${data.venueName} vía Avoqado
 Hola,
 
 ${data.inviterName} te ha invitado a unirte al equipo de ${data.venueName} como ${data.roleDisplayName || data.role}.
-
+${data.sinPanel ? `\n${EN_LA_CAJA}\n` : ''}
 Para aceptar la invitación, visita: ${data.inviteLink}
 
 Esta invitación expirará en 7 días.

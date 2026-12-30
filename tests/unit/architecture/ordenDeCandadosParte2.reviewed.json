@@ -576,6 +576,11 @@
       "etiqueta": "resetPassword",
       "cantidad": 1
     },
+    "src/services/dashboard/ecommerceMerchant.service.ts#borrarCanalDeCobro": {
+      "etiqueta": "borrarCanalDeCobro",
+      "cantidad": 1,
+      "nota": "hz:3e3883b6:D4: toma las sesiones de cobro del canal (por id), luego el canal, y lo borra; un cobro que empieza a la vez puede cruzarse. repetirNoDuplica: el cuerpo sólo lee, avisa o borra; la bitácora va después del commit."
+    },
     "src/services/invitation.service.ts#acceptInvitation": {
       "etiqueta": "acceptInvitation",
       "cantidad": 1,

@@ -29,7 +29,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "bc25b9a4ca87ada11184a0ce9d87677e8f1b0d4e46d672ac365406f6d06a3859",
+      "sha256": "6928a7b2960dfd3c1985b86876e23dda5f92f637995053c1690ce512c7ffdc41",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -37,7 +37,7 @@
       ]
     },
     "android/caja/contar-billetes-y-monedas": {
-      "sha256": "071e30c226cdc1a6539a551c8eae459e893f467b9815ab6f18f7855d0c2f0e03",
+      "sha256": "dd1cda9c06022710ba7bdf08b9be0c0101312cf5f031fd470cfcfe474b8eee09",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1119,7 +1119,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/corregir-descanso": {
-      "sha256": "543ff76b27af20e0fd2580ac17973419aa6c05f174892a9089b3f6c23a2816da",
+      "sha256": "b50e33eb7b898fa3a410ba6234c4a4d916a769e7aea48c0371ac34e2aec7ccda",
       "requiredPermissions": [
         "attendance:manage"
       ]
@@ -1448,7 +1448,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "b177716cc2eb0b9de61cf0f768c1fcb715d96681d9ff55f16c27eeafb068f3c4",
+      "sha256": "fb45d32d900b0187fb7e60107a03e1d56f0b267003cb173f11200859ee1d9db7",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1469,13 +1469,13 @@
       ]
     },
     "dashboard/menu/gestionar-productos": {
-      "sha256": "1fd2c4b450bf94c6c5292ffac191f23f1bd16a3be1d3728a044985e45087fa18",
+      "sha256": "47a17e1469206f0a36562dd1b3f10015d9f0fd0aa177ecf6f974d20c24043917",
       "requiredPermissions": [
         "menu:create"
       ]
     },
     "dashboard/menu/importar-menu": {
-      "sha256": "5d89254c0a498e0f168af31e97f1436e3a23618cd3be532bc5e07a293939903b",
+      "sha256": "55f9f5b106419bc9f0e904ea885bf0fe933eded39346bf43f42872a30273d4ad",
       "requiredPermissions": [
         "menu:read",
         "menu:import"
@@ -2418,7 +2418,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "4d44c774a8ac6c516cf1f826c480b3689975284f3a88fc1cb10be997d794dbcd",
+      "sha256": "9cdf58c6cb12b613dd25271ed2e94d020e19587ed282bf414d0bbd54beefdb87",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2426,7 +2426,7 @@
       ]
     },
     "windows/caja/contar-billetes-y-monedas": {
-      "sha256": "edb1f15f2ec5ded64487c3d1ca69c14248160f491c1c48fb57f8a024016a483d",
+      "sha256": "8a2fb0087dd61a075f356a9262a8bb430f1b62894e7517a883a76e7b33bc4292",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",

@@ -9,7 +9,7 @@ import {
   permissionListGrants,
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
-import { PERMISO_VER_CONTACTO } from '../../lib/contactoDelCliente'
+import { sinLosQueYaTraia } from '../../lib/permisosSinPrender'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
 import { Prisma } from '@prisma/client'
 import type { StaffRole } from '@prisma/client'
@@ -77,12 +77,6 @@ function assertCanGrant(callerRole: StaffRole | undefined, permissions: string[]
     throw new ForbiddenError(`No puedes otorgar permisos que tu rol no tiene: ${ungrantable.join(', ')}`, 'TECHO_DE_PERMISOS')
   }
 }
-
-/**
- * Regreso de la etapa C a la A (hz:e255fb63:D1): el conjunto conserva «Ver teléfono y correo» aunque hoy ningún puesto lo tenga de fábrica. Quien
- * guarda otra casilla no lo está otorgando. Con la etapa C ya no hace falta.
- */
-const sinElQueYaTraia = (antes: string[], lista: string[]) => lista.filter(p => p !== PERMISO_VER_CONTACTO || !antes.includes(p))
 
 export async function getAll(venueId: string) {
   return prisma.permissionSet.findMany({
@@ -262,7 +256,7 @@ async function actualizar(
   if (permissions && data.permissions) {
     validatePermissions(data.permissions)
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
-    assertCanGrant(callerRole, sinElQueYaTraia(existing.permissions, data.permissions))
+    assertCanGrant(callerRole, sinLosQueYaTraia(existing.permissions, data.permissions))
     exigirDependencias(existing.permissions, permissions)
     // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
     // Con la MISMA transacción: pedir otra conexión mientras ésta retiene la fila puede agotar el grupo (Codex 4d código r4 #5).
@@ -333,7 +327,7 @@ export async function duplicate(venueId: string, id: string, newName: string, cr
   // Privilege-escalation guard: can't duplicate a set whose permissions exceed the caller's
   // role (e.g. an ADMIN duplicating an OWNER-made `*:*` set to then assign it to themselves).
   const permissions = sinNombresQueNoSeGuardan(existing.permissions)
-  assertCanGrant(callerRole, sinElQueYaTraia(existing.permissions, permissions))
+  assertCanGrant(callerRole, sinLosQueYaTraia(existing.permissions, permissions))
 
   // Check venue limit
   const count = await prisma.permissionSet.count({ where: { venueId } })
