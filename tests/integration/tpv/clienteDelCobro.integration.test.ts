@@ -9,6 +9,8 @@ import { clienteDelCobro } from '@/services/tpv/clienteDelCobro.service'
 
 const venueId = `cobro-de-${randomUUID()}`
 const ids: Record<string, string> = {}
+let ultimaCuenta = ''
+let ultimoCobro = ''
 
 beforeAll(async () => {
   await prisma.organization.create({ data: { id: venueId, name: 'Org', email: `${venueId}@example.test`, phone: '5500000000' } })
@@ -44,6 +46,8 @@ async function deQuien(cuenta: Partial<Prisma.OrderUncheckedCreateInput>, ...cob
     }
     ultimo = (await prisma.payment.create({ data: { ...base, ...cobro } })).id
   }
+  ultimaCuenta = orderId
+  ultimoCobro = ultimo
   return (await clienteDelCobro(venueId, ultimo))?.firstName ?? null
 }
 const ligas = (...de: Array<[string, boolean]>) => ({
@@ -66,6 +70,13 @@ it('🔴 separaron la cuenta mientras se registraba una parte: aunque hoy la cua
   for (const splitType of ['EQUALPARTS', 'PERPRODUCT', 'CUSTOMAMOUNT'] as const) {
     expect(await deQuien({ customerId: ids.Ana }, { splitType })).toBeNull()
   }
+})
+it('🔴 la tablet manda una parte como si fuera completa y otra mesera separó antes: en una cuenta separada, nadie (Codex r3)', async () => {
+  expect(await deQuien({ customerId: ids.Ana }, {})).toBe('Ana')
+  const separada = { venueId, entity: 'Order', entityId: ultimaCuenta }
+  const { id } = await prisma.activityLog.create({ data: { ...separada, action: 'ORDER_SPLIT' } })
+  expect(await clienteDelCobro(venueId, ultimoCobro)).toBeNull()
+  await prisma.activityLog.delete({ where: { id } })
 })
 it('un intento que falló o una devolución no cuentan como otra persona pagando', async () => {
   expect(await deQuien({ customerId: ids.Ana }, { status: 'FAILED' }, {})).toBe('Ana')
