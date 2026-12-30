@@ -1086,7 +1086,12 @@ describe('iniciar un descanso sin internet', () => {
   describe('lo que la caja tiene por subir, junto', () => {
     const juntas = (...checadas: object[]) =>
       request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/registrar-juntas`).set('X-Device-Id', APARATO).send({ checadas })
-    const enLaFila = ({ hora, ...c }: Checada) => ({ firma, ocurrioAt: hora!.toISOString(), edadMs: Date.now() - +hora!, ...c })
+    const enLaFila = ({ hora, ...c }: Checada & { llave: string }) => ({
+      firma,
+      ocurrioAt: hora!.toISOString(),
+      edadMs: Date.now() - +hora!,
+      ...c,
+    })
     type Dicha = { llave: string; status: number; cuerpo: { code?: string; details?: { ahora: object }; ahora?: object } }
     const estados = (r: { body: { checadas: Dicha[] } }) => r.body.checadas.map(c => [c.status, c.cuerpo.code].filter(Boolean).join(' '))
 
