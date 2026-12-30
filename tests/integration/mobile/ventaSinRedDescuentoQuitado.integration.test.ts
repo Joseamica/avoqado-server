@@ -534,6 +534,43 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
       },
     )
 
+    /** Codex r2 #1: la hora no acuerda nada, pero la versión vieja sí dice qué productos son. Antes: «Falta elegir una opción» con el dinero en la mano. */
+    it.each<[string, () => string]>([
+      ['un carrito guardado hace más de 72 h', () => hace(73 * HORA)],
+      ['el reloj de la caja va adelantado', () => new Date(Date.now() + HORA).toISOString()],
+    ])('🔴 %s y el dueño lo editó: precio de lista, y nunca se rechaza la venta', async (_caso, addedAt) => {
+      const n = await negocio()
+      const p = await dosPorUno(n, aPrecioFijo)
+      await editar(n, p.id, { price: 40 })
+      const r = await cobrar(n, p, addedAt())
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    })
+
+    /**
+     * Codex r2 #2: la lista vieja enseña uno que en esas 72 h nunca se pudo vender (lo quitaron antes de que le tocara su día). `daysOfWeek`:
+     * sólo hoy. Se quitó ayer; hoy coincide su día, pero la última vez que de verdad valió fue hace una semana.
+     */
+    it('🔴 la lista vieja enseña uno que no se pudo vender en las últimas 72 h: precio de lista', async () => {
+      const n = await negocio()
+      const hoy = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short' }).format(new Date())
+      const p = await dosPorUno(n, { ...aPrecioFijo, daysOfWeek: [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(hoy)] })
+      await archivePromotion(n.venueId, p.id)
+      await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(25 * HORA)}::text)) WHERE id = ${p.id}`
+      const r = await cobrar(n, p, new Date().toISOString())
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    })
+
+    it('la lista vieja enseña uno de todos los días que se quitó ayer: ayer a esta hora sí valía, se cobra lo que enseñó', async () => {
+      const n = await negocio()
+      const p = await dosPorUno(n, aPrecioFijo)
+      await archivePromotion(n.venueId, p.id)
+      await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(20 * HORA)}::text)) WHERE id = ${p.id}`
+      const r = await cobrar(n, p, new Date().toISOString())
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [true] })
+    })
+
     it('🔴 fuera de su horario cuando se agregó, y luego archivado: que ese horario coincida hoy no lo revive (Codex r1 #2)', async () => {
       const n = await negocio()
       const p = await dosPorUno(n, { validFrom: new Date(Date.now() - HORA) })

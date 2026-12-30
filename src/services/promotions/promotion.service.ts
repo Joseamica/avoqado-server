@@ -156,6 +156,8 @@ async function applyPromotionInTransaction(
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   const { venueId, orderId, promotionId, instanceId, selections, soldAt, deLaCola } = params
   const agregada = deLaCola ? null : cuandoSeAgrego(params.addedAt, soldAt)
+  // Una caja que dice cuándo lo agregó sabe avisar que falta dinero. Las anteriores no: con ellas todo sigue igual, también el rechazo.
+  const buscaLaVersion = deLaCola || params.addedAt !== undefined
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
     throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
@@ -188,7 +190,7 @@ async function applyPromotionInTransaction(
   rechazarSiLaCuentaNoAceptaCombos(order)
 
   // Prisma lee la promoción y sus grupos en consultas aparte: si el dueño está guardando, se le espera para no mezclar dos versiones.
-  if (deLaCola || agregada) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
+  if (buscaLaVersion) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
   const deHoy = await tx.promotion.findFirst({
     where: { id: promotionId, venueId },
     include: { groups: { include: { options: { include: { product: { select: PRODUCTO_DE_LA_PIEZA } } } } } },
@@ -196,7 +198,7 @@ async function applyPromotionInTransaction(
   if (!deHoy) {
     throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   }
-  const anterior = deLaCola || agregada ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, agregada ?? soldAt) : null
+  const anterior = buscaLaVersion ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, agregada ?? soldAt) : null
   const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   // Vigencia = FECHAS (validFrom/validUntil) ∧ horario (días/horas). El check
   // de fechas faltaba (audit max 2026-08-13): una promo vencida pero aún
@@ -209,15 +211,19 @@ async function applyPromotionInTransaction(
     (!p.validUntil || hora <= p.validUntil) &&
     isWithinVenueSchedule(p, hora, venue?.timezone || DEFAULT_TIMEZONE)
   // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando se agregó y fue real en las últimas 72 h, aunque el dueño ya la
-  // hubiera cambiado. La misma regla que un producto suelto (founder, 17-oct: `precioQueVioElCliente.ts`).
+  // hubiera cambiado. La misma regla que un producto suelto (founder, 17-oct: `precioQueVioElCliente.ts`). «Real» = se pudo vender antes de
+  // que la quitara: en ese momento, o a la misma hora de ese día o de los tres anteriores (Codex r2 #2: uno sólo de martes quitado el martes temprano).
   const acordada =
     agregada !== null &&
     anterior !== null &&
     valia(anterior, agregada) &&
-    anterior.hasta.getTime() >= soldAt.getTime() - VENTANA_DEL_CATALOGO_MS
+    anterior.hasta.getTime() >= soldAt.getTime() - VENTANA_DEL_CATALOGO_MS &&
+    [anterior.hasta, ...[0, 1, 2, 3].map(dias => new Date(agregada.getTime() - dias * 24 * 60 * 60 * 1000))].some(
+      hora => hora <= anterior.hasta && valia(anterior, hora),
+    )
   // Si no, manda la de hoy. Y si la de hoy ya no trae lo que se eligió, la vieja sólo dice qué productos son, a precio de lista: la venta no se
   // rechaza con el dinero en la mano.
-  const mandaLaDeHoy = agregada !== null && !acordada && deHoy.status === 'PUBLISHED' && loElegidoEsDe(deHoy.groups, selections)
+  const mandaLaDeHoy = !deLaCola && !acordada && deHoy.status === 'PUBLISHED' && loElegidoEsDe(deHoy.groups, selections)
   const comoSeVendio = mandaLaDeHoy ? null : anterior
   const promotion = comoSeVendio ?? deHoy
   const archivada = promotion.status === 'ARCHIVED'
@@ -265,9 +271,10 @@ async function applyPromotionInTransaction(
     })
   }
 
-  // La hora del aparato sólo puede conservar un precio: si hoy vale, vale, aunque su reloj ande mal.
+  // La hora del aparato sólo puede conservar un precio: si hoy vale, vale, aunque su reloj ande mal o se haya agregado fuera de su horario
+  // (es lo mismo que quitarlo y volverlo a agregar en ese momento).
   const vigente =
-    !archivada && (agregada && comoSeVendio ? acordada : valia(promotion, soldAt) || (agregada !== null && valia(promotion, agregada)))
+    !archivada && (!deLaCola && comoSeVendio ? acordada : valia(promotion, soldAt) || (agregada !== null && valia(promotion, agregada)))
 
   // Fuera de vigencia: los productos entran igual, a precio de lista. 🔴 Menos lo que viene de la cola (hz:2790c379:D1): la caja sin
   // internet no sabe que terminó y YA cobró el precio de la promoción, así que ése se respeta y la hora sólo decide si queda por revisar.
