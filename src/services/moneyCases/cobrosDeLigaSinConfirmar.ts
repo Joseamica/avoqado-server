@@ -3,8 +3,8 @@ import { utcTs } from '../../utils/sqlDates'
 import { abrirCasos } from './abrirCasos'
 
 /**
- * Bandeja de casos de dinero (hz:57ef22f9:D4): una liga de pago mandó un cobro y a los 15 min no hay venta, porque nadie sabe si entró o
- * porque sí entró y la venta no se pudo guardar. Un caso por sesión; lo abre y lo cierra el barrido (`mercadopago-cierre-perdido.job.ts`).
+ * Bandeja de casos de dinero (hz:57ef22f9:D4): una liga de pago, o la página de cobro del negocio (hz:3e3883b6:D4), mandó un cobro y a los
+ * 15 min no hay venta, porque nadie sabe si entró o porque sí entró y la venta no se pudo guardar. Un caso por sesión; lo abre y lo cierra el barrido (`mercadopago-cierre-perdido.job.ts`).
  * 🔴 Cuándo nace lo dice `CheckoutSession.chargeReviewAt`, que se guarda ANTES de mandar el cobro. Nunca se deduce de los avisos de Mercado
  * Pago (se dejan de seguir por muchas razones) ni de `updatedAt` (lo mueve el barrido): cada una de esas pistas escondió un cobro.
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
@@ -32,6 +32,7 @@ type Sesion = {
   completedAt: Date | null
   chargeReviewAt: Date | null
   paymentLink: { id: string; title: string; venueId: string } | null
+  ecommerceMerchant: { venueId: string }
 }
 
 export async function abrirCasosDeCobrosSinConfirmar(
@@ -46,14 +47,15 @@ export async function abrirCasosDeCobrosSinConfirmar(
       return {
         category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
         key: `${LLAVE}${s.sessionId}`,
-        venueId: s.paymentLink?.venueId ?? null,
+        venueId: s.paymentLink?.venueId ?? s.ecommerceMerchant.venueId,
         amount: s.amount,
         expectedState: {
-          motivo: `Se mandó este cobro y no hay venta. Búscalo en ${proveedor} con su referencia. Si entró, regístralo o devuélvelo. Si no entró, ciérralo: para cobrar otra vez, el negocio crea otra liga`,
+          motivo: `Se mandó este cobro y no hay venta. Búscalo en ${proveedor} con su referencia. Si entró, regístralo o devuélvelo. Si no entró, ciérralo: ${
+            s.paymentLink ? 'para cobrar otra vez, el negocio crea otra liga' : 'el cliente puede volver a pagar en la página del negocio'
+          }`,
         },
         observedState: {
-          liga: s.paymentLink?.title ?? null,
-          paymentLinkId: s.paymentLink?.id ?? null,
+          ...(s.paymentLink ? { liga: s.paymentLink.title, paymentLinkId: s.paymentLink.id } : { origen: 'Página de cobro del negocio' }),
           sessionId: s.sessionId,
           proveedor,
           cuentaDelProveedor: (s.metadata as { mpUserId?: string } | null)?.mpUserId ?? null,

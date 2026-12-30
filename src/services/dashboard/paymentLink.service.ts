@@ -4725,26 +4725,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
  * Note: this returns immediately with the MP API result. Final status comes
  * via webhook (handleIpn) once MP confirms async approval (3DS, etc.).
  */
-export async function executeMercadoPagoPaymentForPaymentLink(
-  shortCode: string,
-  sessionId: string,
-  input: {
-    token?: string
-    paymentMethodId: string
-    installments: number
-    issuerId?: string
-    payer: {
-      email: string
-      firstName?: string
-      lastName?: string
-      identification?: { type: string; number: string }
-    }
-  },
-) {
-  const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
-  const { createPayment, ENVIO_COMPLETO_MS, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
-  const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
-
+export async function executeMercadoPagoPaymentForPaymentLink(shortCode: string, sessionId: string, input: PagoDeMercadoPago) {
   const session = await prisma.checkoutSession.findUnique({
     where: { sessionId },
     include: {
@@ -4765,6 +4746,32 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
+  return enviarCobroDeMercadoPago({ ...session, paymentLinkId: session.paymentLink.id }, input)
+}
+
+export type PagoDeMercadoPago = {
+  token?: string
+  paymentMethodId: string
+  installments: number
+  issuerId?: string
+  payer: {
+    email: string
+    firstName?: string
+    lastName?: string
+    identification?: { type: string; number: string }
+  }
+}
+
+/**
+ * El envío a Mercado Pago, el mismo para una liga y para la página de cobro del negocio (hz:3e3883b6:D4). Quien llama ya comprobó que la
+ * sesión es suya, sigue PENDING o CHARGING y usa Mercado Pago. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
+ * el pago cuya respuesta se pierde, y no nace su caso.
+ */
+export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: PagoDeMercadoPago) {
+  const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
+  const { createPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
+  const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
+  const { sessionId } = session
 
   const creds = await loadCredentials(session.ecommerceMerchantId)
   if (!creds) {
@@ -4776,35 +4783,25 @@ export async function executeMercadoPagoPaymentForPaymentLink(
 
   // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
   const pudoCobrar = session.status === 'CHARGING' || !!session.mpPaymentId || !cuentaDeMp(session.metadata)
-  const marca = await reclamarCobro(
-    { ...session, paymentLinkId: session.paymentLink.id },
-    {
-      cuenta: creds.mpUserId,
-      pudoCobrar,
-    },
-  )
-  // El tope hace cierto lo que calcula `reclamarCobro`: cuando nace el caso, ya no hay un envío que pueda cobrar.
-  const payment = await createPayment(
-    {
-      accessToken: creds.accessToken,
-      token: input.token,
-      paymentMethodId: input.paymentMethodId,
-      installments: input.installments,
-      issuerId: input.issuerId,
-      orderId: session.sessionId, // becomes MP's external_reference
-      amountMxn,
-      applicationFeeMxn,
-      description: session.description ?? 'Pago',
-      payerEmail: input.payer.email,
-      payerFirstName: input.payer.firstName,
-      payerLastName: input.payer.lastName,
-      payerIdentificationType: input.payer.identification?.type,
-      payerIdentificationNumber: input.payer.identification?.number,
-      idempotencyKey: session.sessionId,
-    },
-    AbortSignal.timeout(ENVIO_COMPLETO_MS),
-  ).catch(async error => {
-    // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y la liga queda libre. Sin respuesta,
+  const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
+  const payment = await createPayment({
+    accessToken: creds.accessToken,
+    token: input.token,
+    paymentMethodId: input.paymentMethodId,
+    installments: input.installments,
+    issuerId: input.issuerId,
+    orderId: session.sessionId, // becomes MP's external_reference
+    amountMxn,
+    applicationFeeMxn,
+    description: session.description ?? 'Pago',
+    payerEmail: input.payer.email,
+    payerFirstName: input.payer.firstName,
+    payerLastName: input.payer.lastName,
+    payerIdentificationType: input.payer.identification?.type,
+    payerIdentificationNumber: input.payer.identification?.number,
+    idempotencyKey: session.sessionId,
+  }).catch(async error => {
+    // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y se puede volver a pagar. Sin respuesta,
     // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
     if (!pudoCobrar && mpDijoQueNo(error)) {
       await prisma.checkoutSession.updateMany({
@@ -4820,7 +4817,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: si el aviso de MP ya marcó COMPLETED mientras esperábamos esta respuesta, un «pendiente» viejo no lo baja.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus, esLiga: true })
+  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
 
   // Record the Payment + Order now if the charge is already approved. The MP
   // IPN webhook does the same on its authoritative callback — both are
@@ -4838,6 +4835,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
 
   logger.info('MP Bricks payment created', {
     sessionId,
+    paymentLinkId: session.paymentLinkId,
     paymentId: payment.id,
     status: payment.status,
     statusDetail: payment.status_detail,
