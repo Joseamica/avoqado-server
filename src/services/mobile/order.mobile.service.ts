@@ -187,6 +187,7 @@ import {
   tomarDescuentoEnTx,
   tomarFilas,
 } from '../shared/usoDelDescuento'
+import { laMesaSinLoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import {
   anotarCortesiaEnTx,
   anotarEnvioEnTx,
@@ -215,6 +216,7 @@ import {
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
+  guardarLaMesaEnTx,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -5555,6 +5557,9 @@ export async function removeOrderDiscountInTransaction(
   if (!row) throw new NotFoundError('Descuento no aplicado a esta orden')
   // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (la anulación sólo regresa canjes).
   if (!opciones.porAnulacion) rechazarSiQuitaUnDescuentoDeVale(row)
+  // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; todas sus promociones se toman aquí, en orden
+  // y de una vez, también la de esta fila (dos cuentas con las mismas no se cruzan).
+  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
@@ -5575,6 +5580,7 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
+  const { regresaron } = await reponerLoTapadoEnTx(tx, { venueId, orderId, quitada: row, ...deLaMesa, quien: staffId })
   // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
   // alta puede anotar antes de cobrar). Se lee siempre: un cobro ya guardado puede tener la cabecera todavía en PENDING (vales, Codex
   // r3 #1); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
@@ -5585,7 +5591,7 @@ export async function removeOrderDiscountInTransaction(
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
   const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada, puerta)
-  return { row, refund: refunded, stampRefund: stamp, totals: t }
+  return { row, refund: refunded, stampRefund: stamp, totals: t, regresaron }
 }
 
 /**
@@ -5607,6 +5613,9 @@ export async function quitarDescuentosDeOtraClientaEnTx(
 ): Promise<Array<{ orderDiscountId: string; discountId: string | null; name: string }>> {
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
+  // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
+  if (clienteAnterior && clienteAnterior !== clienteNuevo)
+    await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 
@@ -5702,7 +5711,7 @@ export function registrarDescuentosQuitadosPorCambioDeClienta(
 }
 
 export async function removeOrderDiscount(venueId: string, orderId: string, orderDiscountId: string, staffId?: string) {
-  const { row, refund, stampRefund, totals } = await withDeadlockRetry(
+  const { row, refund, stampRefund, totals, regresaron } = await withDeadlockRetry(
     tx => removeOrderDiscountInTransaction(tx, venueId, orderId, orderDiscountId, staffId),
     { etiqueta: 'removeOrderDiscount', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -5720,6 +5729,7 @@ export async function removeOrderDiscount(venueId: string, orderId: string, orde
       pointsRefunded: refund?.pointsRefunded ?? 0,
       stampRewardReturned: stampRefund?.rewardId ?? null,
       taxReturned: Number(row.taxReduction ?? 0),
+      ...(regresaron.length ? { descuentosQueRegresan: regresaron } : {}),
     },
   })
 

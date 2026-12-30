@@ -2272,7 +2272,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "f681473c588c4a7ad7ded2da8aa00049178b1f77c6eac763957e44cc69ca4088",
+      "sha256": "9bb4ab88e9ffddec26b0801ce1c647372ce5af710ec30da70dffdfe4e7713a42",
       "requiredPermissions": [
         "discounts:apply"
       ],
