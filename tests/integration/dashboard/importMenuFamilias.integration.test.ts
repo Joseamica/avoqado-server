@@ -287,14 +287,19 @@ describe('importMenu arma familias (V8)', () => {
     await prisma.productGroupModifierGroup.create({ data: { groupId: familia.id, modifierGroupId } })
 
     const nuevo = archivo(n, [talla('PS', 'S'), talla('PM', 'M'), suelto('B', empaque(12))])
-    const e = await importMenu(n.venueId, { ...nuevo, modifierPrices: [] }, n.actor).catch(error => error)
+    const e = await importMenu(n.venueId, { ...nuevo, modifierPricesSeen: '' }, n.actor).catch(error => error)
     expect(e).toMatchObject({ statusCode: 409, details: { precios: [{ extra: 'Caja', precio: 10, precioDelArchivo: 12, productos: 3 }] } })
     expect((await familias(n))[0].products.map(p => p.sku)).toEqual(['PS'])
 
-    const [{ id, precio: from, precioDelArchivo: to, productos: products }] = e.details.precios
-    await importMenu(n.venueId, { ...nuevo, modifierPrices: [{ id, from, to, products }] }, n.actor)
-    expect(Number((await prisma.modifier.findUniqueOrThrow({ where: { id } })).price)).toBe(12)
+    await importMenu(n.venueId, { ...nuevo, modifierPricesSeen: e.details.vista }, n.actor)
+    expect(Number((await prisma.modifier.findUniqueOrThrow({ where: { id: e.details.precios[0].id } })).price)).toBe(12)
     expect((await familias(n))[0].products.map(p => p.sku)).toEqual(['PM', 'PS'])
+
+    // «Reemplazar» no apaga lo de una familia: con dos opciones iguales vivas, las dos toman el precio del archivo (Codex r4 #3).
+    await prisma.modifier.create({ data: { groupId: modifierGroupId, name: 'Caja', price: 12 } })
+    await importMenu(n.venueId, { ...archivo(n, [talla('PS', 'S'), suelto('B', empaque(20))]), mode: 'replace' }, n.actor)
+    const cajas = await prisma.modifier.findMany({ where: { groupId: modifierGroupId, active: true } })
+    expect(cajas.map(m => Number(m.price))).toEqual([20, 20])
   })
 
   it('SKU que ya era suelto ⇒ se actualiza y cuenta', async () => {

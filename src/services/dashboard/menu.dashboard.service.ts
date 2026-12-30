@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import prisma from '../../utils/prismaClient'
 import {
   IvaTratamiento,
@@ -2341,7 +2342,7 @@ export async function reorderProducts(venueId: string, reorderData: ReorderProdu
 export interface ImportMenuData {
   mode: 'merge' | 'replace'
   // hz:2cf27d4c:D2: los cambios de precio de modificadores que la persona ya aceptó. Presente (aunque vacío) ⇒ sabe contestar la pregunta.
-  modifierPrices?: Array<{ id: string; from: number; to: number; products: number }>
+  modifierPricesSeen?: string
   categories: {
     name: string
     slug: string
@@ -2878,8 +2879,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
 
   // hz:2cf27d4c:D2: los precios de los modificadores que ya existen los decide el archivo, pero con el «sí» de la persona, y quien sabe
   // cuáles cambian es esta función, no el panel: los escribe, y si al final la lista no es la que la persona vio, deshace todo y se la manda
-  // (409); el panel la enseña y manda otra vez el archivo con ella. Sin `modifierPrices` (panel viejo, script del operador) «combinar» deja el precio que ya tenían.
-  const vistos = data.mode === 'merge' && data.modifierPrices ? new Map(data.modifierPrices.map(v => [v.id, v])) : null
+  // (409) con una marca; el panel la enseña y manda otra vez el archivo con la marca. Sin `modifierPricesSeen` (panel viejo, script del operador)
+  // «combinar» deja el precio que ya tenían.
+  const vista = data.mode === 'merge' ? data.modifierPricesSeen : undefined
   const preciosCambiados = new Map<string, Omit<PrecioPorConfirmar, 'productos'> & { groupId: string }>()
   // Un modificador tiene UN precio en su grupo: con dos en el archivo se cobraría el de otro producto. Se mira en el grupo donde de verdad
   // cae cada fila: dos grupos con el mismo nombre pueden costar distinto.
@@ -3300,9 +3302,13 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 )
               : []
             const yaEnlazados = new Set(existingProduct?.deletedAt ? [] : suyos)
-            // Remove existing modifier group assignments for this product
+            // Se quitan los grupos que el archivo no trae. Uno sin ninguna opción viva no cabe en el archivo (el exportado no lo lleva): su
+            // falta no dice nada y se queda (hz:2cf27d4c:D2, Codex r4 #4).
             await tx.productModifierGroup.deleteMany({
-              where: { productId: product.id },
+              where: {
+                productId: product.id,
+                ...(existingProduct?.deletedAt ? {} : { group: { modifiers: { some: { active: true } } } }),
+              },
             })
 
             for (const [groupIndex, groupData] of productData.modifierGroups.entries()) {
@@ -3360,12 +3366,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
               // Assign modifier group to product. hz:5fad4f26:D8 (Codex r2): un grupo ya existente que no se puede cumplir, enlazado a
               // un producto que no lo tenía, lo dejaría sin vender: también se revisa.
               if (!yaEnlazados.has(modifierGroup.id)) gruposConReglasDelArchivo.add(modifierGroup.id)
-              await tx.productModifierGroup.create({
-                data: {
-                  productId: product.id,
-                  groupId: modifierGroup.id,
-                  displayOrder: groupIndex,
-                },
+              const vinculo = { productId: product.id, groupId: modifierGroup.id }
+              await tx.productModifierGroup.upsert({
+                where: { productId_groupId: vinculo },
+                create: { ...vinculo, displayOrder: groupIndex },
+                update: { displayOrder: groupIndex },
               })
 
               // Handle modifiers
@@ -3377,8 +3382,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     `«${modifierData.name}» del grupo «${groupData.name}» cuesta $${otro.precio.toFixed(2)} en ${otro.donde} y ` +
                       `$${modifierData.price.toFixed(2)} en ${donde(productData)}: deja un solo precio, o ponle otro nombre al grupo en uno de los dos`,
                   )
-                  continue
                 }
+                if (otro) continue // con el mismo precio, otra fila de este archivo ya lo dejó puesto
                 precioDelArchivo.set(clave, { precio: modifierData.price, donde: donde(productData) })
                 // Check if modifier exists by name in this group
                 // D17 (Codex r1): como el grupo en D16, «combinar» ignora los extras archivados (quitar ya no los destruye) y crea otro con
@@ -3421,12 +3426,16 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     where: { id: existingModifier.id },
                     data: { active: true, price: modifierData.price, ...(existingModifier.isDemo ? { isDemo: false } : {}) },
                   })
+                  // Otra viva con el mismo nombre: lo de una familia no se apaga, así que se seguiría vendiendo a su precio de antes (Codex r4 #3).
+                  const iguales = conEseNombre.slice(1).filter(m => m.active)
+                  if (iguales.length)
+                    await tx.modifier.updateMany({ where: { id: { in: iguales.map(m => m.id) } }, data: { price: modifierData.price } })
                 } else {
                   // (Codex C5-2) A demo one the file adopts stops being demo.
                   if (existingModifier.isDemo) await tx.modifier.update({ where: { id: existingModifier.id }, data: { isDemo: false } })
                   // hz:2cf27d4c:D2: entra el precio del archivo y se anota; al final se compara con lo que la persona aceptó. Dos opciones vivas
                   // con el mismo nombre cambian las dos. El de hoy se lee con la fila apartada: alguien pudo cambiarlo aquí mismo.
-                  for (const { id, name: extra, price: leido } of vistos ? conEseNombre : []) {
+                  for (const { id, name: extra, price: leido } of vista === undefined ? [] : conEseNombre) {
                     if (Number(leido) === modifierData.price) continue
                     const [{ price: hoy }] = await tx.$queryRaw<Array<{ price: Prisma.Decimal }>>`
                       SELECT "price" FROM "Modifier" WHERE "id" = ${id} FOR NO KEY UPDATE`
@@ -3476,31 +3485,34 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       }
 
       // hz:2cf27d4c:D2: ya con todo escrito (también las tallas nuevas), ¿es justo lo que la persona aceptó: los mismos precios, en los mismos
-      // productos? Si no, se deshace todo y va la lista COMPLETA: con sólo lo que falta, el siguiente «sí» preguntaría por lo ya aceptado.
-      if (preciosCambiados.size) {
-        const productosDe = new Map<string, number>()
+      // productos, ni uno más ni uno menos? Si no, se deshace todo y va la lista COMPLETA de ahora con su marca.
+      if (vista !== undefined) {
+        const usos = new Map<string, { productos: number; skus: string }>()
         for (const { groupId } of preciosCambiados.values())
-          if (!productosDe.has(groupId)) {
-            const enElGrupo = [
-              { modifierGroups: { some: { groupId } } },
-              { productGroup: { modifierGroups: { some: { modifierGroupId: groupId } } } },
-            ]
-            productosDe.set(groupId, await tx.product.count({ where: { venueId, deletedAt: null, OR: enElGrupo } }))
+          if (!usos.has(groupId)) {
+            // Por SKU y no por id: el de una talla que nace aquí cambia en cada intento.
+            const [uso] = await tx.$queryRaw<Array<{ productos: number; skus: string }>>`
+              SELECT count(*)::int AS "productos", md5(string_agg(p."sku", chr(10) ORDER BY p."sku")) AS "skus" FROM "Product" p
+              WHERE p."venueId" = ${venueId} AND p."deletedAt" IS NULL AND (
+                EXISTS (SELECT 1 FROM "ProductModifierGroup" v WHERE v."productId" = p."id" AND v."groupId" = ${groupId})
+                OR EXISTS (SELECT 1 FROM "ProductGroupModifierGroup" f WHERE f."groupId" = p."productGroupId" AND f."modifierGroupId" = ${groupId}))`
+            usos.set(groupId, uso)
           }
         const precios = [...preciosCambiados.values()].map(
-          ({ groupId, ...p }): PrecioPorConfirmar => ({ ...p, productos: productosDe.get(groupId)! }),
+          ({ groupId, ...p }): PrecioPorConfirmar => ({ ...p, productos: usos.get(groupId)!.productos }),
         )
-        const aceptado = (p: PrecioPorConfirmar) => {
-          const v = vistos!.get(p.id)
-          return v && v.from === p.precio && v.to === p.precioDelArchivo && v.products === p.productos
-        }
-        if (!precios.every(aceptado))
+        const deAhora = precios.length
+          ? createHash('sha256')
+              .update(JSON.stringify([precios, [...usos.values()]]))
+              .digest('hex')
+          : ''
+        if (deAhora !== vista)
           throw new AppError(
             'El archivo cambia el precio de modificadores que ya tienes. Revísalos y vuelve a importar; todavía no se guardó nada.',
             409,
             true,
             'MENU_IMPORT_PRICES_TO_CONFIRM',
-            { precios },
+            { precios, vista: deAhora },
           )
       }
 
