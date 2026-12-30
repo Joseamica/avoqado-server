@@ -161,11 +161,11 @@ export class MercadoPagoCierrePerdidoJob {
       for (const s of sinVenta) {
         const evento = this.eventoDe(s, `sesión ${s.status} sin venta: la retoma el barrido`)
         const { mpUserId, dataId, requestId, processingStatus, errorMessage } = evento
-        // Si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero y como nuevo: el punto 1 lee los de 30 días.
+        // Si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero.
         await this.d.prisma.mercadoPagoWebhookEvent.upsert({
           where: { mpUserId_dataId_requestId: { mpUserId, dataId, requestId } },
           create: evento,
-          update: { processingStatus, errorMessage, createdAt: now },
+          update: { processingStatus, errorMessage },
         })
       }
       if (sinVenta.length > 0) {

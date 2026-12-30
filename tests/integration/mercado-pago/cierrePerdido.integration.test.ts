@@ -137,25 +137,6 @@ describe('los 30 días cuentan desde su último movimiento, no desde que se abri
     expect((await barrido(5).runNow()).encoladas).toBe(1)
     expect(await buscada(directa)).toBe(true)
   })
-
-  it('🔴 MP la tuvo «en revisión» más de 30 días: su evento se vuelve a abrir y se consulta en esa misma vuelta', async () => {
-    const enRevision = await sesion('r', { status: 'PENDING', createdAt: hace(32 * 24 * 60), updatedAt: hace(16) })
-    await prisma.mercadoPagoWebhookEvent.create({
-      data: {
-        mpUserId,
-        dataId: enRevision.mpPaymentId!,
-        requestId: `barrido:${enRevision.sessionId}`,
-        eventType: 'payment',
-        action: 'barrido.sesion_sin_venta',
-        payload: {},
-        processingStatus: 'processed',
-        createdAt: hace(31 * 24 * 60),
-      },
-    })
-    expect((await barrido().runNow()).encoladas).toBe(1)
-    expect(procesar).toHaveBeenCalledTimes(1)
-    expect(await buscada(enRevision)).toBe(true)
-  })
 })
 
 it('un evento con fallo suma su contador visible y un evento «pending» reciente se respeta (gracia de 3 min)', async () => {
