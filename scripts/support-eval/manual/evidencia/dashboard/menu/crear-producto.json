@@ -235,7 +235,7 @@
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 170
+      "linea": 178
     }
   ],
   "plan": [],
@@ -252,19 +252,19 @@
       "linea": 1337
     },
     {
-      "ruta": "Antes: wizard/complete pide inventory:update SIEMPRE, lleve o no piezas (primer candado de la ruta)",
+      "ruta": "Antes: wizard/complete pide inventory:update; si falta y el alta no lleva piezas ni receta, basta menu:create (hz:nube0000:na678329)",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 170
+      "linea": 181
     },
     {
       "ruta": "Antes: sin Premium pide además menu:create",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 154
+      "linea": 158
     },
     {
       "ruta": "Antes: sólo el alta por receta pide INVENTORY_TRACKING (piezas y sin inventario, todos los planes)",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 136
+      "linea": 139
     },
     {
       "ruta": "Antes: la opción de piezas está habilitada en todos los planes",
