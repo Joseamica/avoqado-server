@@ -30,7 +30,7 @@ jest.mock('@/services/dashboard/checadaAgregada.service', () => ({
   quitarChecadaAgregada: (...a: unknown[]) => mockQuitar(...a),
 }))
 jest.mock('@/services/dashboard/descansoCorregido.service', () => ({
-  revisarDescanso: jest.fn(),
+  revisarDescanso: async (_tx: unknown, p: { despues: unknown }) => ({ nuevo: p.despues }), // las horas que se guardarían
   corregirDescanso: (...a: unknown[]) => mockCorregir(...a),
 }))
 
