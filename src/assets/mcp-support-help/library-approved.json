@@ -1448,17 +1448,16 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "8a6a8e714b3628ab92be135b51a1c1837ad67dd561bafb77f22d9f6dbf47bb1c",
+      "sha256": "2ad162530f648fc29133ceca032bc3fcdbbba74d1c05354beb3792648e8005d8",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "64614fe93a4df81a1a471bd4760bcc1b026817dff169fd3e506ff6c2f1db9a0a",
+      "sha256": "90a84148c91b64cf40ce25e632d79e1d4e946a397d378d2845d30ae8aa2720e8",
       "requiredPermissions": [
         "menu:read",
-        "menu:create",
-        "inventory:update"
+        "menu:create"
       ]
     },
     "dashboard/menu/eliminar-producto": {

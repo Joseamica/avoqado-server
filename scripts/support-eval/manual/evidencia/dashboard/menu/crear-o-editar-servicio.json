@@ -231,14 +231,9 @@
       "linea": 8155
     },
     {
-      "permiso": "inventory:update",
-      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 170
-    },
-    {
       "permiso": "menu:create",
-      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 1372
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 181
     }
   ],
   "plan": [],
@@ -252,7 +247,7 @@
     {
       "ruta": "Antes: crear un servicio no pide la función de inventario; el SERVIDOR sólo pide INVENTORY_TRACKING si el alta lleva receta",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 136
+      "linea": 139
     },
     {
       "ruta": "Antes: el alta de un servicio va siempre sin inventario",
