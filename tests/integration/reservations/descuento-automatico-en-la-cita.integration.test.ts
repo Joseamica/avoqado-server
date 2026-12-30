@@ -27,6 +27,7 @@ import {
   crearMundoComisiones,
   type MundoComisiones,
 } from '../commission/_mundoComisiones'
+import { pagarConPaquete } from './_pagarConPaquete'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
@@ -46,6 +47,9 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   if (!m?.venueId) return
+  await prisma.creditTransaction.deleteMany({ where: { venueId: m.venueId } })
+  await prisma.creditPackPurchase.deleteMany({ where: { venueId: m.venueId } })
+  await prisma.creditPack.deleteMany({ where: { venueId: m.venueId } })
   await prisma.reservation.deleteMany({ where: { venueId: m.venueId } })
   await prisma.classSession.deleteMany({ where: { venueId: m.venueId } })
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId: m.venueId } } })
@@ -296,6 +300,25 @@ describe('🔴 hz:2eb4740a:D14 · «$50 menos» en cada servicio de la cita', ()
     expect(await usos(id)).toBe(1)
   })
 
+  it('dos personas y una paga con su paquete, con un extra de $50 cada una: a la del paquete le rebaja el extra y a la otra su servicio', async () => {
+    const corte = await servicio(200)
+    const id = await marcaMonto(50, { targetItemIds: [corte] })
+    const reservationId = await cita(corte, { partySize: 2 })
+    await prisma.reservationModifier.create({ data: { reservationId, productId: corte, name: 'Tratamiento', quantity: 1, price: 50 } })
+    const { venueId } = m
+    const customer = await prisma.customer.create({ data: { venueId, firstName: 'Ana' } })
+    const paquete = await prisma.creditPack.create({ data: { venueId, name: '5 cortes', price: 1000 } })
+    await pagarConPaquete({ venueId, customerId: customer.id, creditPackId: paquete.id, productId: corte }, reservationId)
+
+    const cuenta = await llega(reservationId)
+    expect(dinero(cuenta)).toEqual(['300.00', '100.00', '200.00', '200.00'])
+    expect(filas(cuenta)).toEqual([
+      ['FIXED_AMOUNT', '50.00', '50.00', id],
+      ['FIXED_AMOUNT', '50.00', '50.00', id],
+    ])
+    expect(await usos(id)).toBe(2)
+  })
+
   // Se elige con el precio SIN extras (uno de $0 compite como si costara un centavo); la rebaja va sobre todo lo que se cobra, extra incluido.
   it.each([
     [0, '10 % y 20 %: gana el 20 %', [{ value: 10 }, { value: 20 }], ['PERCENTAGE', '20.00', '10.00'], '40.00'],
@@ -316,20 +339,19 @@ describe('🔴 hz:2eb4740a:D14 · «$50 menos» en cada servicio de la cita', ()
 
   // Se elige con el precio al que se le cobra, el más bajo de los dos: a $100 ganaría el 20 % y a $60 gana el monto.
   it.each([
-    [100, 60, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], 'FIXED_AMOUNT'],
-    [60, 100, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], 'FIXED_AMOUNT'],
-    [100, 100, 'gana el 20 %', ['100.00', '20.00', '80.00', '80.00'], 'PERCENTAGE'],
-  ])('reservó a $%d y hoy cuesta $%d, con 20 %% y «$15 menos»: %s', async (alReservar, hoy, _gana, cuentas, type) => {
+    [100, 60, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], ['FIXED_AMOUNT', '15.00', '15.00']],
+    [60, 100, 'gana el monto', ['60.00', '15.00', '45.00', '45.00'], ['FIXED_AMOUNT', '15.00', '15.00']],
+    [100, 100, 'gana el 20 %', ['100.00', '20.00', '80.00', '80.00'], ['PERCENTAGE', '20.00', '20.00']],
+  ] as const)('reservó a $%d y hoy cuesta $%d, con 20 %% y «$15 menos»: %s', async (alReservar, hoy, _gana, cuentas, fila) => {
     const corte = await servicio(alReservar)
-    await marca()
-    await marcaMonto(15)
+    const ids = { PERCENTAGE: await marca(), FIXED_AMOUNT: await marcaMonto(15) }
     await new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
     const id = await cita(corte)
     await new Promise(r => setTimeout(r, 15))
     await prisma.product.update({ where: { id: corte }, data: { price: hoy } })
     const cuenta = await llega(id)
     expect(dinero(cuenta)).toEqual(cuentas)
-    expect(cuenta.orderDiscounts.map(d => d.type)).toEqual([type])
+    expect(filas(cuenta)).toEqual([[...fila, ids[fila[0]]]])
   })
 })
 
