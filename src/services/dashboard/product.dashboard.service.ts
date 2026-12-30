@@ -37,6 +37,7 @@ import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../pr
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
+import { revisarLugaresReservados } from '../reservation/lugaresReservados'
 import { exigirTipoFijo } from '../reservation/tipoFijo'
 
 export interface CreateProductDto {
@@ -931,8 +932,9 @@ export async function updateProduct(
   opts: { origen?: OrigenIva } = {},
 ): Promise<Product> {
   // ✅ Validate product data based on type (Square-aligned)
-  // La versión esperada no es un campo del producto: se quita aquí, antes de que el spread la copie a la escritura.
-  const { expectedUpdatedAt, ...datosDelProducto } = productData
+  // La versión esperada y el «sí» a quitar lugares reservados no son campos del producto: se quitan aquí, antes de que el spread los
+  // copie a la escritura.
+  const { expectedUpdatedAt, reservasSinLugar, ...datosDelProducto } = productData
   productData = datosDelProducto
   validateProductByType(productData, true)
 
@@ -1028,6 +1030,7 @@ export async function updateProduct(
   let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
   let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   let pediaPaquete = false // hz:2790c379:D3: ídem, lo lee `laApartaronGratis`
+  let sinLugar = 0 // hz:3558a552:D6: ídem, reservas que se quedaron sin su lugar del mapa
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1091,10 +1094,20 @@ export async function updateProduct(
         cost: true,
         brand: true,
         requireCreditForBooking: true,
+        layoutConfig: true,
       },
     })
     precioBajoCandado = actual.price
     pediaPaquete = actual.requireCreditForBooking
+    if (productFields.layoutConfig !== undefined) {
+      sinLugar = await revisarLugaresReservados(tx, {
+        venueId,
+        productId,
+        antes: actual.layoutConfig,
+        despues: productFields.layoutConfig,
+        aceptadas: reservasSinLugar ?? 0,
+      })
+    }
     // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
     if (productFields.brand !== undefined) {
       marcaAntes = actual.brand ?? null
@@ -1253,6 +1266,7 @@ export async function updateProduct(
     entityId: product.id,
     data: {
       changes: Object.keys(productData),
+      ...(sinLugar > 0 ? { reservasSinLugar: sinLugar } : {}),
       // Sólo si ESTA petición cambió el precio, y desde el precio vigente bajo el candado.
       ...(productData.price !== undefined && precioBajoCandado != null && Number(precioBajoCandado) !== Number(product.price)
         ? { price: { from: Number(precioBajoCandado), to: Number(product.price) } }

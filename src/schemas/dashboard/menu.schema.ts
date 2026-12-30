@@ -375,7 +375,11 @@ export type CreateProductDto = z.infer<typeof CreateProductSchema>['body']
 export const UpdateProductSchema = z.object({
   body: ProductBodyBase.partial()
     // Versión que el panel obtuvo en su paso anterior (asistente de producto): si cambió en medio, 409 PRODUCT_CHANGED. Opcional.
-    .extend({ expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional() })
+    .extend({
+      expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
+      // «Guardar de todas formas» tras el 409 LUGARES_RESERVADOS: cuántas reservas aceptó dejar sin su lugar del mapa (el `total` que vio).
+      reservasSinLugar: z.number().int().min(0).optional(),
+    })
     .refine(nonInventoriableRefine, nonInventoriableMessage),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),
