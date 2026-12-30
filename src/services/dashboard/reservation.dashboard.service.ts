@@ -797,7 +797,8 @@ export async function createReservation(
         }
 
         if (bloque) {
-          // A5: la profesionista del bloque se valida tal cual (hace el servicio aceptado y está libre); no se reasigna.
+          // A5: la profesionista del bloque se valida tal cual (hace el servicio aceptado y está libre); no se reasigna. Ya está pagada:
+          // sólo su servicio tiene que caber. Una clase o un evento que entró en su preparación mientras pagaba no se la cancela.
           if (effectiveAssignedStaffId && (staffAware || (lockedHold?.staffId ?? null) !== null)) {
             await assertStaffEligibleForPersistedProducts(tx, {
               venueId,
@@ -830,6 +831,7 @@ export async function createReservation(
             productIds: bookedProductIds,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             settings,
             excludeHoldId: lockedHold.id,
@@ -840,6 +842,7 @@ export async function createReservation(
             productIds: bookedProductIds,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             settings,
             requestedStaffId: effectiveAssignedStaffId ?? undefined,
@@ -852,6 +855,7 @@ export async function createReservation(
             staffId: effectiveAssignedStaffId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             excludeHoldId: context.numeroDeApartado,
           })
@@ -898,6 +902,7 @@ export async function createReservation(
           staffId: effectiveAssignedStaffId,
           startsAt: data.startsAt,
           endsAt: finalEndsAt,
+          blockedEndsAt,
           checkedAt,
         })
       }
@@ -933,7 +938,7 @@ export async function createReservation(
         venueId,
         staffId: effectiveAssignedStaffId,
         startsAt: data.startsAt,
-        endsAt: finalEndsAt,
+        endsAt: bloque ? finalEndsAt : blockedEndsAt, // la ya pagada, como arriba
       })
       if (externalBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -2490,6 +2495,9 @@ export async function updateReservation(
       : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt
     const staffChanged = reservation.assignedStaffId !== newStaffId
+    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno o su preparación ya esté ocupada.
+    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
+    const ocupaHasta = pideOtroRato || staffChanged ? effectiveBlockedEndsAt : newEndsAt
     const checkedAt = new Date()
     let overCapacity = false
 
@@ -2503,7 +2511,7 @@ export async function updateReservation(
         productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
         startsAt: newStartsAt,
         endsAt: newEndsAt,
-        blockedEndsAt: effectiveBlockedEndsAt,
+        blockedEndsAt: ocupaHasta,
         checkedAt,
         settings,
         excludeReservationId: reservation.id,
@@ -2515,7 +2523,7 @@ export async function updateReservation(
         staffId: newStaffId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
-        blockedEndsAt: effectiveBlockedEndsAt,
+        blockedEndsAt: ocupaHasta,
         checkedAt,
         excludeReservationId: reservation.id,
       })
@@ -2563,7 +2571,7 @@ export async function updateReservation(
       venueId,
       staffId: newStaffId,
       startsAt: newStartsAt,
-      endsAt: newEndsAt,
+      endsAt: ocupaHasta,
     })
     if (externalBlock) {
       throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -2613,8 +2621,6 @@ export async function updateReservation(
       }
     }
 
-    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno.
-    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
     if (pideOtroRato || productIdentity.changed || newPartySize > reservation.partySize) {
       await exigirCupoDeEventos(tx, {
         venueId,
@@ -3094,16 +3100,15 @@ async function rescheduleAppointmentWithHold(args: {
         venueId,
         staffId: null,
         startsAt: newStartsAt,
-        endsAt: lockedHold.endsAt,
+        endsAt: rescheduledBlockedEndsAt,
       })
       if (externalBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
       }
     }
 
-    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. La revisión de
-    // arriba mide los apartados sólo hasta el fin del servicio: la preparación invadía la cita que otra clienta está pagando. El
-    // apartado propio es de reagendar, no de pago: no se excluye nada.
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. El apartado propio es de
+    // reagendar, no de pago: no se excluye nada.
     if (
       reservation.assignedStaffId &&
       (await choqueConApartadoDePago(tx, {

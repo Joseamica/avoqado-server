@@ -373,6 +373,37 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     })
   })
 
+  it.each(['su apartado vivo', 'su apartado vencido'])(
+    'hz:99f43982:D3: mientras paga entra un evento en su PREPARACIÓN (no en su servicio), con %s → nace viva: lo pagado no se cancela',
+    async caso => {
+      const startsAt = a(4, 20)
+      const fila = await citaPorPagar({ startsAt })
+      if (caso.includes('vencido')) {
+        await prisma.slotHold.update({ where: { id: fila.holdId! }, data: { expiresAt: new Date(Date.now() - 60_000) } })
+      }
+      const conexion = await prisma.googleCalendarConnection.create({
+        data: {
+          ...{ scope: 'STAFF_PERSONAL', staffId: profesionistaId, googleAccountEmail: `${clave}@example.test`, googleAccountSub: clave },
+          ...{ selectedCalendarId: 'c', selectedCalendarSummary: 'c', selectedCalendarTimeZone: 'UTC' },
+          refreshTokenCiphertext: Buffer.from('x'),
+        },
+      })
+      try {
+        await prisma.externalBusyBlock.create({
+          data: {
+            ...{ googleConnectionId: conexion.id, staffId: profesionistaId, externalCalendarId: 'c', externalEventId: `${clave}-prep` },
+            ...{ startsAt: mas(startsAt, 60), endsAt: mas(startsAt, 120) },
+          },
+        })
+        const desenlace = await crearCitaPagada(fila.id, lecturaDe(fila))
+        expect(desenlace).toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+        expect((await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).status).toBe('CONFIRMED')
+      } finally {
+        await prisma.googleCalendarConnection.delete({ where: { id: conexion.id } })
+      }
+    },
+  )
+
   it('hz:dfe25992:D22: el DUEÑO apaga el servicio mientras ella paga, en un giro que recibe mesas → nace viva: lo pagado no pide mesa', async () => {
     const fila = await citaPorPagar({ startsAt: a(4, 16) })
     await prisma.product.update({ where: { id: servicioId }, data: { active: false } })

@@ -1,6 +1,8 @@
 /**
  * hz:bea1acdf:D1: la preparación que el dueño le puso a un servicio ocupa la agenda también mientras una clienta reserva, no sólo cuando su
  * cita ya quedó. Servicio de 60 min con 15 de preparación: quien viene después empieza a las 11:15, no a las 11:00.
+ *
+ * hz:99f43982:D3: y no sólo contra otra cita; también contra la clase que da esa persona, su calendario y el del negocio.
  */
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { Prisma } from '@prisma/client'
@@ -8,7 +10,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { otroDia } from '@/services/reservation/ratoAbierto'
-import { createReservation, rescheduleAppointmentReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { createReservation, rescheduleAppointmentReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
 import { abrirCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
@@ -444,5 +446,118 @@ describe('agenda por profesionista', () => {
     await prisma.reservation.deleteMany({ where: { venueId } })
     await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: una })
     expect(dijo(await reservar([id], '11:00', 60, { staffId: otra }))).toEqual(LLENO)
+  })
+
+  describe('hz:99f43982:D3 · contra una clase o un evento del calendario a las 11:00', () => {
+    const aLas11 = () => ({ startsAt: new Date(rato('11:00').startsAt), endsAt: new Date(rato('11:00').endsAt) })
+    const evento = async (deQuien: { staffId: string } | { venueId: string }) => {
+      const conexion = await prisma.googleCalendarConnection.create({
+        data: {
+          ...('staffId' in deQuien
+            ? { staffId: deQuien.staffId, scope: 'STAFF_PERSONAL' as const }
+            : { ...deQuien, scope: 'VENUE' as const }),
+          ...{ googleAccountEmail: `g${++n}-${RUN}@test.mx`, googleAccountSub: `g-${RUN}-${n}`, selectedCalendarId: 'c' },
+          ...{ selectedCalendarSummary: 'c', selectedCalendarTimeZone: TZ, refreshTokenCiphertext: Buffer.from('x') },
+        },
+      })
+      await prisma.externalBusyBlock.create({
+        data: { googleConnectionId: conexion.id, ...deQuien, externalCalendarId: 'c', externalEventId: `${RUN}-${n}`, ...aLas11() },
+      })
+    }
+    const clase = async (assignedStaffId: string) => {
+      const { id: productId } = await prisma.product.create({
+        data: { venueId: venueId!, categoryId, name: `C${++n}`, sku: `C-${n}-${RUN}`, price: 100, type: 'CLASS', maxParticipants: 5 },
+      })
+      await prisma.classSession.create({ data: { venueId: venueId!, productId, ...aLas11(), duration: 60, capacity: 5, assignedStaffId } })
+    }
+    const OCUPADA_A_LAS_11: [string, (staffId: string) => Promise<unknown>][] = [
+      ['su clase', clase],
+      ['un evento de su calendario', staffId => evento({ staffId })],
+      ['un evento del calendario del negocio', () => evento({ venueId: venueId! })],
+    ]
+    const estado = (hacer: Promise<unknown>) =>
+      hacer.then(
+        () => 'entra',
+        (e: { statusCode?: number }) => e.statusCode,
+      )
+    const enPunto = (hora: string) => {
+      const { startsAt, endsAt } = rato(hora)
+      return { startsAt: new Date(startsAt), endsAt: new Date(endsAt) }
+    }
+    beforeAll(() => ajustar({ pacingMaxPerSlot: null }))
+    afterEach(async () => {
+      await prisma.classSession.deleteMany({ where: { venueId } })
+      await prisma.googleCalendarConnection.deleteMany({ where: { OR: [{ venueId }, { staffId: { in: personal } }] } })
+      await ajustar({ capacityMode: 'per_staff', showStaffPicker: true })
+    })
+
+    it.each(OCUPADA_A_LAS_11)('🔴 con %s, RECEPCIÓN no la agenda a las 10:00; a las 9:45 sí', async (_que, ocupar) => {
+      const id = await servicio(15)
+      const staffId = await alta(id)
+      await ocupar(staffId)
+      // Con agenda por profesionista y sin ella: a la persona se le respeta igual.
+      for (const capacityMode of ['per_staff', 'pacing']) {
+        await ajustar({ capacityMode })
+        expect([capacityMode, await estado(delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId }))]).toEqual([
+          capacityMode,
+          409,
+        ])
+        const cabe = await delPersonal('DASHBOARD', id, '09:45', { assignedStaffId: staffId })
+        await prisma.reservation.delete({ where: { id: cabe.id } })
+      }
+    })
+
+    it.each(OCUPADA_A_LAS_11)('🔴 con %s, tampoco se mueve ahí una cita ni se le pasa la de otra persona', async (_que, ocupar) => {
+      const id = await servicio(15)
+      const [staffId, otra] = [await alta(id), await alta(id)]
+      const suya = await delPersonal('DASHBOARD', id, '16:00', { assignedStaffId: staffId })
+      const ajena = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: otra })
+      await ocupar(staffId)
+      const editar = (reservaId: string, cambio: object) =>
+        estado(updateReservation(venueId!, reservaId, cambio, { writeOrigin: 'DASHBOARD' }, 'RECEPCION'))
+      for (const capacityMode of ['per_staff', 'pacing']) {
+        await ajustar({ capacityMode })
+        expect([capacityMode, await editar(suya.id, enPunto('10:00'))]).toEqual([capacityMode, 409])
+        expect([capacityMode, await editar(ajena.id, { assignedStaffId: staffId })]).toEqual([capacityMode, 409])
+      }
+      expect(await editar(suya.id, enPunto('09:45'))).toBe('entra')
+    })
+
+    it.each(OCUPADA_A_LAS_11)('🔴 con %s, la CLIENTA no la aparta ni se cambia a las 10:00; a las 9:45 sí', async (_que, ocupar) => {
+      const id = await servicio(15)
+      const staffId = await alta(id)
+      const suya = await reservar([id], '16:00', 60, { staffId })
+      expect(suya.status).toBe(201)
+      await ocupar(staffId)
+      expect((await apartar([id], '10:00', 60, { staffId })).status).toBe(409)
+      expect((await reservar([id], '10:00', 60, { staffId })).status).toBe(409)
+      expect((await apartarCambio(suya.body.cancelSecret, '10:00')).status).toBe(409)
+      const cambio = await apartarCambio(suya.body.cancelSecret, '09:45')
+      expect((await mover(suya.body.cancelSecret, '09:45', cambio.body.holdId)).status).toBe(200)
+    })
+
+    it.each(OCUPADA_A_LAS_11.filter(([que]) => !que.includes('negocio')))(
+      '🔴 con %s, el reparto automático elige a quien sí está libre',
+      async (_que, ocupar) => {
+        const id = await servicio(15)
+        const [ocupada, libre] = [await alta(id), await alta(id)]
+        await ocupar(ocupada)
+        const cita = await delPersonal('DASHBOARD', id, '10:00')
+        expect(cita.assignedStaffId).toBe(libre)
+      },
+    )
+
+    it('un evento que llegó después no impide corregir la nota ni acortar la cita que ya estaba', async () => {
+      const id = await servicio(15)
+      const staffId = await alta(id)
+      const cita = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId })
+      await evento({ staffId })
+      const { startsAt, endsAt } = enPunto('10:00')
+      const menos10 = { startsAt, endsAt: new Date(endsAt.getTime() - 10 * 60_000) }
+      for (const cambio of [{ internalNotes: 'Trae a su hija' }, { startsAt, endsAt, internalNotes: 'Trae a su hijo' }, menos10]) {
+        expect(await estado(updateReservation(venueId!, cita.id, cambio, { writeOrigin: 'DASHBOARD' }, 'RECEPCION'))).toBe('entra')
+      }
+      expect(await agenda()).toEqual(['10:00 10:50 11:05'])
+    })
   })
 })
