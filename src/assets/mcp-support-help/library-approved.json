@@ -1429,26 +1429,26 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "26e23968253d8515f12dce47e90bfa21f2995e5e430c4e7d4f9c34c8a6c0778f",
+      "sha256": "cb88fc5a49f1c8176c2384acc1ecb02e4aaa66252d14d49e406b530bce78630c",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-o-editar-menu": {
-      "sha256": "30aaba0c793f98314ca8e8dc322a5a97d1f5531cc6c417913e6aa95da514ad37",
+      "sha256": "bc2d7f8785b2a7df881b2d95c42d131d1ad64e21e7299f6ef334b6e44933cbad",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "ee94e058feb90459cfa57121891da83bdc8088de8e840dd9037dfb0d99386d96",
+      "sha256": "97934538b36cd4e8084d3fa90ef82c30beddd7d4b3fb1ab2356079657b0d0b56",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "4673d090893ece8b6ba3624efa4c2d452e84872c604fa1c6eb3778b78bc4bb3c",
+      "sha256": "b67a72d2f51b55f770a908e3657b56577cb13abd519c1c2803acaf468e20ff15",
       "requiredPermissions": [
         "menu:read"
       ]
