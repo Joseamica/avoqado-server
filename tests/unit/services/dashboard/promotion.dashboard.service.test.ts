@@ -186,13 +186,24 @@ describe('promotion.dashboard.service', () => {
     })
   })
 
+  // hz:15ec4b14:D17 (Codex r1 #1 y #2)
+  it.each([
+    ['la publicaron desde que la abrió', { seenStatus: 'DRAFT' }, ['PUBLISHED', 'PUBLISHED']],
+    ['la publicaron mientras se guardaba', {}, ['DRAFT', 'PUBLISHED']],
+  ])('🔴 editar un borrador no toca la caja si %s', async (_, visto, [alLeer, yaApartada]) => {
+    const valida = (status: string) => filaPromo({ status })
+    prismaMock.promotion.findFirst.mockResolvedValue(valida(yaApartada)).mockResolvedValueOnce(valida(alLeer))
+    await expect(updatePromotion('venue-1', 'promo-1', { ...crearBody(), ...visto } as any)).rejects.toThrow(/Otra persona la publicó/)
+    expect(prismaMock.promotionGroup.deleteMany).not.toHaveBeenCalled()
+  })
+
   describe('publishPromotion', () => {
     it('🔴 publica con CAS de estado SÓLO si validatePromotionForPublish pasa', async () => {
       await publishPromotion('venue-1', 'promo-1', 'staff-1')
 
       expect(prismaMock.product.findMany).toHaveBeenCalled()
       expect(prismaMock.promotion.updateMany).toHaveBeenCalledWith({
-        where: { id: 'promo-1', venueId: 'venue-1', status: 'DRAFT' },
+        where: { id: 'promo-1', venueId: 'venue-1', status: 'DRAFT', updatedAt: filaPromo().updatedAt },
         data: { status: 'PUBLISHED' },
       })
     })
@@ -220,7 +231,7 @@ describe('promotion.dashboard.service', () => {
     it('🔴 si el estado cambió entre validar y publicar (CAS count 0), truena claro', async () => {
       prismaMock.promotion.updateMany.mockResolvedValue({ count: 0 })
 
-      await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow(/cambió de estado/i)
+      await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow(/Otra persona cambió la promoción/)
     })
 
     it('una ARCHIVED no se publica directo: primero se desarchiva (regla de estados)', async () => {

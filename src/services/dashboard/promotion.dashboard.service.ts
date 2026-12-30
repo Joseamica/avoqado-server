@@ -156,7 +156,8 @@ export async function createPromotion(venueId: string, data: CreatePromotionRequ
   return toDto(created)
 }
 
-export async function updatePromotion(venueId: string, promotionId: string, data: UpdatePromotionRequest, staffId?: string) {
+export async function updatePromotion(venueId: string, promotionId: string, body: UpdatePromotionRequest, staffId?: string) {
+  const { seenStatus, ...data } = body
   const row = await findOwnedOrThrow(venueId, promotionId)
 
   if (data.groups) {
@@ -255,6 +256,12 @@ export async function updatePromotion(venueId: string, promotionId: string, data
   // Lo ya vendido no se toca: OrderPromotion guarda snapshot. Lo cobrado sin internet que todavía no sube, tampoco: `guardarVersionEnTx`.
   const updated = await prisma.$transaction(async tx => {
     await guardarVersionEnTx(tx, venueId, promotionId)
+    // Ya apartada: si otra persona la publicó o archivó mientras tanto, no se guarda nada. Sin esto, un borrador a medias entraba a la caja
+    // sin revisarse (hz:15ec4b14:D17, Codex r1 #1 y #2).
+    const hoy = await tx.promotion.findFirst({ where: { id: promotionId, venueId }, select: { status: true } })
+    if (hoy?.status !== (seenStatus ?? row.status)) {
+      throw new BadRequestError('Otra persona la publicó o la archivó mientras la editabas. No se guardó nada: ciérrala y ábrela otra vez.')
+    }
     if (data.groups) {
       await tx.promotionGroup.deleteMany({ where: { promotionId } })
     }
@@ -325,11 +332,11 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
   // 🔴 CAS sobre el estado (audit 2026-08-14): entre validar y publicar, otra
   // sesión pudo archivarla — el where condicionado evita publicar una archivada.
   const updated = await prisma.promotion.updateMany({
-    where: { id: promotionId, venueId, status: 'DRAFT' },
+    where: { id: promotionId, venueId, status: 'DRAFT', updatedAt: row.updatedAt }, // y que nadie la haya editado: se validó otra cosa
     data: { status: 'PUBLISHED' },
   })
   if (updated.count === 0) {
-    throw new BadRequestError('La promoción cambió de estado mientras se validaba. Recarga e intenta de nuevo.')
+    throw new BadRequestError('Otra persona cambió la promoción mientras la publicabas. Recarga la página y revísala antes de publicarla.')
   }
   void logAction({ staffId, venueId, action: 'PROMOTION_PUBLISHED', entity: 'Promotion', entityId: promotionId, data: { name: row.name } })
   return getPromotionById(venueId, promotionId)
