@@ -1,0 +1,127 @@
+{
+  "pagina": "windows/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 857,
+      "cita": "label = \"Pantalla de cocina\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 300,
+      "cita": "const val ELEGIR_TITULO = \"¿Qué estación es esta pantalla?\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt",
+      "linea": 203,
+      "cita": "text = \"Falta aceptarlo en la app de reparto\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt",
+      "linea": 232,
+      "cita": "Text(\"Aceptar\", style = MaterialTheme.typography.titleMedium)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt",
+      "linea": 223,
+      "cita": "Text(\"No puedo\", style = MaterialTheme.typography.titleMedium)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
+      "linea": 1175,
+      "cita": "fun denyDeliveryOrder(kdsId: String, reason: String = \"OUT_OF_ITEMS\")"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 314,
+      "cita": "const val LISTO = \"Listo\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4933
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1043
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "DELIVERY_CHANNELS",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
+      "linea": 230
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "POST …/orders/:orderId/delivery/accept",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1041
+    },
+    {
+      "ruta": "POST …/orders/:orderId/delivery/deny",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1048
+    },
+    {
+      "ruta": "Aviso de pedido vencido",
+      "archivo": "avoqado-server/src/controllers/mobile/deliveryOrder.mobile.controller.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Me saturé",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSScreen.kt",
+      "linea": 1012
+    },
+    {
+      "ruta": "Problema: la estación no tiene pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 355
+    },
+    {
+      "ruta": "Problema: prenderla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 356
+    },
+    {
+      "ruta": "Problema: quién la prende",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 306
+    },
+    {
+      "ruta": "Problema: no hay estaciones",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 303
+    },
+    {
+      "ruta": "Problema: confirmar Prender pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 328
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

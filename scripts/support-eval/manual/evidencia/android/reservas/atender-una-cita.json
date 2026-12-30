@@ -603,6 +603,26 @@
       "ruta": "hz:2eb4740a:D15: ya pagada, *Quitar descuento* no sale",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
       "linea": 62
+    },
+    {
+      "ruta": "Problema (cita con paquete): lo cubierto entra en $0.00 con la nota «Pagada con paquete»",
+      "archivo": "avoqado-server/src/services/reservation/loYaPagadoDeLaReserva.ts",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema (cita con paquete): su cuenta de $0.00 sí nace al llegar; la gratis no",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 348
+    },
+    {
+      "ruta": "Problema (cita con paquete): *Cerrar cuenta ($0.00)*",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 871
+    },
+    {
+      "ruta": "Problema (cita con paquete): *Sin propina*",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
+      "linea": 409
     }
   ],
   "aparato": {
@@ -613,10 +633,12 @@
     "fecha": "2026-12-28",
     "fotos": [
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-08-rosa-llego-mesas.jpg",
-      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/57-bea-llego.jpg"
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/57-bea-llego.jpg",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/reservas/atender-una-cita/8-con-paquete-tras-marcar-llegada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/reservas/atender-una-cita/9-con-paquete-en-Cuentas.png"
     ],
     "filasCreadas": [],
-    "nota": "La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, *Marcar llegada*, «Llegó» y «Falta cobrar $… de su cuenta RES-…» con «Está en una mesa: cóbrala en Mesas.». NO PROBADO: *Confirmar*, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, android/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace). 28-dic (hz:0e9fdf20:D24), CPAD, copia de PRUEBA de 7ed6875b2 y de a083d68d2 (base.apk 0f5edbeb575b0322af7ddb52e772caad53a1530cebf4e0b8648aa9c0cad6317b), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace). 29-dic (hz:2eb4740a:D15), CPAD (ANDROID 60f6576f8, base.apk 101841c40154f09710771a72e4b750bfbac1ac1956fe1c0b381e567cd560fb80), base desechable: en *Más* › *Cuentas*, SÍ se vio *Quitar descuento* debajo del servicio, la ventana «Se quitan $… de descuento. Aquí no se puede volver a poner.», «Descuento quitado», el aviso sin internet, «No sabemos si se quitó…» y el PIN del gerente. Detalle: docs/audit/2026-12-29-descuento-automatico-en-citas/recorrido-temprano.md (workspace)."
+    "nota": "La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, *Marcar llegada*, «Llegó» y «Falta cobrar $… de su cuenta RES-…» con «Está en una mesa: cóbrala en Mesas.». NO PROBADO: *Confirmar*, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, android/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace). 28-dic (hz:0e9fdf20:D24), CPAD, copia de PRUEBA de 7ed6875b2 y de a083d68d2 (base.apk 0f5edbeb575b0322af7ddb52e772caad53a1530cebf4e0b8648aa9c0cad6317b), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace). 29-dic (hz:2eb4740a:D15), CPAD (ANDROID 60f6576f8, base.apk 101841c40154f09710771a72e4b750bfbac1ac1956fe1c0b381e567cd560fb80), base desechable: en *Más* › *Cuentas*, SÍ se vio *Quitar descuento* debajo del servicio, la ventana «Se quitan $… de descuento. Aquí no se puede volver a poner.», «Descuento quitado», el aviso sin internet, «No sabemos si se quitó…» y el PIN del gerente. Detalle: docs/audit/2026-12-29-descuento-automatico-en-citas/recorrido-temprano.md (workspace). 30-dic, D3 (ANDROID 2.25.87, 03ba45a34, APK fecd3492580b1c4ccf733a09f6a0ac53b308ea7621e73798acfd678d23411000) contra el SERVIDOR 739196a460, base desechable: *Marcar llegada* de una cita con paquete no dice «Falta cobrar» y en *Más* › *Cuentas* SÍ se vio su cuenta de $0.00 «Pendiente» con «Nota: Pagada con paquete» y el botón *Cerrar cuenta ($0.00)*. Cerrarla, y que *Completar* no la cierra, sólo se vio en WINDOWS (es el mismo código). También se vio que una cita gratis no abre cuenta. Detalle: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Cuarta vuelta» (workspace)."
   },
   "codex": {
     "lote": 4,

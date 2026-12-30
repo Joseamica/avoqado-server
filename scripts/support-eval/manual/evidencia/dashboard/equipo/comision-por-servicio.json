@@ -1,0 +1,258 @@
+{
+  "pagina": "dashboard/equipo/comision-por-servicio",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/rh.json",
+      "linea": 7,
+      "cita": "\"commissions\": \"Comisiones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 8,
+      "cita": "\"config\": \"Configuración\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Commissions/CommissionsPage.tsx",
+      "linea": 168,
+      "cita": "{t('config.create')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 182,
+      "cita": "\"create\": \"Nueva Configuración\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
+      "linea": 174,
+      "cita": "<RateCard state={state} dispatch={dispatch} />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 71,
+      "cita": "\"title\": \"Tasa de Comisión\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 73,
+      "cita": "\"recipientLabel\": \"¿Quién recibe la comisión?\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 302,
+      "cita": "\"SERVER\": \"Quien atendió\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Commissions/components/setup-panel/cards/RateCard.tsx",
+      "linea": 93,
+      "cita": "{t('wizard.step2.percentage')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 76,
+      "cita": "\"title\": \"Nombre y Vigencia\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 129,
+      "cita": "\"filterLabel\": \"Filtrar por categorías\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 128,
+      "cita": "\"noneSelected\": \"Sin categorías seleccionadas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Commissions/components/setup-panel/useSetupReducer.ts",
+      "linea": 155,
+      "cita": "const required: CardKey[] = ['rate', 'name']"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/commission/commission-calculation.service.ts",
+      "linea": 318,
+      "cita": "const catchAll = configs.filter(c => !(c.filterByCategories && c.categoryIds.length > 0))"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Commissions/components/setup-panel/cards/CategoriesCard.tsx",
+      "linea": 52,
+      "cita": "<Label className=\"text-sm\">{t('setup.categories.filterLabel')}</Label>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 130,
+      "cita": "\"filterDesc\": \"Solo calcular comisión sobre ventas de categorías específicas\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 107,
+      "cita": "\"addException\": \"Agregar excepción\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 105,
+      "cita": "\"excluded\": \"Excluido\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 64,
+      "cita": "\"createButton\": \"Crear Configuración\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 529,
+      "cita": "\"createError\": \"Error al crear\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 532,
+      "cita": "\"uncertain\": \"Vuelve a intentar: si ya se guardó, no se duplica.\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
+      "linea": 135,
+      "cita": "if (noSeSupo(err)) return void toast({ title: t('errors.uncertainTitle'), description: t('errors.uncertain'), variant: 'destructive' })"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
+      "linea": 137,
+      "cita": "title: !esquemaCreado.current && !quedoEnDuda(err) ? t('errors.notCreated') : t('errors.createError'),"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 540,
+      "cita": "\"configCreated\": \"Configuración creada exitosamente\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 344,
+      "cita": "\"create\": \"Agregar Excepción\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 354,
+      "cita": "\"customRate\": \"Tasa Personalizada\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 373,
+      "cita": "\"title\": \"Resumen de Comisiones\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 133,
+      "cita": "\"title\": \"Período de Resumen\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "commissions:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 625
+    },
+    {
+      "permiso": "commissions:create",
+      "archivo": "src/pages/Commissions/CommissionsPage.tsx",
+      "linea": 165
+    },
+    {
+      "permiso": "menu:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 1415
+    },
+    {
+      "permiso": "teams:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8486
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "COMMISSIONS",
+      "archivo": "src/pages/Commissions/CommissionsPage.tsx",
+      "linea": 64
+    },
+    {
+      "featureCode": "COMMISSIONS",
+      "archivo": "avoqado-server/src/services/access/repartoDePlanes.ts",
+      "linea": 223
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/commissions",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 624
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/1-configuracion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/10-agregar-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/11-ana-15.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/12-resumen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/14-editar-bloqueada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/15-duplicar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/16-no-sabemos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/2-nueva.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/3-tasa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/3b-monto-fijo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/4-nombre.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5-categorias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5b-sin-categorias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5c-lista.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/6-una-categoria.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7-empleados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7b-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7c-solo-seleccionados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/8-creada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/9-detalle.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Lo calculado se comparó con la base en tres ventas; el cálculo se corrió a mano. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

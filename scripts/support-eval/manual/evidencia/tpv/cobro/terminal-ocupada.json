@@ -83,7 +83,13 @@
       "cita": "remotePaymentCoordinator.paymentRequests.collect { request ->"
     }
   ],
-  "permisos": [],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 3168
+    }
+  ],
   "plan": [],
   "sinInternet": [],
   "rutas": [
@@ -159,11 +165,22 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fecha": "2026-11-18",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/1-pago-rapido-en-la-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/2-terminal-con-su-propia-venta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/3-tableta-5s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/3-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/4-terminal-termino-la-suya.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/5-dos-cajas-tableta-4s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/cobro/terminal-ocupada/5-dos-cajas-terminal.png"
+    ],
     "filasCreadas": [],
-    "nota": "No se provocó la terminal ocupada (dos cobros a la misma terminal). Sí se vio en la PAX (copia 2.13.2, no la 2.16.0 de la guía) el aviso de *Problemas frecuentes* «El POS canceló este cobro. No se cobró.» al cancelar desde el POS (foto en android/cobro/cancelar-cobro-en-la-terminal/3b-pax.png). Falta mandar un segundo cobro mientras la terminal tiene uno en curso. 23-nov (recorrido de Cobro simple S1 en la PAX con la 2.16.0, docs/audit/2026-11-22-cobro-simple/full-testing-s1 del workspace): se vio «El POS canceló este cobro. No se cobró.» al cancelar desde el POS y al vencer el tope sin tocar la terminal; «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.» al tocar Tarjeta en un cobro que el servidor ya había cerrado; y en el logcat, la conciliación que apaga el aviso. Sigue sin provocarse la terminal ocupada con dos cobros."
+    "nota": "Dos cajas a la vez y la terminal a media venta propia: en los dos casos el segundo cobro no se envió. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 8,

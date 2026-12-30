@@ -1,0 +1,246 @@
+{
+  "pagina": "dashboard/inventario/por-que-no-descuenta-un-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1187,
+      "cita": "label={t('products.filters.inventoryLabel', { defaultValue: 'Inventario' })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 418,
+      "cita": "t('products.filters.inventoryNone', { defaultValue: 'Sin inventario' })"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
+      "linea": 69,
+      "cita": "if (!product.trackInventory) {"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/inventory/inventoryPosting.service.ts",
+      "linea": 84,
+      "cita": "que descuenta aunque el producto no lleve inventario"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/common.json",
+      "linea": 145,
+      "cita": "\"apply\": \"Aplicar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1246,
+      "cita": "onRowClick={modoAgrupar ? tocarFila : abrirProducto}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 953,
+      "cita": "\"title\": \"Inventario\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 866,
+      "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 839,
+      "cita": "\"editQuantityPremium\": \"Cambiar aquí el inventario de un producto que ya existe es parte del plan {{plan}}.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 883,
+      "cita": "\"initialStock\": \"Stock Inicial\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 888,
+      "cita": "\"costPerUnit\": \"Costo por Unidad\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1429,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
+      "linea": 2956,
+      "cita": "const payment = await orderMobileService.payCashOrder(venueId, orderId, {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 8331,
+      "cita": "const posting = await createSalePostingInTx(tx, {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/dashboard/productWizard.service.ts",
+      "linea": 323,
+      "cita": "const nuevoSaldo = data.initialStock === undefined ? saldoPrevio : new Decimal(data.initialStock)"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 416,
+      "cita": "t('products.filters.inventoryQuantity', { defaultValue: 'Por cantidad' })"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 2233,
+      "cita": "El vale nace aquí dentro: mismo commit que la transición a PAID"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
+      "linea": 344,
+      "cita": "El stock PUEDE quedar negativo, y es a propósito"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/inventory/inventoryPosting.service.ts",
+      "linea": 79,
+      "cita": "sin producto NO hay línea"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 963,
+      "cita": "{t('products.actions.adjustStock')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 517,
+      "cita": "\"adjustStock\": \"Ajustar Stock\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 523,
+      "cita": "\"reason\": \"Razón\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 537,
+      "cita": "\"save\": \"Guardar Ajuste\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 539,
+      "cita": "\"confirmAndSave\": \"Confirmar y Guardar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 540,
+      "cita": "\"confirmLargeAdjustment\": \"Confirmar ajuste grande:\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/components/AdjustStockDialog.tsx",
+      "linea": 66,
+      "cita": "const isLargeAdjustment = currentStock > 0 && Math.abs(adjustmentNum) > (currentStock * 0.5)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 216
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1650
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 482
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 515
+    },
+    {
+      "permiso": "inventory:adjust",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 248
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 257
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/1-sin-inventario.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/2-ficha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/3-seguimiento.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/4-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/5-negativo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/6-ajustar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/7-confirmar-grande.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/8-sin-premium.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/por-que-no-descuenta-un-producto/9-cambiar-stock-inicial-en-la-ficha.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las piezas se comprobaron en la base en cada paso. Sin ver: la salida sin Premium desde la tableta. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

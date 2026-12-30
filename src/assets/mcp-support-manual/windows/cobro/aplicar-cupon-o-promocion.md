@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.46
 sourceRepo: avoqado-android
-sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
+sourceRef: ddf459a2808875ffe444e4c14c47df6cf627ca9c
 deviceTested: 2026-11-25
 keywords:
   - no sale el descuento
@@ -22,6 +22,8 @@ keywords:
   - promoción
   - combo
   - paquete
+  - no sale el combo nuevo
+  - sigue saliendo un combo que quité
   - 2x1
   - cupón en la mesa
   - cupón en mesas
@@ -51,6 +53,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 - En *Mesas*, si dice «Esta cuenta tiene cambios guardados en el aparato que todavía no suben…», espera a que suban (con internet tarda segundos) y vuelve a intentarlo. Si habla de «un cobro en efectivo por revisar», lo resuelve un gerente en *Operaciones por revisar*.
 - En *Mesas*, si la cuenta ya tiene un abono, el cupón no se pone: el cupón va antes de cobrar.
 - En *Mesas*, un cupón de pesos fijos rebaja también los combos y las promociones (uno de porcentaje no): un cupón de $170 en una cuenta de dos productos de $100 con 50 % de descuento y un combo de $100 rebaja $170, repartido también sobre el combo, y la cuenta queda en $30. Si la cuenta ya no tiene nada por rebajar, dice «El cupón "…" no rebaja nada en esta cuenta, así que no se aplicó.» y no se pone.
+- Si un combo o paquete nuevo no sale, o uno que ya se retiró sigue saliendo, toca *Actualizar productos* (junto a *Buscar*). En versiones anteriores, cierra el POS y vuelve a abrirlo.
 - Si dice «Aún no hay promociones. Créalas desde el dashboard.», el negocio no tiene combos ni paquetes activos.
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
 - Si dice «Esta función es parte del plan Pro…», el plan del negocio no incluye promociones.
