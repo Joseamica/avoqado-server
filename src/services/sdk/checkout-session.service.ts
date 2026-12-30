@@ -280,14 +280,14 @@ export async function cancelCheckoutSession(sessionId: string, ecommerceMerchant
     )
   }
 
-  // hz:57ef22f9:D4: cancelarla sólo aquí soltaría su liga de un solo uso y Mercado Pago todavía puede cobrar ese pago.
-  if (session.paymentLinkId && session.mpPaymentId) {
+  // hz:57ef22f9:D4: cancelarla sólo aquí no cancela el pago: Mercado Pago todavía puede cobrarlo.
+  if (session.mpPaymentId) {
     throw new BadRequestError('Mercado Pago todavía puede cobrar este pago. Cancélalo en Mercado Pago y aquí se actualiza solo.')
   }
 
   // 🔴 Auditoría 2026-09-30: leer el estado y escribir después dejaba pisar un cobro en curso (CHARGING).
   const cancelled = await prisma.checkoutSession.updateMany({
-    where: { sessionId, status: { in: cancellableStatuses }, OR: [{ paymentLinkId: null }, { mpPaymentId: null }] },
+    where: { sessionId, status: { in: cancellableStatuses }, mpPaymentId: null },
     data: { status: CheckoutStatus.CANCELLED, cancelledAt: new Date() },
   })
   if (cancelled.count === 0) {
