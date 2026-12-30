@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/importar-menu",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f5f8705b5e53f18d19ed58b09098a1dc5579c03e",
+  "sourceRef": "fa96d501dc06d99995d844cb358ecd7d56ce6d80",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1208,
+      "linea": 1232,
       "cita": "title: term('menu'),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 338,
+      "linea": 340,
       "cita": "title: t('menu:menumaker.nav.overview')"
     },
     {
@@ -91,13 +91,13 @@
     {
       "paso": 3,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 336,
+      "linea": 338,
       "cita": "export function adivinarMapeo("
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 148,
+      "linea": 149,
       "cita": "\"next\": \"Siguiente\""
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 4,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 406,
+      "linea": 408,
       "cita": "export function validateCSV("
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 142,
+      "linea": 143,
       "cita": "\"import\": \"Importar Menú\""
     },
     {
@@ -133,13 +133,13 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 144,
+      "linea": 145,
       "cita": "\"importPrecios_other\": \"Importar y cambiar {{count}} precios\""
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 141,
+      "linea": 142,
       "cita": "\"cancel\": \"Cancelar\""
     }
   ],

@@ -153,7 +153,7 @@ describe('D16.2 · lo cobrado con el método elegido (vista de movimientos)', ()
     const r = await resumen()
     expect(r.filtered).toBe(false)
     expect(r.summary.chargedAmount).toBeUndefined()
-    // La vista de ventas no cambia aquí: resta la devolución de ayer con su propina y (deuda anotada) también la que falló.
-    expect(cents(r.summary.netSales)).toBe(24000 - 3300 - 2000)
+    // La vista de ventas: resta la venta devuelta de ayer, sin su propina (hz:nube0000:naa0573a), y (deuda anotada) también la que falló.
+    expect(cents(r.summary.netSales)).toBe(24000 - 3000 - 2000)
   })
 })

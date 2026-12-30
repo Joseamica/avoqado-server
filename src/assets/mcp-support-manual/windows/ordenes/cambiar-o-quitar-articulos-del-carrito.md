@@ -6,7 +6,7 @@ category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
+sourceRef: 69c84530dd1376677d4cae73487316fcbc66a754
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
@@ -38,6 +38,10 @@ keywords:
   - ya tiene un cobro parcial
   - vaciar una venta con un pago
   - no me deja restaurar el carrito guardado
+  - se salieron los vales del carrito
+  - salieron los vales de la cuenta
+  - el total de los vales bajó solo
+  - el cobro de los vales venció
 ---
 
 ## Antes de empezar
@@ -64,6 +68,8 @@ En *Cobrar*, con productos en el carrito. Si la ventana está angosta, toca ante
   - El papel del vale y lo que ya se imprimió en el área no cambian: avísales tú. El ticket del cliente sale sólo con lo que se cobró.
   - Esto existe desde la versión 2.25.85. En una anterior, quitar un producto del vale quita el vale completo: quítalo y agrega a mano lo que el cliente sí se lleva, o actualiza la app.
 - Si al quitar algo de un vale dice «No hay conexión con Avoqado y no pudimos confirmar el cambio. Revisa la cuenta e inténtalo otra vez.», espera a que vuelva el internet y hazlo otra vez: repetirlo no quita de más. Los vales necesitan internet.
+- Si aparece «Salieron los vales de la cuenta», la venta estuvo abierta demasiado tiempo (normalmente, más de 30 minutos) y sus vales vencieron. No se cobró nada y lo demás sigue en el carrito: toca *Entendido* y vuelve a escanear los vales antes de cobrar. En la versión 2.25.87 y anteriores salían sin aviso: revisa que el total los incluya.
+- Si al escanear un vale dice «El cobro de estos vales quedó abierto demasiado tiempo y venció…», toca *Entendido* y escanéalo otra vez.
 - En un producto vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
 - Si aparece «No se puede vaciar», la venta de vales ya tiene un abono: cobra su saldo pendiente para terminarla.
 - Si aparece «Esta venta ya tiene un cobro parcial: lo que falta por cobrar no se quita, sólo lo que agregaste después. Cobra su saldo pendiente.», ya se cobró una parte de esa venta: lo que falta no se quita ni se le baja la cantidad; lo que agregaste después, sí. Cobra lo que falta. En la versión 2.25.87 y anteriores sí se quitaba y la venta quedaba debiendo: revísala en *Más* › *Cuentas* y actualiza la app.

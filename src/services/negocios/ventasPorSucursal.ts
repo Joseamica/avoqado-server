@@ -95,14 +95,14 @@ export async function ventasPorSucursal(
       desde,
       hasta,
     ),
-    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: cualquier estado del pago); los compara
+    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: cualquier estado del pago, sin la propina devuelta); los compara
     // `ventasPorSucursal.integration.test.ts`. Lo que volvió a deberse se resta en cada fila, como en su «Por periodo», para que las
     // barras sumen el total. Una excepción: un REFUND guardado en positivo aquí suma como los demás, y en la cabecera del Resumen, que
     // suma con signo, les resta. Medido en producción (26-dic-2026): 0 de 79.
     prisma.$queryRawUnsafe<Array<Llave & { reembolsos: Suma }>>(
       `
       SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta,
-             SUM(ABS(p.amount + p."tipAmount") - COALESCE(p."reopenedAmount", 0) - COALESCE(p."reopenedTipAmount", 0)) AS reembolsos
+             SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0)) AS reembolsos
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       WHERE p."venueId" = ANY($1::text[])

@@ -1,13 +1,13 @@
 {
   "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4",
+  "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 720,
+      "linea": 721,
       "cita": "label = \"Catálogo\","
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 188,
+      "linea": 190,
       "cita": "label = { Text(\"Nombre del descuento\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 197,
+      "linea": 199,
       "cita": "text = \"TIPO Y VALOR\","
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 247,
+      "linea": 249,
       "cita": "text = \"ALCANCE\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 125,
+      "linea": 127,
       "cita": "primaryActionText = if (isEditing) \"Guardar\" else \"Crear\","
     },
     {
@@ -155,7 +155,7 @@
     {
       "permiso": "discounts:read",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 216
+      "linea": 220
     }
   ],
   "plan": [
@@ -175,32 +175,32 @@
     {
       "ruta": "D7 (2.25.68): sin ver el menú, «Artículo» y «Categoría» salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 259
+      "linea": 261
     },
     {
       "ruta": "D7: «Tu puesto no puede ver el menú: este descuento sólo puede ser para toda la cuenta.»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 464
+      "linea": 477
     },
     {
       "ruta": "D7: en uno nuevo, «Crear» queda apagado hasta elegir «Orden»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 175
+      "linea": 177
     },
     {
       "ruta": "D7: «… Elige «Orden» para crearlo.»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 463
+      "linea": 476
     },
     {
       "ruta": "D7: al editar uno de artículos o categorías, los conserva aunque no los puedas cambiar",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 459
+      "linea": 472
     },
     {
       "ruta": "D7: si sólo cambias el nombre, no se manda el alcance (se queda el del dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
-      "linea": 158
+      "linea": 160
     },
     {
       "ruta": "D7: cupón nuevo sin ver los descuentos, «Descuento» apagado",
@@ -220,17 +220,17 @@
     {
       "ruta": "D7: «Tu puesto puede crear descuentos pero no ver la lista.»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 1177
+      "linea": 1222
     },
     {
       "ruta": "D7: la lista de descuentos se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 844
+      "linea": 846
     },
     {
       "ruta": "D7: la lista de cupones se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 961
+      "linea": 963
     },
     {
       "ruta": "D7: un «no» de fondo no abre el aviso de permiso (ni el PIN)",
@@ -251,6 +251,11 @@
       "ruta": "Al hacerle un cupón: «Este descuento se pone solo en la caja. Quita «Caja»…»",
       "archivo": "avoqado-server/src/services/shared/descuentoSoloEnLaCajaTx.ts",
       "linea": 111
+    },
+    {
+      "ruta": "D14: uno de todos los productos se guarda sin elegir ninguno (antes «Guardar» quedaba apagado)",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt",
+      "linea": 92
     }
   ],
   "aparato": {
