@@ -42,6 +42,8 @@ describe('motivoNoEntraSolo', () => {
   it.each<[Partial<Fila>, MotivoNoEntraSolo]>([
     [{ active: false }, 'APAGADO'],
     [{ type: 'COMP' }, 'TIPO'],
+    // Uno que todavía no existe no pasa como %: su valor podría ser otra cosa.
+    [{ type: 'NUEVO' as Fila['type'] }, 'TIPO'],
     [{ value: D(0) }, 'PORCENTAJE'],
     [{ value: D(100) }, 'PORCENTAJE'],
     // La caja lo recibe firmado a 2 decimales: éstos llegarían como 100 % y 0 %.

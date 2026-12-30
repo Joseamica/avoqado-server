@@ -541,8 +541,10 @@ const reglaEnPorcentaje = z.object({
   timeFrom: horaDeRegla,
   timeUntil: horaDeRegla,
 })
+/** $999,999.99: el monto más grande que se firma, y el más grande que puede ir solo en la caja. */
+export const MONTO_MAXIMO_CENTS = 99_999_999
 /** hz:2eb4740a:D14 — la de un monto por pieza (o por kilo). Con un `value` al lado no se lee: diría dos rebajas. */
-const reglaEnMonto = reglaEnPorcentaje.extend({ value: z.never().optional(), montoCents: z.number().int().min(1).max(99_999_999) })
+const reglaEnMonto = reglaEnPorcentaje.extend({ value: z.never().optional(), montoCents: z.number().int().min(1).max(MONTO_MAXIMO_CENTS) })
 export type ReglaDeCaja = Omit<z.infer<typeof reglaEnPorcentaje>, 'value'> & Rebaja
 
 /** Cada forma se firma con su `type`, para que quien sólo conoce el % (una versión anterior del SERVIDOR) no lea un monto como otra cosa. */

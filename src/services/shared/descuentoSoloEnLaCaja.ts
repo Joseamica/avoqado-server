@@ -5,6 +5,7 @@
  * Módulo puro. `isAutomatic` es otra cosa (la tienda en línea) y aquí no cuenta.
  */
 import type { DiscountType, Prisma } from '@prisma/client'
+import { MONTO_MAXIMO_CENTS } from '@/security'
 import { calculateDiscountCents } from './discount.service'
 import { aCentavos } from './repartoDescuento'
 
@@ -48,11 +49,11 @@ export function motivoNoEntraSolo(d: Prisma.DiscountGetPayload<{ select: typeof 
   if (d.source === 'REFERRAL_TIER') return 'REFERIDOS'
   if (d.couponCodes.length > 0) return 'CUPON'
   if (d.customerDiscounts.length > 0) return 'CLIENTES'
-  if (d.type === 'COMP') return 'TIPO'
+  if (d.type !== 'PERCENTAGE' && d.type !== 'FIXED_AMOUNT') return 'TIPO'
   // Como viaja a la caja, ya redondeado: un 99.996 % llegaría como 100 y $0.004 como $0.
   const firmado = loQueRebaja(d)
   if (esMonto(firmado)) {
-    if (firmado.montoCents < 1 || firmado.montoCents > 99_999_999) return 'MONTO'
+    if (firmado.montoCents < 1 || firmado.montoCents > MONTO_MAXIMO_CENTS) return 'MONTO'
   } else if (firmado.value <= 0 || firmado.value >= 100) return 'PORCENTAJE'
   if (d.scope !== 'ITEM' && d.scope !== 'CATEGORY') return 'ALCANCE'
   if (d.minPurchaseAmount?.gt(0)) return 'COMPRA_MINIMA'

@@ -93,7 +93,10 @@ export const enSuHora = (
   (!regla.validUntil || hora <= new Date(regla.validUntil)) &&
   isWithinVenueSchedule(regla, hora, zona)
 
-/** 🔴 Espejo de `AutomaticosDeCaja.elegir` (ANDROID): un producto, una regla. `precioCents`: el de una pieza (o un kilo), sin extras. */
+/**
+ * 🔴 Espejo de `AutomaticosDeCaja.elegir` (ANDROID) desde la versión que conoce los montos; las anteriores toman la primera de la lista.
+ * Un producto, una regla. `precioCents`: el de una pieza (o un kilo), sin extras.
+ */
 export function elegirRegla(
   reglas: ReglaConAlcance[],
   producto: { id: string; categoryId: string | null; precioCents: number },
