@@ -396,6 +396,7 @@ describe('fase 2 — el reembolso se ata al turno del NEGOCIO, no al que manda l
     const original = armar()
     Object.assign(original, {
       orderId: 'order-1',
+      amount: 200,
       order: { id: 'order-1', total: 200, tipAmount: 0 },
     })
     ;(prismaMock as any).$queryRaw.mockResolvedValueOnce([{ id: 'order-1' }]).mockResolvedValueOnce([original])
