@@ -15,8 +15,12 @@ const TOPE_DE_LA_RESPUESTA = 2000
 type Objeto = Record<PropertyKey, unknown>
 const esObjeto = (v: unknown): v is Objeto => typeof v === 'object' && v !== null && !ArrayBuffer.isView(v)
 
-/** El error, su respuesta, o la línea donde winston ya copió sus campos: los tres llevan `config` con sus encabezados. */
-const esDeRed = (o: Objeto): boolean => esObjeto(o.config) && esObjeto(o.config.headers)
+/**
+ * El error, su respuesta, o la línea donde winston ya copió sus campos: los tres llevan `config` con sus encabezados. Pide también la
+ * dirección o el método para no confundirlos con una tabla o un ajuste que se llamen igual.
+ */
+const esDeRed = ({ config }: Objeto): boolean =>
+  esObjeto(config) && esObjeto(config.headers) && !Array.isArray(config.headers) && ('url' in config || 'method' in config)
 
 /** De un Error también cuentan los campos que JSON no ve (`message`, `stack`, `cause`): `%o` y la consola sí los escriben. */
 const claves = (o: Objeto): string[] => (o instanceof Error ? Object.getOwnPropertyNames(o) : Object.keys(o))
@@ -44,6 +48,7 @@ function destino({ method, baseURL, url }: Objeto): string {
 /** Lo que contestó, con tope. Un archivo o un stream no se escriben. */
 function recortar(data: unknown): unknown {
   if (typeof data === 'string') return data.slice(0, TOPE_DE_LA_RESPUESTA)
+  if (typeof data !== 'object' || data === null) return data
   if (!Array.isArray(data) && !(esObjeto(data) && [Object.prototype, null].includes(Object.getPrototypeOf(data)))) return undefined
   const texto = JSON.stringify(data)
   return texto.length <= TOPE_DE_LA_RESPUESTA ? data : texto.slice(0, TOPE_DE_LA_RESPUESTA)
@@ -87,7 +92,8 @@ export const sinLlaves = winston.format(info => {
   const linea = info as unknown as Objeto
   try {
     const splat = linea[SPLAT]
-    if (!contieneErrorDeRed(linea) && !contieneErrorDeRed(splat)) return info
+    const vistos = new Set<unknown>() // los datos sueltos son los mismos objetos de la línea: no se recorren dos veces
+    if (!contieneErrorDeRed(linea, vistos) && !contieneErrorDeRed(splat, vistos)) return info
     const simbolos = Object.fromEntries(Object.getOwnPropertySymbols(linea).map(s => [s, linea[s]]))
     return {
       ...(sinPeticion(linea) as Objeto),
@@ -96,7 +102,10 @@ export const sinLlaves = winston.format(info => {
     } as unknown as Logform.TransformableInfo
   } catch {
     // Un dato que truena al leerse no tumba el registro ni se escribe sin revisar: queda la línea con sus textos y números.
-    const simples = Reflect.ownKeys(linea).filter(k => k !== SPLAT && !esObjeto(Object.getOwnPropertyDescriptor(linea, k)?.value))
+    const simples = Reflect.ownKeys(linea).filter(k => {
+      const campo = Object.getOwnPropertyDescriptor(linea, k)
+      return k !== SPLAT && campo && 'value' in campo && !esObjeto(campo.value)
+    })
     return Object.fromEntries(simples.map(k => [k, linea[k]])) as unknown as Logform.TransformableInfo
   }
 })

@@ -99,6 +99,11 @@ it('lo útil se queda: qué pasó, a dónde iba y qué contestó', () => {
   })
 })
 
+it.each([[false], [123], [null], ['Bad Request'], [['uno']]])('lo que contestó se conserva también si es %j', data => {
+  const contesto = Object.assign(Object.create(Object.getPrototypeOf(rechazado)), rechazado, { response: { ...rechazado.response, data } })
+  expect(JSON.parse(escribir(l => l.error('x', { error: contesto }))).error.respuesta).toEqual({ status: 401, data })
+})
+
 it('🔴 el error de Google (gaxios) trae la dirección en su texto: sale sin parámetros', async () => {
   const deGoogle = await jest
     .requireActual('gaxios')
@@ -132,6 +137,8 @@ describe('lo que no es un error de red sale idéntico', () => {
       'objeto con fecha',
       (l: winston.Logger) => l.info('hola', { venueId: 'v1', cuando: new Date(0), config: { url: '/x', tier: 'PRO' }, n: null }),
     ],
+    ['tabla con encabezados', (l: winston.Logger) => l.info('hola', { config: { headers: ['Fecha', 'Total'] }, filas: 15 })],
+    ['ajuste con encabezados', (l: winston.Logger) => l.info('hola', { config: { headers: { titulo: 'Ventas' }, tema: 'claro' } })],
     ['circular', (l: winston.Logger) => l.info('hola', { circular })],
     ['Error propio', (l: winston.Logger) => l.error('falló', Object.assign(new Error('x'), { stack: 'pila', code: 'P2002' }))],
   ])('%s', (_n, registrar) => {
@@ -148,6 +155,7 @@ it('si algo truena al limpiar, la línea sale con sus textos y sin los datos: nu
     },
   })
   const info = { level: 'error', message: 'se registró', venueId: 'v1', malo, [Symbol.for('splat')]: [{ malo }] }
+  Object.defineProperty(info, 'x', Object.getOwnPropertyDescriptor(malo, 'x')!)
   expect(sinLlaves().transform(info as any)).toEqual({ level: 'error', message: 'se registró', venueId: 'v1' })
 })
 
