@@ -27,11 +27,12 @@ export async function abrirCuentaEnTx(tx: TxConReintento, encargo: WorkOrder, cu
   const { id: workOrderId, venueId, customerId, acceptedQuoteId, ivaTratamiento } = encargo
   if (!acceptedQuoteId) throw new BadRequestError('Este encargo todavía no está aprobado: no hay nada que cobrar.')
   const { total, items } = await tx.workOrderQuote.findUniqueOrThrow({
-    where: { id: acceptedQuoteId },
+    where: { id: acceptedQuoteId, workOrder: { venueId } },
     select: { total: true, items: { orderBy: { position: 'asc' }, select: { title: true, lines: { orderBy: { position: 'asc' } } } } },
   })
   if (total.isZero()) throw new BadRequestError('Este encargo es de $0: no hay nada que cobrar.')
-  // Con todas cerradas ya no falta nada (`saldoDelEncargo`): otra por lo aprobado lo cobraría dos veces.
+  // Con todas cerradas ya no falta nada (`saldoDelEncargo`): otra por lo aprobado lo cobraría dos veces. Ninguna llega a `CANCELLED`: lo
+  // impiden el freno de cancelar (`orderCancelGuard`) y el disparador de la base.
   if (await tx.order.findFirst({ where: { venueId, workOrderId }, select: { id: true } }))
     throw new BadRequestError('Este encargo ya no debe nada: no hay nada que cobrar.')
 
@@ -80,9 +81,9 @@ export async function abrirCuentaEnTx(tx: TxConReintento, encargo: WorkOrder, cu
  * Lo acordado, lo recibido por ello (sin propina) y lo que falta: sin cuenta, todo lo aprobado; con una sin cerrar, su saldo; con todas
  * cerradas, nada.
  */
-export async function saldoDelEncargo(db: Prisma.TransactionClient, { id }: Pick<WorkOrder, 'id'>) {
+export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueId }: Pick<WorkOrder, 'id' | 'venueId'>) {
   const { acceptedQuote, orders } = await db.workOrder.findUniqueOrThrow({
-    where: { id },
+    where: { id, venueId },
     select: {
       acceptedQuote: { select: { total: true } },
       orders: {

@@ -1,4 +1,5 @@
 import { OrderStatus, PaymentStatus, type Order, type WorkOrder } from '@prisma/client'
+import logger from '@/config/logger'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
@@ -119,7 +120,9 @@ describe('Encargos: la cuenta primero', () => {
       expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(1)
     })
 
-    it('se rinde a la cuarta con el aviso de siempre, y otro choque no se repite', async () => {
+    it('se rinde a la cuarta con el aviso de siempre y deja el choque en el registro; otro choque no se repite', async () => {
+      const aviso = jest.spyOn(logger, 'warn')
+      const deEsteEncargo = () => aviso.mock.calls.filter(([, meta]) => (meta as { id?: string } | undefined)?.id === e.id)
       const e = await encargo()
       await cuentaDeEncargo(e, { total: 100 })
       let veces = 0
@@ -131,6 +134,9 @@ describe('Encargos: la cuenta primero', () => {
       })
       await expect(otraDeTodosModos).rejects.toMatchObject({ statusCode: 409, code: 'WORK_ORDER_CHANGED' })
       expect(veces).toBe(4)
+      expect(deEsteEncargo()).toEqual([
+        [expect.stringContaining('conEncargo'), { venueId, id: e.id, error: expect.objectContaining({ code: 'P2002' }) }],
+      ])
 
       veces = 0
       const repetida = conEncargo(venueId, e.id, { conCuenta: true }, async tx => {
@@ -140,6 +146,7 @@ describe('Encargos: la cuenta primero', () => {
       })
       await expect(repetida).rejects.toMatchObject({ code: 'P2002' })
       expect(veces).toBe(1)
+      expect(deEsteEncargo()).toHaveLength(1)
     })
   })
 

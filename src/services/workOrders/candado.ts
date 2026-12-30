@@ -1,12 +1,13 @@
 /**
  * La puerta para escribir en un encargo que ya existe: su fila tomada, que nadie lo haya cambiado y la bitácora.
  *
- * Orden de candados de toda escritura de Encargos: su cuenta sin cerrar (`Order`) → el turno de un cobro (`Shift`) → `WorkOrder` (FOR
- * UPDATE) → `WorkOrderSettings` (FOR SHARE) → `Customer` y `Venue` (FOR SHARE) → el consultivo del folio. Un cobro o una
- * devolución ya tienen su cuenta y su turno cuando llegan al encargo: por eso, con el encargo tomado ya no se pide ni una cuenta que
- * existe ni un turno.
+ * Orden de candados de toda escritura de Encargos: su cuenta sin cerrar (`Order`; `lockExistingOrderForPayment` toma antes la sucursal,
+ * `Venue` FOR KEY SHARE) → el turno de un cobro (`Shift`) → `WorkOrder` (FOR UPDATE) → `WorkOrderSettings` (FOR SHARE) → `Customer` y
+ * `Venue` (FOR SHARE) → el consultivo del folio. Un cobro o una devolución ya tienen su cuenta y su turno cuando llegan al encargo: por
+ * eso, con el encargo tomado ya no se pide ni una cuenta que existe ni un turno.
  */
 import type { Order, Prisma, WorkOrder } from '@prisma/client'
+import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -39,7 +40,7 @@ interface Opciones {
   cerrado?: 'rechazar' | 'dejar'
 }
 
-/** Cuántas veces se intenta en total si la cuenta cambia mientras se toma. */
+/** Cuántas veces se intenta en total si la cuenta cambia mientras se toma. Cada una puede dar además las vueltas de `withDeadlockRetry`. */
 const INTENTOS = 4
 
 /**
@@ -89,7 +90,10 @@ export async function conEncargo<T>(
       )
     } catch (error) {
       if (error !== otraCuenta && !esChoqueDelUnico(error, CUENTA_SIN_CERRAR)) throw error
-      if (intento === INTENTOS) throw otraCuenta
+      if (intento < INTENTOS) continue
+      if (error !== otraCuenta)
+        logger.warn('[encargos] conEncargo: la cuenta sin cerrar chocó en todos los intentos', { venueId, id, error })
+      throw otraCuenta
     }
   }
 }

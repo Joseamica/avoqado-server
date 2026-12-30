@@ -262,6 +262,7 @@ describe('Encargos: abrir la cuenta', () => {
       const e = await deRenglones([{ concept: 'Trabajo', quantity: 1, unitPrice: 1000 }])
       expect(await saldo(e)).toEqual([1000, 0, 1000])
       expect(await saldo(await encargo({}, { sinAprobar: true }))).toEqual([0, 0, 0])
+      await expect(saldo({ ...e, venueId: await sucursal() })).rejects.toMatchObject({ code: 'P2025' })
     })
 
     it('con una sin cerrar, su saldo: la propina no cuenta y lo devuelto vuelve a deberse', async () => {

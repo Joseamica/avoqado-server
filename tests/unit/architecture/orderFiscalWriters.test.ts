@@ -2076,6 +2076,20 @@ describe('Mesas lock/budget scanner regressions', () => {
     expect(hasOrderedOrderClaim(body.replace('ORDER BY "createdAt" DESC, id DESC', 'ORDER BY id'))).toBe(false)
   })
 
+  it.each([
+    ['con el tx de quien lo llama, sí', 'cuerpo(tx)', true],
+    ['si abre la suya con withDeadlockRetry, no', "withDeadlockRetry(cuerpo, { etiqueta: 'conX', ...ORDER_LOCK_WAIT_BUDGET })", false],
+  ])('quien toma la cuenta hace que quien lo llama también la tome: %s', (_caso, corre, laToma) => {
+    const conX = `async function conX(tx) { const cuerpo = tx => lockExistingOrderForPayment(tx); return ${corre} }`
+    const code = new Map([
+      ['fixture.ts#conX', conX],
+      ['fixture.ts#llamador', 'async function llamador(tx) { await conX(tx) }'],
+    ])
+    const llama = (owner: string, callee: string): Call => ({ callee, owner: `fixture.ts#${owner}`, file: 'fixture.ts', args: ['tx'] })
+    const helpers = orderLockHelpers(code, [llama('conX', 'lockExistingOrderForPayment'), llama('llamador', 'conX')])
+    expect([helpers.has('conX'), helpers.has('llamador')]).toEqual([laToma, laToma])
+  })
+
   it('rejects a removed, reordered, conditional or foreign-client Venue fence', () => {
     const venue = 'const venues = await tx.$queryRaw`SELECT id FROM "Venue" FOR KEY SHARE`;'
     const order = 'const orders = await tx.$queryRaw`SELECT id FROM "Order" ORDER BY "createdAt" DESC, id DESC FOR UPDATE`;'
