@@ -720,6 +720,23 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
       expect(await total(orderId)).toBe(50) // sólo vuelve C
     })
     it.each([
+      ['A, que no es suya', 0],
+      ['uno de sus D', 1],
+    ])('un fijo puesto con tres cortesías no pierde nada al quitar la de %s (cuenta al azar 733016)', async (_, cual) => {
+      const orderId = await cuenta(['A', 'C', 'D', 'D'])
+      const de = (...p: string[]) => ({ targetItemIds: p.map(x => productos[x]) })
+      await aplicar(orderId, (await catalogo({ type: 'FIXED_AMOUNT', value: 100, ...de('A') })).id)
+      const ds = await prisma.orderItem.findMany({ where: { orderId, productId: productos.D }, select: { id: true }, take: 2 })
+      const regalarUno = (id: string) => compItems(venueId, orderId, { itemIds: [id], reason: 'Q', staffId, performedBy: staffId })
+      await regalar(orderId, 'A')
+      for (const d of ds) await regalarUno(d.id)
+      await aplicar(orderId, (await catalogo({ value: 50, ...de('A', 'C') })).id) // $25 en C; sin cortesías, A está lleno y serían $50
+      await aplicar(orderId, (await catalogo({ type: 'FIXED_AMOUNT', value: 20, ...de('C', 'D') })).id)
+      expect(await total(orderId)).toBe(5) // C: 50 − 25 − 20
+      await quitar[camino](orderId, (await cortesias(orderId))[cual].id)
+      expect(await total(orderId)).toBeLessThanOrEqual(105)
+    })
+    it.each([
       ['C, y el % se sigue viendo', 'C'],
       ['A, y el % queda escondido', 'A'],
     ])('regalan %s: el automático que quitaron de B no revive (#3)', async (_, regalado) => {

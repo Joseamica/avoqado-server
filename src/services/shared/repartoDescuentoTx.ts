@@ -429,10 +429,21 @@ export function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>
   })
   // Un fijo que pusieron con la cortesía ya dada entra con lo que le cupo, y así se queda: quitarla no lo agranda (hz:2a215c44:D1).
   return mesaAlDia([...siguen, ...nuevas], renglones, regalados).map(f => {
-    // Lo que ninguna cortesía tapa nunca vale menos que en la cuenta: quitar otra no se lo lleva (r4 #1).
+    // Lo que se ve en productos sin cortesía nunca vale menos aquí: si la copia pasó parte a uno regalado, quitar otra cortesía se la llevaría
+    // (r4 #1). Lo que falta se le quita a lo tapado; así el importe no crece.
     const viva = vivas.get(f.id)
-    const tapado = Object.keys(f.reparto.renglones).some(id => regalados.has(id))
-    return viva && !tapado && viva.amountCents > f.amountCents ? viva : f
+    const tapadas = Object.entries(f.reparto.renglones).filter(([id]) => regalados.has(id))
+    const tapado = tapadas.reduce((t, [, c]) => t + c, 0)
+    let falta = viva ? viva.amountCents - (f.amountCents - tapado) : 0
+    if (!viva || falta <= 0) return f
+    const quedan = tapadas.map(([id, c]) => {
+      const menos = Math.min(c, falta)
+      falta -= menos
+      return [id, c - menos] as const
+    })
+    const partes = { ...viva.reparto.renglones, ...Object.fromEntries(quedan) }
+    const amountCents = viva.amountCents + quedan.reduce((t, [, c]) => t + c, 0)
+    return { ...f, amountCents, reparto: { ...viva.reparto, renglones: partes } }
   })
 }
 
