@@ -4,7 +4,7 @@
  */
 import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
-import { createProduct } from '../../../../src/services/dashboard/product.dashboard.service'
+import { createProduct, updateProduct } from '../../../../src/services/dashboard/product.dashboard.service'
 import { createProductWithInventory } from '../../../../src/services/dashboard/productWizard.service'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 
@@ -70,5 +70,24 @@ describe('el alta desde el panel en la Bitácora', () => {
 
     expect(altas()).toHaveLength(1)
     expect(altas()[0].staffId).toBeUndefined()
+  })
+})
+
+// La IA conectada (MCP) y las altas por lote no pasan por el esquema de la ficha: la regla vive en el servicio (hz:e8fc64b1:D6).
+describe('un nombre de puros espacios', () => {
+  it('no se da de alta', async () => {
+    await expect(createProduct('v1', { ...datos, name: '   ' }, persona)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'El nombre del producto es obligatorio',
+    })
+    expect(prismaMock.product.create).not.toHaveBeenCalled()
+  })
+
+  it('no se guarda al editar', async () => {
+    await expect(updateProduct('v1', 'p1', { name: ' \t' } as any, persona)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'El nombre del producto es obligatorio',
+    })
+    expect(prismaMock.product.update).not.toHaveBeenCalled()
   })
 })
