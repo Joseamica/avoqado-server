@@ -20,6 +20,8 @@ const checadaDelPosBodySchema = z
     // La entrada de la que habla: su id si la caja la conoce, o su llave si sigue en la fila. Sin ninguno, la del turno.
     timeEntryId: z.string().min(1).max(64).nullish(),
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
+    // En una SALIDA que nombra su turno por `timeEntryId`: la entrada que la persona tocó justo antes en ese mismo aparato (`DelPos.entradaDeAntes`).
+    entradaDeAntes: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
     descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el descanso que la caja conoce: su id, o la llave con que lo pidió
     nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
     checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`

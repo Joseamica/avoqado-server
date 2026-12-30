@@ -101,7 +101,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
             skipReason: v.skipReason,
           },
           llegada,
-          delPos,
+          { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined },
         )
       default:
         return await registrarRegreso(q, v, { hora, delAparato: !porEdad }, llegada)
