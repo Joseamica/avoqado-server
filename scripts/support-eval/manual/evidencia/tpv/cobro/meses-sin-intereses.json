@@ -25,11 +25,35 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 590,
+      "cita": "label = \"Meses sin intereses\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 621,
+      "cita": "label = \"$months MSI\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
       "linea": 583,
       "cita": "label = \"Pago directo\","
     },
     {
       "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 586,
+      "cita": "if (aceptaToque()) onStartPaymentWithMsi(null)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 421,
+      "cita": "if (availableMsiMonths.isEmpty()) {"
+    },
+    {
+      "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cobropropio/TextosDelChip.kt",
       "linea": 84,
       "cita": "else -> \"Acerca o inserta la tarjeta\""

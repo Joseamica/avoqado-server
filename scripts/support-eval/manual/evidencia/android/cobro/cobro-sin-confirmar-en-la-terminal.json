@@ -391,6 +391,16 @@
       "ruta": "Problema: una venta de Pagar después que esperaba su turno vuelve a Carritos guardados con ese aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
       "linea": 370
+    },
+    {
+      "ruta": "Problema: «Puedes volver a cobrar…»: el banco todavía puede aprobarlo, y entonces se registra solo",
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 4035
+    },
+    {
+      "ruta": "Problema: dónde se mira si pasó: Pagos, en el inicio de la terminal",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964
     }
   ],
   "aparato": {

@@ -56,7 +56,13 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
       "linea": 83,
-      "cita": "CountryDialCode(\"\\uD83C\\uDDF2\\uD83C\\uDDFD\", \"Mexico\", \"+52\", 10),"
+      "cita": "\"Mexico\", \"+52\", 10),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
+      "linea": 444,
+      "cita": "text = \"${phoneDigits.length}/${selectedCountry.digits} digitos\","
     },
     {
       "paso": 3,

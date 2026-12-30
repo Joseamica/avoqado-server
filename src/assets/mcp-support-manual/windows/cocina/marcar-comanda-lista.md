@@ -33,10 +33,10 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 
 ## Pasos
 
-1. En el aparato de la cocina, entra a *Más* › *Pantalla de cocina*.
+1. En el aparato de la cocina, entra a *Más* › *Pantalla de cocina*. Si pregunta «¿Qué estación es esta pantalla?», elige la que recibe esas comandas.
 2. Cuando la comanda salga completa, toca *Listo*. Desaparece de la pantalla al momento.
 3. Si en lugar de *Listo* cada producto tiene su botón, es una cuenta con tiempos: marca cada uno con *Marcar listo*.
-4. En esa misma cuenta, para quitarla de un toque usa *Terminar comanda* y confirma con *Terminar*. También da por listo lo que todavía espera su tiempo.
+4. Para acabarla de un toque, usa *Terminar comanda* y confirma con *Terminar*: también da por listo lo que espera su tiempo. Si avisa «La caja todavía tiene que liberar: …», eso sigue pendiente: pide que lo liberen.
 5. Si marcaste una por error, toca *Recientes*, búscala y toca *Deshacer*. Guarda lo de la última hora.
 
 ## Problemas frecuentes
@@ -45,9 +45,13 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 - «Nada se marcó como listo en la última hora.»: ya pasó más de una hora y no se puede regresar. Busca lo que llevaba en la cuenta.
 - «La comanda cambió. Revisa el tablero.»: agregaron o quitaron algo mientras la terminabas. Léela otra vez antes de marcarla.
 - *Terminar comanda* sale en gris con «Espera a que se sincronice»: faltan avances por subir. Espera unos segundos.
-- No ves *Pantalla de cocina* en *Más*: tu puesto no la tiene. Pídesela al dueño o administrador.
+- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …*. Sólo llegan las comandas desde ese momento.
+- «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.
+- No ves *Pantalla de cocina* en *Más*: puede estar escondida en *Más* › *Ajustes* › *Personalizar menú*. Si ahí está prendida, tu puesto no la tiene: pídesela al dueño o a un administrador.
 - En un pedido de Uber Eats o Rappi, *Listo* también le avisa a la app que ya está preparado: no lo toques antes.
 
 ## Sin internet
 
 *Listo* funciona y se sincroniza después. *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet: «Sin conexión: márcala producto por producto o espera a que regrese la red».
+
+Si dice «Llegó tarde · revisa si ya se preparó», mira primero si ya salió con el papel. Ésa sí la puedes terminar sin internet, y lo que falta liberar se queda en espera.

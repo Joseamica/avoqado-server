@@ -63,6 +63,24 @@
       "archivo": "src/pages/CreditPacks/creditBalanceDisplay.ts",
       "linea": 25,
       "cita": "remaining: b.remainingQuantity, total: b.originalQuantity"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 680,
+      "cita": "{balance.product.name}</span>"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 2,
+      "cita": "puede servir para VARIAS clases con un solo total"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 70,
+      "cita": "enLista(orden, 'disjunction')"
     }
   ],
   "permisos": [

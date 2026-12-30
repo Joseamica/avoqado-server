@@ -35,6 +35,18 @@
       "cita": "await switchVenue(venue.slug)"
     },
     {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1178,
+      "cita": "Es el primer producto de tu negocio con un IVA distinto de 16 %."
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/fiscal/encendidoIva.service.ts",
+      "linea": 275,
+      "cita": "el PRIMER encendido pausa la contabilidad de TODA la organización"
+    },
+    {
       "paso": 4,
       "archivo": "src/pages/Menu/MenuOverview.tsx",
       "linea": 145,

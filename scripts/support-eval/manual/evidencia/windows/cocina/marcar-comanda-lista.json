@@ -11,6 +11,12 @@
       "cita": "label = \"Pantalla de cocina\","
     },
     {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 300,
+      "cita": "const val ELEGIR_TITULO = \"¿Qué estación es esta pantalla?\""
+    },
+    {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt",
       "linea": 240,
@@ -45,6 +51,12 @@
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
       "linea": 343,
       "cita": "const val TERMINAR_DETALLE ="
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 353,
+      "cita": "\"La caja todavía tiene que liberar: ${nombres.joinToString(\", \")}\""
     },
     {
       "paso": 5,
@@ -94,6 +106,16 @@
       "afirmacion": "Listo sin internet se guarda y sube después",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
       "linea": 924
+    },
+    {
+      "afirmacion": "La que llegó tarde se puede terminar sin internet; lo retenido queda en espera",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 141
+    },
+    {
+      "afirmacion": "El aviso de la que llegó tarde",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 335
     }
   ],
   "rutas": [
@@ -106,6 +128,31 @@
       "ruta": "Listo sólo cambia la comanda y avisa a la app de reparto",
       "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
       "linea": 645
+    },
+    {
+      "ruta": "Problema: la estación no tiene pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 355
+    },
+    {
+      "ruta": "Problema: prenderla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 356
+    },
+    {
+      "ruta": "Problema: quién la prende",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 306
+    },
+    {
+      "ruta": "Problema: no hay estaciones",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 303
+    },
+    {
+      "ruta": "No aparece en Más: escondida en Personalizar menú",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 214
     }
   ],
   "aparato": {

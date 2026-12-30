@@ -36,7 +36,7 @@ Sí: cada persona puede tener sus propios días y horas para citas. La pantalla 
 ## Pasos
 
 1. En la barra lateral, abre *Reservaciones* › *Ajustes* › *General* y toca la pestaña *Citas*.
-2. En *Capacidad para citas*, elige *Personal disponible* y toca *Guardar Cambios*, arriba. Sin esto, su horario no limita las citas.
+2. En *Capacidad para citas*, elige *Personal disponible* y toca *Guardar Cambios*, arriba. ¿Ya lo tienes así, o tienes prendido *Permitir que el cliente elija profesionista*? Con uno de los dos basta: sigue.
 3. Baja a *Horario del profesionista* y, en *Profesionista*, elige a la persona.
 4. Prende *Usar horario semanal propio*. Apaga los días que no trabaja (por ejemplo *Martes*; queda en *Cerrado*) y pon sus horas en los demás.
 5. ¿Es sólo por unas fechas? Toca *Agregar excepción*, pon *Fecha inicial* y *Fecha final* y, en *Tipo*, elige *Ausencia* u *Horario especial*.
@@ -45,7 +45,7 @@ Sí: cada persona puede tener sus propios días y horas para citas. La pantalla 
 ## Cómo funciona
 
 - Con *Usar horario semanal propio* apagado, esa persona atiende en el horario del negocio.
-- El paso 2 cambia las citas de todo tu equipo: sólo se ofrecen horas en que alguien que da ese servicio puede atender. También funciona si prendes *Permitir que el cliente elija profesionista*.
+- Sin ninguna de las dos opciones del paso 2, su horario no limita las citas. Con una de ellas cambian las citas de todo tu equipo: sólo se ofrecen horas en que alguien que da ese servicio puede atender.
 - Para que sólo ciertas personas den un servicio, usa *Profesionistas por servicio*, ahí mismo.
 
 ## Problemas frecuentes

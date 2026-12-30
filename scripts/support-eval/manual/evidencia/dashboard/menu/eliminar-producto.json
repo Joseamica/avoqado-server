@@ -41,6 +41,18 @@
       "cita": "ARCHIVAR = deja de venderse y de verse"
     },
     {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 584,
+      "cita": "// ✅ FIX: Instead of blind rollback, invalidate queries to get fresh server state"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 591,
+      "cita": "description: textoDelServidor(error) ?? t('products.toasts.statusError'),"
+    },
+    {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 1039,

@@ -27,6 +27,18 @@
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
       "linea": 429,
       "cita": "\"${item.remainingQuantity} de ${item.originalQuantity} disponibles\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
+      "linea": 432,
+      "cita": "\"Ilimitado · empieza en la primera ${palabrasDelPaquete(productTypes).reserva}\" else \"Ilimitado\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt",
+      "linea": 434,
+      "cita": "return \"Ilimitado · vence el $fecha\""
     }
   ],
   "permisos": [
@@ -53,6 +65,11 @@
       "ruta": "Sin paquetes activos",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
       "linea": 107
+    },
+    {
+      "ruta": "Panel › ficha del cliente: cuándo vence",
+      "archivo": "avoqado-web-dashboard/src/pages/Customers/CustomerDetail.tsx",
+      "linea": 645
     }
   ],
   "aparato": {

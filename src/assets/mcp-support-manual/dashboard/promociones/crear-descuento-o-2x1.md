@@ -32,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí le pones los días y las horas. Un porcentaje o una cantidad en pesos se crea en *Descuentos*. Es de los planes Pro y Premium. Necesitas permiso para crear y editar descuentos.
+Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí le pones los días y las horas. Un porcentaje o una cantidad en pesos se crea en *Descuentos*. Es de los planes Pro y Premium. Necesitas permiso para crear y editar descuentos y para ver el menú.
 
 ## Pasos
 
@@ -41,7 +41,13 @@ Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí 
 3. En *Qué incluye*, ponle nombre a la parte y elige el producto. En *Entran* escribe 2 y en *Se cobran* escribe 1.
 4. En *Vigencia (opcional)*, marca *Mar* y, si quieres, *Hora inicio* y *Hora fin*. Sin días marcados vale todos los días.
 5. Toca *Guardar borrador*. Todavía no sale en la caja.
-6. En los tres puntos de su renglón, toca *Publicar*. Sale «Promoción publicada: ya aparece en el POS», y tu equipo la escoge al cobrar.
+6. En los tres puntos de su renglón, toca *Publicar*. Sale «Promoción publicada: ya aparece en el POS».
+
+## Cómo se cobra el 2x1 en la caja
+
+- En la tableta, entra a *Cobrar* › *Promociones* y toca el 2x1: entra al carrito con sus dos piezas. Si te pide elegir, elige y toca *Agregar al carrito*.
+- Escógelo en lugar de agregar los productos sueltos: los que ya estaban en el carrito no se convierten en 2x1 y se cobrarían aparte. Antes de cobrar, revisa que sean dos piezas y se cobre una.
+- Quien cobra necesita el permiso *Aplicar descuentos*.
 
 ## Para un descuento normal
 
@@ -52,11 +58,12 @@ En *Clientes* › *Promociones* › *Descuentos*, toca *Crear Descuento* y llena
 - *Reglas y Tiempo*: *Días de la Semana*, horas y fechas.
 - *Opciones Avanzadas*: déjalo en *Activo* y toca *Crear Descuento*.
 
-En la caja no se pone solo: tu equipo lo escoge al cobrar, así que avísales qué días vale.
+En la caja no se pone solo: tu equipo lo escoge al cobrar. Que revisen que ya salga aplicado antes de cobrar, y avísales qué días vale.
 
 ## Problemas frecuentes
 
 - ¿Hiciste el 2x1 en *Descuentos* (con *BOGO*, compra uno y lleva otro) y no sale en la caja? El punto de venta no ofrece ese tipo: ármalo en *Combos y paquetes*.
+- ¿No sale *Promociones* en la caja? En *Combos y paquetes*, en *Dónde se ven en el POS* › *Pantalla del cajero*, elige *Pestaña* o *Panel lateral*, no *Ocultas*.
 - ¿El 2x1 dice *Borrador*? No está publicado: haz el paso 6.
 - ¿Sale «Así no se puede publicar»? Corrige lo que dice el aviso, guarda y publica otra vez.
 - ¿Quieres que elijan entre varios productos? Usa *Agregar opción* dentro de la misma parte.

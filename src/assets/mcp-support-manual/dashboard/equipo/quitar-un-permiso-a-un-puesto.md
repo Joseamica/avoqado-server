@@ -39,7 +39,9 @@ Sí: apagas esa casilla en el puesto y le aplica a todas las personas con ese pu
 
 ## Que un gerente lo autorice con su PIN
 
-Viene apagado: sin esto, a quien no tiene el permiso simplemente no le deja. Préndelo en *Configuración* › *Información de la sucursal*, en *Activar el PIN de gerente*. Desde ahí, cuando alguien intente algo que no puede hacer, el punto de venta pide el PIN de un gerente y lo permite sólo esa vez.
+Viene apagado: sin esto, a quien no tiene el permiso simplemente no le deja. Préndelo en *Configuración* › *Información de la sucursal*, en *Activar el PIN de gerente*. Desde ahí, en las operaciones que lo admiten (por ejemplo, un retiro de efectivo o cancelar una cuenta), el punto de venta pide el PIN de un gerente y lo permite sólo esa vez.
+
+El PIN no sustituye todos los permisos: en otras funciones, si quitas el permiso, la opción deja de salir. Por ejemplo, sin el de ver reportes ya no aparece *Informes* en la tableta.
 
 ## Problemas frecuentes
 

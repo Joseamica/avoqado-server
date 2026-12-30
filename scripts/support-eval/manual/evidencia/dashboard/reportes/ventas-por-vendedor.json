@@ -67,6 +67,42 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
+      "linea": 231,
+      "cita": "\"completed\": \"Completadas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 234,
+      "cita": "\"refunded\": \"Reembolsadas\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 167,
+      "cita": "const [activeStatusTab, setActiveStatusTab] = useState<PaymentStatusTab>('all')"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Payment/paymentSummary.ts",
+      "linea": 46,
+      "cita": "if (row.type === 'REFUND' || row.status === 'REFUNDED') return 'refunded'"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
+      "linea": 248,
+      "cita": "by: ['createdById'],"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/order.dashboard.service.ts",
+      "linea": 306,
+      "cita": "whereClause.servedById = { in: filters.staffIds }"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
       "linea": 237,
       "cita": "\"transactions\": \"Transacciones\","
     },

@@ -32,8 +32,8 @@ Sí se puede, en dos partes, porque no hay un botón directo: primero separas el
 
 1. En *Mesas*, abre la mesa donde está el producto, toca la pestaña *Acciones* y luego *Separar en otra cuenta*. Si la ventana está angosta, toca antes *Ver cuenta*.
 2. Marca el producto y toca *Separar y cobrar $…*. Si el renglón dice 2×, se van los dos.
-3. Se abre el cobro: no cobres. Toca *Volver a Mesas* (en pantallas angostas, la flecha). Quedas en la cuenta nueva, por ejemplo «Mesa 4 - 2».
-4. Si la otra mesa está libre: en *Acciones*, toca *Mover*, elige la mesa y toca *Mover*. Listo.
+3. No cobres. Si se abre el cobro, toca *Volver a Mesas* (en pantallas angostas, la flecha) y quedas en la cuenta nueva. Si sólo dice «Cuenta separada», toca *Cuenta 1 de 2* y elige la nueva.
+4. Revisa que ahí esté sólo lo que separaste. Si la otra mesa está libre: en *Acciones*, toca *Mover*, elige la mesa y toca *Mover*. Listo.
 5. Si la otra mesa ya tiene cuenta: regresa al plano, abre esa mesa y en *Acciones* toca *Fusionar cuentas*. Elige la cuenta que separaste.
 6. Revisa las dos mesas antes de cobrar: el producto debe estar sólo en la nueva.
 
@@ -47,7 +47,7 @@ Separar pide permiso para editar órdenes. *Mover* pide permiso para editar mesa
 - «Primero envía a cocina lo que quieras separar.»: toca *Enviar*, o quítalo y agrégalo en la otra mesa.
 - «Esta cuenta ya tiene un cobro registrado: ya no se puede separar.»: con un abono, el producto ya no se puede pasar. Cóbralo en su mesa.
 - «La cuenta destino ya tiene pagos; no se puede fusionar. …»: la otra mesa ya dio un abono. Cobra el producto en la cuenta que separaste.
-- Separaste el producto equivocado: abre la cuenta nueva y toca *Acciones* › *Deshacer separación*.
+- Separaste el producto equivocado: abre la cuenta nueva y toca *Acciones* › *Deshacer separación*, con internet y antes de cobrar cualquiera de las dos.
 - *No hay mesas libres a dónde mover la cuenta.*: usa *Fusionar cuentas*, o libera una mesa.
 
 ## Sin internet

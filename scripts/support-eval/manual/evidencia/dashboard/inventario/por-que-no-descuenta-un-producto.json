@@ -95,6 +95,30 @@
       "cita": "sin producto NO hay línea"
     },
     {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/inventory/inventoryPosting.service.ts",
+      "linea": 84,
+      "cita": "que descuenta aunque el producto no lleve inventario"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
+      "linea": 2952,
+      "cita": "const payment = await orderMobileService.payCashOrder(venueId, orderId, {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 8088,
+      "cita": "const posting = await createSalePostingInTx(tx, {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/dashboard/productWizard.service.ts",
+      "linea": 343,
+      "cita": "const nuevoSaldo = data.initialStock === undefined ? saldoPrevio : new Decimal(data.initialStock)"
+    },
+    {
       "paso": 5,
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 1019,

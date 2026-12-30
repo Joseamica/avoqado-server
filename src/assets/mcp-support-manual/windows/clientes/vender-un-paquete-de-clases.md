@@ -7,6 +7,7 @@ task: vender-un-paquete-de-clases
 requiredPermissions:
   - creditPacks:read
   - creditPacks:sell
+  - customers:read
   - payments:create
 money: true
 sourceRepo: avoqado-android
@@ -48,7 +49,8 @@ Ese botón no cobra: sólo entrega las clases. Dice «Este botón no cobra: cobr
 
 - «Asigna un cliente»: falta elegir a quién se le entrega. Toca *Entendido* y agrega al cliente.
 - «Membresía en el carrito»: no se puede dividir el pago. Cobra el paquete por separado.
-- No ves los paquetes, o sale «Sin permiso para vender membresías»: tu puesto no puede venderlos. Pídeselo a un gerente.
+- No ves los paquetes, o sale «Sin permiso para vender membresías»: tu puesto necesita ver y vender membresías, ver clientes y cobrar. Pídeselo a un gerente, y que revise que el paquete esté activo.
+- Sale «No hay productos» aunque el paquete ya existe y tienes permiso: pasa si ese aparato no muestra ningún otro producto. Escribe *persona* en este chat. No entregues las clases con *Vender paquete* en lugar de cobrar.
 - «Ya compró el máximo»: el dueño puso un límite de compras por cliente.
 - «El cobro sí se hizo, pero el servidor no aceptó entregar el paquete. …»: no lo cobres otra vez. Queda en *Operaciones por revisar*; avísale a un encargado.
 

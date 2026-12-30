@@ -48,9 +48,15 @@
     },
     {
       "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 3859,
+      "cita": "\"Cuenta separada — ${"
+    },
+    {
+      "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1447,
-      "cita": "onCancel = { cerrarCobro() },"
+      "linea": 1823,
+      "cita": "text = \"Cuenta ${checkIndex + 1} de $checkCount\","
     },
     {
       "paso": 4,
@@ -135,6 +141,16 @@
       "ruta": "POST /api/v1/mobile/venues/:venueId/orders/:orderId/merge",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3973
+    },
+    {
+      "ruta": "Deshacer: no después de cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 60
+    },
+    {
+      "ruta": "Deshacer: ya sincronizada pide internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 63
     }
   ],
   "aparato": {

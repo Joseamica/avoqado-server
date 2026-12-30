@@ -29,25 +29,27 @@ keywords:
 
 ## Antes de empezar
 
-No devuelvas nada hasta ver dos cobros en Avoqado. Si hay dos por la misma cuenta, devuelves uno solo, en la terminal donde se cobró. Si hay uno, ese pagó la cuenta: no lo devuelvas. Necesitas permiso para ver pagos y ventas y, para devolver, el de reembolsar.
+No devuelvas nada hasta ver en Avoqado dos cobros completos de la misma cuenta y ningún reembolso. Si es así, una sola persona devuelve uno solo, en la terminal donde se cobró. Si ya se devolvió algo, aunque sea una parte, o no estás seguro, no devuelvas: escribe *persona* en este chat. Necesitas permiso para ver pagos y ventas y, para devolver, el de reembolsar.
 
 ## Pasos
 
 1. En *Ventas* › *Transacciones*, toca las fechas y elige el día del cobro.
 2. En la pestaña *Completadas*, busca los cobros de esa tarjeta: compara la hora, el *Total* y las cuatro últimas cifras, en *Forma de pago*.
-3. Si ves dos, abre la venta en *Ventas* › *Historial de ventas* y revisa en *Pagos* si los dos están ahí y dicen *Completado*.
-4. Compáralos con la cuenta. Si entre los dos la pagaron, se dividió y no sobra nada. Si cada uno pagó la cuenta completa, sobra uno. Si ahí ya sale un *Reembolso* de ese importe, no hagas otro.
-5. Si sobra uno, devuélvelo en la terminal donde se cobró: así regresa a la tarjeta y se anota solo. No lo anotes también en el panel.
-6. Vuelve a abrir la venta: en *Pagos* debe salir un solo *Reembolso*, por el importe del cobro que sobraba.
+3. Abre la venta en *Ventas* › *Historial de ventas* y lee todo lo que sale en *Pagos*: tarjeta, efectivo, abonos y cualquier *Reembolso*.
+4. Compáralo con el total de la cuenta y las propinas. Si entre todos la pagaron, se dividió y no sobra nada. Si dos cobros la pagaron completa cada uno, sobra uno.
+5. ¿Sobra uno y no hay ningún *Reembolso*? Pregunta si alguien ya lo devolvió o lo intentó. Si nadie, una sola persona lo devuelve en la terminal donde se cobró; ahí se anota solo. Si ya hay uno, no devuelvas más.
+6. Abre la venta otra vez: debe salir un solo *Reembolso*, por ese importe. Si la terminal dijo que ya lo devolvió y aquí no sale, no lo repitas: escribe *persona* en este chat.
 
 ## Si en Avoqado hay un solo cobro
 
-No lo reembolses. Desde el panel no se puede saber qué es el otro cargo que ve el cliente en su banco: puede ser uno que el banco todavía no termina, o uno que no llegó a Avoqado. Pídele la fecha, la hora, el importe y el número de autorización de los dos, y pide que lo revise el equipo de Avoqado. El número del cobro que sí tienes está en *Pagos*, en *Mostrar más* › *Autorización*.
+No vuelvas a cobrar ni devuelvas nada. Es lo que Avoqado tiene anotado hasta ahora: no dice qué es el otro cargo que ve el cliente en su banco, ni prueba que la cuenta quedó pagada. Revisa si el total cuadra con todos sus pagos. Pídele la fecha, la hora, el importe y el número de autorización de los dos cargos y escribe *persona* en este chat para que lo revise el equipo. Si tu cobro trae *Autorización*, sale en *Pagos* › *Mostrar más*.
 
 ## Problemas frecuentes
 
 - ¿Los dos cobros son de ventas distintas? Abre las dos y compara los productos: pudo comprar dos veces. Si no estás seguro, no devuelvas nada y pregunta a quien cobró.
-- En la terminal Nexgo hazlo el mismo día de la venta, antes de las 11 pm. En la PAX, el cliente tiene que acercar o insertar la misma tarjeta.
-- ¿La terminal no te deja devolverlo? No lo intentes en otra ni le des efectivo: pide que lo revise el equipo de Avoqado.
+- En la terminal Nexgo sólo se puede antes de las 11 pm del día de la venta; si cobraste a las 11 pm o después, antes de las 11 pm del día siguiente (hora del centro de México). Pasada esa hora, escribe *persona* en este chat.
+- En la PAX, el cliente tiene que acercar o insertar la misma tarjeta.
+- ¿La terminal no te deja o te dice que no lo repitas? No lo intentes en otra ni le des efectivo: escribe *persona* en este chat.
 - En el panel, *Emitir reembolso* de un cobro de la terminal sólo lo anota: «Aquí sólo se anota el reembolso: a tu cliente no le llega dinero.»
+- ¿El cliente se quedó con el producto? Después revisa sus existencias: al devolver el cobro repetido, Avoqado puede regresar esas piezas a tu inventario.
 - ¿Pagó en línea y no en la terminal? Sigue la guía para reembolsar un pago en el panel.

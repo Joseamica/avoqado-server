@@ -89,6 +89,16 @@
       "ruta": "GET /api/v1/mobile/venues/:venueId/orders/:orderId",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 997
+    },
+    {
+      "ruta": "El papel lleva Ya pagado y Por pagar del momento en que se imprime",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt",
+      "linea": 88
+    },
+    {
+      "ruta": "Pago rápido crea su propia venta: no entra en la cuenta de la mesa",
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 6208
     }
   ],
   "aparato": {

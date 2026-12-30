@@ -36,27 +36,57 @@
     },
     {
       "paso": 4,
-      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
-      "linea": 43,
-      "cita": "label = \"Ventas\","
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 113,
+      "cita": "const val BOTON_REINTENTAR_TARJETA = \"Reintentar tarjeta\""
     },
     {
-      "paso": 5,
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
       "linea": 886,
       "cita": "retryLabel: String? = \"Reintentar\","
     },
     {
-      "paso": 5,
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1156,
+      "cita": "fuente == com.avoqado.pos.payment.data.model.PaymentErrorSource.RECHAZADO -> \"Volver al carrito\""
+    },
+    {
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
       "linea": 96,
       "cita": "text = \"Seleccionar terminal\","
     },
     {
       "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
-      "linea": 257,
-      "cita": "text = terminal.terminalId,"
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
+      "linea": 344,
+      "cita": "CardChargeOutcome.NotCharged(\"No se confirmó el cobro en 30 s. Puedes volver a cobrar."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964,
+      "cita": "label = \"Pagos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43,
+      "cita": "label = \"Ventas\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 4921,
+      "cita": "errorMessage: 'No se confirmó el cobro en la ventana de 30 s. Se puede volver a cobrar.',"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 4035,
+      "cita": "action: 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',"
     }
   ],
   "permisos": [
@@ -94,6 +124,16 @@
       "ruta": "Al cerrar sesión la terminal deja de recibir",
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
       "linea": 1735
+    },
+    {
+      "ruta": "Aprobado después: se registra solo y avisa al dueño y a los gerentes",
+      "archivo": "avoqado-server/src/services/tpv/avisoDeCobroTardio.ts",
+      "linea": 155
+    },
+    {
+      "ruta": "Cuenta ya pagada: no se reintenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 243
     }
   ],
   "aparato": {

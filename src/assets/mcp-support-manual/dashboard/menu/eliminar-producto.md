@@ -44,6 +44,6 @@ Sí, puedes borrar un producto. Si quizá lo vuelvas a vender, mejor ocúltalo: 
 ## Problemas frecuentes
 
 - ¿No te sale *Eliminar*? A tu usuario le falta el permiso para eliminar en el menú: te lo da quien administra el negocio. Mientras, puedes ocultarlo.
-- ¿Sale «No se puede borrar «…»: viene en la orden …»? Ese producto está en una orden de compra abierta: termina o cancela esa orden y vuelve a borrarlo. Mientras, ocúltalo.
+- ¿Sale «No se puede borrar «…»: viene en la orden …»? Está en una orden de compra abierta. Ocúltalo mientras y bórralo cuando recibas esa mercancía. Cancela la orden sólo si de verdad cancelaste el pedido con tu proveedor.
 - ¿Tiene tallas o colores? Los tres puntos de su renglón son otros: abre el producto y usa *Más acciones* › *Archivar producto y variantes*.
-- ¿Sale «No se pudo cambiar el estado del producto.»? No cambió nada: revisa tu internet y toca el interruptor otra vez.
+- ¿Sale un error al mover el interruptor, como «No se pudo cambiar el estado del producto.»? El cambio pudo guardarse. Revisa tu internet, actualiza la página, busca el producto y mira cómo quedó. Si ya está como querías, no lo toques; si no, muévelo una vez.

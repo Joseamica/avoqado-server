@@ -29,7 +29,7 @@ Sí, el recibo se manda por WhatsApp o por correo desde la pantalla que sale al 
 ## Pasos
 
 1. Termina el cobro y quédate en la pantalla del recibo: *WhatsApp* y *Email* están junto a *Imprimir*.
-2. Para mandarlo por WhatsApp, toca *WhatsApp* y escribe los 10 dígitos del celular del cliente. Si su número es de otro país, cambia antes la clave *+52*.
+2. Para mandarlo por WhatsApp, toca *WhatsApp*, deja *+52* y escribe los 10 dígitos del celular. Si es de otro país de la lista, cambia la clave y escribe los dígitos que te pide. Si no está, mándalo por correo.
 3. Toca *Enviar ticket* (en versiones anteriores, *Enviar recibo*). Sale «✓ Ticket enviado por WhatsApp».
 4. Para mandarlo por correo, toca *Email*, escribe el *Correo electrónico* y toca *Enviar*. Sale «✓ Ticket enviado a» con ese correo.
 

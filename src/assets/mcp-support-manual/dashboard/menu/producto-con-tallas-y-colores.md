@@ -30,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-Sí se puede: haces un solo producto y Avoqado arma cada combinación de talla y color, con su precio, su código y sus piezas. Es de los planes Pro y Premium. Necesitas permiso para crear en el menú.
+Sí se puede: haces un solo producto y Avoqado arma cada combinación de talla y color, con su precio, su código y sus piezas. Es de los planes Pro y Premium. Necesitas permiso para crear en el menú; para agrupar productos que ya tienes, permiso para editarlo, y para quitar una talla, permiso para eliminar en él.
 
 ## Pasos
 
@@ -44,6 +44,7 @@ Sí se puede: haces un solo producto y Avoqado arma cada combinación de talla y
 ## Si ya existe el producto
 
 - Agregar una talla o un color: abre el producto, baja a *Agregar variantes*, escribe el valor nuevo (por ejemplo XL) y toca *Agregar variantes*.
+- Agregar otra característica, como Color, a uno que sólo tenía tallas: ahí mismo toca *Agregar otra opción*. Te pregunta qué color tienen las que ya existen: elige el correcto y revisa las combinaciones antes de agregar.
 - Juntar tallas que tienes como productos sueltos: en *Productos*, toca *Variantes* › *Elegir productos para agrupar*, elígelos, toca *Agrupar como variantes*, luego *Ver cambios* y *Confirmar y agrupar*.
 - Quitar una talla que ya no vendes: abre el producto y, en las acciones de ese renglón, elige *Archivar variante*. Sus ventas pasadas no cambian.
 
@@ -53,4 +54,5 @@ Sí se puede: haces un solo producto y Avoqado arma cada combinación de talla y
 - ¿Sale «Falta el precio de «…».»? Ese renglón no tiene precio: escríbelo o desmarca la combinación.
 - ¿Sale «El SKU «…» está repetido.»? Cambia el SKU de ese renglón: cada uno debe ser distinto.
 - ¿Sale «Son … combinaciones; el máximo es 250. Quita valores u opciones.»? Quita valores o haz dos productos. También hay un máximo de 3 opciones.
+- ¿No te sale *Elegir productos para agrupar* o *Archivar variante*? A tu usuario le falta el permiso para editar o para eliminar en el menú.
 - ¿No sale *Tallas o colores*? Los servicios, las clases y los eventos no llevan variantes: elige otro tipo de producto.

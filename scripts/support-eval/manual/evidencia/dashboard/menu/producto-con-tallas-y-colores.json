@@ -59,6 +59,18 @@
       "cita": "\"agregar\": \"Agregar otra opción\","
     },
     {
+      "paso": 3,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 201,
+      "cita": "¿Qué valor toman las {{count}} variantes que ya existen?"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/GroupGrowSection.tsx",
+      "linea": 166,
+      "cita": "<p className=\"text-sm font-medium\">{t('crecer.paraExistentes', { count: familia.variants.length })}</p>"
+    },
+    {
       "paso": 4,
       "archivo": "src/locales/es/variants.json",
       "linea": 44,
@@ -124,8 +136,13 @@
     },
     {
       "permiso": "menu:update",
-      "archivo": "avoqado-server/src/routes/dashboard/productGroup.routes.ts",
-      "linea": 61
+      "archivo": "src/pages/Menu/Products/components/SuggestionsBanner.tsx",
+      "linea": 31
+    },
+    {
+      "permiso": "menu:delete",
+      "archivo": "src/pages/Menu/Products/components/VariantRowActions.tsx",
+      "linea": 51
     }
   ],
   "plan": [

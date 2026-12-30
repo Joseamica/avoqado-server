@@ -23,6 +23,12 @@
       "cita": "const threshold = product.lowStockThreshold ?? Number(product.inventory?.minimumStock ?? 10)"
     },
     {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 386,
+      "cita": "const threshold = product.lowStockThreshold ?? 5"
+    },
+    {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 1132,
@@ -69,6 +75,24 @@
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
       "linea": 997,
       "cita": "checked={watch('notifyOnLowStock') ?? true}"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/rawMaterial.service.ts",
+      "linea": 1420,
+      "cita": "if (rawMaterial.currentStock.lessThanOrEqualTo(rawMaterial.reorderPoint)) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/rawMaterial.service.ts",
+      "linea": 1428,
+      "cita": "if (!existingAlert) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/jobs/nightly-low-stock.job.ts",
+      "linea": 5,
+      "cita": "and sends ONE consolidated email per venue to managers/admins/owners."
     },
     {
       "paso": 5,
@@ -128,6 +152,11 @@
       "permiso": "inventory:update",
       "archivo": "src/pages/Inventory/RawMaterials.tsx",
       "linea": 851
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 408
     }
   ],
   "plan": [

@@ -8,6 +8,7 @@ requiredPermissions:
   - orders:create
   - orders:read
   - payments:create
+  - customers:read
 money: true
 sourceRepo: avoqado-android
 sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
@@ -49,7 +50,9 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 
 ## Problemas frecuentes
 
-- No ves *Cuentas* o no te deja cobrar («No tienes permiso para cobrar. Pídeselo a tu gerente.»): tu puesto no lo tiene.
+- No ves *Cuentas* en *Más*: puede estar escondida. Préndela en *Más* › *Ajustes* › *Personalizar menú*.
+- No puedes buscar al cliente, o sale «No tienes permiso para cobrar. Pídeselo a tu gerente.»: a tu puesto le falta ese permiso.
+- «Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente. …»: ya cobraste una parte desde el carrito, y lo que falta no se puede dejar a deber.
 - No encuentras la cuenta: *Buscar por folio...* sólo busca el número, no el nombre. En la terminal, *Cuentas por cobrar* sí busca por nombre o teléfono.
 - «La venta de … no se pudo dejar para después: quedó en Carritos guardados.»: todavía no está a deber. Ábrela ahí y repítelo.
 - «Esta venta ya se dejó para pagar después.»: ya está; no la repitas.
@@ -58,4 +61,4 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 
 ## Sin internet
 
-«Sin conexión: la cuenta de … quedó guardada en el aparato y se sube sola.» No la vuelvas a capturar. Si la venta trae un cupón, espera la conexión o quítalo.
+«Sin conexión: la cuenta de … quedó guardada en el aparato y se sube sola.» No la vuelvas a capturar. Si la venta trae un cupón o un premio de sellos, espera la conexión o quítalo. Un descuento que autoriza un gerente tampoco se puede poner sin internet.

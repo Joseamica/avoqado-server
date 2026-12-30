@@ -32,8 +32,8 @@ El cobro se abre solo en la terminal, en la pantalla en la que esté. Para recib
 1. Abre Avoqado en la terminal. Si dice «Ingresa tu PIN», entra: sin una sesión abierta no recibe cobros.
 2. Mira la franja de arriba: con «Sin internet» o «Sin conexión con Avoqado» no le llega nada. Toca *Reintentar* y espera a que se quite.
 3. En el punto de venta, revisa que elegiste esta terminal y no otra.
-4. Cuando el punto de venta diga que no se cobró o que el cobro no se envió, mándalo otra vez.
-5. Si no llega, reinicia la app: en el inicio toca el engrane de arriba, *Reiniciar App* y luego *Reiniciar*. Después vuelve a mandar el cobro.
+4. Antes de mandarlo otra vez, mira cómo quedó el anterior en el punto de venta y en *Pagos* de la terminal. Si sigue esperando, si se leyó la tarjeta y no sabes el resultado o si sale aprobado, no reinicies ni lo mandes.
+5. Si el punto de venta confirma que no se envió y la cuenta se sigue debiendo, reinicia la app si hace falta: engrane de arriba, *Reiniciar App* y *Reiniciar*. Luego manda el cobro una sola vez.
 
 ## Problemas frecuentes
 
@@ -44,5 +44,7 @@ Con estos avisos del punto de venta, ese cobro no se hizo:
 - «En la terminal: Abre la caja antes de iniciar otra venta.»: en la terminal toca *Caja*, luego *Abrir caja*, y mándalo otra vez.
 - «Sistema de pagos no inicializado en la terminal»: el lector todavía no está listo. Espera a que se quite «Preparando sistema de pagos...» y mándalo otra vez.
 - «No se pudo verificar que esta terminal sea la dueña de este cobro» (sale en la terminal): mándalo otra vez; si se repite, en la terminal cierra sesión y vuelve a entrar.
+
+Si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar. …», el banco todavía puede aprobarlo: haz el paso 4 y pregúntale al cliente si le llegó el cargo. Si le llegó o sale aprobado, no cobres otra vez, tampoco en efectivo.
 
 Si dice que la terminal está ocupada, bloqueada o en mantenimiento, no lo cobres otra vez todavía: revisa primero la guía de la terminal ocupada.

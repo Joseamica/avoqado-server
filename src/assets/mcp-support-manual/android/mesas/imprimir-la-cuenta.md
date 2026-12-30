@@ -39,7 +39,7 @@ Sí. La cuenta impresa dice *PRECUENTA*: no cobra ni cierra la mesa. Sale en la 
 
 ## Si ya dieron un abono
 
-El papel trae el total y, debajo, *Ya pagado* y *Por pagar*. Cobra lo que dice *Por pagar*. Puedes imprimirla las veces que quieras.
+El papel trae *Ya pagado* y *Por pagar* como estaba la cuenta al imprimirla. Antes de cobrar, mira *Por pagar* en la pantalla y confirma que nadie le haya cobrado aparte, por ejemplo con *Pago rápido* en la terminal: ese cobro no sale en esta cuenta. Puedes imprimirla las veces que quieras.
 
 ## Problemas frecuentes
 

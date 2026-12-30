@@ -31,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-*Emitir reembolso* sale si tienes permiso para reembolsar. Si no lo tienes y el negocio usa el PIN de gerente, al tocarlo se pide el PIN de un gerente.
+*Emitir reembolso* sale si tienes permiso para reembolsar. Si no, y el negocio usa PIN de gerente, al tocarlo lo pide.
 
 ## Pasos
 
@@ -44,14 +44,14 @@ keywords:
 
 ## Problemas frecuentes
 
-- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», escribe uno menor.
-- Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, una a la vez, completo y con su propina. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
-- Para devolver sólo una parte a la tarjeta, en la PAX activa *Reembolso parcial* y escribe el monto. La Nexgo sólo devuelve el cobro completo.
+- El importe del producto ya trae su parte del cobro por servicio en porcentaje. El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», escribe uno menor.
+- Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, completo y con su propina: toca *Abrir en la terminal*, una a la vez. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
+- Para devolver sólo una parte a la tarjeta, en la PAX activa *Reembolso parcial*, borra el importe que ya aparece en *Monto*, escribe el correcto y revisa que *Reembolsar* diga eso. La Nexgo sólo devuelve todo, en el mismo equipo y antes del corte de las 11 pm (hora del centro); después, con soporte de AngelPay.
 - Si el botón no se prende, arriba dice por qué.
-- Si dice «Esto sólo lo registra…» o «…aquí sólo queda registrado.», el dinero lo devuelves tú por ese medio. Lo pagado dentro de Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
+- Si dice «Esto sólo lo registra…» o «…aquí sólo queda registrado.», el dinero lo devuelves tú por ese medio. Lo pagado en Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
 - Un pedido en línea pagado con tarjeta se reembolsa en el panel, en *Ventas* › *Historial de ventas*.
-- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, vuelve a intentarlo. Si descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise el equipo de Avoqado.
-- Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o lo hace él desde su usuario.
+- En un pedido de Uber Eats, si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, reintenta. Si descontó otro producto, elígelo en *Reembolsar productos*; si no se puede, escribe *persona*.
+- Reembolsar en efectivo lo que no se pagó así pide otro permiso: debajo de *Reembolsar con* dice cómo lo autoriza un gerente.
 
 ## Sin internet o si no contesta
 

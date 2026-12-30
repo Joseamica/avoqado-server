@@ -17,6 +17,12 @@
       "cita": "motivoCobradaAqui != null -> \"Ya pagada\""
     },
     {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 4504,
+      "cita": "paymentStatus.equals(\"PAID\", ignoreCase = true) } == true -> MESA_YA_PAGADA"
+    },
+    {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
       "linea": 1823,
@@ -41,10 +47,28 @@
       "cita": "label = \"Ventas\","
     },
     {
+      "paso": 4,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964,
+      "cita": "label = \"Pagos\","
+    },
+    {
       "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
-      "linea": 43,
-      "cita": "label = \"Ventas\","
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 6208,
+      "cita": "type: 'TAKEOUT', // Fast payments are typically quick sales (para llevar)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/AvisoDeTerminalDeAvoqado.kt",
+      "linea": 17,
+      "cita": "const val TITULO = \"¿Lo cobraste en una terminal de Avoqado?\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/AvisoDeTerminalDeAvoqado.kt",
+      "linea": 21,
+      "cita": "const val NO_REGISTRAR = \"No registrar\""
     },
     {
       "paso": 6,
@@ -111,6 +135,26 @@
       "ruta": "DELETE /api/v1/mobile/venues/:venueId/orders/:orderId",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 1264
+    },
+    {
+      "ruta": "Las existencias bajan sólo cuando la cuenta queda pagada: cancelada sin cobro no bajan",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 8082
+    },
+    {
+      "ruta": "La cuenta cancelada no cuenta en las ventas",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1470
+    },
+    {
+      "ruta": "Con un abono no se puede cancelar",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Con un abono no se puede cancelar (servidor)",
+      "archivo": "avoqado-server/src/services/shared/orderCancelGuard.ts",
+      "linea": 185
     }
   ],
   "aparato": {

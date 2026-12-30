@@ -2,7 +2,7 @@
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -117,6 +117,54 @@
       "archivo": "src/locales/es/promotions.json",
       "linea": 565,
       "cita": "\"published\": \"Promoción publicada: ya aparece en el POS\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 296,
+      "cita": "<PanelSettingsCard venueId={venueId!} />"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 628,
+      "cita": "\"title\": \"Dónde se ven en el POS\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 630,
+      "cita": "\"cashier\": \"Pantalla del cajero\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 636,
+      "cita": "\"hidden\": \"Ocultas\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 131,
+      "cita": "PROMOS(\"Promociones\"),"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 338,
+      "cita": ") promocionEnEleccion = promo else agregarPromocion(promo, emptyMap(), emptyMap())"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 2638,
+      "cita": "_cartState.update { it.copy(items = it.items + nuevas) }"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
+      "linea": 345,
+      "cita": "\"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\""
     }
   ],
   "permisos": [
@@ -134,6 +182,11 @@
       "permiso": "discounts:update",
       "archivo": "src/pages/Promotions/Bundles.tsx",
       "linea": 182
+    },
+    {
+      "permiso": "discounts:apply",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 131
     },
     {
       "permiso": "discounts:create",

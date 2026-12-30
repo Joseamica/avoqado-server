@@ -68,6 +68,11 @@
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
       "linea": 161
+    },
+    {
+      "permiso": "customers:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2103
     }
   ],
   "plan": [],
@@ -83,6 +88,16 @@
       "ruta": "Más › Clientes › ficha › Vender paquete (no cobra)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
       "linea": 87
+    },
+    {
+      "ruta": "Los paquetes salen sólo a quien puede verlos y venderlos",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 150
+    },
+    {
+      "ruta": "«No hay productos»: sin categorías ni productos sueltos no se pintan los paquetes",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
+      "linea": 197
     }
   ],
   "aparato": {

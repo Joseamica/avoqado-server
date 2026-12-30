@@ -47,6 +47,7 @@ Está en la ficha de la clienta, en la pestaña *Créditos*: sale, por ejemplo, 
 ## Problemas frecuentes
 
 - «Este cliente no ha comprado paquetes de créditos»: revisa si hay otra ficha con su nombre o con el de su mamá o papá.
-- ¿Tiene dos paquetes? Sale un recuadro por cada uno: suma los que digan *Activo*.
+- ¿Tiene dos paquetes? Sale un recuadro por cada uno. Para saber cuántas tiene de una clase, suma sólo los que digan *Activo* y sirvan para ESA clase: 3 de yoga y 4 de pilates no son 7 de yoga. *Ilimitado* no se suma.
+- ¿Un renglón dice varias clases, por ejemplo «Pilates o Yoga»? Es un solo saldo para todas: cuéntalo una vez.
 - ¿Quieres ver a todas en una lista? En la sección de tu catálogo (*Menú* o *Catálogo*, según tu giro) › *Paquetes de Créditos*, abre la pestaña *Compras*. Con la flecha de cada renglón ves lo que le queda.
 - ¿El número no te cuadra? En *Paquetes de Créditos*, la pestaña *Transacciones* dice qué día se usó cada clase.

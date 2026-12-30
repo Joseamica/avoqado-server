@@ -53,6 +53,18 @@
       "cita": "return settings.scheduling.capacityMode === 'per_staff' || settings.publicBooking.showStaffPicker === true"
     },
     {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 926,
+      "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 1560,
+      "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
+    },
+    {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
       "linea": 807,

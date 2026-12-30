@@ -32,8 +32,8 @@ No se puede: la terminal no imprime la precuenta de una mesa. Lo que sí puedes 
 1. En el inicio de la terminal, toca *Mesas* y luego la mesa.
 2. Toca *Ver cuenta*: salen los productos y, al final, *Subtotal*, descuentos y *Total*. Enséñasela al cliente.
 3. Si la mesa ya dejó una parte pagada, mira *Ya pagado* y *Restante*: *Restante* es lo que falta.
-4. Si la quiere en papel, en el punto de venta Android o Windows abre *Mesas*, toca la mesa y luego *Imprimir cuenta*.
-5. Cuando vaya a pagar, cóbrala con *Cobrar* en la misma cuenta. Al terminar, toca *Imprimir* para darle su ticket.
+4. Si la quiere en papel, en el punto de venta Android o Windows abre *Mesas*, toca la mesa, entra a *Acciones* y toca *Imprimir cuenta*. En un teléfono o ventana angosta, toca antes *Ver cuenta*.
+5. Cuando vaya a pagar, cóbrala con *Cobrar* en la misma cuenta. Al terminar, toca *Imprimir* para darle su ticket; si pagó en efectivo, el botón dice *Imprimir ticket*.
 
 ## Problemas frecuentes
 

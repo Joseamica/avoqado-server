@@ -30,8 +30,12 @@ No puedes darla de alta tú desde el panel: la agrega el equipo de Avoqado a tu 
 
 1. Escribe *persona* en este chat y di que quieres agregar una sucursal. Ten a la mano su nombre y su dirección.
 2. Cuando te avisen que ya está, toca el nombre de tu sucursal, arriba del menú del panel, y elige la nueva de la lista.
-3. Revisa que arriba salga el nombre de la sucursal nueva: todo lo que cambies desde ahí es sólo de ella.
+3. Revisa que arriba salga el nombre de la sucursal nueva: desde ahí manejas sus ventas, sus productos y sus existencias.
 4. Pasa tus productos: en la sucursal de antes, en *Resumen*, dentro del menú de tu catálogo, toca *Importar Menú* y descarga tu menú; luego sube ese archivo en la nueva.
+
+## Cuidado con lo que comparten
+
+Algunos ajustes valen para todo tu negocio, no sólo para una sucursal. El más delicado: el primer producto con un IVA distinto de 16 % pausa la contabilidad automática de todas. Antes de confirmar un cambio, lee si el aviso habla de todo tu negocio.
 
 ## Problemas frecuentes
 

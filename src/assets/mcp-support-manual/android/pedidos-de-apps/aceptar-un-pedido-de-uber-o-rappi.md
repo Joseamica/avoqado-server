@@ -32,7 +32,7 @@ Casi siempre no tienes que aceptar nada: los de Rappi se aceptan solos y los de 
 
 ## Pasos
 
-1. Entra a *Más* › *Pantalla de cocina*. Ahí llegan los pedidos de las apps.
+1. Entra a *Más* › *Pantalla de cocina*: ahí llegan los pedidos de las apps. Si pregunta «¿Qué estación es esta pantalla?», elige la que los prepara.
 2. Busca la comanda que dice «Falta aceptarlo en la app de reparto». Si no lo dice, ya está aceptada: prepárala.
 3. Toca *Aceptar* antes de empezar a cocinar. Quedan pocos minutos: si nadie contesta, la app cancela el pedido y cuenta en tu contra.
 4. Si no lo puedes hacer, toca *No puedo*. No pide motivo ni confirmación: a la app le llega que no hay producto.
@@ -48,5 +48,8 @@ En esa misma pantalla, *Me saturé* deja de recibir pedidos de esa app por 20 o 
 - «No se pudo confirmar el pedido con la app de delivery. Intenta de nuevo.»: toca *Aceptar* otra vez. Mientras diga «Falta aceptarlo…», no está aceptado.
 - «… está desconectada para esta tienda; reconéctala desde el panel.»: lo hace el dueño o un administrador en el panel.
 - Para que se acepten solos: en el panel, *Ventas* › *Delivery* › *Modo de aceptación* › *Automático*. Sólo el dueño o un administrador.
+- «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …*. Sólo llegan los pedidos desde ese momento.
+- «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.
+- Mientras dejas lista la pantalla, o si tu plan no la incluye, revisa en la app de Uber Eats o Rappi los pedidos que esperan respuesta.
 - El pedido no sale en la pantalla: revísalo en la app de Uber Eats o Rappi y, en el panel, que el canal diga *Activo*.
 - Los pedidos de tu propia tienda en línea se aceptan en otro lado: *Más* › *Pedidos en línea*.

@@ -35,16 +35,18 @@ No la cobres otra vez. El POS no tiene un botón para liberar la mesa: se libera
 
 ## Pasos
 
-1. En *Mesas*, toca la mesa. Si el botón dice *Ya pagada*, el pago está guardado y falta subirlo: al volver el internet se libera sola. No hagas nada más.
+1. En *Mesas*, toca la mesa. Si el botón dice *Ya pagada*, no la cobres: el pago ya quedó o falta que suba. Regresa al plano; si con internet sigue ocupada, sigue con el paso 2 y, si no hay otra cuenta, avisa a soporte.
 2. Si arriba dice *Cuenta 1 de 2*, tócalo y revisa cada cuenta: la mesa sigue ocupada hasta que se paguen todas.
-3. Mira si dice *Ya pagado* y *Por pagar*. Si hay un abono, sólo falta lo que dice *Por pagar*: cobra eso, no el total.
-4. Si no dice *Ya pagado*, en *Ventas* busca un cobro por ese importe y a esa hora. Si tu puesto no tiene «Ventas», pídeselo a un gerente.
-5. Si el cobro sí está ahí, se hizo aparte, por ejemplo con *Pago rápido* en la terminal. No lo registres otra vez en la mesa: la venta saldría dos veces. Avísale a un gerente.
-6. Un gerente que ya vio ese cobro la cierra en *Acciones* › *Cancelar cuenta*: elige el motivo y toca *Sí, cancelar cuenta*.
+3. Si dice *Por pagar*, eso es lo que falta registrar en esta cuenta. Si el cliente dice que ya pagó, aunque haya un abono, haz el paso 4 antes de cobrarle. Si no, cobra sólo *Por pagar*.
+4. Un gerente compara el comprobante del cliente con *Ventas* (si su puesto tiene «Ventas») y con *Pagos* de la terminal: folio, importe y terminal. Que coincidan la hora y el importe no basta.
+5. Si lo cobraron aparte, por ejemplo con *Pago rápido* en la terminal, no lo registres también en la mesa: saldría dos veces. Si sale «¿Lo cobraste en una terminal de Avoqado?», toca *No registrar*.
+6. Para desocupar la mesa, sólo el gerente que ya comprobó ese cobro, y después de leer lo de abajo: *Acciones* › *Cancelar cuenta*, elige el motivo y toca *Sí, cancelar cuenta*.
 
 ## Antes de cancelar la cuenta
 
-Cancelarla no devuelve el dinero ni toca el cobro que ya se hizo aparte. Los productos de esa mesa quedan como cancelados, no como vendidos. Si no encuentras el cobro, no la canceles ni la cobres: que el gerente revise el comprobante con el cliente.
+El dinero queda bien: cancelarla no devuelve ni cambia el cobro que se hizo aparte. Pero los productos de esa mesa quedan como cancelados: no salen en tus ventas por producto y sus existencias no bajan, hay que ajustarlas a mano.
+
+Si no estás seguro de que ese cobro es de esta mesa, no la canceles ni la cobres: escribe *persona* en este chat y ten a la mano el número de la mesa y el folio.
 
 ## Problemas frecuentes
 
@@ -53,6 +55,7 @@ Cancelarla no devuelve el dinero ni toca el cobro que ya se hizo aparte. Los pro
 - «Esta mesa ya se pagó: no la cobres otra vez.»: otro aparato la cobró. Regresa a *Mesas*.
 - «Esperando que suba el pago anterior»: hay un pago en camino; espera.
 - «Esta mesa tiene un cobro por revisar: no la vuelvas a cobrar todavía. …»: un gerente lo ve en *Operaciones por revisar*.
+- «Esta cuenta ya tiene pagos registrados y ya no se puede cancelar. …»: la mesa tiene un abono. Escribe *persona* en este chat para que la revisen contigo.
 - Para que no pase, cobra la mesa desde *Pagar* y no con *Pago rápido*: así el pago cierra la cuenta.
 
 ## Sin internet

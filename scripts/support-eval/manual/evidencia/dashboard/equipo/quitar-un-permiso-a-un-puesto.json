@@ -2,7 +2,7 @@
   "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -105,6 +105,24 @@
       "archivo": "avoqado-server/prisma/schema.prisma",
       "linea": 1339,
       "cita": "managerPinOverrideEnabled"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 227,
+      "cita": "(por ejemplo, un retiro de efectivo)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 504,
+      "cita": "pin.autorizar(llave, \"orders:cancel-unpaid\", puedeCancelar"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 799,
+      "cita": "if (viewModel.canAccessReports && visible(PreferenciasDelMenu.INFORMES)) {"
     }
   ],
   "permisos": [

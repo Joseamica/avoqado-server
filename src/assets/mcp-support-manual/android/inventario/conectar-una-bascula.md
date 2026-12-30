@@ -31,7 +31,7 @@ keywords:
 
 ## Antes de empezar
 
-Sí, con el plan que incluye *Báscula conectada*. Modelos: Rhino BAR-8RS, Justa LP7516 y Torrey PCR, por USB a esta tablet, con su cable y adaptador USB-serie. Otra marca no se conecta, pero puedes escribir el peso a mano o leer sus etiquetas.
+Sí, con el plan que incluye *Báscula conectada*. Modelos: Rhino BAR-8RS, Justa LP7516 y Torrey PCR, por USB a esta tablet, con su cable y adaptador USB-serie. Otra marca no se conecta, pero puedes escribir el peso a mano o leer sus etiquetas, si traen el peso.
 
 ## Pasos
 
@@ -53,4 +53,6 @@ Sí, con el plan que incluye *Báscula conectada*. Modelos: Rhino BAR-8RS, Justa
 
 ## Si tu báscula imprime etiquetas
 
-No hace falta conectarla. En esa misma pestaña, *Leer peso desde la etiqueta* deja que la caja escanee la etiqueta. El PLU debe ser igual al SKU del producto.
+No hace falta conectarla, si tu plan incluye leer etiquetas. En esa misma pestaña prende *Leer peso desde la etiqueta*, escribe el *Prefijo* y toca *Guardar etiquetas*.
+
+La etiqueta debe ser EAN-13: 2 números de prefijo, 5 de PLU, 5 de peso en gramos y el verificador. El PLU debe ser igual al SKU de un producto que se vende por peso. Si sólo trae un folio, sin el peso, no sirve.

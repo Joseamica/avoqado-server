@@ -112,6 +112,26 @@
       "ruta": "Etiquetas de báscula",
       "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
       "linea": 686
+    },
+    {
+      "ruta": "Etiquetas: formato EAN-13",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 680
+    },
+    {
+      "ruta": "Etiquetas: el PLU es el SKU",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 696
+    },
+    {
+      "ruta": "Etiquetas: el plan debe incluirlo",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 717
+    },
+    {
+      "ruta": "Etiquetas: un folio no sirve",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 719
     }
   ],
   "aparato": {

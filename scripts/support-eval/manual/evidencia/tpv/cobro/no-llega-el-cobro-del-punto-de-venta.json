@@ -48,9 +48,21 @@
     },
     {
       "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964,
+      "cita": "label = \"Pagos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 4035,
+      "cita": "action: 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',"
+    },
+    {
+      "paso": 5,
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
       "linea": 239,
-      "cita": "const val RECHAZO_TERMINAL_NO_CONECTADA = \"La terminal no está conectada. Este cobro NO se envió; no se cobró nada.\""
+      "cita": "const val RECHAZO_TERMINAL_NO_CONECTADA ="
     },
     {
       "paso": 5,
@@ -130,6 +142,11 @@
       "ruta": "«No se pudo verificar que esta terminal sea la dueña de este cobro…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
       "linea": 117
+    },
+    {
+      "ruta": "«No se confirmó el cobro en 30 s…» en el punto de venta",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
+      "linea": 344
     }
   ],
   "aparato": {

@@ -23,22 +23,34 @@
       "cita": "text = \"Este cobro fue con tarjeta\","
     },
     {
-      "paso": 3,
+      "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 584,
       "cita": "label = \"Reembolsos por importe\","
     },
     {
-      "paso": 4,
+      "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 1839,
       "cita": "text = \"Incluir propina en el reembolso\","
     },
     {
-      "paso": 4,
+      "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 806,
       "cita": "text = \"Motivo del reembolso\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 1765,
+      "cita": "text = \"Reembolsar con\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 122,
+      "cita": "const val SALDO_A_FAVOR = \"Saldo a favor\""
     },
     {
       "paso": 4,
@@ -47,10 +59,22 @@
       "cita": "text = textoDelBotonDeReembolso(amountToRefund + propinaArticulos),"
     },
     {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 976,
+      "cita": "text = \"Esto sólo lo registra: devuélvele el dinero por el mismo medio con que pagó.\","
+    },
+    {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
       "linea": 660,
       "cita": "text = if (enviandoATerminal) \"Abriendo…\" else \"Abrir en la terminal\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
+      "linea": 290,
+      "cita": "text = \"Reembolsar\","
     },
     {
       "paso": 5,
@@ -105,6 +129,51 @@
       "ruta": "El reembolso parcial sólo existe en la PAX",
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
       "linea": 2677
+    },
+    {
+      "ruta": "Monto nace con todo lo que se puede reembolsar; el interruptor no lo borra",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Sólo desde la terminal que cobró",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 779
+    },
+    {
+      "ruta": "Nexgo: antes del corte de las 11 de la noche; después, soporte de AngelPay",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25
+    },
+    {
+      "ruta": "Nexgo y PAX: pide el permiso de reembolsar",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 706
+    },
+    {
+      "ruta": "Con saldo a favor, el SERVIDOR lo abona al cliente",
+      "archivo": "avoqado-server/src/services/storeCredit/storeCreditRefund.service.ts",
+      "linea": 191
+    },
+    {
+      "ruta": "Con saldo a favor elegido no sale el aviso de la terminal",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 244
+    },
+    {
+      "ruta": "Por importe no regresa existencias: sólo los artículos devueltos",
+      "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
+      "linea": 2119
+    },
+    {
+      "ruta": "Reembolso sin confirmar: revisar Ventas",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 147
+    },
+    {
+      "ruta": "Saldo a favor sin confirmar: Confirmar estado",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 154
     }
   ],
   "aparato": {

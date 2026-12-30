@@ -48,15 +48,21 @@
     },
     {
       "paso": 4,
-      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1159,
-      "cita": "Text(\"Imprimir cuenta\")"
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2699,
+      "cita": "CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\")"
     },
     {
       "paso": 4,
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
       "linea": 2993,
       "cita": "label = \"Imprimir cuenta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 853,
+      "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 5,
@@ -75,6 +81,12 @@
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
       "linea": 606,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
+      "linea": 258,
+      "cita": "text = if (papel.imprimiendo) \"Imprimiendo…\" else \"Imprimir ticket\","
     }
   ],
   "permisos": [],

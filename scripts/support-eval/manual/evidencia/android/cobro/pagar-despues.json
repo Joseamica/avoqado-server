@@ -98,6 +98,11 @@
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
       "linea": 161
+    },
+    {
+      "permiso": "customers:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2103
     }
   ],
   "plan": [],
@@ -106,6 +111,21 @@
       "afirmacion": "Sin internet la cuenta se guarda en el aparato y sube sola",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
       "linea": 831
+    },
+    {
+      "afirmacion": "Con cupón no se difiere sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 798
+    },
+    {
+      "afirmacion": "Con premio de sellos no se difiere sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 799
+    },
+    {
+      "afirmacion": "El descuento que autoriza un gerente necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 810
     }
   ],
   "rutas": [
@@ -123,6 +143,16 @@
       "ruta": "En Cuentas sólo se busca por folio",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
       "linea": 1088
+    },
+    {
+      "ruta": "No aparece en Más: escondida en Personalizar menú",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 214
+    },
+    {
+      "ruta": "Con un cobro parcial no se difiere",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 768
     }
   ],
   "aparato": {

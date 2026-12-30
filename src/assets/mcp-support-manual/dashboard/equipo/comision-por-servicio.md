@@ -29,16 +29,16 @@ keywords:
 
 ## Antes de empezar
 
-En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula solo en cada venta cobrada. Para que cuente sólo en servicios, lo limitas a sus categorías. Viene en el plan Premium. Necesitas permiso para ver y crear comisiones. Avoqado calcula cuánto le toca a cada quien; el dinero se lo pagas tú.
+En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula solo en cada venta cobrada. Para que cuente sólo en servicios, lo limitas a sus categorías. Viene en el plan Premium. Necesitas permiso para ver y crear comisiones, para ver el menú (de ahí salen las categorías) y, si vas a poner excepciones, para ver al equipo. Avoqado calcula cuánto le toca a cada quien; el dinero se lo pagas tú.
 
 ## Pasos
 
 1. Abre *RH* › *Comisiones*, entra a la pestaña *Configuración* y toca *Nueva Configuración*.
 2. En *Tasa de Comisión*, deja *Porcentaje*, escribe cuánto y en *¿Quién recibe la comisión?* elige *Quien atendió*. Toca *Guardar*.
 3. En *Nombre y Vigencia*, ponle un nombre, por ejemplo Comisión de servicios, y toca *Guardar*.
-4. En *Categorías*, prende *Filtrar por categorías*, elige las de tus servicios y toca *Guardar*. Si no, también paga por los productos.
+4. En *Categorías*, prende *Filtrar por categorías*, elige las de tus servicios y toca *Guardar*. La tarjeta debe decir cuántas elegiste: si dice «Sin categorías seleccionadas», pagaría por todo.
 5. ¿No todas ganan lo mismo? En *Empleados* pon una tasa especial o excluye a alguien con *Agregar excepción*, y toca *Guardar*.
-6. Toca *Crear Configuración*. Sale «Configuración creada exitosamente» y cuenta desde ese momento.
+6. Toca *Crear Configuración*. Sale «Configuración creada exitosamente» y cuenta desde ese momento. Búscala en la lista y revisa sus categorías.
 
 ## Lo que tienes que saber
 
@@ -53,5 +53,7 @@ En *Comisiones*, abre la pestaña *Ranking* y elige *Esta semana*, *Esta quincen
 
 ## Problemas frecuentes
 
+- ¿No salen las categorías? No la crees así: pagaría comisión por todo lo que vendas. A tu usuario le falta el permiso para ver el menú, o falló el internet.
+- ¿Sale «Error al crear»? La configuración pudo quedar hecha sin sus excepciones: búscala en la lista antes de crear otra.
 - ¿A alguien no le sale comisión? Revisa a nombre de quién quedó la venta: con *Quien atendió*, si nadie quedó como quien atendió, va para quien la capturó o la cobró.
 - ¿Ya no te deja cambiar la tasa? Cuando ya calculó comisiones queda bloqueada: usa *Duplicar con cambios*.

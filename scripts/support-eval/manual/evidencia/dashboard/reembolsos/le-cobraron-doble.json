@@ -2,7 +2,7 @@
   "pagina": "dashboard/reembolsos/le-cobraron-doble",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
-  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46; avoqado-tpv/ es main en 3dbe87a02",
   "pasos": [
     {
       "paso": 1,
@@ -66,9 +66,15 @@
     },
     {
       "paso": 3,
-      "archivo": "src/locales/es/orders.json",
-      "linea": 340,
-      "cita": "\"COMPLETED\": \"Completado\","
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 94,
+      "cita": "const isRefund = (p as any).type === 'REFUND'"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 175,
+      "cita": "{(p as any).authorizationNumber && ("
     },
     {
       "paso": 4,
@@ -78,21 +84,51 @@
     },
     {
       "paso": 4,
-      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
-      "linea": 94,
-      "cita": "const isRefund = (p as any).type === 'REFUND'"
-    },
-    {
-      "paso": 4,
       "archivo": "src/locales/es/payment.json",
       "linea": 680,
       "cita": "\"partOfSale\": \"Parte de una venta de {{total}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 227,
+      "cita": ": t('drawer.refund.partialLabel', { defaultValue: 'Reembolso parcial' })}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
       "linea": 963,
       "cita": "Para devolvérselo, haz el reembolso en la terminal; ahí se anota solo, no lo anotes también aquí."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 773,
+      "cita": "Hay un reembolso por confirmar. No vuelvas a reembolsar este pago."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 41,
+      "cita": "return if (local.isBefore(corteDelDia)) corteDelDia.toInstant() else corteDelDia.plusDays(1).toInstant()"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25,
+      "cita": "Ya pasó el corte de AngelPay (11 pm del día de la venta). El reembolso se gestiona con soporte de AngelPay."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
+      "linea": 6134,
+      "cita": "El reembolso se hace con la MISMA tarjeta con la que se cobró."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/tpv/refund.tpv.service.ts",
+      "linea": 1402,
+      "cita": "locked.orderId && !refundData.noRegresaAlInventario && (await quedaTodaDevueltaEnTx("
     },
     {
       "paso": 6,
@@ -105,6 +141,18 @@
       "archivo": "src/locales/es/orders.json",
       "linea": 152,
       "cita": "\"refund\": \"Reembolso\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt",
+      "linea": 801,
+      "cita": "hecho en la terminal y todavía sin registrar en Avoqado."
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt",
+      "linea": 206,
+      "cita": "El reembolso SÍ se hizo — NO lo repitas."
     }
   ],
   "permisos": [

@@ -105,6 +105,36 @@
       "archivo": "avoqado-server/prisma/schema.prisma",
       "linea": 2423,
       "cita": "taxRate"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3111,
+      "cita": "where: { venueId, sku: productData.sku },"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3192,
+      "cita": "...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3246,
+      "cita": "// Remove existing modifier group assignments for this product"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3351,
+      "cita": "// Merge keeps today's behaviour (a live extra is not overwritten)"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 2483,
+      "cita": "El re-import NUNCA toca `currentStock` de un inventario existente"
     }
   ],
   "permisos": [

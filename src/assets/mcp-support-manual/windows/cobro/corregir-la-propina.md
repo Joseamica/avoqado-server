@@ -32,21 +32,22 @@ No se puede cambiar la propina de un cobro ya hecho, ni en el POS ni en el panel
 ## Pasos
 
 1. En *Ventas*, abre la venta, mira cuánto se cobró de propina y calcula la diferencia.
-2. Toca *Emitir reembolso* y mira si dice *Este cobro fue con tarjeta*. Si lo dice, brinca al paso 5.
-3. Si no lo dice, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
-4. Deja marcado *Incluir propina en el reembolso*, elige el *Motivo del reembolso*, toca *Reembolsar* y entrégale el dinero al cliente. Aquí terminas.
-5. Con tarjeta de la terminal, toca *Abrir en la terminal*. Ahí sale el total: en la PAX, toca *Reembolsar*, activa *Reembolso parcial* y escribe la diferencia en *Monto*.
-6. Revisa que el botón *Reembolsar* de la terminal diga sólo la diferencia, tócalo y pide la tarjeta con la que pagó.
+2. Toca *Emitir reembolso*. Si dice *Este cobro fue con tarjeta*, brinca al paso 5. Si no, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
+3. Deja marcado *Incluir propina en el reembolso* y elige el *Motivo del reembolso*. Si sale *Reembolsar con*, mira qué está elegido: «Saldo a favor» se le abona al cliente y no se le da dinero.
+4. Toca *Reembolsar*. Cuando la venta ya muestre el reembolso, y sólo si no fue «Saldo a favor», entrégale el dinero por el mismo medio con que pagó o el que elegiste. Aquí terminas.
+5. Con tarjeta de la terminal, toca *Abrir en la terminal*. En la PAX que cobró, toca *Reembolsar*, activa *Reembolso parcial*, borra el importe que ya aparece en *Monto* y escribe sólo la diferencia.
+6. Antes de tocarlo, comprueba que el botón *Reembolsar* de la terminal diga exactamente la diferencia. Luego pide la tarjeta con la que pagó.
 
 ## Cuidado con la tarjeta
 
-- La caja no le pasa a la terminal el importe que escribiste. Si no activas *Reembolso parcial*, se devuelve todo.
-- La Nexgo sólo devuelve el cobro completo. Ahí toca devolver todo y cobrar otra vez con la propina correcta, con el cliente presente.
+- La caja no le pasa a la terminal el importe que escribiste, y *Monto* aparece con todo el cobro. Si no lo cambias, se devuelve todo.
+- La Nexgo sólo devuelve el cobro completo, en la misma terminal que cobró, con permiso para reembolsar y antes del corte de las 11 de la noche (hora del centro). Después, la devolución se gestiona con soporte de AngelPay.
+- Si en la Nexgo devolviste todo, no cobres otra vez hasta confirmar que la devolución quedó y acordar con el cliente el nuevo importe.
 - No uses el botón *Reembolsar* de la caja para una tarjeta de la terminal: el dinero no regresa a la tarjeta.
 
 ## Cómo queda en tus reportes
 
-El reembolso se reparte entre la venta y la propina: el cliente recibe lo correcto, pero la propina no queda exacta. Para que quede exacta, devuelve la venta completa y cóbrala otra vez, sólo cuando el reembolso ya haya quedado.
+El reembolso se reparte entre la venta y la propina: el cliente recibe lo correcto, pero la propina no queda exacta. No devuelvas toda la venta para cobrarla otra vez sólo por ese dato: tus existencias podrían bajar dos veces.
 
 ## Si todavía no cobras
 
@@ -57,4 +58,4 @@ En la pantalla de pago, toca *Propina ✎*, elige otra o *Sin propina* y luego c
 - Faltó la propina o quedó de menos: no se puede agregar después. No cobres otra vez la venta: el cliente pagaría dos veces.
 - «Este cobro ya se hizo: su importe, propina, estado y forma de pago no se corrigen aquí. Para devolver dinero usa Reembolso.»: sale en el panel al editarlo. Usa estos pasos.
 - No ves *Emitir reembolso*: pídeselo a un gerente.
-- «No se pudo confirmar el reembolso. Antes de repetirlo, revisa en Ventas si ya aparece.»: revisa la venta antes de hacer otro o entregar dinero.
+- «No se pudo confirmar el reembolso. Antes de repetirlo, revisa en Ventas si ya aparece.»: no entregues dinero ni hagas otro hasta revisar la venta. Si sale *Confirmar estado*, tócalo.

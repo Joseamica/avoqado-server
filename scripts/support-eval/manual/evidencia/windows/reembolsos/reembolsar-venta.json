@@ -304,6 +304,31 @@
       "ruta": "Problema: «El reembolso no se hizo»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 167
+    },
+    {
+      "ruta": "Problema: Monto nace con todo lo que se puede reembolsar; el interruptor no lo borra",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Problema: Sólo desde la terminal que cobró",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 779
+    },
+    {
+      "ruta": "Problema: Nexgo: antes del corte de las 11 de la noche; después, soporte de AngelPay",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25
+    },
+    {
+      "ruta": "Problema: PAX, Reembolso parcial",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 272
+    },
+    {
+      "ruta": "Problema: PAX, el botón dice la cantidad",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 529
     }
   ],
   "aparato": {

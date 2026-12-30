@@ -32,7 +32,7 @@ De fábrica el ticket no sale solo: al terminar el cobro hay que tocar *Imprimir
 ## Pasos
 
 1. Entra a *Más* › *Impresoras y cajón* y mira «Tickets y cajón de esta caja».
-2. Si dice «No configurada», busca tu impresora en «Disponibles para agregar» y toca *Agregar*.
+2. Si dice «No configurada», busca tu impresora en «Disponibles para agregar» y toca *Agregar*. Si no sale, toca *Buscar de nuevo*, o en *¿No aparece tu impresora?* escribe su IP y toca *Agregar impresora*.
 3. Si ya sale tu impresora, toca *Imprimir prueba*. Si la hoja sale, la impresora está bien.
 4. Si no sale, lee el aviso y revisa que esté encendida, con papel, con la tapa cerrada y bien conectada a esta computadora o en la misma red.
 5. Ábrela en la lista y, en *Funciones*, deja prendido *Tickets*. Con sólo *Cocina* salen comandas, no tickets.
@@ -46,8 +46,8 @@ De fábrica el ticket no sale solo: al terminar el cobro hay que tocar *Imprimir
 - «La impresora «…» está fuera de línea en Windows. …»: revisa que esté encendida y su cable.
 - «Windows ya no tiene la impresora «…» …»: bórrala del POS y vuelve a buscarla.
 - «La impresora «…» no acepta tickets directos. …»: en Windows usa su driver de tickets o «Generic / Text Only».
-- Por cable, primero tiene que estar instalada en Windows; si no, no aparece para agregarla.
+- Por USB, primero instálala en Windows; si no, no aparece para agregarla. Si usa un puerto serial, sale como «Puerto COM…» o «Bluetooth (COM…)», sin instalarla.
 - «La impresora no contesta en …»: es de red. Revisa que esté encendida y en la red del local.
-- Mientras la arreglas, con una terminal conectada puedes tocar *Imprimir en la terminal* al terminar el cobro.
+- Mientras la arreglas: si ese cobro se hizo con una terminal elegida desde la caja, al terminar puede salir *Imprimir en la terminal* o *Imprimir en TPV*. En los demás cobros no sale.
 - Los tickets que faltaron se vuelven a imprimir desde *Ventas* (si tu puesto tiene «Ventas»): abre la venta, *Más opciones* › *Imprimir*.
 - Si lo que no sale es la comanda de cocina, es otra revisión.

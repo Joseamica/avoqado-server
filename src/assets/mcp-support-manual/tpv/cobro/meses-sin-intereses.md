@@ -1,6 +1,6 @@
 ---
 title: Cobrar a meses sin intereses en la terminal
-description: Todavía no se puede cobrar a meses sin intereses en la terminal, ni en la PAX ni en la Nexgo; cómo cobrar el total en un solo pago.
+description: Por ahora la terminal cobra con tarjeta en un solo pago; qué hacer si en tu PAX sale la opción de meses y qué decirle a tu cliente.
 product: tpv
 category: cobro
 task: meses-sin-intereses
@@ -25,15 +25,16 @@ keywords:
 
 ## Antes de empezar
 
-Todavía no se puede: hoy la terminal cobra con tarjeta en un solo pago, tanto la PAX como la Nexgo. Díselo a tu cliente antes de cobrar, para que no espere ver el cargo a meses.
+Por ahora no: la terminal cobra con tarjeta en un solo pago. Díselo a tu cliente antes de cobrar, para que no espere ver el cargo a meses. La única excepción es una PAX donde al tocar *Tarjeta* sale *Elige tu promoción* con *Meses sin intereses*: esa cuenta de cobro sí los tiene. En la Nexgo no hay esa opción.
 
 ## Pasos
 
 1. Avanza el cobro como siempre y toca *Tarjeta*.
-2. En la PAX, si se abre *Elige tu promoción* (en versiones anteriores, *Seleccione su promoción*), toca *Pago directo*.
-3. Pide al cliente que acerque o inserte su tarjeta: se cobra el total en un solo pago.
+2. Si en la PAX se abre *Elige tu promoción* (en versiones anteriores, *Seleccione su promocion*), toca *Meses sin intereses* y elige los meses que aceptó tu cliente.
+3. *Pago directo* cobra todo de una vez. Tócalo sólo si tu cliente lo acepta; si sólo quiere a meses, no lo elijas.
+4. Pide al cliente que acerque o inserte su tarjeta. Si no salió esa pantalla, se cobra el total en un solo pago.
 
 ## Problemas frecuentes
 
 - No te sale ninguna opción de meses al tocar *Tarjeta*: es lo normal, no le falta nada a tu terminal ni a tus permisos.
-- Tu cliente sólo quiere pagar a meses: acuerda con él otra forma de pago antes de cobrar.
+- Tu cliente sólo quiere pagar a meses y no te sale la opción: acuerda con él otra forma de pago antes de cobrar.
