@@ -149,12 +149,15 @@ const permisoEfectivoSiLlevaInventario: RequestHandler = (req, res, next) =>
 // Codex r5 #1 de na1d52b5: donde el alta por el asistente era 403 (negocio SIN inventario Premium), ahora pasa; ahí pide también el
 // permiso del alta normal (`menu:create`), para no ampliar lo que puede un rol personalizado con sólo `inventory:update`. Con inventario
 // Premium (o exento, demo o superadmin) queda como siempre, con `inventory:update`: Recetas da de alta así (Codex r3 #4).
+// Quien entró sin `inventory:update` (abajo) entró por `menu:create`: a esa persona se le pide siempre, con el filtro de marca blanca.
 const permisoDelAltaSinPremium: RequestHandler = async (req, res, next) => {
   try {
     const conPremium =
       (await requestIsSuperAdmin((req as any).authContext)) || (await venueHasFeatureAccess(req.params.venueId, 'INVENTORY_TRACKING'))
     // Con el filtro de marca blanca: Menú apagado no da de alta, aunque el rol tenga `menu:create` (Codex r11 #1).
-    return conPremium ? next() : verifyAccess({ permission: 'menu:create', featureCode: 'AVOQADO_MENU' })(req, res, next)
+    return conPremium && !(req as any).altaSinPermisoDeInventario
+      ? next()
+      : verifyAccess({ permission: 'menu:create', featureCode: 'AVOQADO_MENU' })(req, res, next)
   } catch (error) {
     next(error)
   }
@@ -170,7 +173,14 @@ const permisoDelAltaSinPremium: RequestHandler = async (req, res, next) => {
 router.post(
   '/wizard/complete',
   // El permiso de siempre (`inventory:update`) y, sin inventario Premium, también el del alta normal (`menu:create`, Codex r5 #1).
-  checkPermission('inventory:update'),
+  // Si falta `inventory:update` y el alta NO lleva inventario (un producto suelto, un servicio), basta `menu:create`, como en
+  // `POST /products` (hz:nube0000:na678329). Lee el cuerpo sin validar: `permisoEfectivoSiLlevaInventario` lo vuelve a mirar ya validado.
+  checkPermission('inventory:update', {
+    otroPermiso: {
+      permiso: 'menu:create',
+      basta: async req => ((req as any).altaSinPermisoDeInventario = !productoLlevaInventario(req.body?.inventory)),
+    },
+  }),
   validateRequest(CreateProductWithInventorySchema),
   candadoSiPidePremium,
   permisoDelAltaSinPremium,

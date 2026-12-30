@@ -1258,17 +1258,16 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "6aa6748af9c427ed9bcc580ecef3266d775ffda65a159559964cf93471c0bd05",
+      "sha256": "9df3de220b8fca4c07b14da39cbdd7572b684e1e2cdf0f538fd58c28bbc41383",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "06e46df165ba679a4446f531a338831dfefa8f58bb9f64214931e04d0d25064b",
+      "sha256": "5e3ac844d577d3aeae572e269f14310fb97e9ed104adad827f867e32c1eeee07",
       "requiredPermissions": [
         "menu:read",
-        "menu:create",
-        "inventory:update"
+        "menu:create"
       ]
     },
     "dashboard/menu/gestionar-productos": {

@@ -36,7 +36,7 @@ keywords:
 
 ## Antes de empezar
 
-Crear un servicio nuevo pide permiso para crear productos y para editar el inventario. Editar uno que ya existe pide permiso para editar productos; si ahí mismo creas una categoría con «(Crear categoría)», también necesitas permiso para crear.
+Crear un servicio nuevo pide permiso para crear productos. Editar uno que ya existe pide permiso para editar productos; si ahí mismo creas una categoría con «(Crear categoría)», también necesitas permiso para crear.
 
 ## Pasos
 
