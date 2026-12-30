@@ -29,7 +29,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "2fe86329feaa48bd173eadc35ba72eb14e0ec5a9db363d5c5b3ae08bbb037d2a",
+      "sha256": "cddf00bc495438d4bc4711135cf952c82cf4aae9835f23f3958a7992c636e973",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -37,7 +37,7 @@
       ]
     },
     "android/caja/contar-billetes-y-monedas": {
-      "sha256": "071e30c226cdc1a6539a551c8eae459e893f467b9815ab6f18f7855d0c2f0e03",
+      "sha256": "dd1cda9c06022710ba7bdf08b9be0c0101312cf5f031fd470cfcfe474b8eee09",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2126,7 +2126,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "3b775cb930928548b24df9d59679e30b2014256f146d09fb15b83b51414e4961",
+      "sha256": "ffa3e6c2665a03c8eeb2bb43e70de2b35c7f12374bf807bc487e2b1426a6c27e",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2134,7 +2134,7 @@
       ]
     },
     "windows/caja/contar-billetes-y-monedas": {
-      "sha256": "edb1f15f2ec5ded64487c3d1ca69c14248160f491c1c48fb57f8a024016a483d",
+      "sha256": "8a2fb0087dd61a075f356a9262a8bb430f1b62894e7517a883a76e7b33bc4292",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
