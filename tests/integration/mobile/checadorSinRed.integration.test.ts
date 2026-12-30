@@ -15,10 +15,11 @@ import type { Prisma } from '@prisma/client'
 import app from '@/app'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
-import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
+import { agregarDescanso, corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
+import { sinRegreso } from '@/services/shared/toquesDeDescanso'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
 import { clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -64,7 +65,7 @@ const suBitacora = async (dia: string) => {
   const ana = (await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)).staff.find(s => s.id === staffId)
   return ana && 'allTimeEntries' in ana ? (ana.allTimeEntries as unknown[])[0] : undefined
 }
-/** Iniciar un descanso pide internet: va por la ruta de siempre, con el PIN. */
+/** La ruta de las cajas que todavía no guardan el inicio (y de quien no trae firma), con el PIN. */
 const iniciaDescanso = (llave?: string) =>
   request(server)
     .post(`/api/v1/mobile/venues/${venueId}/time-clock/break/start`)
@@ -82,6 +83,12 @@ const turno = (datos: Omit<Prisma.TimeEntryUncheckedCreateInput, 'staffId' | 've
     },
     include: { breaks: true },
   })
+/** Ana, sin ninguna checada ni toque. */
+const sinChecadas = async () => {
+  if (!staffId) return // sin persona de prueba, `where` vacío borraría lo de todos
+  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await prisma.toqueDeDescanso.deleteMany({ where: { staffId } })
+}
 /** El sistema da el turno por olvidado, como a las 4:00 (sin horario: 0 horas y su descanso abierto terminado por él). */
 const elSistemaCierra = () => prisma.$transaction(tx => cerrarSalidasOlvidadasDe(tx, staffId, new Date(), 'JOB'))
 
@@ -122,7 +129,7 @@ beforeEach(async () => {
     .mocked(deletePrivateFile)
     .mockReset()
     .mockResolvedValue(undefined as never)
-  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await sinChecadas()
   await prisma.staffVenue.updateMany({ where: { staffId }, data: { active: true } })
   await prisma.venueSettings.deleteMany({ where: { venueId } })
 })
@@ -131,7 +138,7 @@ afterAll(async () => {
   server?.close()
   if (!orgId || !venueId || !otraId || !staffId) return // la preparación falló: no hay nada propio que limpiar
   const venues = { in: [venueId, otraId] }
-  await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await sinChecadas()
   await prisma.terminal.deleteMany({ where: { venueId: venues } })
   await prisma.venueSettings.deleteMany({ where: { venueId: venues } })
   await prisma.staffVenue.deleteMany({ where: { venueId: venues } })
@@ -273,8 +280,8 @@ describe('una jornada', () => {
 })
 
 /**
- * «Regresé» termina el descanso en el que cae su hora, y nada más. Iniciar un descanso pide internet, así que cuando sube el SERVIDOR ya los
- * conoce todos: los mismos toques dan los mismos minutos, suba primero el aparato que suba, y repetir cualquiera no cambia nada.
+ * «Regresé» termina el descanso en el que cae su hora, y nada más: los mismos toques dan los mismos minutos, suba primero el aparato que suba,
+ * y repetir cualquiera no cambia nada.
  */
 describe('un «regresé» guardado sin internet', () => {
   /** 9:00 = la entrada, `a(20)`; sale a las 18:00. */
@@ -307,7 +314,7 @@ describe('un «regresé» guardado sin internet', () => {
     async (_caso, datos, finDelSegundo, faltaSalir) => {
       const mal: string[] = []
       for (const orden of permutaciones([alas(10, 30), alas(10, 45), alas(13, 30), alas(13, 40)])) {
-        await prisma.timeEntry.deleteMany({ where: { staffId } })
+        await sinChecadas()
         const e = await turno(datos, [alas(10), alas(12, 59)], [alas(13), finDelSegundo])
         const toques = orden.map(hora => ({ tipo: 'FIN_DESCANSO', llave: randomUUID(), hora, timeEntryId: e.id }))
         const codigos: unknown[] = []
@@ -331,7 +338,7 @@ describe('un «regresé» guardado sin internet', () => {
     let ordenes = 0
     for (const orden of permutaciones([0, 1, 2, 3])) {
       ordenes++
-      await prisma.timeEntry.deleteMany({ where: { staffId } })
+      await sinChecadas()
       const uno = await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT', totalHours: 1, breakMinutes: 120 }, [
         alas(10),
         alas(12),
@@ -354,18 +361,30 @@ describe('un «regresé» guardado sin internet', () => {
     expect([ordenes, mal]).toEqual([24, []])
   })
 
-  // Un descanso empezó a segundos del toque y la caja no dice que es ése. Con la hora sola no se sabe cuál fue primero (la hora trae lo que tardó
-  // la petición): ni se recorta ni se da por terminado. Lo ve su gerente (Codex c7 #1, c9 #1 y revisión de dirección).
-  it.each<[string, [Date, Date?], Date, string | undefined]>([
-    ['tocó de más y empezó otro 3 s después, en otra caja', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10), undefined],
-    ['lo mismo, y la petición tardó 40 s', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10, 40), undefined],
-    ['lo terminó a los 20 s en otra caja, que no lo sabía', [alas(13)], alas(13, 0, 20), undefined],
-    ['la caja se quedó con la llave de otro intento', [alas(13)], alas(13, 0, 20), randomUUID()],
-    ['y el inicio se registró después de su regreso', [alas(13, 0, 15)], alas(13, 0, 5), randomUUID()],
-  ])('si no se sabe qué descanso terminó, no cambia nada y queda por revisar: %s', async (_caso, suyo, hora, descanso) => {
+  // Un descanso empezó a segundos del toque y la caja no dice que es ése. Manda la hora de cada toque: el descanso queda corto y a la vista
+  // (en la duda se descuenta de menos), nunca se le quitan horas (dirección v11, hz:47a60776:D7).
+  it.each<[string, [Date, Date?], Date, string | undefined, number]>([
+    ['tocó de más y empezó otro 3 s después, en otra caja', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10), undefined, 1800],
+    ['lo mismo, y la petición tardó 40 s', [alas(12, 10, 3), alas(12, 40, 3)], alas(12, 10, 40), undefined, 37],
+    ['lo terminó a los 20 s en otra caja, que no lo sabía', [alas(13)], alas(13, 0, 20), undefined, 20],
+    ['la caja se quedó con la llave de otro intento', [alas(13)], alas(13, 0, 20), randomUUID(), 20],
+  ])('un «regresé» a segundos de otro descanso se resuelve por su hora: %s', async (_caso, suyo, hora, descanso, segundos) => {
     const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 30)], suyo)
     const antes = await lasDeAna()
-    const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora })
+    expect((await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso, hora })).status).toBe(201)
+    const [ana] = await lasDeAna()
+    const uno = ana.breaks.find(b => +b.startTime === +alas(10))
+    const otro = ana.breaks.find(b => +b.startTime === +suyo[0])!
+    expect(uno).toEqual(antes[0].breaks.find(b => b.id === uno!.id))
+    expect([ana.breaks.length, ana.status]).toEqual([2, 'CLOCKED_IN'])
+    cercaDe(otro.endTime, new Date(+suyo[0] + segundos * 1000))
+  })
+
+  // Sólo la app de antes: no manda el inicio con su hora, y nombra uno que el SERVIDOR no conoce.
+  it('si nombra un descanso que no conocemos y otro empezó segundos después, no se adivina: queda por revisar', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 30)], [alas(13, 0, 15)])
+    const antes = await lasDeAna()
+    const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: randomUUID(), hora: alas(13, 0, 5) })
     expect([r.status, r.body.code]).toEqual([409, 'DESCANSO_POR_REVISAR'])
     expect(await lasDeAna()).toEqual(antes)
     expect(logAction).toHaveBeenCalledWith(
@@ -596,6 +615,265 @@ describe('un «regresé» guardado sin internet', () => {
     const [ana] = await lasDeAna()
     expect([Number(ana.totalHours), ana.breakMinutes, ana.clockOutTime]).toEqual([4, 300, alas(18)])
     expect([ana.notes, ana.salidaOlvidada]).toEqual([expect.stringContaining('después de que el gerente revisó el turno'), true])
+  })
+})
+
+// hz:47a60776:D7. Cada toque se guarda y los renglones se vuelven a calcular: los mismos toques dan los mismos descansos, suban como suban.
+describe('iniciar un descanso sin internet', () => {
+  /** 9:00 = la entrada; sale a las 18:00. */
+  const alas = (h: number, m = 0, seg = 0) => a(20 + (h - 9) + m / 60 + seg / 3600)
+  const inicia = (hora: Date, llave = randomUUID()) => ({ tipo: 'INICIO_DESCANSO', llave, hora, sinEsperar: true })
+  const regresa = (hora: Date, descanso?: string) => ({ tipo: 'FIN_DESCANSO', llave: randomUUID(), hora, descanso, sinEsperar: true })
+  const entra = (hora = alas(9)) => ({ tipo: 'ENTRADA', llave: randomUUID(), hora })
+  const sale = (hora = alas(18)) => ({ tipo: 'SALIDA', llave: randomUUID(), hora })
+  /** Sus descansos, en minutos desde las 9:00 («sin regreso» = cero y sin toque que lo terminara). */
+  const minuto = (d: Date) => Math.round((+d - +alas(9)) / 60_000)
+  const renglones = (e: Awaited<ReturnType<typeof lasDeAna>>[number]) =>
+    [...e.breaks]
+      .sort((x, y) => +x.startTime - +y.startTime)
+      .map(b => {
+        return sinRegreso(b) ? `${minuto(b.startTime)} sin regreso` : `${minuto(b.startTime)}-${b.endTime ? minuto(b.endTime) : ''}`
+      })
+      .join(' ')
+  const enOrdenes = <T>(x: T[]): T[][] =>
+    x.length < 2 ? [x] : x.flatMap((t, i) => enOrdenes([...x.slice(0, i), ...x.slice(i + 1)]).map(o => [t, ...o]))
+  const actorStaffId = 'gerente-d7'
+  const corregido = (e: { id: string }, b: { id: string; updatedAt: Date }, despues: { startTime: Date; endTime: Date } | null) =>
+    corregirDescanso({ venueId, timeEntryId: e.id, breakId: b.id, visto: b.updatedAt, despues, motivo: 'Se le olvidó', actorStaffId })
+
+  beforeAll(async () => {
+    await prisma.staff.upsert({
+      where: { id: actorStaffId },
+      create: { id: actorStaffId, email: 'gerente-d7@example.test', firstName: 'Gerente', lastName: 'Prueba' },
+      update: {},
+    })
+  })
+  afterAll(async () => {
+    await prisma.activityLog.deleteMany({ where: { staffId: actorStaffId } })
+    await prisma.staff.deleteMany({ where: { id: actorStaffId } })
+  })
+
+  it('la entrada y dos descansos en cualquier orden, cada uno dos veces: 45 minutos', async () => {
+    const mal: string[] = []
+    const ordenes = enOrdenes([0, 1, 2, 3, 4])
+    for (const orden of ordenes) {
+      await sinChecadas()
+      const [uno, dos] = [inicia(alas(13)), inicia(alas(16))]
+      const toques = [entra(), uno, regresa(alas(13, 30), uno.llave), dos, regresa(alas(16, 15), dos.llave)]
+      const codigos: unknown[] = []
+      for (const i of [...orden, ...orden]) {
+        const r = await registrar(toques[i])
+        if (r.status >= 300) codigos.push(r.body.code)
+      }
+      await registrar(sale())
+      const [ana] = await lasDeAna()
+      const dicho = [renglones(ana), ana.breakMinutes, Number(ana.totalHours), ana.status, ...codigos].join(' · ')
+      if (dicho !== '240-270 420-435 · 45 · 8.25 · CLOCKED_OUT') mal.push(`${orden.join('')}: ${dicho}`)
+    }
+    expect([ordenes.length, mal]).toEqual([120, []])
+  })
+
+  it('sin su entrada todavía: la app nueva lo da por guardado y la espera; a la de hoy se le pide reintentar y no queda nada', async () => {
+    const toque = inicia(alas(13))
+    const uno = await registrar(toque)
+    expect([uno.status, uno.body]).toEqual([201, { success: true, guardado: true, repetida: false, hora: expect.any(String) }])
+    const dos = await registrar(toque)
+    expect([dos.status, dos.body.guardado, dos.body.repetida]).toEqual([200, true, true])
+
+    const deHoy = { tipo: 'FIN_DESCANSO', llave: randomUUID(), hora: alas(13, 30) }
+    const vieja = await registrar(deHoy)
+    expect([vieja.status, vieja.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
+    expect(await prisma.toqueDeDescanso.count({ where: { staffId } })).toBe(1)
+
+    const { body } = await registrar(entra())
+    expect(renglones((await lasDeAna())[0])).toBe('240-')
+    const ya = await registrar(deHoy)
+    expect([ya.status, ya.body.timeEntryId]).toEqual([201, body.timeEntryId])
+    expect([renglones((await lasDeAna())[0]), (await lasDeAna())[0].status]).toEqual(['240-270', 'CLOCKED_IN'])
+  })
+
+  it('olvidó regresar y horas después inició otro: el primero queda sin regreso, a la vista, y el segundo con sus minutos', async () => {
+    const e = await turno({ clockInTime: alas(9) })
+    const [uno, dos] = [inicia(alas(13)), inicia(alas(16))]
+    await registrar(uno)
+    expect((await lasDeAna())[0].status).toBe('ON_BREAK')
+    await registrar(dos)
+    expect(renglones((await lasDeAna())[0])).toBe('240 sin regreso 420-')
+    // Lo que recibe Asistencia.
+    const { timeEntries } = await getTimeEntries({ venueId, staffId })
+    expect(timeEntries[0].breaks.map(b => b.sinRegreso)).toEqual([true, false])
+    await registrar(regresa(alas(16, 20), dos.llave))
+    const { body } = await registrar(sale())
+    const [ana] = await lasDeAna()
+    expect([ana.id, renglones(ana), body.totalHours]).toEqual([e.id, '240 sin regreso 420-440', 8.67])
+  })
+
+  it('el que no terminó acaba con su salida, y si el regreso sube después de la salida vale el regreso', async () => {
+    await turno({ clockInTime: alas(9) })
+    const uno = inicia(alas(17))
+    await registrar(uno)
+    expect((await registrar(sale())).body.totalHours).toBe(8)
+    await registrar(regresa(alas(17, 30), uno.llave))
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.breakMinutes, Number(ana.totalHours)]).toEqual(['480-510', 30, 8.5])
+  })
+
+  it('la red volteó un inicio y su regreso: queda en cero, terminado, y nada lo estira', async () => {
+    await turno({ clockInTime: alas(9) })
+    const uno = inicia(alas(13, 0, 20))
+    await registrar(regresa(alas(13, 0, 5), uno.llave))
+    await registrar(uno)
+    await registrar(sale())
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.breakMinutes, ana.breaks[0].llaveFin]).toEqual(['240-240', 0, expect.any(String)])
+  })
+
+  it('empezó con internet en una caja (`break/start`) y regresó sin internet en otra', async () => {
+    await turno({ clockInTime: a(24) })
+    const llave = randomUUID()
+    const { body } = await iniciaDescanso(llave)
+    // Se perdió la respuesta y la app nueva lo repite por la otra puerta: es el mismo descanso.
+    expect((await registrar({ ...inicia(new Date()), llave })).body.repetida).toBe(true)
+    await registrar(regresa(new Date(), body.timeEntry.activeBreak.id))
+    const [ana] = await lasDeAna()
+    expect([ana.status, ana.breaks.length, ana.breaks[0].id]).toEqual(['CLOCKED_IN', 1, body.timeEntry.activeBreak.id])
+  })
+
+  it('a la vez con internet en una caja y sin internet en otra: ninguno truena y queda uno abierto', async () => {
+    for (let i = 0; i < 15; i++) {
+      await sinChecadas()
+      await turno({ clockInTime: a(24) })
+      const [uno, dos] = await Promise.all([iniciaDescanso(randomUUID()), registrar(inicia(new Date()))])
+      expect([uno.status < 500, dos.status]).toEqual([true, 201])
+      expect((await lasDeAna())[0].breaks.filter(b => !b.endTime)).toHaveLength(1)
+    }
+  })
+
+  it('el sistema cerró el turno en 0 horas: el descanso que sube después se cuenta al corregir la salida', async () => {
+    const e = await turno({ clockInTime: a(0) })
+    await elSistemaCierra()
+    const uno = inicia(a(4))
+    expect((await registrar(uno)).body.timeEntryId).toBe(e.id)
+    await registrar(regresa(a(4.5), uno.llave))
+    await corregirSalidaOlvidada({ venueId, timeEntryId: e.id, clockOutTime: a(9), actorStaffId: 'gerente' })
+    const [ana] = await lasDeAna()
+    expect([Number(ana.totalHours), ana.breakMinutes, ana.status]).toEqual([8.5, 30, 'CLOCKED_OUT'])
+  })
+
+  it('el que cerró el sistema con el descanso abierto termina en la salida que pone el gerente', async () => {
+    const e = await turno({ clockInTime: a(0) })
+    await registrar(inicia(a(8)))
+    await elSistemaCierra()
+    await corregirSalidaOlvidada({ venueId, timeEntryId: e.id, clockOutTime: a(9), actorStaffId: 'gerente' })
+    const [ana] = await lasDeAna()
+    expect([Number(ana.totalHours), ana.breakMinutes]).toEqual([8, 60])
+  })
+
+  it('ayer el sistema lo cerró en pleno descanso: el regreso de hoy que sube antes que su entrada no se pierde', async () => {
+    await turno({ clockInTime: a(0) })
+    const deAyer = inicia(a(8))
+    await registrar(deAyer)
+    await elSistemaCierra()
+    const uno = inicia(a(26))
+    // El de ayer sí queda por revisar: nombra ese descanso y ya es otro día.
+    const tarde = await registrar(regresa(a(25), deAyer.llave))
+    expect([tarde.status, tarde.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
+    for (const toque of [regresa(a(26.5), uno.llave), regresa(a(27)), uno, entra(a(25.5))]) {
+      expect((await registrar(toque)).status).toBe(201)
+    }
+    const hoy = (await lasDeAna())[1]
+    expect([hoy.status, hoy.breaks.length]).toEqual(['CLOCKED_IN', 1])
+    cercaDe(hoy.breaks[0].endTime, a(26.5))
+  })
+
+  it.each<[string, Prisma.TimeEntryUncheckedUpdateInput]>([
+    ['ya aprobó', { validationStatus: 'APPROVED' }],
+    ['ya corrigió su salida', { editedBy: 'gerente' }],
+  ])('no cambia un turno que el gerente %s: queda por revisar y el toque no se guarda', async (_caso, revision) => {
+    const e = await turno({ clockInTime: alas(9), clockOutTime: alas(18), status: 'CLOCKED_OUT', totalHours: 9 })
+    await prisma.timeEntry.update({ where: { id: e.id }, data: revision })
+    const antes = await lasDeAna()
+    const r = await registrar(inicia(alas(13)))
+    expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
+    expect([await lasDeAna(), await prisma.toqueDeDescanso.count({ where: { staffId } })]).toEqual([antes, 0])
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED', data: expect.objectContaining({ tipo: 'INICIO_DESCANSO' }) }),
+    )
+  })
+
+  it('el gerente ya agregó el descanso que faltaba y luego sube el inicio de ella: el suyo no cambia y no se descuenta dos veces', async () => {
+    const e = await turno({ clockInTime: alas(9), clockOutTime: alas(18), status: 'CLOCKED_OUT', totalHours: 9, breakMinutes: 0 })
+    await agregarDescanso({
+      ...{ venueId, timeEntryId: e.id, motivo: 'No lo marcó', actorStaffId, llave: randomUUID() },
+      despues: { startTime: alas(13), endTime: alas(13, 30) },
+    })
+    const uno = inicia(alas(13, 2))
+    await registrar(uno)
+    await registrar(regresa(alas(13, 31), uno.llave))
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.breakMinutes, Number(ana.totalHours)]).toEqual(['240-270 242 sin regreso', 30, 8.5])
+  })
+
+  it('lo que corrigió el gerente no lo mueven ni sus toques atrasados ni la salida, y otro descanso sigue contando', async () => {
+    const e = await turno({ clockInTime: alas(9) })
+    const [uno, dos] = [inicia(alas(13)), inicia(alas(16))]
+    await registrar(uno)
+    await registrar(dos)
+    const [b] = (await lasDeAna())[0].breaks.filter(x => x.endTime)
+    await corregido(e, b, { startTime: alas(13), endTime: alas(13, 20) })
+    await registrar(regresa(alas(13, 40), uno.llave))
+    await registrar(regresa(alas(16, 10), dos.llave))
+    await registrar(sale())
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.breakMinutes, Number(ana.totalHours)]).toEqual(['240-260 420-430', 30, 8.5])
+  })
+
+  it('el gerente quita un descanso: su regreso atrasado no lo revive', async () => {
+    const e = await turno({ clockInTime: alas(9) })
+    const uno = inicia(alas(13))
+    await registrar(uno)
+    await corregido(e, (await lasDeAna())[0].breaks[0], null)
+    await registrar(regresa(alas(13, 40), uno.llave))
+    await registrar(sale())
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), Number(ana.totalHours), ana.status]).toEqual(['240-240', 9, 'CLOCKED_OUT'])
+  })
+
+  it('turno partido: la segunda entrada sube al final y se lleva sus descansos, también el que corrigió el gerente', async () => {
+    const e = await turno({ clockInTime: alas(9) })
+    const [manana, tarde, noche] = [inicia(alas(10)), inicia(alas(15)), inicia(alas(17))]
+    for (const t of [manana, regresa(alas(10, 15), manana.llave), tarde, regresa(alas(15, 30), tarde.llave), noche]) await registrar(t)
+    const b = (await lasDeAna())[0].breaks.find(x => x.llaveInicio === tarde.llave)!
+    await corregido(e, b, { startTime: alas(15), endTime: alas(15, 20) })
+    await registrar({ ...sale(alas(12)), timeEntryId: e.id })
+    await registrar(regresa(alas(17, 5), noche.llave)) // su entrada todavía no llega
+    await registrar(entra(alas(14)))
+    await registrar(sale(alas(18)))
+    const dicho = (await lasDeAna()).map(x => [renglones(x), x.breakMinutes, Number(x.totalHours)])
+    expect(dicho).toEqual([
+      ['60-75', 15, 2.75],
+      ['360-380 480-485', 25, 3.58],
+    ])
+  })
+
+  it('un renglón que escribió el SERVIDOR anterior: su regreso pendiente lo termina y su fin de antes cuenta como regreso', async () => {
+    const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 20)], [alas(13)])
+    const llaveInicio = randomUUID()
+    await prisma.timeEntryBreak.updateMany({ where: { timeEntryId: e.id, endTime: null }, data: { llaveInicio } })
+    const otro = inicia(alas(12))
+    await registrar(otro)
+    await registrar(regresa(alas(13, 10), llaveInicio))
+    await registrar(regresa(alas(12, 5), otro.llave))
+    const [ana] = await lasDeAna()
+    expect([renglones(ana), ana.status]).toEqual(['60-80 180-185 240-250', 'CLOCKED_IN'])
+  })
+
+  it('la llave de otra persona o de otra sucursal no se usa', async () => {
+    const toque = inicia(alas(13))
+    await registrar(toque)
+    const { firma: deAlla } = (await identificar(undefined, otraId)).body
+    const r = await registrar({ ...toque, firma: deAlla }, otraId)
+    expect([r.status, r.body.code]).toEqual([409, 'LLAVE_REUSADA'])
   })
 })
 
@@ -920,7 +1198,7 @@ describe('lo que el SERVIDOR no acepta', () => {
 
   it.each([
     [{ tipo: 'OTRA' }],
-    [{ tipo: 'INICIO_DESCANSO' }], // pide internet: va por `break/start`
+    [{ tipo: 'INICIO_DESCANSO', sinEsperar: 'sí' }],
     [{ tipo: 'ENTRADA', llave: 'no-es-uuid' }],
     [{ tipo: 'SALIDA', timeEntryId: 'c1', llaveEntrada: randomUUID() }],
     [{ tipo: 'ENTRADA', checkInPhoto: 'bm8gZXMgdW5hIGZvdG8=' }],
@@ -1033,7 +1311,7 @@ describe('dos a la vez', () => {
   it('la fila que sube y la Entrada con PIN de una app vieja: una sola checada abierta', async () => {
     const vieja = () => request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/clock-in`).send({ pin: PIN })
     for (let i = 0; i < 5; i++) {
-      await prisma.timeEntry.deleteMany({ where: { staffId } })
+      await sinChecadas()
       const [x, y] = await Promise.all([registrar({ tipo: 'ENTRADA' }), vieja()])
       expect([x.status, y.status].filter(s => s === 201)).toHaveLength(1)
       expect(await lasDeAna()).toHaveLength(1)

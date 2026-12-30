@@ -605,24 +605,47 @@ describe('cerrarOlvidadasAntesDeChecar (PAX y POS)', () => {
 })
 
 describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
-  const olvidada = (extra: Record<string, unknown> = {}) => ({
-    id: 'te-1',
-    staffId: 'staff-1',
-    clockInTime: mx('2026-11-03T09:00:00'),
-    clockOutTime: mx('2026-11-03T09:00:00'),
-    totalHours: 0,
-    salidaOlvidada: true,
-    notes: null,
-    breaks: [],
-    llaveSalida: null,
-    venue: { timezone: MX, settings: null },
-    ...extra,
-  })
+  /** La checada en la base fingida: lo que se le escribe se lee después (de ahí salen sus horas). */
+  let fila: Record<string, any>
+  const olvidada = (extra: Record<string, unknown> = {}) =>
+    (fila = {
+      id: 'te-1',
+      staffId: 'staff-1',
+      clockInTime: mx('2026-11-03T09:00:00'),
+      clockOutTime: mx('2026-11-03T09:00:00'),
+      totalHours: 0,
+      salidaOlvidada: true,
+      notes: null,
+      breaks: [],
+      llaveSalida: null,
+      venue: { timezone: MX, settings: null },
+      ...{ autoClockOut: true, editedBy: null, validationStatus: 'PENDING' },
+      ...extra,
+    })
+  const escribe = async ({ data }: any) => (Object.assign(fila, data), { count: 1 })
   const ahora = mx('2026-11-05T10:00:00')
 
   beforeEach(() => {
     prismaMock.timeEntry.findFirst.mockReset()
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+    prismaMock.timeEntry.findMany.mockImplementation(async () => [fila])
+    prismaMock.timeEntry.findUniqueOrThrow.mockImplementation(async () => fila)
+    prismaMock.timeEntry.update.mockImplementation(escribe)
+    prismaMock.timeEntryBreak.findMany.mockImplementation(async () => fila.breaks)
+    prismaMock.timeEntryBreak.update.mockImplementation(async ({ where, data }: any) =>
+      Object.assign(
+        fila.breaks.find((b: any) => b.id === where.id),
+        data,
+      ),
+    )
+    const toques: unknown[] = []
+    prismaMock.toqueDeDescanso.findMany.mockImplementation(async () => [...toques])
+    prismaMock.toqueDeDescanso.createMany.mockImplementation(async ({ data }: any) => toques.push(...data))
+  })
+  afterEach(() => {
+    for (const m of [prismaMock.timeEntry, prismaMock.timeEntryBreak, prismaMock.toqueDeDescanso]) {
+      Object.values(m).forEach((f: any) => f.mockReset())
+    }
   })
 
   it('toma el candado de la persona (el mismo de la checada del celular) y no pisa una nota que llegó después de leer', async () => {
@@ -649,12 +672,13 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
   })
 
   it('un descanso que el sistema terminó en su propio inicio (cierre en 0 h) termina en la salida corregida y se descuenta', async () => {
-    const b = { id: 'b1', startTime: mx('2026-11-03T17:00:00'), endTime: mx('2026-11-03T17:00:00') }
+    const cinco = mx('2026-11-03T17:00:00')
+    const b = { id: 'b1', startTime: cinco, endTime: cinco, createdAt: cinco, llaveInicio: null, llaveFin: null, corregidoAt: null }
     prismaMock.timeEntry.findFirst
       .mockResolvedValueOnce({ staffId: 'staff-1' } as any)
       .mockResolvedValueOnce(olvidada({ breaks: [b] }) as any)
       .mockResolvedValueOnce(null)
-    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntry.updateMany.mockImplementation(escribe)
 
     const r = await corregirSalidaOlvidada({
       venueId: 'venue-1',
@@ -665,7 +689,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
     })
 
     expect(r.totalHours).toBe(8) // 9 h − 1 h de descanso
-    expect(prismaMock.timeEntryBreak.update).toHaveBeenCalledWith({ where: { id: 'b1' }, data: { endTime: mx('2026-11-03T18:00:00') } })
+    expect(fila.breaks).toMatchObject([{ id: 'b1', startTime: cinco, endTime: mx('2026-11-03T18:00:00') }])
   })
 
   // Revisión de apps viejas antes de publicar (Codex, 26-nov, «grave»): con corte propio a las 22:00, quien de verdad trabajó
@@ -682,7 +706,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
         }) as any,
       )
       .mockResolvedValueOnce(null)
-    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntry.updateMany.mockImplementation(escribe)
 
     const r = await corregirSalidaOlvidada({
       venueId: 'venue-1',
@@ -754,7 +778,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
         }) as any,
       )
       .mockResolvedValueOnce(null)
-    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntry.updateMany.mockImplementation(escribe)
 
     const r = await corregirSalidaOlvidada({
       venueId: 'venue-1',
@@ -774,7 +798,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
       .mockResolvedValueOnce({ staffId: 'staff-1' } as any)
       .mockResolvedValueOnce(olvidada() as any)
       .mockResolvedValueOnce(null)
-    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntry.updateMany.mockImplementation(escribe)
 
     await corregirSalidaOlvidada({
       venueId: 'venue-1',
@@ -796,7 +820,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
       .mockResolvedValueOnce({ staffId: 'staff-1' } as any)
       .mockResolvedValueOnce(olvidada() as any)
       .mockResolvedValueOnce(null)
-    prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.timeEntry.updateMany.mockImplementation(escribe)
 
     const r = await corregirSalidaOlvidada({
       venueId: 'venue-1',
@@ -809,7 +833,7 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
     expect(r).toEqual({ timeEntryId: 'te-1', clockOutTime: mx('2026-11-03T18:00:00').toISOString(), totalHours: 9 })
     expect(prismaMock.timeEntry.updateMany).toHaveBeenCalledWith({
       where: { id: 'te-1', salidaOlvidada: true, clockOutTime: mx('2026-11-03T09:00:00'), notes: null, llaveSalida: null },
-      data: expect.objectContaining({ salidaOlvidada: false, autoClockOut: false, totalHours: 9, editedBy: 'gerente' }),
+      data: expect.objectContaining({ salidaOlvidada: false, autoClockOut: false, editedBy: 'gerente' }),
     })
     expect(mockLogAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'TIME_ENTRY_FORGOTTEN_CLOCKOUT_CORRECTED', staffId: 'gerente', venueId: 'venue-1' }),

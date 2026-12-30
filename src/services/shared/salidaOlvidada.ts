@@ -40,6 +40,7 @@ import defaultPrisma from '../../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
+import { guardarLoQueDicen, rehacerDescansos } from './toquesDeDescanso'
 
 /**
  * Para buscar las checadas que ESTORBAN a otra: una agregada a mano y rechazada ya no cuenta, así que no impide guardar la que la
@@ -639,7 +640,6 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -680,34 +680,18 @@ export async function corregirSalidaOlvidada(params: {
     })
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')
 
-    // Un descanso que terminó el SISTEMA al cerrar (a la hora del cierre, o en su propio inicio si el cierre fue en 0 h) sigue
-    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas). Con
-    // `llaveFin` lo terminó la persona en el POS (hz:45c542ef:D4): no se toca, aunque las horas coincidan.
-    const cierre = e.clockOutTime
-    const descansos = e.breaks.map(b => {
-      const delSistema =
-        !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
-        b.endTime !== null &&
-        !b.llaveFin &&
-        (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
-      const cambia = b.endTime === null || b.endTime > salida || delSistema
-      const fin = cambia ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime!
-      return { id: b.id, cambia, inicio: b.startTime, fin }
-    })
-    const minutosDescanso = descansos.reduce((t, b) => t + Math.max(0, b.fin.getTime() - b.inicio.getTime()) / 60_000, 0)
-    const minutos = (salida.getTime() - e.clockInTime.getTime()) / 60_000 - minutosDescanso
-    const totalHours = Math.min(Math.max(0, Number((minutos / 60).toFixed(2))), MAX_HORAS)
     const zona = zonaDe(e.venue.timezone)
     const fmt = (d: Date) => DateTime.fromJSDate(d, { zone: zona }).toFormat('HH:mm dd/MM')
     const anotacion = `Salida corregida por el gerente: ${fmt(salida)} (antes ${fmt(e.clockOutTime)}, salida olvidada).`
 
+    const q = { venueId, staffId: e.staffId }
+    // Antes de cambiarla: con la salida nueva ya no se sabría que el fin de un descanso lo puso el cierre, y no la persona.
+    await guardarLoQueDicen(tx, q, e)
     const { count } = await tx.timeEntry.updateMany({
       // También la nota y la llave: si una salida tardía del celular se anotó después de leer, se relee (Codex r1 #6).
       where: { id: e.id, salidaOlvidada: true, clockOutTime: e.clockOutTime, notes: e.notes, llaveSalida: e.llaveSalida },
       data: {
         clockOutTime: salida,
-        totalHours,
-        breakMinutes: Math.round(minutosDescanso),
         salidaOlvidada: false,
         autoClockOut: false,
         editedBy: actorStaffId,
@@ -715,7 +699,10 @@ export async function corregirSalidaOlvidada(params: {
       },
     })
     if (count !== 1) throw new ConflictError('La checada cambió mientras la corregías. Vuelve a abrirla.', 'CHECADA_EN_PROCESO')
-    for (const b of descansos) if (b.cambia) await tx.timeEntryBreak.update({ where: { id: b.id }, data: { endTime: b.fin } })
+    // El descanso que terminó el SISTEMA al cerrar sigue abierto para la corrección: termina en la salida real (Codex r1 #12; antes valía cero
+    // y sumaba horas).
+    await rehacerDescansos(tx, q, [e.clockInTime], { deSuSalida: e.id })
+    const totalHours = Number((await tx.timeEntry.findUniqueOrThrow({ where: { id: e.id }, select: { totalHours: true } })).totalHours)
     return {
       antes: { clockOutTime: e.clockOutTime.toISOString(), totalHours: Number(e.totalHours ?? 0) },
       despues: { clockOutTime: salida.toISOString(), totalHours },

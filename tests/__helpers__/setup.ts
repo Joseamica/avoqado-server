@@ -414,6 +414,7 @@ const prismaMock: any = {
   // que un modelo nuevo hay que declararlo aquí a mano.
   overtimeApproval: createMockModel(),
   timeEntryBreak: createMockModel(),
+  toqueDeDescanso: createMockModel(),
   // Field-promoter geolocation ("cambaceo" tracking)
   promoterLocationPing: createMockModel(),
   venueSettings: createMockModel(),

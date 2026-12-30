@@ -1,0 +1,381 @@
+/**
+ * Los descansos salen de lo que se marcó (hz:47a60776:D7). Cada toque se guarda tal cual en `toques_de_descanso`, y con ellos se calculan los
+ * renglones de `time_entry_breaks`, que es lo que lee todo lo demás. Por eso da lo mismo en qué orden suban dos aparatos sin internet.
+ *
+ * La regla: UN RENGLÓN POR CADA INICIO. Nada se junta, nada se esconde y nada se borra.
+ * 1. Cada inicio acaba en lo siguiente que la persona marcó. Si es un regreso, ése es su fin; si es otro inicio, se queda «sin regreso»: cero
+ *    minutos, a la vista. El último sigue abierto hasta que regrese, salga o lo cierre el sistema.
+ * 2. Un regreso nunca queda antes del inicio que nombra: lo que tarda la red los puede voltear.
+ * 3. Lo que escribe el gerente queda fijo y no mueve ningún otro renglón. Desde ahí, lo marcado antes ya sólo puede bajar: un inicio que llega
+ *    después, o que estaba sin regreso, se queda en cero.
+ * En la duda se descuenta de menos y se ve; nunca se le quitan horas a quien sí trabajó.
+ *
+ * Por qué así, y los días al azar con que se comprobó: workspace `docs/audit/2026-12-29-descanso-sin-internet/promesa.md`.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma, TimeEntryStatus } from '@prisma/client'
+
+import { llaveReusada, MAX_HORAS, yaTieneSalida } from '../tpv/campo/checadaDeCampo.service'
+import { limiteDeUnCierre } from './salidaOlvidada'
+
+type Tx = Prisma.TransactionClient
+interface Quien {
+  venueId: string
+  staffId: string
+}
+
+const MINUTO = 60_000
+const HORA = 60 * MINUTO
+const delMinuto = (ms: number) => Math.floor(ms / MINUTO) * MINUTO
+
+const DEL_TOQUE = {
+  llave: true,
+  tipo: true,
+  hora: true,
+  horaDelAparato: true,
+  nombra: true,
+  cuenta: true,
+  createdAt: true,
+} as const satisfies Prisma.ToqueDeDescansoSelect
+export type Toque = Prisma.ToqueDeDescansoGetPayload<{ select: typeof DEL_TOQUE }>
+
+export interface Renglon {
+  /** La de su inicio. */
+  llave: string
+  inicio: Date
+  /** null = sigue abierto. Igual al inicio = sin regreso (o iniciado por error y terminado en ese instante, si trae `llaveFin`). */
+  fin: Date | null
+  llaveFin: string | null
+  horaDelAparato: boolean
+}
+
+/** ¿Lo inició y nunca marcó su regreso, con otra cosa después? Está a la vista en cero minutos, y su gerente le pone la hora. */
+export const sinRegreso = (b: { startTime: Date; endTime: Date | null; llaveFin: string | null; corregidoAt: Date | null }) =>
+  +b.startTime === +(b.endTime ?? 0) && !b.llaveFin && !b.corregidoAt
+
+/** Los descansos de un turno, sin los que tocó el gerente. `hasta` = donde ya no recoge toques: su salida o la entrada siguiente. */
+export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, delGerente: ReadonlySet<string>): Renglon[] {
+  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO').map(t => [t.llave, +t.hora]))
+  const enOrden = toques
+    .filter(t => t.tipo !== 'GERENTE')
+    .map(t => {
+      const suyo = t.tipo === 'REGRESO' && t.nombra ? inicios.get(t.nombra) : undefined
+      const hora = Math.max(+t.hora, suyo ?? 0)
+      // A la misma hora: el regreso de otro, el inicio y su regreso. No depende de cuál llegó antes.
+      return { t, hora, lugar: t.tipo === 'INICIO' ? 1 : suyo === hora ? 2 : 0 }
+    })
+    .filter(x => x.hora >= +desde && (!hasta || x.hora < +hasta))
+    .sort((a, b) => a.hora - b.hora || a.lugar - b.lugar || (a.t.llave < b.t.llave ? -1 : 1))
+  return enOrden.flatMap(({ t }, i) => {
+    if (t.tipo !== 'INICIO' || delGerente.has(t.llave)) return []
+    const sigue = enOrden[i + 1]
+    const suyo = { llave: t.llave, inicio: t.hora, llaveFin: null, horaDelAparato: t.horaDelAparato }
+    if (!t.cuenta || sigue?.t.tipo === 'INICIO') return [{ ...suyo, fin: t.hora }]
+    if (!sigue) return [{ ...suyo, fin: null }]
+    return [{ ...suyo, fin: new Date(sigue.hora), llaveFin: sigue.t.llave, horaDelAparato: t.horaDelAparato || sigue.t.horaDelAparato }]
+  })
+}
+
+/**
+ * ¿El gerente ya corrigió este tramo después de esa hora? El tramo es lo que hay entre las dos entradas o salidas conocidas que la rodean: el
+ * toque puede llegar antes que su entrada.
+ */
+export function correccionQueLoTapa(hora: Date, bordes: Date[], toques: Toque[]): boolean {
+  const de = Math.max(0, ...bordes.filter(b => b <= hora).map(b => delMinuto(+b)))
+  const a = Math.min(Infinity, ...bordes.filter(b => b > hora).map(Number))
+  return toques.some(t => t.tipo === 'GERENTE' && t.createdAt > hora && +t.hora >= de && +t.hora < a)
+}
+
+const DEL_TURNO = {
+  id: true,
+  clockInTime: true,
+  clockOutTime: true,
+  autoClockOut: true,
+  limiteOlvidada: true,
+  editedBy: true,
+  validationStatus: true,
+  venue: { select: { timezone: true } },
+  breaks: true,
+} as const satisfies Prisma.TimeEntrySelect
+type Turno = Prisma.TimeEntryGetPayload<{ select: typeof DEL_TURNO }> & { hasta: Date | null }
+type Descanso = Turno['breaks'][number]
+
+/** Un descanso de antes de que se guardaran los toques, o iniciado sin llave, se conoce por su id. */
+const PREFIJO = 'descanso:'
+const llaveDe = (b: { id: string; llaveInicio: string | null }) => b.llaveInicio ?? PREFIJO + b.id
+
+/** Las horas que el gerente ya revisó no se mueven solas. */
+const revisado = (t: Turno) => t.clockOutTime !== null && (t.editedBy !== null || t.validationStatus !== 'PENDING')
+
+/** Los turnos de la persona aquí alrededor de esas horas, con su fila tomada. La agregada a mano no es de ningún aparato: no recoge toques. */
+async function turnosAlrededor(tx: Tx, q: Quien, horas: Date[]): Promise<Turno[]> {
+  const ultima = new Date(Math.max(...horas.map(Number)))
+  const suyos = { ...q, agregadaAMano: false }
+  const select = { id: true } as const
+  const antes = await tx.timeEntry.findMany({
+    where: { ...suyos, clockInTime: { lte: ultima } },
+    orderBy: { clockInTime: 'desc' },
+    take: 6,
+    select,
+  })
+  const despues = await tx.timeEntry.findMany({
+    where: { ...suyos, clockInTime: { gt: ultima } },
+    orderBy: { clockInTime: 'asc' },
+    take: 1,
+    select,
+  })
+  const ids = [...antes, ...despues].map(t => t.id)
+  if (!ids.length) return []
+  // La checada primero y el descanso después, como todos los que cierran un turno. Quien no usa el candado de la persona (iniciar un descanso
+  // con internet, el cierre automático) espera aquí, y lo que se lee ya no cambia.
+  await tx.$queryRaw`SELECT id FROM "time_entries" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+  const turnos = await tx.timeEntry.findMany({
+    where: { id: { in: ids } },
+    orderBy: { clockInTime: 'asc' },
+    take: ids.length,
+    select: DEL_TURNO,
+  })
+  return turnos.map((t, i) => {
+    // El cierre del sistema no es una salida: hasta su límite, lo que suba tarde todavía es de este turno.
+    const salida =
+      t.clockOutTime &&
+      (t.autoClockOut ? limiteDeUnCierre(t.clockInTime, t.venue.timezone, t.clockOutTime, t.limiteOlvidada) : t.clockOutTime)
+    const siguiente = turnos[i + 1]?.clockInTime ?? null
+    return { ...t, hasta: salida && siguiente ? (salida < siguiente ? salida : siguiente) : (salida ?? siguiente) }
+  })
+}
+
+const ultimoAntesDe = (turnos: Turno[], hora: number) => turnos.filter(t => +t.clockInTime <= hora).at(-1) ?? null
+const contiene = (t: Turno, hora: number) => hora >= +t.clockInTime && (!t.hasta || hora < +t.hasta)
+
+/**
+ * Lo que dicen los renglones que escribió otro (`break/start` y `break/end`, un SERVIDOR anterior, los de antes) y no está en los toques. El fin
+ * que puso el sistema o la salida al cerrar no es un regreso, y el del gerente no es de nadie que marcó: sólo deja el hecho de su corrección.
+ */
+function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
+  const base = { horaDelAparato: false, nombra: null, cuenta: true }
+  return t.breaks
+    .flatMap((b): Toque[] => {
+      if (b.corregidoAt) {
+        return [{ ...base, tipo: 'GERENTE', llave: `gerente:${b.id}:${+b.corregidoAt}`, hora: b.startTime, createdAt: b.corregidoAt }]
+      }
+      const llave = llaveDe(b)
+      const inicio: Toque = { ...base, tipo: 'INICIO', llave, hora: b.startTime, createdAt: b.createdAt }
+      const loMarco = b.endTime && (b.llaveFin || (b.endTime > b.startTime && +b.endTime !== +(t.clockOutTime ?? 0)))
+      if (!loMarco) return [inicio]
+      const regreso = { llave: b.llaveFin ?? `regreso:${b.id}`, hora: b.endTime!, horaDelAparato: b.horaDelAparato }
+      return [inicio, { ...base, ...regreso, tipo: 'REGRESO', nombra: llave, createdAt: b.updatedAt }]
+    })
+    .filter(x => !hay.has(x.llave))
+}
+
+/**
+ * Los toques de esos turnos, con lo que falte ya guardado. El turno `yaGuardados` no se vuelve a leer: con su salida recién cambiada, el fin que
+ * puso el cierre parecería un regreso (`guardarLoQueDicen` ya guardó lo suyo antes de cambiarla).
+ */
+async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuardados?: string): Promise<Toque[]> {
+  const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - HORA)
+  // ponytail: un turno que nadie cierra en meses pasaría de aquí; si algún día pasa, leer sólo desde su último descanso.
+  const toques = await tx.toqueDeDescanso.findMany({
+    where: { ...q, hora: { gte: desde } },
+    orderBy: { hora: 'asc' },
+    take: 5000,
+    select: DEL_TOQUE,
+  })
+  const hay = new Set(toques.map(t => t.llave))
+  const faltan = turnos.filter(t => t.id !== yaGuardados).flatMap(t => toquesQueFaltan(t, hay))
+  if (faltan.length) await tx.toqueDeDescanso.createMany({ data: faltan.map(t => ({ ...q, ...t })), skipDuplicates: true })
+  return [...toques, ...faltan]
+}
+
+const delGerente = (turnos: Turno[]) => new Set(turnos.flatMap(t => t.breaks.filter(b => b.corregidoAt).map(llaveDe)))
+
+export interface ToqueNuevo {
+  tipo: 'INICIO' | 'REGRESO'
+  llave: string
+  hora: Date
+  horaDelAparato: boolean
+  /** En un regreso, el descanso que la caja conoce: la llave de su inicio o el id de su renglón. */
+  nombra: string | null
+}
+
+/**
+ * Guarda lo que ella marcó y rehace lo que cambia. El mismo toque otra vez no cambia nada. Sin `turno`, su entrada no ha llegado: queda guardado
+ * y la espera. Con el candado de la persona ya tomado.
+ */
+export async function registrarToque(tx: Tx, q: Quien, v: ToqueNuevo) {
+  const ya = await yaGuardado(tx, v.llave)
+  if (ya) {
+    if (ya.staffId !== q.staffId || ya.venueId !== q.venueId) throw llaveReusada()
+    const ultimo = ultimoAntesDe(await turnosAlrededor(tx, q, [ya.hora]), +ya.hora)
+    const turno = ultimo && contiene(ultimo, +ya.hora) ? ultimo : null
+    return { repetida: true, hora: ya.hora, turno, ultimo, renglones: [], nombra: null, inicioEnCamino: false }
+  }
+  const fila = v.nombra
+    ? await tx.timeEntryBreak.findFirst({
+        where: { timeEntry: q, OR: [{ id: v.nombra }, { llaveInicio: v.nombra }] },
+        select: { id: true, llaveInicio: true, startTime: true },
+      })
+    : null
+  const nombra = fila ? llaveDe(fila) : v.nombra
+  // El inicio que nombra, o los regresos que ya lo nombraban y lo estaban esperando: también cambian de lugar.
+  const ligados = await tx.toqueDeDescanso.findMany({
+    where: { ...q, OR: [{ nombra: v.llave }, ...(nombra ? [{ llave: nombra }] : [])] },
+    orderBy: { hora: 'asc' },
+    take: 100,
+    select: { llave: true, hora: true },
+  })
+  const horas = [v.hora, ...ligados.map(t => t.hora), ...(fila ? [fila.startTime] : [])]
+  const r = await rehacerDescansos(tx, q, horas, { nuevo: { ...v, nombra } })
+  return { ...r, repetida: false, hora: v.hora, nombra, inicioEnCamino: !!nombra && !fila && !ligados.some(t => t.llave === nombra) }
+}
+
+async function yaGuardado(tx: Tx, llave: string) {
+  const t = await tx.toqueDeDescanso.findUnique({ where: { llave }, select: { staffId: true, venueId: true, hora: true } })
+  if (t) return t
+  // Lo escribió un SERVIDOR anterior, o entró por `break/start` y se perdió la respuesta: vive en su renglón.
+  const b = await tx.timeEntryBreak.findFirst({
+    where: { OR: [{ llaveInicio: llave }, { llaveFin: llave }] },
+    select: { llaveInicio: true, startTime: true, endTime: true, timeEntry: { select: { staffId: true, venueId: true } } },
+  })
+  return b && { ...b.timeEntry, hora: b.llaveInicio === llave ? b.startTime : b.endTime! }
+}
+
+/**
+ * Vuelve a calcular los descansos de los turnos de esas horas y deja sus renglones como dice la regla: es el único que escribe los que no tocó
+ * el gerente. Con el candado de la persona ya tomado, y DESPUÉS de escribir la entrada o la salida que cambió.
+ *
+ * Con `nuevo` guarda antes ese toque. Si movería horas que el gerente ya revisó, YA_TIENE_SALIDA (y no se guarda). `deSuSalida` es el turno cuya
+ * salida se acaba de escribir: sus horas se cuentan siempre, aunque ya esté revisado.
+ */
+export async function rehacerDescansos(
+  tx: Tx,
+  q: Quien,
+  horas: Date[],
+  { nuevo, deSuSalida }: { nuevo?: ToqueNuevo; deSuSalida?: string } = {},
+) {
+  const turnos = await turnosAlrededor(tx, q, horas)
+  const afectados = new Set([...turnos.filter(t => t.id === deSuSalida), ...horas.flatMap(h => ultimoAntesDe(turnos, +h) ?? [])])
+  // Un renglón que ya no cae en su turno se va con el turno en que sí.
+  for (const t of [...afectados]) {
+    for (const b of t.breaks) {
+      const suyo = contiene(t, +b.startTime) ? null : ultimoAntesDe(turnos, +b.startTime)
+      if (suyo) afectados.add(suyo)
+    }
+  }
+  const toques = await toquesDe(tx, q, [...afectados], horas, deSuSalida)
+
+  let hora = 0
+  if (nuevo) {
+    const bordes = turnos.flatMap(t => [t.clockInTime, ...(t.clockOutTime && !t.autoClockOut ? [t.clockOutTime] : [])])
+    const cuenta = nuevo.tipo === 'REGRESO' || !correccionQueLoTapa(nuevo.hora, bordes, toques)
+    const toque: Toque = { ...nuevo, cuenta, createdAt: new Date() }
+    await tx.toqueDeDescanso.create({ data: { ...q, ...toque } })
+    toques.push(toque)
+    hora = Math.max(+nuevo.hora, ...toques.filter(t => t.tipo === 'INICIO' && t.llave === nuevo.nombra).map(t => +t.hora))
+  }
+  const ultimo = nuevo ? ultimoAntesDe(turnos, hora) : null
+  const turno = ultimo && contiene(ultimo, hora) ? ultimo : null
+  const intocable = (t: Turno) => t.id !== deSuSalida && revisado(t)
+
+  const deCual = new Map(turnos.flatMap(t => t.breaks.map(b => [llaveDe(b), { b, t }] as const)))
+  const cambios: { t: Turno; de?: { b: Descanso; t: Turno }; r: Renglon; fin: Date | null }[] = []
+  const dejar = (t: Turno, r: Renglon) => {
+    const de = deCual.get(r.llave)
+    // El que sigue abierto acaba con el turno, aunque lo haya cerrado el sistema.
+    const fin = r.fin ?? (t.clockOutTime && new Date(Math.max(+r.inicio, +t.clockOutTime)))
+    const igual =
+      de?.t === t &&
+      +de.b.startTime === +r.inicio &&
+      +(de.b.endTime ?? 0) === +(fin ?? 0) &&
+      de.b.horaDelAparato === r.horaDelAparato &&
+      // Los de antes no dicen qué toque los terminó, y así se quedan; uno en cero sí tiene que decirlo: si no, es «sin regreso».
+      (de.b.llaveFin === r.llaveFin || (de.b.llaveFin === null && +fin! !== +r.inicio))
+    if (igual) return
+    if (t === turno && intocable(t)) throw yaTieneSalida(t)
+    if (!intocable(t) && !(de && intocable(de.t))) cambios.push({ t, de, r, fin })
+  }
+  const quedan = new Map([...afectados].map(t => [t, renglonesDe(toques, t.clockInTime, t.hasta, delGerente(turnos))]))
+  for (const [t, renglones] of quedan) for (const r of renglones) dejar(t, r)
+  // El que ya no es de ningún turno (empezó después de la salida real) se queda donde está, en cero.
+  const puestos = new Set([...quedan.values()].flat().map(r => r.llave))
+  for (const t of afectados) {
+    for (const b of t.breaks) {
+      if (b.corregidoAt || puestos.has(llaveDe(b))) continue
+      dejar(t, { llave: llaveDe(b), inicio: b.startTime, fin: b.startTime, llaveFin: null, horaDelAparato: b.horaDelAparato })
+    }
+  }
+
+  const porContar = new Set(turnos.filter(t => t.id === deSuSalida))
+  // Lo que escribió el gerente también es del turno de su hora: si la segunda entrada subió después, se va con ella tal como él lo dejó.
+  for (const t of afectados) {
+    for (const b of t.breaks) {
+      if (!b.corregidoAt || intocable(t)) continue
+      const suyo = turnos.filter(u => delMinuto(+u.clockInTime) <= +b.startTime).at(-1)
+      if (!suyo || suyo === t || intocable(suyo) || (suyo.hasta && b.startTime >= suyo.hasta)) continue
+      await tx.timeEntryBreak.update({ where: { id: b.id }, data: { timeEntryId: suyo.id } })
+      porContar.add(t).add(suyo)
+    }
+  }
+  // `llaveFin` es única: primero la suelta quien la tenía.
+  const fines = cambios.flatMap(c => c.r.llaveFin ?? [])
+  if (fines.length) await tx.timeEntryBreak.updateMany({ where: { llaveFin: { in: fines } }, data: { llaveFin: null } })
+  for (const { t, de, r, fin } of cambios) {
+    const data = { timeEntryId: t.id, startTime: r.inicio, endTime: fin, llaveFin: r.llaveFin, horaDelAparato: r.horaDelAparato }
+    if (de) await tx.timeEntryBreak.update({ where: { id: de.b.id }, data })
+    else await tx.timeEntryBreak.create({ data: { ...data, llaveInicio: r.llave } })
+    porContar.add(t).add(de?.t ?? t)
+  }
+  for (const t of porContar) await contarLaChecada(tx, t)
+  return { turno, ultimo, renglones: (ultimo && quedan.get(ultimo)) ?? [] }
+}
+
+/** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (de cada descanso, sólo lo que cae dentro). */
+async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {
+  const breaks = await tx.timeEntryBreak.findMany({ where: { timeEntryId: t.id }, take: 1000, select: { startTime: true, endTime: true } })
+  const salida = t.clockOutTime
+  if (!salida) {
+    const status = breaks.some(b => b.endTime === null) ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN
+    await tx.timeEntry.update({ where: { id: t.id }, data: { status } })
+    return
+  }
+  const minutos = breaks.reduce(
+    (suma, b) => suma + Math.max(0, Math.min(+(b.endTime ?? salida), +salida) - Math.max(+b.startTime, +t.clockInTime)) / MINUTO,
+    0,
+  )
+  const horas = ((+salida - +t.clockInTime) / MINUTO - minutos) / 60
+  await tx.timeEntry.update({
+    where: { id: t.id },
+    data: { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) },
+  })
+}
+
+/**
+ * Guarda como toques lo que AHORA dicen los renglones de ese turno. Va antes de cambiarle la salida (con la nueva ya no se sabría que un fin lo
+ * puso el cierre, y no la persona) y antes de que el gerente mueva uno.
+ */
+export async function guardarLoQueDicen(tx: Tx, q: Quien, turno: { id: string; clockInTime: Date }) {
+  const turnos = await turnosAlrededor(tx, q, [turno.clockInTime])
+  const t = turnos.find(x => x.id === turno.id)
+  if (!t) return [] // agregada a mano
+  return renglonesDe(await toquesDe(tx, q, [t], []), t.clockInTime, t.hasta, delGerente(turnos))
+}
+
+/**
+ * Justo antes de que el gerente corrija, quite o agregue un descanso. Guarda el hecho con la hora que tenía el que va a cambiar (el de la hora
+ * que le puso sale solo, de su renglón) y deja fijos en cero los que estaban sin regreso: nada los estira después.
+ */
+export async function antesDeCorregir(
+  tx: Tx,
+  q: Quien,
+  turno: { id: string; clockInTime: Date },
+  cambia: { id: string; startTime: Date } | null,
+  ahora: Date,
+) {
+  const enCero = (await guardarLoQueDicen(tx, q, turno)).filter(r => +r.inicio === +(r.fin ?? 0)).map(r => r.llave)
+  if (enCero.length) await tx.toqueDeDescanso.updateMany({ where: { llave: { in: enCero } }, data: { cuenta: false } })
+  if (cambia) {
+    const llave = `gerente:${cambia.id}:${randomUUID()}`
+    await tx.toqueDeDescanso.create({ data: { ...q, tipo: 'GERENTE', llave, hora: cambia.startTime, createdAt: ahora } })
+  }
+}

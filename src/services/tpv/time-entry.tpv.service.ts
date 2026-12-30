@@ -4,6 +4,7 @@ import { assertFotoNoPrivada } from '../dashboard/fotoDeEntrada'
 import { conCandadoDeEntrada } from './candadoDeEntrada'
 import { cerrarEntrada } from '../mobile/time-entry.mobile.service'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
+import { sinRegreso } from '../shared/toquesDeDescanso'
 import { TimeEntryStatus } from '@prisma/client'
 import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
 
@@ -504,7 +505,7 @@ export async function getTimeEntries(params: TimeEntriesQueryParams) {
   ])
 
   return {
-    timeEntries,
+    timeEntries: timeEntries.map(e => ({ ...e, breaks: e.breaks.map(b => ({ ...b, sinRegreso: sinRegreso(b) })) })),
     total,
     limit,
     offset,

@@ -10,7 +10,7 @@ const { latitude, longitude, accuracy, checkInPhotoUrl: foto } = entradaDeCampoB
  */
 const checadaDelPosBodySchema = z
   .object({
-    tipo: z.enum(['ENTRADA', 'SALIDA', 'FIN_DESCANSO'], {
+    tipo: z.enum(['ENTRADA', 'SALIDA', 'INICIO_DESCANSO', 'FIN_DESCANSO'], {
       errorMap: () => ({ message: 'El tipo de checada no es válido.' }),
     }),
     llave: z.string().uuid({ message: 'La llave de la checada debe ser un UUID.' }),
@@ -21,6 +21,8 @@ const checadaDelPosBodySchema = z
     timeEntryId: z.string().min(1).max(64).nullish(),
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
     descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el descanso que la caja conoce: su id, o la llave con que lo pidió
+    // La app entiende «guardado: true» sin turno: su toque de descanso espera en el SERVIDOR a que suba la entrada (hz:47a60776:D7).
+    sinEsperar: z.boolean().optional(),
     nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
     checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`
     // Sólo la terminal: sube sus fotos por su cuenta y manda la dirección.

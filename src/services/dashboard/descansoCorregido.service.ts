@@ -11,6 +11,7 @@ import { DateTime } from 'luxon'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { antesDeCorregir } from '../shared/toquesDeDescanso'
 import { candadosDeSusChecadas } from './checadaAgregada.service'
 
 const MINUTO = 60_000
@@ -106,10 +107,16 @@ export async function revisarDescanso(
   const alLeer = 'yyyy-MM-dd HH:mm'
   const seLee = (t: Tramo) => `${local(t.startTime, alLeer)} a ${t.endTime && local(t.endTime, alLeer)}`
   const esElMismo = (b: (typeof e.breaks)[number]) =>
-    !descansoQuitado(b) && [escrito!, pegadoA(e.breaks.filter(x => x !== b))].some(t => seLee(t) === seLee(b))
+    !descansoQuitado(b) && [escrito!, pegadoA(e.breaks.filter(x => x.id !== b.id))].some(t => seLee(t) === seLee(b))
   // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
   // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
-  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
+  // Se busca en todos sus turnos: si su segunda entrada subió después de ese guardado, se fue con ella (`toquesDeDescanso.ts`).
+  const guardado = llave
+    ? await tx.timeEntryBreak.findFirst({
+        where: { llaveInicio: llave, timeEntry: { venueId, staffId: duena.staffId } },
+        select: { id: true, startTime: true, endTime: true, corregidoAt: true, updatedAt: true, llaveInicio: true },
+      })
+    : null
   const yaAgregado = !actual && (guardado ? esElMismo(guardado) : e.breaks.some(esElMismo))
   if (guardado && !yaAgregado) {
     throw new ConflictError(
@@ -199,6 +206,7 @@ async function guardarDescanso(params: Correccion | Alta): Promise<DescansoCorre
     const horario = !actual ? texto(nuevo!) : nuevo ? `${texto(nuevo)} (antes ${texto(actual)})` : texto(actual)
     const nota = `Descanso ${que} por ${quien} el ${local(ahora, 'dd/MM/yyyy')}: ${horario}. ${motivo}`
 
+    await antesDeCorregir(tx, { venueId, staffId }, { id: timeEntryId, clockInTime: e.clockInTime }, actual, ahora)
     // Primero la checada y luego el descanso, como todos los que los escriben. Con lo leído como condición: el cierre automático
     // no toma el candado de la persona.
     const { count } = await tx.timeEntry.updateMany({

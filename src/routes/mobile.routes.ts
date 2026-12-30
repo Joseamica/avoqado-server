@@ -1841,7 +1841,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
- *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó). La hora es la del toque; si no se puede saber, 422 y no se guarda.
  *     parameters:
  *       - name: venueId
  *         in: path
@@ -1855,14 +1855,15 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *             type: object
  *             required: [tipo, llave, firma, ocurrioAt]
  *             properties:
- *               tipo: { type: string, enum: [ENTRADA, SALIDA, FIN_DESCANSO] }
+ *               tipo: { type: string, enum: [ENTRADA, SALIDA, INICIO_DESCANSO, FIN_DESCANSO] }
  *               llave: { type: string, format: uuid }
  *               firma: { type: string }
  *               ocurrioAt: { type: string, format: date-time }
  *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
- *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
+ *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave con que lo inició" }
+ *               sinEsperar: { type: boolean, description: "La app acepta `guardado: true` sin `timeEntryId`: el toque de descanso espera en el servidor a que suba su entrada" }
  *               nota: { type: string }
  *               checkInPhoto: { type: string, description: "JPEG en base64" }
  *     responses:

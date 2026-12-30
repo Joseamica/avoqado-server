@@ -191,8 +191,10 @@ que se hizo. No hagas que `conservar` cierre otras sesiones de esa persona: su c
 códigos que la app reintenta 48 h y los definitivos están en ese archivo: agregar uno obliga a tocar `ColaDeChecadas` en ANDROID y en la TPV.
 La TPV (hz:47a60776:D2) usa la misma ruta, con y sin internet: su firma llega en `firmaChecador` al entrar con PIN (`auth.tpv.service.ts`), y manda
 además ubicación, direcciones de sus fotos y `skipReason`. `clock-in` / `clock-out` se quedan para las terminales que no se actualicen.
-Sólo «Iniciar descanso» pide internet, a propósito (founder, 26-dic): así, cuando sube un regreso, el SERVIDOR ya conoce todos los descansos
-y termina el de esa hora, sin importar qué aparato subió primero.
+Iniciar un descanso también (founder, 29-dic, hz:47a60776:D7; lo publicado de ANDROID todavía lo pide con internet): cada toque se guarda en
+`toques_de_descanso` y los renglones de `time_entry_breaks` se vuelven a calcular, uno por cada inicio, así que da lo mismo qué aparato subió
+primero. `src/services/shared/toquesDeDescanso.ts` es el único que escribe los que no tocó el gerente. `break/start` y `break/end` siguen
+escribiendo directo: el siguiente toque los lee.
 
 ---
 

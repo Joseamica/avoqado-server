@@ -29,6 +29,7 @@ afterEach(async () => {
   if (!mundo) return
   const staffId = { in: [mundo.ana, mundo.bea, mundo.owner] }
   await prisma.timeEntry.deleteMany({ where: { staffId } })
+  await prisma.toqueDeDescanso.deleteMany({ where: { staffId } })
   await prisma.activityLog.deleteMany({ where: { staffId } })
   await borrarMundoComisiones(mundo)
 })
@@ -312,11 +313,11 @@ describe('lo que otros escriben después no deshace la corrección', () => {
     expect((await leer(otra.id)).salidaOlvidada).toBe(false)
   })
 
-  it('si la salida real fue antes del fin que puso el gerente, el descanso termina ahí: nadie descansa después de irse', async () => {
+  it('si la salida real fue antes del fin que puso el gerente, sólo se descuenta hasta la salida, y lo que él escribió no cambia', async () => {
     const e = await jornada([[cdmx('17:00'), null]], { clockOutTime: null, status: 'ON_BREAK', totalHours: null, breakMinutes: 0 })
     await corregir(e, [cdmx('17:00'), cdmx('17:30')])
     expect(await salidaDelCelular(e, '17:15', 'llave-salida-3')).toMatchObject({ totalHours: 8 })
-    expect((await leer(e.id)).breaks[0].endTime).toEqual(cdmx('17:15'))
+    expect(await leer(e.id)).toMatchObject({ breakMinutes: 15, breaks: [{ startTime: cdmx('17:00'), endTime: cdmx('17:30') }] })
   })
 
   it('🔴 el cierre de olvidadas ya había leído el descanso viejo y el gerente lo corrige: la cierra ahí mismo, con lo corregido', async () => {
