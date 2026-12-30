@@ -1102,7 +1102,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "69d165cb871f88751bcc9b22dbd975a33bbdf038b46d93bbe09fe407e17639a2",
+      "sha256": "1704981b4fdddb6aed54345fb6a36c53186de25d292932af777eedbb9b848a39",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"
@@ -1111,7 +1111,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/equipo/configurar-comisiones": {
-      "sha256": "3c52fbac26e203d283d77e27c374cd8729d971e60ff7dba9ae0870c25f89dba8",
+      "sha256": "afdb5ef65166c96104f1024c6446b97c1ae1b05523cf11030e39a11fa5084014",
       "requiredPermissions": [
         "commissions:update"
       ],
