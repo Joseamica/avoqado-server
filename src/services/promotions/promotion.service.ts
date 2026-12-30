@@ -6,7 +6,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
 import { resolvePromotionLines, type PromotionOptionSnapshot } from './resolvePromotionLines'
-import { versionConQueSeVendio } from './versionesDeLaPromocion'
+import { cuandoSeAgrego, versionConQueSeVendio } from './versionesDeLaPromocion'
 import { leerModifierIds, revisarExtrasDeLaPieza, type ExtraCobrado, type ExtraDelVenue, type GrupoDeLaPieza } from './extrasDeLaPieza'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '@/services/online-ordering/card/guards'
@@ -43,6 +43,8 @@ export interface ApplyPromotionParams {
   soldAt: Date
   /** La venta ya ocurrió sin internet: entra con las condiciones con que se vendió, aunque la hayan editado o archivado (hz:2790c379:D1). */
   deLaCola?: boolean
+  /** Con internet: cuándo dice la caja que puso el combo en la venta (`promotionRef.addedAt`). Si entonces valía, conserva su precio. */
+  addedAt?: unknown
 }
 
 /**
@@ -59,7 +61,9 @@ export interface ApplyPromotionParams {
  * mercancía ya entregada es peor que revisar un ticket. (Una promo en DRAFT sí
  * se rechaza: nunca fue visible para un POS legítimo.) La venta de la cola
  * (`deLaCola`) entra con las condiciones con que se vendió, aunque ya la hayan
- * editado o archivado: `versionesDeLaPromocion.ts`.
+ * editado o archivado: `versionesDeLaPromocion.ts`. Con internet, la que ya
+ * estaba en la venta cuando terminó o cambió conserva las suyas (`addedAt`;
+ * regla general, founder 28-dic: docs/agentes/catalogo-de-mecanismos.md).
  *
  * 🔴 Candado de la orden (Plan3b): ANTES de la guarda de idempotencia y de cualquier lectura, y todo —instancia,
  * líneas y totales— con la foto leída bajo ese candado. Con `tx` (la venta de `createOrderWithItems`) el servicio no
@@ -117,7 +121,7 @@ const PRODUCTO_DE_LA_PIEZA = {
   category: { select: { name: true } },
 } satisfies Prisma.ProductSelect
 
-/** La promoción como estaba cuando la caja la vendió sin internet, o `null` si es la de hoy. El precio de lista del producto es el de hoy. */
+/** La promoción como estaba cuando la caja la vendió sin internet (o la agregó, con internet), o `null` si es la de hoy. El precio de lista del producto es el de hoy. */
 async function condicionesDeLaVenta(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -149,6 +153,7 @@ async function applyPromotionInTransaction(
   options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string },
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   const { venueId, orderId, promotionId, instanceId, selections, soldAt, deLaCola } = params
+  const agregada = deLaCola ? null : cuandoSeAgrego(params.addedAt, soldAt)
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
     throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
@@ -181,7 +186,7 @@ async function applyPromotionInTransaction(
   rechazarSiLaCuentaNoAceptaCombos(order)
 
   // Prisma lee la promoción y sus grupos en consultas aparte: si el dueño está guardando, se le espera para no mezclar dos versiones.
-  if (deLaCola) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
+  if (deLaCola || agregada) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
   const deHoy = await tx.promotion.findFirst({
     where: { id: promotionId, venueId },
     include: { groups: { include: { options: { include: { product: { select: PRODUCTO_DE_LA_PIEZA } } } } } },
@@ -189,7 +194,9 @@ async function applyPromotionInTransaction(
   if (!deHoy) {
     throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   }
-  const comoSeVendio = deLaCola ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, soldAt) : null
+  const anterior = deLaCola || agregada ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, agregada ?? soldAt) : null
+  // Con internet, una lista vieja no acuerda nada: lo que se agregó DESPUÉS del cambio va con lo de hoy, y la caja lo dice antes de cobrar.
+  const comoSeVendio = agregada && anterior?.tarde ? null : anterior
   const promotion = comoSeVendio ?? deHoy
   const archivada = promotion.status === 'ARCHIVED'
   if (promotion.status !== 'PUBLISHED' && !archivada) {
@@ -243,8 +250,12 @@ async function applyPromotionInTransaction(
   // intent offline re-aplicado — el listado del catálogo la filtraba, pero
   // aplicar era otra puerta. Misma filosofía de siempre: fuera de vigencia la
   // venta NO se rechaza; entra a precio de lista con needsReview.
-  const withinDates = (!promotion.validFrom || soldAt >= promotion.validFrom) && (!promotion.validUntil || soldAt <= promotion.validUntil)
-  const vigente = !archivada && withinDates && isWithinVenueSchedule(promotion, soldAt, venue?.timezone || DEFAULT_TIMEZONE)
+  const valia = (hora: Date) =>
+    (!promotion.validFrom || hora >= promotion.validFrom) &&
+    (!promotion.validUntil || hora <= promotion.validUntil) &&
+    isWithinVenueSchedule(promotion, hora, venue?.timezone || DEFAULT_TIMEZONE)
+  // La hora del aparato sólo puede conservar un precio: si hoy vale, vale, aunque su reloj ande mal.
+  const vigente = !archivada && (valia(soldAt) || (agregada !== null && valia(agregada)))
 
   // Fuera de vigencia: los productos entran igual, a precio de lista. 🔴 Menos lo que viene de la cola (hz:2790c379:D1): la caja sin
   // internet no sabe que terminó y YA cobró el precio de la promoción, así que ése se respeta y la hora sólo decide si queda por revisar.

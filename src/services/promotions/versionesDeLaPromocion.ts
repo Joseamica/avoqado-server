@@ -3,9 +3,11 @@
  * Editar recrea los grupos con ids nuevos, así que la venta se rechazaba («Falta elegir una opción…») con el efectivo ya en el cajón; con
  * otro precio, o archivado, quedaba debiendo. Regla general (founder, 28-dic): lo acordado conserva sus condiciones.
  *
- * Por eso, antes de editar o archivar una PUBLICADA se guarda cómo estaba, y sólo la venta de la cola la busca.
+ * Por eso, antes de editar o archivar una PUBLICADA se guarda cómo estaba. La busca la venta de la cola y, con internet, la que dice cuándo
+ * agregó el combo ([cuandoSeAgrego], hz:afea9bc6:D8).
  */
 import { Prisma } from '@prisma/client'
+import { VENTANA_DEL_CATALOGO_MS } from '@/services/mobile/precioQueVioElCliente'
 
 // ponytail: las últimas 100. Una venta más vieja que 100 ediciones se queda «por revisar» en la caja; si pasa, van en su propia tabla.
 const MAXIMO = 100
@@ -50,6 +52,15 @@ export async function guardarVersionEnTx(tx: Prisma.TransactionClient, venueId: 
   })
 }
 
+/**
+ * hz:afea9bc6:D8 · cuándo puso la caja el combo en la venta (`promotionRef.addedAt`, ISO con el reloj del aparato). Viene de afuera: vale la
+ * misma ventana que el precio que vio el cliente. Lo que no se entiende, lo más viejo o lo futuro es `null`: decide la llegada, como antes.
+ */
+export function cuandoSeAgrego(addedAt: unknown, llegada: Date): Date | null {
+  const hora = typeof addedAt === 'string' ? Date.parse(addedAt) : NaN
+  return hora >= llegada.getTime() - VENTANA_DEL_CATALOGO_MS && hora < llegada.getTime() ? new Date(hora) : null
+}
+
 const fecha = (v: unknown) => (v ? new Date(v as string) : null)
 
 function leer(json: Prisma.JsonValue): VersionAnterior[] {
@@ -63,7 +74,7 @@ function leer(json: Prisma.JsonValue): VersionAnterior[] {
 }
 
 /**
- * Con qué condiciones se vendió, para una venta de la cola. `null` = las de hoy.
+ * Con qué condiciones se vendió (o, con internet, se agregó). `null` = las de hoy.
  *
  * Los ids elegidos dicen qué versión tenía la caja (cada edición del panel los cambia). Si se vendió antes del cambio, es ésa. Si se vendió
  * después, con la lista vieja en la caja sin internet, también se respeta, y `tarde` la deja por revisar.

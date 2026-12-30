@@ -431,6 +431,87 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
     expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
   })
 
+  /**
+   * 🔴 DINERO (hz:afea9bc6:D8). CON internet: el combo ya estaba en la venta y, antes de cobrarla, terminó su hora o el dueño lo cambió. La
+   * caja dice cuándo lo agregó (`promotionRef.addedAt`); si entonces valía, se cobra lo que vio el cliente. Regla general (founder, 28-dic).
+   */
+  describe('hz:afea9bc6:D8 · CON internet, lo que ya estaba en la venta conserva su precio', () => {
+    const cobrar = (n: Negocio, p: Parameters<typeof conPromo>[0], addedAt: unknown) => {
+      const venta = conPromo(p)
+      Object.assign(venta.items[0].promotionRef, { addedAt })
+      return subir(n, { ...venta, isOfflineReplay: false, createdAtLocal: Date.now() })
+    }
+    const hace = (ms: number) => new Date(Date.now() - ms).toISOString()
+
+    it.each<[string, (n: Negocio) => ReturnType<typeof dosPorUno>]>([
+      ['terminó su hora', n => dosPorUno(n, { validUntil: new Date(Date.now() - HORA) })],
+      [
+        'el dueño le subió el precio',
+        async n => {
+          const p = await dosPorUno(n, aPrecioFijo)
+          await editar(n, p.id, { price: 40 })
+          return p
+        },
+      ],
+      [
+        'el dueño lo hizo terminar antes',
+        async n => {
+          const p = await dosPorUno(n, aPrecioFijo)
+          await editar(n, p.id, { price: 21.35, validUntil: new Date(Date.now() - 3 * HORA) })
+          return p
+        },
+      ],
+      [
+        'el dueño lo archivó',
+        async n => {
+          const p = await dosPorUno(n, aPrecioFijo)
+          await archivePromotion(n.venueId, p.id)
+          return p
+        },
+      ],
+    ])('🔴 %s con la venta ya armada: se cobra lo que vio el cliente y no queda por revisar', async (_caso, cambiar) => {
+      const n = await negocio()
+      const p = await cambiar(n)
+      const r = await cobrar(n, p, hace(2 * HORA))
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+    })
+
+    it('el reloj del aparato va atrasado y parece que todavía no empezaba, pero ahora sí vale: entra con su precio, como hoy', async () => {
+      const n = await negocio()
+      const p = await dosPorUno(n, { validFrom: new Date(Date.now() - HORA) })
+      const r = await cobrar(n, p, hace(3 * HORA))
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+    })
+
+    // `null`, un texto o una hora de más de 72 h no dicen nada; una futura es un reloj adelantado: manda la llegada, como antes.
+    it.each<[string, unknown]>([
+      ['cuando se agregó ya había terminado', () => hace(HORA / 2)],
+      ['se agregó hace más de 72 h', () => hace(73 * HORA)],
+      ['la hora no se entiende', () => 'ayer'],
+      ['la hora viene del futuro', () => new Date(Date.now() + HORA).toISOString()],
+      ['no viene (una caja anterior)', () => undefined],
+      ['no es texto', () => 1],
+    ])('no cambia · %s: precio de lista y por revisar', async (_caso, addedAt) => {
+      const n = await negocio()
+      const p = await dosPorUno(n, { validUntil: new Date(Date.now() - HORA), validFrom: new Date(Date.now() - 100 * HORA) })
+      const r = await cobrar(n, p, (addedAt as () => unknown)())
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    })
+
+    it('no cambia · se agregó DESPUÉS del cambio, con la lista vieja: el editado se rechaza y el archivado va a precio de lista', async () => {
+      const n = await negocio()
+      const editado = await dosPorUno(n, aPrecioFijo)
+      await editar(n, editado.id, { price: 40 })
+      expect((await cobrar(n, editado, new Date().toISOString())).status).toBe(400)
+      const archivado = await dosPorUno(n, aPrecioFijo)
+      await archivePromotion(n.venueId, archivado.id)
+      const r = await cobrar(n, archivado, new Date().toISOString())
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    })
+  })
+
   it('🔴 lo que ya se publicó no se borra, aunque no tenga ventas registradas: puede haber una sin subir (Codex r1 #6)', async () => {
     const n = await negocio()
     const p = await dosPorUno(n, aPrecioFijo)
