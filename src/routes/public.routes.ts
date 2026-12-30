@@ -271,8 +271,8 @@ const reservaLimit = rateLimit({
   },
 })
 // Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
-// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes que siguen sólo paran una avalancha: llevan el
-// doble de lo que hacen 25 personas en un minuto.
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. `pagoReadLimit`, `pagoLimit` y `estadoDelPagoLimit` sólo paran
+// una avalancha: llevan el doble de lo que hacen 25 personas en un minuto.
 const muchoMovimiento = {
   success: false,
   code: 'RATE_LIMIT_EXCEEDED',
@@ -280,7 +280,7 @@ const muchoMovimiento = {
 }
 // Mover la cita (hz:fdfb76ce:D1): apartar la hora nueva y confirmar. Cupo propio, con holgura para 25 personas que cambian de opinión: en el
 // de reservar, quien ya había apartado se podía quedar sin confirmar. Lo que lee la página para reservar o mover (horarios, cotización y la
-// reserva; hasta 5 lecturas por persona) sale de su propio cupo, como `portalReadLimit`.
+// reserva; unas 5 lecturas por persona, y una más por cada fecha que mira) sale de su propio cupo, como `portalReadLimit`.
 const cambioLimit = rateLimit({
   windowMs: 60_000,
   max: 120,

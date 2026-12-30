@@ -103,8 +103,8 @@ it('pagar el anticipo 12 veces en un minuto desde el WiFi del negocio entra (hz:
   expect(await desde('198.51.100.7', ...veces(12, PAGAR_ANTICIPO))).toEqual(veces(12, 200))
 })
 
-// hz:fdfb76ce:D1: los envíos de cada recorrido, contados en la página publicada el 30-dic. El más largo de cada uno: sin sesión, con ficha nueva
-// y desde «Mi cuenta». 25 personas por minuto en el mismo WiFi.
+// hz:fdfb76ce:D1: los envíos de cada recorrido, contados en la página publicada el 30-dic. Sin sesión, con ficha nueva y
+// desde «Mi cuenta», y con un código por persona: quien verifica dos contactos gasta dos de los 30 por minuto (founder, 16-nov).
 const RECORRIDOS: Record<string, (readonly ['get' | 'post' | 'delete', string])[]> = {
   'compran un paquete y entran con código': [
     ...veces(7, LEER_SU_CUENTA),
