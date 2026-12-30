@@ -113,6 +113,43 @@ export type RepartoDescuento = {
   reduccionGuardadaPorRenglon?: Record<string, number>
   /** hz:a9657299:D2: sólo DIRIGIDO a extras. Ausente = una fila de antes: su tope sigue siendo el producto. */
   extras?: ExtrasPorRenglon
+  /** hz:2eb4740a:D16: sólo la fila «Cortesía» de la terminal: lo que rebajaba a sus productos antes de regalarlos. Ausente = nada. */
+  tapado?: LoTapado
+}
+
+/**
+ * hz:2eb4740a:D16: lo que una cortesía quitó de la cuenta al darse (P5: el producto regalado no carga además su descuento). Vive en la fila
+ * de la cortesía y se va con ella: al quitarla, `reponerLoTapadoEnTx` lo regresa tal como estaba. `clienteId`: de quién era la cuenta.
+ */
+export type LoTapado = { clienteId: string | null; filas: FilaTapada[] }
+export type FilaTapada = {
+  /** El `OrderDiscount.id` de antes: dos cortesías que taparon partes de la misma fila la vuelven a armar entre las dos. */
+  id: string
+  /** `OrderItem.id` → los centavos que esta fila perdió en cada producto: lo que rebajaba a los regalados y lo que ya no le cupo en otro. */
+  renglones: Record<string, number>
+  /** El reparto completo de antes de la cortesía. */
+  reparto: RepartoDescuento
+  appliedToItemIds: string[]
+  /** Un premio o un canje de puntos recortado: sólo vuelve si su fila sigue en la cuenta (si se fue, el beneficio ya regresó a la clienta). */
+  soloSiVive?: true
+  columnas: {
+    discountId: string | null
+    type: string
+    name: string
+    nameMayBeInternal: boolean
+    value: string
+    isComp: boolean
+    compReason: string | null
+    isAutomatic: boolean
+    isManual: boolean
+    usoContado: boolean
+    usoDevueltoAlAnular: boolean
+    reason: string | null
+    reasonComment: string | null
+    appliedById: string | null
+    authorizedById: string | null
+    createdAt: string
+  }
 }
 
 /**
@@ -329,6 +366,25 @@ function extrasValidos(x: unknown): x is ExtrasPorRenglon {
   )
 }
 
+/** hz:2eb4740a:D16: lo tapado que se puede reponer. Lo mal formado se ignora (vuelve a precio lleno, como antes), nunca impide leer la cuenta. */
+function leerTapado(x: unknown): LoTapado | null {
+  const t = x as { clienteId?: unknown; filas?: unknown } | null | undefined
+  if (!t || typeof t !== 'object' || !Array.isArray(t.filas)) return null
+  const filas = t.filas.flatMap((f): FilaTapada[] => {
+    const reparto = leerReparto(f?.reparto)
+    const c = f?.columnas
+    const sirve =
+      reparto?.alcance === 'DIRIGIDO' &&
+      typeof f.id === 'string' &&
+      Array.isArray(f.appliedToItemIds) &&
+      !!f.renglones &&
+      Object.values(f.renglones).every(n => Number.isInteger(n) && (n as number) >= 0) &&
+      [c?.type, c?.name, c?.value, c?.createdAt].every(y => typeof y === 'string')
+    return sirve ? [{ ...(f as FilaTapada), reparto: reparto! }] : []
+  })
+  return filas.length > 0 ? { clienteId: typeof t.clienteId === 'string' ? t.clienteId : null, filas } : null
+}
+
 /** El contrato v1 con combinaciones coherentes, o null (la factura aplica D8). Nunca lanza. */
 export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null
@@ -394,6 +450,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   const reduccionGuardadaPorRenglon = guardadoPorRenglon ? enteros(r.reduccionGuardadaPorRenglon, guardadoPorRenglon) : null
   const basePorRenglon = guardadoPorRenglon ? enteros(r.basePorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
+  const tapado = r.tapado === undefined || r.alcance !== 'DIRIGIDO' ? null : leerTapado(r.tapado)
   return {
     v: REPARTO_VERSION,
     alcance: r.alcance,
@@ -426,6 +483,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
     ...(guardadoPorRenglon && r.conCombos === true ? { conCombos: true } : {}),
     ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
+    ...(tapado ? { tapado } : {}),
   }
 }
 
@@ -460,6 +518,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.conCombos === b.conCombos &&
     !a.extras === !b.extras &&
     igualLista(listaDeExtras(a.extras), listaDeExtras(b.extras)) &&
+    JSON.stringify(a.tapado) === JSON.stringify(b.tapado) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])

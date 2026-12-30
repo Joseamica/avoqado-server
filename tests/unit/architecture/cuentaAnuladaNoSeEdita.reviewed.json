@@ -496,6 +496,9 @@
     "categoria": "DINERO_TARDIO",
     "motivo": "Conciliación de estado de plataforma: el UPDATE exige status distinto de COMPLETED/CANCELLED/DELETED y criterio financiero de pago suficiente o plataforma aceptada a cero, además de CAS del estado. No revive anuladas ni consume beneficios."
   },
+  "services/shared/descuentoTapado.ts#reponerLoTapadoEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
   "services/shared/repartoDescuentoTx.ts#conservarDescuentoHistorico": {
     "clase": "AYUDANTE_HISTORICO"
   },

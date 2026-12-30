@@ -256,6 +256,7 @@ const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
 const RECONCILE = 'tests/integration/payments/reconcileFromPayments.atomic.integration.test.ts'
 const PAYMENT_GUARD = 'tests/unit/services/shared/paymentShiftClaim.callers.guard.test.ts'
 const REPARTO = 'tests/integration/payments/repartoDescuento.integration.test.ts'
+const QUITAR_CORTESIA = 'tests/integration/payments/quitarCortesiaRegresaDescuento.integration.test.ts'
 const ONLINE = 'tests/integration/online-ordering/lifecycle.integration.test.ts'
 const CARD = 'tests/integration/online-ordering/card.integration.test.ts'
 const proof = (file: string, mentions: string, ...titles: string[]): Proof[] => titles.map(title => ({ file, title, mentions }))
@@ -478,6 +479,15 @@ const WRITERS: Record<string, Writer> = {
       'quitar un descuento de artículo deja el renglón sin descuento y la cuenta cobra completo (móvil)',
     ),
   },
+  // hz:2eb4740a:D16: al quitar una cortesía vuelve al renglón el descuento que ella tapó; lo llaman los dos «Quitar», con la cuenta tomada.
+  'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
+      'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+    ],
+    proof: proof(QUITAR_CORTESIA, 'compItems', 'la promoción terminó y la apagaron: vuelve igual'),
+  },
   // B2c T1 (P4, P5): recorta o retira las filas dirigidas a los renglones que salen o se regalan, y devuelve su reducción de
   // impuesto a `Order.taxAmount`, con el tx y el candado de quien los toca. Llamadores: borrar y anular (T2), quitar promoción
   // (T3) y las tres cortesías (T4).
@@ -588,6 +598,7 @@ const WRITERS: Record<string, Writer> = {
     class: 'CALLER_LOCKED',
     callers: [
       'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
+      'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
     ],
     proof: [

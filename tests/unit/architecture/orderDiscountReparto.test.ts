@@ -301,6 +301,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false },'],
   },
+  // hz:2eb4740a:D16: quitar una cortesía regresa las filas que ella tapó, con su reparto; los dos «Quitar» recalculan después.
+  'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
+    clase: 'ESCRIBE',
+    marcas: ['capacidadRestante(', 'sumarUsosDeVentaEnTx(', 'noRebajarDosVecesEnTx('],
+  },
   'src/services/shared/repartoDescuentoTx.ts#recortarDescuentosDeRenglones': {
     clase: 'RECORTA',
     marcas: ['recorteDeFila(', 'refundLoyaltyForOrderDiscount(', 'refundStampRewardForOrderDiscount(', 'reduccionDeImpuestoCobrado('],
@@ -772,6 +777,10 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
     nota: 'agrega un renglón sin tocar los demás: las partes guardadas siguen dentro de su capacidad; el % de cuenta no se re-deriva aquí (límite de hoy)',
   },
   // Escaneo previo T-27: la tabla del plan no lo traía (B2 T7).
+  'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
+    clase: 'NO_INVALIDA',
+    nota: 'hz:2eb4740a:D16: devuelve al renglón el descuento propio que tapó la cortesía; sus dos llamadores (removeDiscountFromOrder, removeOrderDiscount) sincronizan o recalculan después',
+  },
   'src/services/shared/repartoDescuentoTx.ts#revertirDescuentoDelRenglon': {
     clase: 'NO_INVALIDA',
     nota: 'sólo BAJA el descuento del renglón cuyo espejo se quita (la capacidad de los demás repartos crece); sus dos llamadores (removeDiscountFromOrder, removeOrderDiscount) sincronizan o recalculan después',

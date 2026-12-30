@@ -95,6 +95,7 @@ import {
   aCentavos,
   comoJson,
   importesDeLasFilas,
+  leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
@@ -104,6 +105,7 @@ import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
 import { origenesDeRondaTardia } from './table.tpv.service'
 import {
   conservarDescuentoHistorico,
+  conLoQueBajo,
   filasDeLaOrden,
   recortarDescuentosDeRenglones,
   renglonesParaReparto,
@@ -3819,6 +3821,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
       // P5 (founder, 1-oct): lo DIRIGIDO a los renglones que se regalan —su descuento propio, un 2×1, un premio— se recorta o
       // retira con sus beneficios ANTES de marcarlos: la cortesía ya regala el renglón entero y no se le encima otro descuento.
       // hz:87f4b879:D1: los puntos que devuelve el recorte van a nombre de la sesión, como el resto de la cortesía (D5).
+      const antesDeRegalar = await filasDeLaOrden(tx, orderId)
       const recorte = await recortarDescuentosDeRenglones(tx, orderId, {
         renglones: itemsToComp.map(item => item.id),
         venueId,
@@ -3857,13 +3860,14 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
 
       // P5: la cortesía tiene su fila ESPEJO, como en «Cobrar». Sin ella vivía sólo en la cabecera y el siguiente recálculo
       // (Σ filas) la borraba. Una cortesía de $0 no gana espejo: sería una «Cortesía $0» sin renglones que nadie retira.
+      let cortesia: OrderDiscount | null = null
       if (compAmount > 0) {
         // D5: la membresía de la sesión (resuelta antes del candado); sin sesión, la del `staffId` del cuerpo, como antes.
         const otorgadaPor =
           membresiaDeLaSesion !== undefined
             ? { id: membresiaDeLaSesion }
             : await tx.staffVenue.findFirst({ where: { staffId: input.staffId, venueId }, select: { id: true } })
-        await tx.orderDiscount.create({
+        cortesia = await tx.orderDiscount.create({
           data: {
             orderId,
             type: 'COMP',
@@ -3891,6 +3895,18 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
       const filas = await filasDeLaOrden(tx, orderId)
       const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
       const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
+      // Quitar la cortesía regresa el descuento que el producto tenía, como Square (29-dic-2026, visto): docs/decisiones-de-producto/
+      // precedentes.md del workspace (hz:2eb4740a:D16). Lo que esta cortesía acaba de quitar se guarda en su fila (`reponerLoTapadoEnTx`).
+      const tapadas = conLoQueBajo(
+        recorte.tapadas,
+        antesDeRegalar,
+        sincronizado.repartos,
+        itemsToComp.map(item => item.id),
+      )
+      if (cortesia && tapadas.length > 0) {
+        const reparto = { ...leerReparto(cortesia.reparto)!, tapado: { clienteId: order.customerId, filas: tapadas } }
+        await tx.orderDiscount.update({ where: { id: cortesia.id }, data: { reparto: comoJson(reparto) } })
+      }
 
       // 🔴 MONEY: cabecera = Σ filas (con los % re-derivados), SIN tope, como `voidItems`. El total nunca queda negativo: lo topa
       // `computeStoredOrderTotal` (caso de hardware cmsetvfft…: cortesía de toda la cuenta sobre un descuento previo). Topar aquí
