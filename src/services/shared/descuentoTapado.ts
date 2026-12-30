@@ -13,7 +13,7 @@ import type { DiscountType, OrderDiscount } from '@prisma/client'
 import { noRebajarDosVecesEnTx, renglonDelEspejo } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { descuentoDeOtraClientaWhere } from './descuentoDelCliente.service'
-import { aCentavos, comoJson, leerReparto, recortarMesa, type FilaDeLaMesa } from './repartoDescuento'
+import { aCentavos, comoJson, leerReparto, loQueRebajan, recortarMesa, regresarSoloLoSuyo, type FilaDeLaMesa } from './repartoDescuento'
 import {
   catalogoDe,
   esCortesiaDeLaTerminal,
@@ -68,12 +68,20 @@ export async function reponerLoTapadoEnTx(
   const filas = await filasDeLaOrden(tx, v.orderId)
   const regalados = losRegalados(filas)
   if (!v.quitada && regalados.size === 0) return { regresaron: [], mesa: v.mesa }
-  const quedan = recortarMesa(
+  const renglones = await renglonesParaReparto(tx, v.orderId)
+  const comoSinElla = recortarMesa(
     v.mesa,
-    await renglonesParaReparto(tx, v.orderId),
+    renglones,
     regalados,
     [...regalados].map(id => ({ id, seQueda: true, discountAmount: 0 })),
   )
+  // Quitar una cortesía nunca les sube el precio a los demás productos: si lo que ya se ve les rebaja más que la mesa sin ella, eso se queda.
+  // Pasa cuando con la cortesía puesta quitaron, anularon o pusieron algo y un fijo cupo en otro producto (Codex código r4 a r6).
+  const vivas = new Map(filas.flatMap(filaDeLaMesa).map(f => [f.id, f] as const))
+  const vuelven = new Set(v.quitada ? Object.keys(leerReparto(v.quitada.reparto)!.renglones) : [])
+  const comoSeVe = regresarSoloLoSuyo(v.mesa, comoSinElla, vivas, vuelven)
+  const rebajan = (puestos: typeof comoSeVe) => loQueRebajan(renglones, filas, puestos, vuelven)
+  const quedan = rebajan(comoSeVe) > rebajan(comoSinElla) ? comoSeVe : comoSinElla
   const personas = v.mesa.flatMap(f => [f.columnas.appliedById, f.columnas.authorizedById]).filter((id): id is string => !!id)
   const membresias = new Set(
     (await tx.staffVenue.findMany({ where: { id: { in: personas } }, select: { id: true }, take: personas.length })).map(s => s.id),
@@ -118,7 +126,7 @@ export async function reponerLoTapadoEnTx(
     v.orderId,
     [...filas, ...regresaron].filter(f => renglonDelEspejo(f) !== null),
   )
-  const mesa = v.mesa.map(({ escondida: _, ...f }, i) => (quedan[i] ? f : { ...f, escondida: true as const }))
+  const mesa = v.mesa.map(({ escondida: _, ...f }, i) => (quedan[i] || vivas.has(f.id) ? f : { ...f, escondida: true as const }))
   await guardarLaMesaEnTx(tx, v.orderId, mesa)
   return { regresaron: regresaron.map(f => ({ id: f.id, name: f.name, amount: aCentavos(f.amount) / 100 })), mesa }
 }

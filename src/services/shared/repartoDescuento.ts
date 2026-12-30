@@ -1372,6 +1372,44 @@ export function recortarMesa(
   })
 }
 
+/**
+ * La otra forma de dejar la cuenta al quitar una cortesía: cada fijo se queda como se ve en los productos que esa cortesía no tapaba, y a los
+ * suyos (`vuelven`) les regresa lo que la mesa les daba, sin pasar de su importe. Un % se calcula otra vez con la cuenta, como siempre.
+ */
+export function regresarSoloLoSuyo(
+  mesa: FilaDeLaMesa[],
+  quedan: Array<FilaDeLaMesa | null>,
+  vivas: ReadonlyMap<string, FilaDeLaMesa>,
+  vuelven: ReadonlySet<string>,
+): Array<FilaDeLaMesa | null> {
+  return quedan.map((f, i) => {
+    const viva = vivas.get(mesa[i].id)
+    if (!f || (viva && f.reparto.alcance === 'CUENTA' && !esPorcentajeDeLaMesa(f))) return viva ?? f
+    if (esPorcentajeDeLaMesa(f)) return f
+    const partes = Object.fromEntries(Object.entries(viva?.reparto.renglones ?? {}).filter(([id]) => !vuelven.has(id)))
+    let amountCents = Object.values(partes).reduce((s, c) => s + c, 0)
+    for (const id of Object.keys(f.reparto.renglones).filter(x => vuelven.has(x))) {
+      partes[id] = Math.min(f.reparto.renglones[id], Math.max(0, mesa[i].amountCents - amountCents))
+      amountCents += partes[id]
+    }
+    if (Object.keys(partes).length === 0) return null
+    const extras = f.reparto.extras && { extras: { ...f.reparto.extras, ...viva?.reparto.extras } }
+    return { ...f, amountCents, appliedToItemIds: Object.keys(partes), reparto: { ...(viva ?? f).reparto, renglones: partes, ...extras } }
+  })
+}
+
+/** Lo que rebaja la cuenta con esos descuentos puestos en lugar de los suyos, con la regla ÚNICA de los recalculadores. */
+export function loQueRebajan(
+  renglones: RenglonParaReparto[],
+  filas: FilaParaReparto[],
+  puestos: Array<FilaDeLaMesa | null>,
+  vuelven: ReadonlySet<string>,
+): number {
+  const suyos = puestos.filter(f => f !== null)
+  const demas = filas.filter(f => !suyos.some(s => s.id === f.id))
+  return importesDeLasFilas(sinRegalar(renglones, suyos, vuelven), [...demas, ...suyos.map(comoFila)]).descuento
+}
+
 // ── D8: lo que no trae reparto (filas de antes de B2, cabecera de delivery). Lo consume la factura (B3a). ──────────────
 
 /** Texto para el dueño (va en «No se pudo facturar»). Sin jerga: no dice «reparto» (pedido del autor de B3a). */
