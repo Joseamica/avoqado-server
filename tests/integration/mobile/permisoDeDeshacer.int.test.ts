@@ -13,6 +13,7 @@ import { registerTableTools } from '@/mcp/tools/tables'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { borrarLasMesas, mesa4, renglon, separarRefrescoYPozole } from '@tests/__helpers__/mesaSeparada'
 
 // Sólo la sesión (el JWT) la dan las cabeceras: el puesto, el permiso, la sucursal y la mesa se resuelven de verdad.
@@ -84,11 +85,14 @@ const PUERTAS: Array<[puerta: string, pedir: (p: Pedido) => Promise<string>, sin
   ['el MCP', porElMcp, permiso => `Missing permission ${permiso}`],
 ]
 
-/** La Mesa 4 ya separada (TRIAL: sin candados de plan), de una persona con ese puesto de fábrica. */
+/** La Mesa 4 ya separada (TRIAL: sin candados de plan), de una persona con ese puesto de fábrica y su panel, que el asistente pide (hz:e255fb63:D1). */
 async function separadaPor(role: StaffRole) {
   const m = await mesa4()
   await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } })
   await prisma.staffVenue.updateMany({ where: { venueId: m.venueId, staffId: m.staffId }, data: { role } })
+  await prisma.venueRolePermission.create({
+    data: { venueId: m.venueId, role, modifiedBy: m.staffId, ...listaExacta(role, ['panel:access']) },
+  })
   return { ...m, destino: m.orderId, origen: await separarRefrescoYPozole(m) }
 }
 const cuentas = async (...ids: string[]) => {
