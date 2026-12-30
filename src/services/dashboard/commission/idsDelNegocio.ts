@@ -34,8 +34,8 @@ const MENSAJES = {
 } as const
 
 /**
- * «Sólo unas categorías» sin ninguna elegida se calculaba como regla general: comisión de TODO (hz:15ec4b14:D10). Mira lo que QUEDA;
- * un cambio que no toca las categorías pasa, para poder renombrar o apagar una regla que ya estuviera guardada así.
+ * «Sólo unas categorías» sin ninguna elegida se calculaba como regla general: comisión de TODO (hz:15ec4b14:D10). Mira lo que QUEDA y lo
+ * explica; la que manda es la base (`CommissionConfig_filtro_con_categorias`), también con dos ediciones a la vez.
  */
 export function exigirCategorias(
   datos: { filterByCategories?: boolean | null; categoryIds?: string[] | null },
@@ -44,7 +44,7 @@ export function exigirCategorias(
   if (datos.filterByCategories === undefined && datos.categoryIds === undefined) return
   const filtra = datos.filterByCategories ?? existente?.filterByCategories
   const lista = datos.categoryIds === undefined ? existente?.categoryIds : datos.categoryIds
-  if (filtra && !lista?.length) throw new BadRequestError('Elige al menos una categoría, o aplica el esquema a todas.')
+  if (filtra && !lista?.some(Boolean)) throw new BadRequestError('Elige al menos una categoría, o aplica el esquema a todas.')
 }
 
 const unicos = (ids: Array<string | null | undefined> | undefined): string[] => [

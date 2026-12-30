@@ -130,6 +130,13 @@ export async function getTierById(tierId: string, venueId: string): Promise<any>
 // ============================================
 
 /**
+ * Todos los niveles de una regla se miden igual: el avance y la meta salen del periodo y tipo del primero (`getStaffTierProgress`). Uno
+ * «Semanal» junto a uno «Mensual» pagaba con la meta equivocada (hz:15ec4b14:D21), así que el cambio de uno llega a todos.
+ */
+const mismaMedida = (configId: string, medida: { tierType?: TierType; tierPeriod?: TierPeriod }) =>
+  prisma.commissionTier.updateMany({ where: { configId }, data: medida })
+
+/**
  * Create a new commission tier
  */
 export async function createCommissionTier(configId: string, venueId: string, data: CreateCommissionTierInput): Promise<any> {
@@ -177,20 +184,25 @@ export async function createCommissionTier(configId: string, venueId: string, da
     )
   }
 
-  const tier = await prisma.commissionTier.create({
+  // Quien no dice cómo se mide toma lo de los niveles que ya tiene la regla.
+  const hermano = await prisma.commissionTier.findFirst({ where: { configId, active: true }, select: { tierType: true, tierPeriod: true } })
+  const tierType = data.tierType ?? hermano?.tierType ?? TierType.BY_AMOUNT
+  const tierPeriod = data.period ?? hermano?.tierPeriod ?? TierPeriod.MONTHLY
+  const crear = prisma.commissionTier.create({
     data: {
       configId,
       tierLevel: data.tierLevel,
       tierName: data.name,
-      tierType: data.tierType ?? TierType.BY_AMOUNT,
+      tierType,
       minThreshold: data.minThreshold,
       maxThreshold: data.maxThreshold,
       minThresholdType: data.minThresholdType ?? ThresholdType.FIXED,
       maxThresholdType: data.maxThresholdType ?? ThresholdType.FIXED,
       rate: data.rate,
-      tierPeriod: data.period ?? TierPeriod.MONTHLY,
+      tierPeriod,
     },
   })
+  const [, tier] = await prisma.$transaction([mismaMedida(configId, { tierType, tierPeriod }), crear])
 
   logger.info('Commission tier created', {
     tierId: tier.id,
@@ -350,10 +362,10 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   if (data.period !== undefined) updateData.tierPeriod = data.period
   if (data.active !== undefined) updateData.active = data.active
 
-  const tier = await prisma.commissionTier.update({
-    where: { id: tierId },
-    data: updateData,
-  })
+  const [, tier] = await prisma.$transaction([
+    mismaMedida(existing.configId, { tierType: data.tierType, tierPeriod: data.period }),
+    prisma.commissionTier.update({ where: { id: tierId }, data: updateData }),
+  ])
 
   logger.info('Commission tier updated', {
     tierId,

@@ -576,6 +576,8 @@ export async function copyCommissionConfig(
           tierType: tier.tierType,
           minThreshold: tier.minThreshold,
           maxThreshold: tier.maxThreshold,
+          minThresholdType: tier.minThresholdType,
+          maxThresholdType: tier.maxThresholdType,
           rate: tier.rate,
           tierPeriod: tier.tierPeriod,
         })),

@@ -396,7 +396,7 @@ export async function createSalesGoal(venueId: string, input: CreateSalesGoalInp
   // Check for duplicate (same staffId + period)
   const duplicate = storedGoals.find(g => g.staffId === (input.staffId || null) && g.period === input.period && g.active)
   if (duplicate) {
-    throw new BadRequestError('A goal with this staff and period already exists')
+    throw new BadRequestError('Ya hay una meta con ese periodo para esa persona o para toda la sucursal. Edítala en vez de crear otra.')
   }
 
   const now = new Date().toISOString()

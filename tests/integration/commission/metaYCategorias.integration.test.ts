@@ -85,7 +85,7 @@ describe('D10 · «sólo unas categorías» sin ninguna elegida no se guarda', (
 
   it('🔴 crear, en la sede y en la organización: 400 y no queda ningún esquema', async () => {
     for (const r of ['/configs', '/org-configs']) {
-      for (const categoryIds of [[], null, undefined]) {
+      for (const categoryIds of [[], [''], null, undefined]) {
         const res = await post(r, esquema({ filterByCategories: true, categoryIds }))
         expect({ r, categoryIds, status: res.status, message: res.body.message }).toEqual({ r, categoryIds, status: 400, message: FALTA })
       }
@@ -114,10 +114,33 @@ describe('D10 · «sólo unas categorías» sin ninguna elegida no se guarda', (
     expect((await prisma.commissionConfig.findUniqueOrThrow({ where: { id: m.configId } })).active).toBe(true)
   })
 
-  it('una regla que ya estaba guardada así se puede renombrar y apagar', async () => {
-    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [] } })
-    expect((await put(`/configs/${m.configId}`, { name: 'Otro nombre' })).status).toBe(200)
-    expect((await put(`/configs/${m.configId}`, { active: false })).status).toBe(200)
+  it('🔴 dos ediciones a la vez, cada una con la mitad, no la dejan sin categorías: lo impide la base', async () => {
+    const cat = await categoria(m)
+    for (let vuelta = 0; vuelta < 5; vuelta++) {
+      expect((await put(`/configs/${m.configId}`, { filterByCategories: false, categoryIds: [cat] })).status).toBe(200)
+      await Promise.all([put(`/configs/${m.configId}`, { filterByCategories: true }), put(`/configs/${m.configId}`, { categoryIds: [] })])
+      const quedo = await prisma.commissionConfig.findUniqueOrThrow({ where: { id: m.configId } })
+      expect(quedo.filterByCategories && quedo.categoryIds.length === 0).toBe(false)
+    }
+    await expect(
+      prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [] } }),
+    ).rejects.toThrow('CommissionConfig_filtro_con_categorias')
+  })
+})
+
+describe('D15 · 0 % es una tasa, no «sin tasa»', () => {
+  it('🔴 la excepción de 0 % se guarda y esa persona no cobra comisión', async () => {
+    const res = await post(`/configs/${m.configId}/overrides`, { staffId: m.ana, customRate: 0, effectiveFrom: '2020-01-01T00:00:00.000Z' })
+    expect([res.status, res.body.message]).toEqual([201, undefined])
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0)
+    const vacia = await post(`/configs/${m.configId}/overrides`, { staffId: m.bea, customRate: null })
+    expect([vacia.status, vacia.body.message]).toEqual([400, 'Escribe el porcentaje de esta persona o exclúyela de la comisión.'])
+  })
+
+  it('🔴 un puesto en 0 % no cobra la tasa general', async () => {
+    const { role } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana } })
+    expect((await put(`/configs/${m.configId}`, { defaultRate: 0.1, roleRates: { [role]: 0 } })).status).toBe(200)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0)
   })
 })
 
@@ -208,5 +231,26 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
     await meta(m.ana, 100, 'WEEKLY')
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2)
+  })
+
+  it('🔴 todos los niveles se miden igual: el periodo de uno llega a los demás, y la copia conserva «Meta del empleado»', async () => {
+    await nivelesHastaLaMeta('MONTHLY')
+    const niveles = (configId: string) =>
+      prisma.commissionTier.findMany({
+        where: { configId },
+        orderBy: { tierLevel: 'asc' },
+        select: { tierPeriod: true, tierType: true, minThresholdType: true, maxThresholdType: true },
+      })
+    const alto = await prisma.commissionTier.findFirstOrThrow({ where: { configId: m.configId, tierLevel: 2 } })
+    expect((await put(`/tiers/${alto.id}`, { period: 'WEEKLY' })).status).toBe(200)
+    const semanales = [
+      { tierPeriod: 'WEEKLY', tierType: 'BY_AMOUNT', minThresholdType: 'FIXED', maxThresholdType: 'STAFF_GOAL' },
+      { tierPeriod: 'WEEKLY', tierType: 'BY_AMOUNT', minThresholdType: 'STAFF_GOAL', maxThresholdType: 'FIXED' },
+    ]
+    expect(await niveles(m.configId)).toEqual(semanales)
+
+    const copia = await post(`/configs/${m.configId}/copy`, { name: 'Copia' })
+    expect(copia.status).toBe(201)
+    expect(await niveles(copia.body.id ?? copia.body.data.id)).toEqual(semanales)
   })
 })

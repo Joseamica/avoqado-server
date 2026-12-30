@@ -190,9 +190,9 @@ export async function createCommissionOverride(
     validateRate(data.customRate, 'La tasa propia de una persona')
   }
 
-  // Must have either customRate or excludeFromCommissions
-  if (!data.customRate && !data.excludeFromCommissions) {
-    throw new BadRequestError('Must provide either customRate or set excludeFromCommissions to true')
+  // 0 % sí es una tasa: con `!customRate` se rechazaba y la regla quedaba activa sin su excepción (hz:15ec4b14:D15).
+  if (data.customRate == null && !data.excludeFromCommissions) {
+    throw new BadRequestError('Escribe el porcentaje de esta persona o exclúyela de la comisión.')
   }
 
   // Check for overlapping active overrides
