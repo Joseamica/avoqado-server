@@ -229,7 +229,7 @@ describe('VentasCobrarAbandonadasJob', () => {
     expect(prismaMock.$queryRaw.mock.calls.length).toBeGreaterThan(1)
   })
 
-  it('🔴 la regla de selección: TPV, para llevar, sin mesa ni reserva, llave de Cobrar, pendiente, con productos, SIN cliente, sin cobros ni solicitudes, 24 h', async () => {
+  it('🔴 la regla de selección: TPV, para llevar, sin mesa ni reserva, llave de Cobrar, pendiente, con productos, sin cliente o «se cobra ahora», sin cobros ni solicitudes, 24 h', async () => {
     await new VentasCobrarAbandonadasJob({ modo: 'ENSAYO' }).correrAhora()
     const sql = sqlCompleto(prismaMock.$queryRaw.mock.calls[0] as unknown[])
     for (const pieza of [
@@ -242,9 +242,9 @@ describe('VentasCobrarAbandonadasJob', () => {
       `o."externalId" ~*`,
       `o.status = 'PENDING'`,
       `o."paymentStatus" = 'PENDING'`,
-      `o."customerId" IS NULL`,
+      // hz:b2fe21f7:D1: con cliente, sólo la que dice «se cobra ahora»; una vez, para la TPV y el POS.
+      `AND (o."payLater" = false OR (o."payLater" IS NULL AND o."customerId" IS NULL`,
       `"OrderCustomer"`,
-      `o."payLater" IS DISTINCT FROM true`,
       `EXISTS (SELECT 1 FROM "OrderItem"`,
       `NOT EXISTS (SELECT 1 FROM "Payment"`,
       `NOT EXISTS (SELECT 1 FROM "PaymentAllocation"`,
