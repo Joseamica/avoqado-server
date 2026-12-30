@@ -267,6 +267,65 @@ const reservaLimit = rateLimit({
     message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
   },
 })
+// Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes que siguen sólo paran una avalancha: llevan el
+// doble de lo que hacen 25 personas en un minuto.
+const muchoMovimiento = {
+  success: false,
+  code: 'RATE_LIMIT_EXCEEDED',
+  message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
+}
+// Abrir la liga.
+const pagoReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// Preparar el pago (la página lo repite con cada dígito del importe y de la propina: hasta 12 por persona), pagar y pedir el recibo.
+const pagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 600,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// «¿Cómo va mi pago?»: la página pregunta cada 2 s, hasta 30 veces. Aparte, para que quien espera su SPEI no le quite a otro el abrir su liga.
+const estadoDelPagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 1800,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// 🔴 Quien prueba tarjetas robadas: en las rutas donde viaja una tarjeta cuenta SÓLO lo que no se cobró, con un cupo para todas. 50 en 10
+// minutos son los mismos 5 por minuto de `writeLimit`. Un pago bueno ocupa un lugar mientras el banco contesta y luego lo regresa; lo que este
+// mismo tope frenó también, para no alargarle el castigo a toda la red. Mercado Pago contesta 201 aunque el banco diga que no: el controlador lo
+// marca en `sinCobrar`. SPEI y OXXO no llevan tarjeta. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
+const tarjetasSinCobrarLimit = rateLimit({
+  windowMs: 10 * 60_000,
+  max: 50,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => (res.statusCode < 400 && !res.locals.sinCobrar) || res.statusCode === 429,
+  skip: req => /\/mp-pay\/?$/i.test(req.path) && !req.body?.token && ['oxxo', 'clabe'].includes(req.body?.paymentMethodId),
+  message: { ...muchoMovimiento, message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.' },
+})
+// Cada recibo manda un WhatsApp o un correo a donde diga quien pagó: el tope es por PAGO, para que uno solo no sirva para mandar muchos.
+const reciboLimit = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  keyGenerator: req => req.body.sessionId,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ...muchoMovimiento, message: 'Ya pediste varios recibos de este pago. Espera un minuto y vuelve a intentar.' },
+})
 const authLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // El actualizador del POS: cada aparato pregunta al abrir y al volver la red; 120 por minuto por visitante.
 const posAppVersionLimit = rateLimit({
@@ -678,16 +737,27 @@ router.post(
 
 // ---- Public Payment Link Routes (unauthenticated) ----
 
-router.get('/payment-links/:shortCode', readLimit, validateRequest(publicShortCodeSchema), paymentLinkPublicController.resolvePaymentLink)
+router.get(
+  '/payment-links/:shortCode',
+  pagoReadLimit,
+  validateRequest(publicShortCodeSchema),
+  paymentLinkPublicController.resolvePaymentLink,
+)
 
-router.post('/payment-links/:shortCode/checkout', writeLimit, validateRequest(plCheckoutSchema), paymentLinkPublicController.createCheckout)
+router.post(
+  '/payment-links/:shortCode/checkout',
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  validateRequest(plCheckoutSchema),
+  paymentLinkPublicController.createCheckout,
+)
 
 // Stripe Connect hosted-checkout flow. Returns a redirect URL the public
 // checkout site sends the customer to — application_fee_amount (Avoqado's
 // margin) is automatically applied based on the merchant's platformFeeBps.
 router.post(
   '/payment-links/:shortCode/stripe-checkout',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicStripeCheckoutSchema),
   paymentLinkPublicController.createStripeCheckout,
 )
@@ -696,7 +766,7 @@ router.post(
 // via embedded Stripe Elements. Returns clientSecret to confirm on the frontend.
 router.post(
   '/payment-links/:shortCode/payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicStripePaymentIntentSchema),
   paymentLinkPublicController.createStripePaymentIntent,
 )
@@ -704,7 +774,7 @@ router.post(
 // Mercado Pago Bricks (inline) flow — customer stays on pay.avoqado.io and pays
 // via embedded MP Brick (analog of Stripe Elements). Returns publicKey +
 // sessionId so the frontend SDK can initialize and tokenize the card in-iframe.
-router.post('/payment-links/:shortCode/mp-payment-intent', writeLimit, paymentLinkPublicController.createMercadoPagoPaymentIntent)
+router.post('/payment-links/:shortCode/mp-payment-intent', pagoLimit, paymentLinkPublicController.createMercadoPagoPaymentIntent)
 
 // hz:3e3883b6:D5: si la revisión no pasa, el pago ni salió. Se dice con el código que la página entiende, para que deje corregirlo.
 const datosDelPagoConMp = (schema: Parameters<typeof validateRequest>[0]): RequestHandler => {
@@ -721,31 +791,40 @@ const datosDelPagoConMp = (schema: Parameters<typeof validateRequest>[0]): Reque
 // and creates the MP payment with application_fee on the seller's account.
 router.post(
   '/payment-links/:shortCode/mp-pay',
-  writeLimit,
+  pagoLimit,
+  tarjetasSinCobrarLimit,
   datosDelPagoConMp(paymentLinkMpPaySchema),
   paymentLinkPublicController.executeMercadoPagoPayment,
 )
 
-router.post('/payment-links/:shortCode/charge', writeLimit, validateRequest(publicChargeSchema), paymentLinkPublicController.completeCharge)
+router.post(
+  '/payment-links/:shortCode/charge',
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  validateRequest(publicChargeSchema),
+  paymentLinkPublicController.completeCharge,
+)
 
 router.get(
   '/payment-links/:shortCode/session/:sessionId',
-  readLimit,
+  estadoDelPagoLimit,
   validateRequest(publicSessionSchema),
   paymentLinkPublicController.getSessionStatus,
 )
 
 router.post(
   '/payment-links/:shortCode/send-receipt-whatsapp',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicSendReceiptWhatsappSchema),
+  reciboLimit,
   paymentLinkPublicController.sendReceiptWhatsapp,
 )
 
 router.post(
   '/payment-links/:shortCode/send-receipt-email',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicSendReceiptEmailSchema),
+  reciboLimit,
   paymentLinkPublicController.sendReceiptEmail,
 )
 
@@ -753,7 +832,12 @@ router.post(
 // Powers the embeddable checkout widget. Charges go directly to a venue's
 // connected processor with a host/customer-provided amount — no payment link.
 
-router.get('/venues/:venueSlug/checkout-info', readLimit, validateRequest(venueCheckoutInfoSchema), venueCheckoutController.getCheckoutInfo)
+router.get(
+  '/venues/:venueSlug/checkout-info',
+  pagoReadLimit,
+  validateRequest(venueCheckoutInfoSchema),
+  venueCheckoutController.getCheckoutInfo,
+)
 
 // ==========================================
 // CREDENCIAL DE CLIENTE — Apple Wallet
@@ -793,28 +877,29 @@ router.get('/venues/:venueSlug/stamp-card', readLimit, requireWalletPlan, wallet
 
 router.post(
   '/venues/:venueSlug/checkout/payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(venueStripeIntentSchema),
   venueCheckoutController.createStripePaymentIntent,
 )
 
 router.post(
   '/venues/:venueSlug/checkout/mp-payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(venueMpIntentSchema),
   venueCheckoutController.createMercadoPagoPaymentIntent,
 )
 
 router.post(
   '/venues/:venueSlug/checkout/mp-pay',
-  writeLimit,
+  pagoLimit,
+  tarjetasSinCobrarLimit,
   datosDelPagoConMp(venueMpPaySchema),
   venueCheckoutController.executeMercadoPagoPayment,
 )
 
 router.get(
   '/venues/:venueSlug/checkout/session/:sessionId',
-  readLimit,
+  estadoDelPagoLimit,
   validateRequest(venueCheckoutSessionSchema),
   venueCheckoutController.getSessionStatus,
 )

@@ -372,12 +372,14 @@ async function totalDeItemsResueltos(
  *   descuento: es lo que la página muestra como «ya no está disponible».
  * - Abierta con un descuento que no cabe en lo escrito → 400 (nunca se cobra completo en silencio).
  * - `expectedTotal` (el total que mostró la página) distinto, en centavos → 409 con el desglose nuevo, sin cobrar.
+ * - Sólo pesos: una liga en otra moneda → 400.
  * - `minimoNeto` (pesos): con descuento efectivo, el neto solo, sin propina, debe alcanzar el mínimo del procesador.
  *   Sin descuento, cada camino valida el total exactamente como antes.
  */
 export async function cobroDeLiga(
   link: {
     venueId: string
+    currency: string
     purpose: string
     amountType: string
     amount: Prisma.Decimal | number | null
@@ -394,6 +396,9 @@ export async function cobroDeLiga(
   total: number
   fotoParaSesion: { foto: DescuentoDeLiga; descuento: number; base: number } | null
 }> {
+  // hz:37752219:D8: ya no se crean, pero una vieja en dólares se cobraba por el mismo número en pesos.
+  if (link.currency !== 'MXN')
+    throw new BadRequestError('Esta liga no está en pesos y no se puede pagar. Pídele al negocio una liga nueva.')
   const esPaquete = link.purpose === 'ITEM' && link.items.length > 0
   let base: number
   if (esPaquete) {

@@ -1379,7 +1379,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago": {
-      "sha256": "3f9c1360bdbf021b8eb6dea3e85a41f8db82217bcc70081dd54ea9c5a427ce64",
+      "sha256": "540b0711bface9b2a5512a7c31847371f5d682f52403ce8221c771122c1fc770",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",

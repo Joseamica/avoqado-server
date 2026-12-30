@@ -58,6 +58,8 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
     const data = await venueCheckoutService.executeMercadoPagoPaymentForVenue(venueSlug, sessionId, payInput)
     // Igual que en una liga: con el estado completo, la página no vuelve a preguntar lo que ya se le puede decir.
     const session = await venueCheckoutService.getVenueCheckoutSessionStatus(venueSlug, sessionId).catch(() => undefined)
+    // Para `tarjetasSinCobrarLimit`: el 201 no dice que no se cobró. A veces sólo lo sabe la sesión (el aviso del rechazo llegó antes que esta respuesta).
+    res.locals.sinCobrar = !!session?.errorCode || ['rejected', 'cancelled'].includes(data.status)
     res.status(201).json({ success: true, data: { ...data, session } })
   } catch (error: any) {
     logger.error('Error executing MP payment for venue checkout:', error)

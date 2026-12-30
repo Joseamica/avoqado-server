@@ -22,7 +22,7 @@ describe.each([
 ])('mp-pay · %s', (_n, pagar, servicio) => {
   async function responder(error?: unknown) {
     if (error) servicio.mockRejectedValue(error)
-    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const res: any = { locals: {}, status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
     await pagar({ params: { shortCode: 'abc12345', venueSlug: 'centro' }, body: { sessionId: 'cs-1' } } as any, res)
     return { status: res.status.mock.calls[0][0], body: res.json.mock.calls[0][0] }
   }
