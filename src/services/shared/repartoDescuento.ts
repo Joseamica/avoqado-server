@@ -115,6 +115,12 @@ export type RepartoDescuento = {
   extras?: ExtrasPorRenglon
   /** hz:2eb4740a:D16: sólo la fila «Cortesía» de la terminal: lo que rebajaba a sus productos antes de regalarlos. Ausente = nada. */
   tapado?: LoTapado
+  /**
+   * hz:2eb4740a:D16: sólo un fijo, mientras la cuenta tenga una cortesía de la terminal: lo que la fila daba antes de la primera. Un fijo que
+   * perdió lugar no lo recupera solo; al quitar una cortesía se calcula otra vez desde aquí (como el `tope` de D15), no desde lo último que
+   * cupo: si no, con dos cortesías el resultado dependía del orden. Ningún recálculo lo usa ni lo cambia.
+   */
+  deLaMesa?: { importe: number; renglones: Record<string, number>; extras?: ExtrasPorRenglon }
 }
 
 /**
@@ -125,7 +131,7 @@ export type LoTapado = { clienteId: string | null; filas: FilaTapada[] }
 export type FilaTapada = {
   /** El `OrderDiscount.id` de antes: dos cortesías que taparon partes de la misma fila la vuelven a armar entre las dos. */
   id: string
-  /** `OrderItem.id` → los centavos que esta fila perdió en cada producto: lo que rebajaba a los regalados y lo que ya no le cupo en otro. */
+  /** `OrderItem.id` → los centavos que esta fila les rebajaba a los productos regalados. */
   renglones: Record<string, number>
   /** El reparto completo de antes de la cortesía. */
   reparto: RepartoDescuento
@@ -451,6 +457,8 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   const basePorRenglon = guardadoPorRenglon ? enteros(r.basePorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
   const tapado = r.tapado === undefined || r.alcance !== 'DIRIGIDO' ? null : leerTapado(r.tapado)
+  const mesa = r.deLaMesa as RepartoDescuento['deLaMesa']
+  const deLaMesa = mesa && Number.isInteger(mesa.importe) ? enteros(mesa.renglones) : null
   return {
     v: REPARTO_VERSION,
     alcance: r.alcance,
@@ -484,6 +492,9 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(guardadoPorRenglon && r.conCombos === true ? { conCombos: true } : {}),
     ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
     ...(tapado ? { tapado } : {}),
+    ...(deLaMesa
+      ? { deLaMesa: { importe: mesa!.importe, renglones: deLaMesa, ...(extrasValidos(mesa!.extras) ? { extras: mesa!.extras } : {}) } }
+      : {}),
   }
 }
 
@@ -518,7 +529,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.conCombos === b.conCombos &&
     !a.extras === !b.extras &&
     igualLista(listaDeExtras(a.extras), listaDeExtras(b.extras)) &&
-    JSON.stringify(a.tapado) === JSON.stringify(b.tapado) &&
+    JSON.stringify([a.tapado, a.deLaMesa]) === JSON.stringify([b.tapado, b.deLaMesa]) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])

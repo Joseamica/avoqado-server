@@ -3,17 +3,49 @@
  * como estaba, sin pedir otra autorización y aunque la promoción ya haya terminado: lo que la mesa ya tenía se respeta (como Square, visto el
  * 29-dic-2026). Antes el producto se cobraba a precio lleno sin avisar.
  *
- * Lo tapado lo guarda `compItems` en la fila de la cortesía (`reparto.tapado`). Los dos «Quitar» (la terminal, `removeDiscountFromOrder`, y la
- * tableta, `removeOrderDiscountInTransaction`) llaman a estas dos funciones en su transacción, con la cuenta tomada.
+ * Lo tapado lo guarda `compItems` en la fila de la cortesía (`reparto.tapado`), y lo que daba cada fijo antes de la primera, en su propia fila
+ * (`recordarLoDeLaMesaEnTx`). Los dos «Quitar» (la terminal, `removeDiscountFromOrder`, y la tableta, `removeOrderDiscountInTransaction`)
+ * llaman a `tomarLoTapadoEnTx` y `reponerLoTapadoEnTx` en su transacción, con la cuenta tomada. Con varias cortesías, quitar una deja la
+ * cuenta como si ésa nunca se hubiera dado, en cualquier orden.
  */
 import { Prisma } from '@prisma/client'
 import type { DiscountType, OrderDiscount } from '@prisma/client'
 import { noRebajarDosVecesEnTx, renglonDelEspejo } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { descuentoDeOtraClientaWhere } from './descuentoDelCliente.service'
-import { capacidadRestante, comoJson, leerReparto, type LoTapado, type RepartoDescuento } from './repartoDescuento'
+import {
+  aCentavos,
+  capacidadRestante,
+  comoJson,
+  leerReparto,
+  seRecalculaComoPorcentajeDeCuenta,
+  seRecalculaDentroDeSuAmbito,
+  type LoTapado,
+  type RepartoDescuento,
+} from './repartoDescuento'
 import { filasDeLaOrden, renglonesParaReparto } from './repartoDescuentoTx'
 import { sumarUsosDeVentaEnTx, tomarFilas } from './usoDelDescuento'
+
+/** La cortesía de la terminal que sigue en la cuenta. */
+const esCortesia = (f: Pick<OrderDiscount, 'isComp' | 'type' | 'reparto'>) =>
+  f.isComp && f.type === 'COMP' && !!leerReparto(f.reparto)?.espejo
+
+/**
+ * ANTES del recorte de una cortesía: cada descuento fijo anota lo que da (`deLaMesa`). Al regalar un producto, un % con tope se recarga en los
+ * demás y a un fijo de otro ya no le cabe todo o se reparte distinto (Codex plan r1 #1, código r1 #2 y #3). Si ya hay una cortesía, vale lo
+ * anotado con la primera. No la lleva la parte de una cuenta separada (T-S: guarda lo suyo), ni un % que se calcula solo.
+ */
+export async function recordarLoDeLaMesaEnTx(tx: TxConReintento, orderId: string): Promise<void> {
+  const filas = await filasDeLaOrden(tx, orderId)
+  const hayOtra = filas.some(esCortesia)
+  for (const f of filas) {
+    const r = leerReparto(f.reparto)
+    if (!r || r.espejo || f.aplicacionId || (hayOtra && r.deLaMesa)) continue
+    if (seRecalculaDentroDeSuAmbito(f) || seRecalculaComoPorcentajeDeCuenta(f)) continue
+    const deLaMesa = { importe: aCentavos(f.amount), renglones: r.renglones, ...(r.extras ? { extras: r.extras } : {}) }
+    await tx.orderDiscount.update({ where: { id: f.id }, data: { reparto: comoJson({ ...r, deLaMesa }) } })
+  }
+}
 
 /**
  * ANTES de escribir filas de la cuenta (Order → Discount → filas, el orden de `usoDelDescuento.ts`): toma los descuentos del catálogo que van
@@ -44,9 +76,19 @@ export async function reponerLoTapadoEnTx(
     await tx.orderDiscount.update({ where: { id: f.id }, data: { reparto: comoJson(nuevo) } })
   }
 
-  const cortesia = leerReparto(v.quitada.reparto)
-  if (!cortesia?.tapado) return []
-  const { tapado } = cortesia
+  if (!esCortesia(v.quitada)) return []
+  const { tapado } = leerReparto(v.quitada.reparto)!
+  const regresaron = tapado ? await regresarFilasEnTx(tx, { ...v, filas, tapado }) : []
+  await volverALoDeLaMesaEnTx(tx, v.orderId, filas.some(esCortesia))
+  return regresaron.map(f => ({ id: f.id, name: f.name, amount: Number(f.amount) }))
+}
+
+/** Las filas que la cortesía tapó: la que sigue en la cuenta recupera a sus productos; la que ya no está vuelve con su `id` y su hora. */
+async function regresarFilasEnTx(
+  tx: TxConReintento,
+  v: { venueId: string; orderId: string; enCatalogo: Set<string>; quien?: string | null; filas: OrderDiscount[]; tapado: LoTapado },
+): Promise<OrderDiscount[]> {
+  const { filas, tapado } = v
   const catalogoDe = (f: { discountId: string | null; reparto: unknown }) => f.discountId ?? leerReparto(f.reparto)?.descuentoId ?? null
   const ajenos = await deLaClientaQueSalioEnTx(tx, v.venueId, v.orderId, tapado)
   const personas = tapado.filas.flatMap(t => [t.columnas.appliedById, t.columnas.authorizedById]).filter((id): id is string => !!id)
@@ -64,21 +106,16 @@ export async function reponerLoTapadoEnTx(
     const viva = filas.find(f => f.id === t.id)
     if (!viva && t.soloSiVive) continue
     if (c.discountId && ajenos.has(c.discountId) && !c.isManual && !(c.isAutomatic && t.reparto.espejo)) continue
-    // El mismo descuento se volvió a poner después de la cortesía: el nuevo ya le toca a estos productos.
-    const otraVez = filas.some(f => {
-      const r = leerReparto(f.reparto)
-      if (f.id === t.id || !r || r.espejo || f.createdAt <= v.quitada.createdAt) return false
-      const suyo = catalogoDe(f)
-      return suyo !== null && suyo === catalogoDe({ discountId: c.discountId, reparto: t.reparto }) && !(t.reparto.espejo && r.ambito)
-    })
-    if (otraVez) continue
+    // Un descuento va una sola vez por cuenta («Este descuento ya está en la cuenta»): si lo volvieron a poner, o ya volvió con otra cortesía,
+    // manda el que está (Codex código r1 #1). El de un solo producto sí vuelve: lo cuida `noRebajarDosVecesEnTx`.
+    const suyo = catalogoDe({ discountId: c.discountId, reparto: t.reparto })
+    const yaEsta = (f: OrderDiscount) => f.id !== t.id && leerReparto(f.reparto)?.espejo === false && catalogoDe(f) === suyo
+    if (!t.reparto.espejo && suyo !== null && filas.some(yaEsta)) continue
 
-    // Lo de un producto regalado, hasta lo que le quepa. Lo que la fila perdió en otro producto (`conLoQueBajo`) vuelve sólo si ella sigue
-    // en la cuenta, y lo topa el recálculo de quien llama, con los % ya repartidos otra vez.
     const partes = Object.fromEntries(
       Object.entries(t.renglones)
-        .filter(([id]) => cabe.has(id) && (id in cortesia.renglones || viva))
-        .map(([id, cents]) => [id, id in cortesia.renglones ? Math.min(cents, Math.max(0, cabe.get(id)!)) : cents] as const),
+        .filter(([id]) => cabe.has(id))
+        .map(([id, cents]) => [id, Math.min(cents, Math.max(0, cabe.get(id)!))] as const),
     )
     const ids = Object.keys(partes)
     if (ids.length === 0) continue
@@ -148,7 +185,29 @@ export async function reponerLoTapadoEnTx(
     v.orderId,
     [...filas, ...regresaron].filter(f => renglonDelEspejo(f) !== null),
   )
-  return regresaron.map(f => ({ id: f.id, name: f.name, amount: Number(f.amount) }))
+  return regresaron
+}
+
+/**
+ * Al dar y al quitar una cortesía, ANTES del recálculo: cada fijo vuelve a lo que daba antes de la primera, en lo que hoy no es cortesía, y el
+ * recálculo lo baja a lo que quepa. Sin más cortesías, se olvida.
+ */
+export async function volverALoDeLaMesaEnTx(tx: TxConReintento, orderId: string, quedaOtra: boolean): Promise<void> {
+  const seCobran = new Set((await renglonesParaReparto(tx, orderId)).filter(x => !x.isCortesia).map(x => x.id))
+  for (const f of await filasDeLaOrden(tx, orderId)) {
+    const { deLaMesa, ...r } = leerReparto(f.reparto) ?? ({} as RepartoDescuento)
+    if (!deLaMesa || f.aplicacionId) continue // separada mientras tanto: guarda lo suyo (T-S)
+    const siguen = <T>(mapa: Record<string, T>) => Object.fromEntries(Object.entries(mapa).filter(([id]) => seCobran.has(id)))
+    // Uno de toda la cuenta no va a productos: conserva su importe y el recálculo lo reparte.
+    const renglones = r.alcance === 'CUENTA' ? deLaMesa.renglones : siguen(deLaMesa.renglones)
+    const suma = (mapa: Record<string, number>) => Object.values(mapa).reduce((s, c) => s + c, 0)
+    const importe = deLaMesa.importe - suma(deLaMesa.renglones) + suma(renglones)
+    const reparto = { ...r, renglones, ...(deLaMesa.extras ? { extras: siguen(deLaMesa.extras) } : {}), ...(quedaOtra ? { deLaMesa } : {}) }
+    await tx.orderDiscount.update({
+      where: { id: f.id },
+      data: { amount: new Prisma.Decimal(importe).div(100), reparto: comoJson(reparto) },
+    })
+  }
 }
 
 /** Si la cuenta cambió de clienta, los descuentos que sólo eran de la que salió (la regla de `descuentosDeOtraClientaPorQuitar`). */

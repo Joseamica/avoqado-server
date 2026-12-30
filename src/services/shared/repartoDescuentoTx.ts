@@ -387,39 +387,6 @@ function taparFila(fila: Prisma.OrderDiscountGetPayload<object>, regalados: stri
   ]
 }
 
-/**
- * hz:2eb4740a:D16 (Codex plan r1 #1): al regalar un producto, un % con tope se recarga en los demás y a un fijo de otro producto ya no le cabe
- * todo; baja y nunca sube solo (`guardaLoQueCabe`). Lo que perdió también vuelve al quitar la cortesía; el recálculo lo topa a lo que quepa.
- */
-export function conLoQueBajo(
-  tapadas: FilaTapada[],
-  antes: Awaited<ReturnType<typeof filasDeLaOrden>>,
-  despues: ReadonlyMap<string, RepartoDescuento>,
-  regalados: string[],
-): FilaTapada[] {
-  const todas = [...tapadas]
-  for (const fila of antes) {
-    const [tenia, quedo] = [leerReparto(fila.reparto), despues.get(fila.id)]
-    if (!tenia?.guardaLoQueCabe || !quedo) continue
-    const cambio = Object.entries(tenia.renglones)
-      .filter(([id]) => !regalados.includes(id))
-      .map(([id, c]) => [id, c - (quedo.renglones[id] ?? 0)] as const)
-    // Lo que sólo se movió entre sus productos no se perdió.
-    let perdido = cambio.reduce((s, [, c]) => s + c, 0)
-    const renglones: Record<string, number> = {}
-    for (const [id, c] of cambio) {
-      const suyo = Math.min(Math.max(0, c), Math.max(0, perdido))
-      if (suyo > 0) renglones[id] = suyo
-      perdido -= suyo
-    }
-    if (Object.keys(renglones).length === 0) continue
-    const i = todas.findIndex(t => t.id === fila.id)
-    if (i >= 0) todas[i] = { ...todas[i], renglones: { ...todas[i].renglones, ...renglones } }
-    else todas.push(...taparFila(fila, [], false).map(t => ({ ...t, renglones })))
-  }
-  return todas
-}
-
 export type ResultadoDeRecorte = {
   recortadoPesos: number
   impuestoDevuelto: Prisma.Decimal
