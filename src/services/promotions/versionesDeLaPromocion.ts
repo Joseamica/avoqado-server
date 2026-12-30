@@ -73,23 +73,25 @@ function leer(json: Prisma.JsonValue): VersionAnterior[] {
   }))
 }
 
+/** ¿Lo que eligió la caja sale de estos grupos? Cada edición del panel cambia sus ids: así se sabe qué versión tenía. */
+export const loElegidoEsDe = (grupos: Condiciones['groups'], elegidas: Array<{ groupId: string; optionId: string }>) =>
+  grupos.every(g => elegidas.some(e => e.groupId === g.id && g.options.some(o => o.id === e.optionId)))
+
 /**
  * Con qué condiciones se vendió (o, con internet, se agregó). `null` = las de hoy.
  *
- * Los ids elegidos dicen qué versión tenía la caja (cada edición del panel los cambia). Si se vendió antes del cambio, es ésa. Si se vendió
- * después, con la lista vieja en la caja sin internet, también se respeta, y `tarde` la deja por revisar.
+ * Los ids elegidos dicen qué versión tenía la caja. Si se vendió antes del cambio, es ésa. Si se vendió después, con la lista vieja en la
+ * caja, también es ésa, y `tarde` la deja por revisar. Con internet, quien llama decide si todavía se respeta.
  */
 export function versionConQueSeVendio(
   promocion: { status: string; versionesAnteriores: Prisma.JsonValue; groups: Condiciones['groups'] },
   elegidas: Array<{ groupId: string; optionId: string }>,
   soldAt: Date,
 ): (VersionAnterior & { tarde: boolean }) | null {
-  const trae = (grupos: Condiciones['groups']) =>
-    grupos.every(g => elegidas.some(e => e.groupId === g.id && g.options.some(o => o.id === e.optionId)))
-  const suyas = leer(promocion.versionesAnteriores).filter(v => trae(v.groups))
+  const suyas = leer(promocion.versionesAnteriores).filter(v => loElegidoEsDe(v.groups, elegidas))
   const deEntonces = suyas.find(v => v.hasta > soldAt)
   if (deEntonces) return { ...deEntonces, tarde: false }
-  if (promocion.status === 'PUBLISHED' && trae(promocion.groups)) return null
+  if (promocion.status === 'PUBLISHED' && loElegidoEsDe(promocion.groups, elegidas)) return null
   const ultima = suyas.at(-1)
   return ultima ? { ...ultima, tarde: true } : null
 }

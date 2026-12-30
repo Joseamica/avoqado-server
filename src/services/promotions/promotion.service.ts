@@ -6,7 +6,8 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
 import { resolvePromotionLines, type PromotionOptionSnapshot } from './resolvePromotionLines'
-import { cuandoSeAgrego, versionConQueSeVendio } from './versionesDeLaPromocion'
+import { cuandoSeAgrego, loElegidoEsDe, versionConQueSeVendio } from './versionesDeLaPromocion'
+import { VENTANA_DEL_CATALOGO_MS } from '@/services/mobile/precioQueVioElCliente'
 import { leerModifierIds, revisarExtrasDeLaPieza, type ExtraCobrado, type ExtraDelVenue, type GrupoDeLaPieza } from './extrasDeLaPieza'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '@/services/online-ordering/card/guards'
@@ -63,7 +64,8 @@ export interface ApplyPromotionParams {
  * (`deLaCola`) entra con las condiciones con que se vendió, aunque ya la hayan
  * editado o archivado: `versionesDeLaPromocion.ts`. Con internet, la que ya
  * estaba en la venta cuando terminó o cambió conserva las suyas (`addedAt`;
- * regla general, founder 28-dic: docs/agentes/catalogo-de-mecanismos.md).
+ * regla general, founder 28-dic: docs/agentes/catalogo-de-mecanismos.md), y
+ * la que se agregó con la lista vieja, las que enseñó la caja, hasta 72 h.
  *
  * 🔴 Candado de la orden (Plan3b): ANTES de la guarda de idempotencia y de cualquier lectura, y todo —instancia,
  * líneas y totales— con la foto leída bajo ese candado. Con `tx` (la venta de `createOrderWithItems`) el servicio no
@@ -195,8 +197,28 @@ async function applyPromotionInTransaction(
     throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   }
   const anterior = deLaCola || agregada ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, agregada ?? soldAt) : null
-  // Con internet, una lista vieja no acuerda nada: lo que se agregó DESPUÉS del cambio va con lo de hoy, y la caja lo dice antes de cobrar.
-  const comoSeVendio = agregada && anterior?.tarde ? null : anterior
+  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  // Vigencia = FECHAS (validFrom/validUntil) ∧ horario (días/horas). El check
+  // de fechas faltaba (audit max 2026-08-13): una promo vencida pero aún
+  // PUBLISHED se aplicaba a precio de promo desde un catálogo cacheado o un
+  // intent offline re-aplicado — el listado del catálogo la filtraba, pero
+  // aplicar era otra puerta. Misma filosofía de siempre: fuera de vigencia la
+  // venta NO se rechaza; entra a precio de lista con needsReview.
+  const valia = (p: Pick<typeof deHoy, 'validFrom' | 'validUntil' | 'daysOfWeek' | 'timeFrom' | 'timeUntil'>, hora: Date) =>
+    (!p.validFrom || hora >= p.validFrom) &&
+    (!p.validUntil || hora <= p.validUntil) &&
+    isWithinVenueSchedule(p, hora, venue?.timezone || DEFAULT_TIMEZONE)
+  // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando se agregó y fue real en las últimas 72 h, aunque el dueño ya la
+  // hubiera cambiado. La misma regla que un producto suelto (founder, 17-oct: `precioQueVioElCliente.ts`).
+  const acordada =
+    agregada !== null &&
+    anterior !== null &&
+    valia(anterior, agregada) &&
+    anterior.hasta.getTime() >= soldAt.getTime() - VENTANA_DEL_CATALOGO_MS
+  // Si no, manda la de hoy. Y si la de hoy ya no trae lo que se eligió, la vieja sólo dice qué productos son, a precio de lista: la venta no se
+  // rechaza con el dinero en la mano.
+  const mandaLaDeHoy = agregada !== null && !acordada && deHoy.status === 'PUBLISHED' && loElegidoEsDe(deHoy.groups, selections)
+  const comoSeVendio = mandaLaDeHoy ? null : anterior
   const promotion = comoSeVendio ?? deHoy
   const archivada = promotion.status === 'ARCHIVED'
   if (promotion.status !== 'PUBLISHED' && !archivada) {
@@ -243,19 +265,9 @@ async function applyPromotionInTransaction(
     })
   }
 
-  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  // Vigencia = FECHAS (validFrom/validUntil) ∧ horario (días/horas). El check
-  // de fechas faltaba (audit max 2026-08-13): una promo vencida pero aún
-  // PUBLISHED se aplicaba a precio de promo desde un catálogo cacheado o un
-  // intent offline re-aplicado — el listado del catálogo la filtraba, pero
-  // aplicar era otra puerta. Misma filosofía de siempre: fuera de vigencia la
-  // venta NO se rechaza; entra a precio de lista con needsReview.
-  const valia = (hora: Date) =>
-    (!promotion.validFrom || hora >= promotion.validFrom) &&
-    (!promotion.validUntil || hora <= promotion.validUntil) &&
-    isWithinVenueSchedule(promotion, hora, venue?.timezone || DEFAULT_TIMEZONE)
   // La hora del aparato sólo puede conservar un precio: si hoy vale, vale, aunque su reloj ande mal.
-  const vigente = !archivada && (valia(soldAt) || (agregada !== null && valia(agregada)))
+  const vigente =
+    !archivada && (agregada && comoSeVendio ? acordada : valia(promotion, soldAt) || (agregada !== null && valia(promotion, agregada)))
 
   // Fuera de vigencia: los productos entran igual, a precio de lista. 🔴 Menos lo que viene de la cola (hz:2790c379:D1): la caja sin
   // internet no sabe que terminó y YA cobró el precio de la promoción, así que ése se respeta y la hora sólo decide si queda por revisar.
@@ -339,7 +351,7 @@ async function applyPromotionInTransaction(
         : 'La promoción no estaba en vigencia al momento de la venta'
   const razones = [
     ...(porQueRevisar
-      ? [`${porQueRevisar}${deLaCola ? ': se respetó el precio que tenía en la caja' : ': entró a precio de lista'}.`]
+      ? [`${porQueRevisar}${deLaCola || vigente ? ': se respetó el precio que tenía en la caja' : ': entró a precio de lista'}.`]
       : []),
     ...problemasDeExtras,
   ]

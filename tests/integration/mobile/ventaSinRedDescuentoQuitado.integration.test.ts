@@ -500,15 +500,56 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
       expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
     })
 
-    it('no cambia · se agregó DESPUÉS del cambio, con la lista vieja: el editado se rechaza y el archivado va a precio de lista', async () => {
+    /**
+     * La caja tenía la lista vieja: la misma regla que un producto suelto (founder, 17-oct: se cobra el precio que vio el cliente, si fue
+     * real en las últimas 72 h). Queda por revisar para que el dueño lo sepa. Codex r1 #1 y #4.
+     */
+    it.each<[string, (n: Negocio, id: string) => Promise<unknown>]>([
+      ['editado', (n, id) => editar(n, id, { price: 40 })],
+      ['archivado', (n, id) => archivePromotion(n.venueId, id)],
+      ['archivado y vuelto a publicar', async (n, id) => (await archivePromotion(n.venueId, id), await unarchivePromotion(n.venueId, id))],
+    ])('🔴 se agregó DESPUÉS del cambio, con la lista vieja (%s): se cobra lo que enseñó la caja', async (caso, cambiar) => {
       const n = await negocio()
-      const editado = await dosPorUno(n, aPrecioFijo)
-      await editar(n, editado.id, { price: 40 })
-      expect((await cobrar(n, editado, new Date().toISOString())).status).toBe(400)
-      const archivado = await dosPorUno(n, aPrecioFijo)
-      await archivePromotion(n.venueId, archivado.id)
-      const r = await cobrar(n, archivado, new Date().toISOString())
+      const p = await dosPorUno(n, aPrecioFijo)
+      await cambiar(n, p.id)
+      if (caso.endsWith('publicar')) await prisma.promotion.update({ where: { id: p.id }, data: { status: 'PUBLISHED' } })
+      const r = await cobrar(n, p, new Date().toISOString())
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [!caso.endsWith('publicar')] })
+    })
+
+    it.each<[string, (n: Negocio, id: string) => Promise<unknown>]>([
+      ['editado', (n, id) => editar(n, id, { price: 40 })],
+      ['archivado', (n, id) => archivePromotion(n.venueId, id)],
+    ])(
+      'la lista vieja de hace más de 72 h ya no acuerda nada (%s): precio de lista, y nunca se rechaza la venta',
+      async (_caso, cambiar) => {
+        const n = await negocio()
+        const p = await dosPorUno(n, aPrecioFijo)
+        await cambiar(n, p.id)
+        await prisma.$executeRaw`UPDATE "Promotion" SET "versionesAnteriores" = jsonb_set("versionesAnteriores"::jsonb, '{0,hasta}', to_jsonb(${hace(73 * HORA)}::text)) WHERE id = ${p.id}`
+        const r = await cobrar(n, p, new Date().toISOString())
+        expect([r.status, r.body.message]).toEqual([201, undefined])
+        expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+      },
+    )
+
+    it('🔴 fuera de su horario cuando se agregó, y luego archivado: que ese horario coincida hoy no lo revive (Codex r1 #2)', async () => {
+      const n = await negocio()
+      const p = await dosPorUno(n, { validFrom: new Date(Date.now() - HORA) })
+      await archivePromotion(n.venueId, p.id)
+      const r = await cobrar(n, p, hace(3 * HORA))
+      expect([r.status, r.body.message]).toEqual([201, undefined])
       expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    })
+
+    it('fuera de su horario cuando se agregó, archivado y vuelto a publicar: si hoy vale, entra con lo de hoy', async () => {
+      const n = await negocio()
+      const p = await dosPorUno(n, { validFrom: new Date(Date.now() - HORA) })
+      await archivePromotion(n.venueId, p.id)
+      await prisma.promotion.update({ where: { id: p.id }, data: { status: 'PUBLISHED' } })
+      const r = await cobrar(n, p, hace(3 * HORA))
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
     })
   })
 
