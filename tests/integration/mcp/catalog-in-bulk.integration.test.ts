@@ -432,7 +432,7 @@ describe('productos con la IA: manda la casilla del menú', () => {
         data: {
           venueId,
           role: puesto,
-          exactPermissions,
+          exactPermissions: ['panel:access', ...exactPermissions], // sin panel no se entra por la IA (hz:e255fb63:D1): aquí se prueba lo demás
           modifiedBy: staffId,
         },
       })
