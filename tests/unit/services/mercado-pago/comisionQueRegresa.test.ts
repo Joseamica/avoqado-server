@@ -46,6 +46,22 @@ describe('comisionQueRegresaCents: la misma cuenta que Mercado Pago', () => {
     expect(regresadoAntesCents).toBe(comisionCents)
   })
 
+  it('la última siempre completa la comisión, aunque sea de un centavo (Codex r1 #2)', () => {
+    let devueltoAntesCents = 0
+    let regresadoAntesCents = 0
+    for (const devueltoCents of [24000, 24000, 24000, 24000, 8999, 1]) {
+      regresadoAntesCents += comisionQueRegresaCents({
+        comisionCents: 1218,
+        cobradoCents: 105000,
+        devueltoCents,
+        devueltoAntesCents,
+        regresadoAntesCents,
+      })
+      devueltoAntesCents += devueltoCents
+    }
+    expect([devueltoAntesCents, regresadoAntesCents]).toEqual([105000, 1218])
+  })
+
   it('sin comisión no regresa nada', () => {
     expect(
       comisionQueRegresaCents({ comisionCents: 0, cobradoCents: 1000, devueltoCents: 1000, devueltoAntesCents: 0, regresadoAntesCents: 0 }),

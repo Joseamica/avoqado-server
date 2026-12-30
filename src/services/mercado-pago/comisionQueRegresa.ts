@@ -13,8 +13,7 @@ export function comisionQueRegresaCents(i: {
   devueltoAntesCents: number
   regresadoAntesCents: number
 }): number {
-  // Nunca más de lo que falta ni de lo que se devuelve.
-  const queda = Math.min(i.devueltoCents, Math.max(0, i.comisionCents - i.regresadoAntesCents))
+  const queda = Math.max(0, i.comisionCents - i.regresadoAntesCents)
   if (i.devueltoAntesCents + i.devueltoCents >= i.cobradoCents) return queda
   return Math.min(queda, Math.round((i.comisionCents * i.devueltoCents) / i.cobradoCents))
 }

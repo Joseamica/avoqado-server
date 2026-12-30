@@ -502,9 +502,16 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
 
   it('🔴 en partes: cada una su proporción, y la que completa el cobro se lleva el centavo que sobra', async () => {
     const cobro = await pagada('mercadopago', 1000)
-    const comisiones: string[] = []
+    const comisiones: Array<string | null> = []
     for (let i = 0; i < 3; i++) comisiones.push((await fila((await devolver(cobro.id, 35000)).refundId))[2])
     expect(comisiones).toEqual(['-3.33', '-3.33', '-3.34'])
+  })
+
+  it('🔴 en partes que terminan en un centavo: al devolver todo, cobro y devoluciones suman 0 (Codex r1 #2)', async () => {
+    const cobro = await pagada('mercadopago')
+    for (const cents of [24000, 24000, 24000, 24000, 8999, 1]) await devolver(cobro.id, cents)
+    const suma = await prisma.payment.aggregate({ where: { orderId: cobro.orderId }, _sum: { feeAmount: true, netAmount: true } })
+    expect([txt(suma._sum.feeAmount), txt(suma._sum.netAmount)]).toEqual(['0.00', '0.00'])
   })
 
   it('🔴 la misma llave otra vez contesta la misma devolución, sin sumar comisión', async () => {
