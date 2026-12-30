@@ -37,6 +37,7 @@ const NO_DUPLICAN = {
     'approve_inter_venue_transfer',
     'assign_table_check',
     'cancel_inter_venue_transfer',
+    'change_reservation_seat',
     'comp_table_check',
     'crm_advance_stage',
     'crm_update_account',

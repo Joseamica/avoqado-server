@@ -4740,10 +4740,10 @@ describe('Reservation Dashboard Service', () => {
     })
 
     describe('lugares', () => {
-      it('un lugar que el mapa no ofrece → 400', async () => {
+      it('un lugar que el mapa ya no ofrece → 409 SPOTS_TAKEN, como uno ocupado: la página regresa al mapa (hz:02940462:D2)', async () => {
         preparar({ reserva: { partySize: 1, spotIds: ['0-0'] } })
         const err = await fallo({ newSpotIds: ['0-1'] })
-        expect(err.message).toBe('Lugar "0-1" no es válido')
+        expect(err).toMatchObject({ code: 'SPOTS_TAKEN', details: { takenSpotIds: ['0-1'] } })
         sinEscribir()
       })
 

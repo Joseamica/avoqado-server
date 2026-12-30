@@ -216,25 +216,34 @@ export const CLASS_LAYOUT_SPOT_SIN_NUMERO = 'Cada lugar activo necesita su núme
 /** Un mapa con TODAS las casillas apagadas dejaba la clase «con cupo» y sin ningún lugar que elegir en la página de reservas. */
 export const CLASS_LAYOUT_SIN_LUGARES = 'El mapa necesita al menos un lugar activo'
 
-export const ClassLayoutConfigSchema = z.object({
-  iconType: z.enum(['circle', 'bike', 'mat', 'reformer', 'bed', 'chair', 'generic']),
-  rows: z.number().int().min(1).max(20),
-  cols: z.number().int().min(1).max(20),
-  showInstructor: z.boolean().optional(),
-  spots: z
-    .array(
-      z
-        .object({
-          id: z.string().min(1),
-          row: z.number().int().min(0),
-          col: z.number().int().min(0),
-          label: z.string(),
-          enabled: z.boolean(),
-        })
-        .refine(spot => !spot.enabled || spot.label.length > 0, { message: CLASS_LAYOUT_SPOT_SIN_NUMERO, path: ['label'] }),
-    )
-    .refine(spots => spots.some(spot => spot.enabled), { message: CLASS_LAYOUT_SIN_LUGARES }),
-})
+/** Una casilla fuera de la cuadrícula o encimada en otra no se dibuja: nadie la puede elegir, pero contaría en el cupo (hz:02940462:D2). */
+export const CLASS_LAYOUT_LUGAR_QUE_NO_SE_VE = 'El mapa tiene lugares encimados o fuera de la cuadrícula'
+
+export const ClassLayoutConfigSchema = z
+  .object({
+    iconType: z.enum(['circle', 'bike', 'mat', 'reformer', 'bed', 'chair', 'generic']),
+    rows: z.number().int().min(1).max(20),
+    cols: z.number().int().min(1).max(20),
+    showInstructor: z.boolean().optional(),
+    spots: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            row: z.number().int().min(0),
+            col: z.number().int().min(0),
+            label: z.string(),
+            enabled: z.boolean(),
+          })
+          .refine(spot => !spot.enabled || spot.label.length > 0, { message: CLASS_LAYOUT_SPOT_SIN_NUMERO, path: ['label'] }),
+      )
+      .refine(spots => spots.some(spot => spot.enabled), { message: CLASS_LAYOUT_SIN_LUGARES }),
+  })
+  .refine(
+    ({ rows, cols, spots }) =>
+      spots.every(s => s.row < rows && s.col < cols) && new Set(spots.map(s => `${s.row}-${s.col}`)).size === spots.length,
+    { message: CLASS_LAYOUT_LUGAR_QUE_NO_SE_VE, path: ['spots'] },
+  )
 
 // De puros espacios sale sin nombre en la caja (hz:e8fc64b1:D6). No se recorta: en una variante contaría como cambiar un dato del padre.
 export const NOMBRE_DE_PRODUCTO_OBLIGATORIO = 'El nombre del producto es obligatorio'

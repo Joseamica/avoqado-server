@@ -1448,7 +1448,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "95ee95ce86666c27b82ef474bf2579727f2d9099d11082ac26d920fe621b8b66",
+      "sha256": "8a6a8e714b3628ab92be135b51a1c1837ad67dd561bafb77f22d9f6dbf47bb1c",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1793,6 +1793,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cambiar-lugar-en-una-clase": {
+      "sha256": "3624d77b19d7454189a9244875c79735db2b980ce352df3af26bc6f5f4c76c95",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
       "sha256": "5da6ca79535eafb394085274251e23554f1fad24e2968165efe8d15ce3776ae0",
       "requiredPermissions": [
@@ -1862,7 +1871,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/lista-de-una-clase": {
-      "sha256": "b0ca4b54d75e3e6c454d47fbf74e3d57459f4f6222d01b744b410fad1e540503",
+      "sha256": "f50cffd774873ae7b9a93a0b9871fbe7a6f4c15643b04d26ff21833a43498ab6",
       "requiredPermissions": [
         "reservations:read"
       ],
