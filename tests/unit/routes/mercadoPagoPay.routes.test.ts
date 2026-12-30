@@ -227,6 +227,7 @@ describe('varias personas pagan desde el mismo WiFi', () => {
     let contestar!: () => void
     const banco = new Promise<void>(r => (contestar = r))
     mockLinkPay.mockReset().mockImplementation(async () => (await banco, { paymentId: 1, status: 'approved' }))
+    mockSesion.mockResolvedValue({ status: 'COMPLETED', errorCode: null })
     let frenados = 0
     const pagos = Array.from({ length: 25 }, async () => {
       const { status } = await desde(ip, 'post', `${liga}/mp-pay`, valid)
@@ -244,8 +245,17 @@ describe('varias personas pagan desde el mismo WiFi', () => {
 
   it('probar tarjetas sí se frena: 50 que no se cobraron en 10 minutos, aunque Mercado Pago conteste 201 «rejected»', async () => {
     const ip = '198.51.100.3'
-    mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'approved' })
-    for (let i = 0; i < 10; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201) // las buenas no gastan
+    // Las buenas no gastan: cobrada al momento, cobrada aunque Mercado Pago conteste «en proceso», y todavía pendiente.
+    for (const [status, sesion] of [
+      ['approved', 'COMPLETED'],
+      ['in_process', 'COMPLETED'],
+      ['in_process', 'PENDING'],
+    ]) {
+      mockLinkPay.mockResolvedValue({ paymentId: 1, status })
+      mockSesion.mockResolvedValue({ status: sesion, errorCode: null })
+      for (let i = 0; i < 5; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+    }
+    mockSesion.mockResolvedValue({})
     mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockVenuePay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
     mockCharge.mockRejectedValue(Object.assign(new Error('Tarjeta rechazada'), { statusCode: 400 }))
