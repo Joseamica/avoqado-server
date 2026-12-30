@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/horario-de-una-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "b2edf396d1946b22a96e87ec70af3927ccad5006",
-  "version": "Panel b2edf396d y SERVIDOR 0059b27c5f (rama citas-asignar-persona): la lista de citas sin nadie y «Asignar» se recorrieron el 30-dic contra el SERVIDOR (docs/audit/2026-12-30-comisiones-y-citas/full-testing-citas/report.md).",
+  "sourceRef": "02117be85057310c673065d9d2087f4672c7210e",
+  "version": "Panel 02117be85 y SERVIDOR ada38910f2 (rama citas-asignar-persona): la lista de citas sin nadie y «Asignar» se recorrieron el 30-dic contra el SERVIDOR (docs/audit/2026-12-30-comisiones-y-citas/full-testing-citas/report.md).",
   "pasos": [
     {
       "paso": 1,
@@ -223,7 +223,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 461,
+      "linea": 473,
       "cita": "t('settings.staffing.saveSchedule')"
     },
     {

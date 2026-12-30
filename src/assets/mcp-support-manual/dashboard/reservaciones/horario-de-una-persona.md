@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: b2edf396d1946b22a96e87ec70af3927ccad5006
+sourceRef: 02117be85057310c673065d9d2087f4672c7210e
 keywords:
   - como cambio el horario de una estilista
   - ella no trabaja los martes que no le agenden
