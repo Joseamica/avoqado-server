@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5
+sourceRef: 639c764d6c41472d621b64f20f70b1d4633a5637
 deviceTested: 2026-12-10
 keywords:
   - cancelar cobro

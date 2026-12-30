@@ -1,49 +1,49 @@
 {
   "pagina": "android/clientes/vender-un-paquete-de-clases",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "sourceRef": "639c764d6c41472d621b64f20f70b1d4633a5637",
   "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 125,
+      "linea": 147,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
-      "linea": 453,
+      "linea": 455,
       "cita": "text = \"${pack.creditsLabel} · ${pack.displayPrice}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1002,
+      "linea": 1055,
       "cita": "onPackTap = if (vendeMembresias) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 638,
+      "linea": 654,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 517,
+      "linea": 531,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3026,
+      "linea": 3081,
       "cita": "Las membresías se cobran en un solo pago."
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 718,
+      "linea": 732,
       "cita": "label = \"Clientes\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 161
+      "linea": 162
     },
     {
       "permiso": "customers:read",
@@ -80,7 +80,7 @@
     {
       "afirmacion": "El cobro queda y el paquete se entrega al volver la conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2347
+      "linea": 2431
     }
   ],
   "rutas": [
@@ -92,12 +92,12 @@
     {
       "ruta": "Los paquetes salen sólo a quien puede verlos y venderlos",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 150
+      "linea": 186
     },
     {
       "ruta": "«No hay productos»: sin categorías ni productos sueltos no se pintan los paquetes",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
-      "linea": 197
+      "linea": 199
     }
   ],
   "aparato": {

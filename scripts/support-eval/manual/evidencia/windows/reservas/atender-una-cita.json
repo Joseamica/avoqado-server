@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3f1c42e33e54efc3fb2dd1dd3edd339c629bcee5",
+  "sourceRef": "639c764d6c41472d621b64f20f70b1d4633a5637",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -487,7 +487,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): «Reimprimir comanda» en la cuenta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1092
+      "linea": 1093
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): lo agregado por error: «Cancelar orden» en Cuentas por cobrar del panel",
