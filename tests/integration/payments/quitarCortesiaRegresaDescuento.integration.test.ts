@@ -745,6 +745,31 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
       await quitar[camino](orderId, (await cortesias(orderId))[cual].id)
       expect(await total(orderId)).toBeLessThanOrEqual(105)
     })
+    // Anular con la cortesía puesta: el fijo que compartían se queda en lo que se ve, como si lo hubieran puesto después de la cortesía.
+    it('anulan B con la cortesía puesta: quitarla no le sube el precio a C (cuenta al azar 7005126)', async () => {
+      const orderId = await cuenta(['A', 'B', 'C'])
+      const de = (...p: string[]) => ({ targetItemIds: p.map(x => productos[x]) })
+      await aplicar(orderId, (await catalogo({ value: 50, maxDiscountAmount: 30, ...de('A', 'B') })).id)
+      const fijo = await catalogo({ type: 'FIXED_AMOUNT', value: 75, ...de('B', 'C') })
+      await aplicar(orderId, fijo.id)
+      const { id: c } = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: productos.C } })
+      const deC = async () => {
+        const { reparto } = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId, discountId: fijo.id } })
+        return (reparto as any).renglones[c] / 100
+      }
+      const alPonerlo = await deC()
+      await regalar(orderId, 'A') // el % se va entero a B, y el fijo pasa a C lo que ya no cabe ahí
+      const { version, items } = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { version: true, items: { where: { productId: productos.B }, select: { id: true }, take: 1 } },
+      })
+      await voidItems(venueId, orderId, { itemIds: [items[0].id], reason: 'Q', staffId, expectedVersion: version })
+      const seVe = await deC()
+      expect(seVe).toBeGreaterThan(alPonerlo)
+      await quitar[camino](orderId, (await laCortesia(orderId)).id)
+      expect(await deC()).toBe(seVe)
+      expect(await total(orderId)).toBe(Math.round((100 - 30 + 50 - seVe) * 100) / 100)
+    })
     it.each([
       ['C, y el % se sigue viendo', 'C'],
       ['A, y el % queda escondido', 'A'],
@@ -1156,8 +1181,21 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
    * hace a una gemela sin cortesías y al final cobran igual. Si a una se le puede hacer y a la otra no (el descuento por quitar está escondido
    * bajo la cortesía), ya no son la misma historia y no se comparan.
    */
-  const van = { corridas: 0, comparadas: 0 }
-  afterAll(() => expect(van.comparadas).toBeGreaterThanOrEqual(van.corridas / 3))
+  const van = { corridas: 0, comparadas: 0, aFavor: 0 }
+  afterAll(() => {
+    expect(van.comparadas).toBeGreaterThanOrEqual(van.corridas / 3)
+    expect(van.aFavor).toBeLessThanOrEqual(1 + van.comparadas / 50)
+  })
+  /** Lo que los fijos que se ven le quitan a cada producto, por su lugar en la cuenta: `[catálogo o «cuenta», [centavos por lugar]]`. */
+  const losFijos = async (orderId: string) => {
+    const items = await prisma.orderItem.findMany({ where: { orderId }, orderBy: { id: 'asc' }, select: { id: true }, take: 30 })
+    const fijos = { orderId, isComp: false, type: 'FIXED_AMOUNT' as const }
+    const filas = await prisma.orderDiscount.findMany({ where: fijos, orderBy: { createdAt: 'asc' }, take: 20 })
+    return new Map(
+      filas.map(f => [f.discountId ?? 'cuenta', items.map(x => ((f.reparto as any)?.renglones?.[x.id] ?? 0) as number)] as const),
+    )
+  }
+  const suma = (xs: number[] = []) => xs.reduce((t, x) => t + x, 0)
   it.each(semillas)('cuenta %i, y la mesa cambia en medio', async n => {
     van.corridas++
     const r = azar(n)
@@ -1194,7 +1232,8 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
         if (que < 0.85) {
           const puesto = await applyDiscountToOrder(c.orderId, discountId, staffVenueId, undefined, venueId, true)
           const { type } = await prisma.discount.findUniqueOrThrow({ where: { id: discountId } })
-          return puesto.success && (type === 'PERCENTAGE' || puesto.amount) // un fijo guarda lo que le cupo: si le cupo distinto, es otra historia
+          // Un fijo guarda lo que le cupo y dónde (hz:2a215c44:D1): si le cupo distinto, es otra historia (7004138: el IVA aparte cambia).
+          return puesto.success && (type === 'PERCENTAGE' || JSON.stringify((await losFijos(c.orderId)).get(discountId)))
         }
         const puesto = que < 0.92 ? { discountId, reparto: { path: ['espejo'], equals: false } } : { isAutomatic: true }
         const fila = await prisma.orderDiscount.findFirst({ where: { orderId: c.orderId, ...puesto }, orderBy: { createdAt: 'asc' } })
@@ -1202,10 +1241,17 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
         return !!fila
       }
     }
+    // Anularon un producto que compartía un fijo: lo que se ve en los demás se respeta aunque sin cortesía les tocara menos (7005126).
+    let seVeMas = false
     const enMedio = async () => {
       if (r() < 0.4) return true
       const hacer = algoPasa()
+      const antes = await prisma.orderItem.count({ where: { orderId: mesa.orderId } })
       const [enLaMesa, enLaGemela] = [await hacer(mesa).catch(() => false), await hacer(gemela).catch(() => false)]
+      if ((await prisma.orderItem.count({ where: { orderId: mesa.orderId } })) < antes) {
+        const [suyos, otros] = [await losFijos(mesa.orderId), await losFijos(gemela.orderId)]
+        seVeMas ||= [...suyos].some(([d, partes]) => suma(partes) > suma(otros.get(d)))
+      }
       return enLaMesa === enLaGemela
     }
     const quedan: string[] = []
@@ -1225,7 +1271,9 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
       if (quedan.length > 0 && !(await enMedio())) return
     }
     van.comparadas++
-    expect(await total(mesa.orderId)).toBe(await total(gemela.orderId))
+    if (!seVeMas) return expect(await total(mesa.orderId)).toBe(await total(gemela.orderId))
+    van.aFavor++
+    expect(await total(mesa.orderId)).toBeLessThanOrEqual(await total(gemela.orderId)) // nunca más caro
   })
 
   /** Anula el producto de ese lugar, si sigue en la cuenta y no es cortesía. */
