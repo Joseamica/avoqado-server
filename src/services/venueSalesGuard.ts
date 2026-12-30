@@ -68,6 +68,8 @@ export async function assertVenueTakesOnlinePayments(
  */
 export const VENUE_ALREADY_SOLD = 'VENUE_ALREADY_SOLD'
 export const MENSAJE_YA_VENDIO = 'Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.'
+/** Con encargos y nada más todavía no ha vendido: decirle «ya ha vendido» sería falso. */
+export const MENSAJE_YA_TIENE_ENCARGOS = 'Esta sucursal ya tiene encargos. Para convertirla en almacén, escribe a soporte de Avoqado.'
 
 type ActividadDeLaSucursal = Record<string, boolean>
 
@@ -100,11 +102,13 @@ export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionC
       EXISTS (SELECT 1 FROM "Reservation" WHERE "venueId" = ${venueId} AND "depositStatus" IS NOT NULL) AS "Reservation",
       EXISTS (SELECT 1 FROM "AreaTicket" WHERE "venueId" = ${venueId}) AS "AreaTicket",
       EXISTS (SELECT 1 FROM "TerminalPaymentRequest" WHERE "venueId" = ${venueId}) AS "TerminalPaymentRequest",
-      EXISTS (SELECT 1 FROM "DeliveryChannelLink" WHERE "venueId" = ${venueId}) AS "DeliveryChannelLink"`
+      EXISTS (SELECT 1 FROM "DeliveryChannelLink" WHERE "venueId" = ${venueId}) AS "DeliveryChannelLink",
+      EXISTS (SELECT 1 FROM "WorkOrder" WHERE "venueId" = ${venueId}) AS "WorkOrder"`
   const fila = filas[0] ?? {}
   const actividad = Object.keys(fila).filter(tabla => fila[tabla])
   if (actividad.length === 0) return
-  throw new ConflictError(MENSAJE_YA_VENDIO, VENUE_ALREADY_SOLD, { actividad })
+  const soloEncargos = actividad.length === 1 && actividad[0] === 'WorkOrder'
+  throw new ConflictError(soloEncargos ? MENSAJE_YA_TIENE_ENCARGOS : MENSAJE_YA_VENDIO, VENUE_ALREADY_SOLD, { actividad })
 }
 
 /** Las ventas y el papel de la sucursal tal como están, leídos con su fila tomada. */

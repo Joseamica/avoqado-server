@@ -85,6 +85,18 @@ describe('normalizeEntrypoint', () => {
       expect(normalizeEntrypoint('GET', `/api/v1/public/gift-cards/${pageToken}?x=1`)).toBe('GET /api/v1/public/gift-cards/:token')
     })
 
+    // Encargos: la llave de la liga lee la cotización y la aprueba
+    it('colapsa la llave de la liga del encargo a :token, al leer y al aprobar', () => {
+      const llave = 'Liga'.repeat(8)
+      expect(normalizeEntrypoint('GET', `/api/v1/public/work-orders/${llave}?x=1`)).toBe('GET /api/v1/public/work-orders/:token')
+      expect(normalizeEntrypoint('POST', `/api/v1/public/work-orders/${llave}/approve`)).toBe(
+        'POST /api/v1/public/work-orders/:token/approve',
+      )
+      expect(normalizeEntrypoint('GET', `/api/v1/PUBLIC//Work-Orders/${llave}%`)).toBe('GET /api/v1/PUBLIC//Work-Orders/:token')
+      // La del panel lleva ids, no llaves.
+      expect(redactPathSecrets('/api/v1/dashboard/venues/v1/work-orders/e1', ':token')).toBe('/api/v1/dashboard/venues/v1/work-orders/e1')
+    })
+
     // 1b S6 m1 — Express sirve `/public//gift-cards/<token>` (el montaje se come la barra de más): el secreto se tapa igual
     it('🔴 con barras repetidas también colapsa el secreto a :token, en toda la familia', () => {
       const pageToken = 'Xk3pQ9vLmN2rT8wYz5aB7cD1eF4gH6jK0sU'
