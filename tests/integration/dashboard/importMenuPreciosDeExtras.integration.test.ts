@@ -223,23 +223,28 @@ describe('importar el menú: el precio de los extras', () => {
   it.each([
     ['primero', 0],
     ['después', 1],
-  ])('🔴 si otra fila le pone opciones a ese grupo vacío, %s, da igual el orden del archivo (Codex r5 #1)', async (_orden, lugar) => {
-    const x = await negocio()
-    const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
-    const rojo = producto('A', [{ name: 'Rojo', price: 1 }], 'Color')
-    await importar(x, '', { ...taza, modifierGroups: [...rojo.modifierGroups, ...taza.modifierGroups] })
-    await prisma.modifier.updateMany({ where: { group: { venueId: x.venueId }, name: 'Rojo' }, data: { active: false } })
+  ])(
+    '🔴 si otra fila le pone opciones a ese grupo vacío, %s: ni el orden ni subirlo otra vez cambian nada (Codex r5 #1, r6 #3)',
+    async (_orden, lugar) => {
+      const x = await negocio()
+      const taza = producto('A', [{ name: 'Mate', price: 5 }], 'Acabado')
+      const rojo = producto('A', [{ name: 'Rojo', price: 1 }], 'Color')
+      await importar(x, '', { ...taza, modifierGroups: [...rojo.modifierGroups, ...taza.modifierGroups] })
+      await prisma.modifier.updateMany({ where: { group: { venueId: x.venueId }, name: 'Rojo' }, data: { active: false } })
 
-    const filas = [producto('B', [{ name: 'Azul', price: 5 }], 'Color')]
-    filas.splice(lugar, 0, taza)
-    await importar(x, '', ...filas)
-
-    const deA = await prisma.productModifierGroup.findMany({
-      where: { product: { venueId: x.venueId, sku: 'A' } },
-      include: { group: true },
-    })
-    expect(deA.map(v => v.group.name).sort()).toEqual(['Acabado', 'Color'])
-  })
+      const filas = [producto('B', [{ name: 'Azul', price: 5 }], 'Color')]
+      filas.splice(lugar, 0, taza)
+      // El archivo dice qué lleva cada uno: la taza no trae «Color», que ya no está vacío.
+      for (let vez = 0; vez < 2; vez++) {
+        await importar(x, '', ...filas)
+        const deA = await prisma.productModifierGroup.findMany({
+          where: { product: { venueId: x.venueId, sku: 'A' } },
+          include: { group: true },
+        })
+        expect(deA.map(v => v.group.name)).toEqual(['Acabado'])
+      }
+    },
+  )
 
   it('🔴 si otro producto se quedó con el SKU de uno de los dos, no son los mismos: pregunta otra vez (Codex r5 #2)', async () => {
     const x = await negocio()
@@ -257,6 +262,46 @@ describe('importar el menú: el precio de los extras', () => {
     await importar(x, otraVez.vista, producto('A', extras(20)))
   })
 
+  it('🔴 un producto nuevo cuyo SKU es el id del que salió no se confunde con él: pregunta otra vez (Codex r6 #4)', async () => {
+    const x = await negocio()
+    const extras = (price: number) => [{ name: 'Mediano', price }]
+    await importar(x, '', producto('A', extras(15)), producto('B', extras(15)))
+    const { vista } = await porConfirmar(x, '', producto('A', extras(20)))
+    const b = await prisma.product.findFirstOrThrow({ where: { venueId: x.venueId, sku: 'B' } })
+    await prisma.productModifierGroup.deleteMany({ where: { productId: b.id } })
+    await porConfirmar(x, vista, producto('A', extras(20)), producto(b.id, extras(20)))
+  })
+
+  it('🔴 si le cambian el nombre a la opción mientras se importa, no le pone el precio a la otra (Codex r6 #5)', async () => {
+    const x = await negocio()
+    const extras = (price: number) => [{ name: 'Mediano', price }]
+    await importar(x, '', producto('A', extras(15)))
+    const { vista } = await porConfirmar(x, '', producto('A', extras(20)))
+    const [mediano] = await extrasDe(x)
+    let soltar = () => {}
+    const otraPersona = prisma.$transaction(
+      async tx => {
+        await tx.modifier.update({ where: { id: mediano.id }, data: { name: 'Grande' } })
+        await new Promise<void>(listo => (soltar = listo))
+      },
+      { timeout: 20_000 },
+    )
+    while (
+      !(await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE relation = '"Modifier"'::regclass AND mode = 'RowExclusiveLock'`)
+        .length
+    )
+      await new Promise(r => setTimeout(r, 20))
+    const importacion = importar(x, vista, producto('A', extras(20))).then(
+      () => null,
+      e => e,
+    )
+    await new Promise(r => setTimeout(r, 1500))
+    soltar()
+    await otraPersona
+    expect(await importacion).toMatchObject({ statusCode: 409, message: expect.stringContaining('«Mediano»') })
+    expect((await extrasDe(x)).map(e => [e.name, Number(e.price)])).toEqual([['Grande', 15]])
+  })
+
   it('🔴 un producto con dos «Tamaño», uno vacío: el archivo habla del que tiene opciones, y pregunta por su precio (Codex r5 #3)', async () => {
     const x = await negocio()
     await importar(x, '', producto('A', [{ name: 'Mediano', price: 15 }]))
@@ -266,10 +311,9 @@ describe('importar el menú: el precio de los extras', () => {
       data: { venueId: x.venueId, name: 'Tamaño', products: { create: { productId: a.id } } },
     })
 
-    // También un producto nuevo toma el que tiene opciones.
-    const cambio = [producto('A', [{ name: 'Mediano', price: 20 }]), producto('B', [{ name: 'Mediano', price: 20 }])]
+    const cambio = [producto('A', [{ name: 'Mediano', price: 20 }])]
     const { precios: lista, vista } = await porConfirmar(x, '', ...cambio)
-    expect(lista).toMatchObject([{ id: mediano.id, precio: 15, precioDelArchivo: 20, productos: 2 }])
+    expect(lista).toMatchObject([{ id: mediano.id, precio: 15, precioDelArchivo: 20, productos: 1 }])
     await importar(x, vista, ...cambio)
 
     expect((await extrasDe(x)).map(e => [e.id, Number(e.price)])).toEqual([[mediano.id, 20]])
@@ -329,12 +373,35 @@ describe('importar el menú: el precio de los extras', () => {
       ])
     })
 
-    it('🔴 con «Tamaño » y «Tamaño», un producto nuevo toma el que se llama igual, no el más reciente (Codex r3 #4)', async () => {
-      const { x, deA, otro } = await dosGrupos()
-      await prisma.modifierGroup.update({ where: { id: otro.id }, data: { name: 'Tamaño ' } })
-      await importar(x, '', producto('C', [{ name: 'Mediano', price: 15 }]))
-      expect(await grupoDe(x, 'C')).toEqual([deA.groupId])
-    })
+    // Antes se elegía uno por desempates mientras se guardaba: cobraba distinto según el orden de las filas (Codex r6 #1 y #2).
+    it.each([
+      ['merge', 'en medio', 'Tamaño'],
+      ['replace', 'en medio', 'Tamaño'],
+      ['replace', 'al final', 'Tamaño'],
+      ['replace', 'al final', 'Tamaño '],
+    ] as const)(
+      '🔴 no se adivina cuál lleva un producto que no usa ninguno: lo dice y no guarda nada (%s, %s, «%s»)',
+      async (mode, lugar, nombre) => {
+        const { x, otro } = await dosGrupos()
+        await prisma.modifierGroup.update({ where: { id: otro.id }, data: { name: nombre } })
+        const foto = async () => [
+          await extrasDe(x),
+          await prisma.productModifierGroup.findMany({ where: { product: { venueId: x.venueId } } }),
+        ]
+        const antes = await foto()
+        const nuevo = producto('C', [{ name: 'Grande', price: 15 }])
+        const filas = [producto('A', [{ name: 'Mediano', price: 15 }]), producto('B', [{ name: 'Mediano', price: 25 }])]
+        filas.splice(lugar === 'en medio' ? 1 : 2, 0, nuevo)
+
+        await expect(importMenu(x.venueId, archivo(mode, ...filas), SERVICIO)).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'MENU_IMPORT_MODIFIERS_REJECTED',
+          message: expect.stringMatching(/Tienes 2 grupos de modificadores que se llaman «Tamaño».*«Producto C» \(SKU C\)/),
+          details: { modificadoresRechazados: { total: 1 } },
+        })
+        expect(await foto()).toEqual(antes)
+      },
+    )
 
     it('🔴 cambia sólo el del producto que lo trae', async () => {
       const { x, deA } = await dosGrupos()
