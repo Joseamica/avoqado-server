@@ -84,6 +84,13 @@ describe('markDeliveryOrderReady', () => {
     expect(markOrderReady).not.toHaveBeenCalled()
   })
 
+  it('🔴 lo cancelaron desde otra tablet mientras se marcaba lista ⇒ a Uber no le llega un «listo» de un pedido cancelado', async () => {
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({ status: 'CANCELLED', readyReportedAt: null })
+
+    expect(await markDeliveryOrderReady('venue1', 'order1')).toEqual({ outcome: 'ALREADY_DONE' })
+    expect(markOrderReady).not.toHaveBeenCalled()
+  })
+
   it('si Uber rechaza, devuelve FAILED con el detalle — el caller decide si le importa', async () => {
     markOrderReady.mockResolvedValue({ ok: false, status: 400, raw: 'no longer active' })
 

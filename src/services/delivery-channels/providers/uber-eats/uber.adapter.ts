@@ -18,9 +18,23 @@ import { verifyUberSignature } from './uber.signature'
 import { mapCourier, mapUberOrder } from './uber.mapper'
 import { aDisponibilidadUber, mapSnapshotToUberMenu, type UberMenuOptions } from './uber.menuMapper'
 import type { MenuSnapshot } from '../../core/menuSnapshot.service'
-import type { CanonicalDeliveryEvent, CourierInfo, DirectDeliveryAdapter, NormalizedDeliveryOrder } from '../../core/types'
+import type { CanonicalDeliveryEvent, CourierInfo, DenyReason, DirectDeliveryAdapter, NormalizedDeliveryOrder } from '../../core/types'
 
-export type UberDenyReason = 'OUT_OF_ITEMS' | 'STORE_CLOSED' | 'TOO_BUSY' | 'OTHER'
+/** `INSTRUCTIONS` no lo elige nadie: lo manda el SERVIDOR cuando la nota del cliente no llegó a la cocina. */
+export type UberDenyReason = DenyReason | 'INSTRUCTIONS'
+
+/**
+ * Nuestro motivo, con las palabras de Uber. Su lista es cerrada y es la misma para rechazar y para cancelar
+ * (developer.uber.com/docs/eats/references/api/order_suite, 29-dic-2026).
+ */
+const MOTIVO_EN_UBER: Record<UberDenyReason, string> = {
+  OUT_OF_ITEMS: 'ITEM_ISSUE',
+  STORE_CLOSED: 'STORE_CLOSED',
+  TOO_BUSY: 'RESTAURANT_TOO_BUSY',
+  INSTRUCTIONS: 'SPECIAL_INSTRUCTIONS',
+  OTHER: 'OTHER',
+}
+const motivoParaUber = (reason: UberDenyReason) => ({ type: MOTIVO_EN_UBER[reason], info: reason })
 
 export interface UberActionResult {
   ok: boolean
@@ -232,16 +246,13 @@ export const uberAdapter = {
    * Distinto de `denyOrder`, que es rechazarlo antes de aceptarlo. Este es para cuando ya
    * dijimos que sí y algo lo impide después — por ejemplo, que no podamos hacerle llegar a
    * la cocina una instrucción de ALERGIA.
-   *
-   * ⚠️ `cancelling_party` sólo acepta `MERCHANT` (medido: `RESTAURANT` devuelve 400).
    */
-  async cancelOrder(orderId: string, storeId: string, reason = 'OUT_OF_ITEMS'): Promise<UberActionResult> {
+  async cancelOrder(orderId: string, storeId: string, reason: UberDenyReason = 'OTHER'): Promise<UberActionResult> {
     const r = await uberApi({
       method: 'POST',
       path: `/v1/delivery/order/${encodeURIComponent(orderId)}/cancel`,
       storeId,
-      // Body `{}` verificado contra el sandbox: pasa la validación de campos del uAPI.
-      body: {},
+      body: { cancellation_reason: motivoParaUber(reason) },
     })
     const ok = r.status < 400
     if (!ok) logger.error('🚨 Uber rechazó la cancelación', { orderId, status: r.status, cuerpo: r.text.slice(0, 200) })
@@ -310,12 +321,12 @@ export const uberAdapter = {
   /** Rechaza el pedido. A diferencia del accept, un 409 aquí NO es éxito: el estado difiere. */
   async denyOrder(orderId: string, storeId: string, reason: UberDenyReason = 'OTHER'): Promise<UberActionResult> {
     // uAPI: `deny_reason.info` es REQUERIDO (verificado con el 400 de validación del
-    // sandbox: "info is a required field"). `type` viaja también con el motivo del POS.
+    // sandbox: "info is a required field").
     const r = await uberApi({
       method: 'POST',
       path: `/v1/delivery/order/${encodeURIComponent(orderId)}/deny`,
       storeId,
-      body: { deny_reason: { type: reason, info: reason } },
+      body: { deny_reason: motivoParaUber(reason) },
     })
     const ok = r.status < 400
     if (!ok) logger.warn('Uber rechazó el deny', { orderId, status: r.status, cuerpo: r.text.slice(0, 200) })
