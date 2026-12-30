@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-12-07
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -37,6 +37,12 @@ keywords:
   - administrar cajas
   - editar datos de la sucursal
   - gerente no puede cambiar el nombre del local
+  - quitarle el panel a un empleado
+  - que la cajera no entre desde la computadora
+  - entrar al panel
+  - que no vean el teléfono de mis clientes
+  - ocultar teléfono y correo del cliente
+  - teléfono oculto
   - permiso para cambiar el logo
   - permiso para cambiar la caja de un aparato
   - nivel de permisos
@@ -80,6 +86,25 @@ Con el permiso apagado, en **Más › Cuentas** del POS y en **Pagos** de la ter
 
 Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar este permiso.
 
+## «Entrar al panel (computadora)»
+
+Decide quién abre Avoqado desde una computadora con su correo. Sin esta casilla la persona cobra igual en la caja y en la terminal; si intenta entrar al panel ve **Tu cuenta está activa** y a quién pedirle el permiso. Si se la quitas mientras lo tiene abierto, sale en cuanto toca algo.
+
+1. Abre **Configuración > Roles y permisos** y elige el rol.
+2. En **Entrar al panel**, desmarca **Entrar al panel (computadora)** y guarda.
+
+El dueño y el administrador siempre entran: en esos roles la casilla sale marcada y no se puede quitar. Cada sucursal decide por separado. En un negocio nuevo, Mesero, Cajero y Cocina empiezan sin ella; si tu negocio ya usaba Avoqado, todos la conservan hasta que tú la quites. Quien tiene un conjunto de permisos usa la casilla de su conjunto, no la de su rol.
+
+## «Ver teléfono y correo del cliente»
+
+En **Gestión de Clientes** está **Ver teléfono y correo del cliente**. Sin ella la persona ve el nombre del cliente y, en lugar del dato, **Teléfono oculto** o **Correo oculto**, en la caja, la terminal y el panel. Puede cobrar, ligar al cliente a la venta y mandarle su ticket sin ver a dónde llega. Para encontrarlo escribe su nombre, su teléfono completo, los últimos 4 dígitos o su correo completo.
+
+En las reservas, las clases y los pedidos en línea el teléfono sí se ve, para poder llamarle al cliente.
+
+Si al desmarcarla sale **… aparatos con una versión anterior de la app lo siguen mostrando**, esos aparatos todavía no saben ocultarlo: actualiza ahí la app. En iPad y iPhone todavía no se puede ocultar.
+
+En un negocio nuevo, Mesero, Cajero y Cocina empiezan sin ella; si tu negocio ya usaba Avoqado, todos la conservan hasta que tú la quites.
+
 ## «Administrar cajas»
 
 En **Cajón de efectivo** está **Administrar cajas**: deja elegir en qué caja cobra cada aparato (o **Ninguna**) desde la ficha del aparato, en **Dispositivos**. De fábrica lo tienen el gerente, el administrador y el dueño. Necesita **Ver terminales** (en **Gestión de TPV**), porque sin ella no se puede abrir la ficha del aparato: al prender **Administrar cajas** el editor prende las dos juntas. Abrir o cerrar la caja siguen con sus propios permisos. Sin él, en la ficha del aparato el renglón **Caja de este aparato** sale apagado con **Necesitas el permiso «Administrar cajas» para cambiarla.**
@@ -90,7 +115,7 @@ En **Configuración de la sucursal** está **Editar datos de la sucursal**: deja
 
 ## Problemas frecuentes
 
-Si el usuario no ve una sección, revisa primero su rol y después el permiso del módulo. Si ve información de más, reduce permisos y valida si tiene acceso a otras sucursales. Si el cambio no aparece de inmediato, pide cerrar sesión, borrar filtros o recargar el Dashboard. Si la pantalla no aparece, tu usuario no tiene permiso administrativo suficiente.
+Si el usuario no ve una sección, revisa primero su rol y después el permiso del módulo. Si ve información de más, reduce permisos y valida si tiene acceso a otras sucursales. Si el cambio no aparece de inmediato, pide cerrar sesión, borrar filtros o recargar el Dashboard. Si la pantalla no aparece, tu usuario no tiene permiso administrativo suficiente. Si **Revertir a Predeterminados** dice **Se apaga: Entrar al panel (computadora) · Ver teléfono y correo del cliente.**, ese rol los conserva de antes y al revertir los pierde.
 
 Si al guardar sale **Recarga la página: los permisos cambiaron desde que la abriste.**, otra persona (o tú en otra pestaña) cambió ese rol mientras lo editabas. Toca **Recargar**, revisa cómo quedó y vuelve a hacer tu cambio. Si sale **Recarga la página: este puesto ya se guardó con la versión nueva de «Roles y permisos».**, también toca **Recargar**. Si sale **No pudimos confirmar si se guardó: se perdió la conexión o el servidor no contestó.**, toca **Recargar** para ver cómo quedó; si no quedó, vuelve a hacer tus cambios. No vuelvas a guardar sin recargar. Si sale **No se puede quitar «…»: lo necesita «…». Quita las dos.** (con los nombres de los permisos como los ves en la pantalla), toca **Apagar las dos**, el botón junto al aviso, para quitar ambos.
 

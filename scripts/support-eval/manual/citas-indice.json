@@ -1639,10 +1639,24 @@
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/customers/data/model/Customer.kt": [
+      {
+        "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
+      },
+      {
+        "pagina": "windows/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt": [
       {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
+      },
+      {
+        "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
       },
       {
         "pagina": "android/reservas/crear-cita",
@@ -1659,6 +1673,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
+      },
+      {
+        "pagina": "windows/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
       },
       {
         "pagina": "windows/reservas/crear-cita",
@@ -1771,6 +1789,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
+      },
+      {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
@@ -1785,6 +1807,10 @@
       {
         "pagina": "windows/clientes/editar-cliente",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -1849,8 +1875,16 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
+      },
+      {
         "pagina": "windows/clientes/editar-cliente",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt": [
@@ -5267,6 +5301,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt": [
       {
+        "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
+      },
+      {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
         "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
       },
@@ -5305,6 +5343,10 @@
       {
         "pagina": "android/reportes/dia-de-negocio",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -12531,6 +12573,10 @@
         "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
+        "pagina": "tpv/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "1e6a8f6a1e2ddc5e60bcaa3384661925b93260c8"
+      },
+      {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
         "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
       },
@@ -12681,6 +12727,12 @@
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
         "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/Customer.kt": [
+      {
+        "pagina": "tpv/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "1e6a8f6a1e2ddc5e60bcaa3384661925b93260c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -13067,6 +13119,12 @@
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt": [
+      {
+        "pagina": "tpv/clientes/no-veo-el-telefono-del-cliente",
+        "sourceRef": "1e6a8f6a1e2ddc5e60bcaa3384661925b93260c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt": [
@@ -17863,6 +17921,10 @@
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
       {
+        "pagina": "dashboard/equipo/no-me-deja-entrar-al-panel",
+        "sourceRef": "ea782175074c66c66a9d1b1f6695aa9f2ab484e8"
+      },
+      {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
@@ -18241,6 +18303,12 @@
       {
         "pagina": "dashboard/turnos/ver-turnos-de-caja",
         "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/superadmin.json": [
+      {
+        "pagina": "dashboard/equipo/no-me-deja-entrar-al-panel",
+        "sourceRef": "ea782175074c66c66a9d1b1f6695aa9f2ab484e8"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/team.json": [
@@ -19879,6 +19947,12 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Settings/components/DependenciasDelEditor.tsx": [
+      {
+        "pagina": "dashboard/equipo/no-me-deja-entrar-al-panel",
+        "sourceRef": "ea782175074c66c66a9d1b1f6695aa9f2ab484e8"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Settings/components/PaymentMethodsSection.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -19987,6 +20061,12 @@
       {
         "pagina": "dashboard/caja/llego-despues-de-cerrar",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/SinPanel.tsx": [
+      {
+        "pagina": "dashboard/equipo/no-me-deja-entrar-al-panel",
+        "sourceRef": "ea782175074c66c66a9d1b1f6695aa9f2ab484e8"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/TeamId.tsx": [

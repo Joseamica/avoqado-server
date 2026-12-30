@@ -1,0 +1,57 @@
+{
+  "pagina": "tpv/clientes/no-veo-el-telefono-del-cliente",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "1e6a8f6a1e2ddc5e60bcaa3384661925b93260c8",
+  "version": "2.25.4",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/Customer.kt",
+      "linea": 95,
+      "cita": "\"Escribe el teléfono completo, sus últimos 4 dígitos o el correo completo.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt",
+      "linea": 17,
+      "cita": "oculto -> \"Se manda al $dato de ${cliente.displayName}. Si escribes otro, se manda a ese.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/Customer.kt",
+      "linea": 34,
+      "cita": "\"Teléfono oculto\".takeIf { contactoOculto?.telefono == true }"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Buscar pide red: «Necesita internet» arriba del carrito",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 248
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: nombre repetido",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/Customer.kt",
+      "linea": 91
+    },
+    {
+      "ruta": "Problema: de verdad no tiene el dato",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt",
+      "linea": 18
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

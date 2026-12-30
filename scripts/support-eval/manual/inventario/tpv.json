@@ -200,6 +200,15 @@
       "paginas": ["tpv/clientes/agregar-cliente-a-la-venta"]
     },
     {
+      "id": "accion:nav:Checkout/contacto-oculto",
+      "tipo": "accion",
+      "nombre": "«Teléfono oculto» y «Correo oculto»",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/Customer.kt:32",
+      "quienLaVe": "Quien no tiene customers:view-contact (de fábrica WAITER, CASHIER y KITCHEN en negocios nuevos).",
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/clientes/no-veo-el-telefono-del-cliente"]
+    },
+    {
       "id": "accion:nav:Checkout/agregar-impuesto",
       "tipo": "accion",
       "nombre": "Agregar impuesto",
