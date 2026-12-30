@@ -1,0 +1,212 @@
+// tests/integration/commission/metaYCategorias.integration.test.ts
+/**
+ * Dos reglas de comisión que pagaban de más (hz:15ec4b14:D10 y D21), contra Postgres REAL y por la RUTA real (app + token).
+ *
+ * - D10: «Filtrar por categorías» prendido y ninguna elegida se guardaba, y al calcular contaba como regla general: comisión de TODO.
+ * - D21: la meta que decide la tasa alta era la primera activa de la persona, sin mirar si era diaria o por piezas, y se comparaba
+ *   contra los pesos del mes: una meta de 50 piezas se «superaba» con $50.
+ */
+import type { Server } from 'http'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+import { Prisma } from '@prisma/client'
+import app from '@/app'
+import prisma from '@/utils/prismaClient'
+import {
+  asegurarBaseDePrueba,
+  borrarMundoComisiones,
+  categoria,
+  cobro,
+  crearMundoComisiones,
+  MundoComisiones,
+  orden,
+  planear,
+  procesarEfectos,
+} from './_mundoComisiones'
+
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasCommissionsAccess: jest.fn(async () => true),
+}))
+
+let m: MundoComisiones
+let server: Server
+beforeAll(async () => {
+  asegurarBaseDePrueba()
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+})
+afterAll(async () => {
+  await new Promise<void>(listo => server.close(() => listo()))
+})
+beforeEach(async () => {
+  m = await crearMundoComisiones('meta-y-categorias')
+})
+afterEach(async () => {
+  const mundo = m
+  m = undefined as unknown as MundoComisiones
+  if (!mundo) return
+  await prisma.commissionCalculation.deleteMany({ where: { venueId: mundo.venueId } })
+  await prisma.commissionConfig.deleteMany({ where: { orgId: mundo.orgId, venueId: null } })
+  await prisma.organizationSalesGoalConfig.deleteMany({ where: { organizationId: mundo.orgId } })
+  await borrarMundoComisiones(mundo)
+})
+
+const token = () =>
+  jwt.sign({ sub: m.owner, orgId: m.orgId, venueId: m.venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, {
+    expiresIn: '15m',
+  })
+const ruta = (r: string) => `/api/v1/dashboard/commissions/venues/${m.venueId}${r}`
+const conToken = (t: request.Test) => t.set('Authorization', `Bearer ${token()}`)
+const post = (r: string, cuerpo: object) => conToken(request(server).post(ruta(r))).send(cuerpo)
+const put = (r: string, cuerpo: object) => conToken(request(server).put(ruta(r))).send(cuerpo)
+
+const esquema = (extra: object = {}) => ({
+  name: 'Regla',
+  recipient: 'PROCESSOR',
+  calcType: 'PERCENTAGE',
+  defaultRate: 0.1,
+  includeTax: true,
+  effectiveFrom: '2020-01-01T00:00:00.000Z',
+  ...extra,
+})
+
+/** Ana cobra una venta de hoy por el camino de la terminal; devuelve la tasa con que se le calculó. */
+async function tasaDeLaSiguienteVenta(monto: number): Promise<number> {
+  const pago = await cobro(m, await orden(m, { subtotal: monto }), monto, { createdAt: new Date() })
+  await planear(pago)
+  await procesarEfectos(m)
+  const fila = await prisma.commissionCalculation.findFirstOrThrow({ where: { paymentId: pago }, select: { effectiveRate: true } })
+  return Number(fila.effectiveRate)
+}
+
+describe('D10 · «sólo unas categorías» sin ninguna elegida no se guarda', () => {
+  const FALTA = 'Elige al menos una categoría, o aplica el esquema a todas.'
+
+  it('🔴 crear, en la sede y en la organización: 400 y no queda ningún esquema', async () => {
+    for (const r of ['/configs', '/org-configs']) {
+      for (const categoryIds of [[], null, undefined]) {
+        const res = await post(r, esquema({ filterByCategories: true, categoryIds }))
+        expect({ r, categoryIds, status: res.status, message: res.body.message }).toEqual({ r, categoryIds, status: 400, message: FALTA })
+      }
+    }
+    expect(await prisma.commissionConfig.count({ where: { OR: [{ venueId: m.venueId }, { orgId: m.orgId }] } })).toBe(1) // el del mundo
+  })
+
+  it('🔴 editar, en la sede y en la organización: ni prender el filtro sin categorías ni quitarle la última', async () => {
+    const cat = await categoria(m)
+    for (const [r, id] of [
+      ['/configs', (await post('/configs', esquema())).body.id],
+      ['/org-configs', (await post('/org-configs', esquema())).body.data.id],
+    ]) {
+      const prender = await put(`${r}/${id}`, { filterByCategories: true })
+      expect([r, prender.status, prender.body.message]).toEqual([r, 400, FALTA])
+      expect((await put(`${r}/${id}`, { filterByCategories: true, categoryIds: [cat] })).status).toBe(200)
+      const quitar = await put(`${r}/${id}`, { categoryIds: [] })
+      expect([r, quitar.status, quitar.body.message]).toEqual([r, 400, FALTA])
+      expect((await put(`${r}/${id}`, { filterByCategories: false, categoryIds: [] })).status).toBe(200)
+    }
+  })
+
+  it('🔴 «Duplicar con cambios» tampoco: 400 y el original sigue activo', async () => {
+    const res = await post(`/configs/${m.configId}/copy`, { replace: true, filterByCategories: true, categoryIds: [] })
+    expect([res.status, res.body.message]).toEqual([400, FALTA])
+    expect((await prisma.commissionConfig.findUniqueOrThrow({ where: { id: m.configId } })).active).toBe(true)
+  })
+
+  it('una regla que ya estaba guardada así se puede renombrar y apagar', async () => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [] } })
+    expect((await put(`/configs/${m.configId}`, { name: 'Otro nombre' })).status).toBe(200)
+    expect((await put(`/configs/${m.configId}`, { active: false })).status).toBe(200)
+  })
+})
+
+describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
+  const metaComoEscalon = () =>
+    prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: { calcType: 'TIERED', useGoalAsTier: true, goalBonusRate: new Prisma.Decimal(0.2) },
+    })
+  const nivelesHastaLaMeta = (tierPeriod: 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY') =>
+    prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: {
+        calcType: 'TIERED',
+        tiers: {
+          create: [
+            {
+              tierLevel: 1,
+              tierName: 'Bajo',
+              tierType: 'BY_AMOUNT',
+              minThreshold: 0,
+              maxThreshold: 0,
+              maxThresholdType: 'STAFF_GOAL',
+              rate: 0.1,
+              tierPeriod,
+            },
+            {
+              tierLevel: 2,
+              tierName: 'Alto',
+              tierType: 'BY_AMOUNT',
+              minThreshold: 0,
+              minThresholdType: 'STAFF_GOAL',
+              maxThreshold: null,
+              rate: 0.2,
+              tierPeriod,
+            },
+          ],
+        },
+      },
+    })
+  const meta = async (staffId: string | null, goal: number, period: string, goalType?: string) =>
+    expect((await post('/goals', { staffId, goal, period, goalType })).status).toBe(201)
+
+  it.each([
+    ['diaria', 50, 'DAILY', 'AMOUNT'],
+    ['semanal', 50, 'WEEKLY', 'AMOUNT'],
+    ['mensual por piezas', 50, 'MONTHLY', 'QUANTITY'],
+  ])('🔴 «Meta como escalón»: una meta %s de la persona no sube la tasa', async (_n, goal, period, goalType) => {
+    await metaComoEscalon()
+    await meta(m.ana, goal, period, goalType)
+    await tasaDeLaSiguienteVenta(100) // el mes ya lleva $100, más que la meta de 50
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+  })
+
+  it('🔴 «Meta como escalón»: con una diaria antes que la mensual, manda la mensual', async () => {
+    await metaComoEscalon()
+    await meta(m.ana, 50, 'DAILY')
+    await meta(m.ana, 200, 'MONTHLY')
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1) // van $100 de $200
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2) // ya van $200
+  })
+
+  it('🔴 «Meta como escalón»: la meta por piezas de la sucursal o de la organización tampoco cuenta; la de pesos, sí', async () => {
+    await metaComoEscalon()
+    const deLaOrg = await prisma.organizationSalesGoalConfig.create({
+      data: { organizationId: m.orgId, goal: 50, goalType: 'QUANTITY', period: 'MONTHLY' },
+    })
+    await tasaDeLaSiguienteVenta(100)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+    await prisma.organizationSalesGoalConfig.update({ where: { id: deLaOrg.id }, data: { goalType: 'AMOUNT' } })
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2)
+    await meta(null, 50, 'MONTHLY', 'QUANTITY') // la sucursal ya tiene la suya, y es por piezas
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+  })
+
+  it('🔴 niveles con «Meta del empleado»: sólo la del mismo periodo que los niveles', async () => {
+    await nivelesHastaLaMeta('MONTHLY')
+    await meta(m.ana, 50, 'WEEKLY')
+    await tasaDeLaSiguienteVenta(100)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+    await meta(m.ana, 200, 'MONTHLY')
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2) // van $200
+  })
+
+  it('niveles semanales con meta semanal: siguen subiendo al llegar', async () => {
+    await nivelesHastaLaMeta('WEEKLY')
+    await meta(m.ana, 100, 'WEEKLY')
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2)
+  })
+})

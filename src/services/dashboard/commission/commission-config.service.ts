@@ -19,7 +19,7 @@ import { RoleRates } from './commission-utils'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia } from './cambiosConComisiones'
-import { asegurarIdsDelNegocio } from './idsDelNegocio'
+import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
 import { conReemplazadoPor } from './reemplazadoPor'
 import { logAction } from '../activity-log.service'
@@ -240,6 +240,7 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
   validarTasasDelEsquema(data)
   const niveles = nivelesAlCrear(data.calcType, data.tiers, data.useGoalAsTier) // S-NIVELES-ATÓMICO: TIERED nace con sus niveles, o no nace
   // D-ELEGIDOS: a quién aplica (todo el equipo, de fábrica, o sólo las personas elegidas de ESTA sede).
+  exigirCategorias(data)
   const elegidos = await personasElegidasAGuardar(data, { venueId })
   await asegurarIdsDelNegocio({ venueId }, { categoryIds: data.categoryIds }) // las categorías, de ESTA sede (T1-hermanos)
 
@@ -362,6 +363,7 @@ export async function updateCommissionConfig(
   // Lo que QUEDA: un tipo nuevo con la tasa de antes (un fijo de $5 que pasa a niveles sería 500 %) o una tasa nueva con el
   // tipo de antes; y las tasas por rol y de meta superada (final-fijo-niveles, fase 3).
   validarTasasDelEsquema(data, existing)
+  exigirCategorias(data, existing)
   const elegidos = await personasElegidasAGuardar(data, { venueId }, existing)
   await asegurarIdsDelNegocio({ venueId }, { categoryIds: data.categoryIds }) // las categorías, de ESTA sede (T1-hermanos)
   // Pasar a niveles editando: los niveles en la misma operación (FT-GRAVES, hermano de S-NIVELES-ATÓMICO).

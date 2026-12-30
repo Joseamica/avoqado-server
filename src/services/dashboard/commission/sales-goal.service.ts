@@ -565,13 +565,26 @@ export async function getStaffSalesGoal(venueId: string, staffId: string, tx?: P
   return enrichGoal(venueId, staffGoal, tx ?? prisma)
 }
 
-/** Policy only: never creates module configuration or enriches reporting values. */
-export async function getStaffSalesGoalPolicy(venueId: string, staffId: string, db: Prisma.TransactionClient) {
+/**
+ * Policy only: never creates module configuration or enriches reporting values.
+ * `mide` es lo que se le va a comparar: una meta diaria o por piezas no se mide contra los pesos del mes (hz:15ec4b14:D21).
+ */
+export async function getStaffSalesGoalPolicy(
+  venueId: string,
+  staffId: string,
+  db: Prisma.TransactionClient,
+  mide: { period: string; goalType: SalesGoalType },
+) {
   const module = await db.module.findUnique({ where: { code: MODULE_CODES.COMMISSIONS }, select: { id: true } })
   if (!module) return null
   const venueModule = await db.venueModule.findUnique({
     where: { venueId_moduleId: { venueId, moduleId: module.id } },
     select: { config: true },
   })
-  return venueModule ? (getSalesGoalsFromConfig(venueModule.config).find(g => g.staffId === staffId && g.active) ?? null) : null
+  if (!venueModule) return null
+  return (
+    getSalesGoalsFromConfig(venueModule.config).find(
+      g => g.staffId === staffId && g.active && g.period === mide.period && (g.goalType || 'AMOUNT') === mide.goalType,
+    ) ?? null
+  )
 }

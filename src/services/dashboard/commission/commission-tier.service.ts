@@ -510,8 +510,11 @@ export async function getStaffTierProgress(
     currentValue = decimalToNumber(sum._sum.baseAmount)
   }
 
-  // Resolve STAFF_GOAL boundaries to the staff member's active goal (matching period).
-  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db)
+  // Resolve STAFF_GOAL boundaries to the staff member's active goal: la del periodo y tipo de los niveles.
+  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, {
+    period: firstTier.tierPeriod,
+    goalType: firstTier.tierType === TierType.BY_QUANTITY ? 'QUANTITY' : 'AMOUNT',
+  })
   const goalValue = staffGoal?.goal ?? null
 
   const resolveBoundary = (threshold: Prisma.Decimal | null, type: ThresholdType, nullFallback: number): number => {
@@ -631,7 +634,7 @@ export async function resolveGoalBasedTier(
   const defaultRate = decimalToNumber(config.defaultRate)
 
   // Try staff-specific goal first
-  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db)
+  const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, { period: 'MONTHLY', goalType: 'AMOUNT' })
 
   if (staffGoal) {
     if (currentPeriodSales >= staffGoal.goal) {
