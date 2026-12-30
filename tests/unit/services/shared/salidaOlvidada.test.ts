@@ -130,6 +130,15 @@ describe('salidaDeSuHorario', () => {
     expect(salidaDeSuHorario(mx('2026-11-03T18:00:00'), MX, [{ fecha: '2026-11-03', start: '09:00', end: '17:00' }], limite)).toBeNull()
   })
 
+  // Si tronara, la checada de esa persona se quedaría sin respuesta cada vez, y con ella todas las que siguen (hz:47a60776:D7, código r11 #2).
+  it.each(['nueve', '9', '', 900 as unknown as string])('una hora que no se puede leer (%j) es como no tener horario', hora => {
+    const [desde, hasta] = [
+      { fecha: '2026-11-03', start: hora, end: '17:00' },
+      { fecha: '2026-11-03', start: '09:00', end: hora },
+    ]
+    expect(salidaDeSuHorario(mx('2026-11-03T09:00:00'), MX, [desde, hasta], limite)).toBeNull()
+  })
+
   it('sin horario o día de descanso → null', () => {
     expect(salidaDeSuHorario(mx('2026-11-03T09:00:00'), MX, [{ fecha: '2026-11-03', start: null, end: null }], limite)).toBeNull()
     expect(salidaDeSuHorario(mx('2026-11-03T09:00:00'), MX, [], limite)).toBeNull()

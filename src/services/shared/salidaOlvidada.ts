@@ -98,7 +98,7 @@ export async function candadoDeLaRegla(db: Db, venueId: string): Promise<void> {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`salida-olvidada:${venueId}`}))::text`
 }
 
-/** La hora de corte de la sucursal («HH:mm», 00:00–23:59) como [hora, minuto]; cualquier otra cosa es la de fábrica (null). */
+/** Una hora guardada («HH:mm», 00:00–23:59) como [hora, minuto]; cualquier otra cosa es null: la de corte, la de fábrica. */
 export function leerCorte(corte: string | null | undefined): [number, number] | null {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(corte ?? '')
   return m ? [Number(m[1]), Number(m[2])] : null
@@ -163,11 +163,13 @@ export function salidaDeSuHorario(
   const t = clockIn.getTime()
   const turnos: { inicio: number; fin: number }[] = []
   for (const d of dias) {
-    if (!d.start || !d.end) continue
+    // Una hora que no se puede leer es como no tener horario: si tronara, esa persona no podría checar.
+    const [entra, sale] = [leerCorte(d.start), leerCorte(d.end)]
+    if (!entra || !sale) continue
     const base = DateTime.fromISO(d.fecha, { zone: zona })
     if (!base.isValid) continue
-    const [hi, mi] = d.start.split(':').map(Number)
-    const [hf, mf] = d.end.split(':').map(Number)
+    const [hi, mi] = entra
+    const [hf, mf] = sale
     const inicio = base.set({ hour: hi, minute: mi, second: 0, millisecond: 0 })
     let fin = base.set({ hour: hf, minute: mf, second: 0, millisecond: 0 })
     if (fin <= inicio) fin = fin.plus({ days: 1 })

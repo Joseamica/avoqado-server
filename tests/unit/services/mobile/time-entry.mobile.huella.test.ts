@@ -6,6 +6,8 @@
  */
 jest.mock('@/services/shared/salidaOlvidada', () => ({
   cerrarOlvidadasAntesDeChecar: jest.fn().mockResolvedValue([]),
+  cerrarSalidasOlvidadasDe: jest.fn().mockResolvedValue([]),
+  anotarCierres: jest.fn(),
   anotarSalidaQueNoSeUso: jest.fn().mockResolvedValue(null),
 }))
 

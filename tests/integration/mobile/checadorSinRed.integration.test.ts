@@ -1068,6 +1068,23 @@ describe('iniciar un descanso sin internet', () => {
       expect((await registrar(inicia(new Date()))).body.ahora.turno).toMatchObject({ vigenteHasta })
     })
 
+    // El PIN cierra lo olvidado antes de que suba la entrada de ayer. Si esa respuesta la enseñara abierta, la hoja no ofrecería «Entrada» (r11 #1).
+    it('la entrada de un día que ya terminó sube y se cierra ahí mismo: la caja ofrece la de hoy', async () => {
+      expect((await identificar()).body.currentEntry).toBeNull()
+      const r = await registrar(entra(a(-24)))
+      expect([r.status, r.body.ahora.turno]).toEqual([201, null])
+      expect(await suEntrada()).toMatchObject({ autoClockOut: true, salidaOlvidada: true })
+      expect((await registrar(entra(new Date(Date.now() - 60_000)))).body.ahora.turno).toMatchObject({ descanso: null })
+      expect((await lasDeAna()).map(e => e.status)).toEqual(['CLOCKED_OUT', 'CLOCKED_IN'])
+    })
+
+    it('tampoco un rechazo la enseña abierta', async () => {
+      await turno({ clockInTime: a(-24) })
+      const r = await registrar({ tipo: 'SALIDA', hora: new Date(), llaveEntrada: randomUUID() })
+      expect([r.status, r.body.code, r.body.details.ahora.turno]).toEqual([404, 'ENTRADA_NO_ENCONTRADA', null])
+      expect(await suEntrada()).toMatchObject({ autoClockOut: true, salidaOlvidada: true })
+    })
+
     it('el PIN espera a la checada que se está guardando: lo que contesta después ya la cuenta', async () => {
       await registrar(entra(alas(9)))
       const { id } = await suEntrada()
@@ -1120,6 +1137,15 @@ describe('iniciar un descanso sin internet', () => {
     })
     type Dicha = { llave: string; status: number; cuerpo: { code?: string; details?: { ahora: object }; ahora?: object } }
     const estados = (r: { body: { checadas: Dicha[] } }) => r.body.checadas.map(c => [c.status, c.cuerpo.code].filter(Boolean).join(' '))
+
+    it('un día de ayer completo queda con sus horas, aunque su entrada se cierre al subir (r11 #1)', async () => {
+      const inicio = inicia(a(-22))
+      const suDia = [entra(a(-24)), inicio, regresa(a(-21), inicio.llave), sale(a(-16))].map(enLaFila)
+      const r = await juntas(...suDia)
+      expect(estados(r)).toEqual(['201', '201', '201', '201'])
+      const [ayer] = await lasDeAna()
+      expect([Number(ayer.totalHours), ayer.breakMinutes, ayer.salidaOlvidada, ayer.autoClockOut]).toEqual([7, 60, false, false])
+    })
 
     it('guarda todo en orden, dice qué pasó con cada una y cómo quedó; otra vez no repite nada', async () => {
       const [entrada, uno, dos] = [entra(alas(9)), inicia(alas(11)), inicia(alas(15))]
@@ -1198,6 +1224,15 @@ describe('iniciar un descanso sin internet', () => {
         expect(estados(otra)).toEqual(['409 YA_TIENE_ENTRADA'])
         const { turno: suyo } = otra.body.checadas[0].cuerpo.details.ahora
         expect(suyo).toMatchObject({ timeEntryId: abierto.id, descanso: abierto.breaks[0].id, vigenteHasta: expect.any(String) })
+      })
+
+      it('el rechazo que ya no se repite va una vez a la bitácora: cuando la caja lo recibió', async () => {
+        const cerrado = await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT' })
+        await turno({ clockInTime: new Date(Date.now() - H) })
+        const salida = enLaFila({ ...sale(alas(11)), timeEntryId: cerrado.id })
+        expect(estados(await fallaAlLeer(1, () => juntas(salida)))).toEqual([])
+        expect(estados(await juntas(salida))).toEqual(['409 YA_TIENE_SALIDA'])
+        expect(jest.mocked(logAction).mock.calls.filter(([l]) => l.action === 'TIME_ENTRY_OFFLINE_REJECTED')).toHaveLength(1)
       })
     })
 
@@ -1845,11 +1880,11 @@ describe('desde la terminal de cobro', () => {
   })
 
   it('Codex código r2 #3: la entrada que se repite dice si su turno ya terminó, para que la terminal no lo dé por abierto', async () => {
-    const toque = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: a(0) } as const
+    const toque = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: new Date(Date.now() - 2 * H) } as const
     await registrar(toque)
     const abierta = await registrar(toque)
     expect([abierta.status, abierta.body.repetida, abierta.body.yaTerminada]).toEqual([200, true, undefined])
-    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: a(8) })
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: new Date(Date.now() - H) })
     const cerrada = await registrar(toque)
     expect([cerrada.status, cerrada.body.repetida, cerrada.body.yaTerminada]).toEqual([200, true, true])
   })
