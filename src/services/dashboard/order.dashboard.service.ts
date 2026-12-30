@@ -16,6 +16,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
 import { conZona } from '../exports/horaDelNegocio'
@@ -1516,7 +1517,7 @@ export async function settleOrder(
     orderId,
     orderNumber: order.orderNumber,
     settledAmount,
-    notes,
+    notes: notes && taparLoEscrito(notes),
   })
 
   logAction({

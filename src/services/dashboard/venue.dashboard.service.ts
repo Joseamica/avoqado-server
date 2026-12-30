@@ -50,6 +50,7 @@ import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio, extractFilePathFromUrl } from '../storage.service'
 import { CAMPOS_DE_LA_VISTA_DE_DATOS, igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { historiaDeSede, sedeConPagoAlPersonalError } from './staffPay/participacion'
@@ -1911,7 +1912,7 @@ export async function suspendVenue(
     active: false, // Backwards compatibility
   })
 
-  logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${reason}`)
+  logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${taparLoEscrito(reason)}`)
   return updatedVenue
 }
 
@@ -1953,7 +1954,7 @@ export async function adminSuspendVenue(venueId: string, staffId: string, reason
     },
   })
 
-  logger.info(`✅ Venue ${venueId} admin-suspended by superadmin. Reason: ${reason}`)
+  logger.info(`✅ Venue ${venueId} admin-suspended by superadmin. Reason: ${taparLoEscrito(reason)}`)
   return updatedVenue
 }
 
@@ -2013,7 +2014,7 @@ export async function closeVenue(
     active: false, // Backwards compatibility
   })
 
-  logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${reason}`)
+  logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${taparLoEscrito(reason)}`)
   return updatedVenue
 }
 

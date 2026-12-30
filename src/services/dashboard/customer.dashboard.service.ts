@@ -18,6 +18,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
 import { candadoDelTelefono } from '@/services/customers/candadoDelTelefono'
@@ -1341,7 +1342,7 @@ export async function settleCustomerBalance(
     // `settledOrderCount`, otro camino cobró en medio — es dato de diagnóstico,
     // no un error.
     candidateOrderCount: pendingOrders.length,
-    notes,
+    notes: notes && taparLoEscrito(notes),
   })
 
   logAction({

@@ -21,6 +21,7 @@ import {
   TransactionStatus,
 } from '@prisma/client'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
@@ -2433,7 +2434,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
     amount: input.amount,
     itemCount: input.items?.length ?? 0,
     restockCount: input.restockItemIds?.length ?? 0,
-    reason: input.reason,
+    reason: taparLoEscrito(input.reason),
   })
 
   if (!input.reason) {

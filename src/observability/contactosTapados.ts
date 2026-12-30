@@ -10,17 +10,20 @@ import winston from 'winston'
  */
 
 /** `…65`: alcanza para reconocerlo junto con la hora y el negocio, no para saber de quién es. */
-export const telefonoTapado = (telefono: string | null | undefined): string => `…${(telefono ?? '').replace(/\D/g, '').slice(-2)}`
+export const telefonoTapado = (telefono: string | null | undefined): string =>
+  `…${String(telefono ?? '')
+    .replace(/\D/g, '')
+    .slice(-2)}`
 
 const correoTapado = (usuario: string): string => `${usuario.slice(0, Math.min(2, usuario.length - 1))}•••`
 
 // Cada tramo se consume una sola vez, sea correo o no: un texto de 100 KB sin espacios (base64) no congela el servidor. Lo escapado de
 // JSON (`\n`, `\u001b`) se salta entero para no partirlo.
-const USUARIO = String.raw`[\p{L}\p{N}_%+.!#$*^~-]+`
+const USUARIO = String.raw`[\p{L}\p{N}_%+.!#$&*^~-]+`
 const CORREO = new RegExp(String.raw`\\u[\da-f]{4}|\\.|(${USUARIO})(?=(?:@|%40)[\p{L}\p{N}.-]{1,255}\.\p{L}{2})|${USUARIO}`, 'giu')
-const CON_MAS = /(?:\+|%2B)[1-9](?:[\s().-]{0,2}\d){9,13}(?!\d)/gi
+const CON_MAS = /(?:\+|%2B)[1-9](?:[\s().-]{0,2}\d){7,14}(?!\d)/gi
 const CON_SU_PALABRA =
-  /((?:tel[eé]fono|celular|whatsapp|phone|mobile|msisdn|wa_id|recipient_id)\w{0,12}[\\"']{0,3}\s{0,2}[:=]?\s{0,2}[\\"'(]{0,3}\s{0,3})(\d(?:[\s().-]{0,2}\d){9,13})(?!\d)/gi
+  /((?:tel[eé]fono|celular|whatsapp|phone|mobile|msisdn|wa_id|recipient_id)\w{0,12}[\\"']{0,3}\s{0,2}[:=]?\s{0,2}[\\"'(]{0,3}\s{0,3})((?:00)?\d(?:[\s().-]{0,2}\d){9,13})(?!\d)/gi
 
 export function taparContactos(texto: string): string {
   const sinCorreos = /@|%40/.test(texto)
@@ -35,14 +38,15 @@ export function taparContactos(texto: string): string {
 }
 
 /**
- * Lo que alguien escribió en un buscador: ahí un teléfono o un correo llega suelto, a medias o con otra clave de país. Todo número de 7
+ * Lo que una persona escribió (un buscador, un motivo, una nota): ahí un teléfono o un correo llega suelto, a medias o con otra clave de país. Todo número de 7
  * dígitos o más se tapa, aunque a veces sea un código de barras o una serie: no hay cómo distinguirlos, y la venta, el cobro o la terminal
  * que se encontró ya traen los suyos en sus propias líneas.
  */
-export function taparBusqueda(texto: string): string {
-  return texto
+export function taparLoEscrito(texto: unknown): string {
+  // `String`: `?q=a&q=b` llega como lista, y el registro nunca debe tumbar la operación.
+  return String(texto ?? '')
     .replace(/[^\s@]+@?/g, t => (t.endsWith('@') ? `${correoTapado(t.slice(0, -1))}@` : t))
-    .replace(/(?<![\w-])\d(?:[\s().-]*\d){6,}/g, t => telefonoTapado(t))
+    .replace(/(?<!\w|\w-)\d(?:[^\p{L}\p{N}]{0,3}\d){6,}/gu, t => telefonoTapado(t))
 }
 
 const LINEA = Symbol.for('message')

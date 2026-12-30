@@ -6,7 +6,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import winston from 'winston'
-import { taparBusqueda, taparContactos, telefonoTapado } from '@/observability/contactosTapados'
+import { taparLoEscrito, taparContactos, telefonoTapado } from '@/observability/contactosTapados'
 import { redactUrlSecrets } from '@/middlewares/requestLogger'
 
 const TEL = '5512345678'
@@ -37,6 +37,9 @@ const LINEAS: [string, Record<PropertyKey, unknown>][] = [
   ['campo phone con espacio al inicio', { message: 'Recibo', phone: ` ${TEL}` }],
   ['campo phone con espacios duros', { message: 'Recibo', phone: '55\u00a01234\u00a05678' }],
   ['correo con signos', { message: 'correo', email: 'juana!@example.org' }],
+  ['correo con &', { message: 'correo', email: 'juana&@example.org' }],
+  ['teléfono internacional corto', { message: 'No salió a +376312345' }],
+  ['teléfono con 00521', { message: 'x', phone: `00521${TEL}` }],
   ['código de un solo uso', { message: `[OTP] send failed for whatsapp:+52${TEL}: x` }],
   [
     'dentro de un error',
@@ -106,7 +109,7 @@ it('una línea enorme no detiene el servidor', () => {
   const t0 = performance.now()
   for (const l of [...lineas, '1 ('.repeat(300_000), 'a!'.repeat(300_000), '%40'.repeat(300_000)]) {
     taparContactos(l)
-    taparBusqueda(l)
+    taparLoEscrito(l)
   }
   expect(performance.now() - t0).toBeLessThan(2_000)
 })
@@ -138,4 +141,31 @@ describe('buscar a una persona: la dirección no guarda a quién', () => {
     'se queda igual: %s',
     url => expect(redactUrlSecrets(url)).toBe(url),
   )
+})
+
+describe('Codex r2: lo que alguien escribe (buscador, motivo o nota)', () => {
+  it.each(['Avisar al 5512345678', '-5512345678', '55+1234+5678', '55‑1234‑5678', 'Tel. 55 1234 5678', '52/55/1234/5678'])('%s', texto => {
+    expect(taparLoEscrito(texto)).toMatch(/…78$/)
+    expect(taparLoEscrito(texto).replace(/\D/g, '')).toBe('78')
+  })
+
+  it.each(['El cliente pidió 2 lattes y 1 pan', 'Mesa 12, se cobró $1,250.00', 'ORD-1796543210123', ''])('se sigue leyendo: %s', texto =>
+    expect(taparLoEscrito(texto)).toBe(texto),
+  )
+
+  it('una lista (`?email=a&email=b`) o nada no tumban la operación', () => {
+    expect(taparLoEscrito(['juana@example.org', 'x'])).toBe('ju•••@example.org,x')
+    expect(taparLoEscrito(undefined)).toBe('')
+    expect(telefonoTapado([TEL] as never)).toBe('…78')
+  })
+
+  it.each(['q=1&', 'phone#=1&', 'token=1&', 'token#=1&'])('la dirección con 40,000 parámetros «%s» no congela el servidor', trozo => {
+    const url = `/c?${Array.from({ length: 40_000 }, (_, i) => trozo.replace('#', String(i))).join('')}q=${TEL}`
+    const antes = Date.now()
+    expect(redactUrlSecrets(url)).not.toContain(TEL)
+    expect(Date.now() - antes).toBeLessThan(1_500)
+  })
+
+  it('una clave repetida se junta y las demás se conservan', () =>
+    expect(redactUrlSecrets(`/c?a=1&q=${TEL}&a=2&token=x&token=y`)).toBe('/c?a=1&a=2&q=…78&token=%5Bredactado%5D'))
 })

@@ -77,7 +77,7 @@ export function sanitizeEntry(raw: Record<string, unknown>): CleanEntry {
 /**
  * Stores the cleaned form as the entry, keyed by the email normalized exactly as the signup does. One retry: a database
  * blip must not cost the entry, and a database that is down must not hold up the signup. Never throws; twice down →
- * `null`, and the clean form goes to the log (the internal email to onboarding is the other copy).
+ * `null`; the internal email to onboarding is the copy (the log hides the contact).
  */
 export async function saveLandingEntry(payload: Record<string, unknown>, receivedAt = new Date()): Promise<{ entryId: string } | null> {
   let entry: CleanEntry = {}
@@ -91,7 +91,7 @@ export async function saveLandingEntry(payload: Record<string, unknown>, receive
     const { id } = await write().catch(write)
     return { entryId: id }
   } catch (error) {
-    logger.error('[CRM] The landing entry could not be saved; the internal email and this log keep the form', {
+    logger.error('[CRM] The landing entry could not be saved; the internal email keeps the form', {
       payload: entry,
       error: errorText(error),
     })

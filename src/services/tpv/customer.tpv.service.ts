@@ -11,7 +11,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
-import { taparBusqueda, telefonoTapado } from '@/observability/contactosTapados'
+import { taparLoEscrito, telefonoTapado } from '@/observability/contactosTapados'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes, type CustomerSearch } from '@/services/shared/customerSearch'
@@ -170,7 +170,7 @@ export async function findCustomerByEmail(
   limit: number = 5,
   sinContacto = false,
 ): Promise<CustomerSearchResult[]> {
-  logger.debug(`🔍 TPV Customer search by email: ${taparBusqueda(email)}`, { venueId })
+  logger.debug(`🔍 TPV Customer search by email: ${taparLoEscrito(email)}`, { venueId })
 
   const customers = await prisma.customer.findMany({
     where: {
@@ -203,7 +203,7 @@ export async function findCustomerByEmail(
 
   logger.info(`✅ Found ${customers.length} customers by email`, {
     venueId,
-    email: taparBusqueda(email),
+    email: taparLoEscrito(email),
     count: customers.length,
   })
 
@@ -227,7 +227,7 @@ export async function searchCustomers(
   limit: number = 10,
   sinContacto = false,
 ): Promise<CustomerSearchResult[]> {
-  logger.debug(`🔍 TPV Customer general search: ${taparBusqueda(query ?? '')}`, { venueId })
+  logger.debug(`🔍 TPV Customer general search: ${taparLoEscrito(query)}`, { venueId })
 
   if (!query || query.trim().length < 2) {
     return []
@@ -274,7 +274,7 @@ export async function searchCustomers(
 
   logger.info(`✅ Found ${customers.length} customers by search`, {
     venueId,
-    query: taparBusqueda(searchTerm),
+    query: taparLoEscrito(searchTerm),
     count: customers.length,
   })
 

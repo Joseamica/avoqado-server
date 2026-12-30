@@ -36,6 +36,7 @@ import {
   esCantidadPositivaEnCentavos,
 } from '../shared/devueltoDeUnCobro'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import { BadRequestError, ConflictError, ForbiddenError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -478,7 +479,7 @@ export async function recordRefund(
     venueId,
     originalPaymentId: refundData.originalPaymentId,
     amount: refundData.amount,
-    reason: refundData.reason,
+    reason: taparLoEscrito(refundData.reason),
   })
 
   // ═══════════════════════════════════════════════════════════════════════════

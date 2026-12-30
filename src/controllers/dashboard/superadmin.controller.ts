@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import * as superadminService from '../../services/dashboard/superadmin.service'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 
 /**
  * Get superadmin dashboard overview data
@@ -180,7 +181,7 @@ export async function suspendVenue(req: Request, res: Response, next: NextFuncti
   try {
     const { venueId } = req.params
     const { reason } = req.body
-    logger.info('Suspending venue', { venueId, reason, userId: req.authContext?.userId })
+    logger.info('Suspending venue', { venueId, reason: taparLoEscrito(reason), userId: req.authContext?.userId })
 
     await superadminService.suspendVenue(venueId, reason, req.authContext!.userId)
     res.json({ success: true, data: { venueId }, message: 'Venue suspended successfully' })

@@ -814,13 +814,18 @@ export async function submitLabsBrief(req: Request, res: Response, next: NextFun
     })
 
     if (!internalSent) {
-      // Always log the brief so we can recover the lead manually if email fails
-      logger.error('[LABS_SUBMIT_FAILED]', {
-        sessionId: payload.sessionId,
-        contact: payload.fields.contact,
-        projectType: payload.fields.projectType,
-        coreFunctionality: payload.fields.coreFunctionality,
-      })
+      // El respaldo es una fila, no el registro: ahí el contacto sale tapado (hz:aadb4841:D3). `appliedAt` puesto = el barrido del CRM no la toca.
+      const entrada = await prisma.crmInboundEntry
+        .create({
+          data: { source: 'labs', externalKey: payload.sessionId, payload: payload as object, appliedAt: new Date() },
+          select: { id: true },
+        })
+        .catch(error => {
+          logger.error('[LABS_SUBMIT_FAILED] tampoco se pudo guardar', { sessionId: payload.sessionId, error })
+          return null
+        })
+      if (!entrada) return res.status(502).json({ success: false, message: 'Tu brief NO se envió. Intenta de nuevo en unos minutos.' })
+      logger.error('[LABS_SUBMIT_FAILED] El contacto está en CrmInboundEntry', { sessionId: payload.sessionId, entryId: entrada.id })
       return res.status(502).json({
         success: false,
         message: 'El correo no se pudo enviar. Tu brief quedó registrado; Avoqado lo recupera manualmente.',
