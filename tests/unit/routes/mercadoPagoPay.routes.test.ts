@@ -81,18 +81,19 @@ jest.mock(
 const mockLinkPay = jest.fn()
 const mockVenuePay = jest.fn()
 const mockCharge = jest.fn()
+const mockSesion = jest.fn()
 jest.mock('@/services/dashboard/paymentLink.service', () => ({
   executeMercadoPagoPaymentForPaymentLink: (...args: unknown[]) => mockLinkPay(...args),
   createMercadoPagoPaymentIntentForPaymentLink: async () => ({ sessionId: 'cs-1' }),
   completeCharge: (...args: unknown[]) => mockCharge(...args),
   sendPaymentLinkReceiptEmail: async () => ({ sent: true }),
-  getSessionStatus: async () => ({}),
+  getSessionStatus: () => mockSesion(),
   getPaymentLinkByShortCode: async () => ({}),
 }))
 jest.mock('@/services/dashboard/venueCheckout.service', () => ({
   executeMercadoPagoPaymentForVenue: (...args: unknown[]) => mockVenuePay(...args),
   createMercadoPagoPaymentIntentForVenue: async () => ({ sessionId: 'cs-1' }),
-  getVenueCheckoutSessionStatus: async () => ({}),
+  getVenueCheckoutSessionStatus: () => mockSesion(),
   getVenueCheckoutInfo: async () => ({}),
 }))
 import routes from '@/routes/public.routes'
@@ -112,6 +113,7 @@ const valid = {
 beforeEach(() => {
   mockLinkPay.mockReset().mockResolvedValue({ paymentId: 99, status: 'pending' })
   mockVenuePay.mockReset().mockResolvedValue({ paymentId: 99, status: 'pending' })
+  mockSesion.mockReset().mockResolvedValue({})
 })
 
 for (const [name, url, service, source] of [
@@ -184,8 +186,8 @@ describe('varias personas pagan desde el mismo WiFi', () => {
         for (const tipAmount of [125.08, undefined, 4, 49, 49.2, 49.25])
           expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 1250.75, tipAmount })).status).toBe(201)
         expect((await desde(ip, 'post', `${base}/mp-pay`, spei)).status).toBe(201)
-        // «Pago pendiente» pregunta cada 2 s, 30 veces, y no le quita a los demás el abrir su liga.
-        for (let i = 0; i < 30; i++) expect((await desde(ip, 'get', `${base}/session/cs-1`)).status).toBe(200)
+        // «Pago pendiente» pregunta cada 2 s, 30 veces; con quien toca «Consultar de nuevo», 1,175 en el minuto. No le quita a los demás el abrir su liga.
+        for (let i = 0; i < 47; i++) expect((await desde(ip, 'get', `${base}/session/cs-${persona}`)).status).toBe(200)
       }
     },
     30_000,
@@ -198,19 +200,46 @@ describe('varias personas pagan desde el mismo WiFi', () => {
     for (let i = 0; i < 50; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
     expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(429)
     expect((await desde(ip, 'post', `${liga}/mp-pay`, spei)).status).toBe(201)
+    expect((await desde(ip, 'post', `${liga}/mp-pay/`, spei)).status).toBe(201) // Express también atiende la dirección con diagonal al final
   })
 
-  it('25 pagos buenos al mismo tiempo pasan aunque en esa red ya hubiera 20 tarjetas rechazadas', async () => {
-    const ip = '198.51.100.7'
+  // El rechazo puede no venir en la respuesta del pago: Mercado Pago contesta «en proceso» y su aviso con el rechazo llega antes de contestarle.
+  it.each([
+    ['liga', liga, '198.51.100.9'],
+    ['página de cobro del negocio', '/venues/venue1/checkout', '198.51.100.10'],
+  ])('%s: también cuenta la tarjeta que ya consta sin cobrar aunque el pago conteste otra cosa', async (_n, base, ip) => {
+    const pagar = base === liga ? mockLinkPay : mockVenuePay
+    pagar.mockResolvedValue({ paymentId: 1, status: 'in_process' })
+    mockSesion.mockResolvedValue({ status: 'CANCELLED', errorCode: 'PAYMENT_DATA_REJECTED' })
+    for (let i = 0; i < 25; i++) expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
+    pagar.mockResolvedValue({ paymentId: 1, status: 'cancelled' })
+    mockSesion.mockRejectedValue(new Error('la base no contestó')) // sin la sesión decide lo que dijo Mercado Pago
+    for (let i = 0; i < 25; i++) expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
+    expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(429)
+  })
+
+  it.each([
+    ['25 pagos buenos al mismo tiempo pasan aunque en esa red ya hubiera 20 tarjetas rechazadas', 20, 25, '198.51.100.7'],
+    ['con 26 rechazadas el que no cupo vuelve a tocar «Pagar» y pasa: haberlo frenado no se suma', 26, 24, '198.51.100.11'],
+  ])('%s', async (_n, rechazadas, pasan, ip) => {
     mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
-    for (let i = 0; i < 20; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+    for (let i = 0; i < rechazadas; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
     let contestar!: () => void
     const banco = new Promise<void>(r => (contestar = r))
     mockLinkPay.mockReset().mockImplementation(async () => (await banco, { paymentId: 1, status: 'approved' }))
-    const pagos = Array.from({ length: 25 }, () => desde(ip, 'post', `${liga}/mp-pay`, valid).then(r => r.status))
-    while (mockLinkPay.mock.calls.length < 25) await new Promise(r => setTimeout(r, 5)) // todos llegaron al banco, ninguno ha contestado
+    let frenados = 0
+    const pagos = Array.from({ length: 25 }, async () => {
+      const { status } = await desde(ip, 'post', `${liga}/mp-pay`, valid)
+      if (status === 429) frenados++
+      return status
+    })
+    // Los 25 llegaron juntos: unos esperan al banco, que todavía no contesta, y los demás ya se frenaron.
+    for (let i = 0; i < 400 && mockLinkPay.mock.calls.length + frenados < 25; i++) await new Promise(r => setTimeout(r, 5))
+    expect([mockLinkPay.mock.calls.length, frenados]).toEqual([pasan, 25 - pasan])
     contestar()
-    expect(await Promise.all(pagos)).toEqual(Array(25).fill(201))
+    expect((await Promise.all(pagos)).filter(s => s === 201)).toHaveLength(pasan)
+    const otraVez = await desde(ip, 'post', `${liga}/mp-pay`, valid)
+    expect([otraVez.status, otraVez.headers['ratelimit-remaining']]).toEqual([201, String(50 - rechazadas - 1)])
   })
 
   it('probar tarjetas sí se frena: 50 que no se cobraron en 10 minutos, aunque Mercado Pago conteste 201 «rejected»', async () => {

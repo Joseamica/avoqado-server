@@ -283,7 +283,7 @@ const tarjetasSinCobrarLimit = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   requestWasSuccessful: (_req, res) => (res.statusCode < 400 && !res.locals.sinCobrar) || res.statusCode === 429,
-  skip: req => req.path.endsWith('/mp-pay') && !req.body?.token && ['oxxo', 'clabe'].includes(req.body?.paymentMethodId),
+  skip: req => /\/mp-pay\/?$/i.test(req.path) && !req.body?.token && ['oxxo', 'clabe'].includes(req.body?.paymentMethodId),
   message: { ...muchoMovimiento, message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.' },
 })
 // Cada recibo manda un WhatsApp o un correo a donde diga quien pagó: el tope es por PAGO, para que uno solo no sirva para mandar muchos.

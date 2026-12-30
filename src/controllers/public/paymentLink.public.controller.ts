@@ -176,9 +176,10 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
       return res.status(400).json({ success: false, error: 'sessionId es requerido' })
     }
     const result = await paymentLinkService.executeMercadoPagoPaymentForPaymentLink(shortCode, sessionId, payInput)
-    res.locals.sinCobrar = result.status === 'rejected' // para `tarjetasSinCobrarLimit`: el 201 no dice que el banco lo rechazó
     // Lo mismo que contesta la consulta, en el mismo viaje: la página no vuelve a preguntar algo que ya se le puede decir (hz:3e3883b6:D5).
     const session = await paymentLinkService.getSessionStatus(shortCode, sessionId).catch(() => undefined)
+    // Para `tarjetasSinCobrarLimit`: el 201 no dice que no se cobró. A veces sólo lo sabe la sesión (el aviso del rechazo llegó antes que esta respuesta).
+    res.locals.sinCobrar = !!session?.errorCode || ['rejected', 'cancelled'].includes(result.status)
     res.status(201).json({ success: true, data: { ...result, session } })
   } catch (error: any) {
     logger.error('Error executing MP payment for payment link:', error)
