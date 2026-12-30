@@ -165,7 +165,12 @@ export const replaceProductStaffBodySchema = z.object(
         required_error: 'Los profesionistas son requeridos',
         invalid_type_error: 'Los profesionistas deben ser una lista',
       })
-      .max(100, 'Máximo 100 profesionistas'),
+      .max(500, 'Máximo 500 profesionistas'),
+    /** La lista que se veía al guardar: si ya cambió, no se pisa. Opcional: los paneles de antes no la mandan. */
+    expectedStaffVenueIds: z
+      .array(staffVenueIdSchema, { invalid_type_error: 'Los profesionistas deben ser una lista' })
+      .max(500, 'Máximo 500 profesionistas')
+      .optional(),
   },
   {
     required_error: 'La configuración de profesionistas es requerida',
@@ -405,6 +410,10 @@ export const updateReservationBodySchema = z
     tableId: z.string().optional().nullable(),
     productId: z.string().optional().nullable(),
     assignedStaffId: z.string().optional().nullable(),
+    // hz:15ec4b14:D14: la hora, la persona y los servicios que enseñaba la pantalla de quien asigna. Opcionales: las apps no los mandan.
+    expectedStartsAt: z.coerce.date().optional(),
+    expectedStaffId: z.string().optional().nullable(),
+    expectedProductIds: z.array(z.string()).max(20).optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
     specialRequests: z.string().max(2000).optional().nullable(),
     internalNotes: z.string().max(2000).optional().nullable(),

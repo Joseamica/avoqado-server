@@ -1569,7 +1569,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_reservation',
-    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
+    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -1579,14 +1579,28 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guestEmail: z.string().optional().describe('Guest email'),
       specialRequests: z.string().optional().describe('Special requests / notes for staff'),
       internalNotes: z.string().optional().describe('Internal notes'),
+      staffId: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          'Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time. Not for class reservations',
+        ),
     },
-    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes }) => {
+    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const reservation = await prisma.reservation.findFirst({ where: { ...where, confirmationCode }, select: { id: true, venueId: true } })
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true },
+      })
       if (!reservation) return text({ ok: false, error: `No encontré una reserva con código "${confirmationCode}" en este local.` })
+      if (staffId !== undefined && reservation.classSessionId) {
+        return text({ ok: false, error: 'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.' })
+      }
 
       const data: UpdateReservationInput = {}
       if (partySize !== undefined) data.partySize = partySize
@@ -1595,6 +1609,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (guestEmail !== undefined) data.guestEmail = guestEmail
       if (specialRequests !== undefined) data.specialRequests = specialRequests
       if (internalNotes !== undefined) data.internalNotes = internalNotes
+      if (staffId !== undefined) data.assignedStaffId = staffId
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para actualizar.' })
 
       try {
@@ -1988,7 +2003,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'service_staff',
-    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. Requires menu:read and the RESERVATIONS feature.',
+    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. requiresStaff:false means the service is off or archived, so an appointment already booked with it can go to anyone. Requires menu:read and the RESERVATIONS feature.',
     {
       venueId: z.string().describe('Venue that owns the service (must be in your scope)'),
       productId: z.string().min(1).describe('Appointment Product.id'),
@@ -2016,7 +2031,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       productId: z.string().min(1).describe('Appointment Product.id'),
       staffVenueIds: z
         .array(z.string().min(1))
-        .max(100)
+        .max(500)
         .describe('Complete replacement list of active membership ids (staffVenueId from list_staff)'),
       confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
     },

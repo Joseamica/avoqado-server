@@ -16580,7 +16580,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -16792,7 +16792,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -17321,10 +17321,6 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "579c812cfab871a0022c871b55bea1f536b74f95"
-      },
-      {
-        "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationWaitlist.service.ts": [
@@ -18144,7 +18140,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationStaffMode.ts": [
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
@@ -18874,7 +18870,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
@@ -19954,7 +19950,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -20088,7 +20084,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -21858,7 +21854,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -21944,7 +21940,13 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/OperatingHoursEditor.tsx": [
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reservations/components/PersonaDeLaCita.tsx": [
+      {
+        "pagina": "dashboard/reservaciones/horario-de-una-persona",
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/PreguntaDelAnticipo.tsx": [
@@ -21960,7 +21962,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -22522,7 +22524,7 @@
     "avoqado-web-dashboard:src/routes/AjustesDeReservasRoute.tsx": [
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       }
     ],
     "avoqado-web-dashboard:src/routes/KYCProtectedRoute.tsx": [
@@ -22850,7 +22852,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/horario-de-una-persona",
-        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+        "sourceRef": "02117be85057310c673065d9d2087f4672c7210e"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
