@@ -838,10 +838,12 @@ export const ImportMenuSchema = z.object({
                   allowMultiple: z.boolean(),
                   minSelections: z.number().nonnegative(),
                   maxSelections: z.number().nonnegative().nullable(),
+                  allowRepeat: z.boolean().optional(), // ausente = no se toca (hz:e8fc64b1:D9)
                   modifiers: z.array(
                     z.object({
                       name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
+                      maxQuantity: z.number().int().min(1).max(99).nullable().optional(),
                     }),
                   ),
                 }),
