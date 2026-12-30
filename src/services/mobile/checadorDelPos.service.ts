@@ -10,7 +10,7 @@
  *
  * Promesa y mapa de entradas: workspace `docs/audit/2026-12-25-checador-y-relevo-sin-red/promesa.md`.
  */
-import { TimeEntryStatus } from '@prisma/client'
+import { type Prisma, TimeEntryStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import AppError, { ConflictError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { checadaDelPosSchema, type ChecadaDelPosBody, type ChecadasDelPosBody } from '../../schemas/mobile/checadorDelPos.schema'
@@ -71,13 +71,15 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
  * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
  * [vigenteHasta]: cuándo lo cerrará el sistema si nadie marca la salida (`null`: nunca). Es para la hoja sin internet.
  *
- * Todo sale de la misma lectura, o de ninguna: a medias, la caja tendría que adivinar lo que falta (hz:47a60776:D7, código r10). Lo que ya pasó
- * su hora se cierra aquí mismo: la entrada que olvidó ayer puede subir apenas hoy, y abierta no la dejaría marcar la de hoy (r11 #1).
+ * Todo sale de la misma lectura, o de ninguna: a medias, la caja tendría que adivinar lo que falta (hz:47a60776:D7, código r10). El que ya pasó su
+ * hora no está abierto, aunque el sistema todavía no lo cierre: la entrada que olvidó ayer puede subir apenas hoy, y no la dejaría marcar la de
+ * hoy (r11 #1). Aquí no se cierra nada: lo que se acaba de contestar de esa checada dejaría de ser cierto (r12).
+ *
+ * [rechazo]: el renglón de la bitácora de lo que se le va a rechazar. Va en la misma transacción: si no queda, tampoco se contesta.
  */
-export async function turnoAbierto(q: Quien) {
-  const { cerradas, ...leido } = await prisma.$transaction(async tx => {
+export async function turnoAbierto(q: Quien, rechazo?: Prisma.ActivityLogUncheckedCreateInput) {
+  return prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
-    const cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, new Date(), 'IDENTIFICAR')
     const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
       SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::float8 AS "leidoEn"`
     const turno = await tx.timeEntry.findFirst({
@@ -85,15 +87,15 @@ export async function turnoAbierto(q: Quien) {
       include: { breaks: { where: { endTime: null }, orderBy: { startTime: 'desc' }, take: 1 } },
     })
     const vigenteHasta = turno && (await vigenciaDelTurno(tx, { ...q, clockInTime: turno.clockInTime }))
-    return { cerradas, turno, leidoEn, vigenteHasta }
+    if (rechazo) await tx.activityLog.create({ data: rechazo })
+    const yaPaso = vigenteHasta && +vigenteHasta * 1000 <= leidoEn
+    return { turno: yaPaso ? null : turno, leidoEn, vigenteHasta }
   })
-  anotarCierres(cerradas)
-  return leido
 }
 
 /** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
-async function comoQuedo(q: Quien) {
-  const { turno, leidoEn, vigenteHasta } = await turnoAbierto(q)
+async function comoQuedo(q: Quien, rechazo?: Prisma.ActivityLogUncheckedCreateInput) {
+  const { turno, leidoEn, vigenteHasta } = await turnoAbierto(q, rechazo)
   const descanso = turno?.breaks[0]
   return {
     turno: turno && {
@@ -155,26 +157,28 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     return { ...quedo, ahora: await comoQuedo(q) }
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
-    // Si no se pudo leer, no se contesta el rechazo: la caja lo repite, y va a la bitácora cuando por fin lo recibe.
-    const ahora = await comoQuedo(q)
+    const definitivo = error.code !== YA_ANOTADA && !SE_REINTENTAN.has(error.code ?? '')
+    // Si no se pudo leer o anotar, no se contesta el rechazo: la caja lo repite.
+    const ahora = await comoQuedo(
+      q,
+      definitivo
+        ? {
+            ...q,
+            action: 'TIME_ENTRY_OFFLINE_REJECTED',
+            entity: 'TimeEntry',
+            entityId: v.timeEntryId,
+            data: {
+              tipo: v.tipo,
+              razon: error.code ?? error.message,
+              hora: (hora ?? new Date(v.ocurrioAt)).toISOString(),
+              llave: v.llave,
+              aparato: de.deviceUid,
+            },
+          }
+        : undefined,
+    )
     // `hora`: la del toque, con el reloj de aquí. Con ella la caja lo compara con el turno sin usar el suyo, que puede ir corrido.
     error.details = { ...(error.details as object | undefined), hora: hora?.toISOString(), ahora }
-    if (error.code !== YA_ANOTADA && !SE_REINTENTAN.has(error.code ?? '')) {
-      await logAction({
-        staffId: q.staffId,
-        venueId,
-        action: 'TIME_ENTRY_OFFLINE_REJECTED',
-        entity: 'TimeEntry',
-        entityId: v.timeEntryId ?? undefined,
-        data: {
-          tipo: v.tipo,
-          razon: error.code ?? error.message,
-          hora: (hora ?? new Date(v.ocurrioAt)).toISOString(),
-          llave: v.llave,
-          aparato: de.deviceUid,
-        },
-      })
-    }
     throw error
   }
 }

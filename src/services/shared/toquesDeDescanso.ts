@@ -25,8 +25,10 @@ interface Quien {
 }
 
 const MINUTO = 60_000
-const HORA = 60 * MINUTO
+const DIA = 24 * 60 * MINUTO
 const POR_PAGINA = 1000
+/** Cuántos turnos hacia atrás se miran. */
+const TURNOS_ANTES = 6
 const delMinuto = (ms: number) => Math.floor(ms / MINUTO) * MINUTO
 
 const DEL_TOQUE = {
@@ -116,7 +118,7 @@ async function turnosAlrededor(tx: Tx, q: Quien, horas: Date[]): Promise<Turno[]
   const antes = await tx.timeEntry.findMany({
     where: { ...suyos, clockInTime: { lte: ultima } },
     orderBy: { clockInTime: 'desc' },
-    take: 6,
+    take: TURNOS_ANTES,
     select,
   })
   const despues = await tx.timeEntry.findMany({
@@ -150,6 +152,20 @@ const ultimoAntesDe = (turnos: Turno[], hora: number) => turnos.filter(t => +t.c
 const contiene = (t: Turno, hora: number) => hora >= +t.clockInTime && (!t.hasta || hora < +t.hasta)
 
 /**
+ * Dónde se enseña, en cero, un inicio que no es de ningún turno: en el más cercano a su hora. Sin una entrada después, en ninguno: todavía puede
+ * llegar la suya. Con ella, la suya ya no puede entrar, y sin enseñarlo el gerente no sabría que lo marcó (hz:47a60776:D7, código r12 #1).
+ * Tampoco si es de antes de los que se miran: ahí puede tener el suyo.
+ */
+function elMasCercano(turnos: Turno[], hora: number): Turno | null {
+  const despues = turnos.find(t => +t.clockInTime > hora)
+  if (!despues) return null
+  const antes = ultimoAntesDe(turnos, hora)
+  const falta = +despues.clockInTime - hora
+  if (falta > DIA || (!antes && turnos.length >= TURNOS_ANTES)) return antes
+  return antes && hora - +antes.hasta! <= falta ? antes : despues
+}
+
+/**
  * Lo que dicen los renglones que escribió otro (`break/start` y `break/end`, un SERVIDOR anterior, los de antes) y no está en los toques. El fin
  * que puso el sistema o la salida al cerrar no es un regreso, y el del gerente no es de nadie que marcó: sólo deja el hecho de su corrección.
  */
@@ -177,7 +193,8 @@ function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
  * puso el cierre parecería un regreso (`guardarLoQueDicen` ya guardó lo suyo antes de cambiarla).
  */
 async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuardados?: string): Promise<Toque[]> {
-  const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - HORA)
+  // Desde un día antes: también los que esperaban una entrada que ya no llegó.
+  const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - DIA)
   // Por páginas: si se dejara fuera un regreso, su descanso se alargaría hasta la salida.
   const toques: Toque[] = []
   for (let cursor: string | undefined; ; ) {
@@ -300,8 +317,8 @@ export async function rehacerDescansos(
   const ultimo = nuevo ? ultimoAntesDe(turnos, hora) : null
   const turno = ultimo && contiene(ultimo, hora) ? ultimo : null
   const intocable = (t: Turno) => t.id !== deSuSalida && revisado(t)
-  /** Lo que empieza después de la salida no suma en ese turno: ponerlo o llevárselo no mueve las horas que ya se revisaron. */
-  const fijo = (t: Turno, inicio: Date) => intocable(t) && inicio < t.clockOutTime!
+  /** Lo que empieza fuera de ese turno no suma en él: ponerlo o llevárselo no mueve las horas que ya se revisaron. */
+  const fijo = (t: Turno, inicio: Date) => intocable(t) && inicio >= t.clockInTime && inicio < t.clockOutTime!
 
   const deCual = new Map(turnos.flatMap(t => t.breaks.map(b => [llaveDe(b), { b, t }] as const)))
   const cambios: { t: Turno; de?: { b: Descanso; t: Turno }; r: Renglon; fin: Date | null }[] = []
@@ -323,14 +340,11 @@ export async function rehacerDescansos(
   const suyos = await delGerente(tx, toques)
   const quedan = new Map([...afectados].map(t => [t, renglonesDe(toques, t.clockInTime, t.hasta, suyos)]))
   for (const [t, renglones] of quedan) for (const r of renglones) dejar(t, r)
-  // El que no es de ningún turno (empezó después de la salida real) queda a la vista en el de antes, en cero. Sin una entrada después todavía
-  // puede llegar la suya: hasta entonces espera, y sólo se queda donde ya estaba.
-  const puestos = new Set([...quedan.values()].flat().map(r => r.llave))
+  // El que no es de ningún turno queda a la vista, en cero. Mientras espera su entrada, sólo se queda donde ya estaba.
   for (const x of toques) {
-    if (x.tipo !== 'INICIO' || puestos.has(x.llave) || suyos.has(x.llave)) continue
-    const deAntes = ultimoAntesDe(turnos, +x.hora)
-    const t = deCual.get(x.llave)?.t ?? (deAntes !== turnos.at(-1) ? deAntes : null)
-    if (t && afectados.has(t)) dejar(t, { llave: x.llave, inicio: x.hora, fin: x.hora, llaveFin: null, horaDelAparato: x.horaDelAparato })
+    if (x.tipo !== 'INICIO' || suyos.has(x.llave) || turnos.some(t => contiene(t, +x.hora))) continue
+    const t = elMasCercano(turnos, +x.hora) ?? deCual.get(x.llave)?.t
+    if (t) dejar(t, { llave: x.llave, inicio: x.hora, fin: x.hora, llaveFin: null, horaDelAparato: x.horaDelAparato })
   }
 
   const porContar = new Set(turnos.filter(t => t.id === deSuSalida))

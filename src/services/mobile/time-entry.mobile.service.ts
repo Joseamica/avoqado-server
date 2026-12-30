@@ -104,7 +104,9 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
     return undefined
   })
 
-  // «Salida olvidada» (hz:f0a89d19:D3): el turno de un día ya terminado se cierra al leerlo, no se ofrece como «salida».
+  // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado no se ofrece como «salida».
+  await cerrarOlvidadasAntesDeChecar(staffVenue.staffId, 'IDENTIFICAR')
+
   // `leidoEn`: la caja lo compara con el `ahora` de sus checadas para quedarse con lo más nuevo (hz:47a60776:D7).
   const { turno: activeEntry, leidoEn, vigenteHasta } = await turnoAbierto({ venueId, staffId: staffVenue.staffId })
 

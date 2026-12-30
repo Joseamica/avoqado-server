@@ -10,6 +10,7 @@
 import type { Server } from 'http'
 import { randomUUID } from 'crypto'
 import jwt from 'jsonwebtoken'
+import { DateTime } from 'luxon'
 import request from 'supertest'
 import type { Prisma } from '@prisma/client'
 import app from '@/app'
@@ -86,11 +87,14 @@ const turno = (datos: Omit<Prisma.TimeEntryUncheckedCreateInput, 'staffId' | 've
     },
     include: { breaks: true },
   })
+/** Lo que se le rechazó para siempre, en la bitácora del gerente. */
+const rechazos = () => prisma.activityLog.findMany({ where: { staffId, action: 'TIME_ENTRY_OFFLINE_REJECTED' } })
 /** Ana, sin ninguna checada ni toque. */
 const sinChecadas = async () => {
   if (!staffId) return // sin persona de prueba, `where` vacío borraría lo de todos
   await prisma.timeEntry.deleteMany({ where: { staffId } })
   await prisma.toqueDeDescanso.deleteMany({ where: { staffId } })
+  await prisma.activityLog.deleteMany({ where: { staffId } })
 }
 /** El sistema da el turno por olvidado, como a las 4:00 (sin horario: 0 horas y su descanso abierto terminado por él). */
 const elSistemaCierra = () => prisma.$transaction(tx => cerrarSalidasOlvidadasDe(tx, staffId, new Date(), 'JOB'))
@@ -390,14 +394,7 @@ describe('un «regresé» guardado sin internet', () => {
     const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, descanso: randomUUID(), hora: alas(13, 0, 5) })
     expect([r.status, r.body.code]).toEqual([409, 'DESCANSO_POR_REVISAR'])
     expect(await lasDeAna()).toEqual(antes)
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'TIME_ENTRY_OFFLINE_REJECTED',
-        entityId: e.id,
-        staffId,
-        data: expect.objectContaining({ tipo: 'FIN_DESCANSO', razon: 'DESCANSO_POR_REVISAR' }),
-      }),
-    )
+    expect(await rechazos()).toMatchObject([{ entityId: e.id, data: { tipo: 'FIN_DESCANSO', razon: 'DESCANSO_POR_REVISAR' } }])
   })
 
   it('la caja que se quedó con un descanso anterior también termina el de ahora', async () => {
@@ -428,7 +425,7 @@ describe('un «regresé» guardado sin internet', () => {
     const fila = { tipo: 'FIN_DESCANSO', llave: randomUUID(), timeEntryId: e.id, descanso: llaveInicio, hora: alas(13, 0, 20) }
     const pronto = await registrar(fila)
     expect([pronto.status, pronto.body.code]).toEqual([404, 'DESCANSO_NO_ENCONTRADO'])
-    expect(logAction).not.toHaveBeenCalled() // la caja lo va a reintentar
+    expect(await rechazos()).toEqual([]) // la caja lo va a reintentar
 
     await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(13, 0, 30), llaveInicio } })
     expect((await registrar(fila)).status).toBe(201)
@@ -600,7 +597,7 @@ describe('un «regresé» guardado sin internet', () => {
     const r = await registrar({ tipo: 'FIN_DESCANSO', timeEntryId: e.id, hora: alas(13, 30) })
     expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
     expect(await lasDeAna()).toEqual(antes)
-    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED', entityId: e.id }))
+    expect(await rechazos()).toMatchObject([{ entityId: e.id }])
   })
 
   it.each([
@@ -802,9 +799,7 @@ describe('iniciar un descanso sin internet', () => {
     const r = await registrar(inicia(alas(13)))
     expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
     expect([await lasDeAna(), await prisma.toqueDeDescanso.count({ where: { staffId } })]).toEqual([antes, 0])
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED', data: expect.objectContaining({ tipo: 'INICIO_DESCANSO' }) }),
-    )
+    expect(await rechazos()).toMatchObject([{ data: { tipo: 'INICIO_DESCANSO' } }])
   })
 
   it('el gerente ya agregó el descanso que faltaba y luego sube el inicio de ella: el suyo no cambia y no se descuenta dos veces', async () => {
@@ -914,6 +909,48 @@ describe('iniciar un descanso sin internet', () => {
       if (dicho.join(' · ') !== '195 sin regreso 0 CLOCKED_OUT ·  0 CLOCKED_IN') mal.push(`${orden.join('')}: ${dicho.join(' · ')}`)
     }
     expect(mal).toEqual([])
+  })
+
+  // Primero sube la tarde de una caja y después la mañana de la otra: esa entrada ya no puede entrar, y su descanso no puede quedarse sin que el
+  // gerente lo vea. Se enseña en el turno más cercano a su hora, no en el de ayer (Codex, código r12 #1).
+  it.each([
+    ['es su primer día', false, {}],
+    ['trabajó ayer', true, {}],
+    ['el gerente ya aprobó la tarde', false, { validationStatus: 'APPROVED' as const }],
+  ])('el descanso de la mañana se ve aunque la tarde suba primero: %s', async (_caso, ayer, revision) => {
+    const [entrada, inicio] = [entra(alas(9)), inicia(alas(10))]
+    const deLaManana = [entrada, inicio, regresa(alas(10, 30), inicio.llave), { ...sale(alas(11)), llaveEntrada: entrada.llave }]
+    const dicho = async (...suben: Parameters<typeof registrar>[0][]) => {
+      await sinChecadas()
+      if (ayer) await turno({ clockInTime: alas(-15), clockOutTime: alas(-7), status: 'CLOCKED_OUT', totalHours: 8 })
+      for (const x of [entra(alas(13)), sale(alas(17))]) expect((await registrar(x)).status).toBe(201)
+      await prisma.timeEntry.updateMany({ where: { staffId, clockInTime: alas(13) }, data: revision })
+      const codigos: string[] = []
+      for (const x of suben) codigos.push((await registrar(x)).body.code)
+      return [codigos.join(' '), (await lasDeAna()).map(e => [renglones(e), e.breakMinutes ?? 0, Number(e.totalHours)].join(' '))]
+    }
+    const deAyer = ayer ? [' 0 8'] : []
+    expect(await dicho(...deLaManana)).toEqual(['ENTRADA_SE_ENCIMA   ENTRADA_NO_ENCONTRADA', [...deAyer, '60 sin regreso 0 4']])
+  })
+
+  it('un descanso que esperaba su entrada también se ve cuando la que llega es la de la tarde (r12 #1)', async () => {
+    await registrar(inicia(alas(10)))
+    await registrar(entra(alas(13)))
+    expect((await lasDeAna()).map(renglones)).toEqual(['60 sin regreso'])
+    // Quitan la de la tarde y por fin entra la suya: se va con ella.
+    await prisma.timeEntry.deleteMany({ where: { staffId } })
+    await registrar(entra(alas(9)))
+    expect((await lasDeAna()).map(renglones)).toEqual(['60-'])
+  })
+
+  it('uno de hace varios turnos no se lleva los descansos de los que ya no se miran (r12 #1)', async () => {
+    for (const h of [1, 2, 3, 4, 5, 6, 7, 8]) await turno({ clockInTime: alas(h), clockOutTime: alas(h, 30), status: 'CLOCKED_OUT' })
+    const suyo = inicia(alas(1, 10))
+    for (const x of [suyo, regresa(alas(1, 20), suyo.llave)]) expect((await registrar(x)).status).toBe(201)
+    const viejo = inicia(alas(0, 30))
+    expect((await registrar(regresa(alas(9, 10), viejo.llave))).status).toBe(201)
+    expect((await registrar(viejo)).status).toBe(201)
+    expect((await lasDeAna()).map(renglones).filter(Boolean)).toEqual(['-470--460'])
   })
 
   it('al subir un inicio dice si sigue en ese descanso o ya había regresado en otro aparato, también al repetirlo (Codex, código r1 #5)', async () => {
@@ -1069,11 +1106,15 @@ describe('iniciar un descanso sin internet', () => {
     })
 
     // El PIN cierra lo olvidado antes de que suba la entrada de ayer. Si esa respuesta la enseñara abierta, la hoja no ofrecería «Entrada» (r11 #1).
-    it('la entrada de un día que ya terminó sube y se cierra ahí mismo: la caja ofrece la de hoy', async () => {
+    // Y no la cierra: al repetirla, la terminal todavía la da por abierta, que es como sigue guardada hasta que la cierra el sistema (r12 #2).
+    it('la entrada de un día que ya terminó sube y no se enseña abierta: la caja ofrece la de hoy', async () => {
       expect((await identificar()).body.currentEntry).toBeNull()
-      const r = await registrar(entra(a(-24)))
-      expect([r.status, r.body.ahora.turno]).toEqual([201, null])
-      expect(await suEntrada()).toMatchObject({ autoClockOut: true, salidaOlvidada: true })
+      const ayer = entra(a(-24))
+      for (const status of [201, 200]) {
+        const r = await registrar(ayer)
+        expect([r.status, r.body.ahora.turno, r.body.yaTerminada]).toEqual([status, null, undefined])
+        expect(await suEntrada()).toMatchObject({ clockOutTime: null })
+      }
       expect((await registrar(entra(new Date(Date.now() - 60_000)))).body.ahora.turno).toMatchObject({ descanso: null })
       expect((await lasDeAna()).map(e => e.status)).toEqual(['CLOCKED_OUT', 'CLOCKED_IN'])
     })
@@ -1082,7 +1123,22 @@ describe('iniciar un descanso sin internet', () => {
       await turno({ clockInTime: a(-24) })
       const r = await registrar({ tipo: 'SALIDA', hora: new Date(), llaveEntrada: randomUUID() })
       expect([r.status, r.body.code, r.body.details.ahora.turno]).toEqual([404, 'ENTRADA_NO_ENCONTRADA', null])
-      expect(await suEntrada()).toMatchObject({ autoClockOut: true, salidaOlvidada: true })
+    })
+
+    it('el gerente adelanta la hora de corte justo cuando ella pone su PIN: tampoco se enseña abierto (r12 #3)', async () => {
+      await turno({ clockInTime: new Date(Date.now() - 3 * H) })
+      const cierra = salidaOlvidada.cerrarOlvidadasAntesDeChecar
+      const antes = jest.spyOn(salidaOlvidada, 'cerrarOlvidadasAntesDeChecar').mockImplementationOnce(async (...x) => {
+        const cerradas = await cierra(...x)
+        const haceUnaHora = DateTime.now().setZone('America/Mexico_City').minus({ hours: 1 }).toFormat('HH:mm')
+        await prisma.venueSettings.create({ data: { venueId, salidaOlvidadaCorte: haceUnaHora } })
+        return cerradas
+      })
+      try {
+        expect((await identificar()).body.currentEntry).toBeNull()
+      } finally {
+        antes.mockRestore()
+      }
     })
 
     it('el PIN espera a la checada que se está guardando: lo que contesta después ya la cuenta', async () => {
@@ -1138,7 +1194,7 @@ describe('iniciar un descanso sin internet', () => {
     type Dicha = { llave: string; status: number; cuerpo: { code?: string; details?: { ahora: object }; ahora?: object } }
     const estados = (r: { body: { checadas: Dicha[] } }) => r.body.checadas.map(c => [c.status, c.cuerpo.code].filter(Boolean).join(' '))
 
-    it('un día de ayer completo queda con sus horas, aunque su entrada se cierre al subir (r11 #1)', async () => {
+    it('un día de ayer completo queda con sus horas (r11 #1)', async () => {
       const inicio = inicia(a(-22))
       const suDia = [entra(a(-24)), inicio, regresa(a(-21), inicio.llave), sale(a(-16))].map(enLaFila)
       const r = await juntas(...suDia)
@@ -1231,8 +1287,23 @@ describe('iniciar un descanso sin internet', () => {
         await turno({ clockInTime: new Date(Date.now() - H) })
         const salida = enLaFila({ ...sale(alas(11)), timeEntryId: cerrado.id })
         expect(estados(await fallaAlLeer(1, () => juntas(salida)))).toEqual([])
+        expect(await rechazos()).toEqual([])
         expect(estados(await juntas(salida))).toEqual(['409 YA_TIENE_SALIDA'])
-        expect(jest.mocked(logAction).mock.calls.filter(([l]) => l.action === 'TIME_ENTRY_OFFLINE_REJECTED')).toHaveLength(1)
+        expect(await rechazos()).toHaveLength(1)
+      })
+
+      it('y si no pudo anotarlo, tampoco lo contesta: el gerente nunca se queda sin verlo (r12 #4)', async () => {
+        const cerrado = await turno({ clockInTime: alas(9), clockOutTime: alas(12), status: 'CLOCKED_OUT' })
+        const salida = enLaFila({ ...sale(alas(13)), timeEntryId: cerrado.id })
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE "ActivityLog" ADD CONSTRAINT prueba_sin_bitacora CHECK ("staffId" <> '${staffId}') NOT VALID`,
+        )
+        try {
+          expect(estados(await juntas(salida))).toEqual([])
+        } finally {
+          await prisma.$executeRawUnsafe('ALTER TABLE "ActivityLog" DROP CONSTRAINT prueba_sin_bitacora')
+        }
+        expect(estados(await juntas(salida))).toEqual(['409 YA_TIENE_SALIDA'])
       })
     })
 
@@ -1573,17 +1644,9 @@ describe('lo que el SERVIDOR no acepta', () => {
       data: { staffId, venueId, clockInTime: a(20), clockOutTime: a(26), status: 'CLOCKED_OUT', totalHours: 6 },
     })
     await registrar({ tipo: 'SALIDA', hora: a(27) }) // ENTRADA_NO_ENCONTRADA: la caja la reintenta
-    expect(logAction).not.toHaveBeenCalled()
+    expect(await rechazos()).toEqual([])
     await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: a(27) })
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'TIME_ENTRY_OFFLINE_REJECTED',
-        entity: 'TimeEntry',
-        staffId,
-        venueId,
-        data: expect.objectContaining({ tipo: 'SALIDA', razon: 'YA_TIENE_SALIDA' }),
-      }),
-    )
+    expect(await rechazos()).toMatchObject([{ entity: 'TimeEntry', venueId, data: { tipo: 'SALIDA', razon: 'YA_TIENE_SALIDA' } }])
   })
 
   it.each([
@@ -1958,7 +2021,7 @@ describe('desde la terminal de cobro', () => {
       await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
       const antes = await enTerminal({ ...salida, timeEntryId: manana })
       expect([antes.status, antes.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
-      expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED' }))
+      expect(await rechazos()).toEqual([])
       const tarde = (await enTerminal(entrada)).body.timeEntryId
       expect((await enTerminal({ ...salida, timeEntryId: manana })).body.timeEntryId).toBe(tarde)
     })
@@ -1967,7 +2030,7 @@ describe('desde la terminal de cobro', () => {
       expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
       expect((await enTerminal({ ...salida, timeEntryId: manana })).body).toMatchObject({ timeEntryId: manana, totalHours: 9 })
       expect((await enTerminal(entrada)).body.code).toBe('ENTRADA_REPETIDA')
-      expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED' })) // ya la anotó su salida
+      expect(await rechazos()).toMatchObject([{ data: { razon: 'YA_TIENE_ENTRADA' } }]) // sólo el que anotó su salida
       expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
     })
 
