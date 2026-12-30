@@ -476,7 +476,7 @@ export async function generatePoliciesForVenue(
       const venta = ventas.get(p.id)
       const enAlcance = paymentInFiscalScope(metodoAlcance, propio ?? venta?.incluir, includeCashInAccounting)
       // hz:42319dbd:D4: la devolución que no dice de qué comercio es entraba siempre. Si el de su venta está excluido, ahora sólo entra a
-      // anular una venta que ya está en el libro. Esto nunca agrega pólizas: la que sí dice su comercio (terminal) sigue como estaba.
+      // anular una venta que ya está en el libro. La que sí dice su comercio (terminal) sigue como estaba: excluida, no entra.
       const siEstaSuVenta = !enAlcance && propio === undefined && metodoAlcance !== PaymentMethod.CASH ? venta?.venta : undefined
       if (!enAlcance && !siEstaSuVenta) {
         base.skipped++

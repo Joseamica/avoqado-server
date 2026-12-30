@@ -504,8 +504,8 @@ describe('alcance fiscal configurable', () => {
     it.each([
       ['🔴 LIGA, su venta no está en el libro', {}, { ecommerceMerchant: excluido }, [], 0],
       ['LIGA, su venta ya está en el libro', {}, { ecommerceMerchant: excluido }, ['v'], 1],
-      ['🔴 TERMINAL devuelta por transferencia, su venta no está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, [], 0],
-      ['TERMINAL devuelta por transferencia, su venta ya está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, ['v'], 1],
+      // Defensa: hoy una venta de terminal sólo pierde el comercio al devolverse a saldo a favor, que no hace póliza.
+      ['TERMINAL, fila sin comercio y su venta no está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, [], 0],
       ['TERMINAL a la misma tarjeta: no entra, como siempre', { merchantAccount: excluido }, { merchantAccount: excluido }, ['v'], 0],
     ])('comercio excluido · %s', async (_, fila, cobro, enElLibro, posted) => {
       const r = await generar(fila, { originalPaymentId: 'v', originalMethod: 'CREDIT_CARD' }, [{ id: 'v', ...cobro }], enElLibro)
