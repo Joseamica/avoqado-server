@@ -139,6 +139,8 @@ describe('lo que no es un error de red sale idéntico', () => {
     ],
     ['tabla con encabezados', (l: winston.Logger) => l.info('hola', { config: { headers: ['Fecha', 'Total'] }, filas: 15 })],
     ['ajuste con encabezados', (l: winston.Logger) => l.info('hola', { config: { headers: { titulo: 'Ventas' }, tema: 'claro' } })],
+    ['tabla con método de cálculo', (l: winston.Logger) => l.info('hola', { config: { headers: { fecha: 'Fecha' }, method: 'sum' } })],
+    ['tabla con ruta de informe', (l: winston.Logger) => l.info('hola', { config: { headers: { a: 'A' }, url: '/informes/diario' } })],
     ['circular', (l: winston.Logger) => l.info('hola', { circular })],
     ['Error propio', (l: winston.Logger) => l.error('falló', Object.assign(new Error('x'), { stack: 'pila', code: 'P2002' }))],
   ])('%s', (_n, registrar) => {

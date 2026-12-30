@@ -15,12 +15,17 @@ const TOPE_DE_LA_RESPUESTA = 2000
 type Objeto = Record<PropertyKey, unknown>
 const esObjeto = (v: unknown): v is Objeto => typeof v === 'object' && v !== null && !ArrayBuffer.isView(v)
 
+const METODO_HTTP = /^(get|post|put|patch|delete|head|options)$/i
+
 /**
- * El error, su respuesta, o la línea donde winston ya copió sus campos: los tres llevan `config` con sus encabezados. Pide también la
- * dirección o el método para no confundirlos con una tabla o un ajuste que se llamen igual.
+ * El error, su respuesta, o la línea donde winston ya copió sus campos: los tres llevan `config` con sus encabezados. axios siempre pone el
+ * método y gaxios la dirección completa; sin eso, es una tabla o un ajuste que se llama igual y se queda como está.
  */
 const esDeRed = ({ config }: Objeto): boolean =>
-  esObjeto(config) && esObjeto(config.headers) && !Array.isArray(config.headers) && ('url' in config || 'method' in config)
+  esObjeto(config) &&
+  esObjeto(config.headers) &&
+  !Array.isArray(config.headers) &&
+  (METODO_HTTP.test(String(config.method)) || /^https?:/i.test(String(config.url)))
 
 /** De un Error también cuentan los campos que JSON no ve (`message`, `stack`, `cause`): `%o` y la consola sí los escriben. */
 const claves = (o: Objeto): string[] => (o instanceof Error ? Object.getOwnPropertyNames(o) : Object.keys(o))
