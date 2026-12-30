@@ -196,7 +196,7 @@ async function porPaginas<T extends { id: string }>(
 // (`OnlineOrderCardRefund.refundPaymentId`). Codex r7: otro cobro de la misma cuenta —el de terminal que la captura registra como cobro
 // doble— no es dinero en línea: su margen ya lo cuenta la parte de terminales.
 // hz:866db0a4:D5: de una liga de pago, sólo sus devoluciones a la tarjeta (la comisión que Stripe regresó); el cobro ya lo cuenta su
-// `CheckoutSession`. hz:42319dbd:D2: igual con Mercado Pago, cuya devolución se anota (no hay `OnlineOrderCardRefund`).
+// `CheckoutSession`.
 const SQL_COBROS_Y_DEVOLUCIONES_EN_LINEA = Prisma.sql`(
     SELECT p."venueId", p."createdAt", p.type, p.amount, p."feeAmount", c."ecommerceMerchantId"
     FROM "Payment" p
@@ -212,11 +212,6 @@ const SQL_COBROS_Y_DEVOLUCIONES_EN_LINEA = Prisma.sql`(
     JOIN "Payment" p ON p.id = r."refundPaymentId"
     JOIN "Payment" liga ON liga.id = r."paymentId"
     WHERE p.status = 'COMPLETED'
-    UNION ALL
-    SELECT p."venueId", p."createdAt", p.type, p.amount, p."feeAmount", liga."ecommerceMerchantId"
-    FROM "Payment" liga
-    JOIN "Payment" p ON p."venueId" = liga."venueId" AND p."processorData"->>'originalPaymentId' = liga.id
-    WHERE liga.source = 'WEB' AND liga.processor = 'mercadopago' AND p.type = 'REFUND' AND p.status = 'COMPLETED' AND p."feeAmount" < 0
   ) p`
 
 const TX_INCLUDE = {

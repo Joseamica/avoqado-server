@@ -25,7 +25,6 @@ import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
-import { getEarningsSummary, getEarningsTimeSeries } from '@/services/superadmin/earnings.service'
 import logger from '@/config/logger'
 import { importesDeLasFilas } from '@/services/shared/repartoDescuento'
 import { RENGLON_PARA_REPARTO_SELECT } from '@/services/shared/repartoDescuentoTx'
@@ -534,24 +533,6 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
     const aSaldo = await devolver(cobro.id, 52500, { aSaldoAFavor: { customerId: w.cliente, abonar } })
     const alMedio = await devolver(cobro.id, 52500)
     expect([(await fila(aSaldo.refundId))[2], (await fila(alMedio.refundId))[2]]).toEqual(['0.00', '-6.09'])
-  })
-
-  it('🔴 «Ganancias» del SUPERADMIN resta la comisión que regresó, y el cobro se sigue contando una vez', async () => {
-    const cobro = await pagada('mercadopago')
-    const rango = { startDate: new Date(Date.now() - 86_400_000), endDate: new Date(Date.now() + 86_400_000) }
-    const ganancias = async () => {
-      const r = await getEarningsSummary(rango, { venueId: m.venueId })
-      const serie = await getEarningsTimeSeries(rango, 'daily', { venueId: m.venueId })
-      return [
-        r.totals.onlineFees.toFixed(2),
-        serie.reduce((t, p) => t + p.onlineFees, 0).toFixed(2),
-        r.totals.volume,
-        r.totals.transactions,
-      ]
-    }
-    expect(await ganancias()).toEqual(['12.18', '12.18', 1050, 1])
-    await devolver(cobro.id, 52500)
-    expect(await ganancias()).toEqual(['6.09', '6.09', 1050, 1])
   })
 
   it('por Stripe no se calcula: ahí se lee, y sin leerla sigue en 0', async () => {
