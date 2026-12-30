@@ -16,6 +16,8 @@ import { addItemsToOrder, voidItems } from '@/services/tpv/order.tpv.service'
 import { getOrder, listOrders } from '@/services/mobile/order.mobile.service'
 import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 import { getReservationById } from '@/services/dashboard/reservation.dashboard.service'
+import * as cuentasUnidas from '@/services/mobile/unirCuentas.mobile.service'
+import * as cuentaDeLaCita from '@/services/reservation/createOrderFromReservation'
 import { revisarEliminacion } from '@/services/customers/eliminarCliente'
 import { ES_CITA_YA_PAGADA, SQL_NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 
@@ -444,6 +446,43 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
       await voidItems(venueId!, id, { itemIds: [agua.id], reason: 'por error', staffId, expectedVersion: conAgua.version } as any)
       expect(await abiertasDelCierre()).toBe(antes)
       expect(await enLaLista(id)).toEqual(expect.objectContaining({ pagadaConPaquete: true, saldoPendienteCents: 0 }))
+    })
+
+    // Codex r4 #2: otra caja cambia la cuenta entre las dos lecturas de la misma respuesta.
+    it('🔴 si le agregan algo a media lectura del detalle, no contesta «$0 por cerrar»: dice lo que debe', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      const enMedio = jest.spyOn(cuentasUnidas, 'cuentasUnidasEn').mockImplementationOnce(async () => {
+        await addItemsToOrder(venueId!, id, [{ customName: 'Crema', customUnitPriceCents: 28000, quantity: 1 }] as any, version, true)
+        return []
+      })
+      const cuenta = await getOrder(venueId!, id)
+      enMedio.mockRestore()
+      expect(cuenta.total).toBe(280)
+      expect(cuenta.pagadaConPaquete).toBeUndefined()
+    })
+
+    it('🔴 si quitan lo agregado a media lectura de la cita, la ficha no dice «falta cobrar» y «pagada» a la vez', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await addItemsToOrder(venueId!, id, [{ customName: 'Crema', customUnitPriceCents: 28000, quantity: 1 }] as any, version, true)
+      const conCrema = await prisma.order.findUniqueOrThrow({ where: { id }, include: { items: true } })
+      const leerDeuda = cuentaDeLaCita.cuentaSinCobrarDeLaReserva
+      const enMedio = jest.spyOn(cuentaDeLaCita, 'cuentaSinCobrarDeLaReserva').mockImplementationOnce(async (...args) => {
+        const deuda = await leerDeuda(...args)
+        const crema = conCrema.items.find(i => i.productName === 'Crema')!
+        await voidItems(venueId!, id, { itemIds: [crema.id], reason: 'por error', staffId, expectedVersion: conCrema.version } as any)
+        return deuda
+      })
+      const ficha = (await getReservationById(venueId!, r.id)) as any
+      enMedio.mockRestore()
+      expect(ficha.unpaidOrder?.amountDueCents).toBe(28000)
+      expect(ficha.paidWithPack).toBe(false)
+      expect((await getReservationById(venueId!, r.id)) as any).toEqual(expect.objectContaining({ paidWithPack: true, unpaidOrder: null }))
     })
 
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, number]>([

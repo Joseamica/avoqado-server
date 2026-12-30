@@ -1305,13 +1305,14 @@ export async function getReservationById(venueId: string, reservationId: string)
   const conServicios = await conNombresEnElHistorial(await attachServices(reservation))
   // hz:0e9fdf20:D8: cada servicio con el precio que le va a cobrar la llegada, no el de hoy.
   const precios = (await cuentaPrevista(prisma, { venueId, reservationId }))?.precios
+  // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
+  const unpaidOrder = await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId })
   const withServices = {
     ...conServicios,
     services: conServicios.services.map(s => ({ ...s, price: precios?.get(s.id) ?? s.price })),
-    // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
-    unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
-    // hz:15ec4b14:D22 (aditivo): su paquete ya pagó la cuenta que se abrió al llegar.
-    paidWithPack: await laPagoSuPaquete(prisma, venueId, reservationId),
+    unpaidOrder,
+    // hz:15ec4b14:D22 (aditivo): su paquete ya pagó la cuenta que se abrió al llegar. Si arriba debía, no se dicen las dos cosas a la vez.
+    paidWithPack: !unpaidOrder && (await laPagoSuPaquete(prisma, venueId, reservationId)),
     ...(await anticipoEnLaFicha(reservation)),
   }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }

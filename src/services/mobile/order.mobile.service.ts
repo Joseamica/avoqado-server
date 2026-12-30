@@ -4505,6 +4505,12 @@ export async function getOrder(
     esCuentaDeUnaLlegada(flattenedOrder) &&
     !esVentaCerrada(flattenedOrder.paymentStatus) &&
     !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status)
+  const pagadaConPaquete = (await citasYaPagadas(prisma, venueId, [order])).has(order.id)
+  // La marca se lee después que el saldo: si en medio otra caja le agregó algo, «$0.00 sin marca» no fue verdad ni antes ni después (la
+  // caja ofrecería cerrarla en cero). Se lee de nuevo.
+  if (!pagadaConPaquete && order.reservationId && Number(order.total) === 0) {
+    if ((await prisma.order.count({ where: { id: orderId, venueId, total: 0 } })) === 0) return getOrder(venueId, orderId, caja)
+  }
 
   return {
     id: flattenedOrder.id,
@@ -4666,7 +4672,7 @@ export async function getOrder(
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
     aceptaProductos,
-    ...((await citasYaPagadas(prisma, venueId, [order])).has(order.id) ? { pagadaConPaquete: true as const } : {}),
+    ...(pagadaConPaquete ? { pagadaConPaquete: true as const } : {}),
     externalId: flattenedOrder.externalId ?? null,
   }
 }
