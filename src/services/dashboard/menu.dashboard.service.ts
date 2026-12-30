@@ -3011,7 +3011,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // hz:2cf27d4c:D2 (Codex r5): los grupos que ANTES del archivo no tenían ninguna opción viva: el exportado no los lleva. Se mira una vez:
       // si otra fila le pone opciones a uno, el resultado no puede depender del orden.
       const gruposVacios = (
-        await tx.modifierGroup.findMany({ where: { venueId, modifiers: { none: { active: true } } }, select: { id: true } })
+        await tx.modifierGroup.findMany({ where: { venueId, modifiers: { none: { active: true } } }, select: { id: true }, take: 5000 })
       ).map(g => g.id)
       const productosNuevos: string[] = []
       // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
