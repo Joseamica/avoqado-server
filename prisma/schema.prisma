@@ -8201,6 +8201,10 @@ model CheckoutSession {
   cancelledAt  DateTime?
   failedAt     DateTime?
   errorMessage String? // If failed, why
+  /// Liga de pago (hz:57ef22f9:D4): si a esta hora no hay venta ni un «no» firme, nace su caso de dinero. Se escribe ANTES de mandar el
+  /// cobro y sólo la mueve lo que contesta el procesador, nunca el barrido. null = no se ha mandado ningún cobro. Su índice es PARCIAL y
+  /// vive sólo en la migración 20261229150010 (Prisma 6 no los declara).
+  chargeReviewAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

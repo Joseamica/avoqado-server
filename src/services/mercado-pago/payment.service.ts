@@ -156,7 +156,39 @@ export function mpToCheckoutStatus(mpStatus: string): 'PENDING' | 'COMPLETED' | 
   }
 }
 
-export async function createPayment(p: CreatePaymentParams): Promise<PaymentResult> {
+const ESPERA_MS = 30_000
+/** Pausas antes de repetir un envío del que no se supo nada. Con el cliente esperando: en el peor caso (MP mudo) agregan 23 s. */
+const PAUSAS_MS = [1_000, 2_000]
+const ESPERA_AL_REPETIR_MS = 10_000
+/** Lo más que dura un `createPayment`, si MP no contesta a gotas: mientras llegan bytes, el `timeout` de axios no cuenta. */
+export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
+
+/**
+ * Cobra. Con `tope`, si se pierde la respuesta repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese
+ * cobro y no hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número,
+ * hz:57ef22f9:D4). Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró. Al cumplirse el
+ * tope, corta el envío y no sale otro.
+ * 🔴 Lo pone sólo la liga, que después busca ese cobro y abre su caso. La venta directa no tiene quien lo busque: un solo envío, y se espera
+ * su respuesta.
+ */
+export async function createPayment(p: CreatePaymentParams, tope?: AbortSignal): Promise<PaymentResult> {
+  try {
+    return await enviarPago(p, ESPERA_MS, tope)
+  } catch (primero) {
+    if (!tope || mpDijoQueNo(primero) || tope.aborted) throw primero
+    for (const pausa of PAUSAS_MS) {
+      await new Promise(listo => setTimeout(listo, pausa))
+      try {
+        return await enviarPago(p, ESPERA_AL_REPETIR_MS, tope)
+      } catch (error) {
+        if (mpDijoQueNo(error) || tope.aborted) break
+      }
+    }
+    throw primero
+  }
+}
+
+async function enviarPago(p: CreatePaymentParams, timeout: number, signal?: AbortSignal): Promise<PaymentResult> {
   try {
     const { data } = await axios.post<PaymentResult>(
       `${API_BASE}/v1/payments`,
@@ -189,16 +221,28 @@ export async function createPayment(p: CreatePaymentParams): Promise<PaymentResu
           'Content-Type': 'application/json',
           'X-Idempotency-Key': p.idempotencyKey,
         },
-        timeout: 30000,
+        timeout,
+        signal,
       },
     )
     return data
   } catch (err) {
     if (err instanceof AxiosError && err.response) {
-      throw new Error(`MP createPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`)
+      throw Object.assign(new Error(`MP createPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`), {
+        mpStatus: err.response.status,
+      })
     }
     throw err
   }
+}
+
+/**
+ * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino). Sin
+ * respuesta, o con 5xx, no se sabe.
+ */
+export function mpDijoQueNo(error: unknown): boolean {
+  const status = (error as { mpStatus?: number } | null)?.mpStatus ?? 0
+  return status >= 400 && status < 500 && ![408, 409, 423].includes(status)
 }
 
 /**
@@ -225,6 +269,30 @@ export async function getPayment(accessToken: string, paymentId: string): Promis
     }
     throw err
   }
+}
+
+/**
+ * El pago que MP tiene con esa referencia (`external_reference` = `CheckoutSession.sessionId`). 🔴 `null` no prueba que no se cobró: MP
+ * sólo busca en su ventana (11 meses aquí; su default son 3) y en la cuenta que pregunta.
+ */
+export async function buscarPagoPorReferencia(accessToken: string, referencia: string): Promise<{ id: number; status: string } | null> {
+  const { data } = await axios.get<{ results?: Array<{ id: number; status: string; external_reference?: string }> }>(
+    `${API_BASE}/v1/payments/search`,
+    {
+      params: {
+        external_reference: referencia,
+        sort: 'date_created',
+        criteria: 'desc',
+        range: 'date_created',
+        begin_date: 'NOW-11MONTHS',
+        end_date: 'NOW',
+      },
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000,
+    },
+  )
+  const pagos = (data?.results ?? []).filter(p => p.external_reference === referencia)
+  return pagos.find(p => p.status === 'approved') ?? pagos[0] ?? null
 }
 
 /**
