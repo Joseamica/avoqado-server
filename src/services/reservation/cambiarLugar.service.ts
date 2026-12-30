@@ -5,7 +5,7 @@ import { exigirLugaresLibres, lockClassSession, lugaresDelMapa } from '@/service
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 
-const mismos = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
+const mismos = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
 
 /**
  * hz:02940462:D1: el personal cambia a una persona a otro lugar de la MISMA clase (se descompuso su máquina, o pide otra). Sólo cambia

@@ -40,8 +40,14 @@ export async function lockClassSession(
 
 /** Los lugares que el mapa del servicio ofrece hoy, con el nombre que se ve en cada uno (vacío = sin mapa). */
 export function lugaresDelMapa(layoutConfig: unknown): Map<string, string> {
-  const spots = (layoutConfig as { spots?: { id: string; label?: string; enabled: boolean }[] } | null)?.spots ?? []
-  return new Map(spots.filter(s => s.enabled).map(s => [s.id, s.label || s.id]))
+  const mapa = layoutConfig as {
+    rows: number
+    cols: number
+    spots?: { id: string; label?: string; enabled: boolean; row: number; col: number }[]
+  } | null
+  // Fuera de la cuadrícula no se dibuja: nadie la puede elegir, así que no da cupo. Hoy el esquema ya no la deja entrar; un mapa de antes, sí.
+  const seVe = (s: { row: number; col: number }) => !(s.row >= mapa!.rows || s.col >= mapa!.cols)
+  return new Map((mapa?.spots ?? []).filter(s => s.enabled && seVe(s)).map(s => [s.id, s.label || s.id]))
 }
 
 /**

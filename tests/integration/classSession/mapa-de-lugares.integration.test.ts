@@ -237,6 +237,11 @@ describe('D2 · la dueña quitó lugares con la clase ya programada', () => {
     expect(nueva).toMatchObject({ partySize: 2, spotIds: [] })
   })
 
+  it('en un mapa guardado antes, una casilla fuera de la cuadrícula no se dibuja y no da cupo (Codex r2 #3, r4 #2)', async () => {
+    await prisma.product.update({ where: { id: producto }, data: { layoutConfig: { ...mapa(6), cols: 4 } } })
+    await expect(getClassSessionSlots(venueId, producto, dia, 100)).resolves.toMatchObject([{ capacity: 4 }])
+  })
+
   it('cambiarse a esa clase: la clienta, con los lugares del mapa; recepción decide con el cupo escrito', async () => {
     await persona('Tres', ['0-1', '0-2', '0-3'])
     const otra = await nuevaClase(6, new Date(EMPIEZA.getTime() + 24 * 3600e3))
