@@ -186,15 +186,21 @@ describe('promotion.dashboard.service', () => {
     })
   })
 
-  // hz:15ec4b14:D17 (Codex r1 #1 y #2)
-  it.each([
-    ['la publicaron desde que la abrió', { seenStatus: 'DRAFT' }, ['PUBLISHED', 'PUBLISHED']],
-    ['la publicaron mientras se guardaba', {}, ['DRAFT', 'PUBLISHED']],
-  ])('🔴 editar un borrador no toca la caja si %s', async (_, visto, [alLeer, yaApartada]) => {
-    const valida = (status: string) => filaPromo({ status })
-    prismaMock.promotion.findFirst.mockResolvedValue(valida(yaApartada)).mockResolvedValueOnce(valida(alLeer))
-    await expect(updatePromotion('venue-1', 'promo-1', { ...crearBody(), ...visto } as any)).rejects.toThrow(/Otra persona la publicó/)
+  // hz:15ec4b14:D17 (Codex r1 y r2)
+  it('🔴 si cambió desde que la abrió, o mientras se guardaba, no se guarda nada', async () => {
+    const visto = (fecha: Date) => updatePromotion('venue-1', 'promo-1', { ...crearBody(), seenUpdatedAt: fecha } as any)
+    await expect(visto(new Date('2026-08-13T00:00:00Z'))).rejects.toThrow(/cambió desde que la abriste/)
+    prismaMock.promotion.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(visto(filaPromo().updatedAt)).rejects.toThrow(/cambió desde que la abriste/)
     expect(prismaMock.promotionGroup.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.promotion.update).not.toHaveBeenCalled()
+
+    await visto(filaPromo().updatedAt)
+    expect(prismaMock.promotion.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'promo-1', venueId: 'venue-1', updatedAt: filaPromo().updatedAt },
+      data: { updatedAt: expect.any(Date) },
+    })
+    expect(prismaMock.promotion.update).toHaveBeenCalledTimes(1)
   })
 
   describe('publishPromotion', () => {

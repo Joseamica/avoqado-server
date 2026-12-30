@@ -77,8 +77,8 @@ export const createPromotionBodySchema = z.object({
 // El update permite mandar sólo lo que cambió; si vienen groups, REEMPLAZAN a
 // los existentes (el editor siempre manda la estructura completa).
 export const updatePromotionBodySchema = createPromotionBodySchema.partial().extend({
-  /** Cómo estaba cuando la abrieron: si otra persona ya la publicó, «Guardar borrador» cambiaría lo que cobra la caja (hz:15ec4b14:D17). */
-  seenStatus: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  /** El `updatedAt` que vio quien la edita: si ya cambió, no se guarda encima (hz:15ec4b14:D17). */
+  seenUpdatedAt: z.coerce.date().optional(),
 })
 
 export type CreatePromotionRequest = z.infer<typeof createPromotionBodySchema>

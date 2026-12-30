@@ -157,8 +157,11 @@ export async function createPromotion(venueId: string, data: CreatePromotionRequ
 }
 
 export async function updatePromotion(venueId: string, promotionId: string, body: UpdatePromotionRequest, staffId?: string) {
-  const { seenStatus, ...data } = body
+  const { seenUpdatedAt, ...data } = body
   const row = await findOwnedOrThrow(venueId, promotionId)
+  const cambio = () =>
+    new BadRequestError('Esta promoción cambió desde que la abriste. No se guardó nada: ciérrala y ábrela otra vez para ver cómo quedó.')
+  if (seenUpdatedAt && seenUpdatedAt.getTime() !== row.updatedAt.getTime()) throw cambio()
 
   if (data.groups) {
     await assertProductsBelongToVenue(
@@ -255,13 +258,14 @@ export async function updatePromotion(venueId: string, promotionId: string, body
   // siempre manda todo; parchar grupo por grupo invita a estados imposibles).
   // Lo ya vendido no se toca: OrderPromotion guarda snapshot. Lo cobrado sin internet que todavía no sube, tampoco: `guardarVersionEnTx`.
   const updated = await prisma.$transaction(async tx => {
+    // Sólo si sigue como se leyó y se validó: así ni dos personas a la vez ni una ventana vieja dejan en la caja algo sin revisar
+    // (hz:15ec4b14:D17, Codex r1 y r2). También la aparta para lo que sigue.
+    const apartada = await tx.promotion.updateMany({
+      where: { id: promotionId, venueId, updatedAt: row.updatedAt },
+      data: { updatedAt: new Date() },
+    })
+    if (apartada.count === 0) throw cambio()
     await guardarVersionEnTx(tx, venueId, promotionId)
-    // Ya apartada: si otra persona la publicó o archivó mientras tanto, no se guarda nada. Sin esto, un borrador a medias entraba a la caja
-    // sin revisarse (hz:15ec4b14:D17, Codex r1 #1 y #2).
-    const hoy = await tx.promotion.findFirst({ where: { id: promotionId, venueId }, select: { status: true } })
-    if (hoy?.status !== (seenStatus ?? row.status)) {
-      throw new BadRequestError('Otra persona la publicó o la archivó mientras la editabas. No se guardó nada: ciérrala y ábrela otra vez.')
-    }
     if (data.groups) {
       await tx.promotionGroup.deleteMany({ where: { promotionId } })
     }
