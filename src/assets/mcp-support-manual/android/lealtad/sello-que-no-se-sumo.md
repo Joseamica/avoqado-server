@@ -13,7 +13,6 @@ sourceRef: 098f8f3b5994f9bad53d3880db9b78e0006336a5
 keywords:
   - no le cayó el sello
   - no sumó el sello
-  - no le sumé puntos
   - agregar cliente después de cobrar
   - olvidé poner el cliente
   - tarjeta de sellos

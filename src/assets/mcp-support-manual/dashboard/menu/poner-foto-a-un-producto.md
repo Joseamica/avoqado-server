@@ -30,7 +30,7 @@ Necesitas permiso para editar el menú. Ten la foto guardada en la computadora o
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca el producto.
+1. En la barra lateral, abre el menú de tu catálogo (según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Productos* y toca el producto.
 2. En *Imagen del Producto*, toca *Examinar Archivo* y elige la foto.
 3. Muévela para acomodarla en el recuadro y toca *Confirmar*.
 4. Espera a que la foto se vea en *Imagen del Producto*. *Guardar* se enciende cuando termina de subir: tócalo. Si sale «Producto guardado», ya quedó.

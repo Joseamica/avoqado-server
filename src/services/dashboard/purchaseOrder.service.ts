@@ -3729,7 +3729,9 @@ export async function generateLabels(
         name: target.name,
         sku: target.sku,
         gtin: target.gtin,
-        price: item.unitPrice?.toString() ?? null,
+        // El precio al público, como las etiquetas de Artículos; `item.unitPrice` es lo que se le pagó al proveedor (hz:20bf198f:D11).
+        // Un insumo no se vende: sin precio.
+        price: item.product?.price?.toString() ?? null,
         unit: target.unit,
         labelQuantity: configItem.quantity,
       }

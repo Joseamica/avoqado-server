@@ -29,7 +29,7 @@ keywords:
 
 ## Antes de empezar
 
-Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene en el plan Pro. La venta lleva un solo descuento de éstos: uno nuevo reemplaza al que tenía. El que se puso solo en un producto va aparte: en el carrito, *Quitar* o *Volver a poner*.
+Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene en el plan Pro. La venta lleva un solo descuento de éstos: uno nuevo reemplaza al que tenía. El que se puso solo en un producto (desde la versión 2.25.4) va aparte: en el carrito, *Quitar* o *Volver a poner*.
 
 - Con el permiso de aplicar descuentos (para el descuento) o el de canjear cupones (para el cupón; de fábrica, del mesero para arriba), se aplica al momento.
 - Sin ese permiso, se pone igual: en *Descuento* o en *Cupón* sale «Al cobrar, un gerente lo autoriza con su PIN». Al tocar *Cobrar*, un gerente pone su PIN («Descuento de $…» o «Cupón de $…»). El PIN vale sólo para esa venta y ese importe.

@@ -1,0 +1,147 @@
+{
+  "pagina": "windows/inventario/conectar-una-bascula",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/SettingsLayout.tsx",
+      "linea": 165,
+      "cita": "label: t('hub.items.areaTickets', 'Vales por área'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 663,
+      "cita": "title=\"Activar integración de básculas\""
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 726,
+      "cita": "<Scale className=\"h-5 w-5\" /> Nuevo perfil"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 66,
+      "cita": "label: 'Torrey PCR',"
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 636,
+      "cita": "allowedContexts: location === 'CEDIS' ? ['STOCK_COUNT'] : ['AREA_TICKET_LINE'],"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/components/areaTickets/TerminalAreaTicketEditor.tsx",
+      "linea": 124,
+      "cita": "<SelectItem value={NONE}>Sin báscula</SelectItem>"
+    },
+    {
+      "paso": 4,
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/bascula/PuertosDeBascula.kt",
+      "linea": 75,
+      "cita": "No se detectó una báscula serial (USB o COM). Revisa cable y adaptador."
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
+      "linea": 381,
+      "cita": "text = \"Coloca el producto sobre la báscula.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
+      "linea": 406,
+      "cita": "text = \"Lectura estable · ${state.profileName}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
+      "linea": 337,
+      "cita": "text = if (totalCents != null) \"Agregar • ${money(totalCents)}\" else \"Agregar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
+      "linea": 721,
+      "cita": "text = \"Usar este peso\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt",
+      "linea": 743,
+      "cita": "Text(\"Conectar\")"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "scale:use",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 5248
+    },
+    {
+      "permiso": "scale:configure",
+      "archivo": "avoqado-server/src/routes/dashboard/areaTicket.routes.ts",
+      "linea": 57
+    },
+    {
+      "permiso": "area-tickets:configure",
+      "archivo": "avoqado-web-dashboard/src/routes/venueRoutes.tsx",
+      "linea": 1022
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "SCALE_INTEGRATION",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
+      "linea": 219
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "GET /api/v1/mobile/venues/:venueId/scale-settings",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 5246
+    },
+    {
+      "ruta": "Etiquetas de báscula",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 686
+    },
+    {
+      "ruta": "Etiquetas: formato EAN-13",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 680
+    },
+    {
+      "ruta": "Etiquetas: el PLU es el SKU",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 696
+    },
+    {
+      "ruta": "Etiquetas: el plan debe incluirlo",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 717
+    },
+    {
+      "ruta": "Etiquetas: un folio no sirve",
+      "archivo": "avoqado-web-dashboard/src/pages/Settings/AreaTickets.tsx",
+      "linea": 719
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

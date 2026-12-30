@@ -10,6 +10,7 @@ requiredPermissions:
 featureCode: LOYALTY_PROGRAM
 gateKind: FEATURE
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.25.59
 sourceRepo: avoqado-android
 sourceRef: 7f5d6a9b581047a77f778ac8c12c475688526810
@@ -74,7 +75,7 @@ En *Cuentas* los puntos pueden cubrir toda la cuenta. Si la cuenta queda en $0.0
 
 ## Desde Cobrar: «Usar puntos»
 
-Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el permiso para dejar cuentas por cobrar y el cliente en la venta. La venta puede llevar productos, *Otro importe* o los dos.
+Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el permiso para dejar cuentas por cobrar y el cliente en la venta. La venta necesita al menos un producto del catálogo; con uno, también puede llevar *Otro importe*.
 
 1. En *Cobrar*, agrega los productos y el cliente (*Agregar cliente*).
 2. En el menú *⋯* del carrito, da clic en *Usar puntos*.
@@ -93,7 +94,7 @@ Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el 
 - Si sale «Con cupón, premio de sellos o un descuento que pide aprobación, usa «Pagar después» y canjea los puntos en Más › Cuentas.», usa *Atajos* › *Pagar después* y después *Recompensas* en *Cuentas*.
 - Si sale «Esta venta ya se mandó una vez a «Pagar después»…», termínala desde *Atajos* › *Pagar después* y canjea los puntos en *Más* › *Cuentas*.
 - Si sale «El cliente cambió: vuelve a tocar «Usar puntos».», no se guardó nada: revisa el cliente de la venta y vuelve a intentarlo.
-- Si sale «No hay productos válidos para crear la orden» o «Agrega productos para usar los puntos.», es una versión anterior: no dejaba para después una venta con sólo *Otro importe*. Actualiza la app; mientras, cóbrala en el momento.
+- Si sale «No hay productos válidos para crear la orden» o «Agrega productos para usar los puntos.», la venta sólo lleva *Otro importe*, y hasta la versión 2.25.87 así no se puede. Si ese importe es de un producto del catálogo, quítalo, agrega el producto y revisa el total. Si no, cóbrala sin usar puntos.
 - Si sale «El importe es demasiado grande. Revisa la cantidad.», la venta no se dejó para después: revisa la cantidad y el precio de cada renglón.
 - Si sale «Ese importe es la cuenta de una mesa: cóbrala en «Mesas»…», ese renglón de *Otro importe* se llama «Cuenta …»: así se guardaba la cuenta de una mesa en versiones anteriores, y pudo haberse pagado ya. Revisa la mesa en *Mesas* o, si tu puesto tiene «Ventas», en *Ventas*. Si no es de una mesa, quítalo y agrégalo otra vez con una nota que no empiece con «Cuenta».
 - Si sale «Esta venta ya estaba guardada a nombre de …, no del que elegiste (folio …)…», un intento anterior sí se guardó, con el primer cliente. No la captures otra vez todavía: búscala por su folio en *Más* › *Cuentas*.
