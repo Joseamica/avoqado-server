@@ -73,10 +73,6 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
     label: 'Propinas',
     beneficio: 'La propina se registra por mesero y sale sola en el corte, sin repartirla a mano al cierre.',
   },
-  kiosko: {
-    label: 'Kiosko de autoservicio',
-    beneficio: 'El cliente ordena y paga solo en la pantalla; tu gente atiende en vez de capturar.',
-  },
   terminal: {
     label: 'Terminal de cobro',
     beneficio: 'Terminal propia de Avoqado para cobrar con tarjeta en la mesa, sin mandar al cliente a la caja.',
@@ -91,7 +87,7 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
   },
   delivery: {
     label: 'Apps de delivery',
-    beneficio: 'Rappi, Uber Eats y DiDi Food entran al mismo lugar vía Deliverect; dejas de capturar la orden dos veces.',
+    beneficio: 'Los pedidos de Rappi entran solos al mismo lugar que los de tu negocio; dejas de capturar la orden dos veces.',
   },
   lealtad: {
     label: 'Lealtad y promociones',

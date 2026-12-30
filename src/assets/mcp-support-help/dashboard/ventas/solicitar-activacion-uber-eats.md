@@ -49,9 +49,9 @@ Cuando el canal queda activo, la pantalla muestra **Tus canales** con su estado 
 
 **Pedí la activación de Uber Eats y nadie me contactó.** Escala el caso (ve **Cuándo pedir ayuda**).
 
-**También puedo marcar Rappi o DiDi Food.** Rappi no necesita solicitud: lo conectas tú desde esa misma pantalla. Con DiDi Food Avoqado todavía no se conecta: si la marcas, sólo queda anotada y sus pedidos no van a entrar.
+**También puedo marcar Rappi.** Rappi no necesita solicitud: lo conectas tú desde esa misma pantalla. Si marcas sólo Rappi, ya no puedes mandar otra solicitud mientras ésa está en revisión: pídele Uber Eats al equipo de Avoqado.
 
-**Pedí sólo DiDi Food y ya no sale Solicitar activación.** Mientras tu solicitud está en revisión no puedes mandar otra: pídele Uber Eats al equipo de Avoqado.
+**No sale DiDi Food.** Avoqado todavía no se conecta con DiDi Food: sigue recibiendo esos pedidos en la tablet de DiDi.
 
 ## Cuándo pedir ayuda
 

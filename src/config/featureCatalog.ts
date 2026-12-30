@@ -213,16 +213,16 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
       {
         id: 'DELIVERY_CHANNELS',
         featureCode: 'DELIVERY_CHANNELS',
-        name: 'Delivery (Uber Eats, Rappi, DiDi)',
+        name: 'Delivery (Rappi)',
         description: 'Gestiona pedidos de tus canales de entrega.',
         category: 'sell',
         minimumTier: 'PREMIUM',
         offering: 'CONFIGURABLE',
         requirement: 'Requiere conectar los canales de entrega.',
         names: {
-          es: 'Delivery (Uber Eats, Rappi, DiDi)',
-          en: 'Delivery (Uber Eats, Rappi, DiDi)',
-          fr: 'Livraison (Uber Eats, Rappi, DiDi)',
+          es: 'Delivery (Rappi)',
+          en: 'Delivery (Rappi)',
+          fr: 'Livraison (Rappi)',
         },
       },
       {

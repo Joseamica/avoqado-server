@@ -2032,7 +2032,7 @@
       ]
     },
     "dashboard/ventas/solicitar-activacion-uber-eats": {
-      "sha256": "6d574a83547c1fc28db43b789f7461db91b0900e33e4ace8b81d4cf1687db4ca",
+      "sha256": "fc8dc67f69f0d70c0f02e2c9d6f65a32369cb27448597fe999192603c8a8ced0",
       "requiredPermissions": [],
       "featureCode": "DELIVERY_CHANNELS",
       "gateKind": "FEATURE"

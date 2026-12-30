@@ -66,7 +66,7 @@ beforeEach(() => {
 })
 
 const TEXTO_PLAN_REQUERIDO = (plan: string) =>
-  `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. Pídele al dueño del negocio que lo active desde el dashboard (Configuración → Plan).`
+  `El envío a domicilio con Rappi requiere el plan ${plan}. Pídele al dueño del negocio que lo active desde el dashboard (Configuración → Plan).`
 const TEXTO_SUSPENDIDO = (plan: string) =>
   `El envío a domicilio está suspendido por un pago fallido del plan ${plan}. Actualiza el método de pago en el dashboard (Configuración → Plan) para reactivarlo.`
 
@@ -124,7 +124,7 @@ it('🔴 Codex código r1 #10: con una v2 donde ningún plan en venta la trae (P
   expect((await pedir()).body).toEqual({
     error: 'PLAN_REQUIRED',
     code: 'PLAN_REQUIRED',
-    message: 'El envío a domicilio con Uber Eats, Rappi o DiDi Food ya no se incluye en los planes.',
+    message: 'El envío a domicilio con Rappi ya no se incluye en los planes.',
     featureCode: 'DELIVERY_CHANNELS',
     requiredPlan: 'PREMIUM',
   })
@@ -149,7 +149,7 @@ it('(ola r5, coherencia r3 #4) con el interruptor prendido: el plan que se le ve
   expect((await pedir()).body).toMatchObject({
     code: 'PLAN_REQUIRED',
     requiredPlan: 'PREMIUM',
-    message: 'El envío a domicilio con Uber Eats, Rappi o DiDi Food no está en tu plan. Escríbenos para agregarlo.',
+    message: 'El envío a domicilio con Rappi no está en tu plan. Escríbenos para agregarlo.',
   })
   cuerpoDelCandado = { suspended: true }
   expect((await pedir()).body.message).toBe(
