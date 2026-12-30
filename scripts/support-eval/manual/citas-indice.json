@@ -14716,7 +14716,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -15314,7 +15314,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/descansoCorregido.service.ts": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
@@ -16680,7 +16680,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -17212,7 +17212,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
@@ -18320,13 +18320,13 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/Descansos.tsx": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "6bb766a5ce77557bb866a510e561942a459dfcb7"
+        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [
