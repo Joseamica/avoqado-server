@@ -1678,7 +1678,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "a98c8e58cf683ab60243e1a8e07a6e1aabf093c781d974e4b888509de4d179e4",
+      "sha256": "d60ecdae59bd6ec32bf3e888f37f6de9c5c420c643944e7f6965038d31f8acf5",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
