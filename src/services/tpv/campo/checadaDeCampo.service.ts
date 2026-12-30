@@ -45,6 +45,11 @@ export interface DelPos {
   nota?: string
   /** De dónde la mandó: la terminal de cobro (PAX) o la caja. */
   origen: OrigenDelChecador
+  /**
+   * La llave de la entrada que la persona tocó en ese aparato justo antes de esta salida, aunque la pantalla le enseñara otro turno
+   * (`timeEntryId`). El aparato sabe qué tocó; si esa entrada valió, lo sabe el SERVIDOR (hz:47a60776:D2, dirección r4).
+   */
+  entradaDeAntes?: string
 }
 
 export const MAX_HORAS = 999.99 // Decimal(5,2), igual que `time-entry.tpv.service.ts`
@@ -75,9 +80,20 @@ function enLaZona(d: Date, zona: string) {
 /** Codex C5: la misma llave sólo devuelve lo hecho si es la MISMA checada (sucursal y, en la salida, la entrada nombrada). */
 export const llaveReusada = () => new ConflictError('Esta llave ya se usó en otra checada.', 'LLAVE_REUSADA')
 
+/** Esa entrada era repetida: la salida que tocó después en el mismo aparato ya cerró el turno que seguía abierto. */
+const eraRepetida = (q: Quien, timeEntryId: string) => ({
+  staffId: q.staffId,
+  venueId: q.venueId,
+  action: 'TIME_ENTRY_OFFLINE_REJECTED',
+  entity: 'TimeEntry',
+  entityId: timeEntryId,
+})
+
 /** Dice de qué turno habla: una salida puede traer sólo la llave de su entrada (hz:47a60776:D2). */
 export const yaTieneSalida = (e: { id: string; clockOutTime: Date | null }) =>
   new ConflictError('Esta entrada ya tiene salida.', 'YA_TIENE_SALIDA', { timeEntryId: e.id, clockOutTime: e.clockOutTime?.toISOString() })
+
+const noHayEsaEntrada = () => new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')
 
 /**
  * La entrada de la que habla una salida del POS que no la nombra: la última de la persona en ESA sucursal que ya había empezado
@@ -181,6 +197,14 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         })
       }
     }
+    // Tocada menos de un minuto antes de esa salida, caería pegada a ella (aquí abajo, o justo después si tardó en llegar) y abriría otro turno.
+    if (delPos && anterior?.clockOutTime && Math.abs(hora.getTime() - anterior.clockOutTime.getTime()) <= 60_000) {
+      const repetida = await tx.activityLog.findFirst({
+        where: { ...eraRepetida(q, anterior.id), data: { path: ['llave'], equals: v.llave } },
+        select: { id: true },
+      })
+      if (repetida) throw new ConflictError('Ya tenías una entrada de este turno.', 'YA_TIENE_ENTRADA', { timeEntryId: anterior.id })
+    }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
     // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
     const pegada = delPos && encimada && encimada.clockInTime <= hora ? marcaCreible(hora, encimada.clockOutTime!) : null
@@ -241,6 +265,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
   }
   const { hora: tocada, origen } = horaDe(v, ahora)
   const deDonde = delPos ? QUIEN_MANDO[delPos.origen] : 'del celular'
+  const deAntes = delPos?.entradaDeAntes
   let cerradas: SalidaOlvidadaCerrada[] = []
   const { resultado, reemplazo } = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
@@ -258,7 +283,10 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       },
     })
     if (misma) {
-      const esLaNombrada = sinNombre || (v.timeEntryId ? misma.id === v.timeEntryId : misma.llaveEntrada === v.llaveEntrada)
+      const esLaNombrada =
+        sinNombre ||
+        (v.timeEntryId ? misma.id === v.timeEntryId : misma.llaveEntrada === v.llaveEntrada) ||
+        (deAntes !== undefined && misma.llaveEntrada === deAntes)
       if (misma.venueId !== q.venueId || !esLaNombrada) throw llaveReusada()
       const resultado = {
         timeEntryId: misma.id,
@@ -277,7 +305,18 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
 
     const laDelTurno = sinNombre ? await entradaDelTurno(tx, q, tocada) : null
     if (sinNombre && !laDelTurno) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
-    const id = v.timeEntryId ?? laDelTurno
+    // Nombra dos: el turno que le enseñaba el aparato y la entrada que tocó ahí justo antes. Es del último que empezó.
+    const nombradas = deAntes
+      ? await tx.timeEntry.findMany({
+          where: { staffId: q.staffId, venueId: q.venueId, OR: [{ llaveEntrada: deAntes }, { id: v.timeEntryId ?? '' }] },
+          orderBy: { clockInTime: 'desc' },
+          select: { id: true, llaveEntrada: true },
+          take: 2,
+        })
+      : []
+    // Todavía no llega: si el otro ya terminó, esta salida es de ella y el aparato la reintenta.
+    const faltaLaDeAntes = deAntes !== undefined && !nombradas.some(e => e.llaveEntrada === deAntes)
+    const id = nombradas[0]?.id ?? v.timeEntryId ?? laDelTurno
 
     for (let intento = 0; intento < INTENTOS; intento++) {
       const e = await tx.timeEntry.findFirst({
@@ -299,7 +338,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           limiteOlvidada: true,
         },
       })
-      if (!e) throw new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')
+      if (!e) throw noHayEsaEntrada()
       const hora = (delPos && marcaCreible(tocada, e.clockInTime)) || tocada
       if (hora < e.clockInTime) throw new ValidationError('La salida es antes que la entrada.', 'SALIDA_ANTES_DE_ENTRADA')
       const cierreAutomatico = e.clockOutTime
@@ -309,7 +348,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       // En el POS, igual con el cierre del sistema que ya aprobó: sus horas no se mueven solas (Codex c5 #1).
       const revisadaPorElGerente = corregidaPorElGerente || (!!delPos && e.autoClockOut && e.validationStatus !== 'PENDING')
       if (cierreAutomatico && !e.autoClockOut && !corregidaPorElGerente) {
-        throw yaTieneSalida(e)
+        throw faltaLaDeAntes ? noHayEsaEntrada() : yaTieneSalida(e)
       }
 
       // Regla 3 de «salida olvidada»: una salida cuya hora cae DESPUÉS del día de su turno ya no reemplaza un cierre
@@ -324,6 +363,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       const limite =
         cierreAutomatico && zonaDelTurno ? limiteDeUnCierre(e.clockInTime, zonaDelTurno, cierreAutomatico, e.limiteOlvidada) : null
       if (cierreAutomatico && limite && (hora > limite || revisadaPorElGerente)) {
+        if (faltaLaDeAntes) throw noHayEsaEntrada()
         // Otra salida tardía ya quedó anotada en este turno: ésta no es la misma (la misma volvió arriba, por su llave).
         if (e.llaveSalida) throw yaTieneSalida(e)
         const anotacion = revisadaPorElGerente
@@ -443,6 +483,11 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       })
       if (count === 0) continue // otro escritor la cambió entre la lectura y la escritura: se relee y se decide otra vez
 
+      if (faltaLaDeAntes) {
+        await tx.activityLog.create({
+          data: { ...eraRepetida(q, e.id), data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave: deAntes } },
+        })
+      }
       // El que seguía abierto, o que terminó el sistema, acaba con la salida; y de ahí salen sus horas.
       await rehacerDescansos(tx, q, [e.clockInTime], { deSuSalida: e.id })
       const totalHours = Number((await tx.timeEntry.findUniqueOrThrow({ where: { id: e.id }, select: { totalHours: true } })).totalHours)

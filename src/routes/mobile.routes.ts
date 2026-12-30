@@ -1862,6 +1862,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
+ *               entradaDeAntes: { type: string, format: uuid, description: "En una SALIDA con `timeEntryId`: la llave de la entrada que tocó ahí justo antes. La salida es del último de los dos que empezó" }
  *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave con que lo inició" }
  *               sinEsperar: { type: boolean, description: "La app acepta `guardado: true` sin `timeEntryId`: el toque de descanso espera en el servidor a que suba su entrada" }
  *               nota: { type: string }

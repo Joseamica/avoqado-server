@@ -94,7 +94,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
             skipReason: v.skipReason,
           },
           llegada,
-          delPos,
+          { ...delPos, entradaDeAntes: v.entradaDeAntes ?? undefined },
         )
       case 'INICIO_DESCANSO':
       case 'FIN_DESCANSO':
