@@ -504,6 +504,8 @@ export const recordMobileFastPaymentBodySchema = z.object({
       // hz:f0195707:D2. ADITIVO: el código del referido de una venta de puro importe. Lo que no cuadre se ignora
       // (`referidoDeLaVenta.ts`): un cobro nunca se rechaza por su referido.
       referralCode: z.unknown().optional(),
+      // hz:15ec4b14:D11. ADITIVO: la tarjeta de esta misma venta que la caja no supo si pasó. Lo que no cuadre se ignora.
+      tarjetaPorConfirmar: z.unknown().optional(),
       // Las reglas sólo leen los campos compartidos; el tipo del objeto extendido no es asignable por la invariancia de ZodObject.
     }) as unknown as typeof recordPaymentBodyFields,
   ),

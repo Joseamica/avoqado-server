@@ -13,11 +13,12 @@
  * estrenar uno dejaría sin buzón a las apps ya publicadas. Se reusa `PAYMENT_RECEIVED`, que además es literal: un
  * pago entró.
  */
-import { NotificationPriority, NotificationType, OrgRole, StaffRole } from '@prisma/client'
+import { NotificationPriority, NotificationType, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
+import { otroCobroDeEsaVenta } from '../moneyCases/ventaCobradaDosVeces'
 import { readUnchargedReconciliation } from './uncharged-reconciliation.service'
 
 /**
@@ -142,6 +143,8 @@ export async function avisarAprobadoTardio(ctx: {
   /** Otros cobros con tarjeta del MISMO importe en el negocio desde el «no cobrado» (la cuenta pudo cobrarse en otra). */
   cobrosMismoImporte: { orderNumber: string; at: Date }[]
   requestId?: string | null
+  /** hz:15ec4b14:D11: la caja la volvió a cobrar y lo de más ya se reembolsó: no se pide devolver otra vez. */
+  yaSeDevolvioElOtro?: boolean
 }): Promise<void> {
   const monto = '$' + ctx.montoPesos.toFixed(2)
   const cuenta = ctx.orderNumber ? ` de la cuenta ${ctx.orderNumber}` : ''
@@ -155,9 +158,40 @@ export async function avisarAprobadoTardio(ctx: {
     title: 'El banco aprobó tarde un cobro',
     message:
       `El banco aprobó tarde un cobro de ${monto}${cuenta} que se había dado por no cobrado. Ya quedó registrado. ` +
-      `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`,
+      (ctx.yaSeDevolvioElOtro
+        ? 'Esa venta se había cobrado otra vez y ya se reembolsó: no tienes que devolver nada por el cobro repetido.'
+        : `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`),
     metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, requestId: ctx.requestId ?? null, cobroTardio: true },
   })
+}
+
+/**
+ * hz:15ec4b14:D11 — la tarjeta de una venta sí pasó y la caja, que no se enteró, la cobró otra vez. Se dice qué reembolsar: el segundo cobro,
+ * que se devuelve en el momento y regresa sus productos al inventario. Sólo ARMA el aviso: se guarda con su caso (`ventaCobradaDosVeces.ts`).
+ */
+export function avisoDeVentaCobradaDosVeces(ctx: {
+  venueId: string
+  tarjeta: { paymentId: string; monto: Prisma.Decimal; folio: string | null }
+  otro: { paymentId: string; monto: Prisma.Decimal; folio: string | null; forma: string }
+  devuelto: Prisma.Decimal
+  sobra: Prisma.Decimal
+}): Aviso {
+  const { tarjeta, otro } = ctx
+  const folio = (f: string | null) => (f ? ` (folio ${f})` : '')
+  return {
+    venueId: ctx.venueId,
+    paymentId: otro.paymentId,
+    monto: '$' + ctx.sobra.toFixed(2),
+    title: 'Una venta se cobró dos veces',
+    message:
+      `La tarjeta de $${tarjeta.monto.toFixed(2)}${folio(tarjeta.folio)} sí pasó, y la misma venta se cobró otra vez: ` +
+      `$${otro.monto.toFixed(2)} en ${otro.forma}${folio(otro.folio)}. ` +
+      // Un reembolso pudo ser por el cobro repetido o por un producto: con uno de por medio no se dice «reembolsa $X» a secas.
+      (ctx.devuelto.greaterThan(0)
+        ? `Ya se reembolsaron $${ctx.devuelto.toFixed(2)}: si fue por el cobro repetido, faltan $${ctx.sobra.toFixed(2)} por devolver.`
+        : `Si el cliente pagó las dos veces, reembolsa $${ctx.sobra.toFixed(2)} de la segunda.`),
+    metadata: { paymentId: otro.paymentId, tarjetaPaymentId: tarjeta.paymentId, ventaCobradaDosVeces: true },
+  }
 }
 
 /**
@@ -183,65 +217,88 @@ export async function avisarCobroCancelado(ctx: {
   })
 }
 
-/** Campanita (`PAYMENT_RECEIVED`, el tipo que ya existe), en vivo y correo. NUNCA lanza ni corre dentro de la transacción del dinero. */
-async function avisarADuenosYGerentes(aviso: {
+export type Aviso = {
   venueId: string
   paymentId: string
   monto: string
   title: string
   message: string
   metadata: Record<string, string | boolean | null>
-}): Promise<void> {
-  const { venueId, paymentId, title, message, metadata } = aviso
+}
+type Destinatario = { staffId: string; email: string | null }
+
+/** Campanita (`PAYMENT_RECEIVED`, el tipo que ya existe), en vivo y correo. NUNCA lanza ni corre dentro de la transacción del dinero. */
+async function avisarADuenosYGerentes(aviso: Aviso): Promise<void> {
   try {
-    const destinatarios = await duenosYGerentes(venueId)
-    for (const d of destinatarios) {
-      const notificacion = await prisma.notification.create({
-        data: {
-          recipientId: d.staffId,
-          venueId,
-          type: NotificationType.PAYMENT_RECEIVED,
-          priority: NotificationPriority.HIGH,
-          title,
-          message,
-          entityType: 'Payment',
-          entityId: paymentId,
-          metadata,
-        },
-      })
-      try {
-        socketManager.getBroadcastingService()?.broadcastNewNotification({
-          notificationId: notificacion.id,
-          recipientId: notificacion.recipientId,
-          venueId,
-          userId: notificacion.recipientId,
-          type: notificacion.type,
-          title,
-          message,
-          priority: 'HIGH',
-          isRead: false,
-          metadata: (notificacion.metadata as Record<string, unknown>) || undefined,
-        })
-      } catch {
-        // La fila ya está guardada: la verá al abrir el buzón.
-      }
-      if (d.email) {
-        const { sendNotificationEmail } = await import('../resend.service')
-        await sendNotificationEmail(d.email, `${title}: ${aviso.monto}`, title, message).catch(() => false)
-      }
-    }
-    logger.warn(`🧾 [TerminalPayment] «${title}» — avisado al dueño y a los gerentes`, {
-      venueId,
-      paymentId,
-      destinatarios: destinatarios.length,
-    })
+    const destinatarios = await duenosYGerentes(aviso.venueId)
+    await entregarAviso(aviso, destinatarios, await guardarAviso(prisma, aviso, destinatarios))
   } catch (err) {
-    logger.warn(`⚠️ [TerminalPayment] no se pudo avisar «${title}» — lo registrado no cambia`, {
-      venueId,
-      paymentId,
+    logger.warn(`⚠️ [TerminalPayment] no se pudo avisar «${aviso.title}» — lo registrado no cambia`, {
+      venueId: aviso.venueId,
+      paymentId: aviso.paymentId,
       error: err instanceof Error ? err.message : String(err),
     })
   }
+}
+
+/** Las filas del buzón, una por persona. Con `db` de una transacción quedan guardadas junto con lo que avisan, o ninguna de las dos. */
+export async function guardarAviso(db: Pick<Prisma.TransactionClient, 'notification'>, aviso: Aviso, destinatarios: Destinatario[]) {
+  const guardadas = []
+  for (const d of destinatarios) {
+    guardadas.push(
+      await db.notification.create({
+        data: {
+          recipientId: d.staffId,
+          venueId: aviso.venueId,
+          type: NotificationType.PAYMENT_RECEIVED,
+          priority: NotificationPriority.HIGH,
+          title: aviso.title,
+          message: aviso.message,
+          entityType: 'Payment',
+          entityId: aviso.paymentId,
+          metadata: aviso.metadata,
+        },
+      }),
+    )
+  }
+  return guardadas
+}
+
+/** En vivo y por correo, con las filas ya guardadas: si algo falla aquí, la persona lo ve al abrir su buzón. */
+export async function entregarAviso(
+  aviso: Aviso,
+  destinatarios: Destinatario[],
+  guardadas: Awaited<ReturnType<typeof guardarAviso>>,
+): Promise<void> {
+  const { venueId, paymentId, title, message } = aviso
+  for (const notificacion of guardadas) {
+    try {
+      socketManager.getBroadcastingService()?.broadcastNewNotification({
+        notificationId: notificacion.id,
+        recipientId: notificacion.recipientId,
+        venueId,
+        userId: notificacion.recipientId,
+        type: notificacion.type,
+        title,
+        message,
+        priority: 'HIGH',
+        isRead: false,
+        metadata: (notificacion.metadata as Record<string, unknown>) || undefined,
+      })
+    } catch {
+      // La fila ya está guardada: la verá al abrir el buzón.
+    }
+  }
+  for (const { email } of destinatarios) {
+    if (!email) continue
+    const { sendNotificationEmail } = await import('../resend.service')
+    await sendNotificationEmail(email, `${title}: ${aviso.monto}`, title, message).catch(() => false)
+  }
+  logger.warn(`🧾 [TerminalPayment] «${title}» — avisado al dueño y a los gerentes`, {
+    venueId,
+    paymentId,
+    destinatarios: destinatarios.length,
+  })
 }
 
 /** Dueños, administradores y gerentes activos de la sucursal, más los dueños de la organización. Nunca el cajero. Con tope. */
@@ -278,6 +335,9 @@ export async function avisarAprobadoTardioDeLaSolicitud(ctx: {
   desde: Date | null
 }): Promise<void> {
   try {
+    // hz:15ec4b14:D11: si la caja ya dijo que volvió a cobrar esa venta, un solo aviso: el que dice cuál reembolsar.
+    const otro = await otroCobroDeEsaVenta(ctx.venueId, ctx.paymentId)
+    if (otro === 'COBRADO') return
     const pago = await prisma.payment.findFirst({
       where: { id: ctx.paymentId, venueId: ctx.venueId },
       select: {
@@ -311,6 +371,7 @@ export async function avisarAprobadoTardioDeLaSolicitud(ctx: {
       montoPesos: Number(pago.amount) + Number(pago.tipAmount ?? 0),
       procesador: codigo === 'ANGELPAY' || codigo === 'BLUMON' ? codigo : null,
       cobrosMismoImporte: mismos.map(m => ({ orderNumber: m.orderNumber ?? 'sin número', at: m.createdAt })),
+      yaSeDevolvioElOtro: otro === 'DEVUELTO',
       requestId: ctx.requestId,
     })
   } catch (err) {

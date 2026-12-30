@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "c12a1eb6dd435eff7b65781d395a528340f7dc843942e7c4706462754d129dbb",
+      "sha256": "446764422ba0c78693ebae6946178274efc685f9b2dd9ea78aafce429ec0e905",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2146,7 +2146,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "46a6dbc18ea5b5faf0e60b4c7b34149f117519463bdc63c1d77714cbecb6a945",
+      "sha256": "4063e2cf4c0a98d2f75c278067e859413863825081aa63eebf4d8b62935dc61f",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2598,7 +2598,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "8e567b457f493065f924a25d3ae354dfe6a300e7c8866467950a54ba8ab8f1fa",
+      "sha256": "2ee2dbd8cfa4e1b5494e6ef69ad4b73aaaa96342a87296340eed848d19ef4a5f",
       "requiredPermissions": [
         "payments:create"
       ]

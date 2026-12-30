@@ -453,6 +453,7 @@ import {
 } from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 import { mesesEnElRecibo } from '../shared/nombreDelPago'
+import { tarjetaPorConfirmarParaGuardar } from '../moneyCases/ventaCobradaDosVeces'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
 import { resolveTenderForCharge, computeTenderCommission, type ResolvedTenderCharge } from '../dashboard/tenderType.dashboard.service'
@@ -3258,6 +3259,8 @@ interface PaymentCreationData {
   // Payment's creation closes the TerminalPaymentRequest row + frees the
   // terminal slot atomically. Optional/additive; old TPVs omit it.
   terminalPaymentRequestId?: string
+  /** hz:15ec4b14:D11 (sólo `/mobile/…/fast`): la tarjeta de esta misma venta que la caja no supo si pasó, sin validar. */
+  tarjetaPorConfirmar?: unknown
   /**
    * Redondeo de efectivo (sólo `/mobile/…/fast`: el esquema de la TPV lo descarta): el ajuste que calculó el POS, en centavos con
    * signo, y el modo con que lo calculó. El servidor sólo valida su forma (`esRedondeoValido`) y lo guarda en `Payment.cashRoundingAmount`.
@@ -6369,6 +6372,7 @@ export async function recordFastPayment(
               // D7: la hora del intento de una tarjeta que la TPV registró tarde (sólo tarjeta, legible); la lee el aviso de tarjeta tardía.
               ...horaDelIntentoParaGuardar({ method: paymentData.method, edadDelIntentoMs: paymentData.edadDelIntentoMs }, llegada),
               ...mesesEnElRecibo(paymentData),
+              ...tarjetaPorConfirmarParaGuardar(paymentData.tarjetaPorConfirmar),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }
