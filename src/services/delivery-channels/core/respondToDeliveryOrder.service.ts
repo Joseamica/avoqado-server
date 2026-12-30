@@ -23,6 +23,7 @@ import { DeliveryProvider, OrderStatus, Prisma } from '@prisma/client'
 
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { laCocinaLoTerminoSql } from '@/services/shared/pagadaPeroAbierta'
 import prisma from '@/utils/prismaClient'
 
 import { adapterFor, hasAdapter } from './adapterRegistry'
@@ -370,16 +371,16 @@ export async function denyDeliveryOrder(
   const releer = async (): Promise<RespuestaPedido | null> => {
     const o = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { status: true, readyReportedAt: true, providerAcceptedAt: true, kdsOrders: { select: { status: true } } },
+      select: { status: true, readyReportedAt: true, providerAcceptedAt: true },
     })
     const respuesta = yaNoSeCancela(o)
     if (respuesta) return respuesta
     if (yaAceptado) {
       // 🔴 La cocina termina la comanda ANTES de que la venta se cierre sola: con el «listo» a Uber fallido, en ese rato sólo la
-      // comanda lo dice. La misma regla que cierra la venta (`laCocinaLoTerminoSql`): hay comanda y ninguna sigue en la cocina.
-      const comandas = o?.kdsOrders ?? []
-      const termino = comandas.length > 0 && !comandas.some(k => k.status === 'NEW' || k.status === 'PREPARING')
-      return termino ? { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO } : null
+      // comanda lo dice. La misma regla que cierra la venta.
+      const [cocina] = await prisma.$queryRaw<{ termino: boolean }[]>`
+        SELECT ${Prisma.raw(laCocinaLoTerminoSql('o'))} AS termino FROM "Order" o WHERE o.id = ${orderId} AND o."venueId" = ${venueId}`
+      return cocina?.termino ? { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO } : null
     }
     if (!o?.providerAcceptedAt) return null
     // Otra persona lo aceptó mientras ésta decía «No puedo»: no se rechaza ni se cancela por ella, se le dice.

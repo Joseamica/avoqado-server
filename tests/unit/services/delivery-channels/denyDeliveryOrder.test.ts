@@ -93,6 +93,8 @@ function canal(provider: string, externalLocationId: string) {
 beforeEach(() => {
   jest.clearAllMocks()
   ;(prisma as any).deliveryLineAction = { count: jest.fn().mockResolvedValue(0) }
+  // Si la cocina ya terminó se le pregunta a la base: con comandas de verdad, en tests/integration/…/respondToDeliveryOrder.test.ts.
+  ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ termino: false }])
   ;(hasAdapter as jest.Mock).mockReturnValue(true)
   ;(adapterFor as jest.Mock).mockReturnValue(rappiAdapter)
   venta({})
@@ -284,29 +286,6 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
       expect(api).not.toHaveBeenCalled()
       expect(cancelDeliveryOrder).not.toHaveBeenCalled()
     })
-  })
-
-  // Codex servidor r2 #1: la comanda se termina antes que la venta, que se cierra sola minutos después.
-  it.each([
-    ['todas las estaciones terminaron ⇒ ya no se cancela', ['COMPLETED', 'READY'], false],
-    ['una estación sigue preparando ⇒ todavía se puede', ['COMPLETED', 'PREPARING'], true],
-    ['sin comanda no hay cocina que lo haya terminado ⇒ se puede', [], true],
-  ])('🔴 la venta sigue abierta y el «listo» a Uber falló: %s', async (_caso, comandas, seCancela) => {
-    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
-    venta({ externalId: 'UBER_EATS:uuid-uber-1', status: 'PENDING' })
-    canal('UBER_EATS', 'store-uber')
-    ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({
-      status: 'PENDING',
-      readyReportedAt: null,
-      providerAcceptedAt: new Date(),
-      kdsOrders: comandas.map(status => ({ status })),
-    })
-
-    const r = await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS', 'staff1', true)
-
-    expect(r.outcome).toBe(seCancela ? 'CANCELLED' : 'PROVEEDOR_NO_CANCELA')
-    expect(api).toHaveBeenCalledTimes(seCancela ? 1 : 0)
-    expect(cancelDeliveryOrder).toHaveBeenCalledTimes(seCancela ? 1 : 0)
   })
 
   // Codex servidor r2 #2: el barrido se llevó la reserva mientras se guardaba.
