@@ -1225,6 +1225,13 @@
         "payment-link:update"
       ]
     },
+    "dashboard/menu/alergenos-y-etiquetas": {
+      "sha256": "b57a12dd3c6565b776a0932ddcdc736c1ac9fe351f1aa35cc6cfe2d51806d7d7",
+      "requiredPermissions": [
+        "menu:read",
+        "menu:update"
+      ]
+    },
     "dashboard/menu/configurar-menu-avanzado": {
       "sha256": "0ce9ceaf79119f4196fe617c197fcacb00e687165d0546d3a4f8a0c49e1948d2",
       "requiredPermissions": [
@@ -1268,6 +1275,13 @@
       "sha256": "d31a6fb49f22ca4263158c7f7a9a375d9f53e45a79e84a3e7d1f5e0c5fc0d430",
       "requiredPermissions": [
         "menu:create"
+      ]
+    },
+    "dashboard/menu/importar-menu": {
+      "sha256": "e9b1b5f3fd63921e0cda98187734e41ceabc78ccf0a560436ac0546cbbfd4e62",
+      "requiredPermissions": [
+        "menu:read",
+        "menu:import"
       ]
     },
     "dashboard/menu/poner-foto-a-un-producto": {
@@ -1440,7 +1454,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "af4d4d032c90e8f0fd189e4202777448e65b84ae9140b564c5c7380fb2420521",
+      "sha256": "cb0ddc2abc26064cc90cdd7a0d2e809556b8e50f16033bdf77e22cbf89520059",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1907,7 +1921,7 @@
       ]
     },
     "tpv/configuracion/activar-la-terminal": {
-      "sha256": "826a004bc5a62d76427ce3171608aedb4c352569a4979fd718926357c404e641",
+      "sha256": "f2f74fd98f5350eb6d0177ff08ce5d45b8bd5ca22e4dbfd1c615c8797613e824",
       "requiredPermissions": []
     },
     "tpv/configuracion/actualizar-configuracion": {
@@ -1917,7 +1931,7 @@
       ]
     },
     "tpv/configuracion/terminal-retirada": {
-      "sha256": "a1a9bf47f954f6deb8212ba78bd23f7de6a84ed89c185ebf95c256dddb2527c8",
+      "sha256": "4484da002c5dfbfe07bd03ed7b1e4b4f03258d8277b6bca0c3fb0dced71ee0f8",
       "requiredPermissions": []
     },
     "tpv/mensajes/leer-mensajes": {
@@ -2064,7 +2078,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "523afc4339125ae8b8d79c1dc2b51c0328b68ccc0d9b0bc2028ab4cb7859405f",
+      "sha256": "26acac6190ce97a699dd158c9172d161d5152510a2b0ceef8316bc54db31a8ad",
       "requiredPermissions": [
         "payments:create"
       ]

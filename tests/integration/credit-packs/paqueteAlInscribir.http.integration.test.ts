@@ -421,6 +421,36 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     expect((await pregunta()).message).toContain('no se ve su pago')
   })
 
+  it('ya tiene lugar en una clase que era gratis cuando la apartó: no se dice que falta su pago, aunque hoy cueste (hz:2790c379:D3)', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yogaId } })
+    const { id: productId } = await prisma.product.create({
+      data: { venueId, categoryId, sku: randomUUID(), name: 'Clase muestra', type: 'CLASS', price: 0 },
+    })
+    await respiro()
+    const [ana, clase] = [await nuevaClienta(), await nuevaClase(undefined, { productId })]
+    expect((await inscribir(clase, { customerId: ana })).status).toBe(201)
+    await respiro()
+    await prisma.product.update({ where: { id: productId }, data: { price: 250 } })
+    const r = await inscribir(clase, { customerId: ana, usePackage: true })
+    expect([r.status, r.body.message]).toEqual([409, 'Ya tiene lugar en esta clase.'])
+  })
+
+  it('🔴 y si era de $0 pero «sólo con paquete», sí se dice que no se ve su pago (Codex D3 r1 #5)', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yogaId } })
+    const { id: productId } = await prisma.product.create({
+      data: { venueId, categoryId, sku: randomUUID(), name: 'Sólo con paquete', type: 'CLASS', price: 0, requireCreditForBooking: true },
+    })
+    await respiro()
+    const [ana, clase] = [await nuevaClienta(), await nuevaClase(undefined, { productId })]
+    expect((await inscribir(clase, { customerId: ana })).status).toBe(201)
+    await respiro()
+    await prisma.product.update({ where: { id: productId }, data: { price: 300 } })
+    const r = await inscribir(clase, { customerId: ana, usePackage: true })
+    expect([r.status, r.body.message]).toEqual([409, expect.stringContaining('no se ve su pago')])
+  })
+
   it('apartó su lugar en línea y no lo ha pagado: lo dice, y «Agregar otro lugar» usa su paquete', async () => {
     const ana = await nuevaClienta()
     const saldo = await conPaquete(ana)

@@ -60,6 +60,7 @@ let gerenteVenueId: string
 let productId: string
 let gerencialId: string // 10 %, «Requiere aprobación»
 let libreId: string // 10 %, sin aprobación
+let porProductoId: string // 10 % de un producto, sin aprobación
 
 beforeAll(async () => {
   const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`
@@ -107,6 +108,18 @@ beforeAll(async () => {
   libreId = (
     await prisma.discount.create({
       data: { venueId, name: '10% frecuente', type: 'PERCENTAGE', value: new Prisma.Decimal(10), scope: 'ORDER' },
+    })
+  ).id
+  porProductoId = (
+    await prisma.discount.create({
+      data: {
+        venueId,
+        name: '10% en playeras',
+        type: 'PERCENTAGE',
+        value: new Prisma.Decimal(10),
+        scope: 'ITEM',
+        targetItemIds: [productId],
+      },
     })
   ).id
   for (const id of [organizationId, venueId, cajeraId, gerenteId, cajeraVenueId, gerenteVenueId, productId, gerencialId, libreId]) {
@@ -414,5 +427,39 @@ describe('Ajuste de precio · la venta nueva', () => {
     const { response } = await vender('cajera', {})
     expect(response.status).toBe(201)
     expect(response.body.order).toMatchObject({ total: 100 })
+  })
+})
+
+// hz:20d9a92c:D1: con otro vendedor elegido en «Vendiendo», el descuento es de quien tenía la sesión; la venta sigue siendo del vendedor.
+describe('D1 · «Lo aplicó» es la sesión, no el vendedor elegido', () => {
+  it.each([
+    ['un descuento de producto', () => ({ items: [{ productId, quantity: 1, externalId: cuid(), discountId: porProductoId }] })],
+    ['un descuento del catálogo a toda la cuenta', () => ({ orderDiscountId: libreId })],
+    ['un importe libre', () => ({ discount: 1000 })],
+  ])('%s', async (_c, cuerpo) => {
+    const { response } = await vender('cajera', { ...cuerpo(), staffId: gerenteId })
+    expect(response.status).toBe(201)
+    const orden = await prisma.order.findUniqueOrThrow({ where: { id: response.body.order.id }, include: { orderDiscounts: true } })
+    expect(orden.servedById).toBe(gerenteId)
+    expect(orden.orderDiscounts.map(d => [Number(d.amount), d.appliedById])).toEqual([[10, cajeraVenueId]])
+  })
+
+  // Codex r1: la venta de la cola la puede subir otra persona. Sin un dato que sirva, el vendedor (el gerente), como siempre.
+  it.each([
+    ['quien cobró, según la caja', 'gerente' as Actor, () => cajeraId, () => cajeraVenueId],
+    ['una caja vieja, sin ese dato', 'cajera' as Actor, () => undefined, () => gerenteVenueId],
+    ['alguien que no es del negocio', 'cajera' as Actor, () => cuid(), () => gerenteVenueId],
+    ['algo que no es un id', 'cajera' as Actor, () => ({ id: cajeraId }), () => gerenteVenueId],
+  ])('de la cola que sube otra persona: %s', async (_c, sube, operadorId, esperado) => {
+    const { response } = await vender(sube, {
+      discount: 1000,
+      staffId: gerenteId,
+      isOfflineReplay: true,
+      createdAtLocal: Date.now(),
+      operadorId: operadorId(),
+    })
+    expect(response.status).toBe(201)
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId: response.body.order.id } })
+    expect(filas.map(d => [Number(d.amount), d.appliedById])).toEqual([[10, esperado()]])
   })
 })

@@ -32,14 +32,14 @@ export async function createExpenseController(
   }
 }
 
-/** GET /accounting/expenses?period=&paymentStatus=&proveedorRfc= — lista los gastos del contribuyente. */
+/** GET /accounting/expenses?period=&paymentStatus=&proveedorRfc=&limit=&cursor= — lista los gastos del contribuyente. */
 export async function listExpensesController(
   req: Request<{ venueId: string }, {}, {}, ListExpensesFilters & { period?: string }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    const { period, paymentStatus, proveedorRfc, includeCancelled, limit } = req.query
+    const { period, paymentStatus, proveedorRfc, includeCancelled, limit, cursor } = req.query
     res.status(200).json(
       await listExpenses(req.params.venueId, {
         period,
@@ -47,6 +47,7 @@ export async function listExpensesController(
         proveedorRfc,
         includeCancelled: includeCancelled !== undefined ? String(includeCancelled) === 'true' : undefined,
         limit: limit !== undefined ? Number(limit) : undefined,
+        cursor,
       }),
     )
   } catch (error) {

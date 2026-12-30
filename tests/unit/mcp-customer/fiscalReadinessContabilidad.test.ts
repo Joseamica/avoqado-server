@@ -248,6 +248,18 @@ describe('escrituras contables con la organización marcada: el 409 llega TAL CU
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
+  it('🔴 close_accounting_period de un mes ya cerrado: dice que no cambió nada y no anota otro cierre', async () => {
+    mockClosePeriod.mockResolvedValue({ needsFiscalSetup: false, period: '2026-08', status: 'CLOSED', sinCambios: true })
+    const r = await call('close_accounting_period', { venueId: 'v1', period: '2026-08', reason: 'otro motivo', confirm: true })
+    expect(JSON.parse(r.content[0].text)).toMatchObject({
+      ok: true,
+      estado: 'CERRADO',
+      sinCambios: true,
+      message: expect.stringContaining('ya estaba cerrado'),
+    })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
   // CONTROL — un error inesperado SÍ se reemplaza: prueba que el pase de arriba no es un paso ciego
   it('un error interno no operacional se cambia por el mensaje genérico', async () => {
     mockClosePeriod.mockRejectedValue(new Error('Invalid `prisma.accountingPeriodLock.upsert()` invocation'))

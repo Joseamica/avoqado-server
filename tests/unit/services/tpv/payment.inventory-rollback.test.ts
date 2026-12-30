@@ -410,17 +410,10 @@ describe('recordOrderPayment — rollback compensatorio de inventario', () => {
     await paymentService.recordOrderPayment(VENUE_ID, ORDER_ID, { ...paymentData, idempotencyKey: 'mixed-area-payment' } as any, 'user-1')
 
     expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalledTimes(2)
-    // El 7º argumento (postingLineId) es ADITIVO de la fase 2 — undefined cuando
-    // el posting no se registró; la aserción no debe atarse a su presencia.
-    expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalledWith(
-      VENUE_ID,
-      'prod-normal',
-      2,
-      ORDER_ID,
-      'staff-1',
-      [],
-      undefined,
-    )
+    // Sin línea del vale (el posting no se registró) sólo viaja si el renglón se vendió por peso (hz:2790c379:D3).
+    expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalledWith(VENUE_ID, 'prod-normal', 2, ORDER_ID, 'staff-1', [], {
+      porPeso: false,
+    })
     expect(productInventoryService.deductInventoryForProduct).toHaveBeenCalledWith(
       VENUE_ID,
       'prod-ticket-none',
@@ -429,7 +422,7 @@ describe('recordOrderPayment — rollback compensatorio de inventario', () => {
       'staff-1',
       [],
       // La cerca del vale (bloque 0): el renglón con línea descuenta con el sello del reclamo del TPV.
-      { postingLineId: 'posting-line-none', fence: { postingId: 'posting-test', claimStamp: expect.any(Date) } },
+      { postingLineId: 'posting-line-none', fence: { postingId: 'posting-test', claimStamp: expect.any(Date) }, porPeso: true },
     )
     expect(productInventoryService.deductInventoryForProduct).not.toHaveBeenCalledWith(
       VENUE_ID,

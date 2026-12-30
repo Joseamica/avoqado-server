@@ -13,7 +13,10 @@ import type { TxConReintento } from '@/utils/serializableRetry'
  */
 export const NO_ES_COBRO_DEL_MOMENTO = { OR: [{ payLater: true }, { payLater: null }] } satisfies Prisma.OrderWhereInput
 
-/** La misma condición en SQL crudo, para una consulta con el alias `o` sobre "Order". */
+/** Lo contrario: lo que nadie mandó a «Pagar después». `payLater` vacío (no se sabe) se queda, y por eso tampoco es un `NOT`. */
+export const NO_ES_PAGAR_DESPUES = { OR: [{ payLater: false }, { payLater: null }] } satisfies Prisma.OrderWhereInput
+
+/** `NO_ES_COBRO_DEL_MOMENTO` en SQL crudo, para una consulta con el alias `o` sobre "Order". */
 export const SQL_NO_ES_COBRO_DEL_MOMENTO = Prisma.sql`o."payLater" IS DISTINCT FROM false`
 
 /** Lo que manda el POS de ANDROID/iOS al crear la cuenta: `PAY_LATER` → true; otro método → false; nada → null. */

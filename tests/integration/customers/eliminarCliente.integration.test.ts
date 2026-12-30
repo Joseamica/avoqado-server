@@ -104,7 +104,7 @@ describe('eliminar un cliente (Postgres real)', () => {
     const r = await eliminarCliente(venueId!, c.id, null)
     expect(r).toMatchObject({ success: true, yaEstaba: false })
 
-    const despues = await prisma.customer.findUniqueOrThrow({ where: { id: c.id } })
+    const despues = await prisma.customer.findUniqueOrThrow({ where: { id: c.id }, omit: { password: false } })
     expect(despues).toMatchObject({
       active: false,
       phone: null,

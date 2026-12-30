@@ -37,7 +37,7 @@ export async function getPrintConfig(venueId: string) {
 
 export async function syncPrintJobs(venueId: string, input: SyncPrintJobsInput) {
   // Solo el gateway DESIGNADO del venue puede replicar su outbox (simetría con gatewayHeartbeat):
-  // orders:update NO basta. Evita que un WAITER/KITCHEN/CASHIER contamine la réplica de auditoría o
+  // orders:read NO basta. Evita que un WAITER/KITCHEN/CASHIER contamine la réplica de auditoría o
   // dispare alertas PRINT_JOB_FAILED falsas desde un dispositivo que no es el gateway.
   const gateway = await prisma.printGateway.findUnique({ where: { venueId }, select: { terminalId: true } })
   const registered = !!gateway && gateway.terminalId === input.terminalId
