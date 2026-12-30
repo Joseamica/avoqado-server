@@ -49,3 +49,28 @@ export async function corregirElTipoDeCobrar(venueId: string, orderId: string, t
     data: { type },
   })
 }
+
+/**
+ * D36 y hz:ec8ddb18:D3: la venta que «Cobrar» creó y cuya respuesta se perdió vuelve con su misma llave como «Pagar después»: queda como
+ * fiado, sólo si sigue abierta y sin ningún cobro (ni pago ni asignación). Una sola sentencia condicional: nada se cruza con un cobro o
+ * una anulación. La usan las tres puertas por las que vuelve: `/tpv/…/with-items`, `/mobile/…/orders` y cerrar su llave.
+ */
+export async function dejarComoPagarDespues(
+  db: Pick<Prisma.TransactionClient, 'order'>,
+  venueId: string,
+  orderId: string,
+): Promise<boolean> {
+  const { count } = await db.order.updateMany({
+    where: {
+      id: orderId,
+      venueId,
+      payLater: false,
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      payments: { none: {} },
+      paymentAllocations: { none: {} },
+    },
+    data: { payLater: true },
+  })
+  return count > 0
+}

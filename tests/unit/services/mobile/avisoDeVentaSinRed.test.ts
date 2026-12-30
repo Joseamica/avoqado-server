@@ -397,6 +397,19 @@ describe('avisarVentaSinRed', () => {
     expect(bitacora().map(b => b.action)).toEqual(['VENTA_SIN_RED_TURNO_CERRADO', 'VENTA_SIN_RED_PRECIO_CAMBIADO'])
   })
 
+  it('P1 PRECIO_CAMBIADO de un «Pagar después» no habla de dinero cobrado (hz:ec8ddb18:D3)', async () => {
+    await avisarVentaSinRed(VENUE, 'PRECIO_CAMBIADO', {
+      externalId: LLAVE,
+      terminalSerial: SERIAL,
+      pagarDespues: true,
+      motivo: 'un precio cambió',
+    })
+
+    expect(notificaciones()[0]).toMatchObject({ title: 'Una cuenta de «Pagar después» quedó con otro precio' })
+    expect(notificaciones()[0].message).toContain('un precio cambió')
+    expect(notificaciones()[0].message).not.toContain('se cobró')
+  })
+
   it('TURNO_CERRADO con redondeo de efectivo dice el efectivo retenido y su ajuste; sin ajuste, como siempre', async () => {
     await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
       externalId: LLAVE,
@@ -616,6 +629,27 @@ describe('el texto del aviso según lo que la terminal hace con la respuesta', (
     expect(notificaciones()[0]).toMatchObject({ entityId: `RECHAZADA:${LLAVE}` })
     expect(bitacora()).toEqual([expect.objectContaining({ action: 'VENTA_SIN_RED_RECHAZADA' })])
   })
+
+  // hz:ec8ddb18:D3: en un «Pagar después» nadie ha cobrado nada; «el dinero ya se cobró, regístrala a mano» lo duplicaría.
+  it.each([
+    [422, 'RECHAZADA', 'Una cuenta de «Pagar después» no se pudo guardar', 'Regresar a Cobrar'],
+    [403, 'REINTENTANDO', 'Falta confirmar una cuenta de «Pagar después»', 'Puede que ya esté guardada'],
+  ])(
+    'P1 un «Pagar después» con %s ⇒ %s con su propio texto: sin dinero cobrado y sin capturarla aparte',
+    async (status, aviso, title, que) => {
+      await request(mini(status))
+        .post(`/venues/${VENUE}/orders`)
+        .send({ ...DE_LA_COLA_CREAR, paymentMethod: 'PAY_LATER' })
+      await asentar()
+
+      expect(notificaciones()).toHaveLength(2)
+      expect(notificaciones()[0]).toMatchObject({ entityId: `${aviso}:${LLAVE}`, title })
+      expect(notificaciones()[0].message).toContain(que)
+      expect(notificaciones()[0].message).toContain(`respuesta ${status}`)
+      expect(notificaciones()[0].message).toContain('No la captures aparte')
+      expect(notificaciones()[0].message).not.toMatch(/ya se cobró|a mano/)
+    },
+  )
 
   it.each(['ORDER_PAYMENT_CONFLICT', undefined])('409 con código %s (pasajero) ⇒ sin aviso', async code => {
     await subir(409, code)
