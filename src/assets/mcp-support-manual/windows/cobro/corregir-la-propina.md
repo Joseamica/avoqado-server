@@ -33,7 +33,7 @@ No se puede cambiar la propina de un cobro ya hecho, ni en el POS ni en el panel
 ## Pasos
 
 1. En *Ventas*, abre la venta, mira cuánto se cobró de propina y calcula la diferencia.
-2. Toca *Emitir reembolso*. Si dice *Este cobro fue con tarjeta*, brinca al paso 5. Si no, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
+2. Toca *Emitir reembolso*. Si el cliente pagó con tarjeta en la terminal, brinca al paso 5. Si no, elige *Reembolsos por importe* y escribe sólo la diferencia, no el total.
 3. Deja marcado *Incluir propina en el reembolso* y elige el *Motivo del reembolso*. Si sale *Reembolsar con*, mira qué dice: «Saldo a favor» y «Regresar a la tarjeta» (la de regalo) se abonan solos.
 4. Toca *Reembolsar*. Con «Saldo a favor» o «Regresar a la tarjeta» no entregues dinero. Si no, cuando la venta ya muestre el reembolso, dáselo por el medio con que pagó o el que elegiste. Aquí terminas.
 5. Si cobró una Nexgo, no sigas: sólo devuelve todo (lee abajo). Si fue una PAX, toca *Abrir en la terminal*, elige la que cobró y ahí *Reembolsar*; activa *Reembolso parcial* y en *Monto* deja sólo la diferencia.
@@ -46,6 +46,7 @@ No se puede cambiar la propina de un cobro ya hecho, ni en el POS ni en el panel
 - Si en la terminal sale «Solo administradores pueden procesar reembolsos», te falta el permiso ahí: pídeselo a un gerente.
 - Si en la Nexgo devolviste todo, no cobres otra vez hasta confirmar que la devolución quedó y acordar con el cliente el nuevo importe.
 - No uses el botón *Reembolsar* de la caja para una tarjeta de la terminal: el dinero no regresa a la tarjeta.
+- ¿Pagó con tarjeta en la terminal y no sale *Abrir en la terminal*? En *Motivo del reembolso* elige *Cargo accidental* y en *Reembolsar con* cambia *Saldo a favor* por la tarjeta.
 
 ## Cómo queda en tus reportes
 

@@ -205,13 +205,13 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "a837fe0ad1aa28f1bffc601fc87720c0a46c1053767923a868036e40f614d407",
+      "sha256": "b095409548a80fd3ff557b05b354a8e150f1180e5ec4f04be459546ecb9f3dbc",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/corregir-la-propina": {
-      "sha256": "22dbea15d65cf1e025882898180070c94b1b2a2bdacf7d964a8029dc8201620e",
+      "sha256": "7c7dc4f2d9b1d1c1a1bacb7e39a75635f4ecf1705c9a22e307802dcc67501260",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -573,7 +573,7 @@
       "gateKind": "FEATURE"
     },
     "android/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "b5cbcbb088e700a49d3b09e6da012387612abb53f65ece23b10ca32bb141d9a3",
+      "sha256": "e653a45e77375284c8695316eb80614038c7a0f34bc17cb840d2cd3b230cf310",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -1635,7 +1635,7 @@
       ]
     },
     "dashboard/reembolsos/le-cobraron-doble": {
-      "sha256": "235078a0218be32c362d56a5542644d55abc47624944ce153c22bc2968a0cb46",
+      "sha256": "8450b8eb1118cc5ae90d0c1b3b65df2e15ea851f18f27b328cb1ce5ed7adc88c",
       "requiredPermissions": [
         "payments:read",
         "orders:read",
@@ -1852,7 +1852,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "e961fd51db693156e696af55fdd67ccff91185157c5dd3f97631bc73016b776b",
+      "sha256": "17361df2101708831dc7aba5fbd83d04d15a919f1444ce474c369a5002b5c6a6",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",
@@ -2165,7 +2165,7 @@
       ]
     },
     "tpv/cobro/declarar-no-se-cobro-desde-el-aviso": {
-      "sha256": "90a448135af5cedc6e880a406daf673f8597b6d9a6dbeaa2b01b967aad8885f5",
+      "sha256": "a41b164cb6f2374672dcfd7ef9b01fd57cd6f1a7e436b7945326dbfb9afe0370",
       "requiredPermissions": [
         "payments:reconcile-uncharged"
       ]
@@ -2203,7 +2203,7 @@
       ]
     },
     "tpv/cobro/terminal-ocupada": {
-      "sha256": "44a9c2ca0aba3c15b83b7b969adac7d3078e6a7f2978b80c40585daebe1f02bc",
+      "sha256": "8bbb9ea92c8147260cabcffe89fd44e140f7b80588283f88f984dba922a5e899",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2356,7 +2356,7 @@
       ]
     },
     "tpv/reembolsos/reembolsar-cobro-pax": {
-      "sha256": "8e3a5814d7529ef8567804f7369af173efb580479ba077c8863688ef6143947d",
+      "sha256": "76e7a949298c3b60ebf1ff35acd49200ff2631ffe0c5e5a6b0aee801a0d7e34d",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2592,13 +2592,13 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "b5ccde1df05e100cf809ceafde9906a5f3b688bfdbfecfd956af5aff2c493294",
+      "sha256": "1f4356b7f20e9737d09f32bce3ab69c87468f4fac8a36f42c49dc48fcf296510",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/corregir-la-propina": {
-      "sha256": "c07037c658aa7f7a39717aba7656f63905eacf50d5615aba2cd4e8716d9c76f9",
+      "sha256": "973afe7466e4a6a68579c98e412ea25f38c9ef15ceffe0a30312a700af6dcdfd",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2974,7 +2974,7 @@
       "gateKind": "FEATURE"
     },
     "windows/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "a63e8594f9e70a76d162cedde2c715a828736d8dbe7999a11531637f197749ad",
+      "sha256": "03aacaf513243e4fa2cdd39d472b64f977c586db596f8c24295665b18630846b",
       "requiredPermissions": [
         "orders:read"
       ]
