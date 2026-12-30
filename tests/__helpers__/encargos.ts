@@ -54,7 +54,7 @@ export const reloj = (iso: string) =>
 
 /**
  * La cuenta de un encargo como la dejan sus escritores, directo en la base: sin caja, turno, comisión ni lealtad. `total` es lo
- * acordado, sin propina; sin `pagadaEn` queda sin cerrar, y `fiada` es entregada debiendo.
+ * acordado, sin propina; sin `pagadaEn` queda sin cerrar, y `fiada` es entregada debiendo. Truena si los abonos no cuadran con eso.
  * Nace pendiente el día de su primer abono. La fecha de la venta va aparte y al final: al quedar pagada la base le pone la de ese
  * instante, y `reloj()` no mueve el reloj de la base.
  */
@@ -79,7 +79,9 @@ export async function cuentaDeEncargo(
     { ...importes, ...estado },
     abonos.map(a => ({ amount: a.importe, tipAmount: a.propina ?? 0 })),
   )
+  if (saldo.paidAmount.greaterThan(saldo.total)) throw new Error(`Los abonos pasan del total por ${saldo.paidAmount.minus(saldo.total)}`)
   if (pagadaEn && !saldo.remainingBalance.isZero()) throw new Error(`Una cuenta pagada no debe nada: faltan ${saldo.remainingBalance}`)
+  if (!pagadaEn && abonos.length > 0 && saldo.isFullyPaid) throw new Error('Los abonos cubren todo: falta decir pagadaEn')
 
   return prisma.$transaction(async tx => {
     const { id } = await tx.order.create({

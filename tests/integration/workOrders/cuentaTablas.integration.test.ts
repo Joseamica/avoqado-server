@@ -52,6 +52,17 @@ describe('Encargos: la cuenta en las tablas', () => {
       await cuentaDeEncargo(e, { total: 50 })
       expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(2)
     })
+
+    it('con la primera cancelada a mano y sin cobrar, la segunda entra', async () => {
+      const e = await encargo()
+      const { id } = await cuentaDeEncargo(e, { total: 100 })
+      await prisma.$transaction([
+        prisma.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`,
+        prisma.order.update({ where: { id }, data: { status: 'CANCELLED' } }),
+      ])
+      await cuentaDeEncargo(e, { total: 50 })
+      expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(2)
+    })
   })
 
   describe('borrar', () => {
@@ -135,9 +146,12 @@ describe('Encargos: la cuenta en las tablas', () => {
       })
     })
 
-    it('no deja preparar una pagada que todavía debe', async () => {
+    it('no deja preparar una cuenta que no cuadra', async () => {
       const e = await encargo()
+      const de = (importe: number) => [{ importe, cuando: lunes, propina: 10 }]
       await expect(cuentaDeEncargo(e, { total: 100, pagadaEn: viernes })).rejects.toThrow('faltan 100')
+      await expect(cuentaDeEncargo(e, { total: 100, abonos: de(100) })).rejects.toThrow('falta decir pagadaEn')
+      await expect(cuentaDeEncargo(e, { total: 100, abonos: de(120), pagadaEn: viernes })).rejects.toThrow('pasan del total por 20')
       expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(0)
     })
   })
