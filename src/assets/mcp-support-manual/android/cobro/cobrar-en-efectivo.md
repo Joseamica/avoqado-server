@@ -32,6 +32,7 @@ keywords:
 
 - En *Monto recibido*, *Confirmar* se prende hasta que el monto llega al total.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, el cliente elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin propina*. Desde la 2.25.88 las estrellas salen ya pagado y no detienen la venta; antes salían aquí, con *Continuar sin calificación*.
+- «Un precio de la cuenta cambió. El total es $120.00: faltan $20.00.» (desde la 2.25.88): un precio de la venta cambió con la venta ya armada y lo que te dieron no alcanza. Ese efectivo todavía no quedó registrado. Pídele al cliente lo que falta y vuelve a cobrar: se cobra esa misma venta, una sola vez. Si ya no la quiere, regrésale su dinero y ciérrala con la ✕: esa venta se cancela.
 - Si debajo de *Efectivo* sale una línea gris «Redondeo …» y el monto a pedir no es el total, el negocio prendió el redondeo de efectivo: ve «Por qué el efectivo sale redondeado en el POS Android».
 
 ## Sin internet
