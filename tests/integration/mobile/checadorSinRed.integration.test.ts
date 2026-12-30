@@ -19,6 +19,7 @@ import { agregarDescanso, corregirDescanso } from '@/services/dashboard/descanso
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, limiteDelTurno, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
+import * as salidaOlvidada from '@/services/shared/salidaOlvidada'
 import { sinRegreso } from '@/services/shared/toquesDeDescanso'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
 import { checarCoachEnKiosco } from '@/services/mobile/kioskCoachClock.service'
@@ -1080,6 +1081,31 @@ describe('iniciar un descanso sin internet', () => {
       })
       expect((await pregunta).body.currentEntry).toBeNull()
     })
+
+    // Si una leyera el turno primero y su hora de corte al último, la caja se quedaría con el corte de antes (código r10 #2).
+    it('el turno y su hora de corte salen de la misma lectura: la que contesta después trae el corte de después', async () => {
+      await turno({ clockInTime: new Date(Date.now() - H) })
+      const leer = salidaOlvidada.vigenciaDelTurno
+      let enMedio!: (pid: number) => void
+      let sigue!: () => void
+      const [suPid, puedeSeguir] = [new Promise<number>(r => (enMedio = r)), new Promise<void>(r => (sigue = r))]
+      const lee = jest.spyOn(salidaOlvidada, 'vigenciaDelTurno').mockImplementationOnce(async (db, e) => {
+        enMedio((await db.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`)[0].pid)
+        await puedeSeguir
+        return leer(db, e)
+      })
+      try {
+        const una = identificar().then(r => r)
+        const pid = await suPid
+        const otra = identificar().then(r => r)
+        const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory/ })
+        sigue()
+        await Promise.all([una, otra])
+        expect(espera).not.toBeNull()
+      } finally {
+        lee.mockRestore()
+      }
+    })
   })
 
   // La hoja del reloj enseña esto tal cual: con todo lo que la caja tenía de ella, en una sola respuesta (dirección, código r6).
@@ -1133,6 +1159,46 @@ describe('iniciar un descanso sin internet', () => {
         falla.mockRestore()
       }
       expect((await lasDeAna()).map(e => [e.clockOutTime, renglones(e)])).toEqual([[null, '']])
+    })
+
+    // A medias, la caja tendría que adivinar lo que falta: se quedaba con «No tienes entrada registrada» o con «Trabajando» (código r10).
+    describe('si no pudo leer cómo quedó, no contestó', () => {
+      const fallaAlLeer = async <T>(cual: number, hace: () => PromiseLike<T>) => {
+        const leer = salidaOlvidada.vigenciaDelTurno
+        const lee = jest.spyOn(salidaOlvidada, 'vigenciaDelTurno')
+        for (let i = 1; i < cual; i++) lee.mockImplementationOnce(leer)
+        lee.mockRejectedValueOnce(new Error('se cayó la base'))
+        try {
+          return await hace()
+        } finally {
+          lee.mockRestore()
+        }
+      }
+
+      it('el PIN', async () => {
+        await turno({ clockInTime: alas(9) })
+        expect((await fallaAlLeer(1, identificar)).status).toBe(500)
+      })
+
+      it('lo que ya guardó: al repetirlo, dice todo y no lo guarda dos veces', async () => {
+        const [entrada, inicio] = [entra(new Date(Date.now() - H)), inicia(new Date())].map(enLaFila)
+        expect(estados(await fallaAlLeer(2, () => juntas(entrada, inicio)))).toEqual(['201'])
+        const otra = await juntas(inicio)
+        expect(estados(otra)).toEqual(['200'])
+        expect(otra.body.checadas[0].cuerpo.ahora.turno).toMatchObject({ descanso: inicio.llave, vigenteHasta: expect.any(String) })
+        expect((await lasDeAna()).map(e => e.breaks.length)).toEqual([1])
+      })
+
+      it('lo que rechaza: al repetirlo, dice por qué y cómo está ella', async () => {
+        const abierto = await turno({ clockInTime: new Date(Date.now() - 2 * H) }, [new Date(Date.now() - H)])
+        const entrada = enLaFila(entra(new Date(Date.now() - H)))
+        expect(estados(await fallaAlLeer(1, () => juntas(entrada, enLaFila(sale(new Date())))))).toEqual([])
+        expect((await lasDeAna())[0].clockOutTime).toBeNull()
+        const otra = await juntas(entrada)
+        expect(estados(otra)).toEqual(['409 YA_TIENE_ENTRADA'])
+        const { turno: suyo } = otra.body.checadas[0].cuerpo.details.ahora
+        expect(suyo).toMatchObject({ timeEntryId: abierto.id, descanso: abierto.breaks[0].id, vigenteHasta: expect.any(String) })
+      })
     })
 
     it('sin lista, o con más de 50, no guarda nada', async () => {

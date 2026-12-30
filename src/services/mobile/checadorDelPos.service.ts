@@ -69,10 +69,12 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
 /**
  * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
  * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
- * [vigenteHasta]: cuándo lo cerrará el sistema si nadie marca la salida (`null`: nunca). Es para la hoja sin internet: si no se pudo leer, no se dice.
+ * [vigenteHasta]: cuándo lo cerrará el sistema si nadie marca la salida (`null`: nunca). Es para la hoja sin internet.
+ *
+ * Todo sale de la misma lectura, o de ninguna: a medias, la caja tendría que adivinar lo que falta (hz:47a60776:D7, código r10).
  */
 export async function turnoAbierto(q: Quien) {
-  const { turno, leidoEn } = await prisma.$transaction(async tx => {
+  return prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
     const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
       SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::float8 AS "leidoEn"`
@@ -80,15 +82,9 @@ export async function turnoAbierto(q: Quien) {
       where: { ...q, status: { in: [TimeEntryStatus.CLOCKED_IN, TimeEntryStatus.ON_BREAK] } },
       include: { breaks: { where: { endTime: null }, orderBy: { startTime: 'desc' }, take: 1 } },
     })
-    return { turno, leidoEn }
+    const vigenteHasta = turno && (await vigenciaDelTurno(tx, { ...q, clockInTime: turno.clockInTime }))
+    return { turno, leidoEn, vigenteHasta }
   })
-  const vigenteHasta =
-    turno &&
-    (await vigenciaDelTurno(prisma, { ...q, clockInTime: turno.clockInTime }).catch(error => {
-      logger.error('⏰ [CHECADOR POS] No se pudo leer hasta cuándo sigue un turno', { venueId: q.venueId, error })
-      return undefined
-    }))
-  return { turno, leidoEn, vigenteHasta }
 }
 
 /** Cómo quedó la persona, para que la caja lo enseñe tal cual en vez de deducirlo de sus toques: otro aparato pudo subir algo. */
@@ -171,7 +167,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       })
     }
     if (error instanceof AppError && error.statusCode < 500) {
-      const ahora = await comoQuedo(q).catch(() => undefined) // el rechazo se dice igual
+      const ahora = await comoQuedo(q) // si no se pudo leer, no se contesta el rechazo: la caja lo repite
       // `hora`: la del toque, con el reloj de aquí. Con ella la caja lo compara con el turno sin usar el suyo, que puede ir corrido.
       error.details = { ...(error.details as object | undefined), hora: hora?.toISOString(), ahora }
     }
