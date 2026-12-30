@@ -311,6 +311,7 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
           customerDisplayInvertible: true,
           displayModeProtocolVersion: true,
           capabilitiesObservedAt: true,
+          brand: true,
         },
       }),
     )
@@ -432,6 +433,39 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
       reason: 'Producto defectuoso',
     })
     expect(parseBody(response)).toMatchObject({ ok: true, status: 'opened', requestId: 'refund-request-1' })
+  })
+
+  // hz:15ec4b14:D7: «devuélvele $50» abría la terminal con el cobro completo.
+  describe('con un importe', () => {
+    const pedir = (extra: Record<string, unknown> = {}) =>
+      captureRefundHandler()({ venueId: 'venue-1', paymentId: 'payment-1', terminalId: 'device-row-1', amount: 50, ...extra }).then(
+        parseBody,
+      )
+
+    it('la vista previa dice ese importe y al confirmar viaja en centavos', async () => {
+      expect((await pedir()).message).toContain('de $50.00.')
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500, openedAmountCents: 5000 })
+      expect((await pedir({ confirm: true })).message).toContain('la devolución, de $50.00.')
+      expect(requestRefundOnTerminal).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000 }))
+    })
+
+    it('🔴 si la terminal es de una versión vieja y abrió con el total, lo dice', async () => {
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500, openedAmountCents: 13500 })
+      const { message } = await pedir({ confirm: true })
+      expect(message).toContain('de hasta $135.00')
+      expect(message).toContain('encender «Reembolso parcial»')
+    })
+
+    it.each([
+      ['más de lo que queda', { amount: 200 }, 'PAX', 'le quedan $135.00'],
+      ['una parte en una terminal que sólo devuelve completo', {}, 'NEXGO', 'sólo reembolsa el cobro completo'],
+    ])('🔴 %s: ni la vista previa lo promete', async (_caso, extra, brand, dice) => {
+      prismaMock.terminal.findFirst.mockResolvedValue({ ...targetDevice(TerminalType.TPV_ANDROID), brand })
+      const r = await pedir({ ...extra, confirm: true })
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain(dice)
+      expect(requestRefundOnTerminal).not.toHaveBeenCalled()
+    })
   })
 })
 

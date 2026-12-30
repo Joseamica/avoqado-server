@@ -8,7 +8,7 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
-import { resolveTerminalRefundTarget } from '@/services/tpv/terminalRefundTarget'
+import { exigirImporteQueRespete, resolveTerminalRefundTarget } from '@/services/tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from '@/services/storeCredit/soloSaldoEnTerminal'
 import AppError from '@/errors/AppError'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
@@ -1090,11 +1090,17 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'refund_card_on_terminal',
-    'Abre en una terminal física la devolución de un cobro con TARJETA, para que alguien la confirme ahí. Es la salida cuando `issue_refund` rechaza un pago con tarjeta: esta herramienta NO devuelve el dinero — sólo deja la pantalla lista en el aparato con ese cobro cargado, y una persona pone la tarjeta y confirma. Cuando el dinero se mueve, la TPV registra el reembolso sola. La terminal debe estar conectada y NO estar a media venta. Identifica el cobro por su paymentId (de list_payments) y la terminal por su id/serie (de list_devices). Si el negocio tiene prendido «Sólo saldo a favor», la devolución a tarjeta se rechaza con el código STORE_CREDIT_ONLY (el dinero no sale a la tarjeta: se devuelve como saldo a favor desde el POS) salvo que pases storeCreditOnlyException con la excepción que el cliente invoca: DEFECTIVE (producto defectuoso), ACCIDENTAL_CHARGE (cobro por error), FRAUDULENT_CHARGE (cobro fraudulento) o CANCELLED_ORDER (cuenta cancelada). Requiere payments:refund.',
+    'Abre en una terminal física la devolución de un cobro con TARJETA, para que alguien la confirme ahí. Es la salida cuando `issue_refund` rechaza un pago con tarjeta: esta herramienta NO devuelve el dinero — sólo deja la pantalla lista en el aparato con ese cobro cargado, y una persona pone la tarjeta y confirma. Sin `amount` se abre por todo lo que queda; con `amount`, por esa parte (hay terminales que sólo devuelven el cobro completo: ahí no se abre y te lo dice). Cuando el dinero se mueve, la TPV registra el reembolso sola. La terminal debe estar conectada y NO estar a media venta. Identifica el cobro por su paymentId (de list_payments) y la terminal por su id/serie (de list_devices). Si el negocio tiene prendido «Sólo saldo a favor», la devolución a tarjeta se rechaza con el código STORE_CREDIT_ONLY (el dinero no sale a la tarjeta: se devuelve como saldo a favor desde el POS) salvo que pases storeCreditOnlyException con la excepción que el cliente invoca: DEFECTIVE (producto defectuoso), ACCIDENTAL_CHARGE (cobro por error), FRAUDULENT_CHARGE (cobro fraudulento) o CANCELLED_ORDER (cuenta cancelada). Requiere payments:refund.',
     {
       venueId: z.string().describe('Venue dueño del cobro y de la terminal (debe estar en tu alcance)'),
       paymentId: z.string().min(1).describe('El id del cobro con tarjeta a devolver (de list_payments)'),
       terminalId: z.string().min(1).describe('Serie o id de la terminal donde se abrirá la devolución (de list_devices)'),
+      amount: z
+        .number()
+        .positive()
+        .multipleOf(0.01)
+        .optional()
+        .describe('Cuánto devolver, en pesos y con la propina incluida (50 = $50.00). Sin él, todo lo que queda del cobro'),
       reason: z.string().optional().describe('Motivo, para que el cajero vea en la terminal por qué se le pidió'),
       storeCreditOnlyException: z
         .enum(['DEFECTIVE', 'ACCIDENTAL_CHARGE', 'FRAUDULENT_CHARGE', 'CANCELLED_ORDER'])
@@ -1102,9 +1108,10 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         .describe('Sólo con «Sólo saldo a favor» prendido: la excepción que deja devolver a la tarjeta (los mismos 4 valores que el POS)'),
       confirm: z.boolean().optional().describe('Debe ser true para mandarlo de verdad; sin esto sólo obtienes una vista previa'),
     },
-    async ({ venueId, paymentId, terminalId, reason, storeCreditOnlyException, confirm }) => {
+    async ({ venueId, paymentId, terminalId, amount, reason, storeCreditOnlyException, confirm }) => {
       const base = guard.venueFilter(venueId) // lanza ScopeError si el venue no es tuyo
       guard.requirePermission('payments:refund', venueId)
+      const amountCents = amount === undefined ? undefined : Math.round(amount * 100)
 
       const payment = await prisma.payment.findFirst({
         where: { id: paymentId, ...base },
@@ -1185,6 +1192,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           customerDisplayPresent: true,
           customerDisplayInvertible: true,
           displayModeProtocolVersion: true,
+          brand: true,
           capabilitiesObservedAt: true,
         },
       })
@@ -1201,6 +1209,16 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         throw error
       }
 
+      // La misma revisión del servicio al confirmar: la vista previa nunca promete «ABRIRÁ» lo que se va a rechazar (hz:15ec4b14:D7).
+      if (amountCents !== undefined) {
+        try {
+          exigirImporteQueRespete(amountCents, target.remainingRefundableCents, targetDevice.brand)
+        } catch (error) {
+          if (error instanceof AppError) return text({ ok: false, code: error.code, error: error.message })
+          throw error
+        }
+      }
+
       const laTerminal = targetDevice.name || targetDevice.serialNumber || terminalId
       if (!confirm) {
         const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
@@ -1211,13 +1229,14 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           preview: {
             paymentId,
             terminalId,
+            amount: amount ?? null,
             maxRefundable: target.remainingRefundableCents / 100,
             tarjetaUltimos4: terminacion ?? null,
             reason: reason ?? null,
             excepcionSoloSaldo: storeCreditOnlyException ?? null,
           },
           message: [
-            `Esto ABRIRÁ en la terminal ${laTerminal} la devolución de ${laCuenta(guard, venueId, payment.order)}${terminacion ? `, pagada con la tarjeta que termina en ${terminacion}` : ''}, de hasta ${formatoPesos(target.remainingRefundableCents / 100)}.`,
+            `Esto ABRIRÁ en la terminal ${laTerminal} la devolución de ${laCuenta(guard, venueId, payment.order)}${terminacion ? `, pagada con la tarjeta que termina en ${terminacion}` : ''}, de ${amount === undefined ? `hasta ${formatoPesos(target.remainingRefundableCents / 100)}` : formatoPesos(amount)}.`,
             'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
             storeCreditOnlyException &&
               `Sale a la tarjeta y no como saldo a favor porque ${POR_QUE_SALE_A_LA_TARJETA[storeCreditOnlyException]}.`,
@@ -1236,9 +1255,12 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           venueId,
           paymentId,
           requestedBy: scope.staffId,
+          amountCents,
           reason,
           storeCreditOnlyException,
         })
+        // Una terminal de una versión vieja ignora el importe y abre con todo lo que queda.
+        const abrioConTodo = amountCents !== undefined && result.openedAmountCents !== undefined && result.openedAmountCents !== amountCents
         return text({
           ok: result.status === 'opened',
           status: result.status,
@@ -1246,7 +1268,16 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           error: result.errorMessage,
           message:
             result.status === 'opened'
-              ? `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.`
+              ? [
+                  amount !== undefined && !abrioConTodo
+                    ? `La terminal ${laTerminal} ya tiene abierta la devolución, de ${formatoPesos(amount)}.`
+                    : `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}.`,
+                  abrioConTodo &&
+                    `Ojo: abrió con el total, no con ${formatoPesos(amount!)}, porque su app es de una versión anterior. Antes de confirmar hay que encender «Reembolso parcial» ahí y escribir el importe.`,
+                  'Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
               : `No se confirmó que la devolución se abriera en la terminal ${laTerminal}. Míralo en el aparato antes de pedirla otra vez.`,
         })
       } catch (error) {

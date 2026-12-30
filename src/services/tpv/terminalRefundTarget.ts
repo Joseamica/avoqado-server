@@ -13,6 +13,8 @@
  */
 
 import { TenderSystemKind } from '@prisma/client'
+import AppError, { BadRequestError } from '../../errors/AppError'
+import { formatMoney } from '../shared/receiptLayout/format'
 import { paymentCountsAsDrawerCash, paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 
 /** Lo que la regla necesita del cobro original. */
@@ -255,3 +257,19 @@ export const EXCEPCIONES_DE_SOLO_SALDO: ReadonlySet<string> = new Set([
   'FRAUDULENT_CHARGE',
   'CANCELLED_ORDER',
 ])
+
+/**
+ * El importe que eligió la caja (hz:15ec4b14:D7) cabe en lo que queda y esa terminal lo puede devolver. Una que sólo devuelve completo NO se abre:
+ * con el total enfrente, alguien lo confirma. La PAX con el motor propio tampoco devuelve partes; eso lo contesta ella («rejected»).
+ */
+export function exigirImporteQueRespete(amountCents: number, quedanCents: number, marca: string | null | undefined): void {
+  if (amountCents > quedanCents)
+    throw new BadRequestError(`A este cobro le quedan ${formatMoney(quedanCents)} por reembolsar. Revisa el importe.`)
+  if (amountCents < quedanCents && marca?.toUpperCase().includes('NEXGO'))
+    throw new AppError(
+      `Esta terminal sólo reembolsa el cobro completo (${formatMoney(quedanCents)}) y no se abrió. Devuelve los ${formatMoney(amountCents)} de otra forma, o reembolsa todo y vuelve a cobrar la diferencia.`,
+      422,
+      true,
+      'TERMINAL_FULL_REFUND_ONLY',
+    )
+}

@@ -88,3 +88,24 @@ describe('POST /terminals/:terminalId/refund-request — «Sólo saldo a favor»
     expect(res.payload).toEqual({ success: false, code: 'STORE_CREDIT_ONLY', message: texto })
   })
 })
+
+/** hz:15ec4b14:D7 — el importe que se eligió en la caja. */
+describe('POST /terminals/:terminalId/refund-request — con importe', () => {
+  it('pasa el importe y la propina al servicio, y contesta con cuánto abrió la terminal', async () => {
+    abrir.mockResolvedValue({ requestId: 'r1', status: 'opened', maxRefundableCents: 12000, openedAmountCents: 5000 })
+    const res = await llamar({ paymentId: 'pay-1', amountCents: 5000, tipRefundCents: 0 })
+    expect(abrir).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000, tipRefundCents: 0 }))
+    expect(res.payload).toMatchObject({ success: true, openedAmountCents: 5000 })
+  })
+
+  it('🔴 una terminal que sólo reembolsa completo ⇒ 422 con su code y su texto (no un 500)', async () => {
+    abrir.mockRejectedValue(new AppError('Esta terminal sólo reembolsa el cobro completo.', 422, true, 'TERMINAL_FULL_REFUND_ONLY'))
+    const res = await llamar({ paymentId: 'pay-1', amountCents: 5000 })
+    expect(res.statusCode).toBe(422)
+    expect(res.payload).toEqual({
+      success: false,
+      code: 'TERMINAL_FULL_REFUND_ONLY',
+      message: 'Esta terminal sólo reembolsa el cobro completo.',
+    })
+  })
+})

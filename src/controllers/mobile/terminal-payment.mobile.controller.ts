@@ -405,7 +405,7 @@ export async function printReceiptOnTerminal(req: Request, res: Response) {
 export async function requestRefundOnTerminal(req: Request, res: Response) {
   try {
     const { venueId, terminalId } = req.params
-    const { paymentId, requestId, reason, storeCreditOnlyException } = req.body
+    const { paymentId, requestId, reason, storeCreditOnlyException, amountCents, tipRefundCents } = req.body
     const userId = (req as any).authContext?.userId
 
     if (!terminalId || !paymentId) {
@@ -422,6 +422,8 @@ export async function requestRefundOnTerminal(req: Request, res: Response) {
       requestedBy: userId,
       requestId,
       reason,
+      amountCents: amountCents ?? undefined,
+      tipRefundCents: tipRefundCents ?? undefined,
       storeCreditOnlyException: typeof storeCreditOnlyException === 'string' ? storeCreditOnlyException : undefined,
       posSinSoloSaldo: esPosSinSoloSaldo(req.headers),
     })
@@ -445,7 +447,8 @@ export async function requestRefundOnTerminal(req: Request, res: Response) {
       return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message })
     }
     // «Sólo saldo a favor»: 422 STORE_CREDIT_ONLY con el texto para mostrar tal cual (las apps leen el prefijo `STORE_CREDIT_`).
-    if (error instanceof AppError && error.code?.startsWith('STORE_CREDIT_')) {
+    // Y la terminal que sólo devuelve completo (hz:15ec4b14:D7).
+    if (error instanceof AppError && (error.code?.startsWith('STORE_CREDIT_') || error.code === 'TERMINAL_FULL_REFUND_ONLY')) {
       return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message })
     }
 

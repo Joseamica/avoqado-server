@@ -69,7 +69,8 @@ import AppError, {
   TerminalUnavailableError,
   type TerminalBusyBlockingRequest,
 } from '../errors/AppError'
-import { resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
+import { exigirImporteQueRespete, resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
+import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos } from './shared/devueltoDeUnCobro'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
 import { aperturaEnviada, marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from './shared/paymentShiftClaim'
@@ -325,6 +326,13 @@ export interface TerminalRefundRequest {
   requestId?: string
   reason?: string
   /**
+   * hz:15ec4b14:D7: cuánto eligió la caja, en centavos y con la propina incluida. Sin él (cajas viejas, el asistente) la terminal abre con
+   * todo lo que queda, como siempre.
+   */
+  amountCents?: number
+  /** Cuánto de `amountCents` es propina. Sin él, la terminal la reparte como cuando la abre una persona. */
+  tipRefundCents?: number
+  /**
    * «Sólo saldo a favor» (spec 2026-10-30-saldo-a-favor §5.5): con el interruptor prendido, la excepción que marcó la cajera
    * (`DEFECTIVE` · `ACCIDENTAL_CHARGE` · `FRAUDULENT_CHARGE` · `CANCELLED_ORDER`). Opcional: apps viejas no lo mandan.
    */
@@ -347,6 +355,10 @@ export interface TerminalRefundResult {
   errorMessage?: string
   /** Lo más que se puede devolver, calculado al mandarla. */
   maxRefundableCents?: number
+  /** Con cuánto dice la terminal que abrió. Sólo lo repite la que entiende `amountCents` (hz:15ec4b14:D7). */
+  amountCents?: number
+  /** Para la caja: con cuánto quedó abierta. Una terminal de una versión vieja ignora el importe y abre con todo lo que queda. */
+  openedAmountCents?: number
 }
 
 interface PendingPayment {
@@ -6812,8 +6824,15 @@ class TerminalPaymentService {
   async requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
     const { requestId } = request
     this.anotarUso(request.terminalId)
+    if (request.amountCents !== undefined && !esCantidadPositivaEnCentavos(request.amountCents))
+      throw new BadRequestError('El importe a reembolsar no es válido.')
+    if (
+      request.tipRefundCents !== undefined &&
+      (!esCantidadNoNegativaEnCentavos(request.tipRefundCents) || request.tipRefundCents > (request.amountCents ?? 0))
+    )
+      throw new BadRequestError('La propina a reembolsar no es válida.')
     if (!requestId) return this.abrirDevolucionEnTerminal(request)
-    const de = [request.venueId, request.paymentId, request.terminalId].join('|')
+    const de = [request.venueId, request.paymentId, request.terminalId, request.amountCents, request.tipRefundCents].join('|')
     const yaPedida = this.aperturasDeDevolucion.get(requestId)
     if (yaPedida && yaPedida.de !== de)
       throw new ConflictError('Ese número ya abrió el reembolso de otro cobro. Vuelve a abrirlo.', 'REFUND_REQUEST_ID_REUSED')
@@ -6871,6 +6890,16 @@ class TerminalPaymentService {
       throw new BadRequestError(target.message)
     }
     return { orderId: payment?.orderId ?? null, remainingRefundableCents: target.remainingRefundableCents }
+  }
+
+  /** hz:15ec4b14:D7: lo que eligió la caja, contra lo que queda y contra lo que esa terminal sabe devolver. */
+  private async exigirQueRespeteElImporte({ amountCents, terminalId, venueId }: TerminalRefundRequest, quedanCents: number) {
+    if (amountCents === undefined) return
+    const terminal = await prisma.terminal.findFirst({
+      where: { venueId, OR: serialDeLaFila(normalizeTerminalId(terminalId)) },
+      select: { brand: true },
+    })
+    exigirImporteQueRespete(amountCents, quedanCents, terminal?.brand)
   }
 
   private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
@@ -6939,11 +6968,13 @@ class TerminalPaymentService {
       )
       if (alFinal.orderId !== orderId) throw new BadRequestError('Este cobro acaba de cambiar de cuenta. Ábrelo otra vez.')
       maxRefundableCents = alFinal.remainingRefundableCents
+      await this.exigirQueRespeteElImporte(request, maxRefundableCents)
     } catch (error) {
       olvidarAperturaRechazada(requestId)
       throw error
     }
 
+    const esParcial = request.amountCents !== undefined && request.amountCents < maxRefundableCents
     return new Promise<TerminalRefundResult>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pendingRefundRequests.delete(requestId)
@@ -6956,7 +6987,8 @@ class TerminalPaymentService {
       }, REFUND_OPEN_TIMEOUT_MS)
 
       this.pendingRefundRequests.set(requestId, {
-        resolve: r => resolve({ ...r, maxRefundableCents }),
+        resolve: ({ amountCents, ...r }) =>
+          resolve({ ...r, maxRefundableCents, ...(r.status === 'opened' && { openedAmountCents: amountCents ?? maxRefundableCents }) }),
         reject,
         timeout,
         requestId,
@@ -6974,6 +7006,8 @@ class TerminalPaymentService {
         // Informativo para la pantalla de la terminal: lo que manda al validar
         // es el servicio de reembolsos, no este número.
         maxRefundableCents,
+        // Todo lo que queda es el reembolso completo de siempre: sin importe, así sirve en cualquier terminal.
+        ...(esParcial && { amountCents: request.amountCents, tipRefundCents: request.tipRefundCents }),
         reason: request.reason,
         requestedBy: request.requestedBy,
         timestamp: new Date().toISOString(),

@@ -192,6 +192,103 @@ describe('requestRefundOnTerminal — abrir la devolución en el aparato', () =>
 })
 
 /**
+ * hz:15ec4b14:D7 — la CAJERA escribe $50 en la caja y la terminal abría con el cobro completo. El importe viaja y manda el de la caja;
+ * lo que esa terminal no puede respetar no se abre.
+ */
+describe('requestRefundOnTerminal — el importe que se eligió en la caja', () => {
+  const abrir = (extra: Record<string, unknown>) => terminalPaymentService.requestRefundOnTerminal(baseRequest(extra))
+  /** La terminal nueva repite con cuánto abrió. */
+  const repiteElImporte = () =>
+    emit.mockImplementation((_event: string, p: any) => {
+      setImmediate(() =>
+        terminalPaymentService.handleRefundRequestResult({ requestId: p.requestId, status: 'opened', amountCents: p.amountCents }),
+      )
+    })
+  beforeEach(() => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue(null)
+    prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'PAX' })
+  })
+
+  it('🔴 el importe y su propina llegan a la terminal, y la caja sabe con cuánto abrió', async () => {
+    repiteElImporte()
+    const r = await abrir({ amountCents: 5000, tipRefundCents: 0 })
+    expect(emit.mock.calls[0][1]).toMatchObject({ amountCents: 5000, tipRefundCents: 0, maxRefundableCents: 12000 })
+    expect(r).toMatchObject({ status: 'opened', openedAmountCents: 5000 })
+  })
+
+  it('🔴 una terminal de una versión vieja no repite el importe: la caja sabe que abrió con el total', async () => {
+    ackWith('opened')
+    expect(await abrir({ amountCents: 5000 })).toMatchObject({ status: 'opened', openedAmountCents: 12000 })
+  })
+
+  it('sin importe (caja vieja, asistente) el aviso a la terminal queda como siempre', async () => {
+    ackWith('opened')
+    const r = await abrir({})
+    expect(Object.keys(emit.mock.calls[0][1])).not.toEqual(expect.arrayContaining(['amountCents']))
+    expect(Object.keys(emit.mock.calls[0][1])).not.toEqual(expect.arrayContaining(['tipRefundCents']))
+    expect(r.openedAmountCents).toBe(12000)
+    expect(prismaMock.terminal.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('todo lo que queda es el reembolso completo de siempre: sirve en cualquier terminal', async () => {
+    prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'NEXGO' })
+    ackWith('opened')
+    const r = await abrir({ amountCents: 12000 })
+    expect(emit.mock.calls[0][1].amountCents).toBeUndefined()
+    expect(r.openedAmountCents).toBe(12000)
+  })
+
+  it('🔴 una terminal que sólo reembolsa completo no se abre con el total: se dice y no sale nada', async () => {
+    prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'NexGo' })
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-nexgo' })
+    await expect(abrir({ paymentId: 'pay-nexgo', amountCents: 5000 })).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'TERMINAL_FULL_REFUND_ONLY',
+      message:
+        'Esta terminal sólo reembolsa el cobro completo ($120.00) y no se abrió. Devuelve los $50.00 de otra forma, o reembolsa todo y vuelve a cobrar la diferencia.',
+    })
+    expect(emit).not.toHaveBeenCalled()
+    expect(hayDevolucionEnTerminal('pay-nexgo')).toBe(false)
+    expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue-1' }) }),
+    )
+  })
+
+  it('🔴 más de lo que queda no se abre, y dice cuánto queda', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-poco', processorData: { refundedAmount: 90 } })
+    await expect(abrir({ paymentId: 'pay-poco', amountCents: 5000 })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'A este cobro le quedan $30.00 por reembolsar. Revisa el importe.',
+    })
+    expect(emit).not.toHaveBeenCalled()
+    expect(hayDevolucionEnTerminal('pay-poco')).toBe(false)
+  })
+
+  it.each([[0], [-100], [50.5], ['5000'], [Number.MAX_SAFE_INTEGER + 1]])(
+    'un importe que no son centavos (%p) se rechaza antes de todo',
+    async amountCents => {
+      await expect(abrir({ amountCents })).rejects.toBeInstanceOf(BadRequestError)
+      expect(emit).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([[-1], [5001], [1.5]])('una propina que no cabe en el importe (%p) también', async tipRefundCents => {
+    await expect(abrir({ amountCents: 5000, tipRefundCents })).rejects.toBeInstanceOf(BadRequestError)
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('el mismo número con OTRO importe no es la misma apertura', async () => {
+    repiteElImporte()
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-otro-importe' })
+    await abrir({ paymentId: 'pay-otro-importe', requestId: 'mismo-numero', amountCents: 5000 })
+    await expect(abrir({ paymentId: 'pay-otro-importe', requestId: 'mismo-numero', amountCents: 6000 })).rejects.toMatchObject({
+      code: 'REFUND_REQUEST_ID_REUSED',
+    })
+    expect(emit).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
  * «Sólo saldo a favor» en la puerta de la terminal (spec 2026-10-30-saldo-a-favor §5.5, Codex plan r2 h6). Con el interruptor prendido,
  * pedir desde el POS una devolución en la TPV exige marcar la excepción (defecto, cobro por error, fraudulento o cuenta cancelada); sin
  * ella —apps viejas incluidas— se rechaza ANTES de mandar nada a la terminal. El registro de lo que la terminal ya devolvió
