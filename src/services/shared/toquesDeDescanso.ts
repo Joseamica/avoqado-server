@@ -332,26 +332,43 @@ export async function rehacerDescansos(
     else await tx.timeEntryBreak.create({ data: { ...data, llaveInicio: r.llave } })
     porContar.add(t).add(de?.t ?? t)
   }
-  for (const t of porContar) if (!intocable(t)) await contarLaChecada(tx, t.id)
+  for (const t of porContar) if (!intocable(t)) await contarLaChecada(tx, t)
   return { turno, ultimo, renglones: (ultimo && quedan.get(ultimo)) ?? [] }
 }
 
+const POR_PAGINA = 1000
+
 /** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (de cada descanso, sólo lo que cae dentro). */
-async function contarLaChecada(tx: Tx, id: string) {
-  const [{ salida, abiertos, minutos, horas }] = await tx.$queryRaw<
-    { salida: Date | null; abiertos: number; minutos: number; horas: number }[]
-  >`
-    SELECT t."clockOutTime" AS salida, d.abiertos, d.minutos,
-      COALESCE((EXTRACT(EPOCH FROM t."clockOutTime" - t."clockInTime") / 60 - d.minutos) / 60, 0)::float8 AS horas
-    FROM "time_entries" t, LATERAL (
-      SELECT (COUNT(*) FILTER (WHERE b."endTime" IS NULL))::int AS abiertos, COALESCE(SUM(GREATEST(0, EXTRACT(EPOCH FROM
-        LEAST(COALESCE(b."endTime", t."clockOutTime"), t."clockOutTime") - GREATEST(b."startTime", t."clockInTime")))) / 60, 0)::float8 AS minutos
-      FROM "time_entry_breaks" b WHERE b."timeEntryId" = t.id
-    ) d WHERE t.id = ${id}`
-  const data = salida
-    ? { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) }
-    : { status: abiertos ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN }
-  await tx.timeEntry.update({ where: { id }, data })
+async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {
+  const salida = t.clockOutTime
+  let abierto = false
+  let minutos = 0
+  // Por páginas, como al cerrar con internet: ninguno se pierde en silencio.
+  for (let cursor: string | undefined; ; ) {
+    const pagina = await tx.timeEntryBreak.findMany({
+      where: { timeEntryId: t.id },
+      select: { id: true, startTime: true, endTime: true },
+      orderBy: { id: 'asc' },
+      take: POR_PAGINA,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })
+    for (const b of pagina) {
+      if (salida) minutos += Math.max(0, Math.min(+(b.endTime ?? salida), +salida) - Math.max(+b.startTime, +t.clockInTime)) / MINUTO
+      else abierto ||= b.endTime === null
+    }
+    if (pagina.length < POR_PAGINA) break
+    cursor = pagina[pagina.length - 1].id
+  }
+  if (!salida) {
+    const status = abierto ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN
+    await tx.timeEntry.update({ where: { id: t.id }, data: { status } })
+    return
+  }
+  const horas = ((+salida - +t.clockInTime) / MINUTO - minutos) / 60
+  await tx.timeEntry.update({
+    where: { id: t.id },
+    data: { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) },
+  })
 }
 
 /**
