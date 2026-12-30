@@ -411,3 +411,43 @@ it('🔴 el reembolso que entra mientras el vigilante va avisando de otras cuent
   expect(await casos()).toHaveLength(0)
   expect(await titulos()).toEqual([])
 })
+
+it('🔴 con el aviso ya guardado, otra lectura que falla no manda además «devuélvele $100» (Codex código r3 #2)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
+  await tiempo()
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  await devuelve(cuenta.id, pago.id, 30)
+  const original = avisoDeCobroTardio.entregarAviso
+  let falla: jest.SpyInstance | undefined
+  const alGuardar = jest.spyOn(avisoDeCobroTardio, 'entregarAviso').mockImplementationOnce(async (...args) => {
+    falla = jest.spyOn(prisma, '$queryRaw').mockRejectedValueOnce(new Error('se cortó la base'))
+    return original(...args)
+  })
+  try {
+    await aprobadaTarde(solicitud, pago.id, cuenta.id)
+  } finally {
+    alGuardar.mockRestore()
+    falla?.mockRestore()
+  }
+  expect(await titulos()).toEqual([TITULO])
+  expect((await avisos())[0].message).toContain('faltan $70.00 por devolver.')
+})
+
+it('🔴 la otra cuenta se cerró en $0 (cortesía): nadie cobró dos veces ni se reembolsó nada (Codex código r3 #4)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  const otra = await f.nuevaVenta(100)
+  await prisma.order.update({ where: { id: otra.id }, data: { discountAmount: 100, total: 0 } })
+  const enCero = await efectivo(otra.id, { tarjetaPorConfirmar: solicitud.requestId })
+  await prisma.payment.update({ where: { id: enCero }, data: { amount: 0 } })
+  await tiempo()
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+
+  await aprobadaTarde(solicitud, pago.id, cuenta.id)
+
+  expect(await casos()).toHaveLength(0)
+  const [aviso, ...mas] = await prisma.notification.findMany({ where: { venueId: f.venueId }, take: 10 })
+  expect(mas).toHaveLength(0)
+  expect(aviso.message).not.toContain('ya se reembolsó')
+  expect(aviso.message).toContain('Si el cliente pagó otra vez, devuélvele $100.00.')
+})

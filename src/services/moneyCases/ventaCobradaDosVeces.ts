@@ -12,6 +12,8 @@ import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from '
  * - No frena ni cambia ningún cobro: los dos ya son dinero.
  * - El caso (con `tarjetaPago` y `otroPago`) y los avisos se guardan JUNTOS: si el caso está, el aviso salió. La llave es la de la solicitud, la
  *   misma del aprobado tardío: si aquél ya abrió el suyo, éste lo completa, y si éste ya avisó, aquél no manda el aviso general.
+ * - Son dos noticias y pueden llegar en dos momentos: si la tarjeta se aprobó tarde y el efectivo de una caja sin red sube después, primero sale
+ *   «El banco aprobó tarde un cobro» y luego éste. A propósito.
  * - Sólo entre ventas distintas: dos cobros en la MISMA cuenta pueden ser sus partes, y lo que sobra ahí ya lo ve el vigilante (SOBREPAGO).
  */
 const DIAS = 30
@@ -58,15 +60,15 @@ export function revisarSiSeCobroDosVeces(paymentId: string): void {
  */
 export type OtroCobroDeEsaVenta = 'COBRADO' | 'DEVUELTO' | 'NINGUNO'
 export async function otroCobroDeEsaVenta(venueId: string, tarjeta: string): Promise<OtroCobroDeEsaVenta> {
-  try {
-    await abrirCasosDeVentasCobradasDosVeces({ tarjeta })
-    const [fila] = await buscar(prisma, { tarjeta }, { todas: true })
-    if (!fila) return 'NINGUNO'
-    return fila.avisada || fila.sobra.greaterThan(0) ? 'COBRADO' : 'DEVUELTO'
-  } catch (error) {
+  // UNA lectura decide. Con otra después de guardar el aviso, si fallaba salía además el general, con un importe viejo.
+  const noSePudo = (error: unknown) =>
     logger.error('❌ [Casos de dinero] ventas cobradas dos veces', { venueId, paymentId: tarjeta, error: String(error) })
-    return 'NINGUNO'
-  }
+  const [fila] = await buscar(prisma, { tarjeta }, { todas: true }).catch(error => (noSePudo(error), []))
+  if (!fila) return 'NINGUNO'
+  if (fila.avisada) return 'COBRADO'
+  if (!fila.sobra.greaterThan(0)) return 'DEVUELTO'
+  await abrirYAvisar(fila).catch(noSePudo)
+  return 'COBRADO'
 }
 
 /** Lo ya devuelto de un cobro: sólo cuentan las devoluciones de ESE cobro, no las de otros abonos de su cuenta. */
@@ -104,6 +106,7 @@ const buscar = (
     AND e.status = 'COMPLETED' AND e.type <> 'REFUND'
     AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => ${DIAS}::int)
     AND t."orderId" IS DISTINCT FROM e."orderId"
+    AND e.amount + e."tipAmount" > 0 -- una cuenta cerrada en $0 no es dinero
     ${todas ? Prisma.empty : Prisma.sql`AND ya.sobra > 0 AND NOT ya.avisada`}
   ORDER BY s.id, (ya.sobra > 0) DESC, e."createdAt", e.id
   LIMIT ${POR_CORRIDA}`
