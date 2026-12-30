@@ -1709,6 +1709,18 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       await expect(pagar(id)).resolves.toMatchObject({ paymentId: 88, status: 'pending' })
     })
 
+    it('🔴 además desconectó su cuenta: el primer envío sabe que no se cobró, y no se queda en duda para siempre', async () => {
+      const id = await abrir()
+      await apagar()
+      const deSiempre = jest.mocked(loadCredentials).getMockImplementation()!
+      jest.mocked(loadCredentials).mockImplementation(async () => null)
+      try {
+        await expect(pagar(id)).rejects.toMatchObject({ code: 'VENUE_NOT_OPERATIONAL' })
+      } finally {
+        jest.mocked(loadCredentials).mockImplementation(deSiempre)
+      }
+    })
+
     it('regresión: un formulario que nadie mandó sí se niega, y ahí no hay ninguna duda', async () => {
       const id = await abrir()
       await apagar()

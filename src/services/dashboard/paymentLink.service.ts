@@ -4789,6 +4789,11 @@ export async function enviarCobroDeMercadoPago(
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
   const { sessionId } = session
 
+  // Negocio suspendido o canal desactivado: no sale ningún envío (preguntar por uno que MP ya tiene no cobra). Va antes que todo: así la
+  // página sabe que su primer envío no se cobró. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró: nunca lo invites a
+  // empezar otro pago. La página distingue los dos casos; aquí no se adivina (hz:3e3883b6:D4, direccion.md).
+  if (!session.mpPaymentId) await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
+
   const creds = await loadCredentials(session.ecommerceMerchantId)
   if (!creds) {
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
@@ -4812,9 +4817,6 @@ export async function enviarCobroDeMercadoPago(
   const mandar = async () => {
     // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
     const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
-    // Negocio suspendido o canal desactivado: ya no sale ningún envío. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró:
-    // nunca lo invites a empezar otro pago. La página distingue los dos casos; aquí no se adivina (hz:3e3883b6:D4, direccion.md).
-    await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
     const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
     return createPayment({
       accessToken: creds.accessToken,
