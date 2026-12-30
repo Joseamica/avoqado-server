@@ -681,16 +681,16 @@ export async function getOrderSourcesBreakdown(
   // subtracted refunds: $10 returned from a $100 sale read $90 above and $100 in its channel. Each channel
   // now subtracts the refunds made in the window on ITS orders, with the SAME population as the Sales
   // Summary's refund aggregate (getSalesSummary, «3. Refunds»): REFUND payments by their own createdAt
-  // (a refund today of yesterday's sale counts today, like the headline), sale + tip portion, on an order
+  // (a refund today of yesterday's sale counts today, like the headline), the sale portion only (the refunded
+  // tip never was a sale: hz:nube0000:naa0573a), on an order
   // that is neither cancelled/deleted nor a gift-card sale. Σ channels = headline netSales, to the cent.
   // A refund whose order was sold before the window still lands in its channel, even with 0 orders today.
   const refundsBySource = await prisma.$queryRaw<Array<{ source: string; refunds: unknown }>>`
     SELECT
       COALESCE(o.source::text, 'TPV') as source,
-      -- Refund rows are negative (amount and tipAmount); −SUM keeps Σ groups = |Σ all| like the summary.
-      -- D6 (Codex r1 #2, r3 #4): minus what only returned a down payment and its tip, owed again (reopenedAmount and
-      -- reopenedTipAmount), like the headline.
-      COALESCE(-SUM(p.amount + p."tipAmount" + COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)), 0) as refunds
+      -- Refund rows are negative; −SUM keeps Σ groups = |Σ all| like the summary.
+      -- D6 (Codex r1 #2): minus what only returned a down payment, owed again (reopenedAmount), like the headline.
+      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0)), 0) as refunds
     FROM "Payment" p
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
