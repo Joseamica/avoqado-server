@@ -116,6 +116,19 @@ describe('promotion.dashboard.service', () => {
     })
   })
 
+  it('🔴 publicar y editar una publicada nombran el producto; el de otra sucursal no dice su nombre (hz:15ec4b14:D17)', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', venueId: 'venue-1', active: false, name: 'Hamburguesa' }])
+    await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow('El producto «Hamburguesa» está desactivado.')
+    prismaMock.promotion.findFirst.mockResolvedValue(filaPromo({ status: 'PUBLISHED' }))
+    await expect(updatePromotion('venue-1', 'promo-1', { name: 'Otro' } as any)).rejects.toThrow('«Hamburguesa» está desactivado')
+
+    prismaMock.promotion.findFirst.mockResolvedValue(filaPromo())
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', venueId: 'ajeno', active: true, name: 'Secreto' }])
+    const e = await publishPromotion('venue-1', 'promo-1').catch(e => e)
+    expect(e.message).toMatch(/no pertenece a esta sucursal/)
+    expect(e.message).not.toMatch(/Secreto/)
+  })
+
   describe('updatePromotion', () => {
     it('si vienen groups, REEMPLAZA la estructura completa en una transacción', async () => {
       await updatePromotion('venue-1', 'promo-1', crearBody() as any, 'staff-1')

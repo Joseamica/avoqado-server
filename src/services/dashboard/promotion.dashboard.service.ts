@@ -63,11 +63,12 @@ async function assertProductsBelongToVenue(venueId: string, productIds: string[]
   const unicos = [...new Set(productIds)]
   const encontrados = await prisma.product.findMany({ where: { id: { in: unicos }, venueId }, select: { id: true } })
   if (encontrados.length !== unicos.length) {
-    const halladas = new Set(encontrados.map(p => p.id))
-    const faltante = unicos.find(id => !halladas.has(id))
-    throw new BadRequestError(`El producto ${faltante} no existe o no pertenece a esta sucursal.`)
+    throw new BadRequestError('Uno de los productos ya no existe o no pertenece a esta sucursal. Elige otro.')
   }
 }
+
+/** El nombre para el motivo del rechazo; el de un producto de otra sucursal no se dice. */
+const nombrePropio = (p: { venueId: string; name: string } | undefined, venueId: string) => (p?.venueId === venueId ? p.name : undefined)
 
 function gruposCreate(groups: NonNullable<CreatePromotionRequest['groups']>) {
   return groups.map((g, gi) => ({
@@ -216,7 +217,7 @@ export async function updatePromotion(venueId: string, promotionId: string, data
     const productIds = resultingGroups.flatMap(g => g.options.map(o => o.productId))
     const productos = await prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, venueId: true, active: true },
+      select: { id: true, venueId: true, active: true, name: true },
     })
     const porId = new Map(productos.map(p => [p.id, p]))
 
@@ -231,6 +232,7 @@ export async function updatePromotion(venueId: string, promotionId: string, data
         maxSelect: g.maxSelect,
         options: g.options.map(o => ({
           productId: o.productId,
+          productName: nombrePropio(porId.get(o.productId), venueId),
           productVenueId: porId.get(o.productId)?.venueId ?? 'desconocido',
           productActive: porId.get(o.productId)?.active ?? false,
           quantity: o.quantity,
@@ -288,7 +290,7 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
   const productIds = row.groups.flatMap(g => g.options.map(o => o.productId))
   const productos = await prisma.product.findMany({
     where: { id: { in: productIds } },
-    select: { id: true, venueId: true, active: true },
+    select: { id: true, venueId: true, active: true, name: true },
   })
   const porId = new Map(productos.map(p => [p.id, p]))
 
@@ -303,6 +305,7 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
       maxSelect: g.maxSelect,
       options: g.options.map(o => ({
         productId: o.productId,
+        productName: nombrePropio(porId.get(o.productId), venueId),
         productVenueId: porId.get(o.productId)?.venueId ?? 'desconocido',
         productActive: porId.get(o.productId)?.active ?? false,
         quantity: o.quantity,
