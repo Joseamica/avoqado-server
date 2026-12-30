@@ -7,6 +7,7 @@ import { BadRequestError } from '../../errors/AppError'
 import { repartirProporcional } from '../fiscal/ivaMath'
 import { buildItemDiscountRow } from './discount.service'
 import { devolverUsoDeLaFilaQueSeQuitaEnTx, tomarFilas } from './usoDelDescuento'
+import { renglonDelEspejo, sinLosYaRebajados } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
@@ -402,19 +403,33 @@ export async function guardarLaMesaEnTx(tx: Prisma.TransactionClient, orderId: s
   }
 }
 
-/** hz:2eb4740a:D16: la mesa guardada, sin lo que alguien quitó, con lo que pusieron después y recalculada. */
+/**
+ * hz:2eb4740a:D16: la mesa guardada, sin lo que alguien quitó, con lo que pusieron después y recalculada. De un descuento que se ve en la cuenta
+ * aquí sólo se recuerda cuánto le tocaba a cada producto: su regla (tope, productos que ya no rebaja) es la de su fila, y nunca vale menos que
+ * en ella (Codex código r4).
+ */
 function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, renglones: RenglonParaReparto[]): FilaDeLaMesa[] {
   const guardada = laMesaDe(filas)
-  const vivas = filas.flatMap(filaDeLaMesa)
-  const nuevas = vivas.filter(f => !guardada.some(g => g.id === f.id))
+  const vivas = new Map(filas.flatMap(filaDeLaMesa).map(f => [f.id, f] as const))
+  const nuevas = [...vivas.values()].filter(f => !guardada.some(g => g.id === f.id))
   // Volvieron a poner uno que estaba escondido: manda el nuevo («Este descuento ya está en la cuenta»: va una sola vez).
   const loVolvieronAPoner = (g: FilaDeLaMesa) => {
     const suyo = g.reparto.espejo ? null : catalogoDe({ ...g.columnas, reparto: g.reparto })
     return suyo !== null && nuevas.some(n => !n.reparto.espejo && catalogoDe({ ...n.columnas, reparto: n.reparto }) === suyo)
   }
-  const siguen = guardada.filter(g => (g.escondida ? !loVolvieronAPoner(g) : vivas.some(f => f.id === g.id)))
+  const espejos = filas.filter(f => renglonDelEspejo(f) !== null)
+  const siguen = guardada.flatMap((g): FilaDeLaMesa[] => {
+    if (g.escondida)
+      return loVolvieronAPoner(g) ? [] : [{ ...g, reparto: sinLosYaRebajados({ ...g.columnas, ...g }, espejos) ?? g.reparto }]
+    const viva = vivas.get(g.id)
+    const { renglones: partes, extras } = g.reparto
+    return viva ? [{ ...g, columnas: viva.columnas, reparto: { ...viva.reparto, renglones: partes, ...(extras ? { extras } : {}) } }] : []
+  })
   // Un fijo que pusieron con la cortesía ya dada entra con lo que le cupo, y así se queda: quitarla no lo agranda (hz:2a215c44:D1).
-  return mesaAlDia([...siguen, ...nuevas], renglones, losRegalados(filas))
+  return mesaAlDia([...siguen, ...nuevas], renglones, losRegalados(filas)).map(f => {
+    const viva = vivas.get(f.id)
+    return viva && viva.amountCents > f.amountCents ? viva : f
+  })
 }
 
 export type ResultadoDeRecorte = {

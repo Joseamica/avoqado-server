@@ -1338,14 +1338,19 @@ export function mesaAlDia(mesa: FilaDeLaMesa[], renglones: RenglonParaReparto[],
     return [{ ...f, amountCents: f.amountCents - perdio, reparto: { ...f.reparto, renglones: Object.fromEntries(partes) } }]
   })
   const cuenta = sinRegalar(renglones, suyas, regalados)
+  const recalcular = (filas: FilaParaRecorte[]) => {
+    const { montosRederivados: montos } = importesDeLasFilas(cuenta, filas)
+    return { montos, repartos: repartosDeLaOrden(cuenta, conSusMontos(filas, montos), { rederivadas: new Set(montos.keys()) }) }
+  }
+  // Un fijo baja aquí sólo por lo que valen sus productos y los otros fijos. Lo que le quita un % se decide al quitar la cortesía, con la cuenta
+  // de verdad: mientras siga otra, ese % es más chico y el fijo sí cabe (Codex código r4 #1).
+  const esPorcentaje = (f: FilaParaReparto) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
   const filas = suyas.map(comoFila)
-  const { montosRederivados } = importesDeLasFilas(cuenta, filas)
-  const repartos = repartosDeLaOrden(cuenta, conSusMontos(filas, montosRederivados), { rederivadas: new Set(montosRederivados.keys()) })
-  return suyas.map(f => ({
-    ...f,
-    amountCents: montosRederivados.has(f.id) ? aCentavos(montosRederivados.get(f.id)) : f.amountCents,
-    reparto: repartos.get(f.id) ?? f.reparto,
-  }))
+  const [todas, fijas] = [recalcular(filas), recalcular(filas.filter(f => !esPorcentaje(f)))]
+  return suyas.map((f, i) => {
+    const { montos, repartos } = esPorcentaje(filas[i]) ? todas : fijas
+    return { ...f, amountCents: montos.has(f.id) ? aCentavos(montos.get(f.id)) : f.amountCents, reparto: repartos.get(f.id) ?? f.reparto }
+  })
 }
 
 /** Lo que queda de cada descuento de la mesa cuando ciertos renglones se regalan (`seQueda`) o salen de la cuenta. `null` = nada. */
