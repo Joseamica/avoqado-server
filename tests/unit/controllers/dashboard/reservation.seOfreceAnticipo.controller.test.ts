@@ -6,6 +6,7 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   ...jest.requireActual('@/services/dashboard/reservationSettings.service'),
   getReservationSettings: async () => ({ scheduling: { defaultDurationMin: 60 } }),
 }))
+jest.mock('@/services/reservation/calendarioEnLaCaja', () => ({ calendarioEnLaCaja: async () => true }))
 
 import { getSettings } from '@/controllers/dashboard/reservation.dashboard.controller'
 
@@ -15,5 +16,10 @@ it.each([true, false])('cobra en línea: %s', async cobra => {
   const next = jest.fn()
   await getSettings({ params: { venueId: 'v1' }, authContext: { venueId: 'v1' } } as any, { json } as any, next)
   expect(next).not.toHaveBeenCalled()
-  expect(json).toHaveBeenCalledWith({ scheduling: { defaultDurationMin: 60 }, canChargeOnline: cobra, depositRequestsOffered: cobra })
+  expect(json).toHaveBeenCalledWith({
+    scheduling: { defaultDurationMin: 60 },
+    canChargeOnline: cobra,
+    depositRequestsOffered: cobra,
+    calendarInPos: true,
+  })
 })
