@@ -1350,7 +1350,8 @@ The user wants to see a chart visualization. To generate meaningful charts:
 
       // Lo mismo con «Ver costos y márgenes»: ni se piden, ni se filtra ni se ordena por ellos. Una orden de compra es puro precio de compra.
       const sinCostos = !(await personaVeLosCostos(userId, venueId))
-      if (sinCostos && /cost|profit|margin|markup|remainingValue|PurchaseOrder|SupplierPricing|PricingPolicy/i.test(sqlQuery)) {
+      const sinTextos = sqlQuery.replace(/'(?:[^']|'')*'/g, "''") // «costillas» entre comillas es un producto, no una columna
+      if (sinCostos && /cost|profit|margin|markup|remainingValue|PurchaseOrder|SupplierPricing|PricingPolicy/i.test(sinTextos)) {
         throw new Error(NO_VE_COSTOS)
       }
 

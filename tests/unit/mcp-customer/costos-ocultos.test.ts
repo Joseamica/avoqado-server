@@ -76,6 +76,11 @@ it('🔴 el importe dentro de una frase también se quita', async () => {
   ])
 })
 
+it('🔴 el nombre de un producto que trae un importe se queda: con él se distinguen (Codex r1 #2)', async () => {
+  const dos = { ok: false, error: 'Coincide con varios', matches: ['Vale $100', 'Vale $200'], product: { name: 'Vale $100' } }
+  expect(await contesta('adjust_stock', dos, { venueId: NO_VE })).toMatchObject(dos)
+})
+
 it('🔴 en una orden de compra el total es costo; en una venta, no', async () => {
   const cuerpo = { count: 1, total: 193.7, items: [{ unitPrice: 19.37, quantityOrdered: 10 }] }
   const de = (tool: string) => contesta(tool, cuerpo, { venueId: NO_VE })

@@ -325,10 +325,19 @@ async function ponerPermisos(conCostos: boolean) {
   })
 }
 
+type Cambio = [camino: string, antes: unknown, ahora: unknown]
+/** En qué difieren dos respuestas, dato por dato. */
+function cambios(a: unknown, b: unknown, camino = ''): Cambio[] {
+  if (a === b) return []
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return [[camino, a, b]]
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => cambios((a as any)[k], (b as any)[k], `${camino}.${k}`))
+}
+
 async function lasQueLosEnsenan(rutas: string[]) {
   const ensenan = new Set<string>()
   const estados: Record<string, number> = {}
   const cuerpos: Record<string, string> = {}
+  const datos: Record<string, unknown> = {}
   for (const ruta of rutas)
     for (const filtro of FILTROS)
       for (const productId of ruta.includes(':productId') ? [ids.productId, ids.pieza] : [ids.productId]) {
@@ -342,11 +351,34 @@ async function lasQueLosEnsenan(rutas: string[]) {
           .catch(error => ({ status: 0, text: String(error) }) as request.Response)
         const clave = `${ruta}${filtro ? `?${FILTROS.indexOf(filtro)}` : ''}${productId === ids.pieza ? ' (pieza)' : ''}`
         estados[clave] = r.status
+        datos[clave] = r.type === 'application/json' ? r.body : (r.text ?? '').split('\n')
         if (r.status === 403) cuerpos[clave] = r.body?.code
         for (const [nombre, patron] of APARECE) if (patron.test(r.text ?? '')) ensenan.add(`${clave} · ${nombre}`)
       }
-  return { ensenan: [...ensenan].sort(), estados, cuerpos }
+  return { ensenan: [...ensenan].sort(), estados, cuerpos, datos }
 }
+
+/** Lo que puede salir vacío. Una cantidad, un nombre o un precio de venta que salga vacío no está aquí y truena (Codex r1 #5). */
+const SALE_VACIO =
+  /\.(cost|costImpact|avgCostPerUnit|costPerUnit|costPerServing|totalCost|pricePerUnit|foodCostPercentage|calculatedCost|targetMarkupPercentage|recipeCost|unitCost|margin|marginPercentage|totalCostImpact|totalCostImpactPeriod)$/
+/** Y en una compra, sus importes. */
+const EN_UNA_COMPRA = /\.(taxAmount|commission|subtotal|total|unitPrice|totalSpent|averageOrderValue|base|importe)$/
+const DE_COMPRA = /purchase-orders|\/suppliers|supplier/
+/** Lo que cambia solo de una vuelta a la otra, y los permisos de quien pide, que es lo que se cambió. */
+const DEL_MOMENTO =
+  /(At|Time|correlationId|asOf|\.to|\.date|\.version)$|costosOcultos$|(permisosAbiertos|permisosDeLaSesion|corePermissions|permissions)(\.\d+)?$/
+/** Archivos: las mismas filas sin las columnas de costo; los prueba `exportesSinCostos.test.ts`. La bitácora crece con cada negativa. */
+const APARTE = /\/export(\?|$)|\/activity-log/
+/** Sin importes no queda nada que contestar. */
+const SOLO_DINERO = [
+  ...['auto-reorder', 'pricing-analysis', 'profitability', 'recipe-cost-variances', 'stale-recipes'],
+  ...['products/:productId/calculate-price', 'products/:productId/market-benchmark'],
+  ...['purchase-orders/:purchaseOrderId/invoices', 'purchase-orders/:purchaseOrderId/pdf'],
+  ...['raw-materials/:rawMaterialId/preview-cost-change', 'raw-materials/:rawMaterialId/supplier-pricing'],
+  ...['raw-materials/:rawMaterialId/supplier-recommendations', 'suppliers/:supplierId/performance'],
+  ...['reports/cost-variance', 'reports/profitability', 'reports/valuation'],
+  ...['supplier-invoices', 'supplier-invoices/:invoiceId/inventory', 'supplier-invoices/catalog', 'supplier-invoices/inbox'],
+].map(r => `/api/v1/dashboard/venues/:venueId/inventory/${r}`)
 
 it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, todo exactamente como hoy', async () => {
   const rutas = [...new Set(rutasGet((app as any)._router.stack))].filter(
@@ -371,4 +403,28 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
   const distintas = Object.keys(apagado.estados).filter(p => apagado.estados[p] !== sin.estados[p])
   expect(distintas.filter(p => sin.cuerpos[p] !== 'COSTOS_OCULTOS')).toEqual([])
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
+  const negadas = [
+    ...new Set(
+      Object.keys(sin.cuerpos)
+        .filter(p => sin.cuerpos[p] === 'COSTOS_OCULTOS')
+        .map(p => p.split(/[?(]/)[0].trim()),
+    ),
+  ]
+  expect(negadas.sort()).toEqual([...SOLO_DINERO, '/api/v1/mobile/venues/:venueId/purchase-orders/costos-sugeridos'].sort())
+
+  // Y en todo lo demás, dato por dato, lo único distinto es un costo que ahora viene vacío.
+  const contestan = Object.keys(con.estados).filter(p => con.estados[p] === 200)
+  expect(contestan.length).toBeGreaterThan(1_300)
+  const deMas = contestan
+    .filter(p => sin.cuerpos[p] !== 'COSTOS_OCULTOS' && !APARTE.test(p))
+    .flatMap(p =>
+      cambios(con.datos[p], sin.datos[p])
+        .filter(
+          ([camino, , ahora]) =>
+            !DEL_MOMENTO.test(camino) &&
+            !(ahora === null && (SALE_VACIO.test(camino) || (DE_COMPRA.test(p + camino) && EN_UNA_COMPRA.test(camino)))),
+        )
+        .map(([camino, a, b]) => `${p} ${camino}: ${JSON.stringify(a)?.slice(0, 60)} → ${JSON.stringify(b)?.slice(0, 60)}`),
+    )
+  expect(deMas).toEqual([])
 }, 800_000)

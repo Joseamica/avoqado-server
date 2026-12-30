@@ -107,6 +107,11 @@ describe('las consultas libres', () => {
     expect((await correr('"name", "price"')).result).toEqual([{ name: 'Agua', price: 100, cost: null }])
   })
 
+  it('🔴 un producto que se llama como un costo sí se pregunta (Codex r1 #3)', async () => {
+    expect((await correr('"name", "price"', ` AND "name" ILIKE '%costillas%'`)).result).toHaveLength(1)
+    await expect(correr('"name"', ` AND "name" ILIKE '%costillas%' AND "cost" > 1`)).rejects.toThrow(NO_VE_COSTOS)
+  })
+
   it('con la casilla, igual que siempre', async () => {
     conPermisos('inventory:view-costs')
     expect((await correr('"cost" AS "x"')).result).toEqual([{ name: 'Agua', price: 100, cost: 17.53 }])

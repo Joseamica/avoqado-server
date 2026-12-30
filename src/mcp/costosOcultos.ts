@@ -81,6 +81,8 @@ export function costoNegado(scope: McpScope, tool: string, args: unknown): strin
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 const PESOS = /-?\$\s?-?\d[\d,]*(\.\d+)?/g
+/** «Vale $100» es como se llama el producto, no lo que cuesta. */
+const SON_NOMBRES = /name$|^nombre$|^matches$/i
 
 /** La respuesta de una herramienta sin costos ni márgenes, para quien no los ve en ese negocio. Sin nada que tapar, la misma. */
 export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
@@ -91,7 +93,8 @@ export function sinCostos<T extends Resultado>(scope: McpScope, tool: string, ar
 
   // Sin negocio en el pedido, cada renglón que dice el suyo se decide por ése; lo que no lo dice se tapa.
   const porRenglon = (_: string, v: any) => (typeof v?.venueId === 'string' && ve(v.venueId) ? new Visible(v) : v)
-  const enFrases = (texto: string) => (LO_DICEN_EN_UNA_FRASE.has(tool) ? texto.replace(PESOS, '(oculto)') : texto)
+  const enFrases = (texto: string, llave = '') =>
+    LO_DICEN_EN_UNA_FRASE.has(tool) && !SON_NOMBRES.test(llave) ? texto.replace(PESOS, '(oculto)') : texto
   const content = r.content.map(item => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item
     let datos: unknown
