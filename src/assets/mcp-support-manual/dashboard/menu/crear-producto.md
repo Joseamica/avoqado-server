@@ -23,7 +23,7 @@ keywords:
 
 ## Antes de empezar
 
-Para guardar un producto nuevo necesitas permiso para crear productos. Si le cuentas piezas o lleva receta, también el de editar el inventario. Dar de alta productos y contar sus piezas es de todos los planes; llevar un producto por receta es del plan Premium.
+Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario. Dar de alta productos y contar sus piezas es de todos los planes; llevar un producto por receta es del plan Premium.
 
 ## Pasos
 
@@ -42,5 +42,5 @@ Para guardar un producto nuevo necesitas permiso para crear productos. Si le cue
 - Si *Inventario* no se abre y dice «Tu usuario no tiene acceso al inventario de este negocio. Pídeselo a tu administrador.», tu usuario no puede contar piezas en este negocio: pídele ese permiso a tu administrador.
 - Si al tocar *Finalizar* sale «Ya no puedes contar las piezas de este producto: cambió tu acceso o tu plan. Apaga «Inventario» para guardarlo sin piezas, o pídele el permiso a tu administrador.», el producto no se guardó. Toca la ✕ de *Inventario* (si te pregunta, confirma con *Quitar*) y vuelve a tocar *Finalizar*.
 - Si sale «No pudimos revisar tu plan. Cierra esta ventana y vuelve a abrirla.», el producto no se guardó: cierra la ventana, ábrela otra vez y vuelve a llenarlo.
-- Si sale «Error» con «No tienes permiso para hacer esto. Pídeselo a quien administra el negocio.», el producto no se guardó: a tu usuario le falta el permiso para crear productos o, si lleva piezas o receta, el de editar el inventario. Te lo da tu administrador.
+- Si sale «Error» con «No tienes permiso para hacer esto. Pídeselo a quien administra el negocio.», el producto no se guardó: a tu usuario le falta el permiso para crear productos o, si lleva piezas o receta, para editar el inventario, y te lo da tu administrador.
 - Si al tocar *Finalizar* sale cualquier otro «Error», no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado aunque saliera el error. Pide que lo revise una persona del equipo de Avoqado.

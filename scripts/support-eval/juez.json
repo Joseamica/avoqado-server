@@ -533,8 +533,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.",
-        "quote": "Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas."
+        "text": "Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario.",
+        "quote": "Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario."
       },
       {
         "text": "En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.",

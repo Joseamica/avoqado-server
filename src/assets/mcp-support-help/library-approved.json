@@ -1264,7 +1264,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "5e3ac844d577d3aeae572e269f14310fb97e9ed104adad827f867e32c1eeee07",
+      "sha256": "dbcf050167aff4f2db6e8c88d576c0a8142bffa6b98249f7e154839498c1ca9a",
       "requiredPermissions": [
         "menu:read",
         "menu:create"

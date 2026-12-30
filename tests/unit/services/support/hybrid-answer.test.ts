@@ -1839,10 +1839,10 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
         },
         { text: 'Toca *Finalizar*.', guideId: 'dashboard/menu/crear-producto', quote: 'Toca *Finalizar*.' },
         {
-          text: 'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
+          text: 'Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario.',
           guideId: 'dashboard/menu/crear-producto',
           quote:
-            'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
+            'Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario.',
         },
       ],
     },
