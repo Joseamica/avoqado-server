@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f",
-  "version": "sin publicar; sale en 2.25.87-escritorio o después",
+  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
+  "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 738,
+      "linea": 749,
       "cita": "label = \"Lista de espera\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 739,
+      "linea": 750,
       "cita": "onClick = onOpenWaitlist,"
     },
     {
@@ -91,43 +91,43 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 205,
+      "linea": 370,
       "cita": "val promoteId = handle.get<String>(\"promoteWaitlistId\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 225,
+      "linea": 390,
       "cita": "partySize = prefillPartySize ?: d.partySize,"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 206,
+      "linea": 244,
       "cita": "placeholder = \"Seleccionar servicio\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt",
-      "linea": 49,
+      "linea": 56,
       "cita": "val hasProduct = productId != null"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 213,
+      "linea": 251,
       "cita": "sectionLabel = \"Fecha y hora\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 294,
+      "linea": 464,
       "cita": "_requiresSlotReselection.value = usesStaffAwareAppointment()"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 129,
+      "linea": 151,
       "cita": "else -> \"Crear\""
     },
     {
@@ -200,7 +200,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 269
+      "linea": 298
     },
     {
       "featureCode": "RESERVATIONS",
@@ -269,17 +269,17 @@
     {
       "ruta": "Antes: «Lista de espera» sólo con reservaciones prendidas y en el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 734
+      "linea": 745
     },
     {
-      "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
+      "ruta": "Antes: al activar se guarda en el SERVIDOR para toda la sucursal y después aquí",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 77
+      "linea": 88
     },
     {
-      "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
+      "ruta": "Antes: el interruptor es de la sucursal y se queda al cerrar sesión",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 209
+      "linea": 214
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -309,7 +309,7 @@
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 813
+      "linea": 831
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
@@ -329,7 +329,7 @@
     {
       "ruta": "Antes (rama): al promover, el servicio sale del catálogo (menu:read en el SERVIDOR)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 170
+      "linea": 313
     },
     {
       "ruta": "Antes (rama): el catálogo es la ruta con menu:read",
@@ -344,7 +344,7 @@
     {
       "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
-      "linea": 78
+      "linea": 113
     },
     {
       "ruta": "Problema: «Sin conexión: buscando sólo entre los clientes guardados en este aparato»",

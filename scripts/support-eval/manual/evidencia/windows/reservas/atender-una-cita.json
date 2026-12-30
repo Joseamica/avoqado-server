@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "18816da01bc8c3e356a192d875ffee4b8ac6d3c2",
+  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -220,14 +220,14 @@
   ],
   "rutas": [
     {
-      "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
+      "ruta": "Antes: al activar se guarda en el SERVIDOR para toda la sucursal y después aquí",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 77
+      "linea": 88
     },
     {
-      "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
+      "ruta": "Antes: el interruptor es de la sucursal y se queda al cerrar sesión",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 209
+      "linea": 214
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -247,7 +247,7 @@
     {
       "ruta": "Antes: el botón «Activar reservas»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsScreen.kt",
-      "linea": 99
+      "linea": 100
     },
     {
       "ruta": "Antes: interruptor local Y plan",

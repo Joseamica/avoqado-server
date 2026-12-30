@@ -28,6 +28,8 @@ keywords:
   - el widget no muestra horarios
   - la invitación llega con datos incorrectos
   - no encuentro un ajuste de reservaciones
+  - quitar el calendario de la caja
+  - que el calendario salga en todas las tablets
   - dónde cambio el cobro de las clases
   - cambié la hora de una clase con reservas
   - la coach no llegó y moví la clase
@@ -71,7 +73,7 @@ Antes de activar comunicaciones o invitaciones, define tono, responsable y datos
 
 1. Abre **Reservaciones > Ajustes** para confirmar reglas base de capacidad, horarios y disponibilidad. La pantalla tiene tres pestañas:
 
-   - **General**: lo que no es sólo de clases ni sólo de citas. Reservaciones en línea; intervalo entre horarios, duración por defecto y máximo por horario; anticipación y aviso mínimo; confirmación automática; porcentaje del cupo en línea (aplica a clases y productos con cupo, no a citas); depósitos; cancelación; créditos que regresan al cancelar; lista de espera; Google Calendar y recordatorios. Si un ajuste aplica sólo a unas reservas, su ayuda (i) lo dice.
+   - **General**: lo que no es sólo de clases ni sólo de citas. Reservaciones en línea; intervalo entre horarios, duración por defecto y máximo por horario; anticipación y aviso mínimo; confirmación automática; **Calendario en la caja**, que muestra *Calendario* en todas las cajas de esa sucursal (si no ves este ajuste, todavía no está en tu panel); porcentaje del cupo en línea (aplica a clases y productos con cupo, no a citas); depósitos; cancelación; créditos que regresan al cancelar; lista de espera; Google Calendar y recordatorios. Si un ajuste aplica sólo a unas reservas, su ayuda (i) lo dice.
    - **Clases**: cómo se cobran las clases por defecto, y un atajo a tus clases y tus paquetes de créditos.
    - **Citas**: capacidad para citas (el ritmo del negocio o el personal disponible), si el cliente elige profesionista, los profesionistas y sus horarios, y cómo se cobran las citas.
 

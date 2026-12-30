@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "c0b30c27fc925647bad834a269208e3fd9b72c4d783e2a5d5c69812a9952a405",
+      "sha256": "146d8e3bff8bccb59701075356fda94929527324776b1c30fdb5668c61c7bb9d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -678,7 +678,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "7af9372562c052c25d8dcb5567d695ce848652cfd29be5b79b7fedff72d94ab1",
+      "sha256": "27063591a213030a4c0b9ac83f39bb35ac4f9e79921e26e3cd140e1286c274e2",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -686,7 +686,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "9a35523d2a3f8a9234e2e8ab0316b4f06746180685a1b2e232a3cb7af2f37a9f",
+      "sha256": "ee8647f4775e51955f8030ecd012bfd903d00c6e12954494068c7e5ef8113fa3",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -697,7 +697,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "ab1b1dc364cdc603abfb5306ad4d9de6c8464edaf5c62860e8c07e5ff9b2b68f",
+      "sha256": "8fac35bc5f42eb311bf59d03ef9fc0dc593b727b138df315da68bbd4251b84e8",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -707,7 +707,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "2cbfa8fa2dd63f82df83965f599e37ad546382391060e2db96e22ba820c8bd52",
+      "sha256": "3851fef1747c51adb194c74a1a18ba36d62b7f9aad52a2e0075c2654b9fdb1e3",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -733,7 +733,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/ver-quien-llego-a-una-clase": {
-      "sha256": "d779f8105f4e1238dd927e53e3bef98e7f86792c86beff7f69454a9c0eb132e3",
+      "sha256": "069712b99fde87a3a401834c5790a20e81255f05d066f599fa8f6b4895839de8",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1803,7 +1803,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "9f3ed389b1b46c07202fb6edad4c17a69eca2cf5ce9eac6ff3685145683fd810",
+      "sha256": "ccc5e6735dc0c641c3d740386206f208dd69249a10fd4d3e90a1a34199d6ca6b",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -3086,7 +3086,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "1c1ba0e76e8bfd0140397572548a641a200d97dec225f04ae5dd1de0efbdba91",
+      "sha256": "7a6c14b1675d65abd1bcb563950a3bfeabf38bd1e6c3931970f2211e70946b1f",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -3094,7 +3094,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "91a1e8d5be6d202d9caaf58f4ae8e421755de61cefc1529dca0c09763a76f0cb",
+      "sha256": "5b2d6cf163935fe316968aed8cbf40005c963a5c7aaa7303c117ecefe2d498c1",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -3102,7 +3102,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "4eac11d7dc57c65f95fcdd01d3a665317e38d4415f0a5e3eb4b13087b114839b",
+      "sha256": "8c8d8fc9fbb18d8dcbdb6efb0abe33e1538be8e95ed3bc51b10804f665e30ea9",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
@@ -3112,7 +3112,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "c7467cb844b265a84c341a71bb392b4adf298e536276e6e9b269ea21ecdef2a6",
+      "sha256": "fee99c706c4ab6b9b4929ef6f2e6439c36d87dfdb030d6933706d5ac2dcac1c8",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -3122,7 +3122,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "0eb32157947bb4d4d79557ed6d41fddbaf33ab0a54ac2b7f1c99001d60109a0c",
+      "sha256": "82fa4b883d24727ae4827462c03a4048051190fd702cb2be7549fab65d361d41",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -3148,7 +3148,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/ver-quien-llego-a-una-clase": {
-      "sha256": "d8a7ca715a4ce2574b6b57e97b1b3e2eb8ced2f0fc7e3a4d0ab92d9a5f10a32a",
+      "sha256": "c94051e26159566f21ac27a4a3fb09fcc9d6d8de117b28dfd634752dbe2129ef",
       "requiredPermissions": [
         "reservations:read"
       ],

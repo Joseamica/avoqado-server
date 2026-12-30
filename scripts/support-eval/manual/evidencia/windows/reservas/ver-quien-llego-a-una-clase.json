@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7",
-  "version": "2.25.87 + hz:99e19f75:D14 en el SERVIDOR (sin publicar)",
+  "sourceRef": "681064f48606b08bc51babb9c9300710dea47f13",
+  "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,43 +13,43 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 186,
+      "linea": 231,
       "cita": "Text(\"Asistentes (${s.asistentes}/${s.capacity})\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 373,
+      "linea": 531,
       "cita": "attendee.status?.let { ReservationStatusBadge(it) }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 374,
+      "linea": 532,
       "cita": "UndoNoShowTexts.hhmm(attendee.arrivedAt, zone.id)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
-      "linea": 122,
+      "linea": 130,
       "cita": "\"PAID_ORDER\" -> \"Clase pagada\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
-      "linea": 123,
+      "linea": 131,
       "cita": "\"PARTIAL_ORDER\" -> \"Con abono, falta el resto\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
-      "linea": 128,
+      "linea": 136,
       "cita": "\"NONE\" -> \"Sin pago registrado\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 416,
+      "linea": 574,
       "cita": "Text(UndoNoShowTexts.NO_SHOW"
     }
   ],
@@ -71,29 +71,29 @@
     {
       "afirmacion": "«Sin conexión. Esta lista es de las…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
-      "linea": 114
+      "linea": 129
     },
     {
       "afirmacion": "Al volver el internet se pone al día sola",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
-      "linea": 161
+      "linea": 177
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Sin pago registrado» y el descuento a mano",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 391
+      "linea": 549
     },
     {
       "ruta": "Problema: cubre 1 de 2 lugares",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
-      "linea": 121
+      "linea": 129
     },
     {
       "ruta": "Problema: a una Completada no se le quita",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
-      "linea": 376
+      "linea": 534
     }
   ],
   "aparato": {

@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 18816da01bc8c3e356a192d875ffee4b8ac6d3c2
+sourceRef: 681064f48606b08bc51babb9c9300710dea47f13
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -73,7 +73,7 @@ keywords:
 
 ## Antes de empezar
 
-*Calendario* sólo sale cuando en esta computadora se activaron las reservas (en *Más*, *Reservaciones* y luego *Activar reservas*) y el plan las incluye.
+*Calendario* sólo sale si el plan incluye las reservas y están activadas: en *Más*, *Reservaciones*, toca *Activar reservas*. Desde la versión 2.25.88 basta activarlas una vez para todas las cajas de la sucursal; antes, en cada una.
 
 ## Pasos
 

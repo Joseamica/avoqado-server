@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 versionMin: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: 939deafcda200f5acbd715cd12acbba1b8249cf3
+sourceRef: 681064f48606b08bc51babb9c9300710dea47f13
 keywords:
   - inscribir a una clase
   - agregar alumna a la clase
@@ -34,7 +34,7 @@ keywords:
 
 ## Antes de empezar
 
-*Calendario* sólo sale cuando en este aparato se activaron las reservas (en *Más*, *Reservaciones* y luego *Activar reservas*) y el plan las incluye.
+*Calendario* sólo sale si el plan incluye las reservas y están activadas: en *Más*, *Reservaciones*, toca *Activar reservas*. Desde la versión 2.25.88 basta activarlas una vez para todas las cajas de la sucursal; antes, en cada una.
 
 ## Pasos
 
