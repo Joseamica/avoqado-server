@@ -1,5 +1,11 @@
 import PDFDocument from 'pdfkit'
-import { getUnitAbbreviation, unidadDelPrecio, renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
+import {
+  getUnitAbbreviation,
+  imprimible,
+  unidadDelPrecio,
+  renderLabelsPdf,
+  type LabelConfig,
+} from '../../../../src/services/labels/labelPdfRenderer'
 import { AVERY_TEMPLATES, DYMO_TEMPLATES, ZEBRA_TEMPLATES } from '../../../../src/services/labels/labelTemplates'
 import { UNIT_METADATA } from '../../../../src/utils/unitConversion'
 
@@ -143,12 +149,12 @@ it.each([
     'CHAMARRA IMPERMEABLE PARA CABALLERO CON CAPUCHA DESMONTABLE\nAZUL MARINO · M',
     'CHAMARRA IMPERMEABLE PARA CABALLERO CON CAPUCHA DESMONTABLE AZUL MARINO · M',
   ],
-  ['Playera deportiva de mujer · Azul marino 💙 · M', 'Playera deportiva de mujer · Azul marino · M'],
+  ['Playera deportiva de mujer · Azul marino 💙 · M', 'Playera deportiva de mujer · Azul marino  · M'],
   ['Cafe\u0301 de olla', 'Café de olla'],
   ['Plata 925‰ · Cœur Š † «ñ» ½ €', 'Plata 925‰ · Cœur Š † «ñ» ½ €'], // lo que sí se imprime se queda
   ['A  01', 'A  01'],
   ['Tubo 1\u20091/2” ™ ©', 'Tubo 1\u20091/2” ™ ©'],
-  ['Café ☕️ · M', 'Café · M'],
+  ['Café ☕️ · M', 'Café  · M'],
 ])('🔴 un salto de línea o un emoji no enciman el precio ni sacan la talla del papel (Codex r7 y r8): %j', async (name, esperado) => {
   const dibujado = loDibujado()
   const details = { sku: false, gtin: false, variantName: false, price: true, unitAbbr: false, itemName: true }
@@ -161,4 +167,15 @@ it.each([
   const ys = dibujado.mock.calls.map(c => c[2])
   for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(4)
   dibujado.mockRestore()
+})
+
+it('🔴 la limpieza no junta dos números ni deja un salto, con ningún signo (Codex r10)', () => {
+  for (let c = 0; c <= 0xffff; c++) {
+    if (c >= 0xd800 && c <= 0xdfff) continue
+    const signo = String.fromCharCode(c)
+    if (/\p{M}/u.test(signo)) continue // un acento suelto se une a su letra
+    const dice = imprimible(`Tubo 1 ${signo}1/2`)
+    if (!/^Tubo 1 .*1\/2$/.test(dice) || /[\r\n\v\f\u0085\u2028\u2029]/.test(dice))
+      throw new Error(`U+${c.toString(16)}: ${JSON.stringify(dice)}`)
+  }
 })
