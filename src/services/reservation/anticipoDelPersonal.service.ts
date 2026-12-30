@@ -36,7 +36,7 @@ import {
 import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva'
 import type { CheckInCommand } from './checkIn.service'
 import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
-import { totalDeLaLlegada } from './cuentaDeLaLlegada'
+import { topeDelAnticipo, totalDeLaLlegada } from './cuentaDeLaLlegada'
 import {
   decidirDeposito,
   devolverONo,
@@ -142,7 +142,7 @@ export async function revisarCita(
   if (!(await cobraEnLinea()))
     return no(new BadRequestError('Para pedir anticipos conecta tus cobros en línea.', 'DEPOSIT_ONLINE_CHARGES_REQUIRED'))
 
-  const total = await totalDeLaLlegada(tx, { venueId, reservationId })
+  const total = await topeDelAnticipo(tx, { venueId, reservationId })
   const min = enLaCaja ? UN_CENTAVO : topesDelCobro().min
   if (!total || total.lt(min)) {
     let porque = 'Agrega un servicio con precio a la cita para poder descontarle el anticipo.'
@@ -233,7 +233,7 @@ export async function depositPayable(
 
   const llave = { venueId: cita.venueId, reservationId: cita.id }
   if (await rechazoPorLaCuentaDeLaCita(tx, llave)) return no('HAS_BILL')
-  const total = await totalDeLaLlegada(tx, llave)
+  const total = await topeDelAnticipo(tx, llave)
   if (!total || cita.depositAmount.gt(total)) return no('ABOVE_TOTAL')
   if (!(await cobraEnLinea())) return no('ONLINE_CHARGES_OFF')
   return { ok: true, motivo: null }

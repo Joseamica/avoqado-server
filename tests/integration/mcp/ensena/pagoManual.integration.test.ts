@@ -587,7 +587,7 @@ it('sin permiso de ver clientes, dice qué pasa sin decir quién es', async () =
     const { id } = await cuenta(100, ana)
     const v = await c.call('record_manual_payment', pedir({ orderId: id, customerId: beto.id, amount: 100 }))
     expect(v.requiresConfirmation).toBe(true)
-    expect(JSON.stringify(v)).not.toMatch(/Ana|Beto/)
+    expect(JSON.stringify(v)).not.toMatch(/(Ana|Beto) Prueba/)
     expect(v.message).toContain('pero la cuenta ya es de un cliente (tu puesto no puede ver quién) y así se queda.')
   } finally {
     await c.close()

@@ -269,6 +269,8 @@ export function filaDeAjustesDePrecio(p: {
   orderId: string
   renglones: Array<{ itemId: string; pesos: number }>
   appliedById: string | null
+  /** La venta de vales: su fila queda fija (`rechazarSiQuitaUnDescuentoDeVale`). */
+  deValeV7?: boolean
 }): Prisma.OrderDiscountUncheckedCreateInput {
   const monto = roundPesos(p.renglones.reduce((sum, r) => sum + r.pesos, 0))
   return {
@@ -283,7 +285,12 @@ export function filaDeAjustesDePrecio(p: {
     isManual: true,
     appliedById: p.appliedById,
     appliedToItemIds: p.renglones.map(r => r.itemId),
-    reparto: comoJson(nuevoRepartoDirigido(monto, Object.fromEntries(p.renglones.map(r => [r.itemId, r.pesos])), { espejo: true })),
+    reparto: comoJson(
+      nuevoRepartoDirigido(monto, Object.fromEntries(p.renglones.map(r => [r.itemId, r.pesos])), {
+        espejo: true,
+        deValeV7: p.deValeV7,
+      }),
+    ),
   }
 }
 
@@ -370,6 +377,8 @@ export function filaDeCortesias(p: {
   orderId: string
   renglones: RenglonEnCortesia[]
   appliedById: string | null
+  /** La venta de vales: su fila queda fija (`rechazarSiQuitaUnDescuentoDeVale`). */
+  deValeV7?: boolean
 }): Prisma.OrderDiscountUncheckedCreateInput {
   const montoPesos = roundPesos(p.renglones.reduce((sum, r) => sum + r.brutoPesos, 0))
   return {
@@ -388,7 +397,12 @@ export function filaDeCortesias(p: {
         .join('; ') || 'Cortesía',
     appliedById: p.appliedById,
     appliedToItemIds: p.renglones.map(r => r.id),
-    reparto: comoJson(nuevoRepartoDirigido(montoPesos, Object.fromEntries(p.renglones.map(r => [r.id, r.brutoPesos])), { espejo: true })),
+    reparto: comoJson(
+      nuevoRepartoDirigido(montoPesos, Object.fromEntries(p.renglones.map(r => [r.id, r.brutoPesos])), {
+        espejo: true,
+        deValeV7: p.deValeV7,
+      }),
+    ),
   }
 }
 

@@ -747,6 +747,26 @@
       "ruta": "En gris no se toca: cuenta de Mesas",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
       "linea": 3865
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: la cuenta de la cita trae el descuento de la hora de la cita",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 242
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: con un anticipo pagado, la rebaja no baja la cuenta de lo que pagó",
+      "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
+      "linea": 264
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: con un pago no se pone otro descuento en la cuenta de Mesas",
+      "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
+      "linea": 21
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: «Aplicados» lo avisa antes de quitar",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt",
+      "linea": 20
     }
   ],
   "aparato": {

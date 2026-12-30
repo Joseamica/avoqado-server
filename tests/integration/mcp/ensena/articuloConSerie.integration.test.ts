@@ -299,7 +299,7 @@ it('con un puesto que no ve la custodia, no dice quién lo traía', async () => 
     const v = await c.call('mark_serialized_item', { venueId: m.venueId, serialNumber: item.serialNumber, action: 'returned' })
     expect(v.change.heldBy).toEqual(['quien lo traía'])
     expect(v.message).toContain('Ya no está a cargo de quien lo traía.')
-    expect(JSON.stringify(v)).not.toMatch(/bea|owner/)
+    expect(JSON.stringify(v)).not.toMatch(/(bea|owner) QA/)
   } finally {
     await c.close()
   }

@@ -198,7 +198,8 @@ async function enviarPago(p: CreatePaymentParams, timeout: number, signal?: Abor
         installments: p.installments,
         issuer_id: p.issuerId,
         transaction_amount: p.amountMxn,
-        application_fee: p.applicationFeeMxn,
+        // MP rechaza un 0 («application_fee attribute must be positive»): sin comisión, el campo no va.
+        ...(p.applicationFeeMxn !== 0 ? { application_fee: p.applicationFeeMxn } : {}),
         external_reference: p.orderId,
         description: p.description,
         payer: {

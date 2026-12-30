@@ -367,7 +367,8 @@ export async function executeMercadoPagoPaymentForVenue(
   if (session.paymentLinkId) throw new BadRequestError('Este pago es de una liga de pago: se paga desde su página')
   // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
   await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
-  if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
+  // Sin comisión guardada no es «comisión 0»: esa sesión no nació aquí (p. ej. la del SDK del negocio) y se cobraría sin la de Avoqado.
+  if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO' || session.applicationFeeCents == null) {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }
 

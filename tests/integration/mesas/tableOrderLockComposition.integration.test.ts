@@ -1,4 +1,5 @@
 import { randomUUID, randomInt } from 'crypto'
+import type { TxConReintento } from '@/utils/serializableRetry'
 
 // Must precede runtime/product imports; the launcher checks exact owned PG before dotenv.
 const testDatabaseUrl = process.env.TEST_DATABASE_URL
@@ -335,7 +336,11 @@ describe('Task6 native Shift and actual pointer promotion', () => {
                     })
                   : creator === 'reservation'
                     ? prisma.$transaction(tx =>
-                        createOrderFromReservation(tx, { venueId: f.venueId, reservationId: reservation!.id, createdByStaffId: f.staffId }),
+                        createOrderFromReservation(tx as TxConReintento, {
+                          venueId: f.venueId,
+                          reservationId: reservation!.id,
+                          createdByStaffId: f.staffId,
+                        }),
                       )
                     : creator === 'check-in'
                       ? checkInReservationAndOpenOrder({
