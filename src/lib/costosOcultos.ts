@@ -1,3 +1,5 @@
+import { permissionListGrants } from './permissions'
+
 /**
  * «Ver costos y márgenes» (hz:e255fb63:D1, punto 2; founder, 30-dic: ocultarlo en todos lados). Diseño: `docs/audit/2026-12-30-ver-costos/` del
  * workspace.
@@ -9,6 +11,13 @@ export const PERMISO_VER_COSTOS = 'inventory:view-costs'
  * Fuera de producción se prende con `COSTOS_SE_PUEDEN_OCULTAR=1`, para probar esas apps.
  */
 export const costosSePuedenOcultar = (): boolean => process.env.NODE_ENV !== 'production' && process.env.COSTOS_SE_PUEDEN_OCULTAR === '1'
+
+/**
+ * Lo que la app necesita para no pintar columnas vacías, junto a los permisos de la sesión. Mientras nada se oculta no viaja, y sin el campo la
+ * pantalla sigue como siempre: nunca lo deduce de la lista de permisos, donde la casilla todavía no existe.
+ */
+export const marcaDeCostos = (permisos: readonly string[]): { costosOcultos?: boolean } =>
+  costosSePuedenOcultar() ? { costosOcultos: !permissionListGrants([...permisos], PERMISO_VER_COSTOS) } : {}
 
 /**
  * Lo que cuesta algo o lo que se le gana, se llame como se llame la pantalla. Lista escrita y no un patrón: `costoPendiente` cuenta productos y
@@ -79,6 +88,7 @@ const RUTAS_DE_COMPRA =
 const IMPORTES_DE_COMPRA: ReadonlySet<string> = new Set([
   ...['total', 'subtotal', 'taxAmount', 'commission', 'unitPrice', 'amount', 'value', 'totalValue', 'totalAmount', 'currentValue'],
   ...['totalSpent', 'averageOrderValue', 'suggestedPrice', 'minimumPrice', 'orderTotal', 'effectivePrice', 'lastPrice'],
+  ...['base', 'importe'], // `ivaPorTasa` de la orden: su base es lo que costó
 ])
 /** Ahí `total` es cuántos hay. */
 const NO_ES_DINERO = new Set(['pagination', 'meta'])

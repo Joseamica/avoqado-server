@@ -15,6 +15,7 @@ import logger from '../../config/logger'
 import { type DeviceReceiptPayload, getDeviceReceiptPayloadWithStatus } from '../../services/dashboard/receiptLayout/devicePayload.service'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { marcaDeCostos } from '../../lib/costosOcultos'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayName } from '../../services/dashboard/venueRoleConfig.dashboard.service'
@@ -79,7 +80,7 @@ function mapDisplayModeRequestError(error: unknown): unknown {
 async function vigenteDeLaSesion(
   venueId: string,
   userId: string | undefined,
-): Promise<{ permisosDeLaSesion?: string[]; puestoDeLaSesion?: { role: StaffRole; nombre: string } }> {
+): Promise<{ permisosDeLaSesion?: string[]; costosOcultos?: boolean; puestoDeLaSesion?: { role: StaffRole; nombre: string } }> {
   if (!userId) return {}
   try {
     const sv = await prisma.staffVenue.findUnique({
@@ -96,8 +97,10 @@ async function vigenteDeLaSesion(
       }),
       getRoleDisplayName(venueId, sv.role).catch(() => undefined),
     ])
+    const permisosDeLaSesion = resolveStaffVenuePermissions(sv, custom)
     return {
-      permisosDeLaSesion: resolveStaffVenuePermissions(sv, custom),
+      permisosDeLaSesion,
+      ...marcaDeCostos(permisosDeLaSesion),
       ...(nombre ? { puestoDeLaSesion: { role: sv.role, nombre } } : {}),
     }
   } catch (error) {

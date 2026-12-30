@@ -44,6 +44,8 @@ const AJENAS: Record<string, string[]> = {
       'sin_costo',
       'sinCosto',
       'conCosto',
+      'costosOcultos',
+      'costosSinUsar',
     ],
   ],
   'venta, con su propio permiso': ['netProfit', 'uncostedAmount', 'serviceCosts', 'service_costs', 'profitCoefficient'],
@@ -81,7 +83,7 @@ const AJENAS: Record<string, string[]> = {
       'traeCosto',
     ],
     ...['unroundedLineCosts', 'costSaving', 'costoBajo', 'salCosto', 'antesSinCosto', 'cogsCreditAfterReversal', 'salioConCosto'],
-    ...['cantidadSinCosto', 'cantidadConCosto'],
+    ...['cantidadSinCosto', 'cantidadConCosto', 'veCostos'],
   ],
 }
 const ajenas = new Set(Object.values(AJENAS).flat())

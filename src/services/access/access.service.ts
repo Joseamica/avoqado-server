@@ -14,6 +14,7 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
+import { marcaDeCostos } from '@/lib/costosOcultos'
 import { esDeFabrica, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
@@ -35,6 +36,8 @@ export interface UserAccess {
   corePermissions: string[]
   /** Aditivo (respuesta de `/me/access`): `corePermissions` salió de la fila del puesto o de un Conjunto de Permisos, no de la fábrica. */
   listaExacta?: boolean
+  /** Aditivo: esta persona no ve costos ni márgenes aquí (`marcaDeCostos`). */
+  costosOcultos?: boolean
   /**
    * Aditivo, sólo con «Todos los permisos» (`*:*`) en una sucursal cuya marca blanca le apaga algo al puesto: lo apagado. Su lista
    * abierta ya trae todo lo que concede (hz:1d10e3f9:D5).
@@ -297,6 +300,7 @@ export async function getUserAccess(
     role,
     corePermissions: finalPermissions,
     listaExacta,
+    ...marcaDeCostos(finalPermissions),
     ...(apagadosPorMarcaBlanca.length ? { apagadosPorMarcaBlanca } : {}),
     whiteLabelEnabled,
     enabledFeatures,

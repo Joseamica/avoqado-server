@@ -18,7 +18,9 @@ import * as supplierService from '../../../services/dashboard/supplier.service'
 import { etiquetaDelEstadoDeLaOrden } from '../../../services/shared/etiquetasDeCompra'
 import { fechaEnElArchivo, zonaDelNegocio } from '../../../services/exports/horaDelNegocio'
 import { zonaDeLaOrden } from '../../../utils/datetime'
+import { veLosCostos } from '../../../middlewares/ocultarCostos.middleware'
 import {
+  columnasQueVe,
   encodeExport,
   sendExport,
   parseFormatParam,
@@ -123,19 +125,25 @@ export async function exportRawMaterials(req: Request, res: Response, next: Next
     if (refuseOverCap(rows.length)) return
     type Row = (typeof rows)[number]
 
-    const allColumns: ExportColumnDef<Row>[] = [
+    const columnas: ExportColumnDef<Row>[] = [
       { id: 'name', label: 'Insumo', value: r => r.name },
       { id: 'sku', label: 'Clave', value: r => r.sku ?? '' },
       { id: 'category', label: 'Categoría', value: r => r.category ?? '' },
       { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
       { id: 'currentStock', label: 'Existencia', value: r => Number(r.currentStock) || 0 },
       { id: 'reorderPoint', label: 'Punto de reorden', value: r => Number(r.reorderPoint) || 0 },
-      { id: 'costPerUnit', label: 'Costo unitario', value: r => Number(r.costPerUnit) || 0 },
+      { id: 'costPerUnit', costo: true, label: 'Costo unitario', value: r => Number(r.costPerUnit) || 0 },
       // Computed here rather than left to the reader: the whole point of the sheet is what
       // the storeroom is worth, and a spreadsheet formula is one more thing to get wrong.
-      { id: 'stockValue', label: 'Valor', value: r => Math.round(Number(r.currentStock ?? 0) * Number(r.costPerUnit ?? 0) * 100) / 100 },
+      {
+        id: 'stockValue',
+        costo: true,
+        label: 'Valor',
+        value: r => Math.round(Number(r.currentStock ?? 0) * Number(r.costPerUnit ?? 0) * 100) / 100,
+      },
       { id: 'active', label: 'Activo', value: r => (r.active ? 'Sí' : 'No') },
     ]
+    const allColumns = columnasQueVe(columnas, await veLosCostos(req))
 
     const encoded = await encodeExport(format, {
       allColumns,
@@ -186,7 +194,7 @@ export async function exportStockMovements(req: Request, res: Response, next: Ne
     ])
     type Row = (typeof rows)[number]
 
-    const allColumns: ExportColumnDef<Row>[] = [
+    const columnas: ExportColumnDef<Row>[] = [
       { id: 'createdAt', label: 'Fecha', value: r => fechaEnElArchivo(r.createdAt, zona), pdfAncho: 1.4 },
       { id: 'rawMaterialName', label: 'Insumo', value: r => r.rawMaterialName ?? '' },
       // Fall back to the raw enum instead of a blank cell: an untranslated type still tells the
@@ -201,6 +209,7 @@ export async function exportStockMovements(req: Request, res: Response, next: Ne
       // En una hoja de cálculo el texto no suma: SUMA() lo ignora, igual que ignoraría un vacío.
       {
         id: 'costImpact',
+        costo: true,
         label: 'Impacto en costo',
         value: r => (r.wasteReportId && r.costImpact == null ? 'Sin valorar' : Number(r.costImpact ?? 0) || 0),
       },
@@ -216,6 +225,7 @@ export async function exportStockMovements(req: Request, res: Response, next: Ne
       { id: 'wasteReasonCode', label: 'Código de motivo', value: r => r.wasteReasonCode ?? '' },
       { id: 'wasteUnrecorded', label: 'Sin existencia', value: r => r.wasteUnrecorded ?? '' },
     ]
+    const allColumns = columnasQueVe(columnas, await veLosCostos(req))
 
     const encoded = await encodeExport(format, {
       allColumns,
@@ -287,7 +297,7 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
     )
     type Row = (typeof rows)[number]
 
-    const allColumns: ExportColumnDef<Row>[] = [
+    const columnas: ExportColumnDef<Row>[] = [
       { id: 'orderNumber', label: 'Orden', value: r => r.orderNumber ?? '' },
       { id: 'orderDate', label: 'Fecha', value: r => dia(r.orderDate) },
       { id: 'expectedDeliveryDate', label: 'Entrega esperada', value: r => dia(r.expectedDeliveryDate) },
@@ -313,17 +323,18 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
             : Number(new Prisma.Decimal(String(r.quantityOrderedOriginal)).sub(String(r.quantityOrdered)).toFixed(3)),
       },
       { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
-      { id: 'unitPrice', label: 'Precio unitario', value: r => Number(r.unitPrice) || 0 },
-      { id: 'lineTotal', label: 'Importe del renglón', value: r => Number(r.total) || 0 },
+      { id: 'unitPrice', costo: true, label: 'Precio unitario', value: r => Number(r.unitPrice) || 0 },
+      { id: 'lineTotal', costo: true, label: 'Importe del renglón', value: r => Number(r.total) || 0 },
       {
         id: 'receiveStatus',
         label: 'Estado del renglón',
         value: r => PURCHASE_ORDER_ITEM_STATUS_LABEL[r.receiveStatus ?? ''] ?? r.receiveStatus ?? '',
       },
       // Repeated on every line on purpose — it is what makes the file groupable.
-      { id: 'orderTotal', label: 'Total de la orden', value: r => Number(r.orderTotal) || 0 },
+      { id: 'orderTotal', costo: true, label: 'Total de la orden', value: r => Number(r.orderTotal) || 0 },
       { id: 'notes', label: 'Notas', value: r => r.notes ?? '' },
     ]
+    const allColumns = columnasQueVe(columnas, await veLosCostos(req))
 
     const encoded = await encodeExport(format, {
       allColumns,
@@ -373,7 +384,7 @@ export async function exportSuppliers(req: Request, res: Response, next: NextFun
 
     type Row = (typeof rows)[number]
 
-    const allColumns: ExportColumnDef<Row>[] = [
+    const columnas: ExportColumnDef<Row>[] = [
       { id: 'name', label: 'Proveedor', value: r => r.name },
       { id: 'contactName', label: 'Contacto', value: r => r.contactName ?? '' },
       { id: 'email', label: 'Correo', value: r => r.email ?? '' },
@@ -384,6 +395,7 @@ export async function exportSuppliers(req: Request, res: Response, next: NextFun
       { id: 'rating', label: 'Calificación', value: r => Number(r.rating) || 0 },
       { id: 'active', label: 'Activo', value: r => (r.active ? 'Sí' : 'No') },
     ]
+    const allColumns = columnasQueVe(columnas, await veLosCostos(req))
 
     const encoded = await encodeExport(format, {
       allColumns,
