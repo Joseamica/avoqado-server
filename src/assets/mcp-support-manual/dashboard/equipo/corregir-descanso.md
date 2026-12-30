@@ -7,7 +7,7 @@ task: corregir-descanso
 requiredPermissions:
   - attendance:manage
 sourceRepo: avoqado-web-dashboard
-sourceRef: 64d478ca8bde963103d0c8b43717eb70eee2f877
+sourceRef: 21e78f802283b5ecdce97e5600dad2ba2588e197
 keywords:
   - olvidó terminar su descanso
   - se le olvidó regresar del descanso

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/corregir-descanso",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "64d478ca8bde963103d0c8b43717eb70eee2f877",
+  "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197",
   "version": "develop (rama feat/hz47a60776-d7-agregar-descanso, sin publicar; hz:47a60776:D7)",
   "pasos": [
     {
@@ -100,7 +100,7 @@
     {
       "ruta": "Problema: «Guardar» no se prende",
       "archivo": "src/pages/Attendance/Descansos.tsx",
-      "linea": 175
+      "linea": 172
     },
     {
       "ruta": "Problema: fuera de su turno",
@@ -110,22 +110,22 @@
     {
       "ruta": "Problema: primero la salida",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 118
+      "linea": 131
     },
     {
       "ruta": "Problema: se encima con otro descanso",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 132
+      "linea": 145
     },
     {
       "ruta": "Problema: cambió mientras lo veías",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 115
+      "linea": 128
     },
     {
       "ruta": "Problema: ya se había guardado",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 108
+      "linea": 116
     },
     {
       "ruta": "Problema: el propio",
