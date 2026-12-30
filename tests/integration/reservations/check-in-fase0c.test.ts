@@ -18,6 +18,7 @@ import {
   type CheckInActor,
 } from '@/services/reservation/checkIn.service'
 import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { withSerializableRetry } from '@/utils/serializableRetry'
 
 const RUN = Date.now()
 
@@ -144,8 +145,9 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     const espia = jest.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: unknown) => {
       const fila = await leer(args as never)
       if (!ganadora) {
-        const creada = await prisma.$transaction(tx =>
-          createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+        const creada = await withSerializableRetry(
+          tx => createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+          { reintentarInterbloqueo: true },
         )
         ganadora = creada!.orderId
       }
@@ -178,8 +180,9 @@ describe('Fase 0.C — check-in (integration, real DB)', () => {
     const espia = jest.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: unknown) => {
       const fila = await leer(args as never)
       if (!anulada) {
-        const creada = await prisma.$transaction(tx =>
-          createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+        const creada = await withSerializableRetry(
+          tx => createOrderFromReservation(tx, { reservationId: r.id, venueId: venueId!, createdByStaffId: staffId! }),
+          { reintentarInterbloqueo: true },
         )
         anulada = creada!.orderId
         await prisma.order.update({ where: { id: anulada }, data: { status: 'CANCELLED' } })

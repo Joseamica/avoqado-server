@@ -7,10 +7,10 @@ import { isDeepStrictEqual } from 'node:util'
 import { Prisma } from '@prisma/client'
 import { leerFirmaDeReglaDeCaja } from '@/security'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { isWithinVenueSchedule } from '@/utils/datetime'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { CAMPOS_PARA_ENTRAR_SOLO, CAMPOS_QUE_SE_FIRMAN, loQueSeFirma, motivoNoEntraSolo } from './descuentoSoloEnLaCaja'
 import { buildItemDiscountRow } from './discount.service'
+import { enSuHora } from './reglasDeCaja'
 
 /** Lo que manda la caja en el renglón. Viene de afuera: nada de aquí se cree sin la firma. */
 export interface AutoDiscountDelRenglon {
@@ -88,14 +88,9 @@ export async function decidirAutomaticos(
       // El reloj del aparato puede andar mal: ni antes de que existiera la regla, ni después de llegar.
       const dicha = noEsFecha(autoDiscount.addedAt) ? llegada.getTime() : Date.parse(autoDiscount.addedAt!)
       const hora = new Date(Math.min(Math.max(dicha, emitidaEn.getTime()), llegada.getTime()))
-      const enSuHora =
-        (!regla.validFrom || hora >= new Date(regla.validFrom)) &&
-        (!regla.validUntil || hora <= new Date(regla.validUntil)) &&
-        isWithinVenueSchedule(regla, hora, zona)
-
       const sinComprobar: MotivoSinComprobar | null = !hoy
         ? 'DESCUENTO_BORRADO'
-        : !enSuHora
+        : !enSuHora(regla, hora, zona)
           ? 'HORA'
           : !participa(hoy, producto)
             ? 'PRODUCTO_NO_PARTICIPA'

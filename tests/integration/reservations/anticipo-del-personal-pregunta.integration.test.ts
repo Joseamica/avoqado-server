@@ -1758,7 +1758,9 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
       it('dice en llano qué pasa con el dinero', async () => {
         const c = await pagada(EMPEZADA())
         const dice = async (cual: string) => (await contesta(c, cual)).preview.whatHappens
-        expect(await dice('charged_all')).toContain('Se le regresan $300 a su tarjeta. Sólo si ya pagó los $350 completos.')
+        expect(await dice('charged_all')).toContain(
+          'Se le regresan $300 a su tarjeta. Sólo si ya pagó completo, sin que se los descontaran.',
+        )
         expect(await dice('charged_remainder')).toMatch(/ya le cobraron sólo lo que faltaba: sus \$300 se quedan en el negocio/)
         expect(await dice('not_charged')).toMatch(/Se marca su llegada y se abre su cuenta con los \$300 ya descontados/)
         for (const forfeitDeposit of [false, true]) {

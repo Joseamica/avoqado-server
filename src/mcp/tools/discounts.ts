@@ -73,8 +73,19 @@ function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: str
   }
 }
 
+type Alcance = Pick<Discount, 'scope' | 'targetItemIds' | 'targetCategoryIds'>
+/** hz:2eb4740a:D15: ¿entra en algo que se agenda? La cuenta de una cita la abre el SERVIDOR, con el descuento de la hora de la cita. */
+async function entraEnCitas(venueId: string, d: Alcance): Promise<boolean> {
+  const porCategoria = d.scope === 'CATEGORY'
+  const ids = porCategoria ? d.targetCategoryIds : d.targetItemIds
+  const suyos = ids.length > 0 && (porCategoria ? { categoryId: { in: ids } } : { id: { in: ids } })
+  const where = { venueId, active: true, type: { in: ['APPOINTMENTS_SERVICE' as const, 'CLASS' as const] }, ...suyos }
+  return !!(await prisma.product.findFirst({ where, select: { id: true } }))
+}
+const EN_CITAS = 'En las citas entra al marcar la llegada, según la hora de la cita, sin importar la versión de tu caja.'
+
 /** En qué entra, por su nombre. Sin lista entra en TODO: es lo más caro de prender sin querer, así que se dice antes del «sí». */
-async function enQueEntra(venueId: string, d: Pick<Discount, 'scope' | 'targetItemIds' | 'targetCategoryIds'>): Promise<string> {
+async function enQueEntra(venueId: string, d: Alcance): Promise<string> {
   const porCategoria = d.scope === 'CATEGORY'
   const ids = porCategoria ? d.targetCategoryIds : d.targetItemIds
   if (ids.length === 0) return 'Entra en todos tus productos.'
@@ -314,7 +325,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_discount_auto_apply_in_pos',
-    'Turn ON or OFF that the REGISTER (POS) puts an existing discount by itself on every sale of its products, without staff picking it ("se pone solo en la caja"), in a venue you can access. Only a percentage discount on products or categories, without conditions, coupon codes or assigned customers, can go by itself: if it cannot, it answers why. This is NOT the online store (that is the automatic option of create_discount). It changes what customers pay, so by DEFAULT it only PREVIEWS; call again with confirm:true to apply. If the name matches several discounts it returns the candidates with their id. This WRITES — requires discounts:update.',
+    'Turn ON or OFF that the REGISTER (POS) puts an existing discount by itself on every sale of its products, without staff picking it ("se pone solo en la caja"), in a venue you can access. It also goes by itself on the bill of an appointment or class, by the time of the appointment, not of the arrival. Only a percentage discount on products or categories, without conditions, coupon codes or assigned customers, can go by itself: if it cannot, it answers why. This is NOT the online store (that is the automatic option of create_discount). It changes what customers pay, so by DEFAULT it only PREVIEWS; call again with confirm:true to apply. If the name matches several discounts it returns the candidates with their id. This WRITES — requires discounts:update.',
     {
       venueId: z.string().describe('Venue that owns the discount (must be in your scope)'),
       discount: z.string().min(1).describe('Discount name or part of it (see list_discounts), or the exact id of a returned candidate'),
@@ -365,15 +376,17 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       if (otro) return otro
       const ahora = new Date()
       const noEmpieza = d.validFrom !== null && d.validFrom > ahora
+      const enCitas = enabled && (await entraEnCitas(venueId, d))
       const noEntra = !d.active
         ? 'Está apagado: la caja no lo pondrá hasta que lo actives.'
         : d.validUntil && d.validUntil < ahora
-          ? 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'
+          ? `Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.${enCitas ? ' Una cita de cuando seguía vigente todavía lo lleva.' : ''}`
           : null
       if (d.autoApplyInPos === enabled) {
         const message = enabled
           ? [
               `«${d.name}» ya está marcado para ponerse solo en la caja.`,
+              enCitas && d.active ? EN_CITAS : null,
               noEntra ?? (noEmpieza ? 'Su vigencia todavía no empieza.' : null),
               lasCajas(await aparatosQuePonenSoloElDescuento(venueId)).cuantas,
             ]
@@ -404,6 +417,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             message: [
               `«${d.name}» (${Number(d.value)} %): se pone solo en la caja: ${from} → ${to}.`,
               enabled ? await enQueEntra(venueId, d) : null,
+              enCitas ? EN_CITAS : null,
               enabled && horario ? `Sólo ${horario}.` : null,
               enabled ? desdeCuando : 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
               cajas?.cuantas,

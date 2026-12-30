@@ -1823,6 +1823,7 @@ describe('ClassSession Dashboard Service', () => {
     function mockHelperHappyPath(opts: { partySize: number; price: number; orderId?: string } = { partySize: 1, price: 200 }) {
       const orderId = opts.orderId ?? 'order-walkin-001'
       prismaMock.order.findFirst.mockResolvedValueOnce(null) // no prior order — idempotent allow
+      prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
       // La reserva recién creada ya está «Llegó» (la cuenta sólo nace para una reserva que llegó; hz:ea4f509b:D2, Codex r4 #3).
       prismaMock.reservation.findFirst.mockResolvedValueOnce({
         id: RESERVATION_ID,

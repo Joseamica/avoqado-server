@@ -5655,7 +5655,7 @@ test.each(['assign', 'free-cart', 'simple-tpv', 'mobile', 'reservation', 'check-
           return prisma.$transaction(tx =>
             (
               require('@/services/reservation/createOrderFromReservation') as typeof import('@/services/reservation/createOrderFromReservation')
-            ).createOrderFromReservation(tx, { venueId, reservationId: reservation!.id, createdByStaffId: authorId }),
+            ).createOrderFromReservation(tx as TxConReintento, { venueId, reservationId: reservation!.id, createdByStaffId: authorId }),
           )
         case 'check-in':
           return (await import('@/services/reservation/checkIn.service')).checkInReservationAndOpenOrder({
