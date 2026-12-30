@@ -80,12 +80,17 @@ jest.mock(
 
 const mockLinkPay = jest.fn()
 const mockVenuePay = jest.fn()
+const mockCharge = jest.fn()
 jest.mock('@/services/dashboard/paymentLink.service', () => ({
   executeMercadoPagoPaymentForPaymentLink: (...args: unknown[]) => mockLinkPay(...args),
+  createMercadoPagoPaymentIntentForPaymentLink: async () => ({ sessionId: 'cs-1' }),
+  completeCharge: (...args: unknown[]) => mockCharge(...args),
+  sendPaymentLinkReceiptEmail: async () => ({ sent: true }),
   getSessionStatus: async () => ({}),
 }))
 jest.mock('@/services/dashboard/venueCheckout.service', () => ({
   executeMercadoPagoPaymentForVenue: (...args: unknown[]) => mockVenuePay(...args),
+  createMercadoPagoPaymentIntentForVenue: async () => ({ sessionId: 'cs-1' }),
   getVenueCheckoutSessionStatus: async () => ({}),
 }))
 import routes from '@/routes/public.routes'
@@ -153,3 +158,61 @@ for (const [name, url, service, source] of [
     })
   })
 }
+
+// hz:37752219:D5: en el WiFi de un local todos comparten IP. Con los topes de verdad (express-rate-limit sin simular).
+describe('varias personas pagan desde el mismo WiFi', () => {
+  const desde = (ip: string, metodo: 'get' | 'post', ruta: string, body?: object) =>
+    request(app)[metodo](`/api/v1/public${ruta}`).set('CF-Connecting-IP', ip).send(body)
+  const liga = '/payment-links/link1'
+  const recibo = (ip: string, sessionId: string) => desde(ip, 'post', `${liga}/send-receipt-email`, { sessionId, email: 'ana@example.com' })
+
+  it.each([
+    ['liga', liga, '198.51.100.1'],
+    ['página de cobro del negocio', '/venues/venue1/checkout', '198.51.100.2'],
+  ])('%s: 25 personas abren, cambian la propina, pagan y consultan en el mismo minuto', async (_n, base, ip) => {
+    for (let persona = 0; persona < 25; persona++) {
+      expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 10 })).status).toBe(201)
+      expect((await desde(ip, 'post', `${base}/mp-payment-intent`, { amount: 12 })).status).toBe(201)
+      expect((await desde(ip, 'post', `${base}/mp-pay`, valid)).status).toBe(201)
+      for (let i = 0; i < 4; i++) expect((await desde(ip, 'get', `${base}/session/cs-1`)).status).toBe(200)
+    }
+  })
+
+  it('probar tarjetas sí se frena: 30 que no se cobraron en 10 minutos, aunque Mercado Pago conteste 201 «rejected»', async () => {
+    const ip = '198.51.100.3'
+    mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'approved' })
+    for (let i = 0; i < 10; i++) expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201) // las buenas no gastan
+    mockLinkPay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
+    mockVenuePay.mockResolvedValue({ paymentId: 1, status: 'rejected' })
+    mockCharge.mockRejectedValue(Object.assign(new Error('Tarjeta rechazada'), { statusCode: 400 }))
+    // Las tres puertas gastan del mismo cupo: cambiar de puerta no da otros 30.
+    for (let i = 0; i < 10; i++) {
+      expect((await desde(ip, 'post', `${liga}/mp-pay`, valid)).status).toBe(201)
+      expect((await desde(ip, 'post', '/venues/venue1/checkout/mp-pay', valid)).status).toBe(201)
+      expect((await desde(ip, 'post', `${liga}/charge`, { sessionId: 'cs-1' })).status).toBe(400)
+    }
+    mockLinkPay.mockClear()
+    const frenado = await desde(ip, 'post', `${liga}/mp-pay`, valid)
+    expect(frenado.status).toBe(429)
+    expect(frenado.body).toMatchObject({ success: false, code: 'RATE_LIMIT_EXCEEDED', message: expect.stringContaining('Espera') })
+    expect(mockLinkPay).not.toHaveBeenCalled()
+    // Abrir la página sigue: sólo se frena mandar otra tarjeta.
+    expect((await desde(ip, 'post', `${liga}/mp-payment-intent`, {})).status).toBe(201)
+  })
+
+  it('el recibo se limita por pago, no por WiFi: cinco por minuto de cada uno', async () => {
+    const ip = '198.51.100.4'
+    for (let i = 0; i < 5; i++) expect((await recibo(ip, 'cs-ana')).status).toBe(200)
+    expect((await recibo('198.51.100.5', 'cs-ana')).status).toBe(429) // el mismo pago, ni desde otra red
+    expect((await recibo(ip, 'cs-beto')).status).toBe(200)
+  })
+
+  it('el tope de lo demás no se movió: pagar no gasta el de las otras rutas', async () => {
+    const ip = '198.51.100.6'
+    for (let i = 0; i < 10; i++) expect((await desde(ip, 'post', `${liga}/mp-payment-intent`, {})).status).toBe(201)
+    const otras = []
+    for (let i = 0; i < 6; i++) otras.push((await desde(ip, 'post', '/price-list/selection', {})).status)
+    expect(otras.slice(0, 5)).not.toContain(429)
+    expect(otras[5]).toBe(429)
+  })
+})

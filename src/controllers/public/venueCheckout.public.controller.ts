@@ -56,6 +56,7 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
     const { venueSlug } = req.params
     const { sessionId, ...payInput } = req.body
     const data = await venueCheckoutService.executeMercadoPagoPaymentForVenue(venueSlug, sessionId, payInput)
+    res.locals.sinCobrar = data.status === 'rejected' // para `tarjetasSinCobrarLimit`: el 201 no dice que el banco lo rechazó
     // Igual que en una liga: con el estado completo, la página no vuelve a preguntar lo que ya se le puede decir.
     const session = await venueCheckoutService.getVenueCheckoutSessionStatus(venueSlug, sessionId).catch(() => undefined)
     res.status(201).json({ success: true, data: { ...data, session } })
