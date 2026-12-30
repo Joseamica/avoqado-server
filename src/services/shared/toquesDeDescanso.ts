@@ -234,7 +234,7 @@ export async function registrarToque(tx: Tx, q: Quien, v: ToqueNuevo) {
   const fila = v.nombra
     ? await tx.timeEntryBreak.findFirst({
         where: { timeEntry: q, OR: [{ id: v.nombra }, { llaveInicio: v.nombra }] },
-        select: { id: true, llaveInicio: true, startTime: true },
+        select: { id: true, llaveInicio: true, startTime: true, corregidoAt: true },
       })
     : null
   const nombra = fila ? llaveDe(fila) : v.nombra
@@ -245,7 +245,10 @@ export async function registrarToque(tx: Tx, q: Quien, v: ToqueNuevo) {
     take: 100,
     select: { llave: true, hora: true },
   })
-  const horas = [v.hora, ...ligados.map(t => t.hora), ...(fila ? [fila.startTime] : [])]
+  // Un regreso sólo cuenta en un lugar: a su hora, o a la del inicio que nombra si es después. La que le puso el gerente a ese inicio no es la que
+  // ella marcó: con ella se buscaría en otro turno.
+  const suInicio = ligados.find(t => t.llave === nombra)?.hora ?? (fila && !fila.corregidoAt ? fila.startTime : v.hora)
+  const horas = v.tipo === 'REGRESO' ? [suInicio > v.hora ? suInicio : v.hora] : [v.hora, ...ligados.map(t => t.hora)]
   const r = await rehacerDescansos(tx, q, horas, { nuevo: { ...v, nombra } })
   return { ...r, repetida: false, hora: v.hora, nombra, inicioEnCamino: !!nombra && !fila && !ligados.some(t => t.llave === nombra) }
 }

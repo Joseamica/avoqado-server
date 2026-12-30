@@ -983,6 +983,23 @@ describe('iniciar un descanso sin internet', () => {
     },
   )
 
+  it('un regreso que nombra el que corrigió el gerente acaba el suyo, aunque haya seis turnos en medio (Codex, código r4 #1)', async () => {
+    await turno({ clockInTime: alas(9) })
+    const [uno, dos] = [inicia(alas(10)), inicia(alas(11))]
+    // El de las 11:30 se quedó en la otra tablet, que todavía recordaba el de las 10:00; lo marcó otra vez a las 11:50.
+    for (const t of [uno, regresa(alas(10, 30), uno.llave), dos, regresa(alas(11, 50), dos.llave)]) await registrar(t)
+    const [ana] = await lasDeAna()
+    await corregido(ana, ana.breaks.find(b => b.llaveInicio === uno.llave)!, { startTime: alas(16, 10), endTime: alas(16, 20) })
+    await registrar(sale(alas(12)))
+    for (const h of [12.5, 13, 13.5, 14, 14.5]) for (const t of [entra(alas(h)), sale(alas(h, 20))]) await registrar(t)
+    for (const t of [entra(alas(15)), sale(alas(17))]) await registrar(t)
+
+    expect((await registrar(regresa(alas(11, 30), uno.llave))).status).toBe(201)
+    const todas = await lasDeAna()
+    expect(todas).toHaveLength(7)
+    expect([todas[0], todas[6]].map(x => [renglones(x), x.breakMinutes].join(' · '))).toEqual(['120-150 · 30', '430-440 · 10'])
+  })
+
   it('al subir un regreso dice cuál descanso terminó, también al repetirlo (Codex, código r3 #2)', async () => {
     const e = await turno({ clockInTime: alas(9) })
     const viejo = await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(10) } })
