@@ -115,7 +115,8 @@ export async function getRefundsReport(venueId: string, filters: RefundsReportFi
     where: {
       venueId,
       type: PaymentType.REFUND,
-      status: { not: TransactionStatus.PENDING },
+      // Sólo lo que sí se devolvió, como el Resumen: la pantalla no enseña el estado, y uno que falló se vería como bueno (hz:2949dded:D3).
+      status: TransactionStatus.COMPLETED,
       createdAt: { gte: parsedStartDate, lte: parsedEndDate },
       // hz:fa9494ad:D14: el reverso del anticipo «Pagado en línea» («Deshacer llegada») no le devuelve nada al cliente: el dinero se
       // queda en la reserva y su cancelación lo devuelve aparte.

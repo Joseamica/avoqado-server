@@ -108,6 +108,23 @@ describe('buildPaymentsSummary (pure)', () => {
     expect(s.byStatus.REFUNDED).toBeUndefined()
   })
 
+  // hz:2949dded:D3: un reembolso que falló no devolvió nada; su importe negativo tampoco se revuelve con el de los cobros fallidos.
+  it('🔴 un reembolso que no se completó no suma en `refunds` ni en el redondeo: sale en su propio renglón de byStatus', () => {
+    const s = buildPaymentsSummary([
+      { status: 'COMPLETED', type: 'REFUND', _count: { _all: 1 }, _sum: { amount: -10, tipAmount: 0, cashRoundingAmount: -0.02 } },
+      { status: 'FAILED', type: 'REFUND', _count: { _all: 1 }, _sum: { amount: -20, tipAmount: -2, cashRoundingAmount: 0.5 } },
+      { status: 'FAILED', type: 'REGULAR', _count: { _all: 1 }, _sum: { amount: 100, tipAmount: 0 } },
+    ] as never)
+    expect(s.count).toBe(3)
+    expect(s.refunds).toEqual({ count: 1, amount: -10, tips: 0 })
+    expect(s.cashRounding).toBe(-0.02)
+    expect(s.byStatus).toEqual({
+      REFUND: { count: 1, amount: -10, tips: 0 },
+      REFUND_FAILED: { count: 1, amount: -20, tips: -2 },
+      FAILED: { count: 1, amount: 100, tips: 0 },
+    })
+  })
+
   it('accumulates multiple type rows under one status (groupBy status×type yields several)', () => {
     const s = buildPaymentsSummary([
       { status: 'COMPLETED', type: 'REGULAR', _count: { _all: 2 }, _sum: { amount: 200, tipAmount: 20, feeAmount: 6, netAmount: 194 } },
@@ -451,8 +468,8 @@ describe('list_payments', () => {
     const groupWhere = mockGroupBy.mock.calls[0][0].where
     const listArgs = mockFindMany.mock.calls[0][0]
 
-    expect(groupWhere.OR).toEqual([{ type: 'REFUND' }, { status: 'REFUNDED' }])
-    expect(listArgs.where.OR).toEqual([{ type: 'REFUND' }, { status: 'REFUNDED' }])
+    expect(groupWhere.OR).toEqual([{ type: 'REFUND', status: 'COMPLETED' }, { status: 'REFUNDED' }])
+    expect(listArgs.where.OR).toEqual([{ type: 'REFUND', status: 'COMPLETED' }, { status: 'REFUNDED' }])
     expect(listArgs.select.type).toBe(true)
     expect(out.payments[0]).toMatchObject({ id: 'refund-modern', status: 'COMPLETED', type: 'REFUND' })
   })
@@ -871,7 +888,7 @@ describe('list_payments y list_refunds — «Pagado en línea» no es dinero que
     await call({ venueId: 'v1', status: 'refunded' })
     const resumen = mockGroupBy.mock.calls[0][0].where
     expect(resumen.AND).toEqual([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT])
-    expect(resumen.OR).toEqual([{ type: 'REFUND' }, { status: 'REFUNDED' }]) // el filtro de estado sigue intacto
+    expect(resumen.OR).toEqual([{ type: 'REFUND', status: 'COMPLETED' }, { status: 'REFUNDED' }]) // el filtro de estado sigue intacto
     expect(mockFindMany.mock.calls[0][0].where).not.toHaveProperty('AND') // el renglón se queda en la lista
     expect(mockAggregate.mock.calls[0][0].where.AND[0]).toEqual(resumen) // tarjetas de regalo: el mismo filtro que el resumen
   })
@@ -932,6 +949,13 @@ describe('list_payments y list_refunds — «Pagado en línea» no es dinero que
     mockFindMany.mockResolvedValue([])
     await handlers.get('list_refunds')!({ venueId: 'v1' }, {})
     expect(mockFindMany.mock.calls[0][0].where.AND).toEqual([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT])
+  })
+
+  it('🔴 hz:2949dded:D3: list_refunds sólo trae los reembolsos completados, como el reporte (el que falló no devolvió nada)', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockFindMany.mockResolvedValue([])
+    await handlers.get('list_refunds')!({ venueId: 'v1' }, {})
+    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ type: 'REFUND', status: 'COMPLETED' })
   })
 })
 
