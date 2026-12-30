@@ -110,11 +110,11 @@ y se sigue.
 query string puede cargar datos personales.
 
 **6 bis. Ningún teléfono ni correo completo llega al registro** (`hz:aadb4841:D3`). `sinContactos()` va al final de cada salida de
-`config/logger.ts` y deja `ju•••@dominio` y `…78`. 🔴 Un número SIN «+» y sin su palabra al lado («phone», «teléfono», «whatsapp») no lo
-tapa, a propósito: el folio, la serie de la terminal o la referencia del banco miden lo mismo y con ellos se investiga un cobro. Si tu texto
-dice `sent to ${phone}`, pásalo por `telefonoTapado`. Los motivos y las notas que escribe una persona van con `taparLoEscrito`. Lo que
-alguien teclea en un buscador llega suelto y a medias: en la dirección lo tapa `PARAMS_CON_CONTACTO` y, si tu línea lo escribe, pásalo por
-`taparLoEscrito`.
+`config/logger.ts` y deja `ju•••@dominio` y `…78`. También tapa el número suelto con forma de teléfono (10 dígitos), aunque venga en un
+motivo o una nota: no hay que acordarse línea por línea. 🔴 Se queda el que trae pegada su etiqueta de serie, folio, referencia o id
+(`DE_INVESTIGAR`): con eso se investiga un cobro, así que anota `terminalId: …`, no el número solo. Lo que alguien teclea en un buscador
+llega a medias: en la dirección lo tapa `PARAMS_CON_CONTACTO` y, si tu línea lo repite, pásalo por `taparLoEscrito`. 🔴 El registro no es
+respaldo de un contacto: si hay que recuperarlo, va a la base.
 
 **7. 🔴 Una ruta montada ANTES de `configureCoreMiddlewares` no tiene logger** — es donde vive. Los webhooks (raw body de las firmas) se
 quedaron así sin `X-Correlation-ID` ni `Request End` hasta el 27-sep. Monta `requestLoggerMiddleware` explícito, como `/api/v1/webhooks` y

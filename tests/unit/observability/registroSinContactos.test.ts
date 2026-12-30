@@ -40,6 +40,15 @@ const LINEAS: [string, Record<PropertyKey, unknown>][] = [
   ['correo con &', { message: 'correo', email: 'juana&@example.org' }],
   ['teléfono internacional corto', { message: 'No salió a +376312345' }],
   ['teléfono con 00521', { message: 'x', phone: `00521${TEL}` }],
+  ['motivo escrito', { message: `Suspending venue`, reason: `Cambio de domicilio. Avisar al ${TEL}` }],
+  ['motivo en el texto', { message: `Voiding 2 items | reason: Lo pidió ${TEL}` }],
+  ['título de un aviso', { message: `TPV message created: Llamar al (55) 1234 5678 (INFO)` }],
+  ['nota con guiones', { message: 'Nota', notes: 'Confirmar 55-1234-5678' }],
+  ['nota de dos en dos', { message: 'Nota', notes: 'whats 55 12 34 56 78' }],
+  ['nota con 044', { message: 'Nota', notes: `marcar 044${TEL}` }],
+  ['nota con 52 1', { message: 'Nota', notes: `marcar 521${TEL}` }],
+  ['nota con Tel-', { message: 'Nota', notes: `Tel-${TEL}` }],
+  ['lo buscado', { message: 'Fetching', query: { search: TEL } }],
   ['código de un solo uso', { message: `[OTP] send failed for whatsapp:+52${TEL}: x` }],
   [
     'dentro de un error',
@@ -144,7 +153,16 @@ describe('buscar a una persona: la dirección no guarda a quién', () => {
 })
 
 describe('Codex r2: lo que alguien escribe (buscador, motivo o nota)', () => {
-  it.each(['Avisar al 5512345678', '-5512345678', '55+1234+5678', '55‑1234‑5678', 'Tel. 55 1234 5678', '52/55/1234/5678'])('%s', texto => {
+  it.each([
+    'Avisar al 5512345678',
+    '-5512345678',
+    '55+1234+5678',
+    '55‑1234‑5678',
+    'Tel. 55 1234 5678',
+    '52/55/1234/5678',
+    '55 1234 -  5678',
+    '5512    345678',
+  ])('%s', texto => {
     expect(taparLoEscrito(texto)).toMatch(/…78$/)
     expect(taparLoEscrito(texto).replace(/\D/g, '')).toBe('78')
   })
@@ -169,3 +187,16 @@ describe('Codex r2: lo que alguien escribe (buscador, motivo o nota)', () => {
   it('una clave repetida se junta y las demás se conservan', () =>
     expect(redactUrlSecrets(`/c?a=1&q=${TEL}&a=2&token=x&token=y`)).toBe('/c?a=1&a=2&q=…78&token=%5Bredactado%5D'))
 })
+
+it.each([
+  '{"terminalId":"2841548624"}',
+  "terminalId: '2841548624'",
+  '{"serialNumber":"2841548624","folio":"5512345678"}',
+  'referenceNumber: 5512345678',
+  'Terminal AVQD-2841548624',
+  '{"rss":2147483648,"bytes":[2147483648,3221225472]}',
+  '{"ts":1796659200,"ms":1796659200123,"rrn":"636414123456"}',
+  '2026-12-30 09:34:14 2026-12-30T09:34:14.397-06:00',
+  'c5512345678abcdefghijklmn 3f2a1b4c-5512-4345-9678-551234567890',
+  'total 5512345678.50',
+])('lo que no es un teléfono se queda: %s', linea => expect(taparContactos(linea)).toBe(linea))

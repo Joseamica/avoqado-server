@@ -35,7 +35,6 @@ import {
   RegaloSinPermisoError,
 } from '../../errors/AppError'
 import logger from '../../config/logger'
-import { taparLoEscrito } from '@/observability/contactosTapados'
 import socketManager from '../../communication/sockets'
 import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
 import { retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
@@ -3817,7 +3816,7 @@ export function anulacionExigeOrdenSinCobroVivo(_input: { isVoidingAllItems: boo
  * @returns Updated order with comped items
  */
 export async function compItems(venueId: string, orderId: string, input: CompItemsInput): Promise<Order & { tableName: string | null }> {
-  logger.info(`🚫 [ORDER SERVICE] Comping items for order ${orderId} | reason: ${taparLoEscrito(input.reason)}`)
+  logger.info(`🚫 [ORDER SERVICE] Comping items for order ${orderId} | reason: ${input.reason}`)
   const autor = input.performedBy ?? input.staffId
   const membresiaDeLaSesion = input.performedBy ? ((await membresiaDeQuienLlama(venueId, input.performedBy)) ?? null) : undefined
 
@@ -4178,7 +4177,7 @@ export function exigirRenglonesAnulables(
  * @returns Updated order without voided items
  */
 export async function voidItems(venueId: string, orderId: string, input: VoidItemsInput): Promise<Order & { tableName: string | null }> {
-  logger.info(`❌ [ORDER SERVICE] Voiding ${input.itemIds.length} items from order ${orderId} | reason: ${taparLoEscrito(input.reason)}`)
+  logger.info(`❌ [ORDER SERVICE] Voiding ${input.itemIds.length} items from order ${orderId} | reason: ${input.reason}`)
   // hz:87f4b879:D1: el autor es la sesión; `staffId` del cuerpo sigue siendo el vendedor (se valida abajo y va como nota).
   const autor = input.actorId ?? input.staffId
 

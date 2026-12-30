@@ -11511,7 +11511,7 @@ export async function cancelOrderInTransaction(
     rechazarJuntada?: boolean
   },
 ) {
-  logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${taparLoEscrito(reason || 'none')}`)
+  logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
   let scope: Awaited<ReturnType<typeof lockTableOrderScope>>
   try {
     // Existing kitchen advisory precedes all shared Order locks, including captured siblings. D3 (hz:381780f0): también los de las

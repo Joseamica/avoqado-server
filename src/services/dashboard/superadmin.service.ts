@@ -1,5 +1,4 @@
 import logger from '@/config/logger'
-import { taparLoEscrito } from '@/observability/contactosTapados'
 import prisma from '@/utils/prismaClient'
 import { Prisma, VenueStatus } from '@prisma/client'
 import { PRODUCTION_VENUE_STATUSES, OPERATIONAL_VENUE_STATUSES, DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -543,7 +542,7 @@ export async function suspendVenueByAdmin(venueId: string, reason: string, suspe
     if (escrito === 'ya-estaba') return
 
     void conciliarSinFrenar(venueId) // hz:627e2d60:D8: detiene la renovación del plan
-    logger.info(`Venue ${venue.name} (${venueId}) suspended by admin ${suspendedBy}. Reason: ${taparLoEscrito(reason)}`)
+    logger.info(`Venue ${venue.name} (${venueId}) suspended by admin ${suspendedBy}. Reason: ${reason}`)
 
     logAction({
       staffId: suspendedBy,
@@ -662,7 +661,7 @@ export async function changeVenueStatus(
 
     void conciliarSinFrenar(venueId) // hz:627e2d60:D8: la renovación del plan sigue al estado
     logger.info(`Venue ${venue.name} (${venueId}) status changed from ${venue.status} to ${newStatus} by ${changedBy}`, {
-      reason: taparLoEscrito(reason),
+      reason,
     })
 
     // Encargo 1569b9: la bitácora del negocio no veía este cambio (sólo el log). Misma acción que el panel nuevo
