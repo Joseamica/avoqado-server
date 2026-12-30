@@ -49,6 +49,8 @@ export interface DelPos {
    * (`timeEntryId`). El aparato sabe qué tocó; si esa entrada valió, lo sabe el SERVIDOR (hz:47a60776:D2, dirección r4).
    */
   entradaDeAntes?: string
+  /** Las llaves de las demás entradas que tocó ahí antes de esta salida y que ese aparato todavía no da por registradas. */
+  entradasSinConfirmar?: string[]
 }
 
 export const MAX_HORAS = 999.99 // Decimal(5,2), igual que `time-entry.tpv.service.ts`
@@ -79,7 +81,7 @@ function enLaZona(d: Date, zona: string) {
 /** Codex C5: la misma llave sólo devuelve lo hecho si es la MISMA checada (sucursal y, en la salida, la entrada nombrada). */
 export const llaveReusada = () => new ConflictError('Esta llave ya se usó en otra checada.', 'LLAVE_REUSADA')
 
-/** Esa entrada era repetida: la salida que tocó después en el mismo aparato ya cerró el turno que seguía abierto. */
+/** Esa entrada era repetida: una salida que tocó después en el mismo aparato ya cerró el turno que seguía abierto. */
 const eraRepetida = (q: Quien) => ({
   staffId: q.staffId,
   venueId: q.venueId,
@@ -161,6 +163,23 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
       }
     }
 
+    // Una salida que tocó después en ese aparato ya la dejó anotada como repetida: no abre otro turno, llegue con la hora que llegue y aunque
+    // mientras tanto haya trabajado otro. Salvo que sea de antes del turno que cerró esa salida: entonces no era de ése.
+    if (delPos) {
+      const repetida = await tx.activityLog.findFirst({
+        where: {
+          ...eraRepetida(q),
+          AND: [{ data: { path: ['llave'], equals: v.llave } }, { data: { path: ['razon'], equals: 'YA_TIENE_ENTRADA' } }],
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { entityId: true },
+      })
+      const suyo =
+        repetida?.entityId &&
+        (await tx.timeEntry.findFirst({ where: { id: repetida.entityId, clockInTime: { lte: hora } }, select: { id: true } }))
+      if (suyo) throw new ConflictError('Ya tenías una entrada abierta.', 'ENTRADA_REPETIDA', { timeEntryId: suyo.id })
+    }
+
     // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado se cierra aquí, sin esperar al job, y la entrada
     // nueva se crea. Sólo un turno del MISMO día sigue contestando YA_TIENE_ENTRADA.
     cerradas = await cerrarSalidasOlvidadasDe(tx, q.staffId, ahora, 'ENTRADA')
@@ -207,18 +226,6 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
           clockInTime: suTurno.clockInTime.toISOString(),
         })
       }
-    }
-    // La salida que tocó después en ese aparato ya la dejó anotada como repetida: no abre otro turno, llegue con la hora que llegue y aunque
-    // mientras tanto haya trabajado otro.
-    if (delPos) {
-      const repetida = await tx.activityLog.findFirst({
-        where: {
-          ...eraRepetida(q),
-          AND: [{ data: { path: ['llave'], equals: v.llave } }, { data: { path: ['razon'], equals: 'YA_TIENE_ENTRADA' } }],
-        },
-        select: { entityId: true },
-      })
-      if (repetida) throw new ConflictError('Ya tenías una entrada de este turno.', 'YA_TIENE_ENTRADA', { timeEntryId: repetida.entityId })
     }
     // En el POS, una Salida por error y su Entrada segundos después: si la petición de la Salida tardó más, quedó más tarde que ésta (Opus c4
     // #2). La entrada empieza donde acabó ese turno. Si ese turno empezó después de este toque, es la misma jornada marcada en otra caja (c5 #3).
@@ -279,6 +286,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
   const { hora: tocada, origen } = horaDe(v, ahora)
   const deDonde = delPos ? QUIEN_MANDO[delPos.origen] : 'del celular'
   const deAntes = delPos?.entradaDeAntes
+  const sinConfirmar = [...new Set([...(deAntes ? [deAntes] : []), ...(delPos?.entradasSinConfirmar ?? [])])]
   let cerradas: SalidaOlvidadaCerrada[] = []
   const { resultado, reemplazo } = await prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
@@ -508,9 +516,17 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       })
       if (count === 0) continue // otro escritor la cambió entre la lectura y la escritura: se relee y se decide otra vez
 
-      if (faltaLaDeAntes) {
-        await tx.activityLog.create({
-          data: { ...eraRepetida(q), entityId: e.id, data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave: deAntes } },
+      // Las entradas que tocó ahí antes y no existen eran de este turno: quedan anotadas, y si suben después no abren otro.
+      if (sinConfirmar.length) {
+        const existen = await tx.timeEntry.findMany({
+          where: { staffId: q.staffId, llaveEntrada: { in: sinConfirmar } },
+          select: { llaveEntrada: true },
+          take: sinConfirmar.length,
+        })
+        await tx.activityLog.createMany({
+          data: sinConfirmar
+            .filter(llave => !existen.some(x => x.llaveEntrada === llave))
+            .map(llave => ({ ...eraRepetida(q), entityId: e.id, data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave } })),
         })
       }
       // Después de ganar la escritura condicional: la fila de la entrada queda bloqueada hasta el commit.

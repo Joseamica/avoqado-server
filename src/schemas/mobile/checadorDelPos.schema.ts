@@ -22,6 +22,11 @@ const checadaDelPosBodySchema = z
     llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
     // En una SALIDA que nombra su turno por `timeEntryId`: la entrada que la persona tocó justo antes en ese mismo aparato (`DelPos.entradaDeAntes`).
     entradaDeAntes: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).nullish(),
+    // En una SALIDA: todas las entradas que tocó ahí antes y que ese aparato sigue sin dar por registradas (`DelPos.entradasSinConfirmar`).
+    entradasSinConfirmar: z
+      .array(z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }))
+      .max(50, { message: 'Son demasiadas entradas sin confirmar.' })
+      .nullish(),
     descanso: z.string().min(1).max(64).nullish(), // en FIN_DESCANSO, el descanso que la caja conoce: su id, o la llave con que lo pidió
     nota: z.string().max(500, { message: 'La nota es demasiado larga.' }).nullish(),
     checkInPhoto: z.string().nullish(), // base64 (JPEG); su tamaño lo revisa `decodificarSelfie`
