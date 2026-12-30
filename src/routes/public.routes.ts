@@ -15,6 +15,7 @@ import crypto from 'crypto'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
 import { getPublicReceipt } from '../controllers/public/receipt.public.controller'
+import { descargarCobrosParaGoogleAds } from '../controllers/public/googleAdsFeed.public.controller'
 import { descargarAppDeCampo } from '../controllers/public/descargaDeCampo.controller'
 import {
   autofacturaController,
@@ -339,6 +340,9 @@ const posAppVersionLimit = rateLimit({
 // muchísimas visitas comparten pocas IPs de salida. Con `readLimit` (60/min) el destino del
 // CTA pagado se apagaría solo en cuanto el anuncio funcionara — el peor momento posible.
 const offerReadLimit = rateLimit({ windowMs: 60_000, max: 600, standardHeaders: true, legacyHeaders: false })
+
+// Google Ads recoge aquí cada día los primeros cobros (hz:9401be1e:D1). Con usuario y contraseña; el límite frena quien adivine.
+router.get('/conversiones/google-ads.csv', readLimit, descargarCobrosParaGoogleAds)
 
 router.get('/feature-catalog', offerReadLimit, validateRequest(z.object({ query: featureCatalogQuery })), getFeatureCatalog)
 router.get('/pos-app-version', posAppVersionLimit, validateRequest(publicPosAppVersionQuerySchema), getPosAppVersion)
