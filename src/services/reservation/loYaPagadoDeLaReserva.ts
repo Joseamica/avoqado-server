@@ -26,6 +26,54 @@ import { reservaDeSuMarca } from './reservationPrepaymentPredicates'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
 
+/**
+ * hz:15ec4b14:D22 · La cuenta de una cita que su paquete pagó completa y a la que nadie le agregó nada. Sigue abierta en $0 a propósito
+ * (arriba), pero no le falta nada: la caja no la enseña entre las «Abiertas», no frena el «Cierre del día» y nadie la tiene que cerrar a mano,
+ * igual que «Cuentas por cobrar» de la terminal. Con un producto agregado, un extra (también gratis: puede descontar inventario), un pago o
+ * una mesa que liberar, es una cuenta como cualquier otra.
+ */
+export const ES_CITA_YA_PAGADA = {
+  AND: [
+    { reservationId: { not: null }, tableId: null, status: 'PENDING', paymentStatus: 'PENDING', total: 0 },
+    { payments: { none: {} } },
+    { items: { some: { removedAt: null } } },
+    {
+      items: {
+        none: {
+          removedAt: null,
+          OR: [{ notes: null }, { notes: { not: NOTA_PAGADA_CON_PAQUETE } }, { modifiers: { some: {} } }],
+        },
+      },
+    },
+  ],
+} satisfies Prisma.OrderWhereInput
+
+/** Lo contrario. Trae la llave `NOT`: con otro `NOT` al lado, va dentro de `AND`. */
+export const NO_ES_CITA_YA_PAGADA = { NOT: ES_CITA_YA_PAGADA } satisfies Prisma.OrderWhereInput
+
+/** De estas cuentas, las de una cita ya pagada con su paquete. No consulta si ninguna puede serlo. */
+export async function citasYaPagadas(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  cuentas: { id: string; reservationId?: string | null; total: Prisma.Decimal | number }[],
+): Promise<Set<string>> {
+  const ids = cuentas.filter(c => c.reservationId && Number(c.total) === 0).map(c => c.id)
+  if (ids.length === 0) return new Set()
+  const pagadas = await db.order.findMany({
+    where: { id: { in: ids }, venueId, ...ES_CITA_YA_PAGADA },
+    select: { id: true },
+    take: ids.length,
+  })
+  return new Set(pagadas.map(o => o.id))
+}
+
+/** ¿La cuenta que se abrió al llegar a esta cita ya la pagó su paquete? */
+export const laPagoSuPaquete = async (db: Prisma.TransactionClient, venueId: string, reservationId: string): Promise<boolean> =>
+  (await db.order.count({ where: { venueId, reservationId, ...ES_CITA_YA_PAGADA } })) > 0
+
+/** La cuenta sin mesa de una cita en $0 no es una deuda: no frena la baja de la clienta. Para una consulta con el alias `o` sobre "Order". */
+export const SQL_NO_ES_CITA_EN_CERO = Prisma.sql`NOT (o."reservationId" IS NOT NULL AND o."tableId" IS NULL AND o."total" = 0)`
+
 /** Una reserva tiene pocos movimientos (uno por servicio y lugar, más su devolución); el tope sólo cuida la consulta. */
 const TOPE_DE_MOVIMIENTOS = 200
 

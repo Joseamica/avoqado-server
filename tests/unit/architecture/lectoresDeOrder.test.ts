@@ -188,6 +188,7 @@ const LECTORES: Inventario = {
   'services/reservation/checkIn.service.ts': 'NO-APLICA: cuentas de una reserva',
   'services/reservation/conQueEntro.ts': 'NO-APLICA: la cuenta de una reserva, por id; sólo dice con qué pagó su clase',
   'services/reservation/cuantosSon.ts': 'NO-APLICA: cuántos hay sentados, en la cuenta original de la comida, por id',
+  'services/reservation/loYaPagadoDeLaReserva.ts': 'NO-APLICA: la cuenta de $0 de una reserva que su paquete ya pagó',
   'services/reservation/salonDeMesas.ts': 'NO-APLICA: cuentas con mesa',
   'services/shared/aplicacionDelDescuento.ts': 'FINANCIERO: usos de un descuento o cupón y su ahorro',
   'services/shared/cashDrawerPosting.ts': 'FINANCIERO: efectivo de la caja',

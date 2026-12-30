@@ -28,6 +28,7 @@ import {
   cuentaSinCobrarDeLaReserva,
   cuentaUnidaDeLaLlegada,
 } from '@/services/reservation/createOrderFromReservation'
+import { laPagoSuPaquete } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -1309,6 +1310,8 @@ export async function getReservationById(venueId: string, reservationId: string)
     services: conServicios.services.map(s => ({ ...s, price: precios?.get(s.id) ?? s.price })),
     // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
     unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
+    // hz:15ec4b14:D22 (aditivo): su paquete ya pagó la cuenta que se abrió al llegar.
+    paidWithPack: await laPagoSuPaquete(prisma, venueId, reservationId),
     ...(await anticipoEnLaFicha(reservation)),
   }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }

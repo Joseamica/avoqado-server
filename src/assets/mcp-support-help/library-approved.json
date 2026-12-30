@@ -151,7 +151,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "65eeb01285c0e04200db4579b80e9767b38cc0f47897908fd46192131ca31cf4",
+      "sha256": "e820a651597dac312003eda1c6730c4a4017003e35ed0752e3b7c34efdf6e9f6",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -337,7 +337,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "e017223fb5b04a0d2f005f2ff53c6ac418906c8d4aee5730807fae393146d146",
+      "sha256": "e9fb1e1a7c2fb4824731bc2b2fe69b491945362251e6a8b69d68a1541ca38ebe",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -497,7 +497,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "493523e65944a90ecd9be33fd49b51eecae0a54f8e21140da544a4b9c3cda8a2",
+      "sha256": "affaf46104dd0a5346ee1cd400d5fd0f74ab05ba4b6226cff87800601c2ba1b7",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -540,7 +540,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "10c9d9ffa05ee7c1ecf3704a1d81ca83188dc632d93b410cd2bb8a9e572034e0",
+      "sha256": "44df142d22d2f547574a781e7455ad2aa11694aecc4bbeba6c5cab10186c7118",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2228,7 +2228,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "7b5e787c49b1626b21c19ce275cf7fafa7ddcc87cc8f39a31bae6ba22e6563f0",
+      "sha256": "bf74c7312b6ffa783a0685ddf0dfeb73eca1ab113893141d58a41b92db02e65c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2405,7 +2405,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "14dfd86243a7cd8c83776553562ff145e4e2d71f53dd5949c88802b5c38fa627",
+      "sha256": "31d75ca07eb254e383dc00ce59606849036c68b283a9a93aaf2250b5cf69ecf5",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -2568,7 +2568,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "67d48e5653eb358573eae57a311ed5d719389198e189da7e387085c85301e8f5",
+      "sha256": "32c842c54ed525e4d941061b9a3bc5093a296cf3313c1aee7783cb0d2f8fd102",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -2617,7 +2617,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "7d28fe37ccccfc3fea95af2dc774e1e91cb06acb1b2457e62c0a3e4963ee12d4",
+      "sha256": "2ee4727c38c0267d78fb1748cf58504d3c492e57c64f1efe319a541e983840e0",
       "requiredPermissions": [
         "reservations:update"
       ],

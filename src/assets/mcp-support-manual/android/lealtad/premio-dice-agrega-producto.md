@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.70
 sourceRepo: avoqado-android
-sourceRef: 8ab4fe2e2803aa7428db19e3e42c9585cffa0434
+sourceRef: d6be70388216d16ade58f680c7bd53ab8da66ce6
 deviceTested: 2026-12-15
 keywords:
   - me regaló otra cosa
@@ -64,4 +64,4 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 - *Tarjeta de regalo* con premio combo: la tarjeta tiene que cubrir toda la venta. «El saldo no alcanza. El premio combo se cobra en un solo pago: usa otra forma de pago.» o «El saldo alcanza para la venta, pero no para la propina. …»: no se cobró nada; usa otra forma de pago, o toca *Cobrar* otra vez y elige sin propina. «El total cambió. Toca «Cobrar» otra vez.»: cambió un precio o el premio; tampoco se cobró. «No se cobró y el premio sigue en el carrito: cobra otra vez.»: se perdió la conexión a medio cobro y el saldo quedó igual.
 - *Ya pagó de otra forma* con premio combo: si sale «El total ya no es $X y el pago que ya hizo el cliente todavía no se registra. …», algo de la venta cambió mientras el cliente pagaba (casi siempre el precio de un producto, y el aviso dice cuál). No se guardó nada y el premio sigue en la venta: toca *Cobrar* otra vez, revisa el total nuevo y registra el pago; con el cliente arregla sólo la diferencia.
 - Premio combo sin internet, o «No se pudo calcular el premio»: toca *Reintentar*, o *Cobrar sin el premio* y queda en la tarjeta del cliente.
-- Tarjeta rechazada con premio combo: *Reintentar* (o *Reintentar tarjeta*) cobra la misma venta; para efectivo, *Cancelar* (o *Cancelar venta*) y escanea la tarjeta del cliente otra vez (si nadie la cobra, se cancela sola). *Salir*: «El premio quedó en la venta sin confirmar: si no se cobró, regresa solo a la tarjeta del cliente.»
+- Tarjeta rechazada con premio combo: *Reintentar* (o *Reintentar tarjeta*) cobra la misma venta; para efectivo, *Volver al carrito* (antes de la 2.25.88, *Cancelar* o *Cancelar venta*) y escanea la tarjeta del cliente otra vez (si nadie la cobra, se cancela sola). *Salir*: «El premio quedó en la venta sin confirmar: si no se cobró, regresa solo a la tarjeta del cliente.»
