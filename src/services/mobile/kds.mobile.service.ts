@@ -99,6 +99,8 @@ export interface KdsOrderResponse {
   fallbackPrintedAt?: string | null
   /** 3.6: la mesa de la cuenta («8»), para que la cocina lea «Mesa 8» y no «En tienda». `null` = sin mesa. */
   tableNumber?: string | null
+  /** hz:15ec4b14:D25: la nota de la cuenta («alérgico a la nuez»), leída de la cuenta viva. `null` = sin nota. */
+  specialRequests?: string | null
   items: Array<{
     id: string
     productName: string
