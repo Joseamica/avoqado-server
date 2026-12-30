@@ -3759,7 +3759,7 @@ Avoqado Dashboard
         Ciudad de México, México
       </p>
       <p style="margin: 0 0 8px 0; font-size: 12px; color: #666;">
-        <sup>1</sup>Cuentas ya cobradas. No incluye las que siguen abiertas o pagadas a medias. Los reembolsos van sin la propina: ésa se resta en «Propinas».
+        <sup>1</sup>Cuentas ya cobradas. No incluye las que todavía deben algo. Los reembolsos van sin la propina: ésa se resta en «Propinas».
       </p>
       <p style="margin: 0 0 24px 0; font-size: 12px; color: #666;">
         <sup>2</sup>Incluye tarifas de procesamiento de Avoqado y tarifas de cualquier tercero (p.ej. tarifas de envío)
