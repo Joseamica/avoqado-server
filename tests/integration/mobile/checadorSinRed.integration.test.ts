@@ -832,7 +832,11 @@ describe('lo que el SERVIDOR no acepta', () => {
       data: { staffId, venueId, clockInTime: a(20), clockOutTime: a(26), status: 'CLOCKED_OUT', totalHours: 6 },
     })
     const r = await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: a(25) })
-    expect([r.status, r.body.code, r.body.details]).toEqual([409, 'YA_TIENE_SALIDA', { clockOutTime: a(26).toISOString() }])
+    expect([r.status, r.body.code, r.body.details]).toEqual([
+      409,
+      'YA_TIENE_SALIDA',
+      { timeEntryId: e.id, clockOutTime: a(26).toISOString() },
+    ])
   })
 
   it('Opus #2: la Entrada tocada segundos después de una Salida por error entra, aunque la Salida haya tardado en llegar', async () => {
@@ -1213,6 +1217,14 @@ describe('desde la terminal de cobro', () => {
     await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: a(8) })
     const cerrada = await registrar(toque)
     expect([cerrada.status, cerrada.body.repetida, cerrada.body.yaTerminada]).toEqual([200, true, true])
+  })
+
+  it('Codex código r3 #5: YA_TIENE_SALIDA dice de qué turno habla aunque la salida sólo nombre la llave de su entrada', async () => {
+    const llaveEntrada = randomUUID()
+    const { timeEntryId } = (await registrar({ tipo: 'ENTRADA', llave: llaveEntrada, firma: deLaTerminal, hora: a(0) })).body
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada, hora: a(8) }) // en la tablet
+    const otra = await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada, hora: a(9) })
+    expect([otra.status, otra.body.code, otra.body.details.timeEntryId]).toEqual([409, 'YA_TIENE_SALIDA', timeEntryId])
   })
 
   it('la entrada del día siguiente entra aunque nadie haya marcado la salida de ayer', async () => {

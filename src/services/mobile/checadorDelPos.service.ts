@@ -292,7 +292,7 @@ async function registrarRegreso(
       // Las horas que el gerente ya revisó no se mueven solas, ni las de un turno de otro día: queda «por revisar» en la caja y en la bitácora.
       const revisado = e.editedBy !== null || e.validationStatus !== 'PENDING'
       const deOtroDia = e.autoClockOut && cierre && hora > limiteDeUnCierre(e.clockInTime, e.venue.timezone, cierre, e.limiteOlvidada)
-      if (cierre && (revisado || deOtroDia)) throw yaTieneSalida(cierre)
+      if (cierre && (revisado || deOtroDia)) throw yaTieneSalida(e)
       const corte = { endTime: fin, llaveFin: llave, horaDelAparato: delAparato }
       await guardarEnLaChecada(
         tx,

@@ -74,12 +74,9 @@ function enLaZona(d: Date, zona: string) {
 /** Codex C5: la misma llave sólo devuelve lo hecho si es la MISMA checada (sucursal y, en la salida, la entrada nombrada). */
 export const llaveReusada = () => new ConflictError('Esta llave ya se usó en otra checada.', 'LLAVE_REUSADA')
 
-export const yaTieneSalida = (clockOutTime: Date | null) =>
-  new ConflictError(
-    'Esta entrada ya tiene salida.',
-    'YA_TIENE_SALIDA',
-    clockOutTime ? { clockOutTime: clockOutTime.toISOString() } : undefined,
-  )
+/** Dice de qué turno habla: una salida puede traer sólo la llave de su entrada (hz:47a60776:D2). */
+export const yaTieneSalida = (e: { id: string; clockOutTime: Date | null }) =>
+  new ConflictError('Esta entrada ya tiene salida.', 'YA_TIENE_SALIDA', { timeEntryId: e.id, clockOutTime: e.clockOutTime?.toISOString() })
 
 /**
  * La entrada de la que habla una salida del POS que no la nombra: la última de la persona en ESA sucursal que ya había empezado
@@ -323,7 +320,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       // En el POS, igual con el cierre del sistema que ya aprobó: sus horas no se mueven solas (Codex c5 #1).
       const revisadaPorElGerente = corregidaPorElGerente || (!!delPos && e.autoClockOut && e.validationStatus !== 'PENDING')
       if (cierreAutomatico && !e.autoClockOut && !corregidaPorElGerente) {
-        throw yaTieneSalida(e.clockOutTime)
+        throw yaTieneSalida(e)
       }
 
       // Regla 3 de «salida olvidada»: una salida cuya hora cae DESPUÉS del día de su turno ya no reemplaza un cierre
@@ -339,7 +336,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
         cierreAutomatico && zonaDelTurno ? limiteDeUnCierre(e.clockInTime, zonaDelTurno, cierreAutomatico, e.limiteOlvidada) : null
       if (cierreAutomatico && limite && (hora > limite || revisadaPorElGerente)) {
         // Otra salida tardía ya quedó anotada en este turno: ésta no es la misma (la misma volvió arriba, por su llave).
-        if (e.llaveSalida) throw yaTieneSalida(e.clockOutTime)
+        if (e.llaveSalida) throw yaTieneSalida(e)
         const anotacion = revisadaPorElGerente
           ? `Salida ${deDonde} de las ${enLaZona(hora, zonaDelTurno!)}: llegó después de que el gerente ${corregidaPorElGerente ? 'corrigió la salida' : 'revisó el turno'} y no se usó.`
           : `Salida ${deDonde} de las ${enLaZona(hora, zonaDelTurno!)}: llegó después del día del turno y no se usó. Revisa la hora real.`
