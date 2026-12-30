@@ -280,18 +280,7 @@ async function registrarDescanso(
     }
     const timeEntryId = (r.turno ?? (sinEsperar ? null : r.ultimo))?.id
     if (!timeEntryId && !sinEsperar) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
-    // Para que la caja no la siga enseñando en descanso: si el que inicia ya terminó en otro aparato, y cuál terminó este regreso, que ella pudo
-    // no saberlo al tocarlo (se nombra como en `identify`).
-    const suyo = await tx.timeEntryBreak.findUnique({
-      where: tipo === 'INICIO_DESCANSO' ? { llaveInicio: llave } : { llaveFin: llave },
-      select: { id: true, llaveInicio: true, endTime: true },
-    })
-    return {
-      ...(timeEntryId ? { timeEntryId } : { guardado: true }),
-      ...(suyo?.endTime && (tipo === 'INICIO_DESCANSO' ? { yaTerminada: true } : { descanso: suyo.llaveInicio ?? suyo.id })),
-      repetida: r.repetida,
-      hora: r.hora.toISOString(),
-    }
+    return { ...(timeEntryId ? { timeEntryId } : { guardado: true }), repetida: r.repetida, hora: r.hora.toISOString() }
   })
   anotarCierres(cerradas)
   return resultado

@@ -918,12 +918,12 @@ describe('iniciar un descanso sin internet', () => {
     expect(mal).toEqual([])
   })
 
-  it('al subir un inicio dice si ya había regresado en otro aparato, también al repetirlo (Codex, código r1 #5)', async () => {
+  it('al subir un inicio dice si sigue en ese descanso o ya había regresado en otro aparato, también al repetirlo (Codex, código r1 #5)', async () => {
     await turno({ clockInTime: alas(9) })
     const [uno, dos] = [inicia(alas(12)), inicia(alas(16))]
     await registrar(regresa(alas(12, 30), uno.llave))
-    const dicho = async (x: ReturnType<typeof inicia>) => (await registrar(x)).body.yaTerminada
-    expect([await dicho(uno), await dicho(uno), await dicho(dos), await dicho(dos)]).toEqual([true, true, undefined, undefined])
+    const dicho = async (x: ReturnType<typeof inicia>) => (await registrar(x)).body.ahora.turno.descanso
+    expect([await dicho(uno), await dicho(uno), await dicho(dos), await dicho(dos)]).toEqual([null, null, dos.llave, dos.llave])
   })
 
   it('las horas cuentan todos sus descansos, sean los que sean (Codex, código r1 #8)', async () => {
@@ -1088,15 +1088,19 @@ describe('iniciar un descanso sin internet', () => {
     })
   })
 
-  it('al subir un regreso dice cuál descanso terminó, también al repetirlo (Codex, código r3 #2)', async () => {
+  it('al subir un regreso que no nombra ninguno dice en cuál sigue, si sigue (Codex, código r3 #2)', async () => {
     const e = await turno({ clockInTime: alas(9) })
     const viejo = await prisma.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: alas(10) } })
     const uno = inicia(alas(12))
     const [deViejo, sinSaberCual, deNada] = [regresa(alas(10, 30)), regresa(alas(12, 30)), regresa(alas(12, 40))]
-    const dicho = async (x: ReturnType<typeof regresa>) => (await registrar(x)).body.descanso
-    expect([await dicho(deViejo), await dicho(deViejo)]).toEqual([viejo.id, viejo.id])
-    await registrar(uno)
-    expect([await dicho(sinSaberCual), await dicho(sinSaberCual), await dicho(deNada)]).toEqual([uno.llave, uno.llave, undefined])
+    const dicho = async (x: Parameters<typeof registrar>[0]) => (await registrar(x)).body.ahora.turno.descanso
+    expect((await identificar()).body.currentEntry.activeBreak.id).toBe(viejo.id)
+    expect([await dicho(deViejo), await dicho(deViejo)]).toEqual([null, null])
+    expect(await dicho(uno)).toBe(uno.llave)
+    expect([await dicho(sinSaberCual), await dicho(sinSaberCual), await dicho(deNada)]).toEqual([null, null, null])
+    // Uno de antes, que sube tarde, no la saca del que sigue.
+    const dos = inicia(alas(15))
+    expect([await dicho(dos), await dicho(regresa(alas(12, 20)))]).toEqual([dos.llave, dos.llave])
   })
 
   it('la llave de otra persona o de otra sucursal no se usa', async () => {
