@@ -13,6 +13,7 @@ import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { veContacto } from '../contactoOculto'
 import { siSeRepite } from '../loQueSeVio'
 import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
@@ -207,7 +208,12 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
         return text({ found: false, error: 'Dime los últimos 4 caracteres del código, o el nombre, teléfono o correo del cliente.' })
       const timezone = await getVenueTimezone(venueId)
       const dia = (instante: string | null) => (instante ? formatInVenueTimezone(new Date(instante), timezone, 'yyyy-MM-dd') : null)
-      const pagina = await listGiftCards(venueId, { last4, search: customer, pageSize: MAX_COINCIDENCIAS })
+      const pagina = await listGiftCards(venueId, {
+        last4,
+        search: customer,
+        pageSize: MAX_COINCIDENCIAS,
+        ...(veContacto(guard, venueId) ? {} : { sinContacto: true }),
+      })
       const ahora = Date.now()
       if (pagina.total === 0) return text({ found: false, error: 'No encontré tarjetas de regalo con esos datos en este negocio.' })
       return text({

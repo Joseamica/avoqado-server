@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express'
 import type { ExportRun } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError, { BadRequestError } from '@/errors/AppError'
+import { veElContacto } from '@/middlewares/veElContacto'
 import { resolveRequestVenueId, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
 import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
 import { exportRunService } from '@/services/exports/exportRun.service'
@@ -47,8 +48,13 @@ async function responderPedido(
   i: { formato: 'csv' | 'xlsx'; columnas: string[]; filtrosCrudos: unknown; forzarSegundoPlano?: boolean },
 ): Promise<void> {
   const { venueId, staffId } = ctx(req)
-  const filtros = exp.parsearFiltros(i.filtrosCrudos) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
-  const bloqueo = await exp.autorizar({ venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext) }, filtros)
+  const veContacto = await veElContacto(req)
+  // Lo que diga la petición de `sinContacto` se pisa: manda el permiso de quien pide (o de quien reintenta).
+  const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
+  const bloqueo = await exp.autorizar(
+    { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto },
+    filtros,
+  )
   if (bloqueo) {
     res.status(bloqueo.status).json(bloqueo.body)
     return
@@ -166,7 +172,7 @@ export async function descargarExporte(req: Request, res: Response, next: NextFu
     if (!exp) throw new AppError('Exporte no encontrado', 404, true, 'EXPORT_KIND_DESCONOCIDO')
     const { venueId, staffId } = ctx(req)
     const bloqueo = await exp.autorizar(
-      { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext) },
+      { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto: await veElContacto(req) },
       exp.parsearFiltros(run.params),
     )
     if (bloqueo) {

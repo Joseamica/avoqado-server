@@ -279,8 +279,18 @@ describe('REGRESIÓN — lo que no cambia', () => {
 
     await denyOrder(req({ reason: 'TOO_BUSY' }), r as any, jest.fn())
 
-    expect(mockRechazar).toHaveBeenCalledWith('venue1', 'order1', 'TOO_BUSY', 'staff1')
+    expect(mockRechazar).toHaveBeenCalledWith('venue1', 'order1', 'TOO_BUSY', 'staff1', false)
     expect(r.json).toHaveBeenCalledWith({ ok: true, outcome: 'CANCELLED' })
+  })
+
+  it.each([
+    [true, true],
+    ['true', false],
+    [undefined, false],
+  ])('🔴 cancelar uno ya aceptado sólo con `cancelAccepted: true` (%p ⇒ %p)', async (cancelAccepted, esperado) => {
+    mockRechazar.mockResolvedValue({ outcome: 'CANCELLED' })
+    await denyOrder(req({ reason: 'OTHER', cancelAccepted }), res() as any, jest.fn())
+    expect(mockRechazar).toHaveBeenLastCalledWith('venue1', 'order1', 'OTHER', 'staff1', esperado)
   })
 
   it('el plazo vencido sigue siendo un 409 con el código del servicio, y su texto de siempre', async () => {

@@ -13,7 +13,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
-import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes } from '@/services/shared/customerSearch'
+import { condicionSqlDeBusqueda, interpretarBusquedaDeClientes, type CustomerSearch } from '@/services/shared/customerSearch'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 // ==========================================
@@ -79,11 +79,20 @@ async function conDescuentoDelCliente(
  */
 async function idsConEseTelefono(venueId: string, texto: string, limit: number): Promise<string[] | null> {
   const busqueda = interpretarBusquedaDeClientes(texto)
-  if (busqueda?.kind !== 'PHONE') return null
+  return busqueda?.kind === 'PHONE' ? losPrimeros(venueId, busqueda, limit) : null
+}
+
+async function losPrimeros(venueId: string, busqueda: CustomerSearch, limit: number): Promise<string[]> {
   const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
     WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}
     ORDER BY "totalVisits" DESC, "lastVisitAt" DESC NULLS FIRST, "id" DESC LIMIT ${limit}`
   return filas.map(f => f.id)
+}
+
+/** Los ids de una búsqueda de quien no ve el contacto (hz:e255fb63:D1); `clases` = las que admite esa caja de búsqueda. */
+async function idsSinContacto(venueId: string, texto: string, limit: number, clases?: CustomerSearch['kind'][]): Promise<string[]> {
+  const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
+  return busqueda && (!clases || clases.includes(busqueda.kind)) ? losPrimeros(venueId, busqueda, limit) : []
 }
 
 /**
@@ -94,12 +103,19 @@ async function idsConEseTelefono(venueId: string, texto: string, limit: number):
  * @param phone - Phone number (partial match supported)
  * @param limit - Max results (default 5 for quick display)
  */
-export async function findCustomerByPhone(venueId: string, phone: string, limit: number = 5): Promise<CustomerSearchResult[]> {
+export async function findCustomerByPhone(
+  venueId: string,
+  phone: string,
+  limit: number = 5,
+  sinContacto = false,
+): Promise<CustomerSearchResult[]> {
   logger.debug(`🔍 TPV Customer search by phone: ${phone}`, { venueId })
 
   // Normalize phone: remove spaces, dashes, parentheses
   const normalizedPhone = phone.replace(/[\s\-()]/g, '')
-  const ids = await idsConEseTelefono(venueId, phone, limit)
+  const ids = sinContacto
+    ? await idsSinContacto(venueId, phone, limit, ['TELEFONO_COMPLETO', 'TERMINACION'])
+    : await idsConEseTelefono(venueId, phone, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
@@ -147,17 +163,21 @@ export async function findCustomerByPhone(venueId: string, phone: string, limit:
  * @param email - Email address (partial match supported)
  * @param limit - Max results (default 5)
  */
-export async function findCustomerByEmail(venueId: string, email: string, limit: number = 5): Promise<CustomerSearchResult[]> {
+export async function findCustomerByEmail(
+  venueId: string,
+  email: string,
+  limit: number = 5,
+  sinContacto = false,
+): Promise<CustomerSearchResult[]> {
   logger.debug(`🔍 TPV Customer search by email: ${email}`, { venueId })
 
   const customers = await prisma.customer.findMany({
     where: {
       venueId,
       active: true,
-      email: {
-        contains: email,
-        mode: 'insensitive',
-      },
+      ...(sinContacto
+        ? { id: { in: await idsSinContacto(venueId, email, limit, ['CORREO_COMPLETO']) } }
+        : { email: { contains: email, mode: 'insensitive' as const } }),
     },
     take: limit,
     orderBy: [{ totalVisits: 'desc' }, { lastVisitAt: 'desc' }],
@@ -200,7 +220,12 @@ export async function findCustomerByEmail(venueId: string, email: string, limit:
  * @param query - Search query (searches firstName, lastName, email, phone)
  * @param limit - Max results (default 10)
  */
-export async function searchCustomers(venueId: string, query: string, limit: number = 10): Promise<CustomerSearchResult[]> {
+export async function searchCustomers(
+  venueId: string,
+  query: string,
+  limit: number = 10,
+  sinContacto = false,
+): Promise<CustomerSearchResult[]> {
   logger.debug(`🔍 TPV Customer general search: ${query}`, { venueId })
 
   if (!query || query.trim().length < 2) {
@@ -208,16 +233,20 @@ export async function searchCustomers(venueId: string, query: string, limit: num
   }
 
   const searchTerm = query.trim()
-  const ids = await idsConEseTelefono(venueId, searchTerm, limit)
+  const ids = sinContacto ? await idsSinContacto(venueId, searchTerm, limit) : await idsConEseTelefono(venueId, searchTerm, limit)
 
   const customers = await prisma.customer.findMany({
     where: {
       venueId,
       active: true,
       OR: [
-        { firstName: { contains: searchTerm, mode: 'insensitive' } },
-        { lastName: { contains: searchTerm, mode: 'insensitive' } },
-        { email: { contains: searchTerm, mode: 'insensitive' } },
+        ...(sinContacto
+          ? []
+          : [
+              { firstName: { contains: searchTerm, mode: 'insensitive' as const } },
+              { lastName: { contains: searchTerm, mode: 'insensitive' as const } },
+              { email: { contains: searchTerm, mode: 'insensitive' as const } },
+            ]),
         ids ? { id: { in: ids } } : { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
       ],
     },

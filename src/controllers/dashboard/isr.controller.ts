@@ -39,7 +39,7 @@ export async function getProfitCoefficientController(
 
 /** PUT /accounting/isr-coefficient — guarda el coeficiente (y la PTU pagada, en centavos) «desde» `period`. */
 export async function setProfitCoefficientController(
-  req: Request<{ venueId: string }, {}, { period: string; coeficiente: number; ptuPagadaCents?: number }>,
+  req: Request<{ venueId: string }, {}, { period: string; coeficiente?: number; ptuPagadaCents?: number }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {

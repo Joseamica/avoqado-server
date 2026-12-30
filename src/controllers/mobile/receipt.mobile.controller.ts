@@ -12,6 +12,7 @@ import * as receiptService from '../../services/dashboard/receipt.dashboard.serv
 import { reciboCanonicoDelPago } from '../../services/shared/reciboCanonico'
 import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
 import { sendReceiptWhatsApp } from '../../services/whatsapp.service'
+import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import logger from '@/config/logger'
 
 /**
@@ -52,14 +53,15 @@ async function findOrCreateReceipt(venueId: string, receiptAccessKey?: string, p
  * POST /venues/:venueId/receipts/send-email
  * Send a digital receipt via email.
  *
- * Body: { receiptAccessKey?: string, paymentId?: string, email: string }
+ * Body: { receiptAccessKey?: string, paymentId?: string, email?: string, recipientCustomerId?: string }
  */
 export async function sendReceiptEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const { receiptAccessKey, paymentId, email } = req.body
+    const { receiptAccessKey, paymentId, recipientCustomerId } = req.body
+    let { email } = req.body
 
-    if ((!receiptAccessKey && !paymentId) || !email) {
+    if ((!receiptAccessKey && !paymentId) || (!email && !recipientCustomerId)) {
       res.status(400).json({
         success: false,
         message: 'Se requiere (receiptAccessKey o paymentId) y email',
@@ -76,6 +78,8 @@ export async function sendReceiptEmail(req: Request, res: Response, next: NextFu
       })
       return
     }
+
+    email = email || (await contactoParaElRecibo(venueId, recipientCustomerId, 'email'))
 
     // Update recipient email
     await prisma.digitalReceipt.update({
@@ -104,14 +108,15 @@ export async function sendReceiptEmail(req: Request, res: Response, next: NextFu
  * POST /venues/:venueId/receipts/send-whatsapp
  * Send a digital receipt via WhatsApp Business API.
  *
- * Body: { receiptAccessKey?: string, paymentId?: string, phone: string }
+ * Body: { receiptAccessKey?: string, paymentId?: string, phone?: string, recipientCustomerId?: string }
  */
 export async function sendReceiptWhatsapp(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const { receiptAccessKey, paymentId, phone } = req.body
+    const { receiptAccessKey, paymentId, recipientCustomerId } = req.body
+    let { phone } = req.body
 
-    if ((!receiptAccessKey && !paymentId) || !phone) {
+    if ((!receiptAccessKey && !paymentId) || (!phone && !recipientCustomerId)) {
       res.status(400).json({
         success: false,
         message: 'Se requiere (receiptAccessKey o paymentId) y phone',
@@ -128,6 +133,8 @@ export async function sendReceiptWhatsapp(req: Request, res: Response, next: Nex
       })
       return
     }
+
+    phone = phone || (await contactoParaElRecibo(venueId, recipientCustomerId, 'phone'))
 
     // Extract data from snapshot for WhatsApp message
     const dataSnapshot = receipt.dataSnapshot as any

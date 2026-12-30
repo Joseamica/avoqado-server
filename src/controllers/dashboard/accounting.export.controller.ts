@@ -154,6 +154,8 @@ export async function exportExpenses(
       { id: 'excise', label: 'IEPS', value: r => pesosFromCents(r.iepsCents) },
       { id: 'incomeTaxWithheld', label: 'ISR retenido', value: r => pesosFromCents(r.isrRetenidoCents) },
       { id: 'vatWithheld', label: 'IVA retenido', value: r => pesosFromCents(r.ivaRetenidoCents) },
+      { id: 'localTaxes', label: 'Impuestos locales', value: r => pesosFromCents(r.impuestosLocalesCents) },
+      { id: 'localTaxesWithheld', label: 'Retenciones locales', value: r => pesosFromCents(r.retencionesLocalesCents) },
       { id: 'total', label: 'Total', value: r => pesosFromCents(r.totalCents) },
       { id: 'paidAmount', label: 'Pagado', value: r => pesosFromCents(r.paidCents) },
       { id: 'paymentStatus', label: 'Estado de pago', value: r => PAYMENT_STATUS_LABEL[r.paymentStatus] ?? r.paymentStatus ?? '' },

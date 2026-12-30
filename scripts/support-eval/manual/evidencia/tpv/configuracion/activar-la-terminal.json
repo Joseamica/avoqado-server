@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/configuracion/activar-la-terminal",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365",
+  "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee",
   "version": "2.25.4",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1392,
+      "linea": 1393,
       "cita": "is ActivationState.AlreadyActivated -> if (viewModel.hayQueReabrir) {"
     },
     {
@@ -131,6 +131,11 @@
       "ruta": "Si sale «Hay algo pendiente de la sucursal anterior»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
       "linea": 108
+    },
+    {
+      "ruta": "Si termina en «si en una hora dice lo mismo.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 141
     }
   ],
   "aparato": {

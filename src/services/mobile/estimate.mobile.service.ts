@@ -14,7 +14,15 @@ import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { decimalBind } from '../dashboard/listSummary.shared'
-import { escaparLike, plegarTexto, SEARCH_PREFILTER_CAP, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
+import {
+  escaparLike,
+  interpretarBusquedaDeClientes,
+  plegarTexto,
+  SEARCH_PREFILTER_CAP,
+  sqlDeContactoCompleto,
+  sqlNombreSinContacto,
+  TABLA_DE_PLEGADO_SQL,
+} from '../shared/customerSearch'
 
 // ============================================================================
 // TYPES
@@ -25,6 +33,8 @@ export interface ListEstimateFilters {
   dateFrom?: string
   dateTo?: string
   search?: string
+  /** Quien busca no ve teléfonos ni correos: el correo sólo se encuentra completo (hz:e255fb63:D1). */
+  sinContacto?: boolean
 }
 
 interface CreateEstimateItem {
@@ -55,15 +65,21 @@ const plegada = (columna: Prisma.Sql) =>
   Prisma.sql`translate(lower(coalesce(${columna}, '')), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
 
 /** Folio, cliente, correo, notas o importe, sin fijarse en mayúsculas ni acentos, como Clientes. `null` = no se busca nada. */
-function condicionDeBusqueda(search: string): Prisma.Sql | null {
+function condicionDeBusqueda(search: string, sinContacto = false): Prisma.Sql | null {
   const texto = search.split('\u0000').join('').trim().slice(0, 100) // Postgres no acepta el byte nulo
   if (!texto) return null
   const patron = `%${escaparLike(plegarTexto(texto))}%`
-  const campos = [Prisma.sql`"estimateNumber"`, Prisma.sql`"customerName"`, Prisma.sql`"customerEmail"`, Prisma.sql`"notes"`]
+  const nombre = Prisma.sql`"customerName"`
+  const correo = Prisma.sql`"customerEmail"`
+  const campos = [Prisma.sql`"estimateNumber"`, sinContacto ? sqlNombreSinContacto(nombre) : nombre, Prisma.sql`"notes"`]
+  if (!sinContacto) campos.push(correo)
+  const busqueda = interpretarBusquedaDeClientes(search, { sinContacto })
+  const correoCompleto = busqueda && sqlDeContactoCompleto(busqueda, { correo })
   const total = rangoDelImporte(texto)
   return Prisma.join(
     [
       ...campos.map(campo => Prisma.sql`${plegada(campo)} LIKE ${patron} ESCAPE '!'`),
+      ...(correoCompleto ? [correoCompleto] : []),
       ...(total ? [Prisma.sql`("total" >= ${decimalBind(total.gte)} AND "total" < ${decimalBind(total.lt)})`] : []),
     ],
     ' OR ',
@@ -100,7 +116,7 @@ export async function listEstimates(venueId: string, page: number, pageSize: num
     if (filters?.dateTo) where.createdAt.lte = new Date(filters.dateTo + 'T23:59:59.999Z')
   }
 
-  const buscado = filters?.search ? condicionDeBusqueda(filters.search) : null
+  const buscado = filters?.search ? condicionDeBusqueda(filters.search, filters.sinContacto) : null
   if (buscado) {
     // ponytail: hasta los 5000 más nuevos que coincidan, el mismo tope que Clientes; si un negocio lo pasa, contar y paginar en SQL.
     const hallados = await prisma.$queryRaw<Array<{ id: string }>>`

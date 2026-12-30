@@ -22,6 +22,8 @@ import { SecurityAuditLoggerService } from './security-audit-logger.service'
 import { SecurityResponseService, SecurityViolationType } from './security-response.service'
 import { tokenBudgetService, TokenQueryType } from './token-budget.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '@/services/access/access.service'
+import { esContacto } from '@/lib/contactoDelCliente'
+import { personaVeElContacto } from '@/services/customers/contactoOculto'
 import { CreateProductSchema } from '@/schemas/dashboard/menu.schema'
 import * as productService from './product.dashboard.service'
 import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
@@ -1306,6 +1308,7 @@ The user wants to see a chart visualization. To generate meaningful charts:
     venueId: string,
     userQuestion?: string,
     userRole?: UserRole,
+    userId?: string,
   ): Promise<{ result: any; metadata: any }> {
     const startTime = Date.now()
 
@@ -1335,6 +1338,12 @@ The user wants to see a chart visualization. To generate meaningful charts:
         if (pattern.test(normalizedQuery)) {
           throw new Error('Query contains potentially unsafe patterns')
         }
+      }
+
+      // hz:e255fb63:D1: sin «Ver teléfono y correo del cliente» ni se filtra por ellos ni se piden en pedazos: adivinarlos sería leerlos.
+      const sinContacto = !(await personaVeElContacto(userId, venueId))
+      if (sinContacto && /phone|email/i.test(sqlQuery)) {
+        throw new Error('Tu puesto no puede ver el teléfono ni el correo de los clientes')
       }
 
       const uuidRegex = /'([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})'/gi
@@ -1477,6 +1486,13 @@ The user wants to see a chart visualization. To generate meaningful charts:
 
           result = piiDetectionResult.redactedData
         }
+      }
+
+      // El filtro de arriba no corre para ADMIN ni reconoce «55 1234 5678»; aquí manda el permiso.
+      if (sinContacto && Array.isArray(result)) {
+        result = result.map(fila =>
+          Object.fromEntries(Object.entries(fila).map(([k, v]) => [k, typeof v === 'string' && esContacto(v) ? '(oculto)' : v])),
+        )
       }
 
       // Layer 3: Semantic Validation (WARNINGS ONLY - not blocking)
@@ -3174,7 +3190,7 @@ Ejemplos de respuestas CORRECTAS:
           }
 
           // Execute SQL (with 3-layer validation + security)
-          execution = await this.executeSafeQuery(generatedSql.sql, query.venueId, query.message, userRole)
+          execution = await this.executeSafeQuery(generatedSql.sql, query.venueId, query.message, userRole, query.userId)
 
           // Success! Break out of retry loop
           logger.info(`✅ SQL generation & execution succeeded on attempt ${attemptCount}`, {
@@ -9469,15 +9485,15 @@ ${JSON.stringify(input, null, 2)}
 
       // Execute all 3 SQLs (parallel with security)
       const executionPromises = [
-        this.executeSafeQuery(sql1Result.sql, query.venueId, query.message, query.userRole).catch(err => ({
+        this.executeSafeQuery(sql1Result.sql, query.venueId, query.message, query.userRole, query.userId).catch(err => ({
           error: err.message,
           result: null,
         })),
-        this.executeSafeQuery(sql2Result.sql, query.venueId, query.message, query.userRole).catch(err => ({
+        this.executeSafeQuery(sql2Result.sql, query.venueId, query.message, query.userRole, query.userId).catch(err => ({
           error: err.message,
           result: null,
         })),
-        this.executeSafeQuery(sql3Result.sql, query.venueId, query.message, query.userRole).catch(err => ({
+        this.executeSafeQuery(sql3Result.sql, query.venueId, query.message, query.userRole, query.userId).catch(err => ({
           error: err.message,
           result: null,
         })),

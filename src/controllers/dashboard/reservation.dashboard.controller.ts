@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
+import { conContactoDeLaFicha } from '@/services/customers/contactoDeLaFicha'
+import { veElContacto } from '@/middlewares/veElContacto'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import {
   cobradoSoloLoQueFaltaba,
@@ -116,7 +118,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
 
     const reservation = await reservationService.createReservation(
       venueId,
-      reservationInput,
+      (await veElContacto(req)) ? reservationInput : await conContactoDeLaFicha(venueId, reservationInput),
       {
         writeOrigin: 'DASHBOARD',
         ...(windowSemantics === 'base' ? { windowSemantics } : {}),

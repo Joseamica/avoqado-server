@@ -2,6 +2,7 @@ import { StaffRole } from '@prisma/client'
 import { Server } from 'socket.io'
 import { v4 as uuidv4 } from 'uuid'
 import logger from '../../../config/logger'
+import { contactoSePuedeOcultar, taparContacto } from '@/lib/contactoDelCliente'
 import {
   BroadcastOptions,
   CardReaderStatusPayload,
@@ -1044,7 +1045,8 @@ export class BroadcastingService {
       enriched.venueId = venueId
     }
 
-    return enriched
+    // Un aviso le llega igual a todo el cuarto: nunca lleva el contacto de un cliente. Quien sí lo ve lo lee por su ruta (hz:e255fb63:D1).
+    return contactoSePuedeOcultar() ? taparContacto(enriched) : enriched
   }
 
   private sanitizeOptions(options: BroadcastOptions): any {
