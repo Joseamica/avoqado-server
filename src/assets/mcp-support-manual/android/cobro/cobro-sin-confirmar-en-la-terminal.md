@@ -25,6 +25,10 @@ keywords:
   - revisando el cobro anterior
   - carrito guardado ya cobrado
   - no me deja restaurar el carrito
+  - revisa la terminal
+  - cobrar de todas formas
+  - una venta se cobró dos veces
+  - se cobró con tarjeta y en efectivo
 ---
 
 ## Antes de empezar
@@ -42,6 +46,9 @@ Si la terminal no contesta, espera sin cobrar de otra forma: la tablet deja de e
 
 ## Problemas frecuentes
 
+- Desde la versión siguiente a la 2.25.87, si nadie contestó por la tarjeta sale *Revisa la terminal* con «Este cobro quedó sin confirmar. Si la terminal dice que se aprobó, no lo cobres otra vez.»: mira la terminal antes de tocar *Reintentar*. Si ahí dice que se aprobó, o arriba sale «Cobro aprobado de … por subir: no lo cobres otra vez», la tarjeta sí pasó y se registra sola al volver la conexión. En versiones anteriores decía «No se confirmó el cobro en 30 s…».
+- Si al tocar *Cobrar* sale la ventana *Revisa la terminal* con «La tarjeta de … de esta venta quedó sin confirmar. Si la terminal dice que se aprobó, no la cobres otra vez.», la tablet todavía no sabe si esa tarjeta pasó: mira la terminal. Si no se aprobó, toca *Cobrar de todas formas*; la ✕ te regresa al carrito sin cobrar.
+- Si la venta se cobró otra vez y la tarjeta sí había pasado, al dueño y a los gerentes les llega el aviso «Una venta se cobró dos veces», que dice los dos cobros con su folio: si el cliente pagó las dos veces, hagan el reembolso del segundo.
 - Si sale un aviso que termina en «Puedes volver a cobrar. Si el banco lo aprueba tarde, se registra solo y te avisamos.», la tarjeta no se cobró: toca *Reintentar* para mandar el cobro otra vez.
 - Si la terminal dice aprobado y pasan varios minutos sin que se registre, no lo cobres otra vez: una persona de soporte tiene que revisarlo.
 - Si aparece *Cancelar la venta* y ya no la vas a cobrar, tócalo: pide cancelar el cobro y, si la venta se creó en ese cobro, también la venta, lo que pide además el permiso de cancelar ventas sin cobrar. Puede quedar pendiente o resultar cobrado: no la cobres otra vez mientras no conste, y si queda pendiente, una persona tiene que revisarla. Si consta que no se cobró, una mesa o una cuenta que ya existía sigue abierta; si la terminal sí cobró, ese cobro se queda en la cuenta.
