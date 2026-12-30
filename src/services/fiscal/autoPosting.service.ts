@@ -249,32 +249,46 @@ export function esPendienteDeRevisionContable(p: {
   return (p.order?.items ?? []).some(it => !!it.giftCardId)
 }
 
-/** hz:42319dbd:D2: de estas devoluciones, las de un cobro de Mercado Pago (devolución → cobro), y cuáles de esos cobros tienen su póliza de venta. */
-async function cobrosDeMercadoPagoEnElLibro(
+/**
+ * hz:42319dbd:D2: de estas devoluciones, las de un cobro de Mercado Pago (devolución → cobro), y de cuáles de esos cobros el libro cargó la
+ * comisión en `cuentaDeComisiones`. Se mira la línea y no sólo la póliza: si la cuenta asignada cambió, es de otro RFC o ya está inactiva,
+ * revertirla ahí inventaría utilidad o tumbaría la corrida (Codex r5).
+ */
+async function comisionesDeMercadoPagoEnElLibro(
   venueId: string,
   { organizationId, rfc }: { organizationId: string; rfc: string },
+  cuentaDeComisiones: string,
   processorDataDe: Map<string, unknown>,
-): Promise<{ cobroDe: Map<string, string>; enElLibro: Set<string> }> {
+): Promise<{ cobroDe: Map<string, string>; comisionCargada: Set<string> }> {
   const originales = [...processorDataDe].flatMap(([id, pd]) => {
     const original = (pd as { originalPaymentId?: unknown } | null)?.originalPaymentId
     return typeof original === 'string' ? [[id, original] as const] : []
   })
-  if (originales.length === 0) return { cobroDe: new Map(), enElLibro: new Set() }
+  if (originales.length === 0) return { cobroDe: new Map(), comisionCargada: new Set() }
   const deMp = await prisma.payment.findMany({
     where: { venueId, id: { in: originales.map(([, original]) => original) }, processor: 'mercadopago' },
     select: { id: true },
     take: originales.length,
     orderBy: { id: 'asc' },
   })
-  if (deMp.length === 0) return { cobroDe: new Map(), enElLibro: new Set() }
+  if (deMp.length === 0) return { cobroDe: new Map(), comisionCargada: new Set() }
   const polizas = await prisma.journalEntry.findMany({
-    where: { organizationId, rfc, status: 'POSTED', idempotencyKey: { in: deMp.map(c => `pay:${c.id}:v1`) } },
+    where: {
+      organizationId,
+      rfc,
+      status: 'POSTED',
+      idempotencyKey: { in: deMp.map(c => `pay:${c.id}:v1`) },
+      lines: { some: { ledgerAccountId: cuentaDeComisiones, debitCents: { gt: 0 }, ledgerAccount: { isActive: true } } },
+    },
     select: { sourceId: true },
     take: deMp.length,
     orderBy: { id: 'asc' },
   })
   const ids = new Set(deMp.map(c => c.id))
-  return { cobroDe: new Map(originales.filter(([, original]) => ids.has(original))), enElLibro: new Set(polizas.map(e => e.sourceId!)) }
+  return {
+    cobroDe: new Map(originales.filter(([, original]) => ids.has(original))),
+    comisionCargada: new Set(polizas.map(e => e.sourceId!)),
+  }
 }
 
 /**
@@ -412,7 +426,12 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
-    const { cobroDe, enElLibro } = await cobrosDeMercadoPagoEnElLibro(venueId, scope, processorDataDeAjustes)
+    const { cobroDe, comisionCargada } = await comisionesDeMercadoPagoEnElLibro(
+      venueId,
+      scope,
+      acct('PROCESSOR_FEE'),
+      processorDataDeAjustes,
+    )
 
     const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
     for (const p of eligible) {
@@ -462,10 +481,10 @@ export async function generatePoliciesForVenue(
         if (comision === 'SIN_CALCULAR') base.costoSinCalcular++
         continue
       }
-      // hz:42319dbd:D2: la comisión que regresó Mercado Pago sólo se revierte si el libro la había cargado con la venta. Si la venta no está
-      // (comercio excluido, mes cerrado sin ella), la póliza de la devolución sale sin comisión, como antes de D2.
+      // hz:42319dbd:D2: la comisión que regresó Mercado Pago sólo se revierte donde el libro la había cargado con la venta. Si no está ahí
+      // (comercio excluido, mes cerrado sin la venta, otra cuenta asignada), la póliza de la devolución sale sin comisión, como antes de D2.
       const cobroMp = cobroDe.get(p.id)
-      const sinComision = cobroMp !== undefined && !enElLibro.has(cobroMp)
+      const sinComision = cobroMp !== undefined && !comisionCargada.has(cobroMp)
       const built = isRefund
         ? buildRefundLines(
             sinComision ? { ...p, feeAmount: new Prisma.Decimal(0) } : p,
@@ -495,7 +514,7 @@ export async function generatePoliciesForVenue(
         { staffId: opts.actorStaffId ?? null },
       )
       base.posted++
-      if (!isRefund) enElLibro.add(p.id) // su devolución puede venir en esta misma página
+      if (!isRefund) comisionCargada.add(p.id) // su devolución puede venir en esta misma página
     }
 
     if (payments.length < pageSize) break
