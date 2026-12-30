@@ -50,6 +50,7 @@ import { conMiles } from '../../utils/conMiles'
 import { fechaDeLaOrden, relojDelNegocio, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
+import { productGroupInclude, soloLaVariante } from '@/services/product-variants/variantPayload'
 import { renderLabelsPdf, getUnitAbbreviation, unidadDelPrecio, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
 import {
@@ -3706,7 +3707,7 @@ export async function generateLabels(
       items: {
         include: {
           rawMaterial: true,
-          product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+          product: { include: { variantValues: productGroupInclude.variantValues } }, // renglón de mercancía de reventa: sin esto sale anónimo
         },
       },
     },
@@ -3733,6 +3734,7 @@ export async function generateLabels(
         // Un insumo no se vende: sin precio.
         price: item.product?.price?.toString() ?? null,
         unit: item.product ? unidadDelPrecio(item.product) : target.unit,
+        variantName: item.product && soloLaVariante(item.product),
         labelQuantity: configItem.quantity,
       }
     })

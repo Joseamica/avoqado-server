@@ -9,6 +9,7 @@ jest.mock('@/services/labels/labelPdfRenderer', () => ({
 import { Prisma } from '@prisma/client'
 import { renderLabelsPdf } from '@/services/labels/labelPdfRenderer'
 import { generateLabels } from '@/services/dashboard/purchaseOrder.service'
+import { generateProductLabels } from '@/services/dashboard/productLabel.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const d = (n: string) => new Prisma.Decimal(n)
@@ -36,4 +37,31 @@ it('🔴 mercancía con su precio de venta; insumo y producto sin precio, vacío
     ['Muestra', null, 'UNIT'],
     ['Harina', null, 'UNIT'],
   ])
+})
+
+it('🔴 desde la orden y desde Artículos, la etiqueta sabe qué talla y color es, en el orden de sus opciones (D14)', async () => {
+  const valor = (position: number, value: string) => ({ option: { name: 'x', position }, optionValue: { value, position: 0 } })
+  const playera = { id: 'p1', name: 'Playera · M · Azul', price: d('159'), soldByWeight: false, ...base }
+  const conTalla = { ...playera, variantValues: [valor(1, 'Azul'), valor(0, 'M')] }
+  const sinTalla = { ...playera, id: 'p2', name: 'Gorra', variantValues: [] }
+  const items = [
+    renglon('a', { product: conTalla }),
+    renglon('b', { product: sinTalla }),
+    renglon('c', { rawMaterial: { id: 'r1', name: 'Tela', ...base } }),
+  ]
+  const imprimir = jest.mocked(renderLabelsPdf)
+
+  imprimir.mockClear()
+  prismaMock.purchaseOrder.findUnique.mockResolvedValue({ id: 'po', items })
+  await generateLabels('v1', 'po', { items: items.map(i => ({ itemId: i.id, quantity: 1 })), details: {} } as never)
+  prismaMock.product.findMany.mockResolvedValue([conTalla, sinTalla])
+  await generateProductLabels('v1', { items: ['p1', 'p2'].map(productId => ({ productId, quantity: 1 })), details: {} } as never)
+
+  expect(imprimir.mock.calls.map(([e]) => e.map(x => x.variantName))).toEqual([
+    ['M · Azul', null, null],
+    ['M · Azul', null],
+  ])
+  // Lo que hace falta para saberlo se le pide a la base en los dos.
+  expect(prismaMock.purchaseOrder.findUnique.mock.lastCall![0].include.items.include.product.include.variantValues).toBeDefined()
+  expect(prismaMock.product.findMany.mock.lastCall![0].select.variantValues).toBeDefined()
 })
