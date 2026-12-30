@@ -8,9 +8,9 @@ const mockCorreo = jest.fn().mockResolvedValue(true)
 jest.mock('@/services/resend.service', () => ({ sendNotificationEmail: (...a: unknown[]) => mockCorreo(...(a as [])) }))
 
 // hz:15ec4b14:D11: la caja no dijo que volviera a cobrar esa venta (si lo dijo: `ventaCobradaDosVeces.integration.test.ts`).
-const mockYaSeAviso = jest.fn(async (_venueId: string, _tarjeta: string) => false)
+const mockOtroCobro = jest.fn(async (_venueId: string, _tarjeta: string) => 'NINGUNO')
 jest.mock('@/services/moneyCases/ventaCobradaDosVeces', () => ({
-  yaSeAvisoQueSeCobroDosVeces: (venueId: string, tarjeta: string) => mockYaSeAviso(venueId, tarjeta),
+  otroCobroDeEsaVenta: (venueId: string, tarjeta: string) => mockOtroCobro(venueId, tarjeta),
 }))
 
 import prisma from '@/utils/prismaClient'
@@ -94,9 +94,9 @@ describe('Codex S1 r1 #4 · «del mismo importe» es el mismo TOTAL (venta + pro
   it('si ya se avisó que esa venta se cobró dos veces, no manda además el general; si no, sí', async () => {
     const pedido = { requestId: 'r', venueId: 'v1', paymentId: 'pay-1', orderId: 'o1', desde: null }
     db.payment.findFirst.mockResolvedValue({ amount: new Prisma.Decimal(100), tipAmount: null, order: null, merchantAccount: null })
-    mockYaSeAviso.mockResolvedValueOnce(true)
+    mockOtroCobro.mockResolvedValueOnce('COBRADO')
     await avisarAprobadoTardioDeLaSolicitud(pedido)
-    expect(mockYaSeAviso).toHaveBeenCalledWith('v1', 'pay-1')
+    expect(mockOtroCobro).toHaveBeenCalledWith('v1', 'pay-1')
     expect(db.notification.create).not.toHaveBeenCalled()
     await avisarAprobadoTardioDeLaSolicitud(pedido)
     expect(db.notification.create).toHaveBeenCalledTimes(2) // la dueña y el gerente

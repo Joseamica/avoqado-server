@@ -18,7 +18,7 @@ import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
-import { yaSeAvisoQueSeCobroDosVeces } from '../moneyCases/ventaCobradaDosVeces'
+import { otroCobroDeEsaVenta } from '../moneyCases/ventaCobradaDosVeces'
 import { readUnchargedReconciliation } from './uncharged-reconciliation.service'
 
 /**
@@ -143,6 +143,8 @@ export async function avisarAprobadoTardio(ctx: {
   /** Otros cobros con tarjeta del MISMO importe en el negocio desde el «no cobrado» (la cuenta pudo cobrarse en otra). */
   cobrosMismoImporte: { orderNumber: string; at: Date }[]
   requestId?: string | null
+  /** hz:15ec4b14:D11: la caja la volvió a cobrar y lo de más ya se reembolsó: no se pide devolver otra vez. */
+  yaSeDevolvioElOtro?: boolean
 }): Promise<void> {
   const monto = '$' + ctx.montoPesos.toFixed(2)
   const cuenta = ctx.orderNumber ? ` de la cuenta ${ctx.orderNumber}` : ''
@@ -156,7 +158,9 @@ export async function avisarAprobadoTardio(ctx: {
     title: 'El banco aprobó tarde un cobro',
     message:
       `El banco aprobó tarde un cobro de ${monto}${cuenta} que se había dado por no cobrado. Ya quedó registrado. ` +
-      `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`,
+      (ctx.yaSeDevolvioElOtro
+        ? 'Esa venta se había cobrado otra vez y ya se reembolsó: no tienes que devolver nada por el cobro repetido.'
+        : `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`),
     metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, requestId: ctx.requestId ?? null, cobroTardio: true },
   })
 }
@@ -169,6 +173,7 @@ export function avisoDeVentaCobradaDosVeces(ctx: {
   venueId: string
   tarjeta: { paymentId: string; monto: Prisma.Decimal; folio: string | null }
   otro: { paymentId: string; monto: Prisma.Decimal; folio: string | null; forma: string }
+  devuelto: Prisma.Decimal
   sobra: Prisma.Decimal
 }): Aviso {
   const { tarjeta, otro } = ctx
@@ -181,7 +186,10 @@ export function avisoDeVentaCobradaDosVeces(ctx: {
     message:
       `La tarjeta de $${tarjeta.monto.toFixed(2)}${folio(tarjeta.folio)} sí pasó, y la misma venta se cobró otra vez: ` +
       `$${otro.monto.toFixed(2)} en ${otro.forma}${folio(otro.folio)}. ` +
-      `Si el cliente pagó las dos veces, reembolsa $${ctx.sobra.toFixed(2)} de la segunda.`,
+      // Un reembolso pudo ser por el cobro repetido o por un producto: con uno de por medio no se dice «reembolsa $X» a secas.
+      (ctx.devuelto.greaterThan(0)
+        ? `Ya se reembolsaron $${ctx.devuelto.toFixed(2)}: si fue por el cobro repetido, faltan $${ctx.sobra.toFixed(2)} por devolver.`
+        : `Si el cliente pagó las dos veces, reembolsa $${ctx.sobra.toFixed(2)} de la segunda.`),
     metadata: { paymentId: otro.paymentId, tarjetaPaymentId: tarjeta.paymentId, ventaCobradaDosVeces: true },
   }
 }
@@ -328,7 +336,8 @@ export async function avisarAprobadoTardioDeLaSolicitud(ctx: {
 }): Promise<void> {
   try {
     // hz:15ec4b14:D11: si la caja ya dijo que volvió a cobrar esa venta, un solo aviso: el que dice cuál reembolsar.
-    if (await yaSeAvisoQueSeCobroDosVeces(ctx.venueId, ctx.paymentId)) return
+    const otro = await otroCobroDeEsaVenta(ctx.venueId, ctx.paymentId)
+    if (otro === 'COBRADO') return
     const pago = await prisma.payment.findFirst({
       where: { id: ctx.paymentId, venueId: ctx.venueId },
       select: {
@@ -362,6 +371,7 @@ export async function avisarAprobadoTardioDeLaSolicitud(ctx: {
       montoPesos: Number(pago.amount) + Number(pago.tipAmount ?? 0),
       procesador: codigo === 'ANGELPAY' || codigo === 'BLUMON' ? codigo : null,
       cobrosMismoImporte: mismos.map(m => ({ orderNumber: m.orderNumber ?? 'sin número', at: m.createdAt })),
+      yaSeDevolvioElOtro: otro === 'DEVUELTO',
       requestId: ctx.requestId,
     })
   } catch (err) {

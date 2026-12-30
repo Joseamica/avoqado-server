@@ -34,7 +34,9 @@ type VentaCobradaDosVeces = {
   otro_folio: string | null
   otro_metodo: string
   otro_nombre: string | null
+  devuelto: Prisma.Decimal
   sobra: Prisma.Decimal
+  avisada: boolean
 }
 
 /** Lo que se guarda con el cobro al crearlo (un reintento devuelve ese mismo cobro y no lo cambia). Lo que no se entiende se ignora. */
@@ -48,26 +50,63 @@ export function revisarSiSeCobroDosVeces(paymentId: string): void {
   )
 }
 
-/** El aprobado tardío pregunta antes de mandar su aviso general. Nunca lanza: ante la duda, se manda el general. */
-export async function yaSeAvisoQueSeCobroDosVeces(venueId: string, tarjeta: string): Promise<boolean> {
+/**
+ * El aprobado tardío pregunta antes de mandar su aviso general, que dice «si el cliente pagó otra vez, devuélvele»:
+ * - `COBRADO`: la caja ya cobró esa venta otra vez. Su aviso es el de aquí; si no se pudo guardar, lo recupera el vigilante, no el general.
+ * - `DEVUELTO`: lo que se cobró de más ya se reembolsó.
+ * - `NINGUNO`: nadie sabe de otro cobro. También si esto falla: ante la duda, el general.
+ */
+export type OtroCobroDeEsaVenta = 'COBRADO' | 'DEVUELTO' | 'NINGUNO'
+export async function otroCobroDeEsaVenta(venueId: string, tarjeta: string): Promise<OtroCobroDeEsaVenta> {
   try {
     await abrirCasosDeVentasCobradasDosVeces({ tarjeta })
-    const caso = await prisma.moneyAnomaly.findFirst({
-      where: { venueId, category: CATEGORIA_APROBADO_TARDIO, observedState: { path: ['tarjetaPago'], equals: tarjeta } },
-      select: { id: true },
-    })
-    return caso !== null
+    const [fila] = await buscar(prisma, { tarjeta }, { todas: true })
+    if (!fila) return 'NINGUNO'
+    return fila.avisada || fila.sobra.greaterThan(0) ? 'COBRADO' : 'DEVUELTO'
   } catch (error) {
     logger.error('❌ [Casos de dinero] ventas cobradas dos veces', { venueId, paymentId: tarjeta, error: String(error) })
-    return false
+    return 'NINGUNO'
   }
 }
 
-/** Lo que falta por devolver de un cobro: sólo cuentan las devoluciones de ESE cobro, no las de otros abonos de su cuenta. */
-const quedaDe = (p: Prisma.Sql) => Prisma.sql`${p}.amount + ${p}."tipAmount" - COALESCE((
+/** Lo ya devuelto de un cobro: sólo cuentan las devoluciones de ESE cobro, no las de otros abonos de su cuenta. */
+const devueltoDe = (p: Prisma.Sql) => Prisma.sql`COALESCE((
   SELECT SUM(ABS(r.amount + r."tipAmount")) FROM "Payment" r
   WHERE r."orderId" = ${p}."orderId" AND r.type = 'REFUND' AND r.status = 'COMPLETED'
     AND r."processorData"->>'originalPaymentId' = ${p}.id), 0)`
+
+/**
+ * `sobra` = lo que el negocio tiene de más: el menor de los dos cobros menos lo ya devuelto de CUALQUIERA de los dos ($50 y $50 devueltos de
+ * $100 y $100 ya son cero). Sin `todas`, sólo lo que falta avisar.
+ */
+const buscar = (
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  cobro: { otro?: string; tarjeta?: string },
+  { todas = false } = {},
+) => db.$queryRaw<VentaCobradaDosVeces[]>`
+  SELECT DISTINCT ON (s.id) s.id AS solicitud, e."venueId" AS venue_id,
+         t.id AS tarjeta_id, t.amount + t."tipAmount" AS tarjeta_monto, ot."orderNumber" AS tarjeta_folio,
+         e.id AS otro_id, e.amount + e."tipAmount" AS otro_monto, oe."orderNumber" AS otro_folio,
+         e.method::text AS otro_metodo, e."tenderLabel" AS otro_nombre, ya.devuelto, ya.sobra, ya.avisada
+  FROM "Payment" e
+  JOIN "TerminalPaymentRequest" s ON s."requestId" = e."processorData"->>'tarjetaPorConfirmar' AND s."venueId" = e."venueId"
+  JOIN "Payment" t ON t.id = s."paymentId" AND t."venueId" = e."venueId" AND t.status = 'COMPLETED' AND t.type <> 'REFUND'
+  LEFT JOIN "Order" ot ON ot.id = t."orderId"
+  LEFT JOIN "Order" oe ON oe.id = e."orderId"
+  CROSS JOIN LATERAL (SELECT ${devueltoDe(Prisma.raw('t'))} + ${devueltoDe(Prisma.raw('e'))} AS devuelto) d
+  CROSS JOIN LATERAL (SELECT d.devuelto, LEAST(t.amount + t."tipAmount", e.amount + e."tipAmount") - d.devuelto AS sobra,
+    EXISTS (SELECT 1 FROM "MoneyAnomaly" m
+            WHERE m."stripeEventId" = ${llaveDeCobroTrasLiberar('')} || s.id AND m.category = ${CATEGORIA_APROBADO_TARDIO}
+              AND jsonb_exists(m."observedState", 'otroPago')) AS avisada) ya
+  WHERE jsonb_exists(e."processorData", 'tarjetaPorConfirmar')
+    ${cobro.otro ? Prisma.sql`AND e.id = ${cobro.otro}` : Prisma.empty}
+    ${cobro.tarjeta ? Prisma.sql`AND t.id = ${cobro.tarjeta}` : Prisma.empty}
+    AND e.status = 'COMPLETED' AND e.type <> 'REFUND'
+    AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => ${DIAS}::int)
+    AND t."orderId" IS DISTINCT FROM e."orderId"
+    ${todas ? Prisma.empty : Prisma.sql`AND ya.sobra > 0 AND NOT ya.avisada`}
+  ORDER BY s.id, (ya.sobra > 0) DESC, e."createdAt", e.id
+  LIMIT ${POR_CORRIDA}`
 
 /**
  * Con `otro` o `tarjeta`, sólo ese cobro, al registrarlo; sin nada, los de los últimos 30 días (el vigilante). Devuelve cuántos casos
@@ -77,31 +116,7 @@ export async function abrirCasosDeVentasCobradasDosVeces(cobro: { otro?: string;
   const filas = await prisma.$transaction(
     async db => {
       await db.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_MS}`)
-      return db.$queryRaw<VentaCobradaDosVeces[]>`
-        SELECT DISTINCT ON (s.id) s.id AS solicitud, e."venueId" AS venue_id,
-               t.id AS tarjeta_id, t.amount + t."tipAmount" AS tarjeta_monto, ot."orderNumber" AS tarjeta_folio,
-               e.id AS otro_id, e.amount + e."tipAmount" AS otro_monto, oe."orderNumber" AS otro_folio,
-               e.method::text AS otro_metodo, e."tenderLabel" AS otro_nombre,
-               LEAST(queda.tarjeta, queda.otro) AS sobra
-        FROM "Payment" e
-        JOIN "TerminalPaymentRequest" s ON s."requestId" = e."processorData"->>'tarjetaPorConfirmar' AND s."venueId" = e."venueId"
-        JOIN "Payment" t ON t.id = s."paymentId" AND t."venueId" = e."venueId" AND t.status = 'COMPLETED' AND t.type <> 'REFUND'
-        LEFT JOIN "Order" ot ON ot.id = t."orderId"
-        LEFT JOIN "Order" oe ON oe.id = e."orderId"
-        CROSS JOIN LATERAL (SELECT ${quedaDe(Prisma.raw('t'))} AS tarjeta, ${quedaDe(Prisma.raw('e'))} AS otro) queda
-        WHERE jsonb_exists(e."processorData", 'tarjetaPorConfirmar')
-          ${cobro.otro ? Prisma.sql`AND e.id = ${cobro.otro}` : Prisma.empty}
-          ${cobro.tarjeta ? Prisma.sql`AND t.id = ${cobro.tarjeta}` : Prisma.empty}
-          AND e.status = 'COMPLETED' AND e.type <> 'REFUND'
-          AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => ${DIAS}::int)
-          AND t."orderId" IS DISTINCT FROM e."orderId"
-          -- Si ya devolvieron una de las dos, no hay nada que avisar.
-          AND LEAST(queda.tarjeta, queda.otro) > 0
-          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m
-                          WHERE m."stripeEventId" = ${llaveDeCobroTrasLiberar('')} || s.id AND m.category = ${CATEGORIA_APROBADO_TARDIO}
-                            AND jsonb_exists(m."observedState", 'otroPago'))
-        ORDER BY s.id, e."createdAt", e.id
-        LIMIT ${POR_CORRIDA}`
+      return buscar(db, cobro)
     },
     { timeout: LIMITE_MS + 5_000, maxWait: 10_000 },
   )
@@ -117,18 +132,15 @@ export async function abrirCasosDeVentasCobradasDosVeces(cobro: { otro?: string;
   return avisadas
 }
 
-/** `false` si otro (el cobro, el aprobado tardío o el vigilante) ya lo abrió y avisó en ese mismo instante. */
-async function abrirYAvisar(f: VentaCobradaDosVeces): Promise<boolean> {
+/** `false` si otro (el cobro, el aprobado tardío o el vigilante) ya lo abrió y avisó en ese mismo instante, o si ya no sobra nada. */
+async function abrirYAvisar({ venue_id, otro_id }: VentaCobradaDosVeces): Promise<boolean> {
   const { avisoDeVentaCobradaDosVeces, duenosYGerentes, entregarAviso, guardarAviso } = await import('../tpv/avisoDeCobroTardio')
-  const caso = casoDe(f)
-  const aviso = avisoDeVentaCobradaDosVeces({
-    venueId: f.venue_id,
-    tarjeta: { paymentId: f.tarjeta_id, monto: f.tarjeta_monto, folio: f.tarjeta_folio },
-    otro: { paymentId: f.otro_id, monto: f.otro_monto, folio: f.otro_folio, forma: formaDe(f) },
-    sobra: f.sobra,
-  })
-  const destinatarios = await duenosYGerentes(f.venue_id)
-  const guardadas = await prisma.$transaction(async db => {
+  const destinatarios = await duenosYGerentes(venue_id)
+  const guardado = await prisma.$transaction(async db => {
+    // Otra vez, al guardar: el vigilante trae el lote completo y mientras avisa de los primeros alguien puede reembolsar éste.
+    const [f] = await buscar(db, { otro: otro_id })
+    if (!f) return null
+    const caso = casoDe(f)
     if ((await abrirCasos(db, [caso])) === 0) {
       const completado = await db.$executeRaw`
         UPDATE "MoneyAnomaly"
@@ -137,10 +149,17 @@ async function abrirYAvisar(f: VentaCobradaDosVeces): Promise<boolean> {
         WHERE "stripeEventId" = ${caso.key} AND category = ${caso.category} AND NOT jsonb_exists("observedState", 'otroPago')`
       if (completado === 0) return null
     }
-    return guardarAviso(db, aviso, destinatarios)
+    const aviso = avisoDeVentaCobradaDosVeces({
+      venueId: f.venue_id,
+      tarjeta: { paymentId: f.tarjeta_id, monto: f.tarjeta_monto, folio: f.tarjeta_folio },
+      otro: { paymentId: f.otro_id, monto: f.otro_monto, folio: f.otro_folio, forma: formaDe(f) },
+      devuelto: f.devuelto,
+      sobra: f.sobra,
+    })
+    return { aviso, filas: await guardarAviso(db, aviso, destinatarios) }
   })
-  if (!guardadas) return false
-  await entregarAviso(aviso, destinatarios, guardadas)
+  if (!guardado) return false
+  await entregarAviso(guardado.aviso, destinatarios, guardado.filas)
   return true
 }
 

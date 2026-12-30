@@ -12,7 +12,7 @@ import prisma from '@/utils/prismaClient'
 import { payCash } from '@/controllers/mobile/order.mobile.controller'
 import { recordFastPayment as fast } from '@/controllers/mobile/payment.mobile.controller'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
-import { avisarAprobadoTardioDeLaSolicitud } from '@/services/tpv/avisoDeCobroTardio'
+import * as avisoDeCobroTardio from '@/services/tpv/avisoDeCobroTardio'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { abrirCasosPorDetectores } from '@/services/moneyCases/casosDelVigilante'
 import { abrirCasosDeVentasCobradasDosVeces } from '@/services/moneyCases/ventaCobradaDosVeces'
@@ -145,7 +145,7 @@ it('la tarjeta se aprobó TARDE: al gerente le llega un solo aviso, el que dice 
     const { cuenta, solicitud } = await tarjetaMandada()
     if (conEfectivo) await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
     const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
-    await avisarAprobadoTardioDeLaSolicitud({
+    await avisoDeCobroTardio.avisarAprobadoTardioDeLaSolicitud({
       requestId: solicitud.requestId,
       venueId: f.venueId,
       paymentId: pago.id,
@@ -252,7 +252,13 @@ const devuelve = (orderId: string, originalPaymentId: string, monto: number) =>
     },
   })
 const aprobadaTarde = (solicitud: { requestId: string }, paymentId: string, orderId: string) =>
-  avisarAprobadoTardioDeLaSolicitud({ requestId: solicitud.requestId, venueId: f.venueId, paymentId, orderId, desde: new Date() })
+  avisoDeCobroTardio.avisarAprobadoTardioDeLaSolicitud({
+    requestId: solicitud.requestId,
+    venueId: f.venueId,
+    paymentId,
+    orderId,
+    desde: new Date(),
+  })
 const titulos = async () => (await prisma.notification.findMany({ where: { venueId: f.venueId }, take: 10 })).map(n => n.title)
 
 it('🔴 nace con el cobro: junto a la copia del ticket, y un reintento con otra tarjeta no la cambia (Codex código r1 #6 y #7)', async () => {
@@ -326,7 +332,7 @@ it('🔴 el aprobado tardío, el caso general, la caja y el vigilante a la vez: 
   }
 })
 
-it('🔴 si la campanita no se puede guardar, el caso tampoco: el aviso general sí sale y el vigilante lo completa (Codex código r1 #5)', async () => {
+it('🔴 si la campanita no se puede guardar, el caso tampoco: el vigilante lo completa y en total llega un solo aviso (Codex código r1 #5, r2 #3)', async () => {
   const { cuenta, solicitud } = await tarjetaMandada()
   await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
   await tiempo()
@@ -338,25 +344,70 @@ it('🔴 si la campanita no se puede guardar, el caso tampoco: el aviso general 
   try {
     await aprobadaTarde(solicitud, pago.id, cuenta.id)
     expect(await casos()).toHaveLength(0)
-    expect(await titulos()).toEqual(['El banco aprobó tarde un cobro'])
+    expect(await titulos()).toEqual([]) // el general diría «devuélvele $100» de una venta que ya se sabe cobrada dos veces
   } finally {
     await prisma.$executeRawUnsafe(`ALTER TABLE "Notification" DROP CONSTRAINT "${trampa}"`)
   }
   expect(await abrirCasosDeVentasCobradasDosVeces()).toBe(1)
   expect(await casos()).toHaveLength(1)
-  expect(await avisos()).toHaveLength(1)
+  expect(await titulos()).toEqual([TITULO])
 })
 
-it('🔴 sólo cuentan las devoluciones de esos dos cobros, y se dice lo que sobra de verdad (Codex código r1 #8)', async () => {
-  // Devolvieron otro abono de la misma cuenta: el doble sigue ahí. Y de la tarjeta ya se devolvieron $30: sobran $70.
+it('🔴 sólo cuentan las devoluciones de esos dos cobros, y se dice lo que sobra de verdad (Codex código r1 #8, r2 #4)', async () => {
+  // Devolvieron otro abono de la misma cuenta: el doble sigue ahí. Y de los dos cobros ya se devolvieron $30 y $20: sobran $50, no $70.
   const { cuenta, solicitud } = await tarjetaMandada()
   await prisma.order.update({ where: { id: cuenta.id }, data: { subtotal: 300, total: 300 } })
   const abono = await efectivo(cuenta.id)
+  const otra = await f.nuevaVenta(100)
+  const otro = await efectivo(otra.id, { tarjetaPorConfirmar: solicitud.requestId })
+  await tiempo()
   const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
   await devuelve(cuenta.id, abono, 100)
   await devuelve(cuenta.id, pago.id, 30)
-  await efectivo((await f.nuevaVenta(100)).id, { tarjetaPorConfirmar: solicitud.requestId })
-  expect(await f.esperar(async () => (await avisos()).length > 0)).toBe(true)
-  expect((await casos())[0].amount?.toFixed(2)).toBe('70.00')
-  expect((await avisos())[0].message).toContain('reembolsa $70.00 de la segunda')
+  await devuelve(otra.id, otro, 20)
+
+  expect(await abrirCasosDeVentasCobradasDosVeces()).toBe(1)
+  expect((await casos())[0].amount?.toFixed(2)).toBe('50.00')
+  expect((await avisos())[0].message).toContain('Ya se reembolsaron $50.00: si fue por el cobro repetido, faltan $50.00 por devolver.')
+})
+
+it('🔴 si entre los dos ya se devolvió lo cobrado de más, ni caso ni «reembolsa», tampoco en el aviso del aprobado tardío (Codex código r2 #3 y #4)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  const otra = await f.nuevaVenta(100)
+  const otro = await efectivo(otra.id, { tarjetaPorConfirmar: solicitud.requestId })
+  await tiempo()
+  const pago = await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  await devuelve(cuenta.id, pago.id, 50)
+  await devuelve(otra.id, otro, 50)
+
+  await aprobadaTarde(solicitud, pago.id, cuenta.id)
+
+  expect(await casos()).toHaveLength(0)
+  const [aviso, ...mas] = await prisma.notification.findMany({ where: { venueId: f.venueId }, take: 10 })
+  expect(mas).toHaveLength(0)
+  expect(aviso.title).toBe('El banco aprobó tarde un cobro')
+  expect(aviso.message).toContain(
+    'Esa venta se había cobrado otra vez y ya se reembolsó: no tienes que devolver nada por el cobro repetido.',
+  )
+  expect(aviso.message).not.toContain('devuélvele')
+})
+
+it('🔴 el reembolso que entra mientras el vigilante va avisando de otras cuenta: se vuelve a mirar al guardar (Codex código r2 #4)', async () => {
+  const { cuenta, solicitud } = await tarjetaMandada()
+  const otra = await f.nuevaVenta(100)
+  const otro = await efectivo(otra.id, { tarjetaPorConfirmar: solicitud.requestId })
+  await tiempo()
+  await pasaLaTarjeta(cuenta.id, solicitud.requestId)
+  const original = avisoDeCobroTardio.duenosYGerentes
+  const entre = jest.spyOn(avisoDeCobroTardio, 'duenosYGerentes').mockImplementationOnce(async venueId => {
+    await devuelve(otra.id, otro, 100)
+    return original(venueId)
+  })
+  try {
+    expect(await abrirCasosDeVentasCobradasDosVeces()).toBe(0)
+  } finally {
+    entre.mockRestore()
+  }
+  expect(await casos()).toHaveLength(0)
+  expect(await titulos()).toEqual([])
 })
