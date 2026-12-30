@@ -10,7 +10,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.25.13
 sourceRepo: avoqado-android
-sourceRef: c5958bad1b1de1e6a7fbde3f5d97059960bbedae
+sourceRef: dd80904866b9a30ac6acb28a021578ef9b841af5
 keywords:
   - pedidos en línea
   - tienda en línea

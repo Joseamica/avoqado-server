@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c5958bad1b1de1e6a7fbde3f5d97059960bbedae",
+  "sourceRef": "dd80904866b9a30ac6acb28a021578ef9b841af5",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -123,7 +123,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4898
+      "linea": 4897
     },
     {
       "featureCode": "TABLE_SERVICE",
