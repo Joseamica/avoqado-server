@@ -596,23 +596,31 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       expect(saldos['Bancos nacionales']).toBe(-16600)
     })
 
-    const cuentaDe = (movementType: 'PROCESSOR_FEE' | 'BANK_RECEIPT') =>
-      prisma.accountMapping.findFirstOrThrow({
-        where: { organizationId: m.orgId, movementType },
-        select: { id: true, ledgerAccountId: true },
-      })
+    const cuentaDe = async (movementType: 'PROCESSOR_FEE' | 'BANK_RECEIPT') => {
+      const { id, ledgerAccountId } = await prisma.accountMapping.findFirstOrThrow({ where: { organizationId: m.orgId, movementType } })
+      return { id, ledgerAccountId: ledgerAccountId! }
+    }
 
-    it('🔴 la cuenta de comisiones se desactiva después de la venta: la devolución entra sin comisión y no detiene la corrida (Codex r5 #1)', async () => {
-      const cobro = await pagada('mercadopago')
-      await saldosDelLibro()
-      const { ledgerAccountId } = await cuentaDe('PROCESSOR_FEE')
-      await prisma.ledgerAccount.update({ where: { id: ledgerAccountId }, data: { isActive: false } })
-      await devolver(cobro.id, 105000)
-      // Lo de antes de D2: la comisión se queda como gasto.
-      expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218, 'Bancos nacionales': -1218 })
-    })
+    it.each([
+      ['se desactiva', { isActive: false }],
+      ['recibe una subcuenta', { isPostable: false }],
+    ])(
+      '🔴 la cuenta de comisiones %s después de la venta: la devolución entra sin comisión y no detiene la corrida (Codex r5 #1, r6 #1)',
+      async (_, data) => {
+        const cobro = await pagada('mercadopago')
+        await saldosDelLibro()
+        const { ledgerAccountId } = await cuentaDe('PROCESSOR_FEE')
+        await prisma.ledgerAccount.update({ where: { id: ledgerAccountId }, data })
+        await devolver(cobro.id, 105000)
+        // Lo de antes de D2: la comisión se queda como gasto.
+        expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218, 'Bancos nacionales': -1218 })
+      },
+    )
 
-    it('🔴 la comisión estaba asignada al banco y se corrige después de la venta: devolver todo no inventa utilidad (Codex r5 #3)', async () => {
+    it.each([
+      ['se corrige después de la venta (Codex r5 #3)', false],
+      ['se corrige mientras otra corrida asienta la venta (Codex r6 #2)', true],
+    ])('🔴 la comisión estaba asignada al banco y %s: devolver todo no inventa utilidad', async (_, aLaVez) => {
       const cobro = await pagada('mercadopago')
       await seedBaseChart(m.venueId, {})
       await seedDefaultMappings(m.venueId, {})
@@ -622,6 +630,8 @@ describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión q
       expect((await saldosDelLibro()).saldos).toMatchObject({ 'Bancos nacionales': 105000 })
       await asignar(comisiones.ledgerAccountId)
       await devolver(cobro.id, 105000)
+      // La otra corrida: ésta leyó «falta la póliza de la venta» y al escribirla recibe la que ya existía.
+      if (aLaVez) jest.spyOn(prisma.journalEntry, 'findMany').mockResolvedValueOnce([])
       const { saldos } = await saldosDelLibro()
       expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
       expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
