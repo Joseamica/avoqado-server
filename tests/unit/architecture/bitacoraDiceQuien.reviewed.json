@@ -132,7 +132,8 @@
       "src/services/document-requests/documentRequests.service.ts#audit",
       "src/services/online-ordering/card/confirm.service.ts#captureCharge",
       "src/services/reservation/citaPagada.service.ts#createReservation",
-      "src/services/reservation/citaPorPagar.service.ts#createReservation"
+      "src/services/reservation/citaPorPagar.service.ts#createReservation",
+      "src/services/workOrders/cotizacion.service.ts#aprobarEnTx"
     ],
     "Jobs, barridos y demos": [
       "src/jobs/abandoned-orders-cleanup.job.ts#cancelOrderInTransaction",

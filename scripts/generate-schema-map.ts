@@ -403,6 +403,15 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   PosSyncIntent: 'Orders, KDS & Cash',
   // Separar cuenta (hz:cf2c4372:D4): el registro de cada separación aplicada; sin relaciones con Order, como PosSyncIntent.
   SeparacionDeCuenta: 'Orders, KDS & Cash',
+  // Encargos (trabajo a la medida): cotización, etapas y fotos.
+  WorkOrder: 'Orders, KDS & Cash',
+  WorkOrderFile: 'Orders, KDS & Cash',
+  WorkOrderItem: 'Orders, KDS & Cash',
+  WorkOrderQuote: 'Orders, KDS & Cash',
+  WorkOrderQuoteItem: 'Orders, KDS & Cash',
+  WorkOrderQuoteLine: 'Orders, KDS & Cash',
+  WorkOrderSettings: 'Orders, KDS & Cash',
+  WorkOrderStage: 'Orders, KDS & Cash',
   // Vales por área (AREA_TICKETS): cuenta compartida entre áreas emisoras + entrega.
   // Cuelgan de Order/OrderItem/PrintStation, por eso van con sus hermanos de orden.
   FulfillmentArea: 'Orders, KDS & Cash',
