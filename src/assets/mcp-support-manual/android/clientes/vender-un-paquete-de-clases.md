@@ -12,7 +12,7 @@ requiredPermissions:
 money: true
 deviceTested: 2026-12-30
 sourceRepo: avoqado-android
-sourceRef: 18816da01bc8c3e356a192d875ffee4b8ac6d3c2
+sourceRef: 8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a
 keywords:
   - vender un paquete de clases
   - venderle un paquete a una alumna
@@ -57,4 +57,6 @@ Ese botón no cobra: sólo entrega las clases. Dice «Este botón no cobra: cobr
 
 ## Sin internet
 
-«Sin conexión con Avoqado: el cobro ya quedó y el paquete se entrega solo al volver.» No lo cobres ni lo vendas otra vez: espera a que regrese la red y revisa *Membresías*.
+Si abres la app sin internet y tu negocio sólo vende paquetes, *Todos los productos* dice «No se pudieron cargar los productos. Toca «Reintentar» cuando vuelva la conexión.» No se borró nada: al volver el internet los paquetes salen solos.
+
+Si se va mientras cobras: «Sin conexión con Avoqado: el cobro ya quedó y el paquete se entrega solo al volver.» No lo cobres ni lo vendas otra vez: espera a que regrese la red y revisa *Membresías*.

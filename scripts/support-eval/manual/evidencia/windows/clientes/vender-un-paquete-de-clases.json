@@ -1,7 +1,7 @@
 {
   "pagina": "windows/clientes/vender-un-paquete-de-clases",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "18816da01bc8c3e356a192d875ffee4b8ac6d3c2",
+  "sourceRef": "8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a",
   "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
-      "linea": 455,
+      "linea": 474,
       "cita": "text = \"${pack.creditsLabel} · ${pack.displayPrice}\","
     },
     {
@@ -97,7 +97,17 @@
     {
       "ruta": "«No hay productos»: sin categorías ni productos sueltos no se pintan los paquetes",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
-      "linea": 199
+      "linea": 217
+    },
+    {
+      "ruta": "Sin internet: la lista que no cargó lo dice y ofrece reintentar",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/CatalogoSinCargar.kt",
+      "linea": 40
+    },
+    {
+      "ruta": "Sin internet: al volver la red los paquetes se piden solos",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
+      "linea": 125
     }
   ],
   "aparato": {
