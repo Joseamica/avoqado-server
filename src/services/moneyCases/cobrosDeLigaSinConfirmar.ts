@@ -8,7 +8,8 @@ import { abrirCasos } from './abrirCasos'
  * 🔴 Cuándo nace lo dice `CheckoutSession.chargeReviewAt`, que se guarda ANTES de mandar el cobro. Nunca se deduce de los avisos de Mercado
  * Pago (se dejan de seguir por muchas razones) ni de `updatedAt` (lo mueve el barrido): cada una de esas pistas escondió un cobro.
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
- * bastan. El que cerró una persona no se reabre, salvo que el cobro haya entrado DESPUÉS: eso no lo pudo ver.
+ * bastan. El que cerró una persona no se reabre, salvo que haya algo que no pudo ver: el cobro entró después, o su plazo se movió después
+ * (Mercado Pago contestó «en revisión», o el cliente repetía su envío justo cuando lo cerraba).
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
@@ -21,12 +22,23 @@ export function plazoDeRevision(previo: Date | null | undefined, ahora: Date): D
   return previo && previo < en15 ? previo : en15
 }
 
+/** Lo más que tarda un envío con sus repeticiones (`createPayment`: 53 s), con holgura. */
+const ENVIO_MS = 2 * 60_000
+
+/**
+ * Se va a mandar el cobro. Si el plazo ya se venció, su caso puede estar abierto y alguien cerrándolo: se mueve al final de este envío, así
+ * un cierre hecho mientras todavía podía cobrar no cuenta. Se guarda antes de mandarlo: si el proceso muere a la mitad, también vale.
+ */
+export const plazoAlMandar = (previo: Date | null | undefined, ahora: Date): Date =>
+  previo && previo <= ahora ? new Date(ahora.getTime() + ENVIO_MS) : plazoDeRevision(previo, ahora)
+
 type Sesion = {
   sessionId: string
   amount: Prisma.Decimal
   metadata: unknown
   createdAt: Date
   completedAt: Date | null
+  chargeReviewAt: Date | null
   ecommerceMerchant: { provider: { code: string } }
   paymentLink: { id: string; title: string; venueId: string } | null
 }
@@ -59,13 +71,15 @@ export async function abrirCasosDeCobrosSinConfirmar(
       }
     }),
   )
-  const entraron = sesiones.flatMap(s =>
-    s.completedAt ? { stripeEventId: `${LLAVE}${s.sessionId}`, resolvedAt: { lt: s.completedAt } } : [],
+  const conNoticias = sesiones.flatMap(s =>
+    [s.completedAt, s.chargeReviewAt].flatMap(desde =>
+      desde ? { stripeEventId: `${LLAVE}${s.sessionId}`, resolvedAt: { lt: desde } } : [],
+    ),
   )
-  if (entraron.length === 0) return
+  if (conNoticias.length === 0) return
   // Con plazo nuevo. La nota de quien lo cerró sigue en la bitácora (`MONEY_CASE_CLOSED`).
   await db.moneyAnomaly.updateMany({
-    where: { category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR, OR: entraron },
+    where: { category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR, OR: conNoticias },
     data: {
       resolvedAt: null,
       resolvedBy: null,

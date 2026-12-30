@@ -5,7 +5,12 @@ import { scheduleJob } from '../observability/jobContext'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
-import { abrirCasosDeCobrosSinConfirmar, cerrarCobrosYaConfirmados } from '../services/moneyCases/cobrosDeLigaSinConfirmar'
+import {
+  abrirCasosDeCobrosSinConfirmar,
+  cerrarCobrosYaConfirmados,
+  plazoDeRevision,
+  SIN_NOTICIAS_MS,
+} from '../services/moneyCases/cobrosDeLigaSinConfirmar'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
 import { procesarPagoDeMercadoPago, type DesenlaceDePagoMp } from '../services/mercado-pago/payment-flow.service'
 import { buscarPagoPorReferencia } from '../services/mercado-pago/payment.service'
@@ -311,8 +316,30 @@ export class MercadoPagoCierrePerdidoJob {
     return { paymentLinkId: { not: null }, paymentId: null, status: { notIn: ['CANCELLED', 'FAILED'] }, chargeReviewAt: { lt: now } }
   }
 
+  /**
+   * Los cobros que mandó el SERVIDOR anterior (también mientras conviven los dos al publicar) no traen fecha de revisión, y sin ella nadie los
+   * buscaría. Con el mismo plazo que uno de hoy. ponytail: sobra cuando esto lleve un mes en producción.
+   */
+  private async ponerFechaALosDeAntes(now: Date): Promise<void> {
+    const deAntes = {
+      paymentLinkId: { not: null },
+      paymentId: null,
+      chargeReviewAt: null,
+      updatedAt: { gte: new Date(now.getTime() - VENTANA_MS) },
+    }
+    await this.d.prisma.checkoutSession.updateMany({
+      where: { ...deAntes, OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', mpPaymentId: { not: null } }] },
+      data: { chargeReviewAt: plazoDeRevision(null, now) },
+    })
+    await this.d.prisma.checkoutSession.updateMany({
+      where: { ...deAntes, status: 'PENDING', mpPaymentId: { not: null } },
+      data: { chargeReviewAt: new Date(now.getTime() + SIN_NOTICIAS_MS) },
+    })
+  }
+
   /** Punto 0. ponytail: se pregunta en cada vuelta mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
   private async cobrosDeLigaSinVenta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
+    await this.d.retryEntry(() => this.ponerFechaALosDeAntes(now), opciones('mercadopago-cierre-perdido.ligasDeAntes'))
     const pendientes = await this.d.retryEntry(
       () =>
         this.d.prisma.checkoutSession.findMany({
@@ -324,6 +351,7 @@ export class MercadoPagoCierrePerdidoJob {
             metadata: true,
             createdAt: true,
             completedAt: true,
+            chargeReviewAt: true,
             mpPaymentId: true,
             ecommerceMerchantId: true,
             ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },

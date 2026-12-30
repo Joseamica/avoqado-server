@@ -14,7 +14,7 @@ import { Prisma, type CheckoutSession } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { loCerroUnaPersona, plazoDeRevision } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
+import { loCerroUnaPersona, plazoAlMandar } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -177,7 +177,7 @@ export async function reclamarCobro(
         data: {
           status: 'CHARGING',
           updatedAt: marca,
-          chargeReviewAt: plazoDeRevision(sesion.chargeReviewAt, marca),
+          chargeReviewAt: plazoAlMandar(sesion.chargeReviewAt, marca),
           ...(mp && !anotada && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
         },
       })
