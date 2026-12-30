@@ -21,7 +21,7 @@ Necesitas permiso para ver el menú. Para crear un menú necesitas permiso para 
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Menús* y toca *Nuevo menú*.
+1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Menús* y toca *Nuevo menú*.
 2. Escribe el *Nombre del menú* y toca *Siguiente*.
 3. En *Días disponibles*, toca los días en que se usa. Ya trae un horario: cámbialo con *Hora de inicio* y *Hora de cierre*, o prende *Disponible todo el día* (marca todos los días). Toca *Siguiente*.
 4. En *Categorías*, elige las que lleva el menú y toca *Finalizar*.

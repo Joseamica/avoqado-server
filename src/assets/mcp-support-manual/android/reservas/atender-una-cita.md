@@ -1,6 +1,6 @@
 ---
-title: Confirmar, registrar la llegada o completar una cita en el POS Android
-description: Abre una cita del Calendario y márcala como confirmada, llegada, completada o no presentada, o deshaz una llegada, en el POS Android.
+title: Confirmar, registrar la llegada, cobrar o completar una cita en el POS Android
+description: Abre una cita del Calendario y confírmala, marca su llegada, cóbrala, complétala o márcala como no presentada, en el POS Android.
 product: android
 category: reservas
 task: atender-una-cita
@@ -24,6 +24,7 @@ keywords:
   - registrar llegada
   - completar cita
   - completé la cita y no la cobré
+  - cobrar una cita que ya estaba agendada
   - falta cobrar la cita
   - no se presentó
   - no show
@@ -81,7 +82,7 @@ keywords:
 
 1. En *Calendario*, toca la cita.
 2. Si el cliente confirmó que viene, toca *Confirmar*.
-3. Cuando llegue, toca *Marcar llegada*.
+3. Cuando llegue, toca *Marcar llegada*. Si dice «Falta cobrar $… de su cuenta …», toca *Cobrar $…* ahí mismo o busca ese folio en *Más* › *Cuentas*. Si dice que está en una mesa, cóbrala en *Mesas*.
 4. Al terminar el servicio, toca *Completar*.
 5. Si no llegó, toca *No se presentó*.
 6. Si marcaste la llegada por error, toca *Deshacer llegada* y, en la ventana que sale, otra vez *Deshacer llegada*.

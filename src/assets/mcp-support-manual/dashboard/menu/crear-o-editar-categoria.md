@@ -29,7 +29,7 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Categorías* y toca *Nueva categoría*.
+1. En la barra lateral, abre el menú de tu catálogo (según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Categorías* y toca *Nueva categoría*.
 2. Escribe el *Nombre* y toca *Siguiente*.
 3. En *Disponibilidad*, si quieres, elige *Disponible desde*, *Disponible hasta* y *Días disponibles*. Toca *Siguiente*.
 4. En *Asignaciones*, elige los *Menús en los que aparecerá la categoría* y, si quieres, los productos en *Agregar productos a esta categoría*. Toca *Finalizar*.

@@ -1,0 +1,193 @@
+{
+  "pagina": "android/cocina/marcar-comanda-lista",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 857,
+      "cita": "label = \"Pantalla de cocina\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 300,
+      "cita": "const val ELEGIR_TITULO = \"¿Qué estación es esta pantalla?\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt",
+      "linea": 240,
+      "cita": "text = TextosDeCocina.LISTO,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 314,
+      "cita": "const val LISTO = \"Listo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KitchenPreparation.kt",
+      "linea": 14,
+      "cita": "READY(\"Marcar listo\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 340,
+      "cita": "const val TERMINAR_COMANDA = \"Terminar comanda\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 344,
+      "cita": "const val TERMINAR = \"Terminar\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 343,
+      "cita": "const val TERMINAR_DETALLE ="
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 353,
+      "cita": "\"La caja todavía tiene que liberar: ${nombres.joinToString(\", \")}\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 315,
+      "cita": "const val RECIENTES = \"Recientes\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 319,
+      "cita": "const val DESHACER = \"Deshacer\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 317,
+      "cita": "const val RECIENTES_DETALLE = \"Lo que se marcó como listo en la última hora\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4933
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 5107
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "KITCHEN_DISPLAY",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
+      "linea": 213
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Terminar comanda necesita internet; Listo queda en el aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 341
+    },
+    {
+      "afirmacion": "Listo sin internet se guarda y sube después",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
+      "linea": 924
+    },
+    {
+      "afirmacion": "La que llegó tarde se puede terminar sin internet; lo retenido queda en espera",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 141
+    },
+    {
+      "afirmacion": "El aviso de la que llegó tarde",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 335
+    },
+    {
+      "afirmacion": "Sin folio (Uber, filas viejas) la comanda regresa a la pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
+      "linea": 929
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "POST /api/v1/mobile/venues/:venueId/kds/orders/:id/bump",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 5104
+    },
+    {
+      "ruta": "Listo sólo cambia la comanda y avisa a la app de reparto",
+      "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
+      "linea": 645
+    },
+    {
+      "ruta": "Problema: la estación no tiene pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 355
+    },
+    {
+      "ruta": "Problema: prenderla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 356
+    },
+    {
+      "ruta": "Problema: quién la prende",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 306
+    },
+    {
+      "ruta": "Problema: no hay estaciones",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 303
+    },
+    {
+      "ruta": "No aparece en Más: escondida en Personalizar menú",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 214
+    },
+    {
+      "ruta": "Problema: confirmar Prender pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 328
+    },
+    {
+      "ruta": "Personalizar menú sólo se aplica con Guardar",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema: Marcar todas listas incluye los pedidos de reparto ya aceptados",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
+      "linea": 93
+    },
+    {
+      "ruta": "Problema: y le avisa «listo» a la app",
+      "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
+      "linea": 499
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "pagina": "android/mesas/mesa-pagada-que-sigue-abierta",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2129,
+      "cita": "motivoCobradaAqui != null -> \"Ya pagada\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 4504,
+      "cita": "paymentStatus.equals(\"PAID\", ignoreCase = true) } == true -> MESA_YA_PAGADA"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1823,
+      "cita": "text = \"Cuenta ${checkIndex + 1} de $checkCount\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2027,
+      "cita": "FilaDeSaldo(\"Ya pagado\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2028,
+      "cita": "FilaDeSaldo(\"Por pagar\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43,
+      "cita": "label = \"Ventas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964,
+      "cita": "label = \"Pagos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 6208,
+      "cita": "type: 'TAKEOUT', // Fast payments are typically quick sales (para llevar)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/AvisoDeTerminalDeAvoqado.kt",
+      "linea": 17,
+      "cita": "const val TITULO = \"¿Lo cobraste en una terminal de Avoqado?\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/AvisoDeTerminalDeAvoqado.kt",
+      "linea": 21,
+      "cita": "const val NO_REGISTRAR = \"No registrar\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2906,
+      "cita": "label = \"Cancelar cuenta\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 1405,
+      "cita": "text = \"Sí, cancelar cuenta\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 1416,
+      "cita": "Text(\"Motivo de la cancelación\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3422
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 997
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 114
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1262
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
+      "linea": 210
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "El pago guardado sin internet sube solo y no se cobra otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 11
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "La mesa se libera sola al saldarse su última cuenta",
+      "archivo": "avoqado-server/src/services/tpv/table.tpv.service.ts",
+      "linea": 912
+    },
+    {
+      "ruta": "DELETE /api/v1/mobile/venues/:venueId/orders/:orderId",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1264
+    },
+    {
+      "ruta": "Las existencias bajan sólo cuando la cuenta queda pagada: cancelada sin cobro no bajan",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 8082
+    },
+    {
+      "ruta": "La cuenta cancelada no cuenta en las ventas",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1470
+    },
+    {
+      "ruta": "Con un abono no se puede cancelar",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SepararYCobrar.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Con un abono no se puede cancelar (servidor)",
+      "archivo": "avoqado-server/src/services/shared/orderCancelGuard.ts",
+      "linea": 185
+    },
+    {
+      "ruta": "Cancelar le regresa al cliente el premio de sellos y los puntos canjeados",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 11308
+    },
+    {
+      "ruta": "Un Pago rápido crea una venta sin productos: no descuenta existencias",
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 6227
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Tableta SUNMI D3 y PAX A910S del laboratorio del Alien",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), copia de QA com.avoqado.pos.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a)",
+    "apkSha256": "7c990b38b450bda3f2cda6293f0b4717654b2f4c1897d7e66878dd08a1ac1588",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-con-abono.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-saldo-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/3-sin-abono-dice-Pagar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/5-lo-cobraste-en-una-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/5-pagar-la-mesa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-abono-no-deja-cancelar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-cancelar-con-abono.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-cancelar-cuenta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/6-tras-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/7-abono-cobrado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/mesas/mesa-pagada-que-sigue-abierta/7-abono-registrado.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida cobrada aparte sin abono (se canceló la cuenta y el otro cobro no cambió) y con abono (no deja cancelar; al pagar el resto la mesa se liberó sola). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
