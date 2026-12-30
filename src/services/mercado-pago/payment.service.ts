@@ -160,33 +160,34 @@ const ESPERA_MS = 30_000
 /** Pausas antes de repetir un envío del que no se supo nada. Con el cliente esperando: en el peor caso (MP mudo) agregan 23 s. */
 const PAUSAS_MS = [1_000, 2_000]
 const ESPERA_AL_REPETIR_MS = 10_000
-/** Lo más que dura un `createPayment`: pasado esto se corta y no sale otro envío. El `timeout` de axios no basta: no cuenta si MP contesta a gotas. */
+/** Lo más que dura un `createPayment`, si MP no contesta a gotas: mientras llegan bytes, el `timeout` de axios no cuenta. */
 export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
 
 /**
  * Cobra. Si se pierde la respuesta, repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese cobro y no
  * hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número, hz:57ef22f9:D4).
  * Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró.
+ * `tope`: al cumplirse corta el envío y no sale otro. Lo pone sólo la liga, que después busca ese cobro y abre su caso; la venta directa no
+ * tiene quien lo busque y espera la respuesta.
  */
-export async function createPayment(p: CreatePaymentParams): Promise<PaymentResult> {
-  const tope = AbortSignal.timeout(ENVIO_COMPLETO_MS)
+export async function createPayment(p: CreatePaymentParams, tope?: AbortSignal): Promise<PaymentResult> {
   try {
     return await enviarPago(p, ESPERA_MS, tope)
   } catch (primero) {
-    if (mpDijoQueNo(primero)) throw primero
+    if (mpDijoQueNo(primero) || tope?.aborted) throw primero
     for (const pausa of PAUSAS_MS) {
       await new Promise(listo => setTimeout(listo, pausa))
       try {
         return await enviarPago(p, ESPERA_AL_REPETIR_MS, tope)
       } catch (error) {
-        if (mpDijoQueNo(error)) break
+        if (mpDijoQueNo(error) || tope?.aborted) break
       }
     }
     throw primero
   }
 }
 
-async function enviarPago(p: CreatePaymentParams, timeout: number, signal: AbortSignal): Promise<PaymentResult> {
+async function enviarPago(p: CreatePaymentParams, timeout: number, signal?: AbortSignal): Promise<PaymentResult> {
   try {
     const { data } = await axios.post<PaymentResult>(
       `${API_BASE}/v1/payments`,

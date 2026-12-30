@@ -4742,7 +4742,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   },
 ) {
   const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
-  const { createPayment, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
+  const { createPayment, ENVIO_COMPLETO_MS, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
 
   const session = await prisma.checkoutSession.findUnique({
@@ -4783,23 +4783,27 @@ export async function executeMercadoPagoPaymentForPaymentLink(
       pudoCobrar,
     },
   )
-  const payment = await createPayment({
-    accessToken: creds.accessToken,
-    token: input.token,
-    paymentMethodId: input.paymentMethodId,
-    installments: input.installments,
-    issuerId: input.issuerId,
-    orderId: session.sessionId, // becomes MP's external_reference
-    amountMxn,
-    applicationFeeMxn,
-    description: session.description ?? 'Pago',
-    payerEmail: input.payer.email,
-    payerFirstName: input.payer.firstName,
-    payerLastName: input.payer.lastName,
-    payerIdentificationType: input.payer.identification?.type,
-    payerIdentificationNumber: input.payer.identification?.number,
-    idempotencyKey: session.sessionId,
-  }).catch(async error => {
+  // El tope hace cierto lo que calcula `reclamarCobro`: cuando nace el caso, ya no hay un envío que pueda cobrar.
+  const payment = await createPayment(
+    {
+      accessToken: creds.accessToken,
+      token: input.token,
+      paymentMethodId: input.paymentMethodId,
+      installments: input.installments,
+      issuerId: input.issuerId,
+      orderId: session.sessionId, // becomes MP's external_reference
+      amountMxn,
+      applicationFeeMxn,
+      description: session.description ?? 'Pago',
+      payerEmail: input.payer.email,
+      payerFirstName: input.payer.firstName,
+      payerLastName: input.payer.lastName,
+      payerIdentificationType: input.payer.identification?.type,
+      payerIdentificationNumber: input.payer.identification?.number,
+      idempotencyKey: session.sessionId,
+    },
+    AbortSignal.timeout(ENVIO_COMPLETO_MS),
+  ).catch(async error => {
     // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y la liga queda libre. Sin respuesta,
     // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
     if (!pudoCobrar && mpDijoQueNo(error)) {

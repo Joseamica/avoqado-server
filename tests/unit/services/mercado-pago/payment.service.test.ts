@@ -437,23 +437,32 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
       expect(cuerpos).toHaveLength(3)
     }, 10_000)
 
-    it('🔴 MP contesta a gotas y se acaba el tiempo del envío completo: no sale ningún otro cobro (Codex r10)', async () => {
-      const tope = new AbortController()
-      const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(tope.signal)
-      crear().reply(502, () => {
-        const aGotas = new Readable({ read() {} })
-        aGotas.push('{')
+    /** Contesta por partes: la segunda mitad llega a los 150 ms, y el tope se cumple a los 50. */
+    const aGotas = (status: number, cuerpo: string, tope: AbortController) =>
+      crear().reply(status, () => {
+        const respuesta = new Readable({ read() {} })
+        respuesta.push(cuerpo.slice(0, 1))
         setTimeout(() => tope.abort(), 50)
-        setTimeout(() => (aGotas.push('}'), aGotas.push(null)), 150)
-        return aGotas
+        setTimeout(() => (respuesta.push(cuerpo.slice(1)), respuesta.push(null)), 150)
+        return respuesta
       })
+
+    it('🔴 MP contesta a gotas y se acaba el tope: no sale ningún otro cobro ni se espera de más (Codex r10 y r11)', async () => {
+      const tope = new AbortController()
+      aGotas(502, '{}', tope)
       crear().times(2).reply(200, { id: 80, status: 'approved' })
-      const error = await createPayment(envio).catch(e => e)
-      expect(timeout).toHaveBeenCalledWith(ENVIO_COMPLETO_MS)
-      timeout.mockRestore()
+      const desde = Date.now()
+      const error = await createPayment(envio, tope.signal).catch(e => e)
       expect(mpDijoQueNo(error)).toBe(false)
       expect(cuerpos).toHaveLength(1)
-    }, 10_000)
+      expect(Date.now() - desde).toBeLessThan(900)
+    })
+
+    it('regresión: sin tope (la venta directa), una aprobada que llega a gotas se recibe completa', async () => {
+      aGotas(201, JSON.stringify({ id: 81, status: 'approved' }), new AbortController())
+      await expect(createPayment(envio)).resolves.toMatchObject({ id: 81, status: 'approved' })
+      expect(cuerpos).toHaveLength(1)
+    })
   })
 
   it('prefiere el pago aprobado, aunque haya un rechazo más nuevo, e ignora otra referencia', async () => {

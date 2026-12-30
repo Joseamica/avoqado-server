@@ -120,6 +120,13 @@ beforeEach(() => {
   jest.mocked(paymentService.getPayment).mockImplementation(async () => payment() as any)
 })
 
+it('🔴 el tope de tiempo del envío lo pone sólo la liga: la venta directa espera la respuesta como siempre (hz:57ef22f9:D4, Codex r11)', async () => {
+  await execute('liga')
+  Object.assign(session, { status: 'PENDING', mpPaymentId: null })
+  await execute('venue')
+  expect(jest.mocked(paymentService.createPayment).mock.calls.map(([, tope]) => tope)).toEqual([expect.any(AbortSignal), undefined])
+})
+
 for (const path of paths) {
   describe(`MP ${path} con finalizador real`, () => {
     it.each([
