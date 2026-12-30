@@ -142,21 +142,19 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
       },
     ],
   })
-  /** El grupo y el extra que «Reemplazar» conservó apagados: obligatorio, uno solo, «Avena» a $20. */
-  const conservados = () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({
-      id: 'grupo-leche',
-      active: false,
-      required: true,
-      allowMultiple: false,
-      minSelections: 1,
-      maxSelections: 1,
-    } as never)
-    prismaMock.modifier.findFirst.mockResolvedValueOnce({ id: 'extra-avena', active: false, price: 20 } as never)
+  /** Lo que ya hay en la base con esos nombres. Cuál se elige entre varios lo prueban las de integración (borrarGrupo… y borrarExtraArchiva). */
+  const enLaBase = (grupoVivo: boolean, extra?: { id: string; active: boolean }) => {
+    const grupo = { id: 'grupo-leche', nombre: 'Leche', active: grupoVivo, conOpciones: true, updatedAt: new Date('2026-09-01') }
+    prismaMock.$queryRaw.mockImplementation((async (sql: TemplateStringsArray) => {
+      const texto = sql.join('?')
+      if (texto.includes('FROM "ModifierGroup" g')) return [grupo]
+      return extra && texto.includes('FROM "Modifier"') ? [{ ...extra, name: 'Avena', price: 20, isDemo: false }] : []
+    }) as never)
+    prismaMock.modifierGroup.findUniqueOrThrow.mockResolvedValue({ ...grupo, required: true, minSelections: 1, maxSelections: 1 } as never)
   }
 
   it('P5-R15 · «Reemplazar» reutiliza el grupo y el extra conservados (mismo id), los enciende y les pone las reglas y el PRECIO del archivo', async () => {
-    conservados()
+    enLaBase(false, { id: 'extra-avena', active: false })
 
     await importMenu(V, conLeche('replace'), HUMANO)
 
@@ -170,32 +168,9 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
     expect(prismaMock.modifier.update).toHaveBeenCalledWith({ where: { id: 'extra-avena' }, data: { active: true, price: 30 } })
   })
 
-  it('D17 (Codex r2) · «Reemplazar» con dos extras del mismo nombre reusa el que estaba VIVO, no el que se quitó', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: false } as never)
-    // Todavía prendido cuando se busca: la base lo da primero por `active desc`.
-    prismaMock.modifier.findFirst.mockResolvedValueOnce({ id: 'extra-vivo', active: true, price: 20 } as never)
-
-    const r = await importMenu(V, conLeche('replace'), HUMANO)
-
-    expect(prismaMock.modifier.findFirst).toHaveBeenCalledWith({
-      where: { groupId: 'grupo-leche', name: 'Avena' },
-      orderBy: [{ active: 'desc' }, { id: 'desc' }],
-    })
-    expect(prismaMock.modifier.update).toHaveBeenCalledWith({ where: { id: 'extra-vivo' }, data: { active: true, price: 30 } })
-    expect(r.stats).toMatchObject({ modifiers: 1 }) // cuenta como creado, igual que todo lo que «Reemplazar» trae
-    // El conservado no se apaga al final; y se apaga DESPUÉS de buscarlo.
-    expect(prismaMock.modifier.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: { notIn: ['extra-vivo'] } }) }),
-    )
-    expect(prismaMock.modifier.findFirst.mock.invocationCallOrder[0]).toBeLessThan(
-      prismaMock.modifier.updateMany.mock.invocationCallOrder[0],
-    )
-  })
-
   it('REGRESIÓN (Codex r5) · un extra vivo de un grupo de FAMILIA apagado a mano no cuenta como creado, como antes', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: false } as never)
+    enLaBase(false, { id: 'extra-vivo', active: true })
     prismaMock.modifierGroup.count.mockResolvedValueOnce(1) // lo usa una familia
-    prismaMock.modifier.findFirst.mockResolvedValueOnce({ id: 'extra-vivo', active: true, price: 20 } as never)
 
     const r = await importMenu(V, conLeche('replace'), HUMANO)
 
@@ -206,8 +181,7 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
   })
 
   it('D17 · «Reemplazar» que CREA un extra no lo apaga al final', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: false } as never)
-    prismaMock.modifier.findFirst.mockResolvedValueOnce(null)
+    enLaBase(false)
     prismaMock.modifier.create.mockResolvedValueOnce({ id: 'extra-nuevo' } as never)
 
     await importMenu(V, conLeche('replace'), HUMANO)
@@ -217,57 +191,21 @@ describe('D2 · «Reemplazar» nunca borra un producto: archiva los que el archi
     )
   })
 
-  it('REGRESIÓN · sin uno vivo, la búsqueda prefiere el prendido y luego el más nuevo', async () => {
-    conservados()
-
-    await importMenu(V, conLeche('replace'), HUMANO)
-
-    expect(prismaMock.modifier.findFirst).toHaveBeenCalledWith({
-      where: { groupId: 'grupo-leche', name: 'Avena' },
-      orderBy: [{ active: 'desc' }, { id: 'desc' }],
-    })
-  })
-
   it('REGRESIÓN · «Combinar» no sobrescribe un grupo VIVO: no toca sus reglas', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: true, required: true } as never)
+    enLaBase(true)
 
     await importMenu(V, conLeche('merge'), HUMANO)
 
     expect(prismaMock.modifierGroup.update).not.toHaveBeenCalled()
   })
 
-  it('D17 · «Combinar» sólo busca extras vivos: uno quitado (archivado) no revive con su precio viejo, se crea otro con el del archivo', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: true, required: true } as never)
-
-    await importMenu(V, conLeche('merge'), HUMANO)
-
-    expect(prismaMock.modifier.findFirst).toHaveBeenCalledWith({
-      where: { groupId: 'grupo-leche', name: 'Avena', active: true },
-      orderBy: [{ active: 'desc' }, { id: 'desc' }],
-    })
-    expect(prismaMock.modifier.create).toHaveBeenCalledWith({ data: { groupId: 'grupo-leche', name: 'Avena', price: 30 } })
-    expect(prismaMock.modifier.update).not.toHaveBeenCalled()
-  })
-
   it('REGRESIÓN · «Combinar» no le cambia el precio a un extra VIVO que ya existe', async () => {
-    prismaMock.modifierGroup.findFirst.mockResolvedValueOnce({ id: 'grupo-leche', active: true, required: true } as never)
-    prismaMock.modifier.findFirst.mockResolvedValueOnce({ id: 'extra-avena', active: true, price: 20 } as never)
+    enLaBase(true, { id: 'extra-avena', active: true })
 
     await importMenu(V, conLeche('merge'), HUMANO)
 
     expect(prismaMock.modifier.create).not.toHaveBeenCalled()
     expect(prismaMock.modifier.update).not.toHaveBeenCalled()
-  })
-
-  it('D16 · «Combinar» sólo busca grupos vivos; «Reemplazar» también los apagados', async () => {
-    conservados()
-    await importMenu(V, conLeche('merge'), HUMANO)
-    expect(prismaMock.modifierGroup.findFirst.mock.calls[0][0]).toMatchObject({ where: { active: true } })
-
-    prismaMock.modifierGroup.findFirst.mockClear()
-    conservados()
-    await importMenu(V, conLeche('replace'), HUMANO)
-    expect(prismaMock.modifierGroup.findFirst.mock.calls[0][0]?.where).not.toHaveProperty('active')
   })
 
   it('REGRESIÓN · «Combinar» no archiva ni toca categorías ajenas al archivo; la nueva se asigna como hoy', async () => {

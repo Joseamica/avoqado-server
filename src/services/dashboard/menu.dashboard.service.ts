@@ -3066,21 +3066,21 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       // Codex r5: un SKU archivado que el archivo restaura vuelve a venderse con los grupos que conserve, los traiga el CSV o no.
       const productosRestaurados: string[] = []
       const grupoDeFamilia = new Map<string, boolean>() // sólo de los grupos que trae el archivo
-      const deVariantes = new Set(
-        (
-          await tx.product.findMany({
-            where: { venueId, productGroupId: { not: null }, sku: { in: incomingProducts.map(entry => entry.product.sku) } },
-            select: { sku: true },
-            take: incomingProducts.length, // único por (negocio, SKU)
-          })
-        ).map(p => p.sku),
-      )
       // Una variante lleva los modificadores de su padre: los de su fila no se leen.
+      const conGrupos = incomingProducts.map(entry => entry.product).filter(p => p.modifierGroups?.length && !fueraDeLaPrimeraPasada.has(p))
+      const deVariantes = conGrupos.length
+        ? await tx.product.findMany({
+            where: { venueId, productGroupId: { not: null }, sku: { in: conGrupos.map(p => p.sku) } },
+            select: { sku: true },
+            take: conGrupos.length, // único por (negocio, SKU)
+          })
+        : []
+      const skusDeVariantes = new Set(deVariantes.map(p => p.sku))
       const { destino, usaba } = await gruposDelArchivo(
         tx,
         venueId,
         data.mode,
-        incomingProducts.map(entry => entry.product).filter(p => !fueraDeLaPrimeraPasada.has(p) && !deVariantes.has(p.sku)),
+        conGrupos.filter(p => !skusDeVariantes.has(p.sku)),
         (nombre, cuantos, fila) =>
           modificadoresMalos.add(
             `Tienes ${cuantos} grupos de modificadores que se llaman «${nombre}» y no sabemos cuál lleva ${donde(fila)}: en Grupos ` +
