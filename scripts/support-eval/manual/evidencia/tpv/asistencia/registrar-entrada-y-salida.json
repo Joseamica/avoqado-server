@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "5e8ea6b1bdf51d61e82c3ab1b6f22785f964f88e",
+  "sourceRef": "43589198a8c3646a69bb3488020d3b88ac020b9c",
   "version": "2.25.1",
   "pasos": [
     {
@@ -65,12 +65,12 @@
     {
       "afirmacion": "La checada se guarda en la terminal, con su hora, antes de tocar la red",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 277
+      "linea": 281
     },
     {
       "afirmacion": "Sube sola al volver el internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 252
+      "linea": 256
     },
     {
       "afirmacion": "La tarjeta dice que falta mandarla",
@@ -97,12 +97,12 @@
     {
       "ruta": "Problema: «Ese turno ya se cerró…»: la salida queda anotada para el gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 531
+      "linea": 544
     },
     {
       "ruta": "Problema: recuadro rojo «…no se registró» con el motivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 532
+      "linea": 545
     },
     {
       "ruta": "Problema: el recuadro se queda hasta tocar «Entendido»",
