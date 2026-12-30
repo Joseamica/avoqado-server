@@ -28,7 +28,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/clientes/canjear-credito",
@@ -36,77 +36,77 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/data/model/ArticlesModels.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesScreen.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt": [
@@ -918,7 +918,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -938,7 +938,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -1276,7 +1276,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -1424,7 +1424,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -7670,7 +7670,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -7826,7 +7826,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -9856,7 +9856,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10092,7 +10092,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -11240,11 +11240,11 @@
     "avoqado-android:avoqado-server/src/services/shared/descuentoSoloEnLaCajaTx.ts": [
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/desgloseAlFirmar.ts": [
@@ -11406,7 +11406,7 @@
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -11414,7 +11414,7 @@
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
-        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+        "sourceRef": "8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/reports.json": [

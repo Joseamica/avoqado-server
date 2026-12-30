@@ -501,7 +501,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "8e85a57c8ac14add6e03a79b4bb162877f4b6025cd17acc14bb45ecb1fbfde55",
+      "sha256": "216dd52e7e170afd750038a472ba1318202c92b2ad96458ce72bd9f3201354b8",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -2578,7 +2578,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "1d27050498cac13850f286b0e3830e0a8771f675e93e3c408fc86929a7489ff8",
+      "sha256": "2eee7b65e7e09915dc4e1af4d28c6d3810f373e7cbf168239493182539b857dc",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
