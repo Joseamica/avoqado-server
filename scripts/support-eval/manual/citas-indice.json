@@ -4976,7 +4976,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5004,7 +5004,7 @@
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -5956,11 +5956,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/DiscountsRepository.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
@@ -6440,7 +6440,7 @@
       },
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -6532,7 +6532,7 @@
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -6638,7 +6638,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -6674,7 +6674,7 @@
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -6868,21 +6868,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
@@ -9024,7 +9024,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -9052,7 +9052,7 @@
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "ddf459a2808875ffe444e4c14c47df6cf627ca9c"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",

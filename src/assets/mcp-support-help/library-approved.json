@@ -162,7 +162,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "78258645331764ae71c2c32bf39c92a97ba00bb94836b1acf0056919412baec6",
+      "sha256": "4d0feea9e7067ab24c01050f26c64eabd39d9b7cd045ed5b2f9738fcae150c63",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -2543,7 +2543,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "29e454d80daa96e0bb18d7b2b0e73bd4508276d90341b5ff6268817b3ed9aae1",
+      "sha256": "35e40980de9e9ed0cdfc683a13cd0d029d567a203c4f06d926a474180571431f",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
