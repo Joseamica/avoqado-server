@@ -13,6 +13,7 @@ const CAMPOS = { ...CAMPOS_PARA_ENTRAR_SOLO, autoApplyInPos: true } satisfies Pr
 type Descuento = Prisma.DiscountGetPayload<{ select: typeof CAMPOS }>
 
 const NO_APLICA = 'AUTO_POS_NO_APLICA'
+const SOLO_EN_PORCENTAJE = 'Por ahora sólo un descuento en porcentaje se pone solo en la caja: éste lo escoge tu equipo al cobrar.'
 
 /** Lo que vale cada campo si el alta no lo manda (los mismos valores de fábrica de la base). */
 const SIN_GUARDAR: Descuento = {
@@ -65,10 +66,12 @@ type Revision = Puerta & { venueId: string; discountId: string | null; resultant
 async function revisar(tx: Lector, { venueId, discountId, resultante, desdeLaApp }: Revision, guardado: Descuento | null): Promise<void> {
   if (!resultante.autoApplyInPos) return
   const motivo = motivoNoEntraSolo(resultante)
-  if (motivo && motivo !== 'APAGADO')
+  // ponytail: puerta cerrada hasta que las cajas nuevas estén publicadas (hz:2eb4740a:D14); la abre el PR del panel.
+  const texto =
+    resultante.type === 'FIXED_AMOUNT' ? SOLO_EN_PORCENTAJE : motivo && motivo !== 'APAGADO' ? TEXTO_NO_ENTRA_SOLO[motivo] : null
+  if (texto)
     throw new BadRequestError(
-      TEXTO_NO_ENTRA_SOLO[motivo] +
-        (guardado?.autoApplyInPos ? ` Quita «Caja»${desdeLaApp ? ' en el panel' : ''} para guardarlo así.` : ''),
+      texto + (guardado?.autoApplyInPos ? ` Quita «Caja»${desdeLaApp ? ' en el panel' : ''} para guardarlo así.` : ''),
       NO_APLICA,
     )
 

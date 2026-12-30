@@ -53,7 +53,6 @@ import {
   accionDeCortesia,
   buildItemDiscountRow,
   calcularDescuentoExactoCents,
-  calculateDiscountCents,
   calculateDiscountPesos,
   filaDeCortesias,
   filaDeDescuentoDeCatalogoEnCuenta,
@@ -74,6 +73,7 @@ import {
   type DecisionAutomatica,
 } from '../shared/decidirAutomatico'
 import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
+import { rebajaDelAutomaticoCents } from '../shared/descuentoSoloEnLaCaja'
 import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
@@ -1636,7 +1636,7 @@ export async function createOrderWithItems(
       : appliedDiscount
         ? calculateDiscountPesos(appliedDiscount, lineGrossPesos)
         : automatico
-          ? calculateDiscountCents({ type: 'PERCENTAGE', name: automatico.name, value: automatico.value }, aCentavos(lineGrossPesos)) / 100
+          ? rebajaDelAutomaticoCents(automatico.rebaja, aCentavos(lineGrossPesos), { piezas: item.quantity }) / 100
           : 0
 
     return {
@@ -2666,8 +2666,9 @@ export async function addItemsToOrder(
       const rebajaAutomatica = async (item: NormalizedAddOrderItemInput, importe: Prisma.Decimal) => {
         const decision = automaticoDe.get(item)
         if (!decision?.entra) return decision ? { decision, pesos: 0, discountId: null } : null
-        const { discountId, name, value } = decision
-        const pesos = calculateDiscountCents({ type: 'PERCENTAGE', name, value }, aCentavos(importe)) / 100
+        const { discountId, rebaja } = decision
+        const gramos = item.weightQuantity != null ? Math.round(Number(item.weightQuantity) * 1000) : null
+        const pesos = rebajaDelAutomaticoCents(rebaja, aCentavos(importe), { piezas: item.quantity, gramos }) / 100
         if (pesos <= 0) return null
         // Un descuento viejo que sólo vive en la cabecera gana su fila ANTES de la primera nuestra: con filas, la cuenta se suma desde ellas.
         if (!automaticos.some(a => a.pesos > 0)) await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

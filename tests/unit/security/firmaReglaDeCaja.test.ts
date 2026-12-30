@@ -1,9 +1,9 @@
 /**
  * hz:3d4be3d8:D3 · la firma de un descuento que se pone solo en la caja. La caja la guarda en el renglón y la regresa al subir la venta, quizá
- * semanas después: prueba qué % y con qué nombre le entregó el SERVIDOR, y nada más.
+ * semanas después: prueba qué rebaja (% o monto, hz:2eb4740a:D14) y con qué nombre le entregó el SERVIDOR, y nada más.
  */
 import jwt from 'jsonwebtoken'
-import { ZodError } from 'zod'
+import { z, ZodError } from 'zod'
 
 import { generateAccessToken, verifyAccessToken } from '@/jwt.service'
 import { firmarAutorTpv, firmarChecador, firmarReglaDeCaja, leerFirmaDeReglaDeCaja, ReglaDeCaja, StaffRole, verifyToken } from '@/security'
@@ -25,10 +25,23 @@ const REGLA: ReglaDeCaja = {
 }
 const SIN_LIMITES: ReglaDeCaja = { ...REGLA, validFrom: null, validUntil: null, daysOfWeek: [], timeFrom: null, timeUntil: null }
 
+/** $10.50 menos por pieza, con las mismas condiciones. */
+const MONTO: ReglaDeCaja = {
+  id: 'desc-1',
+  name: 'Tardes de café · 2.ª opción',
+  montoCents: 1050,
+  validFrom: '2026-12-01T06:00:00.000Z',
+  validUntil: '2027-01-31T06:00:00.000Z',
+  daysOfWeek: [1, 5],
+  timeFrom: '17:00',
+  timeUntil: '02:00',
+}
+
 const cuerpo = (firma: string) => jwt.decode(firma) as jwt.JwtPayload
 /** La misma firma con otro cuerpo, hecha con una llave NUESTRA: lo que queda por revisar es lo que dice. */
-const conOtroCuerpo = (cambio: object, llave = VIGENTE) =>
-  jwt.sign({ ...cuerpo(firmarReglaDeCaja('venue-1', REGLA, EMITIDA)), ...cambio }, llave, { algorithm: 'HS256' })
+const conOtroCuerpo = (cambio: object, llave = VIGENTE, regla: ReglaDeCaja = REGLA) =>
+  jwt.sign({ ...cuerpo(firmarReglaDeCaja('venue-1', regla, EMITIDA)), ...cambio }, llave, { algorithm: 'HS256' })
+const elMonto = (cambio: object) => conOtroCuerpo(cambio, VIGENTE, MONTO)
 
 afterEach(() => delete process.env.ACCESS_TOKEN_SECRET_ANTERIOR)
 
@@ -36,6 +49,9 @@ describe('ida y vuelta', () => {
   it.each([
     ['con días, horas y vigencia', REGLA],
     ['sin ninguna condición', SIN_LIMITES],
+    ['un monto', MONTO],
+    ['el monto más chico', { ...MONTO, montoCents: 1 }],
+    ['el monto más grande', { ...MONTO, montoCents: 99_999_999 }],
   ])('conserva los 8 campos · %s', (_n, regla) => {
     expect(leerFirmaDeReglaDeCaja(firmarReglaDeCaja('venue-1', regla, EMITIDA), 'venue-1')).toEqual({
       ...regla,
@@ -47,6 +63,23 @@ describe('ida y vuelta', () => {
     const conDeMas = { ...REGLA, priority: 3, scope: 'ITEM', productIds: ['p1', 'p2'] }
     expect(Object.keys(cuerpo(firmarReglaDeCaja('venue-1', conDeMas, EMITIDA))).sort()).toEqual(
       [...Object.keys(REGLA), 'aud', 'iat', 'iss', 'type', 'venueId'].sort(),
+    )
+  })
+
+  it('🔴 la de un monto tiene su propio `type` y nunca lleva `value`: quien no lo conoce lo leería como %', () => {
+    const { type, montoCents, ...resto } = cuerpo(firmarReglaDeCaja('venue-1', MONTO, EMITIDA))
+    expect([type, montoCents]).toEqual(['regla-caja-monto', 1050])
+    expect(resto).not.toHaveProperty('value')
+  })
+
+  // La foto de antes de los montos (hz:2eb4740a:D14). Con la misma llave, los mismos dos textos son el mismo JWT, byte por byte.
+  it('🔴 la de un % no cambió', () => {
+    const [cabeza, contenido] = firmarReglaDeCaja('venue-1', REGLA, EMITIDA).split('.')
+    expect(Buffer.from(cabeza, 'base64url').toString()).toBe('{"alg":"HS256","typ":"JWT"}')
+    expect(Buffer.from(contenido, 'base64url').toString()).toBe(
+      '{"id":"desc-1","name":"Tardes de café · 2.ª opción","value":12.35,"validFrom":"2026-12-01T06:00:00.000Z",' +
+        '"validUntil":"2027-01-31T06:00:00.000Z","daysOfWeek":[1,5],"timeFrom":"17:00","timeUntil":"02:00",' +
+        '"venueId":"venue-1","type":"regla-caja","iat":1798480800,"aud":"avoqado-regla-caja","iss":"avoqado-api"}',
     )
   })
 
@@ -127,6 +160,61 @@ describe('lo que no es una regla nuestra de ESTE negocio ⇒ null, nunca un erro
 
   it('le falta un campo', () => {
     for (const campo of Object.keys(REGLA)) expect(leerFirmaDeReglaDeCaja(conOtroCuerpo({ [campo]: undefined }), 'venue-1')).toBeNull()
+    for (const campo of Object.keys(MONTO)) expect(leerFirmaDeReglaDeCaja(elMonto({ [campo]: undefined }), 'venue-1')).toBeNull()
+  })
+
+  it.each([
+    { montoCents: 0 },
+    { montoCents: -1000 },
+    { montoCents: 1050.5 },
+    { montoCents: 100_000_000 },
+    { montoCents: '1050' },
+    { montoCents: null },
+  ])('un monto que no puede ser: %j', cambio => {
+    expect(leerFirmaDeReglaDeCaja(elMonto(cambio), 'venue-1')).toBeNull()
+  })
+
+  it.each<[string, () => string]>([
+    ['un monto con el `type` del %', () => elMonto({ type: 'regla-caja' })],
+    ['un % con el `type` del monto', () => conOtroCuerpo({ type: 'regla-caja-monto' })],
+    ['un monto que además trae un %', () => elMonto({ value: 20 })],
+    ['un monto que además trae un % vacío', () => elMonto({ value: null })],
+    ['un % que además trae un monto', () => conOtroCuerpo({ montoCents: 1050 })],
+  ])('🔴 una forma no pasa por la otra: %s', (_n, firma) => {
+    expect(leerFirmaDeReglaDeCaja(firma(), 'venue-1')).toBeNull()
+  })
+})
+
+describe('el SERVIDOR de antes de los montos (al publicarse o si se regresa la versión)', () => {
+  const fecha = z.string().datetime().nullable()
+  const hora = z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .nullable()
+  const deAntes = z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    value: z.number().gt(0).lt(100),
+    validFrom: fecha,
+    validUntil: fecha,
+    daysOfWeek: z.array(z.number().int().min(0).max(6)),
+    timeFrom: hora,
+    timeUntil: hora,
+  })
+  /** Copia de `leerFirmaDeReglaDeCaja` como estaba en `develop` el 30-dic-2026. */
+  const leerComoAntes = (firma: string) => {
+    const de = jwt.verify(firma, VIGENTE, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: 'avoqado-regla-caja',
+    }) as jwt.JwtPayload
+    const regla = deAntes.safeParse(de)
+    return de.type === 'regla-caja' && de.venueId === 'venue-1' && regla.success ? regla.data : null
+  }
+
+  it('🔴 rechaza la de un monto en vez de leerla como %, y la de un % la lee igual', () => {
+    expect(leerComoAntes(firmarReglaDeCaja('venue-1', MONTO, EMITIDA))).toBeNull()
+    expect(leerComoAntes(firmarReglaDeCaja('venue-1', REGLA, EMITIDA))).toEqual(REGLA)
   })
 })
 
@@ -137,6 +225,11 @@ it('🔴 no abre sesión: ninguna puerta la toma como pase de acceso', () => {
   expect(() => verifyAccessToken(firma)).toThrow()
 })
 
-it('no firma una regla que después no se podría leer', () => {
-  expect(() => firmarReglaDeCaja('venue-1', { ...REGLA, value: 100 }, EMITIDA)).toThrow(ZodError)
+it.each<[string, ReglaDeCaja]>([
+  ['un 100 %', { ...REGLA, value: 100 }],
+  ['un monto de $0', { ...MONTO, montoCents: 0 }],
+  ['un monto con fracción de centavo', { ...MONTO, montoCents: 1050.5 }],
+  ['un % y un monto a la vez', { ...MONTO, value: 20 }],
+])('no firma una regla que después no se podría leer: %s', (_n, regla) => {
+  expect(() => firmarReglaDeCaja('venue-1', regla, EMITIDA)).toThrow(ZodError)
 })

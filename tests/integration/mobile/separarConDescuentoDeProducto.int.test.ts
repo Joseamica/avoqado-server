@@ -66,7 +66,7 @@ const automatica = (orderId: string, itemId: string, discountId: string, pesos: 
   filaDelAutomatico({
     orderId,
     itemId,
-    decision: { entra: true, discountId, name: 'Tardes', value: 20, sinComprobar: null, rastro: {} },
+    decision: { entra: true, discountId, name: 'Tardes', rebaja: { value: 20 }, sinComprobar: null, rastro: {} },
     pesos,
   })
 const diezDeCuenta = (reduceImpuesto = false): Fila => ({
