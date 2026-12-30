@@ -10,7 +10,8 @@
  *
  * Lo que NO ve: lo que llega a la cuenta por un renglón o por un cobro (`orderItem.groupBy({ where: { order } })`) y las cuentas que se
  * piden por unos ids que otra consulta juntó, que van a mano en `A_MANO`; la segunda consulta de una función ya clasificada; y las nuevas
- * de un archivo o una carpeta con una sola razón.
+ * de un archivo o una carpeta con una sola razón. Tampoco `prisma['order']`, el delegado guardado en una variable, el SQL con coma
+ * (`FROM "Venue", "Order"`), con esquema (`public."Order"`) o cortado con `+`, ni que el `id: variable` de una consulta pueda llegar vacío.
  */
 import fs from 'fs'
 import path from 'path'
@@ -97,6 +98,7 @@ const CUENTAS: Lista = {
   'services/customers/eliminarCliente.ts': { revisarEliminacion: FIADA_O_VIEJA },
   'services/dashboard/assistant.dashboard.service.ts': {
     getAlertsData: 'PENDIENTE: T6 · L33',
+    getStaffData: 'PENDIENTE: T10 · el mapa no lo vio: el ranking del personal suma las cuentas que abrió cada quien, sin ver si son venta',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
   'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'PENDIENTE: T7 · L19' },
@@ -128,8 +130,8 @@ const CUENTAS: Lista = {
   'services/dashboard/reports.dashboard.service.ts': { getPayLaterAgingReport: FIADA_O_VIEJA },
   'services/dashboard/reservation.dashboard.service.ts': DE_UNA_RESERVA,
   'services/dashboard/sale-verification.org.dashboard.service.ts': {
-    'categoriaPorVentaSql getOrgSalesSummary':
-      'NO-APLICA: parte de cobros y verificaciones de venta de SIM; la cuenta sólo da su sucursal o sus renglones',
+    categoriaPorVentaSql: 'NO-APLICA: parte de verificaciones de venta de SIM; la cuenta sólo da sus renglones',
+    getOrgSalesSummary: 'NO-APLICA: suma todos los cobros de la organización, no sólo los de SIM; la cuenta sólo da su sucursal',
   },
   'services/dashboard/sales-by-item.dashboard.service.ts': {
     getSalesByItem: 'PENDIENTE: T7 y T11 · L11 y L57',
@@ -290,7 +292,10 @@ const CUENTAS: Lista = {
   },
 }
 
-/** Lectores que esta prueba no ve, o se salta porque piden sus cuentas por id. También aquí `NO-VENTA` y `EN-CURSO` piden su pieza. */
+/**
+ * Lectores que esta prueba no ve, o se salta porque piden sus cuentas por id. También aquí `NO-VENTA` y `EN-CURSO` piden su pieza. Es la
+ * única lista en que una función que ya no existe la pone roja: con otro nombre, nadie más la encontraría.
+ */
 const A_MANO: Record<string, string> = {
   'config/chatbot/tables/order.table.ts#ORDER_ITEM_TABLE':
     'PENDIENTE: T11 · L64, el mapa no vio éste: su ejemplo suma renglones de todas las cuentas',
@@ -313,7 +318,9 @@ const YA_LA_TRAEN: Record<Pieza, string[]> = { 'NO-VENTA': [], 'EN-CURSO': [] }
 const COMO_SE_ARREGLA = `
 Un encargo (trabajo a la medida) se cobra en abonos: su cuenta lleva \`workOrderId\` y existe semanas antes de ser venta. No lleva mesa,
 reserva, pedido en línea ni producto del catálogo, y nace con \`source: DASHBOARD_MANUAL\`. Tu función lee cuentas (Order): di qué hace con
-la de un encargo, y por qué, en la lista CUENTAS de tests/unit/architecture/encargosLectores.test.ts:
+la de un encargo, y por qué, en la lista CUENTAS de tests/unit/architecture/encargosLectores.test.ts, con la ruta desde src/:
+
+  'services/x.ts': { miFuncion: 'NO-APLICA: …' }
 
   NO-VENTA: …   cuenta o suma ventas (metas, reportes, historiales). Filtra con YA_ES_VENTA o sqlYaEsVenta(alias)
   EN-CURSO: …   enseña cuentas abiertas o por cobrar. Filtra con NO_ESTA_EN_CURSO o sqlNoEstaEnCurso(alias)
@@ -335,8 +342,12 @@ const PIEZAS: Record<Pieza, string[]> = {
 
 const CONSULTAS = new Set(['findMany', 'findFirst', 'findFirstOrThrow', 'count', 'aggregate', 'groupBy'])
 const EN_SQL = /\b(?:FROM|JOIN)\s+"Order"(?:\s+(?:AS\s+)?(?!(?:WHERE|ON|JOIN|LEFT|INNER|ORDER|GROUP|FOR|SET)\b)(\w+))?/i
+/** Con qué nombre trae cada modelo sus cuentas (`orders`, `ordersCreated`…). Del esquema: una relación nueva se vigila sola. */
+const SUS_CUENTAS = new Set(
+  [...fs.readFileSync(path.join(ROOT, 'prisma/schema.prisma'), 'utf8').matchAll(/^\s+(\w+)\s+Order\[\]/gm)].map(m => m[1]),
+)
 /** Lo que no trae nada de esto no se analiza: es lo que hace rápida a la guardia. */
-const VALE_LA_PENA = /\.order\b|\borders:|"Order"|ES_VENTA|EN_CURSO|EsVenta|EnCurso/
+const VALE_LA_PENA = new RegExp(`\\.order\\b|\\b(?:${[...SUS_CUENTAS].join('|')}):|"Order"|ES_VENTA|EN_CURSO|EsVenta|EnCurso`)
 
 /**
  * ¿El SQL trae la cuenta por su id? Sólo si se lee sin duda: una sola consulta, sin `OR`, y en su `WHERE` el `"id"` de la cuenta o un
@@ -416,7 +427,7 @@ function leer({ ruta, codigo }: Archivo): Leido {
       const modelo = n.expression.expression
       if (ts.isPropertyAccessExpression(modelo) && modelo.name.text === 'order' && !porSuId(n.arguments[0])) lee()
     } else if (ts.isPropertyAssignment(n)) {
-      const pide = n.name.getText(sf) === 'orders' && /^(\{|true$|[A-Z][A-Z0-9_]+$)/.test(n.initializer.getText(sf))
+      const pide = SUS_CUENTAS.has(n.name.getText(sf)) && /^(\{|true$|[A-Z][A-Z0-9_]+$)/.test(n.initializer.getText(sf))
       if (pide && !porSuId(n.initializer)) lee()
     } else {
       const sql = sqlDe(n)
@@ -482,6 +493,7 @@ function problemas(archivos: Archivo[], { cuentas = {}, aMano = {}, yaLaTraen = 
   for (const [donde, decision] of Object.entries(aMano)) {
     const esta = existe(donde)
     if (esta) revisar(decision, ETIQUETAS, ...esta)
+    else mal.push(`${donde}: está en A_MANO y ya no existe. Si cambió de nombre o de archivo, corrígelo ahí; si se quitó, borra su renglón`)
   }
   for (const pieza of Object.keys(PIEZAS) as Pieza[])
     yaLaTraen[pieza].forEach((donde, i) => {
@@ -564,6 +576,16 @@ describe('la guardia, contra textos inventados', () => {
     )
   })
 
+  it('ve todas las relaciones con cuentas que tiene el esquema, se llamen como se llamen', () => {
+    expect([...SUS_CUENTAS]).toEqual(expect.arrayContaining(['orders', 'ordersCreated', 'ordersServed', 'claimedOrders']))
+    for (const relacion of SUS_CUENTAS) {
+      const codigo = `export const ventas = () => prisma.staff.findMany({ select: { ${relacion}: { select: { total: true } } } })`
+      expect([relacion, de(codigo).length]).toEqual([relacion, 1])
+    }
+    // Un contador que se llama igual no es una consulta.
+    expect(de('export const resumen = { ordersCreated: 0, ordersServed: hechas.length }')).toEqual([])
+  })
+
   it('la cuenta que se pide por su id no se clasifica', () => {
     const porId = [
       'id: orderId, venueId',
@@ -640,10 +662,15 @@ describe('la guardia, contra textos inventados', () => {
     expect(enCarpeta({ 'services/citas/': RESERVA, 'services/citas/lista/reporte.ts': { otra: NO_VENTA } })).toEqual([])
   })
 
-  it('quitar una función no la pone roja', () => {
+  it('quitar una función no la pone roja, salvo si está apuntada a mano', () => {
     const [razon, sinLeer] = ['POR-ID: busca la cuenta por su folio', 'export const nada = 1']
     expect(de(sinLeer, { cuentas: { 'services/reporte.ts': { ventas: razon }, 'services/ya/no/esta.ts': razon } })).toEqual([])
-    expect(de(sinLeer, { aMano: { 'services/reporte.ts#ventas': NO_VENTA } })).toEqual([])
+    expect(de(sinLeer, { yaLaTraen: { 'NO-VENTA': ['services/reporte.ts#ventas'], 'EN-CURSO': [] } })).toEqual([])
+    const aMano = { 'services/reporte.ts#ventas': NO_VENTA, 'services/ya/no/esta.ts#ventas': NO_VENTA }
+    expect(de(sinLeer, { aMano })).toEqual([
+      expect.stringMatching(/^services\/reporte\.ts#ventas: está en A_MANO y ya no existe/),
+      expect.stringMatching(/^services\/ya\/no\/esta\.ts#ventas: está en A_MANO y ya no existe/),
+    ])
   })
 
   it('lo apuntado a mano también nombra su pieza', () => {
