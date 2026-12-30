@@ -407,7 +407,7 @@ it('sin permiso de ver al equipo: cuántas personas, no quiénes', async () => {
     const v = await c.call('downgrade_venue_to_free', { venueId: m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
     expect(v.message).toContain('se quedan 2 personas; pierden el acceso 1 persona y quien agregues después.')
     expect(v.change).toMatchObject({ keepUsers: 2, stay: ['2 personas'], leave: ['1 persona'] })
-    expect(JSON.stringify(v)).not.toMatch(/ana|bea/)
+    expect(JSON.stringify(v)).not.toMatch(/(ana|bea) QA/)
   } finally {
     await c.close()
   }

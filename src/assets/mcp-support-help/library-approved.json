@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "4f1317aae5ad58bfea924ec2aa5987642a0840e5934dad34ad0512af0fde8830",
+      "sha256": "42faa9b08809f59b8d03e0eb5fa980da60128a7c347c0b1d0c4c7056245d5bd9",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -540,7 +540,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "6544d32aaab8cce09a3035b0fa4282e8fef0c05a8f96bf42b225072fe35c4290",
+      "sha256": "10c9d9ffa05ee7c1ecf3704a1d81ca83188dc632d93b410cd2bb8a9e572034e0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2252,7 +2252,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "7cbba40a0453ddbcaa6ee7ed88d96b96fc113772ecc5fa5add821fa1523581dd",
+      "sha256": "6446f6841f61686791bf05eec87d4e3aa96ae1422d10b0c6c9377cef83a6033b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2617,7 +2617,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "ff1803dd0115537dc90326edccfffc81bbb41e61bee41af7d12d1777a43cd58c",
+      "sha256": "7d28fe37ccccfc3fea95af2dc774e1e91cb06acb1b2457e62c0a3e4963ee12d4",
       "requiredPermissions": [
         "reservations:update"
       ],
