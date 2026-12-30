@@ -17247,6 +17247,10 @@
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
         "sourceRef": "579c812cfab871a0022c871b55bea1f536b74f95"
+      },
+      {
+        "pagina": "dashboard/reservaciones/horario-de-una-persona",
+        "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationWaitlist.service.ts": [

@@ -57,7 +57,7 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 - No encuentras la cuenta: *Buscar por folio...* sólo busca el número, no el nombre. En la terminal, *Cuentas por cobrar* sí busca por nombre o teléfono.
 - «La venta de … no se pudo dejar para después: quedó en Carritos guardados.»: todavía no está a deber. Ábrela ahí y repítelo.
 - «Esta venta ya se dejó para pagar después.»: ya está; no la repitas.
-- «No hay productos válidos para crear la orden»: la venta sólo lleva *Otro importe*, y hasta la versión 2.25.87 así no se puede dejar a deber. Agrega un producto del catálogo.
+- «No hay productos válidos para crear la orden»: la venta sólo lleva *Otro importe*, y hasta la versión 2.25.87 así no se puede dejar a deber. Si ese importe es de un producto del catálogo, quítalo, agrega el producto y revisa el total. Si no, cóbralo de una vez.
 - «Los paquetes se cobran en el momento: no se pueden dejar para pagar después.»: cobra el paquete aparte.
 - Si pagó sólo una parte, la cuenta sigue en *Abiertas* con lo que falta.
 

@@ -33,6 +33,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si quitas *Incluir propina en el reembolso*, no escribas en *Monto* más de lo que costó la venta sin propina: el botón diría una cantidad y se devolvería menos.
 - «Solo administradores pueden procesar reembolsos»: tu usuario no tiene el permiso de reembolsos.
 - «Los pagos en efectivo no pueden reembolsarse con tarjeta»: un cobro en efectivo no se devuelve desde aquí.
 - «Este pago pertenece a otro dispositivo (…). Reembolsa desde ese equipo.»: hazlo en la terminal que cobró.

@@ -23,6 +23,8 @@ keywords:
 
 Si arriba sale un aviso de un cobro sin confirmar, revisa antes que de verdad no se cobró: al declararlo queda tu nombre y la hora. Si el aviso no trae *No se cobró*, ese cobro no se puede declarar desde ahí. Un cobro que mandó el punto de venta y se quedó sin respuesta Avoqado lo cierra solo como no cobrado y su aviso se quita: ahí no hay nada que declarar.
 
+Que el aviso se quite no prueba que no se cobró: el banco todavía puede aprobarlo. Si el cliente pasó la tarjeta y no sabes cómo terminó, no cobres esa venta otra vez, tampoco en efectivo, hasta que un gerente vea con él si le llegó el cargo.
+
 A los 10 minutos el aviso se quita del inicio, pero el cobro sigue pendiente: búscalo en *Pagos*, en «Por revisar», con su botón *No se cobró*.
 
 ## Pasos

@@ -49,62 +49,80 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
+      "linea": 833,
+      "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 839,
+      "cita": "\"restrictStaff\": \"Limitar a profesionistas seleccionados\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 843,
+      "cita": "\"saveMapping\": \"Guardar asignación\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 846,
+      "cita": "\"mappingUpdatePermission\": \"Necesitas permiso para actualizar el menú y guardar esta asignación.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
       "linea": 795,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "src/locales/es/reservations.json",
       "linea": 799,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
       "linea": 1034,
       "cita": "t('actions.saveChanges')"
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "src/locales/es/reservations.json",
       "linea": 87,
       "cita": "\"saveChanges\": \"Guardar Cambios\","
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "avoqado-server/src/services/reservation/reservationStaffMode.ts",
       "linea": 7,
       "cita": "return settings.scheduling.capacityMode === 'per_staff' || settings.publicBooking.showStaffPicker === true"
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "src/locales/es/reservations.json",
       "linea": 967,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
-      "paso": 1,
+      "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
       "linea": 1721,
       "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
     },
     {
       "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 833,
-      "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 449,
+      "cita": "throw new BadRequestError(`Los siguientes servicios de cita no tienen profesionistas asignados: ${serviceIds.join(', ')}`)"
     },
     {
       "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 839,
-      "cita": "\"restrictStaff\": \"Limitar a profesionistas seleccionados\","
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 843,
-      "cita": "\"saveMapping\": \"Guardar asignación\","
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 467,
+      "cita": "throw new ConflictError('Hay citas futuras sin profesionista asignado.', undefined, {"
     },
     {
       "paso": 3,
@@ -211,6 +229,16 @@
       "permiso": "teams:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
       "linea": 184
+    },
+    {
+      "permiso": "menu:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 190
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 196
     }
   ],
   "plan": [

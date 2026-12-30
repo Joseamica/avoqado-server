@@ -36,12 +36,12 @@ Mientras la caja diga *Esperando respuesta de la terminal* o «Estamos confirman
 2. Si no muestra nada y cobras una mesa, toca *Finalizar cobro* en la caja. Revisa que la terminal tenga Avoqado abierto con su PIN, sin otro aviso encima y sin «Sin internet» o «Sin conexión con Avoqado».
 3. En la caja, espera: si nadie toca la terminal, puede tardar unos 3 minutos. Si no quieres esperar, toca *Cancelar* y espera a leer «El cobro se canceló. No se cobró la tarjeta.».
 4. Si dice que se canceló o que no se envió, y la cuenta se sigue debiendo, toca *Reintentar tarjeta* o *Reintentar* y elige bien la terminal. Si sólo sale *Volver al carrito*, lee el aviso antes de cobrar otra vez.
-5. Sólo si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar…», antes de cobrar mira *Pagos* en la terminal y *Ventas* en la caja (si tu puesto tiene «Ventas») y pregúntale al cliente si le llegó el cargo.
-6. Si sale aprobado o le llegó el cargo, no cobres otra vez, tampoco en efectivo, y avísale a un gerente. Sólo si *Pagos* sí cargó y no hay nada en ningún lado, ya puedes volver a cobrar.
+5. Si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar…», cobra otra vez sólo si nadie pasó la tarjeta o la terminal dijo que se rechazó o se canceló.
+6. Si el cliente sí la pasó y no sabes cómo terminó, no cobres otra vez, tampoco en efectivo, aunque no salga en *Pagos*: un gerente mira con el cliente si le llegó el cargo. Si no se sabe, escribe *persona*.
 
 ## Si la terminal no tiene conexión
 
-Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Cuando se quite el aviso, espera un minuto, toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»): no se actualizan solas. Si la conexión no regresa pronto, llama a un gerente antes de cobrar.
+Si la terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Al volver la conexión puede tardar varios minutos en salir y las listas no se actualizan solas: toca *Reintentar* en *Pagos* y vuelve a entrar a *Ventas* (si tu puesto tiene «Ventas»). Que no aparezca no prueba que no se cobró: haz los pasos 5 y 6.
 
 ## Qué quiere decir cada aviso
 

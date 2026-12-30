@@ -47,8 +47,8 @@ Con estos avisos del punto de venta, ese cobro no se hizo:
 - «Sistema de pagos no inicializado en la terminal»: el lector todavía no está listo. Espera a que se quite «Preparando sistema de pagos...» y mándalo otra vez.
 - «No se pudo verificar que esta terminal sea la dueña de este cobro» (sale en la terminal): mándalo otra vez; si se repite, en la terminal cierra sesión y vuelve a entrar.
 
-Si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar. …», el banco todavía puede aprobarlo: haz el paso 4 y pregúntale al cliente si le llegó el cargo. Si le llegó o sale aprobado, no cobres otra vez, tampoco en efectivo.
+Si dice «No se confirmó el cobro en 30 s. Puedes volver a cobrar. …», el banco todavía puede aprobarlo. Si nadie pasó la tarjeta, o la terminal dijo que se rechazó o se canceló, mándalo otra vez. Si el cliente sí la pasó y no sabes cómo terminó, no cobres otra vez, tampoco en efectivo, aunque no salga en *Pagos*: un gerente mira con el cliente, en la app de su banco, si le llegó el cargo. Si no pueden saberlo, escribe *persona* en este chat.
 
-Si esta terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Cuando se quite el aviso, espera un minuto, toca *Reintentar* en *Pagos* y en la caja vuelve a entrar a *Ventas*: no se actualizan solas. Si la conexión no regresa pronto, llama a un gerente antes de cobrar.
+Si esta terminal dice «Sin conexión con Avoqado» o «Sin internet», o si *Pagos* no carga, no cobres otra vez, tampoco en efectivo: la tarjeta pudo pasar y ese cobro todavía no sube, así que no sale en ningún lado. Al volver la conexión puede tardar varios minutos en salir y las listas no se actualizan solas: toca *Reintentar* en *Pagos* y en la caja vuelve a entrar a *Ventas*. Que no aparezca no prueba que no se cobró: si el cliente pasó la tarjeta, haz lo del párrafo anterior.
 
 Si dice que la terminal está ocupada, bloqueada o en mantenimiento, no lo cobres otra vez todavía: revisa primero la guía de la terminal ocupada.
