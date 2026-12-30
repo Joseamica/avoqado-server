@@ -268,8 +268,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       },
     })
     if (misma) {
-      // En el POS la salida pudo cerrar otro turno que el que nombraba (abajo): su llave es una por toque y basta.
-      const esLaNombrada = sinNombre || !!delPos || (v.timeEntryId ? misma.id === v.timeEntryId : misma.llaveEntrada === v.llaveEntrada)
+      const esLaNombrada = sinNombre || (v.timeEntryId ? misma.id === v.timeEntryId : misma.llaveEntrada === v.llaveEntrada)
       if (misma.venueId !== q.venueId || !esLaNombrada) throw llaveReusada()
       const resultado = {
         timeEntryId: misma.id,
@@ -288,7 +287,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
 
     const laDelTurno = sinNombre ? await entradaDelTurno(tx, q, tocada) : null
     if (sinNombre && !laDelTurno) throw new NotFoundError('No tienes entrada registrada.', 'ENTRADA_NO_ENCONTRADA')
-    let id = v.timeEntryId ?? laDelTurno
+    const id = v.timeEntryId ?? laDelTurno
 
     for (let intento = 0; intento < INTENTOS; intento++) {
       const e = await tx.timeEntry.findFirst({
@@ -321,12 +320,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
       // En el POS, igual con el cierre del sistema que ya aprobó: sus horas no se mueven solas (Codex c5 #1).
       const revisadaPorElGerente = corregidaPorElGerente || (!!delPos && e.autoClockOut && e.validationStatus !== 'PENDING')
       if (cierreAutomatico && !e.autoClockOut && !corregidaPorElGerente) {
-        // La caja sin internet nombra el turno que recordaba. Si la persona lo cerró en otro aparato y volvió a entrar, sale del que tenía a esa
-        // hora (hz:47a60776:D2, Codex r10 #2): negársela dejaba abierto el de verdad.
-        const elDeEsaHora = delPos ? await entradaDelTurno(tx, q, tocada) : null
-        if (!elDeEsaHora) throw yaTieneSalida(e)
-        id = elDeEsaHora
-        continue
+        throw yaTieneSalida(e)
       }
 
       // Regla 3 de «salida olvidada»: una salida cuya hora cae DESPUÉS del día de su turno ya no reemplaza un cierre
