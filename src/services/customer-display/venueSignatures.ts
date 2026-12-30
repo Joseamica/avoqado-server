@@ -26,8 +26,11 @@ export interface VenueSignatures {
   emisores: string
   /** md5 de las asociaciones comercio-emisor de ESOS emisores. */
   asociaciones: string
-  /** «Calendario en la caja», sólo si alguien lo decidió: sin decidir, la huella es la de siempre (hz:d3f49dab:D1). */
-  calendarInPos?: boolean
+  /**
+   * `ReservationSettings.updatedAt`, sólo si alguien decidió «Calendario en la caja»: sin decidir, la huella es la de siempre (hz:d3f49dab:D1).
+   * La fecha y no el valor: apagado, prendido y apagado otra vez no puede dar la huella de antes.
+   */
+  calendarAt?: string
 }
 
 const IDENTIFICADOR = /^[A-Za-z][A-Za-z0-9]*$/
@@ -61,7 +64,7 @@ export function venueSignaturesSql(venueId: string): Prisma.Sql {
                     ORDER BY m."fiscalEmisorId", m."merchantAccountId", m.id), ''))
          FROM "MerchantFiscalConfig" m JOIN "FiscalEmisor" e ON e.id = m."fiscalEmisorId"
         WHERE e."venueId" = v.id) AS asociaciones,
-      (SELECT c."calendarInPos" FROM "ReservationSettings" c WHERE c."venueId" = v.id) AS calendar_in_pos
+      (SELECT c."updatedAt" FROM "ReservationSettings" c WHERE c."venueId" = v.id AND c."calendarInPos" IS NOT NULL) AS calendar_at
     FROM "Venue" v
     WHERE v.id = ${venueId}
   `
@@ -73,7 +76,7 @@ interface FilaDeFirmas {
   receipt_layout: string | null
   emisores: string
   asociaciones: string
-  calendar_in_pos: boolean | null
+  calendar_at: Date | null
 }
 
 /**
@@ -91,6 +94,6 @@ export async function readVenueSignatures(venueId: string): Promise<VenueSignatu
     receiptLayout: fila.receipt_layout,
     emisores: fila.emisores,
     asociaciones: fila.asociaciones,
-    ...(fila.calendar_in_pos === null ? {} : { calendarInPos: fila.calendar_in_pos }),
+    ...(fila.calendar_at ? { calendarAt: fila.calendar_at.toISOString() } : {}),
   }
 }

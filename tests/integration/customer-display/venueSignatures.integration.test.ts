@@ -124,10 +124,16 @@ describe('readVenueSignatures', () => {
     const antes = await firma()
     await prisma.reservationSettings.create({ data: { venueId } })
     expect(await firma()).toEqual(antes)
-    await updateReservationSettings(venueId, { calendarInPos: true })
-    expect(await firma()).toEqual({ ...antes, calendarInPos: true })
-    await updateReservationSettings(venueId, { calendarInPos: false })
-    expect(await firma()).toEqual({ ...antes, calendarInPos: false })
+    const vistas: Array<string | undefined> = []
+    for (const calendarInPos of [false, true, false]) {
+      await updateReservationSettings(venueId, { calendarInPos })
+      const despues = await firma()
+      expect({ ...despues, calendarAt: undefined }).toEqual({ ...antes, calendarAt: undefined })
+      vistas.push(despues?.calendarAt)
+    }
+    // Los dos «apagado» no son el mismo: una caja que leyó en medio se quedaba con el Calendario prendido (Codex código r1 #2).
+    expect(new Set(vistas).size).toBe(3)
+    expect(vistas).not.toContain(undefined)
     await prisma.reservationSettings.delete({ where: { venueId } })
   })
 
