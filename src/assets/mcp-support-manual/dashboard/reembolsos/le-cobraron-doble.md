@@ -9,8 +9,9 @@ requiredPermissions:
   - orders:read
   - payments:refund
 money: true
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - le cobraron doble a un cliente con tarjeta
   - cobro doble
@@ -36,7 +37,7 @@ No devuelvas nada hasta ver en Avoqado dos cobros completos de la misma cuenta y
 1. En *Ventas* › *Transacciones*, toca las fechas y elige el día del cobro, a la hora de la sucursal. Si fue antes de las 4 a. m., búscalo en el día anterior.
 2. En la pestaña *Completadas*, busca los cobros de esa tarjeta: compara la hora, el *Total* y las cuatro últimas cifras, en *Forma de pago*.
 3. Abre la venta en *Ventas* › *Historial de ventas* y lee todo lo que sale en *Pagos*: tarjeta, efectivo, abonos y cualquier *Reembolso*.
-4. Compáralo con el total de la cuenta y las propinas. Si entre todos la pagaron, se dividió y no sobra nada. Si dos cobros la pagaron completa cada uno, sobra uno.
+4. Compáralo con los productos, sin propina: el *Total* de la venta suma la propina de los dos cobros. Si entre todos la pagaron, se dividió y no sobra nada. Si cada cobro la pagó completa, sobra uno.
 5. ¿Sobra uno y no hay ningún *Reembolso*? Pregunta si alguien ya lo devolvió o lo intentó. Si nadie, una sola persona lo devuelve en la terminal donde se cobró; ahí se anota solo. Si ya hay uno, no devuelvas más.
 6. Abre la venta otra vez: debe salir un solo *Reembolso*, por ese importe. Si la terminal dijo que ya lo devolvió y aquí no sale, no lo repitas: escribe *persona* en este chat.
 
@@ -51,5 +52,6 @@ No vuelvas a cobrar ni devuelvas nada. Es lo que Avoqado tiene anotado hasta aho
 - En la PAX, el cliente tiene que acercar o insertar la misma tarjeta.
 - ¿La terminal no te deja o te dice que no lo repitas? No lo intentes en otra ni le des efectivo: escribe *persona* en este chat.
 - En el panel, *Emitir reembolso* de un cobro de la terminal sólo lo anota: «Aquí sólo se anota el reembolso: a tu cliente no le llega dinero.»
+- ¿Ya lo devolviste y arriba de la venta dice «Reembolso parcial»? Es normal: quiere decir que se devolvió uno de los dos cobros.
 - ¿El cliente se quedó con el producto? Después revisa sus existencias: al devolver el cobro repetido, Avoqado puede regresar esas piezas a tu inventario.
 - ¿Pagó en línea y no en la terminal? Sigue la guía para reembolsar un pago en el panel.

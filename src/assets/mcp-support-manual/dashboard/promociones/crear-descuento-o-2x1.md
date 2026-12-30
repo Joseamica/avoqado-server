@@ -10,8 +10,9 @@ requiredPermissions:
   - discounts:update
 featureCode: PROMOTIONS
 gateKind: FEATURE
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - como creo una promo 2x1 los martes
   - cómo agrego un descuento
@@ -36,9 +37,9 @@ Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí 
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (*Menú* o *Catálogo*, según tu giro) › *Combos y paquetes* y toca *Nuevo combo o paquete*.
+1. En la barra lateral, abre el menú de tu catálogo (*Menú*, *Catálogo* o *Productos/Servicios*, según tu giro) › *Combos y paquetes* y toca *Nuevo combo o paquete*.
 2. Escribe el nombre, por ejemplo Martes de 2x1, y en *¿Cómo se cobra?* elige *2x1 / paga menos unidades*.
-3. En *Qué incluye*, ponle nombre a la parte y elige el producto. En *Entran* escribe 2 y en *Se cobran* escribe 1.
+3. En *Qué incluye*, ponle nombre a la parte y elige el producto. En *Entran* escribe 2 y en *Se cobran* 1: con 1 y 1 se publica igual, pero no regala nada.
 4. En *Vigencia (opcional)*, marca *Mar* y, si quieres, *Hora inicio* y *Hora fin*. Sin días marcados vale todos los días.
 5. Toca *Guardar borrador*. Todavía no sale en la caja.
 6. En los tres puntos de su renglón, toca *Publicar*. Sale «Promoción publicada: ya aparece en el POS».
@@ -54,11 +55,11 @@ Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí 
 En *Clientes* › *Promociones* › *Descuentos*, toca *Crear Descuento* y llena sus cuatro partes con *Siguiente*:
 
 - *Información Básica*: nombre, *Porcentaje* o *Monto Fijo* y su valor.
-- *Alcance y Objetivos*: toda la cuenta (*Orden Completa*), *Productos Específicos* o *Categorías*.
-- *Reglas y Tiempo*: *Días de la Semana*, horas y fechas.
+- *Alcance y Objetivos*: toda la cuenta (*Orden Completa*), *Productos Específicos*, *Categorías* o *Grupo de Clientes*.
+- *Reglas y Tiempo*: en *Días de la Semana* elige, por ejemplo, *Mar*; también horas y fechas.
 - *Opciones Avanzadas*: déjalo en *Activo* y toca *Crear Descuento*.
 
-En la caja no se pone solo: tu equipo lo escoge al cobrar. Que revisen que ya salga aplicado antes de cobrar, y avísales qué días vale.
+En la caja no se pone solo: tu equipo lo escoge al cobrar. Que revisen que ya salga aplicado antes de cobrar, y avísales qué días vale: según la versión de la app, la caja puede dejar ponerlo otro día. En la lista del panel dice «Siempre válido» aunque tenga días: para verlos, abre el descuento y toca *Reglas*.
 
 ## Problemas frecuentes
 

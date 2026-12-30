@@ -7,8 +7,9 @@ task: por-que-no-descuenta-un-producto
 requiredPermissions:
   - menu:read
   - menu:update
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - el inventario no se descuenta cuando vendo
   - no bajan las piezas
@@ -33,7 +34,7 @@ Antes de escribir o corregir piezas, conecta a internet todas tus cajas y confir
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (*Menú* o *Catálogo*, según tu giro), entra a *Productos* y toca el filtro *Inventario* › *Sin inventario*. Los que salgan no descuentan piezas propias.
+1. Abre el menú de tu catálogo (*Menú*, *Catálogo* o *Productos/Servicios*, según tu giro), entra a *Productos* y toca el filtro *Inventario* › *Sin inventario* › *Aplicar*. Ésos no descuentan piezas propias.
 2. Para prenderlo, toca el producto, abre *Inventario* y elige *Seguimiento de Cantidad*.
 3. Escribe *Stock Inicial* (las piezas que tienes hoy) y *Costo por Unidad*, y toca *Guardar*. Lo que ya vendiste no se descuenta. Si falla al guardar, abre otra vez el producto y revisa sus piezas antes de ajustarlas.
 4. Si el producto ya cuenta piezas (sale en *Por cantidad*), revisa la venta: sólo descuenta cuando la cuenta queda pagada completa.

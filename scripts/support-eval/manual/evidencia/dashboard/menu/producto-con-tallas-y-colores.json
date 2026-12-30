@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/producto-con-tallas-y-colores",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -25,13 +25,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 934,
+      "linea": 949,
       "cita": "\"title\": \"Tallas o colores\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 926,
+      "linea": 941,
       "cita": "\"more\": \"Más opciones\","
     },
     {
@@ -89,6 +89,12 @@
       "cita": "data-variant-field=\"included\""
     },
     {
+      "paso": 4,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 202,
+      "cita": "\"agregar\": \"Agregar variantes\","
+    },
+    {
       "paso": 5,
       "archivo": "src/locales/es/variants.json",
       "linea": 43,
@@ -103,7 +109,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 756,
+      "linea": 768,
       "cita": "\"finish\": \"Finalizar\","
     },
     {
@@ -111,6 +117,12 @@
       "archivo": "src/locales/es/variants.json",
       "linea": 27,
       "cita": "\"creada\": \"Producto con variantes creado\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 282,
+      "cita": "\"verCambios\": \"Ver cambios\","
     }
   ],
   "permisos": [
@@ -176,9 +188,35 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/1-variantes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/10-ficha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/11-agregar-xl.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/12-archivar-variante.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/13-archivar-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/14-con-xl.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/15-mas-acciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/16-elegir-para-agrupar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/17-agrupar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/17b-agrupar-sin-llenar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/18-ver-cambios.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/19-otra-opcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/2-tipo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/20-que-color-tienen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/3-alta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/4-casilla.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/5-combinaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/6-falta-precio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/7-precio-y-existencias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/8-creado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/producto-con-tallas-y-colores/9-en-la-lista.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop.  Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

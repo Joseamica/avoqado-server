@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "src/components/menu/MenuImportDialog.tsx",
-      "linea": 515,
+      "linea": 600,
       "cita": "{t('export.advancedButton')}"
     },
     {
@@ -49,25 +49,25 @@
     {
       "paso": 2,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 697,
+      "linea": 737,
       "cita": "'modifier_groups',"
     },
     {
       "paso": 2,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 692,
+      "linea": 732,
       "cita": "'allergens',"
     },
     {
       "paso": 2,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 700,
+      "linea": 740,
       "cita": "...(conDuracion ? ['duration'] : []),"
     },
     {
       "paso": 2,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 744,
+      "linea": 714,
       "cita": "product.type || 'FOOD',"
     },
     {
@@ -85,13 +85,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 134,
+      "linea": 147,
       "cita": "\"next\": \"Siguiente\","
     },
     {
       "paso": 4,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 261,
+      "linea": 272,
       "cita": "export const SYSTEM_FIELDS = ["
     },
     {
@@ -109,13 +109,13 @@
     {
       "paso": 4,
       "archivo": "src/services/menuImport.service.ts",
-      "linea": 546,
+      "linea": 583,
       "cita": "Transform CSV data to structured categories and products. Lo que la fila no trae"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 124,
+      "linea": 135,
       "cita": "\"noViaja\": \"El archivo no trae el cupo, el anticipo, la fecha del evento ni si sólo se reservan con paquete."
     },
     {
@@ -127,19 +127,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 130,
+      "linea": 141,
       "cita": "\"import\": \"Importar Menú\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/menuImport.json",
-      "linea": 138,
+      "linea": 151,
       "cita": "\"title\": \"¡Menú importado exitosamente!\","
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3220,
+      "linea": 3380,
       "cita": "product = await tx.product.create({"
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 691,
+      "linea": 689,
       "cita": "\"soldByWeight\": \"Se vende por peso\","
     },
     {
@@ -169,56 +169,62 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3117,
+      "linea": 3277,
       "cita": "where: { venueId, sku: productData.sku },"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 2430,
+      "linea": 2433,
       "cita": "// Sin valor (undefined) la columna no se toca: el archivo básico no trae costo, etiquetas ni alérgenos"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3126,
+      "linea": 3286,
       "cita": "const conservaTipo = Boolean(existingProduct) && !deGrupo && !puedeCambiarDeTipo(existingProduct!.type, tipoDelArchivo)"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3123,
+      "linea": 3283,
       "cita": "// Variantes: su tipo, nombre, categoría, foto y extras vienen del padre; el archivo no los pisa."
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3174,
+      "linea": 3334,
       "cita": "restaurar = !reemplazada && vivas < MAX_VARIANTS_PER_GROUP"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3207,
+      "linea": 3367,
       "cita": "...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3261,
-      "cita": "// Remove existing modifier group assignments for this product"
-    },
-    {
-      "paso": 5,
-      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 3366,
-      "cita": "// Merge keeps today's behaviour (a live extra is not overwritten)"
-    },
-    {
-      "paso": 5,
-      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
-      "linea": 2489,
+      "linea": 2492,
       "cita": "El re-import NUNCA toca `currentStock` de un inventario existente"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 143,
+      "cita": "\"importPrecios_other\": \"Importar y cambiar {{count}} precios\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3637,
+      "cita": "El archivo cambia el precio de modificadores que ya tienes. Revísalos y vuelve a importar; todavía no se guardó nada."
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3556,
+      "cita": "...(cambia && (data.mode === 'replace' || vista !== undefined) ? { price: precio } : {}),"
     }
   ],
   "permisos": [
@@ -248,9 +254,29 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/1-resumen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/10-servicios-y-clases.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/11-otra-vez.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/12-reemplazar-todo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/12b-reemplazar-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/2-importar-menu.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/3-exportado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/4-elegir-sucursal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/5-asignar-columnas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/6-avisos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/7-cambia-precio-de-extra.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/7-importado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/7b-importado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/8-productos-destino.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/copiar-productos-a-otra-sucursal/9-mismo-sku-en-la-original.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Lo que se copia y lo que no se comprobó en la base. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

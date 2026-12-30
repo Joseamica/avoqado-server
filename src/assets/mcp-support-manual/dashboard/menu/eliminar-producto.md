@@ -7,8 +7,9 @@ task: eliminar-producto
 requiredPermissions:
   - menu:read
   - menu:delete
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - cómo borro un producto
   - eliminar producto
@@ -31,7 +32,7 @@ Sí, puedes borrar un producto. Si quizá lo vuelvas a vender, mejor ocúltalo: 
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (por ejemplo *Menú* o *Catálogo*, según tu giro), entra a *Productos* y busca el producto.
+1. En la barra lateral, abre el menú de tu catálogo (por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*, según tu giro), entra a *Productos* y busca el producto.
 2. Para ocultarlo sin borrarlo, apaga su interruptor en la columna *Disponible*. Se guarda solo y queda como *Agotado*. Para volver a venderlo, préndelo.
 3. Para borrarlo, toca los tres puntos de su renglón y elige *Eliminar*.
 4. En «¿Estás seguro de que deseas eliminar este producto?», toca *Eliminar*.
@@ -44,6 +45,6 @@ Sí, puedes borrar un producto. Si quizá lo vuelvas a vender, mejor ocúltalo: 
 ## Problemas frecuentes
 
 - ¿No te sale *Eliminar*? A tu usuario le falta el permiso para eliminar en el menú: te lo da quien administra el negocio. Mientras, puedes ocultarlo.
-- ¿Sale «No se puede borrar «…»: viene en la orden …»? Está en una orden de compra abierta. Ocúltalo mientras y bórralo cuando recibas esa mercancía. Cancela la orden sólo si de verdad cancelaste el pedido con tu proveedor.
+- ¿Sale «No se puede borrar «…»: viene en la orden …»? Está en una orden de compra abierta. Ocúltalo mientras. Para borrarlo, recibe la orden, márcalo *No se tramitará* o quítalo de ella.
 - ¿Tiene tallas o colores? Abre el producto. Para quitar sólo una talla, en los tres puntos de esa talla elige *Archivar variante* y toca *Confirmar*. Para quitarlas todas, usa *Más acciones* › *Archivar producto y variantes*.
 - ¿Sale un error al mover el interruptor, como «No se pudo cambiar el estado del producto.»? El cambio pudo guardarse. Si se cortó el internet, el panel te avisa en cuanto sepa si tu cambio llegó. Actualiza la página, busca el producto y mira cómo quedó: si ya está como querías, no lo toques; si no, muévelo una vez.

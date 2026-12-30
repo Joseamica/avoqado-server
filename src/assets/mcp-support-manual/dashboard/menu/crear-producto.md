@@ -28,7 +28,7 @@ Para guardar un producto nuevo necesitas permiso para crear productos y para edi
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.
+1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Productos* y toca *Nuevo producto*.
 2. Elige el tipo de producto y toca *Siguiente*.
 3. Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*. Si quieres, en *Marca* elige una de tu negocio o escribe una nueva (por ejemplo Sabritas).
 4. Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*).

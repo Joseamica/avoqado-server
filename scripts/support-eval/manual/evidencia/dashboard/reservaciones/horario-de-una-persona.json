@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/horario-de-una-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -29,64 +29,82 @@
       "cita": "return ['MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN'].includes(role ?? '') ? ("
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
       "linea": 935,
       "cita": "const puedeConfigurar = can('reservations:configure')"
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/reservations.json",
       "linea": 880,
       "cita": "\"soloVer\": \"Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones», que da el dueño en Roles y permisos.\","
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/settings.json",
       "linea": 534,
       "cita": "\"reservations_configure\": \"Configurar reservaciones (horario en línea, depósito, cancelación y marca)\","
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/reservations.json",
       "linea": 795,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/reservations.json",
       "linea": 799,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
       "linea": 1034,
       "cita": "t('actions.saveChanges')"
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/reservations.json",
       "linea": 87,
       "cita": "\"saveChanges\": \"Guardar Cambios\","
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "avoqado-server/src/services/reservation/reservationStaffMode.ts",
       "linea": 7,
       "cita": "return settings.scheduling.capacityMode === 'per_staff' || settings.publicBooking.showStaffPicker === true"
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/locales/es/reservations.json",
       "linea": 967,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
-      "paso": 2,
+      "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
       "linea": 1721,
       "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 833,
+      "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 839,
+      "cita": "\"restrictStaff\": \"Limitar a profesionistas seleccionados\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 843,
+      "cita": "\"saveMapping\": \"Guardar asignación\","
     },
     {
       "paso": 3,
@@ -221,9 +239,26 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/1-citas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/10-guardar-en-dia-libre.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/11-guardar-asi.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/2-horario-propio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/3-martes-cerrado-y-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/4-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/5-profesionistas-por-servicio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/6-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/7-calendario.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/8-crear-cita.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9-ana-en-martes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9b-horas.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

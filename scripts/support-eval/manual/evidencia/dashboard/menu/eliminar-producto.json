@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/eliminar-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 928,
+      "linea": 872,
       "cita": "onCheckedChange={checked =>"
     },
     {
@@ -37,19 +37,19 @@
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
-      "linea": 1277,
+      "linea": 1300,
       "cita": "ARCHIVAR = deja de venderse y de verse"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 584,
+      "linea": 579,
       "cita": "// ✅ FIX: Instead of blind rollback, invalidate queries to get fresh server state"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 591,
+      "linea": 586,
       "cita": "description: textoDelServidor(error) ?? t('products.toasts.statusError'),"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1039,
+      "linea": 983,
       "cita": "<PermissionGate permission=\"menu:delete\">"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1049,
+      "linea": 993,
       "cita": "{tCommon('delete')}"
     },
     {
@@ -99,6 +99,12 @@
       "archivo": "src/locales/es/common.json",
       "linea": 62,
       "cita": "\"delete\": \"Eliminar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/purchaseOrders.json",
+      "linea": 267,
+      "cita": "\"markAsNotProcessed\": \"No se tramitará\","
     },
     {
       "paso": 4,
@@ -109,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1348,
+      "linea": 1292,
       "cita": "t('products.detail.deleteConfirm')"
     },
     {
@@ -121,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
-      "linea": 1392,
+      "linea": 1415,
       "cita": "await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)"
     }
   ],
@@ -162,9 +168,25 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/1-productos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/2-oculto-agotado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/3-tres-puntos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/4-borrar-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/4-borrar-resultado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/4-con-orden-de-compra-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/4-con-orden-de-compra-resultado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/5-venta-vieja-sigue.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/6-sin-red.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/7-cajera-menu-vacio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/menu/eliminar-producto/7b-cajera-interruptor.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: si la foto se pierde al recuperarlo. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

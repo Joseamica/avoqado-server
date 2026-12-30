@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/promociones/crear-descuento-o-2x1",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-android/ es v2.25.87-157",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -171,6 +171,18 @@
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
       "linea": 345,
       "cita": "\"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 72,
+      "cita": "\"noTimeRestrictions\": \"Siempre válido\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 102,
+      "cita": "\"daysOfWeek\": \"Días de la Semana\","
     }
   ],
   "permisos": [
@@ -231,9 +243,30 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/1-combos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/10-descuento-4.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/11-descuento-creado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/11b-abrir-descuento.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/12-bogo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/13-donde-se-ven.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/14-no-se-puede-publicar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/15-sin-plan.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/2-nuevo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/3-2x1.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/4-borrador.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/5-publicado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/6-descuentos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/7-descuento-1.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/8-descuento-2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/promociones/crear-descuento-o-2x1/9-descuento-3.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. El cobro del 2x1 se hizo por la API de la tableta. Sin ver: los toques en la tableta. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

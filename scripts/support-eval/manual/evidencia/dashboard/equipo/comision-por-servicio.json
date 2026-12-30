@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/comision-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -109,8 +109,8 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 94,
-      "cita": "\"customCount\": \"{{count}} con tasa especial\","
+      "linea": 105,
+      "cita": "\"excluded\": \"Excluido\","
     },
     {
       "paso": 6,
@@ -147,6 +147,30 @@
       "archivo": "src/locales/es/commissions.json",
       "linea": 540,
       "cita": "\"configCreated\": \"Configuración creada exitosamente\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 344,
+      "cita": "\"create\": \"Agregar Excepción\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 354,
+      "cita": "\"customRate\": \"Tasa Personalizada\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 373,
+      "cita": "\"title\": \"Resumen de Comisiones\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 133,
+      "cita": "\"title\": \"Período de Resumen\","
     }
   ],
   "permisos": [
@@ -197,9 +221,34 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/1-configuracion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/10-agregar-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/11-ana-15.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/12-resumen.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/14-editar-bloqueada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/15-duplicar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/16-no-sabemos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/2-nueva.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/3-tasa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/3b-monto-fijo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/4-nombre.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5-categorias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5b-sin-categorias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/5c-lista.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/6-una-categoria.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7-empleados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7b-excepcion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/7c-solo-seleccionados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/8-creada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/9-detalle.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Lo calculado se comparó con la base en tres ventas; el cálculo se corrió a mano. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

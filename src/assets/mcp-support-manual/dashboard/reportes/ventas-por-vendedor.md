@@ -6,8 +6,9 @@ category: reportes
 task: ventas-por-vendedor
 requiredPermissions:
   - payments:read
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - donde veo las ventas por cada vendedor
   - ventas por mesero
@@ -32,18 +33,18 @@ El filtro se llama como tu giro le dice a su gente: *Mesero* en un restaurante, 
 
 ## Pasos
 
-1. En la barra lateral, abre *Ventas* › *Transacciones*.
+1. En la barra lateral, abre *Ventas* › *Transacciones*. La pantalla se llama *Pagos*.
 2. Toca las fechas y elige el periodo, por ejemplo *Hoy*, *Esta semana* o *Mes pasado*. Si no eliges, salen los últimos 365 días.
-3. Toca el filtro *Mesero*, *Vendedor* o como se llame en tu giro, marca a la persona y toca *Aplicar*.
+3. Toca el filtro *Mesero*, *Vendedor* o como se llame en tu giro (si no lo ves, está en *Más filtros*), marca a la persona y toca *Aplicar*.
 4. Toca la pestaña *Completadas* y lee las tarjetas de arriba: *Transacciones* es cuántos cobros hizo, *Ventas Netas* es lo cobrado sin propina y *Total Cobrado* es con propina.
 5. Para ver a otra persona, abre el mismo filtro, desmarca a la primera, marca a la siguiente y toca *Aplicar*.
 
 ## Qué cuenta ese número
 
 - Cuenta los cobros que registró esa persona. Si una cajera cobra las cuentas de todos, las ventas salen a nombre de la cajera.
-- Para ver las cuentas que atendió, usa el mismo filtro en *Ventas* › *Historial de ventas* y lee *Total*.
+- Para ver las cuentas que atendió, usa el mismo filtro en *Ventas* › *Historial de ventas*, toca *Completados* y lee *Total*. En *Todos* se suman también las cuentas abiertas.
 - Un cobro no siempre es una venta completa: una cuenta pagada en tres partes son tres cobros.
-- En *Completadas* no se restan los reembolsos. Los que registró esa persona están en la pestaña *Reembolsadas*, con el importe en negativo.
+- En *Completadas* no se restan los reembolsos. Un reembolso sale a nombre de quien lo hizo, no de quien vendió: para verlos todos, quita el filtro y toca *Reembolsadas*.
 - En *Todas* se juntan cobros, pendientes y reembolsos: no la uses para contar cobros.
 - Si marcas a dos personas, sale la suma de las dos.
 
@@ -51,4 +52,4 @@ El filtro se llama como tu giro le dice a su gente: *Mesero* en un restaurante, 
 
 - ¿Quieres comparar a todos de un vistazo? En *RH* › *Personas* está la columna *Ventas Totales*, pero suma todo desde que entraron, sin fechas, y a nombre de quien capturó la venta, que puede no ser quien la cobró.
 - ¿Alguien no sale en el filtro? No tiene cobros a su nombre.
-- «No pudimos cargar los totales. La tabla sigue disponible, pero no mostraremos ceros que puedan ser incorrectos.»: espera un momento y vuelve a abrir la pantalla.
+- «No pudimos cargar los totales. La tabla sigue disponible, pero no mostraremos ceros que puedan ser incorrectos.»: toca *Reintentar*.

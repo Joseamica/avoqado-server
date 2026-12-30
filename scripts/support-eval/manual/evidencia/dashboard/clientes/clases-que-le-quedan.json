@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/clientes/clases-que-le-quedan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -110,9 +110,25 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/1-clientes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/2-buscar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/3-creditos-sofia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/4-creditos-mama.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/5-sin-paquetes.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/5b-menu-lateral.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/6-compras.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/7-compras-flecha.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/8-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/9-gerente.w.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/clientes/clases-que-le-quedan/9-mesero.w.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. El saldo se comparó con la base. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

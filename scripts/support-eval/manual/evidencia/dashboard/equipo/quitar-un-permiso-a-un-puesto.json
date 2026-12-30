@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-android/ es v2.25.87-157",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-android/ es v2.25.87-157",
   "pasos": [
     {
       "paso": 1,
@@ -123,6 +123,30 @@
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
       "linea": 799,
       "cita": "if (viewModel.canAccessReports && visible(PreferenciasDelMenu.INFORMES)) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 226,
+      "cita": "\"title\": \"PIN de gerente\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 844,
+      "cita": "desde ahora no recibe solo los permisos nuevos de Avoqado. Esta acción no"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/team.json",
+      "linea": 38,
+      "cita": "\"permissionSet\": \"Conjunto de Permisos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/rh.json",
+      "linea": 21,
+      "cita": "No cambia permisos: el rol se cambia aparte."
     }
   ],
   "permisos": [
@@ -152,9 +176,29 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/1-roles-y-permisos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/10-crear-conjunto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/11-personas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/12-editar-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/13-puestos-de-rh.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/14-conjunto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/2-buscar-cancelar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/3-apagada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/4-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/5-tambien-se-apagara.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/6-recarga-la-pagina.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/7-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/8-pin-de-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/9-revertir.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/quitar-un-permiso-a-un-puesto/9b-revertido.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: qué pasa en la pantalla de la tableta y de la terminal (el SERVIDOR sí niega al momento). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

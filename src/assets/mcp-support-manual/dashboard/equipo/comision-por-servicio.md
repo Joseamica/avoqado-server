@@ -9,8 +9,9 @@ requiredPermissions:
   - commissions:create
 featureCode: COMMISSIONS
 gateKind: FEATURE
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - como le pongo comision a las muchachas por cada servicio
   - comisión por servicio
@@ -37,8 +38,12 @@ En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula
 2. En *Tasa de Comisión*, deja *Porcentaje*, escribe cuánto y en *¿Quién recibe la comisión?* elige *Quien atendió*. Toca *Guardar*.
 3. En *Nombre y Vigencia*, ponle un nombre, por ejemplo Comisión de servicios, y toca *Guardar*.
 4. En *Categorías*, prende *Filtrar por categorías*, elige las de tus servicios y toca *Guardar*. La tarjeta debe decir cuántas elegiste: si dice «Sin categorías seleccionadas», pagaría por todo.
-5. ¿No todas ganan lo mismo? En *Empleados* pon una tasa especial o excluye a alguien con *Agregar excepción*, y toca *Guardar*.
+5. ¿Alguien no gana comisión? En *Empleados*, toca su nombre en *Agregar excepción*: queda *Excluido*. Toca *Guardar*. Si sólo le toca otro porcentaje, no lo hagas aquí: mira la parte que sigue.
 6. Toca *Crear Configuración*. Sale «Configuración creada exitosamente» y cuenta desde ese momento. Búscala en la lista y revisa sus categorías.
+
+## Si a alguien le toca otro porcentaje
+
+Primero crea la configuración. Luego, en la lista, toca *Ver Detalles* › *Agregar Excepción*, elige a la persona, escribe su *Tasa Personalizada* y toca *Crear*. Hazlo antes de vender: cuenta para lo que se cobre después.
 
 ## Lo que tienes que saber
 
@@ -49,7 +54,7 @@ En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula
 
 ## Para ver cuánto le toca a cada una
 
-En *Comisiones*, abre la pestaña *Ranking* y elige *Esta semana*, *Esta quincena* o *Este mes*.
+En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sale cada persona, el periodo y su comisión. Va por mes, salvo que al crearla hayas elegido otro en *Período de Resumen*.
 
 ## Problemas frecuentes
 

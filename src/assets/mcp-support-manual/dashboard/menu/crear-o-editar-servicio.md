@@ -38,7 +38,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 
 ## Pasos
 
-1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Servicios* y toca *Crear servicio*.
+1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Servicios* y toca *Crear servicio*.
 2. Elige *Servicio con cita* o *Clase / Taller* y toca *Siguiente*.
 3. Escribe el *Nombre* y el *Precio* (pon 0 si es gratis: en la lista dirá «Gratis») y elige la *Categoría*. Si la categoría no existe, escríbela y elige la opción que termina en «(Crear categoría)».
 4. Toca *Crear*: sale «Servicio creado». Si todavía no lo quieres ofrecer, apaga *Disponible* antes de tocar *Crear*: sale en la lista como inactivo.

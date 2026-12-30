@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reembolsos/le-cobraron-doble",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c; avoqado-tpv/ es v2.25.1, la publicada, en d0943783a",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-tpv/ es v2.25.1, la publicada, en d0943783a",
   "pasos": [
     {
       "paso": 1,
@@ -204,9 +204,28 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1b-fechas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1c-un-dia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/2-completadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/2b-ficha-del-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-historial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-doble-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/5-emitir-reembolso-solo-anota.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/5-menu-del-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6-un-solo-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6b-un-solo-reembolso-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6c-transacciones-con-reembolso.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el reembolso hecho en la terminal (se mandó por la API de la terminal; lo que deja en el panel sí se vio). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

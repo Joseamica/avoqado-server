@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/aviso-de-existencias-bajas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -13,38 +13,44 @@
     {
       "paso": 1,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1141,
+      "linea": 1085,
       "cita": "t('products.lowStock.productsLowStock', { defaultValue: 'productos con stock bajo' })"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 378,
+      "linea": 373,
       "cita": "const threshold = product.lowStockThreshold ?? Number(product.inventory?.minimumStock ?? 10)"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 386,
+      "linea": 381,
       "cita": "const threshold = product.lowStockThreshold ?? 5"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1132,
+      "linea": 1076,
       "cita": "onClick={() => setStockFilter(['low'])}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 431,
+      "linea": 426,
       "cita": "t('products.filters.lowStock', { defaultValue: 'Stock bajo' })"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/Products.tsx",
-      "linea": 1258,
+      "linea": 1202,
       "cita": "label={t('products.filters.stockLabel', { defaultValue: 'Stock' })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 145,
+      "cita": "\"apply\": \"Aplicar\","
     },
     {
       "paso": 3,
@@ -75,6 +81,12 @@
       "archivo": "src/pages/Inventory/components/RawMaterialDialog.tsx",
       "linea": 999,
       "cita": "checked={watch('notifyOnLowStock') ?? true}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 891,
+      "cita": "\"costPerUnitMinimum\": \"El costo por unidad debe ser mayor que 0\","
     },
     {
       "paso": 5,
@@ -135,6 +147,12 @@
       "archivo": "src/locales/es/notifications.json",
       "linea": 183,
       "cita": "\"EMAIL\": \"Correo\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/notifications.json",
+      "linea": 130,
+      "cita": "\"system\": \"Sistema\","
     }
   ],
   "permisos": [
@@ -190,9 +208,28 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/1-productos-franja.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/10-coca-en-rojo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/11-cambiar-punto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/12-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/2-filtrados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/2b-filtro-stock.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/3-ingrediente-menu.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/4-editar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/5-minimo-mayor.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/6-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/7-preferencias.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/7b-sistema-abierto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/8-campana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/inventario/aviso-de-existencias-bajas/9-liga-del-correo.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el resumen de la noche. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

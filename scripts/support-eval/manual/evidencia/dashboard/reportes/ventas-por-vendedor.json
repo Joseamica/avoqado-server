@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/ventas-por-vendedor",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en a7f983d3c",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
@@ -15,6 +15,12 @@
       "archivo": "src/locales/es/sidebar.json",
       "linea": 49,
       "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 74,
+      "cita": "\"title\": \"Pagos\","
     },
     {
       "paso": 2,
@@ -63,6 +69,12 @@
       "archivo": "src/config/sector-terminology.ts",
       "linea": 140,
       "cita": "waiter: 'Especialista',"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/filters/FilterPillBar.tsx",
+      "linea": 63,
+      "cita": "defaultValue: 'Más filtros'"
     },
     {
       "paso": 4,
@@ -165,9 +177,24 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/2-fechas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/3-mas-filtros.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/4-mesero.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/5-maria-completadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/5b-chip.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/6-historial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/7-reembolsadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/8-historial-ana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reportes/ventas-por-vendedor/9-resumen-de-ventas.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Los totales se compararon con la base. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 28,

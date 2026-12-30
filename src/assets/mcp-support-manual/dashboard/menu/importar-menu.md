@@ -35,7 +35,7 @@ keywords:
 
 Necesitas permiso para importar el menú. El archivo va en CSV: si lo tienes en Excel, guárdalo como «CSV UTF-8».
 
-El nombre de esta sección cambia según tu giro, por ejemplo *Menú* o *Catálogo*.
+El nombre de esta sección cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*.
 
 ## Pasos
 

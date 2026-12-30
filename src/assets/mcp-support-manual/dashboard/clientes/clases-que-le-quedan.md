@@ -7,8 +7,9 @@ task: clases-que-le-quedan
 requiredPermissions:
   - customers:read
   - creditPacks:read
+browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 23e5ef1a4e57a3d4e43fc6f71a6e364c391fa11d
+sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
 keywords:
   - como veo cuantas clases le quedan a una niña
   - cuántas clases le quedan
@@ -42,12 +43,12 @@ Está en la ficha de la clienta, en la pestaña *Créditos*: sale, por ejemplo, 
 - «6 disponibles»: alguien le sumó clases a mano y ahora tiene más de las que compró.
 - «Ilimitado · vence el … · usó …»: no tiene número de clases; sale cuántas lleva usadas.
 - «Empieza en su primera clase · 30 días»: todavía no corre el tiempo; empieza con su primera clase.
-- *Agotado*: ya no le queda ninguna. *Expirado*: se venció, aunque le quedaran.
+- *Agotado*: ya no le queda ninguna. *Expirado*: se venció; aunque enseñe un número, ya no cuenta.
 
 ## Problemas frecuentes
 
 - «Este cliente no ha comprado paquetes de créditos»: revisa si hay otra ficha con su nombre o con el de su mamá o papá.
 - ¿Tiene dos paquetes? Sale un recuadro por cada uno. Para saber cuántas tiene de una clase, suma sólo los que digan *Activo* y sirvan para ESA clase: 3 de yoga y 4 de pilates no son 7 de yoga. *Ilimitado* no se suma.
 - ¿Un renglón dice varias clases, por ejemplo «Pilates o Yoga»? Es un solo saldo para todas: cuéntalo una vez.
-- ¿Quieres ver a todas en una lista? En la sección de tu catálogo (*Menú* o *Catálogo*, según tu giro) › *Paquetes de Créditos*, abre la pestaña *Compras*. Con la flecha de cada renglón ves lo que le queda.
-- ¿El número no te cuadra? En *Paquetes de Créditos*, la pestaña *Transacciones* dice qué día se usó cada clase.
+- ¿Quieres ver a todas en una lista? En *Productos/Servicios* (*Menú* o *Catálogo* en otros giros) › *Paquetes de Créditos*, abre la pestaña *Compras*. Con la flecha de cada renglón ves lo que le queda.
+- ¿El número no te cuadra? En *Paquetes de Créditos*, la pestaña *Transacciones* dice qué día se le descontó cada clase (cuando la reservó), no el día de la clase.
