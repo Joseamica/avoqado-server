@@ -1,4 +1,6 @@
+import PDFDocument from 'pdfkit'
 import { getUnitAbbreviation, renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
+import { AVERY_TEMPLATES, DYMO_TEMPLATES, ZEBRA_TEMPLATES } from '../../../../src/services/labels/labelTemplates'
 import { UNIT_METADATA } from '../../../../src/utils/unitConversion'
 
 const countPages = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length
@@ -36,4 +38,38 @@ describe('renderLabelsPdf — paginación', () => {
 it('d56: la caja de 24 no se llama igual que la caja suelta', () => {
   expect(getUnitAbbreviation('CASE')).toBe(`caja de ${UNIT_METADATA.CASE.toBaseConversion}`)
   expect(getUnitAbbreviation('BOX')).toBe('caja')
+})
+
+// hz:20bf198f:D11: en 5 de los 13 formatos el precio marcado no salía (no cabía y se tiraba), y en otro salía sin su «kg».
+const FORMATOS = Object.keys({ ...AVERY_TEMPLATES, ...DYMO_TEMPLATES, ...ZEBRA_TEMPLATES })
+it.each(FORMATOS)('🔴 %s: siempre sale el nombre y el precio con su unidad, en una sola página', async labelType => {
+  const texto = jest.spyOn(PDFDocument.prototype, 'text')
+  const details = { sku: true, gtin: true, variantName: false, price: true, itemName: true, unitAbbr: true }
+  const queso = {
+    name: 'Queso Oaxaca de rancho',
+    sku: 'QUESO-OAX-01',
+    gtin: '7501055363278',
+    price: '159',
+    unit: 'KILOGRAM',
+    labelQuantity: 1,
+  }
+  for (const barcodeFormat of ['SKU', 'GTIN', 'NONE'] as const) {
+    texto.mockClear()
+    const { pdfBuffer } = await renderLabelsPdf([queso], { labelType, barcodeFormat, details })
+    const dice = texto.mock.calls.map(c => c[0])
+    expect(dice).toEqual(expect.arrayContaining(['Queso Oaxaca de rancho', '$159 / kg']))
+    expect(countPages(pdfBuffer)).toBe(1)
+  }
+  texto.mockRestore()
+})
+it('la unidad sin precio sale sola, como antes', async () => {
+  const texto = jest.spyOn(PDFDocument.prototype, 'text')
+  const details = { sku: false, gtin: false, variantName: false, price: true, itemName: true, unitAbbr: true }
+  await renderLabelsPdf([{ name: 'Harina', unit: 'KILOGRAM', price: null, labelQuantity: 1 }], {
+    labelType: 'avery-5160',
+    barcodeFormat: 'NONE',
+    details,
+  })
+  expect(texto.mock.calls.map(c => c[0])).toEqual(['Harina', 'kg'])
+  texto.mockRestore()
 })

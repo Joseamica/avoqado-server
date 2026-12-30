@@ -159,7 +159,11 @@ export async function getVenueMerchantAccounts(req: Request, res: Response) {
     // wire to the dashboard. The internal callers (e.g. getVenueCostStructures)
     // keep using the unredacted service result.
     // hz:9ec1f8a5:D5: además, la CLABE del negocio sale como ****1234 (la GERENTE no la necesita completa).
-    const sanitized = accounts.map((cuenta: unknown) => afiliacionPublica(cuenta))
+    // hz:20bf198f:D10: ni lo que el procesador le cobra a Avoqado (eso va en /cost-structures, sólo para el SUPERADMIN).
+    const sanitized = accounts.map((cuenta: unknown) => {
+      const { costStructures: _, ...publica } = afiliacionPublica(cuenta) as Record<string, unknown>
+      return publica
+    })
 
     res.json({
       success: true,

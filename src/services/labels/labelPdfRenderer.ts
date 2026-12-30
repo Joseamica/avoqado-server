@@ -81,6 +81,36 @@ export function getUnitAbbreviation(unit: Unit): string {
   return abbreviations[unit] || unit
 }
 
+type Renglon = { text: string; size: number; font: 'Helvetica' | 'Helvetica-Bold'; importa: number }
+
+/** Lo que dice la etiqueta, en su orden. `importa`: qué se queda si no cabe todo; el SKU y el GTIN salen primero, que ya van en el código. */
+function renglonesDe(item: LabelItem, { details }: LabelConfig): Renglon[] {
+  const unidad = details.unitAbbr && item.unit ? getUnitAbbreviation(item.unit as Unit) : null
+  const precio = details.price && item.price != null ? `$${item.price}` : null
+  const renglones: Array<Renglon | false> = [
+    details.itemName && { text: item.name, size: 8, font: 'Helvetica-Bold', importa: 4 },
+    details.sku && !!item.sku && { text: `SKU: ${item.sku}`, size: 7, font: 'Helvetica', importa: 2 },
+    details.gtin && !!item.gtin && { text: `GTIN: ${item.gtin}`, size: 7, font: 'Helvetica', importa: 1 },
+    details.variantName && !!item.variantName && { text: item.variantName, size: 7, font: 'Helvetica', importa: 3 },
+    // Juntos: «$159» sin su «kg» dice otro precio.
+    !!precio && { text: unidad ? `${precio} / ${unidad}` : precio, size: 9, font: 'Helvetica-Bold', importa: 5 },
+    !precio && !!unidad && { text: unidad, size: 7, font: 'Helvetica', importa: 2 },
+  ]
+  return renglones.filter((r): r is Renglon => !!r)
+}
+
+/** hz:20bf198f:D11: en una etiqueta chica primero se encoge la letra (hasta 6 pt) y luego sale lo menos importante. Nunca el precio. */
+export function renglonesQueCaben(renglones: Renglon[], alto: number): Renglon[] {
+  const cabe = (rs: Renglon[]) => rs.reduce((suma, r) => suma + r.size, 0) * 1.15 <= alto
+  for (let quedan = renglones; ; ) {
+    let chicos = quedan
+    while (!cabe(chicos) && chicos.some(r => r.size > 6)) chicos = chicos.map(r => ({ ...r, size: Math.max(6, r.size - 0.5) }))
+    if (cabe(chicos) || quedan.length <= 1) return chicos
+    const sobra = quedan.reduce((menos, r) => (r.importa < menos.importa ? r : menos))
+    quedan = quedan.filter(r => r !== sobra)
+  }
+}
+
 /**
  * Render labels to a PDF buffer.
  * Accepts a generic list of LabelItems and a LabelConfig.
@@ -113,16 +143,13 @@ export async function renderLabelsPdf(items: LabelItem[], config: LabelConfig): 
       let yOffset = position.y + 5
       const labelBottom = position.y + labelTemplate.height
 
-      // Un renglón por línea y SÓLO si cabe: un texto que pasa del borde hace que PDFKit
-      // abra páginas solas (en Zebra 1.2x0.85 salían 2 páginas por etiqueta).
       // La letra se encoge (hasta 5 pt) antes de cortar: en una Zebra de 1.2" la talla es lo
-      // que se perdía con el «…».
-      const line = (text: string, size: number, font: 'Helvetica' | 'Helvetica-Bold') => {
+      // que se perdía con el «…». `height` evita que un texto largo abra páginas solas.
+      const line = ({ text, size, font }: Renglon) => {
         const width = labelTemplate.width - 10
         doc.font(font).fontSize(size)
         while (size > 5 && doc.widthOfString(text) > width) doc.fontSize((size -= 0.5))
         const advance = size * 1.15
-        if (yOffset + advance > labelBottom) return
         doc.text(text, position.x + 5, yOffset, { width, height: advance, ellipsis: true })
         yOffset += advance
       }
@@ -159,13 +186,7 @@ export async function renderLabelsPdf(items: LabelItem[], config: LabelConfig): 
         }
       }
 
-      // Add details based on config
-      if (config.details.itemName) line(item.name, 8, 'Helvetica-Bold')
-      if (config.details.sku && item.sku) line(`SKU: ${item.sku}`, 7, 'Helvetica')
-      if (config.details.gtin && item.gtin) line(`GTIN: ${item.gtin}`, 7, 'Helvetica')
-      if (config.details.variantName && item.variantName) line(item.variantName, 7, 'Helvetica')
-      if (config.details.price && item.price != null) line(`$${item.price}`, 9, 'Helvetica-Bold')
-      if (config.details.unitAbbr && item.unit) line(getUnitAbbreviation(item.unit as Unit), 7, 'Helvetica')
+      renglonesQueCaben(renglonesDe(item, config), labelBottom - yOffset).forEach(line)
 
       labelIndex++
       totalLabelsGenerated++
