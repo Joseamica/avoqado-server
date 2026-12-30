@@ -1,11 +1,14 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
+import { ligaTomadaPorDefault } from '../../../__helpers__/ligaTomada'
 import * as paymentService from '@/services/mercado-pago/payment.service'
 import * as connectionService from '@/services/mercado-pago/connection.service'
 import { executeMercadoPagoPaymentForPaymentLink } from '@/services/dashboard/paymentLink.service'
 import { executeMercadoPagoPaymentForVenue } from '@/services/dashboard/venueCheckout.service'
 import { handleIpn, procesarPagoDeMercadoPago } from '@/services/mercado-pago/payment-flow.service'
 import { MercadoPagoCierrePerdidoJob, MAX_INTENTOS } from '@/jobs/mercadopago-cierre-perdido.job'
+
+ligaTomadaPorDefault()
 
 jest.mock('nanoid', () => ({ nanoid: jest.fn(() => 'test-id') }))
 jest.mock('@/services/mercado-pago/payment.service', () => ({
@@ -54,8 +57,10 @@ beforeEach(() => {
     id: 'cs-db-1',
     sessionId: 'cs-1',
     status: 'PENDING',
+    createdAt: new Date(),
     completedAt: null,
     paymentId: null,
+    mpPaymentId: null,
     amount: new Prisma.Decimal(275),
     applicationFeeCents: 500,
     description: 'Pago',
@@ -63,7 +68,11 @@ beforeEach(() => {
     ecommerceMerchantId: 'em-1',
     ecommerceMerchant: { id: 'em-1', venueId: 'v-1', provider: { code: 'MERCADO_PAGO' } },
     paymentLink: { id: 'pl-1', shortCode: 'link1', venueId: 'v-1', createdById: 'staff-1', purpose: 'ITEM' },
-    metadata: { tipAmount: 25, items: [{ productId: 'p-1', productName: 'Producto', quantity: 1, unitPrice: 250, modifiers: [] }] },
+    metadata: {
+      mpUserId: '123',
+      tipAmount: 25,
+      items: [{ productId: 'p-1', productName: 'Producto', quantity: 1, unitPrice: 250, modifiers: [] }],
+    },
   }
   prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Venue', salesEnabled: true })
   prismaMock.ecommerceMerchant.findFirst.mockResolvedValue({ id: 'em-1', venueId: 'v-1', providerMerchantId: '123' })
@@ -114,6 +123,53 @@ beforeEach(() => {
   jest.mocked(paymentService.getPayment).mockImplementation(async () => payment() as any)
 })
 
+it('🔴 el tope de tiempo del envío lo pone sólo la liga: la venta directa espera la respuesta como siempre (hz:57ef22f9:D4, Codex r11)', async () => {
+  await execute('liga')
+  Object.assign(session, { status: 'PENDING', mpPaymentId: null })
+  await execute('venue')
+  expect(jest.mocked(paymentService.createPayment).mock.calls.map(([, tope]) => tope)).toEqual([expect.any(AbortSignal), undefined])
+})
+
+describe('la venta directa guarda lo que dijo Mercado Pago igual que antes de hz:57ef22f9:D4 (Codex r12)', () => {
+  const guardado = () => prismaMock.checkoutSession.updateMany.mock.calls[0][0]
+  beforeEach(() => Object.assign(session, { paymentLink: null, paymentLinkId: null, metadata: { type: 'venue_checkout' } }))
+
+  it.each(['venue', 'IPN'] as const)('%s: la aprobación es lo primero que se escribe, sin leer nada antes', async path => {
+    providerStatus = 'approved'
+    const lecturas: number[] = []
+    prismaMock.checkoutSession.updateMany.mockImplementationOnce(async ({ data }: any) => {
+      lecturas.push(prismaMock.checkoutSession.findUnique.mock.calls.length)
+      Object.assign(session, data)
+      return { count: 1 }
+    })
+    await execute(path)
+    expect(lecturas).toEqual([path === 'venue' ? 1 : 0]) // la de la sesión, antes de cobrar
+    const { mpMerchantOrderId: _, ...data } = guardado().data as any
+    expect(data).toEqual({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
+    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
+    expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['venue', 'IPN'] as const)('%s: un «en revisión» tampoco cambió', async path => {
+    providerStatus = 'in_process'
+    await execute(path)
+    const { mpMerchantOrderId: _, ...data } = guardado().data as any
+    expect(data).toEqual({ mpPaymentId: '777', status: 'PENDING' })
+    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { notIn: ['COMPLETED', 'FAILED'] } })
+  })
+})
+
+it('🔴 en una liga, si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
+  session.paymentLinkId = 'pl-1'
+  providerStatus = 'approved'
+  const guardar = prismaMock.checkoutSession.updateMany.getMockImplementation() as any
+  prismaMock.checkoutSession.updateMany.mockImplementationOnce(guardar).mockRejectedValueOnce(new Error('se cayó la base un segundo'))
+  await execute('IPN')
+  expect(session.status).toBe('COMPLETED')
+  expect(session.mpPaymentId).toBe('777')
+  expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+})
+
 for (const path of paths) {
   describe(`MP ${path} con finalizador real`, () => {
     it.each([
@@ -134,7 +190,8 @@ for (const path of paths) {
       expect(session.mpPaymentId).toBe('777')
       // The first operation of the real finalizer is findUnique; no extra read means no entry.
       expect(prismaMock.checkoutSession.findUnique).toHaveBeenCalledTimes(path === 'IPN' ? 0 : 1)
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      // La única transacción es la que aparta la liga antes de cobrar (hz:57ef22f9:D4); la del finalizador no corre.
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(path === 'liga' ? 1 : 0)
       expect(prismaMock.order.create).not.toHaveBeenCalled()
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
       expect(mockCreatePosting).not.toHaveBeenCalled()
@@ -190,7 +247,7 @@ it.each(['liga', 'venue'] as const)('%s con la comisión en 0: cobra y la venta 
   expect(jest.mocked(paymentService.createPayment).mock.calls[0][0].applicationFeeMxn).toBe(0)
   const venta = prismaMock.payment.create.mock.calls[0][0].data as any
   expect(Number(venta.feeAmount)).toBe(0)
-  expect(Number(venta.netAmount)).toBe(Number(venta.amount))
+  expect(Number(venta.netAmount)).toBe(275) // todo lo cobrado, con la propina (hz:37752219:D3)
 })
 it('una sesión SIN comisión guardada (la del SDK del negocio) no es «comisión 0»: no se cobra', async () => {
   session.applicationFeeCents = null
@@ -268,7 +325,9 @@ describe('cierre perdido de MP: un cobro aprobado nunca se queda sin venta', () 
       eventos.filter(e => e.eventType === 'payment' && ['error', 'pending'].includes(e.processingStatus)).slice(0, 25),
     )
     // El SQL crudo de «sesiones sin venta», evaluado sobre la sesión en memoria con las mismas condiciones.
-    prismaMock.$queryRaw.mockImplementation(async () => {
+    prismaMock.checkoutSession.findMany.mockResolvedValue([]) // envíos sin respuesta de MP: ninguno (los prueba ligaUnSoloUso.integration)
+    prismaMock.$queryRaw.mockImplementation(async (sql: any) => {
+      if (sql.join('?').includes('FROM "PaymentLink"')) return [{ status: 'ACTIVE', isReusable: true, paymentCount: 0 }]
       const abierto = eventos.some(
         e => e.dataId === session.mpPaymentId && ['error', 'pending', 'abandonado', 'ignored'].includes(e.processingStatus),
       )

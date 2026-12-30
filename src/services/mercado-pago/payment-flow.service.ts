@@ -19,6 +19,7 @@
  */
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { plazoDeRevision, SIN_NOTICIAS_MS } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { getPayment, mpToCheckoutStatus } from './payment.service'
 import { loadCredentials, type DecryptedCredentials } from './connection.service'
 import type { MercadoPagoWebhookPayload } from './types'
@@ -166,6 +167,7 @@ export async function procesarPagoDeMercadoPago(
     mpPaymentId: String(payment.id),
     mpMerchantOrderId: payment.order?.id ? String(payment.order.id) : null,
     status: checkoutStatus,
+    esLiga: !!session.paymentLinkId,
   })
 
   const base = { checkoutSessionId: session.id, paymentId: String(payment.id), mpStatus: payment.status }
@@ -206,12 +208,16 @@ export async function procesarPagoDeMercadoPago(
  * FAILED: antes lo pisaba y la sesión cobrada se escondía de la recuperación
  * (Codex r2 H4). Una aprobación vieja tampoco pisa un FAILED (refunded /
  * charged_back, que MP reporta después de aprobar). completedAt sólo la primera vez.
+ * `esLiga` (hz:57ef22f9:D4): además lleva la cuenta de cuándo revisar ese cobro, y un «pendiente» viejo no revive un rechazo (CANCELLED) del
+ * MISMO pago: el barrido ya no lo revisa y dejaría apartada su liga de un solo uso. Cancelada sólo aquí (sin número de pago), sí se escribe.
+ * 🔴 La aprobación se guarda primero, sin nada antes que pueda fallar: sin ese número, nadie vuelve a encontrar una venta directa cobrada.
  * Devuelve si escribió.
  */
 export async function escribirDesenlaceDeMercadoPago(args: {
   sessionDbId: string
   mpPaymentId: string
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  esLiga: boolean
   mpMerchantOrderId?: string | null
 }): Promise<boolean> {
   const data = {
@@ -219,21 +225,42 @@ export async function escribirDesenlaceDeMercadoPago(args: {
     status: args.status,
     ...(args.mpMerchantOrderId !== undefined && { mpMerchantOrderId: args.mpMerchantOrderId }),
   }
+  const ahora = new Date()
   if (args.status === 'COMPLETED') {
     // Una aprobación vieja no revive un reembolso ya escrito (FAILED): el cierre tampoco crea venta (lo reclama COMPLETED).
     const noReembolsada = { not: 'FAILED' as const }
+    const donde = { id: args.sessionDbId, status: noReembolsada }
     const primera = await prisma.checkoutSession.updateMany({
-      where: { id: args.sessionDbId, status: noReembolsada, completedAt: null },
-      data: { ...data, completedAt: new Date() },
+      where: { ...donde, completedAt: null },
+      data: { ...data, completedAt: ahora },
     })
-    if (primera.count > 0) return true
-    return (await prisma.checkoutSession.updateMany({ where: { id: args.sessionDbId, status: noReembolsada }, data })).count > 0
+    const guardada = primera.count > 0 || (await prisma.checkoutSession.updateMany({ where: donde, data })).count > 0
+    if (guardada && args.esLiga) {
+      // «En revisión» le daba un día; aprobada, 15 min para tener su venta. Si esto falla, la siguiente vez que MP lo diga se adelanta.
+      const en15 = plazoDeRevision(null, ahora)
+      await prisma.checkoutSession
+        .updateMany({
+          where: { id: args.sessionDbId, OR: [{ chargeReviewAt: null }, { chargeReviewAt: { gt: en15 } }] },
+          data: { chargeReviewAt: en15 },
+        })
+        .catch(error => logger.warn('[MP] Aprobación guardada sin adelantar su revisión', { sessionDbId: args.sessionDbId, error }))
+    }
+    return guardada
   }
   const where =
     args.status === 'FAILED'
       ? { id: args.sessionDbId }
-      : { id: args.sessionDbId, status: { notIn: ['COMPLETED' as const, 'FAILED' as const] } }
-  return (await prisma.checkoutSession.updateMany({ where, data })).count > 0
+      : {
+          id: args.sessionDbId,
+          status: { notIn: ['COMPLETED' as const, 'FAILED' as const] },
+          ...(args.esLiga &&
+            args.status === 'PENDING' && {
+              OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
+            }),
+        }
+  // En revisión, o una ficha por pagar: MP sí sabe cómo va, y cada vez que lo dice corre otro día.
+  const plazo = args.esLiga && args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
+  return (await prisma.checkoutSession.updateMany({ where, data: { ...data, ...plazo } })).count > 0
 }
 
 /**

@@ -37,7 +37,7 @@ async function bajar(venueId: string, query: Record<string, string> = {}) {
 /** Cómo lo armaba el handler ANTES de D20, con la misma hora. */
 async function deAntes(venueId: string, catalogAt: string, query: Record<string, string> = {}) {
   const body = await buildProductsListResponse({ params: { venueId }, query, correlationId: 'corr-d20' } as any)
-  return JSON.stringify({ ...body, catalogAt }, replacer)
+  return JSON.stringify({ ...body, catalogAt, automaticos: [] }, replacer) // hz:2eb4740a:D13: aquí no hay ninguno
 }
 
 describe('D20 — catálogo de la TPV contra Postgres', () => {

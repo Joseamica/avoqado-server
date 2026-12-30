@@ -14,14 +14,20 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => ({
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
 import { Prisma } from '@prisma/client'
+import express, { type ErrorRequestHandler } from 'express'
+import request from 'supertest'
 
-import { addItemsToOrder as rutaConRed } from '@/controllers/mobile/order.mobile.controller'
+import { addItemsToOrder as rutaDeLaTerminal } from '@/controllers/tpv/order.tpv.controller'
+import { validateRequest } from '@/middlewares/validation'
+import { runWithContext } from '@/observability/executionContext'
+import { addOrderItemsSchema } from '@/schemas/tpv.schema'
 import { firmarReglaDeCaja, type ReglaDeCaja } from '@/security'
-import * as orderTpv from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, normalizeAddItems } from '@/services/tpv/order.tpv.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
-const { addItemsToOrder, normalizeAddItems } = orderTpv
 const D = (n: number) => new Prisma.Decimal(n)
+const VENUE = 'cvenue0000000000000000001'
+const ORDEN = 'corden0000000000000000001'
 
 const REGLA: ReglaDeCaja = {
   id: 'auto-1',
@@ -33,7 +39,7 @@ const REGLA: ReglaDeCaja = {
   timeFrom: null,
   timeUntil: null,
 }
-const auto = (cambio: Partial<ReglaDeCaja> = {}, venueId = 'venue-1') => ({
+const auto = (cambio: Partial<ReglaDeCaja> = {}, venueId = VENUE) => ({
   firma: firmarReglaDeCaja(venueId, { ...REGLA, ...cambio }, new Date(Date.now() - 3_600_000)),
   addedAt: new Date().toISOString(),
 })
@@ -59,8 +65,8 @@ const deHoy = {
 }
 
 const cuenta = {
-  id: 'orden-1',
-  venueId: 'venue-1',
+  id: ORDEN,
+  venueId: VENUE,
   orderNumber: 'ORD-1',
   source: 'AVOQADO_ANDROID',
   version: 1,
@@ -98,7 +104,7 @@ beforeEach(() => {
   tx = {
     $queryRaw: jest.fn(async (sql: any) => {
       const texto = Array.isArray(sql) ? sql.join('?') : String(sql?.sql ?? '')
-      if (!texto.includes('FROM "Discount"')) return [{ id: 'orden-1' }]
+      if (!texto.includes('FROM "Discount"')) return [{ id: ORDEN }]
       pasos.push(texto.includes('FOR KEY SHARE') ? 'que no los borren' : 'aparta el contador')
       return [{ id: 'auto-1', name: 'Tardes', currentUses: 0, maxTotalUses: null }]
     }),
@@ -143,7 +149,7 @@ beforeEach(() => {
 const cabecera = () => tx.order.updateMany.mock.calls.at(-1)[0].data
 const totales = () => [cabecera().subtotal, cabecera().discountAmount, cabecera().total].map(Number)
 const usosSumados = () => tx.discount.update.mock.calls.map(([c]: any) => [c.where.id, c.data])
-const mandar = (items: any[], comoRonda = true) => addItemsToOrder('venue-1', 'orden-1', items, 1, comoRonda)
+const mandar = (items: any[], comoRonda = true) => addItemsToOrder(VENUE, ORDEN, items, 1, comoRonda)
 
 describe('qué renglones se juntan', () => {
   const uno = auto()
@@ -204,32 +210,75 @@ describe('lo que no cambia', () => {
     expect(renglones[0]).not.toHaveProperty('appliedDiscountId')
     expect(totales()).toEqual([100, 0, 100])
   })
+})
 
-  it('el carrito completo de la terminal ignora el campo: hasta con una firma mala junta y guarda como siempre', async () => {
-    await mandar(
-      [
-        { productId: 'cafe', quantity: 1, autoDiscount: auto() },
-        { productId: 'cafe', quantity: 1, autoDiscount: 'x' },
-      ],
-      false,
-    )
-    expect(renglones.map(r => [r.quantity, Number(r.total), Number(r.discountAmount)])).toEqual([[2, 200, 0]])
-    expect(pasos).toEqual(['renglón'])
+// hz:2eb4740a:D13 · por su ruta con Zod, que tira en silencio lo que no declara: llamando al servicio, un esquema sin el campo pasaba.
+describe('🔴 la ronda con internet de la terminal (`PATCH /tpv/…/items`)', () => {
+  const app = express()
+  app.use(express.json())
+  app.patch(
+    '/venues/:venueId/orders/:orderId/items',
+    (req, _res, next) =>
+      runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'PATCH', terminalSerial: req.get('x-serie') }, () => next()),
+    validateRequest(addOrderItemsSchema),
+    rutaDeLaTerminal,
+  )
+  const errores: ErrorRequestHandler = (e, _req, res, _next) => {
+    res.status(e.statusCode ?? 500).json({ code: e.code, message: e.message })
+  }
+  app.use(errores)
+  const enviar = (items: object[], serie = 'SERIE-1') =>
+    request(app).patch(`/venues/${VENUE}/orders/${ORDEN}/items`).set('x-serie', serie).send({ items, version: 1 })
+  const nuevo = (n: number, autoDiscount?: unknown) => ({ productId: 'cafe', quantity: 1, externalId: `sync:r1:${n}`, autoDiscount })
+  const dinero = () => renglones.map(r => [r.quantity, Number(r.total), Number(r.discountAmount)])
+
+  it('un renglón nuevo, con su llave, entra rebajado con su fila y su uso', async () => {
+    expect((await enviar([nuevo(0, auto())])).status).toBe(200)
+    expect(dinero()).toEqual([[1, 100, 20]])
+    expect(filas).toMatchObject([{ discountId: 'auto-1', isAutomatic: true, usoContado: true, appliedToItemIds: ['oi-0'] }])
+    expect(usosSumados()).toEqual([['auto-1', { currentUses: { increment: 1 } }]])
+    expect(totales()).toEqual([100, 20, 80])
+    expect(tx.activityLog.create).not.toHaveBeenCalled()
   })
 
-  it('el controlador de Mesas deja pasar el campo tal cual', async () => {
-    const espia = jest.spyOn(orderTpv, 'addItemsToOrder').mockResolvedValue({} as any)
-    const autoDiscount = { firma: 5, addedAt: null, extra: 'x' }
-    const res: any = { status: () => res, json: () => res }
-    await rutaConRed(
-      {
-        params: { venueId: 'venue-1', orderId: 'orden-1' },
-        body: { version: 1, items: [{ productId: 'cafe', quantity: 1, autoDiscount }] },
-      } as any,
-      res,
-      jest.fn(),
-    )
-    expect(espia.mock.calls[0][2]).toMatchObject([{ autoDiscount }])
-    espia.mockRestore()
+  it('dos iguales con distinta regla no se juntan: cada uno con la suya', async () => {
+    tx.discount.findMany.mockResolvedValue([deHoy, { ...deHoy, id: 'auto-2', value: D(10) }])
+    expect((await enviar([nuevo(0, auto()), nuevo(1, auto({ id: 'auto-2', value: 10 }))])).status).toBe(200)
+    expect(dinero()).toEqual([
+      [1, 100, 20],
+      [1, 100, 10],
+    ])
+  })
+
+  it('sin llave, precio completo como siempre: ni se mira la firma, y dos iguales se siguen juntando', async () => {
+    const sinLlave = (autoDiscount: unknown) => ({ ...nuevo(0, autoDiscount), externalId: undefined })
+    expect((await enviar([sinLlave(auto()), sinLlave('x'), sinLlave(undefined)])).status).toBe(200)
+    expect(dinero()).toEqual([[3, 300, 0]])
+    expect(pasos).toEqual(['renglón'])
+    expect(tx.discount.findMany).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ajena', () => auto({}, 'otro')],
+    ['mal formada', () => 'x'],
+  ])('una firma %s: 400 y no entra nada de la ronda', async (_n, mala) => {
+    const r = await enviar([nuevo(0), nuevo(1, mala())])
+    expect([r.status, r.body.code]).toEqual([400, 'AUTO_DISCOUNT_INVALIDO'])
+    expect(pasos).toEqual([])
+    expect(tx.order.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si el dueño ya lo cambió, el rastro dice qué terminal lo mandó; sin serie en la petición, no lo inventa', async () => {
+    tx.discount.findMany.mockResolvedValue([{ ...deHoy, value: D(10) }])
+    prismaMock.terminal.findFirst.mockResolvedValue({ id: 'terminal-1' })
+    await enviar([nuevo(0, auto())])
+    await enviar([nuevo(1, auto())], '')
+    expect(prismaMock.terminal.findFirst.mock.calls).toEqual([
+      [{ where: { serialNumber: 'SERIE-1', venueId: VENUE }, select: { id: true } }],
+    ])
+    const [conSerie, sinSerie] = tx.activityLog.create.mock.calls.map(([c]: any) => c.data.data)
+    expect(conSerie).toMatchObject({ terminalId: 'terminal-1', enLaCola: false, renglones: [{ motivo: 'DESCUENTO_CAMBIO' }] })
+    expect(sinSerie).toMatchObject({ enLaCola: false, renglones: [{ motivo: 'DESCUENTO_CAMBIO' }] })
+    expect(sinSerie).not.toHaveProperty('terminalId')
   })
 })

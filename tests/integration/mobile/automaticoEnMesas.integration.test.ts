@@ -1,7 +1,7 @@
 /**
- * 🔴 DINERO (hz:3d4be3d8:D3) · contra PostgreSQL y por las dos puertas reales de Mesas (la ruta con internet y la cola sin red): cada
- * renglón nuevo de la ronda guarda el descuento que la caja puso solo, y lo que ya había en la cuenta (otro descuento, el cobro por
- * servicio, un abono, lo anulado, lo reenviado) sigue saliendo como siempre.
+ * 🔴 DINERO (hz:3d4be3d8:D3) · contra PostgreSQL y por las puertas reales de Mesas (la ruta con internet, la cola sin red y, con
+ * hz:2eb4740a:D13, la ruta de la terminal): cada renglón nuevo de la ronda guarda el descuento que la caja puso solo, y lo que ya había en
+ * la cuenta (otro descuento, el cobro por servicio, un abono, lo anulado, lo reenviado) sigue saliendo como siempre.
  *
  * Sólo contra una base DESECHABLE (`avq-verify` la crea), nunca av-db-25.
  */
@@ -11,8 +11,10 @@ import express, { type ErrorRequestHandler } from 'express'
 import request from 'supertest'
 
 import { generateAccessToken } from '@/jwt.service'
+import { runWithContext } from '@/observability/executionContext'
 import mobileRoutes from '@/routes/mobile.routes'
-import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
+import tpvRoutes from '@/routes/tpv.routes'
+import { firmarReglaDeCaja, generateAccessToken as tokenDeLaTerminal, type ReglaDeCaja, StaffRole } from '@/security'
 import { deleteDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import {
@@ -57,7 +59,9 @@ let seq = 0
 
 const caja = express()
 caja.use(express.json())
+caja.use((_req, _res, next) => runWithContext({ correlationId: randomUUID(), source: 'http', entrypoint: 'prueba' }, () => next()))
 caja.use('/m', mobileRoutes)
+caja.use('/t', tpvRoutes)
 const errores: ErrorRequestHandler = (e, _req, res, _next) => {
   res.status(e.statusCode ?? 500).json({ code: e.code, message: e.message })
 }
@@ -120,6 +124,19 @@ async function pedir(orderId: string, items: object[]) {
 }
 async function enviar(orderId: string, items: object[]): Promise<Cuenta> {
   const r = await pedir(orderId, items)
+  expect([r.status, r.body.message]).toEqual([200, `Added ${items.length} item(s) to order`])
+  return guardada(orderId)
+}
+/** El carrito que manda la terminal con internet, por su ruta real. Sin `version`, la de ahora. */
+async function pedirDeLaTerminal(orderId: string, items: object[], o: { version?: number; serie?: string } = {}) {
+  const sesion = { userId: staffId, staffId, orgId: organizationId, venueId, role: StaffRole.CASHIER, terminalSerialNumber: o.serie }
+  return request(caja)
+    .patch(`/t/venues/${venueId}/orders/${orderId}/items`)
+    .set('Authorization', `Bearer ${tokenDeLaTerminal(sesion)}`)
+    .send({ items, version: o.version ?? (await guardada(orderId)).version })
+}
+async function deLaTerminal(orderId: string, items: object[], serie?: string): Promise<Cuenta> {
+  const r = await pedirDeLaTerminal(orderId, items, { serie })
   expect([r.status, r.body.message]).toEqual([200, `Added ${items.length} item(s) to order`])
   return guardada(orderId)
 }
@@ -338,17 +355,14 @@ describe('🔴 la ronda guarda el descuento que la caja puso solo', () => {
     expect(await usos()).toBe(1)
   })
 
-  it('el carrito completo de la TERMINAL lo ignora: guarda lo de siempre', async () => {
+  it('un renglón de la TERMINAL sin su llave lo ignora: guarda lo de siempre', async () => {
     const p = await producto()
-    const orderId = await mesa()
-    const { version } = await guardada(orderId)
-    await addItemsToOrder(venueId, orderId, [renglon(p.id, 'x'), renglon(p.id), sin(p.id)] as any, version, false)
-    const cuenta = await guardada(orderId)
+    const cuenta = await deLaTerminal(await mesa(), [renglon(p.id, 'x'), renglon(p.id), sin(p.id)])
     expect(cuenta.items.map(i => [i.quantity, Number(i.total), Number(i.discountAmount)])).toEqual([[3, 300, 0]])
     expect([dinero(cuenta), cuenta.orderDiscounts, await usos()]).toEqual([[300, 0, 300], [], 0])
   })
 
-  // Fija lo que pasa HOY, no lo que debería: la terminal todavía no conoce el descuento automático (fase 2) y no vuelve a sacar el %.
+  // Fija lo que pasa HOY, no lo que debería: al cambiar la cantidad de un renglón ya guardado, la terminal no vuelve a sacar el %.
   it.each([
     [20, { antes: [200, 40, 160], despues: [100, 40, 60], fila: 40 }],
     [60, { antes: [200, 120, 80], despues: [100, 120, 0], fila: 120 }],
@@ -356,9 +370,8 @@ describe('🔴 la ronda guarda el descuento que la caja puso solo', () => {
     const p = await producto()
     const antes = await enviar(await mesa(), [renglon(p.id, firmada({ value }), { quantity: 2 })])
     expect(dinero(antes)).toEqual(hoy.antes)
-    // La terminal manda como llave el id del renglón que bajó del servidor.
-    await addItemsToOrder(venueId, antes.id, [sin(p.id, { externalId: antes.items[0].id })] as any, antes.version, false)
-    const cuenta = await guardada(antes.id)
+    // La terminal manda como llave el id del renglón que bajó del servidor. Aunque traiga otra vez su regla, ya no es nuevo.
+    const cuenta = await deLaTerminal(antes.id, [renglon(p.id, firmada({ value }), { externalId: antes.items[0].id })])
     expect({
       cuenta: dinero(cuenta),
       renglones: cuenta.items.map(i => [i.quantity, Number(i.total), Number(i.discountAmount), i.appliedDiscountId]),
@@ -370,6 +383,107 @@ describe('🔴 la ronda guarda el descuento que la caja puso solo', () => {
       filas: [[descuento.id, hoy.fila, [hoy.fila * 100]]],
       usos: 1,
     })
+  })
+})
+
+describe('🔴 hz:2eb4740a:D13 · la ronda con internet de la TERMINAL', () => {
+  const conLlave = (id: string, n: number) => ({ externalId: `sync:${id}:${n}` })
+  /** Lo que se cobra y lo que quedó escrito, sin la versión de la cuenta, que sí se mueve al reenviar. */
+  const loGuardado = async (orderId: string) => {
+    const o = await guardada(orderId)
+    const renglones = o.items.map(i => [i.id, i.externalId, i.quantity, Number(i.total), Number(i.discountAmount), i.appliedDiscountId])
+    return { cuenta: [...dinero(o), Number(o.remainingBalance)], renglones, filas: o.orderDiscounts, usos: await usos() }
+  }
+
+  it('un renglón nuevo entra rebajado, con su fila y su uso, y la cuenta que relee la terminal dice de cuál es', async () => {
+    const p = await producto()
+    const id = randomUUID()
+    const cuenta = await deLaTerminal(await mesa(), [
+      renglon(p.id, firmada(), { ...conLlave(id, 0), quantity: 2 }),
+      sin(p.id, conLlave(id, 1)),
+    ])
+    expect(dinero(cuenta)).toEqual([300, 40, 260])
+    expect(Number(cuenta.remainingBalance)).toBe(260)
+    const conEl = conDescuento(cuenta)
+    expect([conEl.externalId, conEl.quantity, Number(conEl.total), Number(conEl.discountAmount)]).toEqual([`sync:${id}:0`, 2, 200, 40])
+    expect(cuenta.orderDiscounts).toMatchObject([
+      { discountId: descuento.id, isAutomatic: true, usoContado: true, reparto: { espejo: true, renglones: { [conEl.id]: 4000 } } },
+    ])
+    expect([await usos(), await motivos(cuenta.id)]).toEqual([1, []])
+
+    const releida = await request(caja)
+      .get(`/t/venues/${venueId}/orders/${cuenta.id}`)
+      .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+    expect(releida.body.data.orderDiscounts).toMatchObject([{ discountId: descuento.id, type: 'PERCENTAGE', itemId: conEl.id }])
+  })
+
+  it('la misma ronda otra vez no cambia nada: con la versión vieja 409, con la de ahora, ni al subir también por la cola', async () => {
+    const p = await producto()
+    const id = randomUUID()
+    const orderId = await mesa()
+    const { version } = await guardada(orderId)
+    const items = [renglon(p.id, firmada(), conLlave(id, 0)), sin(p.id, conLlave(id, 1))]
+    await deLaTerminal(orderId, items)
+    const antes = await loGuardado(orderId)
+    expect(antes).toMatchObject({ cuenta: [200, 20, 180, 180], filas: [{ discountId: descuento.id }], usos: 1 })
+
+    const vieja = await pedirDeLaTerminal(orderId, items, { version })
+    expect([vieja.status, vieja.body.code]).toEqual([409, 'VERSION_CONFLICT'])
+    expect(await loGuardado(orderId)).toEqual(antes)
+    await deLaTerminal(orderId, items)
+    expect(await loGuardado(orderId)).toEqual(antes)
+    // Lo ya guardado no vuelve a mirar su firma: una que ya no se pueda leer no rechaza la ronda.
+    await deLaTerminal(orderId, [renglon(p.id, 'x', conLlave(id, 0)), items[1]])
+    expect(await loGuardado(orderId)).toEqual(antes)
+    await deLaCola(orderId, items, { id })
+    expect(await loGuardado(orderId)).toEqual(antes)
+  })
+
+  it('dos iguales con distinta regla: cada uno con la suya', async () => {
+    const p = await producto()
+    const otro = await crearDescuento({ name: 'Diez', value: D(10) })
+    const id = randomUUID()
+    const cuenta = await deLaTerminal(await mesa(), [
+      renglon(p.id, firmada(), conLlave(id, 0)),
+      renglon(p.id, firmada({ id: otro.id, name: 'Diez', value: 10 }), conLlave(id, 1)),
+    ])
+    expect(cuenta.items.map(i => [i.quantity, Number(i.discountAmount), i.appliedDiscountId])).toEqual([
+      [1, 20, descuento.id],
+      [1, 10, otro.id],
+    ])
+    expect(dinero(cuenta)).toEqual([200, 30, 170])
+  })
+
+  it('una firma de otro negocio: 400 y la ronda entera no entra', async () => {
+    const p = await producto()
+    const antes = await guardada(await mesa())
+    const id = randomUUID()
+    const r = await pedirDeLaTerminal(antes.id, [sin(p.id, conLlave(id, 0)), renglon(p.id, firmada({}, 'otro-negocio'), conLlave(id, 1))])
+    expect([r.status, r.body.code]).toEqual([400, 'AUTO_DISCOUNT_INVALIDO'])
+    expect(await guardada(antes.id)).toEqual(antes)
+  })
+
+  it('el dueño lo cambió: entra como lo vio el cliente y el rastro dice qué terminal lo mandó, con internet y por la cola', async () => {
+    const serie = `SERIE-${randomUUID()}`
+    const { id: terminalId } = await prisma.terminal.create({
+      data: { venueId, serialNumber: serie, name: 'Terminal', type: 'TPV_ANDROID', status: 'ACTIVE' },
+      select: { id: true },
+    })
+    const p = await producto()
+    await updateDiscount(venueId, descuento.id, { value: 10 })
+    const orderId = await mesa()
+    const cuenta = await deLaTerminal(orderId, [renglon(p.id, firmada(), conLlave(randomUUID(), 0))], serie)
+    expect(dinero(cuenta)).toEqual([100, 20, 80])
+    await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'prueba', terminalSerial: serie }, () =>
+      deLaCola(orderId, [renglon(p.id)]),
+    )
+    await enviar(orderId, [renglon(p.id)]) // desde la tableta
+    const datos = (await rastros(orderId)).map(({ data }: any) => [data.renglones[0].motivo, data.enLaCola, data.terminalId])
+    expect(datos.sort((a, b) => String(a[2]).localeCompare(String(b[2])) || Number(a[1]) - Number(b[1]))).toEqual([
+      ['DESCUENTO_CAMBIO', false, terminalId],
+      ['DESCUENTO_CAMBIO', true, terminalId],
+      ['DESCUENTO_CAMBIO', false, undefined],
+    ])
   })
 })
 
@@ -603,10 +717,9 @@ describe('🔴 lo que ya había en la cuenta', () => {
 
     it('la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo', async () => {
       const { p, orderId, diez } = await conElDiez()
-      const { items, version } = await enviar(orderId, [renglon(p.id, diez())])
-      const suyo = items.find(i => Number(i.discountAmount) > 0)!
-      await addItemsToOrder(venueId, orderId, [sin(p.id, { externalId: suyo.id, quantity: 2 })] as any, version, false)
-      expect(dinero(await guardada(orderId))).toEqual([300, 20, 280]) // la terminal conserva los $10 del renglón (fase 2)
+      const suyo = (await enviar(orderId, [renglon(p.id, diez())])).items.find(i => Number(i.discountAmount) > 0)!
+      const cuenta = await deLaTerminal(orderId, [sin(p.id, { externalId: suyo.id, quantity: 2 })])
+      expect(dinero(cuenta)).toEqual([300, 20, 280]) // conserva los $10 del renglón
     })
   })
 

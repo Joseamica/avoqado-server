@@ -38,14 +38,15 @@ export function aceptaPrecioCero(type: unknown): boolean {
  * vende por peso (hz:7dc9092c:D1). Si la forma de venta cambia y el costo no viene en la MISMA petición, el de la pieza quedaría
  * como el del kilo: quien llama lo VACÍA en su transacción («sin costo» se ve; un costo equivocado no). UNA regla para el
  * dashboard y el PATCH móvil, con el estado FINAL, como `isNonInventoriable`. Un costo escrito, también 0 o vacío, se respeta.
+ * hz:2cf27d4c:D3 (Codex r2): también sin seguimiento o con receta. Si no, el costo por pieza seguía guardado y, al volver a llevar
+ * existencias en otro guardado, salía como «Costo por kilo». El costo de una receta es el de sus ingredientes, no éste.
  */
 export function costoViejoNoAplica(
   antes: { soldByWeight?: boolean | null; cost?: unknown },
-  despues: { soldByWeight: boolean; trackInventory: boolean; inventoryMethod: InventoryMethod | null },
+  despues: { soldByWeight: boolean },
   traeCosto: boolean,
 ): boolean {
-  if (traeCosto || !Number(antes.cost ?? 0) || !despues.trackInventory || despues.inventoryMethod !== 'QUANTITY') return false
-  return despues.soldByWeight !== Boolean(antes.soldByWeight)
+  return !traeCosto && Number(antes.cost ?? 0) !== 0 && despues.soldByWeight !== Boolean(antes.soldByWeight)
 }
 
 /**

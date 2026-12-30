@@ -3,6 +3,7 @@ import { MovementType } from '@prisma/client'
 import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { checkTodosLosPermisos } from '../../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
 import { venueHasFeatureAccess } from '../../services/access/basePlan.service'
 import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
@@ -102,6 +103,7 @@ import {
   ProductWizardStep2Schema,
   ProductWizardStep3SimpleStockSchema,
   ProductWizardStep3RecipeSchema,
+  EditProductWithInventorySchema,
   // NEW: Product Inventory (QUANTITY tracking) schemas
   AdjustProductInventoryStockSchema,
   CreateProductWithInventorySchema,
@@ -1664,6 +1666,24 @@ router.post(
   checkPermission('inventory:update'),
   validateRequest(ProductWizardStep3RecipeSchema),
   productWizardController.setupRecipeStep3,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/products/{productId}/wizard:
+ *   put:
+ *     tags: [Inventory - Product Wizard]
+ *     summary: Edita un producto con sus existencias o su receta en una sola petición (todo o nada)
+ */
+router.put(
+  '/products/:productId/wizard',
+  // Los dos que pedían por separado el PUT del producto y los pasos del asistente, leídos juntos.
+  checkTodosLosPermisos(
+    ['menu:update', 'inventory:update'],
+    'Tu puesto no puede cambiar este producto con su inventario. Pídeselo a un administrador.',
+  ),
+  validateRequest(EditProductWithInventorySchema),
+  productWizardController.editProductWithInventory,
 )
 
 /**

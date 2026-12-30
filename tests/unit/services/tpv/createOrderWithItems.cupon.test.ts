@@ -207,3 +207,21 @@ it('hz:2eb4740a:D4 · puesto a las 6:59 y cobrado a las 7:10 en la terminal: la 
     jest.useRealTimers()
   }
 })
+
+it('🔴 un segundo intento con la misma llave recibe SU venta, aunque la primera ya gastó el último uso del cupón (Codex código r1 #1)', async () => {
+  prismaMock.couponCode.findFirst.mockResolvedValue({ ...cupon(), maxUses: 1, currentUses: 1 } as any)
+  // Al llegar, la primera todavía no terminaba; al rechazarse el cupón, ya.
+  prismaMock.order.findUnique.mockResolvedValueOnce(null).mockResolvedValue({ id: 'la-primera' } as any)
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({
+    id: 'la-primera',
+    orderNumber: 'ORD-1',
+    table: null,
+    items: [],
+    payments: [],
+  } as any)
+  await expect(venta({ externalId: 'llave-1' })).resolves.toMatchObject({ id: 'la-primera' })
+  expect(prismaMock.order.create).not.toHaveBeenCalled()
+
+  prismaMock.order.findUnique.mockReset().mockResolvedValue(null)
+  await expect(venta({ externalId: 'llave-2' })).rejects.toThrow('límite de usos')
+})

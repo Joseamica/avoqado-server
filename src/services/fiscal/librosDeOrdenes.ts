@@ -34,11 +34,12 @@ export const TOPE_DE_BYTES_POR_LOTE = 4_194_304
 /**
  * Fallo del controlador (ronda 6, Codex r5 R5-1/R5-5): lo más que el reporte lee de UNA orden. Producción, 5-oct: a lo más 62
  * renglones, 2 descuentos y 1 devolución por orden, con 2 artículos por devolución. Renglones + descuentos + destinos + movimientos +
- * artículos suman 18,200 ≤ TOPE_DE_FILAS_POR_LOTE: toda orden permitida cabe sola en un sub-lote, completa.
+ * artículos suman 20,000 ≤ TOPE_DE_FILAS_POR_LOTE: toda orden permitida cabe sola en un sub-lote, completa.
+ * Los descuentos, tantos como los renglones (hz:2eb4740a:D13): el que se pone solo deja una fila por renglón.
  */
 export const TOPES_POR_ORDEN = {
   renglones: 2_000,
-  descuentos: 200,
+  descuentos: 2_000,
   /** llaves de `reparto.renglones` de sus descuentos */
   destinos: 4_000,
   /** cobros y devoluciones hasta el cierre */
@@ -50,10 +51,10 @@ export const TOPES_POR_ORDEN = {
   /** el `fiscalByRateCents` más grande (un congelado v2 con siete tratamientos pesa menos de 400 bytes) */
   bytesDelCongelado: 4_096,
   /**
-   * Fallo 1 de la ronda 7: los bytes de sus repartos PROYECTADOS, sumados. 4,000 destinos de ~40 bytes y 200 filas de ~120 dan unos
-   * 185 KB; el ámbito (`productos`, `categorias`) nunca entra a la cuenta porque nunca sale de la base.
+   * Fallo 1 de la ronda 7: los bytes de sus repartos PROYECTADOS, sumados. 4,000 destinos de ~40 bytes y 2,000 filas de ~120 dan unos
+   * 400 KB; el ámbito (`productos`, `categorias`) nunca entra a la cuenta porque nunca sale de la base.
    */
-  bytesDeRepartos: 262_144,
+  bytesDeRepartos: 524_288,
 } as const
 type Tope = keyof typeof TOPES_POR_ORDEN
 

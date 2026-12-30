@@ -29,6 +29,19 @@ import { applySalePosting, createSalePostingInTx } from '@/services/inventory/in
 import { getProvider } from '@/services/payments/provider-registry'
 import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapability'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
+import {
+  abrirCasoSiYaEstabaUsada,
+  abrirPagoDeStripe,
+  cerrarPagosAbiertos,
+  consultarYCancelar,
+  cuentaDeMp,
+  INTENTO_REUSABLE,
+  LIGA_NO_DISPONIBLE,
+  LIGA_YA_USADA,
+  PAGO_EN_PROCESO,
+  reclamarCobro,
+  vencerLiga,
+} from '@/services/dashboard/ligaDeUnSoloUso.service'
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
@@ -1278,20 +1291,26 @@ export async function updatePaymentLink(
           })
         }
       }
-      return tx.paymentLink.update({
-        where: { id: linkId },
-        data: updateData,
-        include: {
-          customer: { select: CUSTOMER_SUMMARY_SELECT },
-          createdBy: { select: { id: true, firstName: true, lastName: true } },
-          productGroup: PRODUCT_GROUP_SELECT,
-          _count: { select: { checkoutSessions: true } },
-        },
-      })
+      return tx.paymentLink
+        .update({
+          where: { id: linkId, status: { not: 'ARCHIVED' } }, // archivada mientras se editaba: no revive
+          data: updateData,
+          include: {
+            customer: { select: CUSTOMER_SUMMARY_SELECT },
+            createdBy: { select: { id: true, firstName: true, lastName: true } },
+            productGroup: PRODUCT_GROUP_SELECT,
+            _count: { select: { checkoutSessions: true } },
+          },
+        })
+        .catch(error => {
+          if (error?.code === 'P2025') exigirLigaEditable('ARCHIVED')
+          throw error
+        })
     })
     .catch(rethrowMenuChangedWhileSaving)
 
   logger.info('Payment link updated', { paymentLinkId: linkId, venueId })
+  if (data.status === 'PAUSED' || (existing.isReusable && data.isReusable === false)) await cerrarPagosAbiertos(linkId, updated.updatedAt)
 
   if (!onlyCustomer) {
     // Bitácora: el descuento puesto, cambiado o quitado (precio de una liga ya compartida), con antes/después.
@@ -1388,12 +1407,14 @@ export async function archivePaymentLink(venueId: string, linkId: string) {
     throw new UnauthorizedError('No tienes acceso a esta liga de pago')
   }
 
-  await prisma.paymentLink.update({
+  const { updatedAt } = await prisma.paymentLink.update({
     where: { id: linkId },
     data: { status: 'ARCHIVED' },
+    select: { updatedAt: true },
   })
 
   logger.info('Payment link archived', { paymentLinkId: linkId, venueId })
+  await cerrarPagosAbiertos(linkId, updatedAt)
 
   logAction({
     staffId: getContext()?.userId,
@@ -1722,10 +1743,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
   // Check if link has expired
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     // Auto-expire the link
-    await prisma.paymentLink.update({
-      where: { id: paymentLink.id },
-      data: { status: 'EXPIRED' },
-    })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
 
@@ -1847,10 +1865,6 @@ interface FotoDeCobro {
 
 /** Los caminos que no son Stripe Elements no saben apartar una talla: rechazan la liga por prenda antes de crear nada. */
 const SOLO_EN_SU_PAGINA = 'Esta liga sólo se paga con tarjeta desde su página de pago'
-const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
-
-/** Un intento en estos estados todavía se puede confirmar desde la página: recargar devuelve ese mismo. */
-const INTENTO_REUSABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
 
 const EN_CURSO = 'Tu pago se está procesando. Espera unos segundos.'
 
@@ -1897,19 +1911,8 @@ async function cerrarIntentoPrevio(
   }
   let pi: PaymentIntent
   try {
-    pi = await stripe.paymentIntents.retrieve(id, undefined, cuenta)
-    if (INTENTO_REUSABLE.has(pi.status)) {
-      try {
-        pi = await stripe.paymentIntents.cancel(id, undefined, cuenta)
-      } catch (err) {
-        // Encargo 51ecc0 (13-nov): Stripe contesta `payment_intent_unexpected_state` si el intento cambió entre consultar y
-        // cancelar. Puede ser que la clienta lo esté confirmando… o que OTRA solicitud de este mismo navegador ya lo canceló
-        // (StrictMode, dos pestañas tras cambiar de talla). Se vuelve a consultar y manda su estado real (abajo: cancelado →
-        // sigue; cobrado → alreadyPaid; cualquier otro → 409 «en curso»).
-        if ((err as { code?: string } | null)?.code !== 'payment_intent_unexpected_state') throw err
-        pi = await stripe.paymentIntents.retrieve(id, undefined, cuenta)
-      }
-    }
+    // Manda su estado real (abajo: cancelado → sigue; cobrado → alreadyPaid; cualquier otro → 409 «en curso»).
+    pi = await consultarYCancelar(stripe, id, cuenta)
   } catch (err) {
     // Defensa: si este código llega de cualquier otra llamada, es el mismo 409 «en curso», no el error crudo de Stripe.
     if ((err as { code?: string } | null)?.code === 'payment_intent_unexpected_state') {
@@ -2260,6 +2263,7 @@ export async function createStripePaymentIntentForPaymentLink(
     browserToken?: string
   },
 ) {
+  const pedidoEn = new Date()
   const paymentLink = await prisma.paymentLink.findUnique({
     where: { shortCode },
     include: {
@@ -2274,11 +2278,11 @@ export async function createStripePaymentIntentForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
-    throw new BadRequestError('Esta liga de pago ya fue utilizada')
+    throw new BadRequestError(LIGA_YA_USADA)
   }
   if (paymentLink.ecommerceMerchant.provider?.code !== 'STRIPE_CONNECT') {
     throw new BadRequestError('Esta liga de pago no está configurada para Stripe Connect')
@@ -2442,24 +2446,24 @@ export async function createStripePaymentIntentForPaymentLink(
 
   // 7. Persist CheckoutSession keyed by PaymentIntent id. Webhook updates
   // status=COMPLETED when Stripe notifies us via payment_intent.succeeded.
-  await prisma.checkoutSession.create({
-    data: {
-      sessionId: paymentIntent.id,
-      ecommerceMerchantId: paymentLink.ecommerceMerchant.id,
-      paymentLinkId: paymentLink.id,
-      attributedCustomerId: paymentLink.customerId ?? null,
-      amount: new Prisma.Decimal(chargeAmount),
-      currency: paymentLink.currency,
-      description: paymentLink.title,
-      customerEmail: input.customerEmail,
-      applicationFeeCents: applicationFeeAmount,
-      metadata: sessionMetadata as unknown as Prisma.InputJsonValue,
-      status: 'PENDING',
-      // PaymentIntents don't have a hard expiry, but we still need a value
-      // for the column. Use 24h to match the Checkout Session default — if
-      // the customer doesn't confirm by then, the row is effectively stale.
-      expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
-    },
+  // Liga de un solo uso: además cierra los pagos anteriores ANTES de entregar este `client_secret` (hz:57ef22f9:D4).
+  await abrirPagoDeStripe(stripe, connectAccountId, {
+    sessionId: paymentIntent.id,
+    createdAt: pedidoEn,
+    ecommerceMerchantId: paymentLink.ecommerceMerchant.id,
+    paymentLinkId: paymentLink.id,
+    attributedCustomerId: paymentLink.customerId ?? null,
+    amount: new Prisma.Decimal(chargeAmount),
+    currency: paymentLink.currency,
+    description: paymentLink.title,
+    customerEmail: input.customerEmail,
+    applicationFeeCents: applicationFeeAmount,
+    metadata: sessionMetadata as unknown as Prisma.InputJsonValue,
+    status: 'PENDING',
+    // PaymentIntents don't have a hard expiry, but we still need a value
+    // for the column. Use 24h to match the Checkout Session default — if
+    // the customer doesn't confirm by then, the row is effectively stale.
+    expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
   })
 
   logger.info('Stripe PaymentIntent created for payment link (Elements flow)', {
@@ -2974,13 +2978,15 @@ export async function finalizePaymentLinkCheckout(args: {
       if (stripePaymentIntentId) await consumeHoldInTx(tx, stripePaymentIntentId)
 
       // 2. Update payment link counters
-      await tx.paymentLink.update({
+      const ligaCobrada = await tx.paymentLink.update({
         where: { id: session.paymentLink!.id },
         data: {
           totalCollected: { increment: session.amount },
           paymentCount: { increment: 1 },
         },
+        select: { id: true, title: true, venueId: true, isReusable: true, paymentCount: true },
       })
+      await abrirCasoSiYaEstabaUsada(tx, ligaCobrada, { sessionId: session.sessionId, amount: session.amount })
 
       // 3. Always create an Order so every payment-link transaction shows up in
       //    /orders and /payments alongside TPV in-person sales. ITEM links use
@@ -3100,9 +3106,11 @@ export async function finalizePaymentLinkCheckout(args: {
       // Decimal column. feePercentage is Decimal(5,4) so 0.0116 = 1.16%.
       const feeAmount = session.applicationFeeCents ? new Prisma.Decimal(session.applicationFeeCents).div(100) : new Prisma.Decimal(0)
       const grossForPayment = subtotal.lt(0) ? new Prisma.Decimal(0) : subtotal
-      const netAmount = grossForPayment.sub(feeAmount).gte(0) ? grossForPayment.sub(feeAmount) : new Prisma.Decimal(0)
-      // feePercentage = feeAmount / gross (when gross>0). Keep 4 decimal precision.
-      const feePercentage = grossForPayment.gt(0) ? feeAmount.div(grossForPayment).toDecimalPlaces(4) : new Prisma.Decimal(0)
+      // hz:37752219:D3: la comisión se cobró sobre venta + propina, y el neto es lo que queda de TODO eso (como la terminal y la devolución).
+      const cobrado = grossForPayment.add(tipAmount)
+      const netAmount = cobrado.sub(feeAmount).gte(0) ? cobrado.sub(feeAmount) : new Prisma.Decimal(0)
+      // feePercentage = feeAmount / cobrado (when cobrado>0). Keep 4 decimal precision.
+      const feePercentage = cobrado.gt(0) ? feeAmount.div(cobrado).toDecimalPlaces(4) : new Prisma.Decimal(0)
 
       // Stripe's payment_method.type → nuestro método y forma SAT (OXXO = OTHER + '01', SPEI = BANK_TRANSFER…), en vez de
       // que todo caiga en CREDIT_CARD. Ver `metodoDeStripe`.
@@ -3351,6 +3359,7 @@ export async function createStripeCheckoutForPaymentLink(
     customFieldResponses?: Record<string, string>
   },
 ) {
+  const pedidoEn = new Date()
   const paymentLink = await prisma.paymentLink.findUnique({
     where: { shortCode },
     include: {
@@ -3366,11 +3375,11 @@ export async function createStripeCheckoutForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
-    throw new BadRequestError('Esta liga de pago ya fue utilizada')
+    throw new BadRequestError(LIGA_YA_USADA)
   }
   if (paymentLink.ecommerceMerchant.provider?.code !== 'STRIPE_CONNECT') {
     throw new BadRequestError('Esta liga de pago no está configurada para Stripe Connect')
@@ -3461,39 +3470,41 @@ export async function createStripeCheckoutForPaymentLink(
   // 7. Persist our CheckoutSession row keyed by Stripe's session id. The
   //    webhook handler updates `status` to PAID when Stripe notifies us;
   //    until then the session sits in PENDING.
-  await prisma.checkoutSession.create({
-    data: {
-      sessionId: stripeSession.id,
-      ecommerceMerchantId: paymentLink.ecommerceMerchant.id,
-      paymentLinkId: paymentLink.id,
-      attributedCustomerId: paymentLink.customerId ?? null,
-      amount: new Prisma.Decimal(chargeAmount),
-      currency: paymentLink.currency,
-      description: paymentLink.title,
-      customerEmail: input.customerEmail,
-      // Real column for fast SUM() reporting. The metadata copy below is kept
-      // for backward compatibility with rows created before this column existed.
+  const Stripe = (await import('stripe')).default
+  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', { apiVersion: '2026-02-25.clover' as any })
+  const connectAccountId = (paymentLink.ecommerceMerchant.providerCredentials as { connectAccountId: string }).connectAccountId
+  await abrirPagoDeStripe(stripe, connectAccountId, {
+    sessionId: stripeSession.id,
+    createdAt: pedidoEn,
+    ecommerceMerchantId: paymentLink.ecommerceMerchant.id,
+    paymentLinkId: paymentLink.id,
+    attributedCustomerId: paymentLink.customerId ?? null,
+    amount: new Prisma.Decimal(chargeAmount),
+    currency: paymentLink.currency,
+    description: paymentLink.title,
+    customerEmail: input.customerEmail,
+    // Real column for fast SUM() reporting. The metadata copy below is kept
+    // for backward compatibility with rows created before this column existed.
+    applicationFeeCents: applicationFeeAmount,
+    metadata: {
       applicationFeeCents: applicationFeeAmount,
-      metadata: {
-        applicationFeeCents: applicationFeeAmount,
-        platformFeeBps: paymentLink.ecommerceMerchant.platformFeeBps,
-        provider: 'STRIPE_CONNECT',
-        ...(tipAmount > 0 && { tipAmount }),
-        ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
-        ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
-        // Persist the full line-item snapshot (incl. modifiers) on the
-        // CheckoutSession so the webhook handler can replay OrderItem +
-        // OrderItemModifier creation without re-reading the link (which may
-        // have been edited between purchase and webhook arrival).
-        ...(paymentLink.purpose === 'ITEM' &&
-          paymentLink.items.length > 0 && {
-            purpose: 'ITEM',
-            items: buildBundleSnapshot(paymentLink.items),
-          }),
-      } as unknown as Prisma.InputJsonValue,
-      status: 'PENDING',
-      expiresAt: stripeSession.expiresAt,
-    },
+      platformFeeBps: paymentLink.ecommerceMerchant.platformFeeBps,
+      provider: 'STRIPE_CONNECT',
+      ...(tipAmount > 0 && { tipAmount }),
+      ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
+      ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
+      // Persist the full line-item snapshot (incl. modifiers) on the
+      // CheckoutSession so the webhook handler can replay OrderItem +
+      // OrderItemModifier creation without re-reading the link (which may
+      // have been edited between purchase and webhook arrival).
+      ...(paymentLink.purpose === 'ITEM' &&
+        paymentLink.items.length > 0 && {
+          purpose: 'ITEM',
+          items: buildBundleSnapshot(paymentLink.items),
+        }),
+    } as unknown as Prisma.InputJsonValue,
+    status: 'PENDING',
+    expiresAt: stripeSession.expiresAt,
   })
 
   logger.info('Stripe checkout session created for payment link', {
@@ -3560,16 +3571,13 @@ export async function createCheckoutSession(
 
   // Check expiration
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({
-      where: { id: paymentLink.id },
-      data: { status: 'EXPIRED' },
-    })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
 
   // Check single-use
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
-    throw new BadRequestError('Esta liga de pago ya fue utilizada')
+    throw new BadRequestError(LIGA_YA_USADA)
   }
 
   // 🔴 Auditoría 2026-09-30: con un cobro EN VUELO (S1 en CHARGING, resultado desconocido) una liga de un solo uso no abre otra
@@ -3586,10 +3594,7 @@ export async function createCheckoutSession(
         paymentLinkId: paymentLink.id,
         sessionId: inFlight.sessionId,
       })
-      throw new ConflictError(
-        'Hay un pago en proceso para esta liga. Espera la confirmación antes de intentar de nuevo.',
-        'PAYMENT_IN_FLIGHT',
-      )
+      throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
     }
   }
 
@@ -3772,13 +3777,8 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
   // Si el proveedor falla, se regresa a PROCESSING (reintentable); un crash a
   // media autorización deja CHARGING — fail-closed: una sesión atorada es
   // infinitamente más barata que un doble cargo.
-  const claim = await prisma.checkoutSession.updateMany({
-    where: { id: session.id, status: 'PROCESSING' },
-    data: { status: 'CHARGING' },
-  })
-  if (claim.count === 0) {
-    throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
-  }
+  // hz:57ef22f9:D4: y sólo si la liga sigue disponible y, si es de un solo uso, ningún otro pago suyo está cobrando o cobrado.
+  await reclamarCobro({ ...session, paymentLinkId: session.paymentLink.id })
 
   // 3. Resolve provider and charge
   const provider = getProvider(session.ecommerceMerchant)
@@ -3803,7 +3803,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     const outcomeUnknown = error instanceof PaymentOutcomeUnknownError
     if (!outcomeUnknown) {
       const suelta = await prisma.checkoutSession
-        .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING' } })
+        .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING', chargeReviewAt: null } })
         .catch(() => undefined)
       // hz:77a30fe8:D6: el cliente lee el motivo en español; lo que mandó el proveedor se queda en el log.
       if (error instanceof Error) {
@@ -3868,13 +3868,15 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
       })
 
       // Update payment link counters
-      await tx.paymentLink.update({
+      const ligaCobrada = await tx.paymentLink.update({
         where: { id: session.paymentLink!.id },
         data: {
           totalCollected: { increment: session.amount },
           paymentCount: { increment: 1 },
         },
+        select: { id: true, title: true, venueId: true, isReusable: true, paymentCount: true },
       })
+      await abrirCasoSiYaEstabaUsada(tx, ligaCobrada, { sessionId: session.sessionId, amount: session.amount })
 
       // Always create an Order (parallels Stripe path). ITEM links get a real
       // TAKEOUT order with line items + modifiers; PAYMENT/DONATION links get a
@@ -4026,7 +4028,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
             processorId: chargeResult.transactionId,
             feePercentage: 0,
             feeAmount: 0,
-            netAmount: neto,
+            netAmount: total, // con la propina (hz:37752219:D3)
             // Card details captured at tokenize time + persisted in
             // CheckoutSession.metadata (see createCheckoutSession).
             cardBrand: mapBlumonCardBrandToEnum(metadata.cardBrand),
@@ -4602,11 +4604,11 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
-    throw new BadRequestError('Esta liga de pago ya fue utilizada')
+    throw new BadRequestError(LIGA_YA_USADA)
   }
   if (paymentLink.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta liga de pago no usa Mercado Pago')
@@ -4680,6 +4682,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
         vatRateBps,
         provider: 'MERCADO_PAGO',
         flow: 'mp_bricks',
+        mpUserId: creds.mpUserId, // `cuentaDeMp`
         ...(tipAmount > 0 && { tipAmount }),
         ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
         ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
@@ -4741,7 +4744,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   },
 ) {
   const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
-  const { createPayment, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
+  const { createPayment, ENVIO_COMPLETO_MS, mpDijoQueNo, mpToCheckoutStatus } = await import('@/services/mercado-pago/payment.service')
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
 
   const session = await prisma.checkoutSession.findUnique({
@@ -4752,7 +4755,8 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  if (session.status !== 'PENDING') {
+  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
+  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
     throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
   }
   if (session.paymentLink?.shortCode !== shortCode) {
@@ -4772,22 +4776,45 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const amountMxn = Number(session.amount)
   const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
 
-  const payment = await createPayment({
-    accessToken: creds.accessToken,
-    token: input.token,
-    paymentMethodId: input.paymentMethodId,
-    installments: input.installments,
-    issuerId: input.issuerId,
-    orderId: session.sessionId, // becomes MP's external_reference
-    amountMxn,
-    applicationFeeMxn,
-    description: session.description ?? 'Pago',
-    payerEmail: input.payer.email,
-    payerFirstName: input.payer.firstName,
-    payerLastName: input.payer.lastName,
-    payerIdentificationType: input.payer.identification?.type,
-    payerIdentificationNumber: input.payer.identification?.number,
-    idempotencyKey: session.sessionId,
+  // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
+  const pudoCobrar = session.status === 'CHARGING' || !!session.mpPaymentId || !cuentaDeMp(session.metadata)
+  const marca = await reclamarCobro(
+    { ...session, paymentLinkId: session.paymentLink.id },
+    {
+      cuenta: creds.mpUserId,
+      pudoCobrar,
+    },
+  )
+  // El tope hace cierto lo que calcula `reclamarCobro`: cuando nace el caso, ya no hay un envío que pueda cobrar.
+  const payment = await createPayment(
+    {
+      accessToken: creds.accessToken,
+      token: input.token,
+      paymentMethodId: input.paymentMethodId,
+      installments: input.installments,
+      issuerId: input.issuerId,
+      orderId: session.sessionId, // becomes MP's external_reference
+      amountMxn,
+      applicationFeeMxn,
+      description: session.description ?? 'Pago',
+      payerEmail: input.payer.email,
+      payerFirstName: input.payer.firstName,
+      payerLastName: input.payer.lastName,
+      payerIdentificationType: input.payer.identification?.type,
+      payerIdentificationNumber: input.payer.identification?.number,
+      idempotencyKey: session.sessionId,
+    },
+    AbortSignal.timeout(ENVIO_COMPLETO_MS),
+  ).catch(async error => {
+    // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y la liga queda libre. Sin respuesta,
+    // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
+    if (!pudoCobrar && mpDijoQueNo(error)) {
+      await prisma.checkoutSession.updateMany({
+        where: { id: session.id, status: 'CHARGING', updatedAt: marca },
+        data: { status: 'PENDING', chargeReviewAt: null },
+      })
+    }
+    throw error
   })
 
   // Map MP status → our CheckoutStatus for the optimistic update. The
@@ -4795,7 +4822,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: si el aviso de MP ya marcó COMPLETED mientras esperábamos esta respuesta, un «pendiente» viejo no lo baja.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus, esLiga: true })
 
   // Record the Payment + Order now if the charge is already approved. The MP
   // IPN webhook does the same on its authoritative callback — both are
@@ -4915,8 +4942,9 @@ export async function finalizeMercadoPagoCheckout(args: {
   // Con descuento: la orden lleva la base y el descuento; el cobro, la lealtad y la comisión siguen sobre `subtotal` (el neto).
   const descuentoDeLiga = isLink ? descuentoDeLaSesion(metadata, subtotal, session.sessionId) : null
   const feeAmount = session.applicationFeeCents ? new Prisma.Decimal(session.applicationFeeCents).div(100) : new Prisma.Decimal(0)
-  const netAmount = subtotal.sub(feeAmount).gte(0) ? subtotal.sub(feeAmount) : new Prisma.Decimal(0)
-  const feePercentage = subtotal.gt(0) ? feeAmount.div(subtotal).toDecimalPlaces(4) : new Prisma.Decimal(0)
+  // hz:37752219:D3: neto y tasa sobre todo lo cobrado (venta + propina), igual que la liga por Stripe.
+  const netAmount = gross.sub(feeAmount).gte(0) ? gross.sub(feeAmount) : new Prisma.Decimal(0)
+  const feePercentage = gross.gt(0) ? feeAmount.div(gross).toDecimalPlaces(4) : new Prisma.Decimal(0)
   const processorId = String(args.mpPaymentId)
   // Snapshot de renglones congelado al crear la intención de pago — el mismo
   // que usan los caminos Stripe y Blumon. Sin esto, una liga de PRODUCTOS
@@ -5093,10 +5121,12 @@ export async function finalizeMercadoPagoCheckout(args: {
         await tx.checkoutSession.update({ where: { id: session.id }, data: { paymentId: createdPayment.id } })
 
         if (isLink) {
-          await tx.paymentLink.update({
+          const ligaCobrada = await tx.paymentLink.update({
             where: { id: session.paymentLink!.id },
             data: { totalCollected: { increment: gross }, paymentCount: { increment: 1 } },
+            select: { id: true, title: true, venueId: true, isReusable: true, paymentCount: true },
           })
+          await abrirCasoSiYaEstabaUsada(tx, ligaCobrada, { sessionId: session.sessionId, amount: gross })
         }
 
         orderIdForReferral = order.id
