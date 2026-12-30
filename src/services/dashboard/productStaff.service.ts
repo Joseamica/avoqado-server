@@ -1,4 +1,4 @@
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from './activity-log.service'
 
@@ -66,11 +66,15 @@ export async function profesionistasActivos(venueId: string, staffVenueIds: stri
   return uniqueIds.map(id => memberById.get(id)!)
 }
 
+const mismaLista = (a: string[], b: string[]) => [...new Set(a)].sort().join() === [...new Set(b)].sort().join()
+
+/** `vistos`: la lista que tenía enfrente quien guarda. Sin ella (un panel de antes, el asistente), gana la que guarda al final. */
 export async function replaceProductStaff(
   venueId: string,
   productId: string,
   staffVenueIds: string[],
   actorId: string,
+  vistos?: string[],
 ): Promise<ProductStaffResult> {
   const requiresStaff = await requireAppointmentProduct(venueId, productId)
   const orderedMembers = await profesionistasActivos(venueId, staffVenueIds)
@@ -78,6 +82,20 @@ export async function replaceProductStaff(
   await prisma.$transaction(async tx => {
     // De uno en uno por servicio: dos a la vez borraban lo de antes y dejaban la mezcla de las dos listas. NO KEY: no detiene sus ventas.
     await tx.$queryRaw`SELECT 1 FROM "Product" WHERE id = ${productId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+    if (vistos) {
+      const filas = await tx.productStaff.findMany({
+        where: { productId, venueId, ...PROFESIONISTA_ACTIVO },
+        select: { staffVenueId: true },
+      })
+      const ahora = filas.map(fila => fila.staffVenueId)
+      // Si ya quedó como se pide, es el mismo guardado repetido porque se perdió la respuesta.
+      if (!mismaLista(ahora, vistos) && !mismaLista(ahora, staffVenueIds)) {
+        throw new ConflictError(
+          'La lista de este servicio cambió mientras la editabas. Revisa cómo quedó y vuelve a guardar.',
+          'SERVICE_STAFF_CHANGED',
+        )
+      }
+    }
     await tx.productStaff.deleteMany({ where: { productId, venueId } })
     if (orderedMembers.length > 0) {
       await tx.productStaff.createMany({

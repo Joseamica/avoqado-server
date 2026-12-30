@@ -166,6 +166,11 @@ export const replaceProductStaffBodySchema = z.object(
         invalid_type_error: 'Los profesionistas deben ser una lista',
       })
       .max(500, 'Máximo 500 profesionistas'),
+    /** La lista que se veía al guardar: si ya cambió, no se pisa. Opcional: los paneles de antes no la mandan. */
+    expectedStaffVenueIds: z
+      .array(staffVenueIdSchema, { invalid_type_error: 'Los profesionistas deben ser una lista' })
+      .max(500, 'Máximo 500 profesionistas')
+      .optional(),
   },
   {
     required_error: 'La configuración de profesionistas es requerida',

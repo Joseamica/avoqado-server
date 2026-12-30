@@ -858,7 +858,14 @@ export async function replaceProductStaff(req: Request, res: Response, next: Nex
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const result = await productStaffService.replaceProductStaff(venueId, req.params.productId, req.body.staffVenueIds, userId)
+    const { staffVenueIds, expectedStaffVenueIds } = req.body
+    const result = await productStaffService.replaceProductStaff(
+      venueId,
+      req.params.productId,
+      staffVenueIds,
+      userId,
+      expectedStaffVenueIds,
+    )
     res.status(200).json(result)
   } catch (error) {
     next(error)
