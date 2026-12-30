@@ -1,0 +1,56 @@
+---
+title: Cambiar el horario de una estilista o de alguien de tu equipo para citas en el panel
+description: Pon los días y horas en que atiende cada persona, o sus vacaciones, para que en línea no le agenden cuando no está.
+product: dashboard
+category: reservaciones
+task: horario-de-una-persona
+requiredPermissions:
+  - reservations:read
+  - teams:read
+  - teams:update
+featureCode: RESERVATIONS
+gateKind: FEATURE
+sourceRepo: avoqado-web-dashboard
+sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+keywords:
+  - como cambio el horario de una estilista
+  - ella no trabaja los martes que no le agenden
+  - horario de una persona
+  - día de descanso de mi estilista
+  - le agendan cuando no está
+  - vacaciones de una estilista
+  - bloquear un día a una persona
+  - horario de cada barbero
+  - que no le pongan citas
+  - cambiar el horario del doctor
+  - permiso de un día
+  - no hay profesionistas disponibles
+  - el profesionista no está disponible en ese horario
+  - solo trabaja en las tardes
+---
+
+## Antes de empezar
+
+Sí: cada persona puede tener sus propios días y horas para citas. La pantalla sólo le abre al dueño o a un administrador. Las citas que ya tenía agendadas no se mueven solas: reagéndalas tú. Este horario es el de las citas, no el del reloj checador ni el de su turno de trabajo.
+
+## Pasos
+
+1. En la barra lateral, abre *Reservaciones* › *Ajustes* › *General* y toca la pestaña *Citas*.
+2. En *Capacidad para citas*, elige *Personal disponible* y toca *Guardar Cambios*, arriba. Sin esto, su horario no limita las citas.
+3. Baja a *Horario del profesionista* y, en *Profesionista*, elige a la persona.
+4. Prende *Usar horario semanal propio*. Apaga los días que no trabaja (por ejemplo *Martes*; queda en *Cerrado*) y pon sus horas en los demás.
+5. ¿Es sólo por unas fechas? Toca *Agregar excepción*, pon *Fecha inicial* y *Fecha final* y, en *Tipo*, elige *Ausencia* u *Horario especial*.
+6. Toca *Guardar horario*. Sale «Horario del profesionista guardado».
+
+## Cómo funciona
+
+- Con *Usar horario semanal propio* apagado, esa persona atiende en el horario del negocio.
+- El paso 2 cambia las citas de todo tu equipo: sólo se ofrecen horas en que alguien que da ese servicio puede atender. También funciona si prendes *Permitir que el cliente elija profesionista*.
+- Para que sólo ciertas personas den un servicio, usa *Profesionistas por servicio*, ahí mismo.
+
+## Problemas frecuentes
+
+- ¿Le siguen agendando en su día libre? Revisa el paso 2 y que hayas tocado los dos botones: *Guardar Cambios* y *Guardar horario*.
+- ¿Al agendar sale «El profesionista no está disponible en ese horario»? Esa persona no trabaja a esa hora o ya está ocupada: elige otra hora u otra persona.
+- ¿Sale «Necesitas permiso para actualizar el equipo y guardar este horario.»? Pídele a quien administra el negocio que te dé el permiso para editar al equipo.
+- ¿Sale «Un profesionista puede tener como máximo 30 excepciones por fecha.»? Borra las que ya pasaron.

@@ -1,0 +1,120 @@
+{
+  "pagina": "android/cobro/corregir-la-propina",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43,
+      "cita": "label = \"Ventas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 465,
+      "cita": "title = \"Emitir reembolso\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 639,
+      "cita": "text = \"Este cobro fue con tarjeta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 584,
+      "cita": "label = \"Reembolsos por importe\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 1839,
+      "cita": "text = \"Incluir propina en el reembolso\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 806,
+      "cita": "text = \"Motivo del reembolso\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 1003,
+      "cita": "text = textoDelBotonDeReembolso(amountToRefund + propinaArticulos),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 660,
+      "cita": "text = if (enviandoATerminal) \"Abriendo…\" else \"Abrir en la terminal\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 272,
+      "cita": "text = \"Reembolso parcial\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 300,
+      "cita": "label = { Text(\"Monto\") },"
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 529,
+      "cita": "text = \"Reembolsar ${currencyFormatter.format(refundAmount)}\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 114
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 312
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Un cobro hecho no cambia su propina",
+      "archivo": "avoqado-server/src/services/dashboard/payment.dashboard.service.ts",
+      "linea": 801
+    },
+    {
+      "ruta": "Por importe, la propina va proporcional o no va",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
+      "linea": 140
+    },
+    {
+      "ruta": "POST …/terminals/:terminalId/refund-request: la caja manda el cobro y el motivo, no el importe",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
+      "linea": 1545
+    },
+    {
+      "ruta": "El reembolso parcial sólo existe en la PAX",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
+      "linea": 2677
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

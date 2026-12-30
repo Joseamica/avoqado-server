@@ -1,0 +1,122 @@
+{
+  "pagina": "dashboard/inicio/olvide-mi-contrasena",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Auth/components/UserAuthForm.tsx",
+      "linea": 209,
+      "cita": "{t('login.forgotPassword')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 72,
+      "cita": "\"forgotPassword\": \"¿Olvidaste tu contraseña?\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 61,
+      "cita": "\"title\": \"Iniciar Sesión\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 127,
+      "cita": "\"sendLinkButton\": \"Enviar Enlace\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 130,
+      "cita": "\"successTitle\": \"Revisa tu Correo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/auth.service.ts",
+      "linea": 702,
+      "cita": "if (!staff.active) {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2166,
+      "cita": "const subject = `Restablece tu contraseña - Avoqado`"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2202,
+      "cita": "        Restablecer contraseña"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/email.service.ts",
+      "linea": 2220,
+      "cita": "Este enlace solo puede usarse una vez por seguridad."
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/dashboard/enlaceDeRestablecimiento.ts",
+      "linea": 13,
+      "cita": "export const MINUTOS_DE_VIGENCIA = 60"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 148,
+      "cita": "\"newPasswordLabel\": \"Nueva Contraseña\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 167,
+      "cita": "\"requirementMinLength\": \"Al menos 8 caracteres\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 156,
+      "cita": "\"resetButton\": \"Restablecer Contraseña\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/auth.json",
+      "linea": 160,
+      "cita": "\"goToLogin\": \"Ir al Inicio de Sesión\","
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/auth/forgot-password",
+      "archivo": "src/routes/router.tsx",
+      "linea": 161
+    },
+    {
+      "ruta": "/auth/reset-password/:token",
+      "archivo": "src/routes/router.tsx",
+      "linea": 165
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

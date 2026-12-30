@@ -1,0 +1,79 @@
+{
+  "pagina": "tpv/cobro/meses-sin-intereses",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "version": "2.25.1",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 443,
+      "cita": "text = \"Tarjeta\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 421,
+      "cita": "if (availableMsiMonths.isEmpty()) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 575,
+      "cita": "text = \"Elige tu promoción\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
+      "linea": 583,
+      "cita": "label = \"Pago directo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/cobropropio/TextosDelChip.kt",
+      "linea": 84,
+      "cita": "else -> \"Acerca o inserta la tarjeta\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 982
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Nexgo: el cobro sale sin meses (venta)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
+      "linea": 437
+    },
+    {
+      "ruta": "Nexgo: el cobro sale sin meses (segunda entrada)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
+      "linea": 476
+    },
+    {
+      "ruta": "Nexgo: los meses no se eligen",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
+      "linea": 754
+    },
+    {
+      "ruta": "PAX: los meses salen sólo si la cuenta de cobro los trae; hoy ninguna (medición en docs/audit/deuda-encontrada.md del workspace)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/data/network/dto/TerminalConfigMapper.kt",
+      "linea": 65
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

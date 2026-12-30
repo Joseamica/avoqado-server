@@ -1,0 +1,192 @@
+{
+  "pagina": "dashboard/reservaciones/horario-de-una-persona",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 674,
+      "cita": "title: t('sidebar:reservationsMenu.settingsGroup'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 678,
+      "cita": "title: t('sidebar:reservationsMenu.general'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 715,
+      "cita": "\"appointments\": \"Citas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 778,
+      "cita": "\"capacityMode\": \"Capacidad para citas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 782,
+      "cita": "\"perStaff\": \"Personal disponible\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationSettings.tsx",
+      "linea": 895,
+      "cita": "t('actions.saveChanges')"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 86,
+      "cita": "\"saveChanges\": \"Guardar Cambios\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/reservation/reservationStaffMode.ts",
+      "linea": 7,
+      "cita": "return settings.scheduling.capacityMode === 'per_staff' || settings.publicBooking.showStaffPicker === true"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 807,
+      "cita": "\"scheduleTitle\": \"Horario del profesionista\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 810,
+      "cita": "\"professional\": \"Profesionista\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 813,
+      "cita": "\"customWeekly\": \"Usar horario semanal propio\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/components/OperatingHoursEditor.tsx",
+      "linea": 77,
+      "cita": "<Switch checked={schedule.enabled} onCheckedChange={() => toggleDay(day)} />"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 752,
+      "cita": "\"tuesday\": \"Martes\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 745,
+      "cita": "\"closed\": \"Cerrado\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 817,
+      "cita": "\"addException\": \"Agregar excepción\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 818,
+      "cita": "\"startDate\": \"Fecha inicial\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 819,
+      "cita": "\"endDate\": \"Fecha final\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 821,
+      "cita": "\"exceptionOff\": \"Ausencia\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 822,
+      "cita": "\"exceptionHours\": \"Horario especial\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
+      "linea": 447,
+      "cita": "t('settings.staffing.saveSchedule')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 829,
+      "cita": "\"saveSchedule\": \"Guardar horario\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 830,
+      "cita": "\"scheduleSaved\": \"Horario del profesionista guardado\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 663
+    },
+    {
+      "permiso": "teams:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 175
+    },
+    {
+      "permiso": "teams:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 181
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1243
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4933
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/reservations/settings",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 673
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

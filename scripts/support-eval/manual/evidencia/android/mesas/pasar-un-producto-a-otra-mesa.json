@@ -1,0 +1,150 @@
+{
+  "pagina": "android/mesas/pasar-un-producto-a-otra-mesa",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2699,
+      "cita": "CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\")"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2953,
+      "cita": "label = \"Separar en otra cuenta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4397,
+      "cita": "\"Separar y cobrar ${centsDisplay(importe)}\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4422,
+      "cita": "Text(\"${item.quantity}× ${item.productName ?: \"Producto\"}\", style = MaterialTheme.typography.bodyMedium)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 439,
+      "cita": "Text(\"Volver a Mesas\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 433,
+      "cita": "contentDescription = \"Volver a Mesas\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1447,
+      "cita": "onCancel = { cerrarCobro() },"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2898,
+      "cita": "label = \"Mover\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3247,
+      "cita": "title = \"Mover cuenta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3256,
+      "cita": "text = \"Mover\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2965,
+      "cita": "label = \"Fusionar cuentas\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3804,
+      "cita": "description = \"Los productos de la cuenta que elijas se pasan a ESTA cuenta y aquella se cierra."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3960
+    },
+    {
+      "permiso": "tables:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3532
+    },
+    {
+      "permiso": "orders:merge",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 344
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt",
+      "linea": 210
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Mover y unir sin red se guardan y se aplican al volver",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 34
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "POST /api/v1/mobile/venues/:venueId/orders/:orderId/split",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3956
+    },
+    {
+      "ruta": "POST /api/v1/mobile/venues/:venueId/orders/:orderId/move",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3528
+    },
+    {
+      "ruta": "POST /api/v1/mobile/venues/:venueId/orders/:orderId/merge",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3973
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "pagina": "dashboard/menu/eliminar-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 497,
+      "cita": "\"title\": \"Productos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 928,
+      "cita": "onCheckedChange={checked =>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 513,
+      "cita": "\"available\": \"Disponible\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 514,
+      "cita": "\"unavailable\": \"Agotado\""
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
+      "linea": 1260,
+      "cita": "ARCHIVAR = deja de venderse y de verse"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1039,
+      "cita": "<PermissionGate permission=\"menu:delete\">"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1049,
+      "cita": "{tCommon('delete')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/common.json",
+      "linea": 51,
+      "cita": "\"delete\": \"Eliminar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 624,
+      "cita": "\"deleteMessage\": \"¿Estás seguro de que deseas eliminar este producto?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1348,
+      "cita": "t('products.detail.deleteConfirm')"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 625,
+      "cita": "\"deleteConfirm\": \"Eliminar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
+      "linea": 1375,
+      "cita": "await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "permiso": "menu:delete",
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1039
+    },
+    {
+      "permiso": "menu:delete",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8240
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8215
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 214
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

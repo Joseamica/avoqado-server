@@ -1,0 +1,156 @@
+{
+  "pagina": "dashboard/reembolsos/le-cobraron-doble",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1260,
+      "cita": "<DateRangePicker"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 508,
+      "cita": "{ value: 'completed', label: t('statusTabs.completed'), count: statusTabCounts.completed },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 231,
+      "cita": "\"completed\": \"Completadas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 752,
+      "cita": "<span className=\"text-sm text-muted-foreground dark:text-foreground\">{maskedLast4}</span>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 186,
+      "cita": "\"method\": \"Forma de pago\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 211,
+      "cita": "t('drawer.sections.payments')"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 95,
+      "cita": "\"payments\": \"Pagos\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 101,
+      "cita": "const last4 = (p as any).maskedPan?.slice(-4)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 340,
+      "cita": "\"COMPLETED\": \"Completado\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 95,
+      "cita": "const total = Number((p as any).amount ?? 0) + Number((p as any).tipAmount ?? 0)"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 94,
+      "cita": "const isRefund = (p as any).type === 'REFUND'"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 680,
+      "cita": "\"partOfSale\": \"Parte de una venta de {{total}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 963,
+      "cita": "Para devolvérselo, haz el reembolso en la terminal; ahí se anota solo, no lo anotes también aquí."
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 103,
+      "cita": "? t('drawer.payments.refund')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 152,
+      "cita": "\"refund\": \"Reembolso\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 265
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 287
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 382
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/payments",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 270
+    },
+    {
+      "ruta": "/venues/:slug/orders",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 290
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

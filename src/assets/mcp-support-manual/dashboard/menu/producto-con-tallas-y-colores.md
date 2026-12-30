@@ -1,0 +1,56 @@
+---
+title: Meter tallas y colores de un producto en el panel
+description: Da de alta una blusa o playera con sus tallas y colores: cada una con su precio, su código y sus piezas. Es de los planes Pro y Premium.
+product: dashboard
+category: menu
+task: producto-con-tallas-y-colores
+requiredPermissions:
+  - menu:read
+  - menu:create
+featureCode: PRODUCT_VARIANTS
+gateKind: FEATURE
+sourceRepo: avoqado-web-dashboard
+sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+keywords:
+  - como meto las tallas y colores de una blusa
+  - producto con tallas
+  - tallas y colores
+  - variantes de un producto
+  - agregar una talla nueva
+  - ropa con varias tallas
+  - zapatos por número
+  - mismo producto en varios colores
+  - chico mediano y grande con distinto precio
+  - inventario por talla
+  - juntar tallas que ya tengo sueltas
+  - agrupar productos
+  - no me deja poner variantes
+  - código de barras por talla
+---
+
+## Antes de empezar
+
+Sí se puede: haces un solo producto y Avoqado arma cada combinación de talla y color, con su precio, su código y sus piezas. Es de los planes Pro y Premium. Necesitas permiso para crear en el menú.
+
+## Pasos
+
+1. En la barra lateral, abre el menú de tu catálogo (*Menú* o *Catálogo*, según tu giro), entra a *Productos* y toca *Nuevo producto*. Elige el tipo y toca *Siguiente*.
+2. Escribe el nombre y elige la categoría. Abre *Tallas o colores* (si no la ves, está en *Más opciones*) y marca *Tiene variantes (talla, color, tamaño…)*.
+3. Escribe el nombre de la opción, por ejemplo Talla, y sus valores (S, M, L), con Enter después de cada uno. Para el color, toca *Agregar otra opción*.
+4. Pon el precio en *Precio para todas* y toca *Aplicar a todas*, o escríbelo en cada renglón. Desmarca las combinaciones que no vendes.
+5. Si cuentas piezas, prende *Llevar existencias de cada variante* y escribe cuántas tienes de cada una.
+6. Toca *Finalizar*. Sale «Producto con variantes creado».
+
+## Si ya existe el producto
+
+- Agregar una talla o un color: abre el producto, baja a *Agregar variantes*, escribe el valor nuevo (por ejemplo XL) y toca *Agregar variantes*.
+- Juntar tallas que tienes como productos sueltos: en *Productos*, toca *Variantes* › *Elegir productos para agrupar*, elígelos, toca *Agrupar como variantes*, luego *Ver cambios* y *Confirmar y agrupar*.
+- Quitar una talla que ya no vendes: abre el producto y, en las acciones de ese renglón, elige *Archivar variante*. Sus ventas pasadas no cambian.
+
+## Problemas frecuentes
+
+- ¿La casilla sale en gris con «Disponible en …»? Tu plan no incluye tallas y colores: son de Pro y Premium.
+- ¿Sale «Falta el precio de «…».»? Ese renglón no tiene precio: escríbelo o desmarca la combinación.
+- ¿Sale «El SKU «…» está repetido.»? Cambia el SKU de ese renglón: cada uno debe ser distinto.
+- ¿Sale «Son … combinaciones; el máximo es 250. Quita valores u opciones.»? Quita valores o haz dos productos. También hay un máximo de 3 opciones.
+- ¿No sale *Tallas o colores*? Los servicios, las clases y los eventos no llevan variantes: elige otro tipo de producto.

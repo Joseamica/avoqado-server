@@ -1,0 +1,128 @@
+{
+  "pagina": "dashboard/menu/cambiar-el-iva-de-un-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1302,
+      "cita": "onRowClick={modoAgrupar ? tocarFila : abrirProducto}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1004,
+      "cita": "{tCommon('edit')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1917,
+      "cita": "{mode === 'edit' && ("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/SelectorIva.tsx",
+      "linea": 72,
+      "cita": "<Label htmlFor=\"iva-del-producto\">{t('iva.label')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1157,
+      "cita": "\"IVA_16\": \"16 % (normal)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1158,
+      "cita": "\"IVA_0\": \"0 % — alimentos sin preparar"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1159,
+      "cita": "\"EXENTO\": \"Exento — p. ej."
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1698,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/common.json",
+      "linea": 48,
+      "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1177,
+      "cita": "\"titulo\": \"¿Encender el IVA por producto?\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1178,
+      "cita": "en pausa y hoy no se puede reanudar desde el dashboard"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 1179,
+      "cita": "\"continuar\": \"Continuar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/fiscal/encendidoIva.service.ts",
+      "linea": 270,
+      "cita": "ROLES_DE_LA_SEDE_QUE_ENCIENDEN = ['OWNER', 'ADMIN'] as const"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8215
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 214
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

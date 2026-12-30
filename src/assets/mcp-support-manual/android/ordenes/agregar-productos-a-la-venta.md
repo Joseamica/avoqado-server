@@ -27,6 +27,9 @@ keywords:
   - producto nuevo no aparece
   - precio no se actualiza
   - menú del aparato
+  - vender por kilo
+  - báscula
+  - pesar
 ---
 
 ## Antes de empezar

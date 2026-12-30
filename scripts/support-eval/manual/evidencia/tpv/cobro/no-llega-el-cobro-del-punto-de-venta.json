@@ -1,0 +1,145 @@
+{
+  "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "version": "2.25.1",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
+      "linea": 116,
+      "cita": "text = \"Ingresa tu PIN\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 782,
+      "cita": "socketManager.connect("
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 1735,
+      "cita": "socketManager.disconnect()"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 626,
+      "cita": "val message: String get() = \"Sin internet\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 649,
+      "cita": "val message: String get() = \"Sin conexión con Avoqado\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt",
+      "linea": 245,
+      "cita": "if (onRetry != null) BotonDeLaFranja(\"Reintentar\", letra, onRetry, enabled = !isRetrying)"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
+      "linea": 96,
+      "cita": "text = \"Seleccionar terminal\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 239,
+      "cita": "const val RECHAZO_TERMINAL_NO_CONECTADA = \"La terminal no está conectada. Este cobro NO se envió; no se cobró nada.\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/SettingsBottomSheet.kt",
+      "linea": 117,
+      "cita": "label = \"Reiniciar App\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 1255,
+      "cita": "confirmText = \"Reiniciar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/AvoqadoTopBar.kt",
+      "linea": 164,
+      "cita": "imageVector = Icons.Default.Settings,"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin internet la terminal no recibe cobros del punto de venta: llegan por la conexión en vivo que abre la sesión",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 782
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: el cobro se abre desde cualquier pantalla",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
+      "linea": 551
+    },
+    {
+      "ruta": "«No hay terminales conectadas» en el punto de venta (avoqado-android en v2.25.87-157)",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 883
+    },
+    {
+      "ruta": "«En la terminal: …»: cómo llega el motivo al punto de venta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
+      "linea": 588
+    },
+    {
+      "ruta": "«La sesión de la terminal se cerró…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaAlPin.kt",
+      "linea": 15
+    },
+    {
+      "ruta": "«Abre la caja antes de iniciar otra venta.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 997
+    },
+    {
+      "ruta": "Caja, en el inicio",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 953
+    },
+    {
+      "ruta": "Abrir caja",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
+      "linea": 482
+    },
+    {
+      "ruta": "«Sistema de pagos no inicializado en la terminal»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/remotepayment/RemotePaymentPreAuthorizationFailure.kt",
+      "linea": 6
+    },
+    {
+      "ruta": "«Preparando sistema de pagos...»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 392
+    },
+    {
+      "ruta": "«No se pudo verificar que esta terminal sea la dueña de este cobro…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
+      "linea": 117
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

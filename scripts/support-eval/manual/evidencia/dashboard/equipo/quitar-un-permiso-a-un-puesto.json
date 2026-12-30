@@ -1,0 +1,146 @@
+{
+  "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 89,
+      "cita": "t('hub.items.roles'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 17,
+      "cita": "\"roles\": \"Roles y permisos\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/RolePermissions.tsx",
+      "linea": 280,
+      "cita": "onClick={() => setEditingRole(row.role)}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 212,
+      "cita": "\"searchPlaceholder\": \"Buscar permisos...\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 643,
+      "cita": "\"orders_cancel-unpaid\": \"Cancelar cuentas sin cobrar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 646,
+      "cita": "\"orders_void\": \"Cancelar productos de una cuenta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 489,
+      "cita": "\"orders_cancel\": \"Cancelar pedidos\","
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 144,
+      "cita": "'orders:cancel-unpaid'"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 645,
+      "cita": "\"orders_comp\": \"Dar cortesía a una cuenta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 493,
+      "cita": "\"payments_refund\": \"Realizar reembolsos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 533,
+      "cita": "\"reservations_cancel\": \"Cancelar reservaciones\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Settings/components/PermissionEditorModal.tsx",
+      "linea": 934,
+      "cita": "{t('rolePermissions.saveChanges')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 256,
+      "cita": "\"saveChanges\": \"Guardar Cambios\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 243,
+      "cita": "\"updateSuccess\": \"Permisos Actualizados\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 1366,
+      "cita": "<ManagerPinOverrideSetting venueId={venueId}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 228,
+      "cita": "\"switchLabel\": \"Activar el PIN de gerente\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 1339,
+      "cita": "managerPinOverrideEnabled"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "settings:manage",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10547
+    },
+    {
+      "permiso": "settings:manage",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 10441
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/settings/role-permissions",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 922
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

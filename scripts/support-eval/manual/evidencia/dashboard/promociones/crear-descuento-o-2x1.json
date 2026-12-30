@@ -1,0 +1,184 @@
+{
+  "pagina": "dashboard/promociones/crear-descuento-o-2x1",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 355,
+      "cita": "title: t('sidebar:routes.bundles'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 539,
+      "cita": "\"create\": \"Nuevo combo o paquete\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 537,
+      "cita": "\"title\": \"Combos y paquetes\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 601,
+      "cita": "\"pricingMode\": \"¿Cómo se cobra?\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 603,
+      "cita": "\"modePerUnit\": \"2x1 / paga menos unidades\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 607,
+      "cita": "\"groups\": \"Qué incluye\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 613,
+      "cita": "\"quantity\": \"Entran\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 614,
+      "cita": "\"chargedQuantity\": \"Se cobran\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 617,
+      "cita": "2x1 = entran 2, se cobra 1."
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 619,
+      "cita": "\"schedule\": \"Vigencia (opcional)\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 168,
+      "cita": "\"2\": \"Mar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 623,
+      "cita": "\"timeFrom\": \"Hora inicio\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 624,
+      "cita": "\"timeUntil\": \"Hora fin\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 625,
+      "cita": "\"daysHelp\": \"Sin días marcados aplica todos los días.\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 588,
+      "cita": "\"save\": \"Guardar borrador\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 590,
+      "cita": "\"savedNew\": \"Borrador guardado. Publícalo cuando esté listo.\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 183,
+      "cita": "<DropdownMenuItem onClick={() => publishMutation.mutate(promo.id)}>"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 559,
+      "cita": "\"publish\": \"Publicar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/promotions.json",
+      "linea": 565,
+      "cita": "\"published\": \"Promoción publicada: ya aparece en el POS\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "discounts:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 826
+    },
+    {
+      "permiso": "discounts:create",
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 239
+    },
+    {
+      "permiso": "discounts:update",
+      "archivo": "src/pages/Promotions/Bundles.tsx",
+      "linea": 182
+    },
+    {
+      "permiso": "discounts:create",
+      "archivo": "src/pages/Promotions/Discounts.tsx",
+      "linea": 359
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 12904
+    },
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 12470
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/bundles",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 825
+    },
+    {
+      "ruta": "/venues/:slug/promotions/discounts",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 792
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

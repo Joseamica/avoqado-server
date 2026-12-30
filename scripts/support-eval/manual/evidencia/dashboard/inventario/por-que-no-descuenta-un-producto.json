@@ -1,0 +1,169 @@
+{
+  "pagina": "dashboard/inventario/por-que-no-descuenta-un-producto",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1243,
+      "cita": "label={t('products.filters.inventoryLabel', { defaultValue: 'Inventario' })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 423,
+      "cita": "t('products.filters.inventoryNone', { defaultValue: 'Sin inventario' })"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
+      "linea": 69,
+      "cita": "if (!product.trackInventory) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1302,
+      "cita": "onRowClick={modoAgrupar ? tocarFila : abrirProducto}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 936,
+      "cita": "\"title\": \"Inventario\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 849,
+      "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 822,
+      "cita": "\"editQuantityPremium\": \"Cambiar aquí el inventario de un producto que ya existe es parte del plan {{plan}}.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 866,
+      "cita": "\"initialStock\": \"Stock Inicial\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 871,
+      "cita": "\"costPerUnit\": \"Costo por Unidad\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1698,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 421,
+      "cita": "t('products.filters.inventoryQuantity', { defaultValue: 'Por cantidad' })"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/tpv/payment.tpv.service.ts",
+      "linea": 2231,
+      "cita": "El vale nace aquí dentro: mismo commit que la transición a PAID"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
+      "linea": 357,
+      "cita": "El stock PUEDE quedar negativo, y es a propósito"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/inventory/inventoryPosting.service.ts",
+      "linea": 79,
+      "cita": "sin producto NO hay línea"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1019,
+      "cita": "{t('products.actions.adjustStock')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 517,
+      "cita": "\"adjustStock\": \"Ajustar Stock\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 523,
+      "cita": "\"reason\": \"Razón\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 537,
+      "cita": "\"save\": \"Guardar Ajuste\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory:adjust",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 248
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 257
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/products",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 214
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

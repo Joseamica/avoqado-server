@@ -1,0 +1,47 @@
+---
+title: Mandar el recibo por WhatsApp o por correo en la terminal
+description: Al terminar un cobro, mándale el recibo al cliente por WhatsApp o por correo desde la pantalla del recibo de la terminal.
+product: tpv
+category: recibos
+task: enviar-recibo-por-whatsapp-o-correo
+requiredPermissions: []
+versionMin: 2.16.0
+sourceRepo: avoqado-tpv
+sourceRef: d0943783a043af0ca61327d84cdd90e7bb384b41
+keywords:
+  - mandar el recibo por whats
+  - enviar ticket por whatsapp
+  - mandar el ticket por correo
+  - el cliente quiere su recibo en el celular
+  - recibo digital
+  - mandar comprobante al cliente
+  - no sale el botón de whatsapp en el recibo
+  - no le llegó el recibo por whatsapp
+  - enviar el ticket por mail
+  - ticket sin papel
+  - mandar el recibo después de cobrar
+---
+
+## Antes de empezar
+
+Sí, el recibo se manda por WhatsApp o por correo desde la pantalla que sale al terminar el cobro, antes de cerrarla. Hace falta internet. Al cliente le llega un mensaje de WhatsApp con la liga de su recibo.
+
+## Pasos
+
+1. Termina el cobro y quédate en la pantalla del recibo: *WhatsApp* y *Email* están junto a *Imprimir*.
+2. Para mandarlo por WhatsApp, toca *WhatsApp* y escribe los 10 dígitos del celular del cliente. Si su número es de otro país, cambia antes la clave *+52*.
+3. Toca *Enviar ticket* (en versiones anteriores, *Enviar recibo*). Sale «✓ Ticket enviado por WhatsApp».
+4. Para mandarlo por correo, toca *Email*, escribe el *Correo electrónico* y toca *Enviar*. Sale «✓ Ticket enviado a» con ese correo.
+
+En la PAX también puedes encontrar al cliente en *Buscar cliente*, sin escribir su número.
+
+## Problemas frecuentes
+
+- En la Nexgo, *Email* y *WhatsApp* salen sólo cuando el cobro ya quedó registrado en Avoqado.
+- En la PAX, si están apagados y dice «Email y WhatsApp estarán disponibles en cuanto Avoqado registre el pago», el cobro sí se hizo y todavía no llega a Avoqado: no lo cobres otra vez.
+- Si dice «Para enviarlo por Email o WhatsApp, entra con tu PIN», la sesión se cerró: entra otra vez.
+- Si no sale ningún botón ni el código QR, el negocio apagó *Opciones de ticket* en *Configuración de Pago*, en los ajustes de la terminal.
+- «Error al enviar por WhatsApp» o «Error al enviar ticket»: no se mandó. Revisa el número o el correo y el internet, y vuelve a intentarlo.
+- Dice que se mandó y al cliente no le llegó: revisa que ese número sea el de su WhatsApp y mándalo otra vez.
+- Ya cerraste la pantalla: en *Pagos* la terminal sólo lo vuelve a imprimir. Desde el panel, en *Transacciones*, sí se puede mandar por correo.
+- El cobro en efectivo de una mesa enseña el código QR y *Imprimir ticket*, sin *Email* ni *WhatsApp*: que el cliente escanee el código.

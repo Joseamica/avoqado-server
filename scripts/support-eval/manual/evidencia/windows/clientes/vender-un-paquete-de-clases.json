@@ -1,0 +1,98 @@
+{
+  "pagina": "windows/clientes/vender-un-paquete-de-clases",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 125,
+      "cita": "PRODUCTS(\"Todos los productos\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt",
+      "linea": 453,
+      "cita": "text = \"${pack.creditsLabel} · ${pack.displayPrice}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1002,
+      "cita": "onPackTap = if (vendeMembresias) {"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 638,
+      "cita": "text = customerName ?: \"Agregar cliente\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 517,
+      "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3026,
+      "cita": "Las membresías se cobran en un solo pago."
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 718,
+      "cita": "label = \"Clientes\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 80,
+      "cita": "text = \"Membresías\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2194
+    },
+    {
+      "permiso": "creditPacks:sell",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2210
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 161
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El cobro queda y el paquete se entrega al volver la conexión",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2347
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Más › Clientes › ficha › Vender paquete (no cobra)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 87
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

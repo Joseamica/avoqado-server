@@ -1,0 +1,63 @@
+---
+title: Hacer un 2x1 o un descuento, por ejemplo sólo los martes, en el panel
+description: Arma un 2x1 como combo, con sus días y horas, o crea un descuento en porcentaje o en pesos. Es de los planes Pro y Premium.
+product: dashboard
+category: promociones
+task: crear-descuento-o-2x1
+requiredPermissions:
+  - discounts:read
+  - discounts:create
+  - discounts:update
+featureCode: PROMOTIONS
+gateKind: FEATURE
+sourceRepo: avoqado-web-dashboard
+sourceRef: 26b5de1c3aaf1f864f2163fa06f196537557880e
+keywords:
+  - como creo una promo 2x1 los martes
+  - cómo agrego un descuento
+  - hacer un 2x1
+  - promoción los martes
+  - crear un descuento
+  - dos por uno
+  - compra uno y llévate otro
+  - 3x2
+  - poner una oferta
+  - descuento del 10 por ciento
+  - promoción por día de la semana
+  - hora feliz 2x1
+  - el 2x1 no sale en la caja
+  - cómo pongo una promo
+  - bogo
+---
+
+## Antes de empezar
+
+Sí se puede. Un 2x1 se arma en *Combos y paquetes*, no en *Descuentos*, y ahí le pones los días y las horas. Un porcentaje o una cantidad en pesos se crea en *Descuentos*. Es de los planes Pro y Premium. Necesitas permiso para crear y editar descuentos.
+
+## Pasos
+
+1. En la barra lateral, abre el menú de tu catálogo (*Menú* o *Catálogo*, según tu giro) › *Combos y paquetes* y toca *Nuevo combo o paquete*.
+2. Escribe el nombre, por ejemplo Martes de 2x1, y en *¿Cómo se cobra?* elige *2x1 / paga menos unidades*.
+3. En *Qué incluye*, ponle nombre a la parte y elige el producto. En *Entran* escribe 2 y en *Se cobran* escribe 1.
+4. En *Vigencia (opcional)*, marca *Mar* y, si quieres, *Hora inicio* y *Hora fin*. Sin días marcados vale todos los días.
+5. Toca *Guardar borrador*. Todavía no sale en la caja.
+6. En los tres puntos de su renglón, toca *Publicar*. Sale «Promoción publicada: ya aparece en el POS», y tu equipo la escoge al cobrar.
+
+## Para un descuento normal
+
+En *Clientes* › *Promociones* › *Descuentos*, toca *Crear Descuento* y llena sus cuatro partes con *Siguiente*:
+
+- *Información Básica*: nombre, *Porcentaje* o *Monto Fijo* y su valor.
+- *Alcance y Objetivos*: toda la cuenta (*Orden Completa*), *Productos Específicos* o *Categorías*.
+- *Reglas y Tiempo*: *Días de la Semana*, horas y fechas.
+- *Opciones Avanzadas*: déjalo en *Activo* y toca *Crear Descuento*.
+
+En la caja no se pone solo: tu equipo lo escoge al cobrar, así que avísales qué días vale.
+
+## Problemas frecuentes
+
+- ¿Hiciste el 2x1 en *Descuentos* (con *BOGO*, compra uno y lleva otro) y no sale en la caja? El punto de venta no ofrece ese tipo: ármalo en *Combos y paquetes*.
+- ¿El 2x1 dice *Borrador*? No está publicado: haz el paso 6.
+- ¿Sale «Así no se puede publicar»? Corrige lo que dice el aviso, guarda y publica otra vez.
+- ¿Quieres que elijan entre varios productos? Usa *Agregar opción* dentro de la misma parte.
+- ¿Ya no lo quieres? En los tres puntos, *Archivar*: deja de salir en la caja y lo ya vendido no cambia.

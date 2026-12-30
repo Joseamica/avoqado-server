@@ -1,0 +1,146 @@
+{
+  "pagina": "dashboard/menu/copiar-productos-a-otra-sucursal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338,
+      "cita": "title: t('menu:menumaker.nav.overview')"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 142,
+      "cita": "{can('menu:import') && ("
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 145,
+      "cita": "{t('overview.importMenu')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 14,
+      "cita": "\"importMenu\": \"Importar Menú\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 470,
+      "cita": "{t('export.advancedButton')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 9,
+      "cita": "\"advancedButton\": \"Exportar Avanzado\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 12,
+      "cita": "\"success\": \"¡Menú exportado exitosamente!\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 555,
+      "cita": "'modifier_groups',"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/Sidebar/venues-switcher.tsx",
+      "linea": 165,
+      "cita": "await switchVenue(venue.slug)"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 38,
+      "cita": "\"title\": \"Asignar Columnas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 96,
+      "cita": "\"next\": \"Siguiente\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 200,
+      "cita": "export const SYSTEM_FIELDS = ["
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 72,
+      "cita": "\"replace\": \"Reemplazar Todo\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 92,
+      "cita": "\"import\": \"Importar Menú\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 100,
+      "cita": "\"title\": \"¡Menú importado exitosamente!\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 3205,
+      "cita": "product = await tx.product.create({"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/prisma/schema.prisma",
+      "linea": 2423,
+      "cita": "taxRate"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 215
+    },
+    {
+      "permiso": "menu:import",
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 142
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/menumaker/overview",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 214
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

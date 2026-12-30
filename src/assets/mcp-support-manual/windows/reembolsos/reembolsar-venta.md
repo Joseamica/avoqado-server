@@ -24,6 +24,9 @@ keywords:
   - reembolso sin confirmar
   - confirmar estado
   - la app ya ajustó este pedido
+  - cobré de más
+  - devolver una parte
+  - propina de más
 ---
 
 ## Antes de empezar
@@ -33,20 +36,21 @@ keywords:
 ## Pasos
 
 1. En *Ventas*, toca la venta y luego *Emitir reembolso*.
-2. Elige *Reembolsar productos* (antes *Reembolsar artículos*) y marca los productos (si uno tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escribe el importe.
+2. Elige *Reembolsar productos* (antes *Reembolsar artículos*) y marca los productos (si uno tiene varias piezas, se marcan todas; ajústalas con *Menos* y *Más*), o *Reembolsos por importe* y escríbelo.
 3. Si sale *Reabastecer existencias*, marca sólo los productos que sí regresaron al inventario.
 4. Si sale *Incluir propina en el reembolso*, revísala: marcada, también se devuelve propina, y puede venir ya marcada. En *Motivo del reembolso*, elige el motivo.
-5. Si sale *Reembolsar con* (en versiones anteriores, *Devolver con*), elige cómo devuelves el dinero. Si dice *Este cobro fue con tarjeta*, toca *Abrir en la terminal* y que ahí confirmen el reembolso con la tarjeta.
+5. Si sale *Reembolsar con* (antes *Devolver con*), elige cómo devuelves el dinero. Si dice *Este cobro fue con tarjeta*, toca *Abrir en la terminal* y termínalo ahí con la tarjeta: sale el total, no lo que escribiste aquí.
 6. Si no, toca *Reembolsar* con el importe. Al ver «Reembolso completado» o «registrado», toca *Listo*.
 
 ## Problemas frecuentes
 
 - El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», escribe uno menor.
-- Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, completo y con su propina: toca *Abrir en la terminal*, una a la vez. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
-- Si el botón no se prende, arriba dice qué falta.
-- Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el dinero lo devuelves tú por ese medio. Lo pagado dentro de Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
+- Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, una a la vez, completo y con su propina. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
+- Para devolver sólo una parte a la tarjeta, en la PAX activa *Reembolso parcial* y escribe el monto. La Nexgo sólo devuelve el cobro completo.
+- Si el botón no se prende, arriba dice por qué.
+- Si dice «Esto sólo lo registra…» o «…aquí sólo queda registrado.», el dinero lo devuelves tú por ese medio. Lo pagado dentro de Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
 - Un pedido en línea pagado con tarjeta se reembolsa en el panel, en *Ventas* › *Historial de ventas*.
-- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, vuelve a intentarlo. Si descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise una persona del equipo de Avoqado.
+- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, vuelve a intentarlo. Si descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise el equipo de Avoqado.
 - Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o lo hace él desde su usuario.
 
 ## Sin internet o si no contesta

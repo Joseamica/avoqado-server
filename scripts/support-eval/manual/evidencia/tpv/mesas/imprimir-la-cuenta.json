@@ -1,0 +1,126 @@
+{
+  "pagina": "tpv/mesas/imprimir-la-cuenta",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "version": "2.25.1",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 889,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
+      "linea": 272,
+      "cita": "Boton(\"Ver cuenta\", fuerte = textoDeCobrar == null && onAgregar == null, onClick = { onVerCuenta(cuenta) }, modifier = alto.weight(1f))"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 762,
+      "cita": "resumenDeVerCuenta(check, session.isProvisional)?.let { cuenta ->"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 926,
+      "cita": "SummaryRow(label = \"Subtotal\", amount = check.subtotal)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 982,
+      "cita": "SummaryRow(label = \"Total\", amount = check.total, emphasized = true)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 985,
+      "cita": "SummaryRow(label = \"Ya pagado\", amount = -it, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
+      "linea": 1004,
+      "cita": "SummaryRow(label = \"Restante\", amount = remaining, emphasized = true)"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 1159,
+      "cita": "Text(\"Imprimir cuenta\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2993,
+      "cita": "label = \"Imprimir cuenta\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1217,
+      "cita": "text = textoDeCobrarLaCuenta(checkTotal ?: BigDecimal.ZERO, faltaPorSubir),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
+      "linea": 2509,
+      "cita": "text = if (isPrinting) \"...\" else \"Imprimir\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
+      "linea": 606,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir\","
+    }
+  ],
+  "permisos": [],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 606
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "No se puede: el menú Más acciones de la cuenta no trae imprimir. Separar cuenta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1095
+    },
+    {
+      "ruta": "No se puede: el menú Más acciones de la cuenta no trae imprimir. Mover a otra mesa",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1098
+    },
+    {
+      "ruta": "No se puede: el menú Más acciones de la cuenta no trae imprimir. Cancelar cuenta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 1102
+    },
+    {
+      "ruta": "Ver la mesa no pide permiso, sólo la sesión (avoqado-server en 739196a46)",
+      "archivo": "avoqado-server/src/routes/tpv.routes.ts",
+      "linea": 4325
+    },
+    {
+      "ruta": "«El total todavía no incluye la última ronda.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "linea": 775
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

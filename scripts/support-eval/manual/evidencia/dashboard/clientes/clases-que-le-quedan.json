@@ -1,0 +1,104 @@
+{
+  "pagina": "dashboard/clientes/clases-que-le-quedan",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "26b5de1c3aaf1f864f2163fa06f196537557880e",
+  "version": "main (panel); lo que empieza con avoqado-server/ es del SERVIDOR en 739196a46",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 759,
+      "cita": "title: t('sidebar:customersMenu.all'), url: 'customers', permission: 'customers:read'"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 14,
+      "cita": "\"all\": \"Todos los Clientes\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 9,
+      "cita": "\"searchPlaceholder\": \"Buscar por nombre, email o teléfono...\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 646,
+      "cita": "{ path: ':customerId', element: <CustomerDetail /> },"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 505,
+      "cita": "<span>{t('detail.tabs.credits')}</span>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 49,
+      "cita": "\"credits\": \"Créditos\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 640,
+      "cita": "{t('detail.credits.purchasedAt', { date: formatDate(purchase.purchasedAt) })}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 59,
+      "cita": "\"expires\": \"Expira {{date}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/customers.json",
+      "linea": 57,
+      "cita": "\"remaining\": \"{{remaining}} de {{total}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/CreditPacks/creditBalanceDisplay.ts",
+      "linea": 25,
+      "cita": "remaining: b.remainingQuantity, total: b.originalQuantity"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "customers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 642
+    },
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
+      "linea": 34
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/customers/:customerId",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 641
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

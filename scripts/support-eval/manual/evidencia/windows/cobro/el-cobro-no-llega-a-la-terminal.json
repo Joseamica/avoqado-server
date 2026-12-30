@@ -1,0 +1,109 @@
+{
+  "pagina": "windows/cobro/el-cobro-no-llega-a-la-terminal",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 843,
+      "cita": "text = \"Esperando respuesta de la terminal\","
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 649,
+      "cita": "val message: String get() = \"Sin conexión con Avoqado\""
+    },
+    {
+      "paso": 2,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 626,
+      "cita": "val message: String get() = \"Sin internet\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 854,
+      "cita": "text = \"Cancelar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 112,
+      "cita": "const val TEXTO_CANCELADO_REINTENTAR = \"El cobro se canceló. No se cobró la tarjeta.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43,
+      "cita": "label = \"Ventas\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 886,
+      "cita": "retryLabel: String? = \"Reintentar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
+      "linea": 96,
+      "cita": "text = \"Seleccionar terminal\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt",
+      "linea": 257,
+      "cita": "text = terminal.terminalId,"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 161
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La tarjeta necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
+      "linea": 883
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "No se envió: terminal sin conexión",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
+      "linea": 239
+    },
+    {
+      "ruta": "No se envió: ocupada",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
+      "linea": 205
+    },
+    {
+      "ruta": "No cobrado tras la espera",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CardChargeOutcome.kt",
+      "linea": 344
+    },
+    {
+      "ruta": "Al cerrar sesión la terminal deja de recibir",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 1735
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
