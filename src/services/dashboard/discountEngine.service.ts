@@ -58,7 +58,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { reponerLoTapadoEnTx, tomarLoTapadoEnTx } from '../shared/descuentoTapado'
+import { reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import { devolverUsoDeLaFilaQueSeQuitaEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
 import { usosSeparadosDeLaClienta } from '../shared/aplicacionDelDescuento'
 import {
@@ -1699,7 +1699,7 @@ export async function removeDiscountFromOrder(
         rechazarSiQuitaUnDescuentoDeVale(orderDiscount)
 
         // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; su catálogo se toma antes de escribir filas.
-        const enCatalogo = await tomarLoTapadoEnTx(tx, order.venueId, orderDiscount)
+        const deLaMesa = await tomarLaMesaEnTx(tx, order.venueId, orderId)
         // W7 A1, rediseño B (founder, 12-nov): quitar en la TPV recalcula IGUAL que quitar en el móvil (`removeOrderDiscountInTransaction`
         // → `recalculateOrderTotals`): la cabecera es Σ filas, con los % re-derivados y el tope de la cuenta. R7-1, como el móvil: el
         // resto de cabecera sin fila (orden anterior a B2) se congela en la suya ANTES de quitar; si no, el recálculo lo perdería.
@@ -1712,11 +1712,11 @@ export async function removeDiscountFromOrder(
         // R3-2: si la fila era espejo, su renglón deja de traer el descuento.
         await revertirDescuentoDelRenglon(tx, orderId, orderDiscount)
         await tx.orderDiscount.delete({ where: { id: orderDiscountId } })
-        const regresaron = await reponerLoTapadoEnTx(tx, {
+        const { regresaron } = await reponerLoTapadoEnTx(tx, {
           venueId: order.venueId,
           orderId,
           quitada: orderDiscount,
-          enCatalogo,
+          ...deLaMesa,
           quien: staffId,
         })
         // Codex r2 N2: quitar CUALQUIER fila libera lugar (las no espejo también consumen capacidad): las demás se re-reparten

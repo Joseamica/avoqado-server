@@ -11,22 +11,21 @@ import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   aCentavos,
   comoJson,
-  capacidadRestante,
-  cuentaLlena,
+  contextoDeRecorte,
   impuestoQueSeLlevan,
   importesDeLasFilas,
-  deLaMesaAlDia,
   leerReparto,
   loAgregado,
+  mesaAlDia,
   mismoReparto,
   nuevoRepartoDirigido,
+  recortarMesa,
   recorteDeFila,
   reduccionDeImpuestoCobrado,
   reduccionesQueNoVuelven,
-  regaladoPorRenglon,
   repartosDeLaOrden,
+  type FilaDeLaMesa,
   type FilaParaReparto,
-  type FilaTapada,
   type RenglonParaReparto,
   type RepartoDescuento,
 } from './repartoDescuento'
@@ -296,8 +295,7 @@ export async function sincronizarRepartos(
     }
   }
   for (const fila of filas) {
-    const calculado = finales.get(fila.id)
-    const final = calculado && deLaMesaAlDia(calculado, renglones)
+    const final = finales.get(fila.id)
     const cambia = final && !mismoReparto(leerReparto(fila.reparto), final)
     const data: Prisma.OrderDiscountUpdateInput = {}
     if (montos.has(fila.id)) data.amount = montos.get(fila.id)
@@ -306,6 +304,8 @@ export async function sincronizarRepartos(
     if (Object.keys(data).length > 0) await tx.orderDiscount.update({ where: { id: fila.id }, data })
   }
   if (!impuestoDevuelto.isZero()) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
+  if (filas.some(f => leerReparto(f.reparto)?.mesa))
+    await guardarLaMesaEnTx(tx, orderId, laMesaDeHoy(await filasDeLaOrden(tx, orderId), renglones))
   return { repartos: finales, impuestoDevuelto }
 }
 
@@ -352,41 +352,79 @@ export async function retirarImpuestoDeRenglones(
   return retirado
 }
 
-/**
- * hz:2eb4740a:D16: la foto de lo que una cortesía le quita a una fila, para reponerlo si se arrepienten. No la llevan: la parte de una cuenta
- * separada (T-S: su fila se queda y guarda lo suyo), un cupón (es de toda la cuenta) ni una fila de antes de B2 (sin reparto por producto).
- */
-function taparFila(fila: Prisma.OrderDiscountGetPayload<object>, regalados: string[], esPremio: boolean): FilaTapada[] {
+/** hz:2eb4740a:D16: la cortesía de la terminal que sigue en la cuenta. */
+export const esCortesiaDeLaTerminal = (f: { isComp: boolean; type: string; reparto: unknown }) =>
+  f.isComp && f.type === 'COMP' && !!leerReparto(f.reparto)?.espejo
+
+/** Los descuentos de la cuenta sin sus cortesías. Vacío = no tiene ninguna, o es de antes de publicar. */
+export const laMesaDe = (filas: Array<{ reparto: unknown }>): FilaDeLaMesa[] => {
+  const mesa = filas.flatMap(f => leerReparto(f.reparto)?.mesa ?? [])
+  return mesa.filter((f, i) => mesa.findIndex(g => g.id === f.id) === i)
+}
+
+export const losRegalados = (filas: Array<{ isComp: boolean; type: string; reparto: unknown }>): Set<string> =>
+  new Set(filas.filter(esCortesiaDeLaTerminal).flatMap(f => Object.keys(leerReparto(f.reparto)!.renglones)))
+
+/** El descuento del catálogo de una fila, aunque el dueño ya lo haya borrado. */
+export const catalogoDe = (f: { discountId: string | null; reparto: unknown }) =>
+  f.discountId ?? leerReparto(f.reparto)?.descuentoId ?? null
+
+/** No la llevan: una cortesía, la parte de una cuenta separada (T-S: guarda lo suyo) ni una fila de antes de B2 (sin reparto). */
+export function filaDeLaMesa(fila: Prisma.OrderDiscountGetPayload<object>): FilaDeLaMesa[] {
   const reparto = leerReparto(fila.reparto)
-  if (reparto?.alcance !== 'DIRIGIDO' || fila.aplicacionId || fila.couponCodeId) return []
-  const esCanje = esPremio || fila.loyaltyTransactionId !== null
+  if (!reparto || fila.aplicacionId || esCortesiaDeLaTerminal(fila)) return []
+  const { discountId, type, name, nameMayBeInternal, isComp, compReason, isAutomatic, isManual } = fila
+  const { usoContado, usoDevueltoAlAnular, reason, reasonComment, appliedById, authorizedById } = fila
   return [
     {
       id: fila.id,
-      renglones: Object.fromEntries(Object.entries(reparto.renglones).filter(([id]) => regalados.includes(id))),
+      amountCents: aCentavos(fila.amount),
       reparto,
       appliedToItemIds: fila.appliedToItemIds,
-      ...(esCanje ? { soloSiVive: true as const } : {}),
       columnas: {
-        discountId: fila.discountId,
-        type: fila.type,
-        name: fila.name,
-        nameMayBeInternal: fila.nameMayBeInternal,
+        ...{ discountId, type, name, nameMayBeInternal, isComp, compReason, isAutomatic, isManual },
+        ...{ usoContado, usoDevueltoAlAnular, reason, reasonComment, appliedById, authorizedById },
         value: fila.value.toString(),
-        isComp: fila.isComp,
-        compReason: fila.compReason,
-        isAutomatic: fila.isAutomatic,
-        isManual: fila.isManual,
-        usoContado: fila.usoContado,
-        usoDevueltoAlAnular: fila.usoDevueltoAlAnular,
-        reason: fila.reason,
-        reasonComment: fila.reasonComment,
-        appliedById: fila.appliedById,
-        authorizedById: fila.authorizedById,
         createdAt: fila.createdAt.toISOString(),
       },
     },
   ]
+}
+
+/** La guarda UNA cortesía, la última; las demás la sueltan. Con la cuenta tomada por quien llama. */
+export async function guardarLaMesaEnTx(tx: Prisma.TransactionClient, orderId: string, mesa: FilaDeLaMesa[]): Promise<void> {
+  const cortesias = (await filasDeLaOrden(tx, orderId)).filter(esCortesiaDeLaTerminal)
+  for (const [i, f] of cortesias.entries()) {
+    const { mesa: guardada, ...r } = leerReparto(f.reparto)!
+    const suya = i === cortesias.length - 1 && mesa.length > 0 ? mesa : undefined
+    if (guardada || suya)
+      await tx.orderDiscount.update({ where: { id: f.id }, data: { reparto: comoJson({ ...r, ...(suya ? { mesa: suya } : {}) }) } })
+  }
+}
+
+/** hz:2eb4740a:D16: la mesa guardada, sin lo que alguien quitó, con lo que pusieron después y recalculada. */
+function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, renglones: RenglonParaReparto[]): FilaDeLaMesa[] {
+  const guardada = laMesaDe(filas)
+  const vivas = filas.flatMap(filaDeLaMesa)
+  const nuevas = vivas.filter(f => !guardada.some(g => g.id === f.id))
+  // Volvieron a poner uno que estaba escondido: manda el nuevo («Este descuento ya está en la cuenta»: va una sola vez).
+  const loVolvieronAPoner = (g: FilaDeLaMesa) => {
+    const suyo = g.reparto.espejo ? null : catalogoDe({ ...g.columnas, reparto: g.reparto })
+    return suyo !== null && nuevas.some(n => !n.reparto.espejo && catalogoDe({ ...n.columnas, reparto: n.reparto }) === suyo)
+  }
+  const siguen = guardada.filter(g => (g.escondida ? !loVolvieronAPoner(g) : vivas.some(f => f.id === g.id)))
+  const regalados = losRegalados(filas)
+  // Un fijo del catálogo que pusieron con un producto suyo regalado nació topado a lo que se cobraba, y sólo en los demás: en la mesa vale su
+  // importe entre todos sus productos, como al ponerlo sin la cortesía (`mesaAlDia` lo topa a lo que quepa).
+  const pesos = new Map(renglones.map(x => [x.id, aCentavos(x.total)] as const))
+  const entero = (f: FilaDeLaMesa): FilaDeLaMesa => {
+    const ids = Object.keys(f.reparto.renglones)
+    const { alcance, guardaLoQueCabe, extras } = f.reparto
+    if (alcance !== 'DIRIGIDO' || !guardaLoQueCabe || extras || !ids.some(id => regalados.has(id))) return f
+    const reparto = { ...f.reparto, renglones: Object.fromEntries(ids.map(id => [id, pesos.get(id) ?? 0] as const)) }
+    return { ...f, amountCents: aCentavos(f.columnas.value), reparto }
+  }
+  return mesaAlDia([...siguen, ...nuevas.map(entero)], renglones, regalados)
 }
 
 export type ResultadoDeRecorte = {
@@ -398,9 +436,15 @@ export type ResultadoDeRecorte = {
     loyaltyRefund: { pointsRefunded: number; customerId: string; transactionId: string } | null
     stampRefund: { rewardId: string; customerId: string; rewardLabel: string } | null
   }>
-  /** hz:2eb4740a:D16: sólo una cortesía (`seQuedanEnLaCuenta`): lo que se les quitó a los productos regalados, para reponerlo al quitarla. */
-  tapadas: FilaTapada[]
 }
+
+/** Después de un recorte: lo retirado queda escondido; un canje no, porque sus puntos o su premio ya volvieron a la clienta. */
+export const esconderLoRetirado = (mesa: FilaDeLaMesa[], { retiradas }: Pick<ResultadoDeRecorte, 'retiradas'>): FilaDeLaMesa[] =>
+  mesa.flatMap(f => {
+    const r = retiradas.find(x => x.id === f.id)
+    if (!r) return [f]
+    return r.pointsRefunded > 0 || r.stampRewardReturned ? [] : [{ ...f, escondida: true as const }]
+  })
 
 /**
  * B2c (P4, P5; founder 1-oct): antes de borrar, anular o regalar renglones, las filas DIRIGIDAS a ellos se recortan por su
@@ -423,7 +467,7 @@ export async function recortarDescuentosDeRenglones(
     seQuedanEnLaCuenta?: boolean
   },
 ): Promise<ResultadoDeRecorte> {
-  const resultado: ResultadoDeRecorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [], tapadas: [] }
+  const resultado: ResultadoDeRecorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [] }
   if (o.captureBenefits) resultado.benefits = []
   if (o.renglones.length === 0) return resultado
   const cambian = await tx.orderItem.findMany({
@@ -432,21 +476,25 @@ export async function recortarDescuentosDeRenglones(
     take: o.renglones.length,
   })
   const renglonesQueCambian = o.seQuedanEnLaCuenta ? cambian.map(r => ({ ...r, seQueda: true })) : cambian
-  // W7 A1, decisión (ii): los renglones y las filas de ANTES del cambio dicen si la cuenta está llena, si un % de ámbito estaba topado y
-  // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
   const filas = await filasDeLaOrden(tx, orderId)
-  // D5 (hz:518a5782): y el lugar que le queda a cada renglón, para saber si el ámbito de un % está lleno aunque la cuenta no.
-  const contexto = {
-    vivos,
-    cuentaLlena: cuentaLlena(vivos, filas),
-    ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
-  }
+  const contexto = contextoDeRecorte(vivos, filas)
   const decisiones = filas
     .map(fila => ({ fila, recorte: recorteDeFila(fila, renglonesQueCambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
-  if (decisiones.length === 0) return resultado
+  // hz:2eb4740a:D16: al salir un renglón de la cuenta, también sale de lo que la cuenta sería sin sus cortesías. Va al final: el recorte escribe
+  // el reparto completo de la fila que la guarda.
+  const mesa = o.seQuedanEnLaCuenta ? [] : laMesaDe(filas)
+  const recortarSuMesa = async () => {
+    if (mesa.length === 0) return
+    const quedan = recortarMesa(mesa, vivos, losRegalados(filas), renglonesQueCambian).filter(f => f !== null)
+    await guardarLaMesaEnTx(tx, orderId, esconderLoRetirado(quedan, resultado))
+  }
+  if (decisiones.length === 0) {
+    await recortarSuMesa()
+    return resultado
+  }
   // hz:3d4be3d8:D3: la fila que se va con su renglón devuelve el uso que ella sumó (`usoContado`, como «Quitar»). Sus `Discount` se toman
   // en una pasada y antes de escribir cualquier fila de la cuenta (el orden de `usoDelDescuento.ts`).
   const conUso = decisiones.filter(d => d.recorte.accion === 'RETIRAR' && d.fila.usoContado)
@@ -470,7 +518,6 @@ export async function recortarDescuentosDeRenglones(
       const puntos = await refundLoyaltyForOrderDiscount(tx, o.venueId, fila, o.staffId ?? undefined)
       const premio = await refundStampRewardForOrderDiscount(tx, o.venueId, fila)
       if (o.captureBenefits) resultado.benefits!.push({ orderDiscountId: fila.id, loyaltyRefund: puntos, stampRefund: premio })
-      if (o.seQuedanEnLaCuenta && !puntos && !premio) resultado.tapadas.push(...taparFila(fila, o.renglones, false))
       if (fila.usoContado) await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, o.venueId, fila, 'marca')
       await tx.orderDiscount.delete({ where: { id: fila.id } })
       impuesto = impuesto.plus(guardada)
@@ -481,10 +528,6 @@ export async function recortarDescuentosDeRenglones(
         stampRewardReturned: premio?.rewardId ?? null,
       })
       continue
-    }
-    if (o.seQuedanEnLaCuenta) {
-      const premio = await tx.stampReward.findFirst({ where: { orderDiscountId: fila.id, venueId: o.venueId }, select: { id: true } })
-      resultado.tapadas.push(...taparFila(fila, o.renglones, !!premio))
     }
     const data: Prisma.OrderDiscountUpdateInput = {
       amount: new Prisma.Decimal(recorte.amountCents).div(100),
@@ -518,5 +561,6 @@ export async function recortarDescuentosDeRenglones(
     await tx.orderDiscount.update({ where: { id: fila.id }, data })
   }
   if (!impuesto.isZero()) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuesto } } })
+  await recortarSuMesa()
   return { ...resultado, recortadoPesos: recortadoCents / 100, impuestoDevuelto: impuesto }
 }

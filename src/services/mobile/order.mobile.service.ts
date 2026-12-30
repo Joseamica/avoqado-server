@@ -187,7 +187,7 @@ import {
   tomarDescuentoEnTx,
   tomarFilas,
 } from '../shared/usoDelDescuento'
-import { olvidarLoTapadoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLoTapadoEnTx } from '../shared/descuentoTapado'
+import { laMesaSinLoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import {
   anotarCortesiaEnTx,
   anotarEnvioEnTx,
@@ -216,6 +216,7 @@ import {
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
+  guardarLaMesaEnTx,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -5560,7 +5561,7 @@ export async function removeOrderDiscountInTransaction(
   // Una parte de una aplicación separada con una hermana que todavía descuenta en otra cuenta le pasa su marca y no devuelve nada.
   await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, venueId, row, 'marca')
   // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; su catálogo se toma antes de escribir filas.
-  const enCatalogo = await tomarLoTapadoEnTx(tx, venueId, row)
+  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
   // R7-1 (ruling de B2 «al retirar un descuento, antes de borrarlo»): el recálculo de abajo es Σ filas, así que un resto de
   // cabecera sin fila se perdería con ésta; se congela antes de devolver, revertir y borrar.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
@@ -5575,7 +5576,7 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
-  const regresaron = await reponerLoTapadoEnTx(tx, { venueId, orderId, quitada: row, enCatalogo, quien: staffId })
+  const { regresaron } = await reponerLoTapadoEnTx(tx, { venueId, orderId, quitada: row, ...deLaMesa, quien: staffId })
   // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
   // alta puede anotar antes de cobrar). Se lee siempre: un cobro ya guardado puede tener la cabecera todavía en PENDING (vales, Codex
   // r3 #1); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
@@ -5609,7 +5610,7 @@ export async function quitarDescuentosDeOtraClientaEnTx(
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
   // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
-  await olvidarLoTapadoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo)
+  await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 

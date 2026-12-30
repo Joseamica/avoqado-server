@@ -113,30 +113,21 @@ export type RepartoDescuento = {
   reduccionGuardadaPorRenglon?: Record<string, number>
   /** hz:a9657299:D2: sólo DIRIGIDO a extras. Ausente = una fila de antes: su tope sigue siendo el producto. */
   extras?: ExtrasPorRenglon
-  /** hz:2eb4740a:D16: sólo la fila «Cortesía» de la terminal: lo que rebajaba a sus productos antes de regalarlos. Ausente = nada. */
-  tapado?: FilaTapada[]
   /**
-   * hz:2eb4740a:D16: sólo un fijo, mientras la cuenta tenga una cortesía de la terminal: lo que la fila daba antes de la primera. Un fijo que
-   * perdió lugar no lo recupera solo; al quitar una cortesía se calcula otra vez desde aquí (como el `tope` de D15), no desde lo último que
-   * cupo: si no, con dos cortesías el resultado dependía del orden. Los recálculos no lo usan; sólo lo bajan (`deLaMesaAlDia`).
+   * hz:2eb4740a:D16: sólo en UNA fila «Cortesía» de la terminal: los descuentos de la cuenta como estarían sin ninguna cortesía. Cada
+   * recálculo los pone al día con la regla de siempre (`mesaAlDia`), y lo que se cobra sale de ahí menos lo regalado (`recortarMesa`).
    */
-  deLaMesa?: { importe: number; renglones: Record<string, number>; extras?: ExtrasPorRenglon }
+  mesa?: FilaDeLaMesa[]
 }
 
-/**
- * hz:2eb4740a:D16: lo que una cortesía quitó de la cuenta al darse (P5: el producto regalado no carga además su descuento). Vive en la fila
- * de la cortesía y se va con ella: al quitarla, `reponerLoTapadoEnTx` lo regresa tal como estaba.
- */
-export type FilaTapada = {
-  /** El `OrderDiscount.id` de antes: dos cortesías que taparon partes de la misma fila la vuelven a armar entre las dos. */
+/** hz:2eb4740a:D16: un descuento de la cuenta sin sus cortesías. Vive en la fila de una cortesía y se va con la última. */
+export type FilaDeLaMesa = {
   id: string
-  /** `OrderItem.id` → los centavos que esta fila les rebajaba a los productos regalados. */
-  renglones: Record<string, number>
-  /** El reparto completo de antes de la cortesía. */
+  amountCents: number
   reparto: RepartoDescuento
   appliedToItemIds: string[]
-  /** Un premio o un canje de puntos recortado: sólo vuelve si su fila sigue en la cuenta (si se fue, el beneficio ya regresó a la clienta). */
-  soloSiVive?: true
+  /** Las cortesías la sacaron de la cuenta. Sin esto, una que ya no está la quitó alguien a propósito: no vuelve. */
+  escondida?: true
   columnas: {
     discountId: string | null
     type: string
@@ -371,22 +362,21 @@ function extrasValidos(x: unknown): x is ExtrasPorRenglon {
   )
 }
 
-/** hz:2eb4740a:D16: lo tapado que se puede reponer. Lo mal formado se ignora (vuelve a precio lleno, como antes), nunca impide leer la cuenta. */
-function leerTapado(x: unknown): FilaTapada[] | null {
-  if (!Array.isArray(x)) return null
-  const filas = x.flatMap((f): FilaTapada[] => {
+/** hz:2eb4740a:D16: lo mal formado se ignora (vuelve a precio lleno, como antes), nunca impide leer la cuenta. */
+function leerMesa(x: unknown): FilaDeLaMesa[] {
+  if (!Array.isArray(x)) return []
+  return x.flatMap((f): FilaDeLaMesa[] => {
     const reparto = leerReparto(f?.reparto)
     const c = f?.columnas
     const sirve =
-      reparto?.alcance === 'DIRIGIDO' &&
+      !!reparto &&
       typeof f.id === 'string' &&
       Array.isArray(f.appliedToItemIds) &&
-      !!f.renglones &&
-      Object.values(f.renglones).every(n => Number.isInteger(n) && (n as number) >= 0) &&
+      Number.isInteger(f.amountCents) &&
+      f.amountCents >= 0 &&
       [c?.type, c?.name, c?.value, c?.createdAt].every(y => typeof y === 'string')
-    return sirve ? [{ ...(f as FilaTapada), reparto: reparto! }] : []
+    return sirve ? [{ ...(f as FilaDeLaMesa), reparto: reparto! }] : []
   })
-  return filas.length > 0 ? filas : null
 }
 
 /** El contrato v1 con combinaciones coherentes, o null (la factura aplica D8). Nunca lanza. */
@@ -454,9 +444,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   const reduccionGuardadaPorRenglon = guardadoPorRenglon ? enteros(r.reduccionGuardadaPorRenglon, guardadoPorRenglon) : null
   const basePorRenglon = guardadoPorRenglon ? enteros(r.basePorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
-  const tapado = r.tapado === undefined || r.alcance !== 'DIRIGIDO' ? null : leerTapado(r.tapado)
-  const mesa = r.deLaMesa as RepartoDescuento['deLaMesa']
-  const deLaMesa = mesa && Number.isInteger(mesa.importe) && (!mesa.extras || extrasValidos(mesa.extras)) ? enteros(mesa.renglones) : null
+  const mesa = r.mesa === undefined ? [] : leerMesa(r.mesa)
   return {
     v: REPARTO_VERSION,
     alcance: r.alcance,
@@ -489,25 +477,8 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
     ...(guardadoPorRenglon && r.conCombos === true ? { conCombos: true } : {}),
     ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
-    ...(tapado ? { tapado } : {}),
-    ...(deLaMesa ? { deLaMesa: { ...mesa!, renglones: deLaMesa } } : {}),
+    ...(mesa.length > 0 ? { mesa } : {}),
   }
-}
-
-/**
- * hz:2eb4740a:D16: `deLaMesa` sigue a la cuenta en cada recálculo. Lo de un producto anulado se va con él, aunque estuviera regalado, y un
- * fijo de unos productos nunca vale más que ellos, contando los regalados: sin esto, quitar piezas con la cortesía puesta y volver a ponerlas
- * revivía al quitarla lo que sin cortesía ya se había perdido (Codex código r2 #1).
- * ponytail: no descuenta los demás descuentos de esos productos; haría falta calcular la cuenta entera sin sus cortesías.
- */
-export function deLaMesaAlDia(r: RepartoDescuento, renglones: RenglonParaReparto[]): RepartoDescuento {
-  if (!r.deLaMesa || r.alcance !== 'DIRIGIDO') return r
-  const suyos = renglones.filter(x => x.id in r.deLaMesa!.renglones)
-  const daba = Object.fromEntries(suyos.map(x => [x.id, r.deLaMesa!.renglones[x.id]] as const))
-  const valen = Object.fromEntries(suyos.map(x => [x.id, aCentavos(x.total)] as const))
-  const suma = (mapa: Record<string, number>) => Object.values(mapa).reduce((s, c) => s + c, 0)
-  const quedan = suma(valen) < suma(daba) ? valen : daba
-  return { ...r, deLaMesa: { ...r.deLaMesa, importe: suma(quedan), renglones: quedan } }
 }
 
 /** Mismo contenido, sin importar el orden de llaves ni de listas. Compara también `tope`, `reduceImpuesto` y `ambito` (preflight R-7). */
@@ -541,7 +512,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.conCombos === b.conCombos &&
     !a.extras === !b.extras &&
     igualLista(listaDeExtras(a.extras), listaDeExtras(b.extras)) &&
-    JSON.stringify([a.tapado, a.deLaMesa]) === JSON.stringify([b.tapado, b.deLaMesa]) &&
+    JSON.stringify(a.mesa) === JSON.stringify(b.mesa) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
@@ -1219,6 +1190,16 @@ const techoDeLaCuentaCents = (renglones: Array<{ total: unknown; creditPackId?: 
   renglones.reduce((s, x) => (esRenglonDePaquete(x) ? s : s + aCentavos(x.total)), 0)
 
 /**
+ * W7 A1 y D5 (hz:518a5782): los renglones y las filas de ANTES del cambio dicen si la cuenta está llena, si un % de ámbito estaba topado,
+ * si le queda un renglón que valga algo y el lugar que le queda a cada uno, para saber si su ámbito está lleno aunque la cuenta no.
+ */
+export const contextoDeRecorte = (vivos: RenglonParaReparto[], filas: FilaParaReparto[]) => ({
+  vivos,
+  cuentaLlena: cuentaLlena(vivos, filas),
+  ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
+})
+
+/**
  * B2c (P4, P5; founder 1-oct): qué le pasa a una fila cuando ciertos renglones salen de la cuenta o dejan de costar. `contexto` (W7
  * A1): los renglones de la orden ANTES del cambio y si la cuenta estaba llena; sin él, el recorte es el de siempre.
  * DIRIGIDA (y espejo): se recorta por la parte GUARDADA de los destinos que salen; si salen todos, se retira entera. CUENTA:
@@ -1329,6 +1310,60 @@ export function recorteDeFila(
     return recortar(quita, null)
   }
   return { accion: 'NADA' }
+}
+
+// ── hz:2eb4740a:D16: los descuentos de la cuenta sin sus cortesías (`RepartoDescuento.mesa`) ─────────────────────────────
+
+const comoFila = (f: FilaDeLaMesa): FilaParaRecorte => ({ ...f.columnas, ...f, amount: f.amountCents / 100 })
+
+/** Los renglones como si nadie los hubiera regalado: cada uno con su descuento propio, el que duplica su espejo. */
+function sinRegalar(renglones: RenglonParaReparto[], mesa: FilaDeLaMesa[], regalados: ReadonlySet<string>): RenglonParaReparto[] {
+  const propio = new Map<string, number>()
+  for (const { reparto } of mesa)
+    if (reparto.espejo) for (const [id, c] of Object.entries(reparto.renglones)) propio.set(id, (propio.get(id) ?? 0) + c)
+  return renglones.map(x => (regalados.has(x.id) ? { ...x, isCortesia: false, discountAmount: (propio.get(x.id) ?? 0) / 100 } : x))
+}
+
+/** La mesa después de cualquier cambio de la cuenta, con la regla ÚNICA de los recalculadores. */
+export function mesaAlDia(mesa: FilaDeLaMesa[], renglones: RenglonParaReparto[], regalados: ReadonlySet<string>): FilaDeLaMesa[] {
+  const vale = new Map(renglones.map(x => [x.id, aCentavos(x.total)] as const))
+  // Lo de un renglón que ya no está se va con él, y un descuento propio nunca pasa de lo que hoy vale su renglón.
+  const suyas = mesa.flatMap(f => {
+    if (f.reparto.alcance === 'CUENTA') return [f]
+    const partes = Object.entries(f.reparto.renglones).flatMap(([id, c]) =>
+      vale.has(id) ? [[id, f.reparto.espejo ? Math.min(c, vale.get(id)!) : c] as const] : [],
+    )
+    if (partes.length === 0) return []
+    const perdio = Object.values(f.reparto.renglones).reduce((s, c) => s + c, 0) - partes.reduce((s, [, c]) => s + c, 0)
+    return [{ ...f, amountCents: f.amountCents - perdio, reparto: { ...f.reparto, renglones: Object.fromEntries(partes) } }]
+  })
+  const cuenta = sinRegalar(renglones, suyas, regalados)
+  const filas = suyas.map(comoFila)
+  const { montosRederivados } = importesDeLasFilas(cuenta, filas)
+  const repartos = repartosDeLaOrden(cuenta, conSusMontos(filas, montosRederivados), { rederivadas: new Set(montosRederivados.keys()) })
+  return suyas.map(f => ({
+    ...f,
+    amountCents: montosRederivados.has(f.id) ? aCentavos(montosRederivados.get(f.id)) : f.amountCents,
+    reparto: repartos.get(f.id) ?? f.reparto,
+  }))
+}
+
+/** Lo que queda de cada descuento de la mesa cuando ciertos renglones se regalan (`seQueda`) o salen de la cuenta. `null` = nada. */
+export function recortarMesa(
+  mesa: FilaDeLaMesa[],
+  renglones: RenglonParaReparto[],
+  regalados: ReadonlySet<string>,
+  salen: RenglonQueCambia[],
+): Array<FilaDeLaMesa | null> {
+  const vivos = sinRegalar(renglones, mesa, regalados)
+  const filas = mesa.map(comoFila)
+  const contexto = contextoDeRecorte(vivos, filas)
+  return mesa.map((f, i) => {
+    const r = recorteDeFila(filas[i], salen, contexto)
+    if (r.accion === 'NADA') return f
+    if (r.accion === 'RETIRAR') return null
+    return { ...f, amountCents: r.amountCents, appliedToItemIds: r.appliedToItemIds, reparto: r.reparto ?? f.reparto }
+  })
 }
 
 // ── D8: lo que no trae reparto (filas de antes de B2, cabecera de delivery). Lo consume la factura (B3a). ──────────────

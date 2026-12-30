@@ -572,6 +572,34 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
     expect(await foto(dos)).toEqual(antes)
   })
 
+  it('anulan el producto al que se había movido un fijo: el otro conserva su parte (Codex dirección r1 #4)', async () => {
+    const mesa = async () => {
+      const id = await cuenta(['A', 'B', 'C'])
+      await aplicar(id, (await catalogo({ value: 100, maxDiscountAmount: 80, scope: 'CATEGORY', targetCategoryIds: [categoriaX] })).id)
+      await aplicar(id, (await catalogo({ type: 'FIXED_AMOUNT', value: 22, targetItemIds: [productos.B, productos.C] })).id)
+      return id
+    }
+    const [conCortesia, gemela] = [await mesa(), await mesa()]
+    await regalar(conCortesia, 'A')
+    for (const id of [conCortesia, gemela]) await anular(id, 'C')
+    await quitar[camino](conCortesia, (await laCortesia(conCortesia)).id)
+    expect(await total(conCortesia)).toBe(await total(gemela))
+  })
+
+  it('dos fijos que perdieron lugar por quitar piezas no vuelven a subir (Codex dirección r1, variante del #1)', async () => {
+    const mesa = async () => {
+      const id = await cuenta(['A', 'C'])
+      await piezas(id, { A: 2, C: 1 })
+      for (const value of [60, 80]) await aplicar(id, (await catalogo({ type: 'FIXED_AMOUNT', value, targetItemIds: [productos.A] })).id)
+      return id
+    }
+    const [conCortesia, gemela] = [await mesa(), await mesa()]
+    await regalar(conCortesia, 'C')
+    for (const id of [conCortesia, gemela]) for (const A of [1, 2]) await piezas(id, { A, C: 1 })
+    await quitar[camino](conCortesia, (await laCortesia(conCortesia)).id)
+    expect(await total(conCortesia)).toBe(await total(gemela))
+  })
+
   it('la clienta se va y regresa: su descuento exclusivo se fue con ella (Codex código r2 #5)', async () => {
     const [ana, eva] = await Promise.all(
       ['Ana', 'Eva'].map(firstName => prisma.customer.create({ data: { venueId, firstName }, select: { id: true } })),
@@ -804,7 +832,7 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
     const { orderId } = await conVeinte()
     await regalar(orderId, 'A')
     const c = await laCortesia(orderId)
-    const reparto = { ...(c.reparto as object), tapado: [{ id: 3 }, null] }
+    const reparto = { ...(c.reparto as object), mesa: [{ id: 3 }, null] }
     await prisma.orderDiscount.update({ where: { id: c.id }, data: { reparto: reparto as Prisma.InputJsonValue } })
     await quitar[camino](orderId, c.id)
     expect(await total(orderId)).toBe(150)

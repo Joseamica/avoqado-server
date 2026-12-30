@@ -499,7 +499,14 @@
   "services/shared/descuentoTapado.ts#reponerLoTapadoEnTx": {
     "clase": "AYUDANTE_HISTORICO"
   },
+  "services/mobile/order.mobile.service.ts#quitarDescuentosDeOtraClientaEnTx": {
+    "clase": "PUENTE",
+    "motivo": "hz:1b1ff063:D1 y hz:2eb4740a:D16: al cambiar la titular quita lo que sólo era de la que sale, también lo que una cortesía tenía escondido. Lo llaman, con la cuenta tomada, quienes cambian la clienta; cada llamador se revisa."
+  },
   "services/shared/repartoDescuentoTx.ts#conservarDescuentoHistorico": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
+  "services/shared/repartoDescuentoTx.ts#guardarLaMesaEnTx": {
     "clase": "AYUDANTE_HISTORICO"
   },
   "services/shared/repartoDescuentoTx.ts#recortarDescuentosDeRenglones": {

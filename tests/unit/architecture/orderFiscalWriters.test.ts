@@ -479,14 +479,28 @@ const WRITERS: Record<string, Writer> = {
       'quitar un descuento de artículo deja el renglón sin descuento y la cuenta cobra completo (móvil)',
     ),
   },
-  // hz:2eb4740a:D16: al quitar una cortesía vuelve al renglón el descuento que ella tapó; lo llaman los dos «Quitar», con la cuenta tomada.
+  // hz:2eb4740a:D16: al quitar una cortesía vuelve al renglón el descuento que ella tapó; lo usan los dos «Quitar» y dar otra cortesía, con
+  // la cuenta tomada.
   'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
     class: 'CALLER_LOCKED',
     callers: [
       'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+      'src/services/tpv/order.tpv.service.ts#compItems',
     ],
     proof: proof(QUITAR_CORTESIA, 'compItems', 'la promoción terminó y la apagaron: vuelve igual'),
+  },
+  // hz:2eb4740a:D16: los descuentos de la cuenta sin sus cortesías, dentro del reparto de una de ellas; no mueve importe ni IVA.
+  'src/services/shared/repartoDescuentoTx.ts#guardarLaMesaEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/order.mobile.service.ts#quitarDescuentosDeOtraClientaEnTx',
+      'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx',
+      'src/services/shared/repartoDescuentoTx.ts#recortarDescuentosDeRenglones',
+      'src/services/shared/repartoDescuentoTx.ts#sincronizarRepartos',
+      'src/services/tpv/order.tpv.service.ts#compItems',
+    ],
+    proof: proof(QUITAR_CORTESIA, 'compItems', 'la clienta se va y regresa: su descuento exclusivo se fue con ella'),
   },
   // B2c T1 (P4, P5): recorta o retira las filas dirigidas a los renglones que salen o se regalan, y devuelve su reducción de
   // impuesto a `Order.taxAmount`, con el tx y el candado de quien los toca. Llamadores: borrar y anular (T2), quitar promoción
@@ -1084,6 +1098,8 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // la fija «S10 · quien hereda la cuenta» (abajo).
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
+  // hz:2eb4740a:D16: recibe la cuenta tomada de quien le cambia la clienta (también en «S10 · quien hereda la cuenta»).
+  'src/services/mobile/order.mobile.service.ts#quitarDescuentosDeOtraClientaEnTx': [],
   // Rumbo A del combo (hz:ca384958:D3): el canje y su simulacro toman el candado al llamar a calcularElCanjeEnTx, que llama a
   // leerElCanjeEnTx (bloquearCuentaParaEditar en modo COBRO). «El canje del premio: la cadena» (abajo) fija los dos saltos.
   'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': ['calcularElCanjeEnTx('],

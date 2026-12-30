@@ -301,10 +301,16 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false },'],
   },
-  // hz:2eb4740a:D16: quitar una cortesía regresa las filas que ella tapó, con su reparto; los dos «Quitar» recalculan después.
+  // hz:2eb4740a:D16: dar otra cortesía o quitar una deja las filas de la cuenta sin cortesías menos lo que tapan las que siguen; quien la
+  // llama recalcula después.
   'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
     clase: 'ESCRIBE',
-    marcas: ['capacidadRestante(', 'sumarUsosDeVentaEnTx(', 'noRebajarDosVecesEnTx('],
+    marcas: ['recortarMesa(', 'sumarUsosDeVentaEnTx(', 'noRebajarDosVecesEnTx('],
+  },
+  // hz:2eb4740a:D16: sólo escribe `mesa` dentro del reparto de una cortesía; ni importe, ni IVA, ni renglones cambian.
+  'src/services/shared/repartoDescuentoTx.ts#guardarLaMesaEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['mesa: guardada, ...r'],
   },
   'src/services/shared/repartoDescuentoTx.ts#recortarDescuentosDeRenglones': {
     clase: 'RECORTA',
@@ -779,7 +785,7 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   // Escaneo previo T-27: la tabla del plan no lo traía (B2 T7).
   'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
     clase: 'NO_INVALIDA',
-    nota: 'hz:2eb4740a:D16: devuelve al renglón el descuento propio que tapó la cortesía; sus dos llamadores (removeDiscountFromOrder, removeOrderDiscount) sincronizan o recalculan después',
+    nota: 'hz:2eb4740a:D16: devuelve al renglón el descuento propio que tapó la cortesía; quien la usa (removeDiscountFromOrder, removeOrderDiscount, compItems) sincroniza o recalcula después',
   },
   'src/services/shared/repartoDescuentoTx.ts#revertirDescuentoDelRenglon': {
     clase: 'NO_INVALIDA',
