@@ -132,6 +132,23 @@ describe('setProfitCoefficient', () => {
     )
   })
 
+  it('🔴 sin coeficiente en la captura conserva el vigente: cambiar sólo la PTU no regresa el que otra persona acaba de guardar (hz:f2a864fc:D7)', async () => {
+    p.isrProfitCoefficient.findMany.mockResolvedValue([fila('2026-05', '0.1000'), fila('2026-07', '0.2000', 100_00)])
+    const r = await setProfitCoefficient('v1', '2026-07', { ptuPagadaCents: 150_00 }, 'staff-1', 'DASHBOARD')
+    expect(p.isrProfitCoefficient.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { profitCoefficient: '0.2000', ptuPaidCents: 150_00 } }),
+    )
+    expect(r).toMatchObject({ coeficiente: 0.2, desde: '2026-07', ptuPagadaCents: 150_00, capturadoEnEsteMes: true })
+    expect(p.activityLog.create.mock.calls[0][0].data.data).toMatchObject({ antes: { coeficiente: 0.2 }, despues: { coeficiente: 0.2 } })
+  })
+
+  it('🔴 sin coeficiente en la captura ni uno vigente: lo pide y no escribe', async () => {
+    await expect(setProfitCoefficient('v1', '2026-07', { ptuPagadaCents: 150_00 }, 'staff-1', 'DASHBOARD')).rejects.toThrow(
+      /Falta el coeficiente/,
+    )
+    expect(p.isrProfitCoefficient.upsert).not.toHaveBeenCalled()
+  })
+
   it('🔴 rechaza persona física, más de 4 decimales, negativos, 10,000 o más, PTU negativa y periodo inválido; no escribe', async () => {
     const intentos: Array<[string, { coeficiente: number; ptuPagadaCents?: number }]> = [
       ['2026-03', { coeficiente: 0.12345 }],
