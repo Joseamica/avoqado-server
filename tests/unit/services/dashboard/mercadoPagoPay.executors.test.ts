@@ -143,15 +143,11 @@ it.each(paths)(
   async path => {
     providerStatus = 'approved'
     const { updateMany } = prismaMock.checkoutSession
-    // Todo lo que se le pide a la base que no sea ese `updateMany`, en cualquier tabla.
+    // Todo lo que se le pide a la base que no sea ese `updateMany`: en cualquier tabla y también directo (`$queryRaw`, `$transaction`).
+    const veces = (f: any): number => (f === updateMany ? 0 : (f?.mock?.calls.length ?? 0))
     const lecturas = () =>
       Object.values(prismaMock).reduce<number>(
-        (n, tabla) =>
-          n +
-          Object.values((tabla as object) ?? {}).reduce<number>(
-            (k, f: any) => k + (f === updateMany ? 0 : (f?.mock?.calls.length ?? 0)),
-            0,
-          ),
+        (n, t: any) => n + veces(t) + Object.values(t ?? {}).reduce<number>((k, f) => k + veces(f), 0),
         0,
       )
     // Cuántas escrituras y lecturas llevaba cuando MP contestó: a su envío o, si es su aviso, a la consulta.

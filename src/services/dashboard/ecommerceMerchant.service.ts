@@ -20,7 +20,6 @@ import { generateAPIKeys } from '@/middlewares/sdk-auth.middleware'
 import { logAction } from './activity-log.service'
 import { getEcommercePlatformFeeBpsDefault } from '@/services/superadmin/platformSettings.service'
 import { getContext } from '@/observability/executionContext'
-import { cobrosYaRevisados } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -810,22 +809,27 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
 
   // 4. Delete merchant (cascade will delete remaining non-active checkout sessions)
   await borrarCanalDeCobro(merchantId, async tx => {
-    // Un cobro que soporte ya buscó y cerró no detiene nada: de él ya no hay qué esperar.
-    const sinRevisar = { ecommerceMerchantId: merchantId, sessionId: { notIn: await cobrosYaRevisados(tx, merchantId) } }
-    // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que entró o pudo entrar y sigue sin venta.
-    const sinConfirmar = await tx.checkoutSession.count({
-      where: { ...sinRevisar, paymentId: null, status: { in: ['CHARGING', 'COMPLETED'] }, chargeReviewAt: { not: null } },
-    })
-    if (sinConfirmar > 0) {
-      const n = sinConfirmar === 1 ? '' : 'n'
-      throw new ConflictError(
-        `No se puede eliminar este canal: tiene ${sinConfirmar} cobro${n && 's'} que todavía no se confirma${n}. Espera a que se resuelva${n} o usa "Desactivar" para pausar el canal.`,
-        'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
-      )
-    }
-
-    const activeSessions = await tx.checkoutSession.count({ where: { ...sinRevisar, status: { in: ['PENDING', 'PROCESSING'] } } })
+    // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que entró o puede entrar. 🔴 Una sola
+    // lectura: en dos, un pago que pasa de abierto a cobrando se escapa de ambas. Cuenta aunque soporte ya haya cerrado su caso, porque una
+    // ficha se paga días después; el canal se desactiva, como con sus ventas y reservas (docs/audit/2026-12-29-cobro-directo-sin-venta/direccion.md).
+    const sinTerminar = {
+      ecommerceMerchantId: merchantId,
+      OR: [
+        { status: { in: ['PENDING', 'PROCESSING', 'CHARGING'] } },
+        { status: 'COMPLETED', paymentId: null, chargeReviewAt: { not: null } },
+      ],
+    } satisfies Prisma.CheckoutSessionWhereInput
+    const activeSessions = await tx.checkoutSession.count({ where: sinTerminar })
     if (activeSessions > 0) {
+      const sinAclarar = await tx.checkoutSession.count({
+        where: { AND: [sinTerminar, { OR: [{ status: 'CHARGING' }, { status: { not: 'PROCESSING' }, chargeReviewAt: { not: null } }] }] },
+      })
+      if (sinAclarar > 0) {
+        throw new ConflictError(
+          `No se puede eliminar este canal: tiene ${sinAclarar} cobro${sinAclarar === 1 ? '' : 's'} sin aclarar (se necesita para encontrarlo${sinAclarar === 1 ? '' : 's'}). Usa "Desactivar" para pausar el canal.`,
+          'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+        )
+      }
       throw new BadRequestError(
         `No se puede eliminar este canal: tiene ${activeSessions} sesi${activeSessions === 1 ? 'ón' : 'ones'} de pago activa${
           activeSessions === 1 ? '' : 's'

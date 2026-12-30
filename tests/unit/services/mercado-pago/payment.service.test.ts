@@ -309,7 +309,10 @@ describe('getPayment', () => {
   it('surfaces 404 when payment does not exist', async () => {
     nock('https://api.mercadopago.com').get('/v1/payments/nope').reply(404, { error: 'not_found', message: 'Payment not found' })
 
-    await expect(getPayment(SELLER_TOKEN, 'nope')).rejects.toThrow(/getPayment failed: 404/i)
+    await expect(getPayment(SELLER_TOKEN, 'nope')).rejects.toMatchObject({
+      message: expect.stringMatching(/getPayment failed: 404/i),
+      mpStatus: 404,
+    })
   })
 })
 

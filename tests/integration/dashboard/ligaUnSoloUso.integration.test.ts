@@ -93,6 +93,8 @@ jest.mock('@/services/mercado-pago/connection.service', () => ({
     expiresAt: new Date(Date.now() + 86_400_000),
   })),
 }))
+/** La cuenta que pregunta no tiene ese pago. */
+const noLoTiene = () => Object.assign(new Error('MP getPayment failed: 404'), { mpStatus: 404 })
 const mockAutorizar = jest.fn()
 jest.mock('@/services/payments/provider-registry', () => {
   const real = jest.requireActual('@/services/payments/provider-registry')
@@ -121,7 +123,8 @@ import {
   finalizePaymentLinkCheckout,
   updatePaymentLink,
 } from '@/services/dashboard/paymentLink.service'
-import { deleteEcommerceMerchant } from '@/services/dashboard/ecommerceMerchant.service'
+import { codigoDeMpPay } from '@/controllers/public/paymentLink.public.controller'
+import { deleteEcommerceMerchant, toggleEcommerceMerchantStatus } from '@/services/dashboard/ecommerceMerchant.service'
 import { createMercadoPagoPaymentIntentForVenue, executeMercadoPagoPaymentForVenue } from '@/services/dashboard/venueCheckout.service'
 import { PaymentOutcomeUnknownError } from '@/errors/AppError'
 import { cerrarPagosAbiertos, LIGA_YA_USADA, PAGO_EN_PROCESO } from '@/services/dashboard/ligaDeUnSoloUso.service'
@@ -142,7 +145,7 @@ beforeEach(async () => {
     .mockReset()
     .mockImplementation(async () => ({ id: 9_000_000 + ++mockN, status: 'approved', status_detail: 'ok', payment_type_id: 'credit_card' }))
   mockMpBuscar.mockReset()
-  mockMpConsultar.mockReset().mockRejectedValue(new Error('MP getPayment failed: 404')) // la cuenta que pregunta no tiene ese pago
+  mockMpConsultar.mockReset().mockRejectedValue(noLoTiene())
   mockAutorizar.mockReset().mockImplementation(async () => ({ transactionId: `tx_${m.key}_${++mockN}`, authorizationCode: 'A1' }))
 })
 afterEach(async () => {
@@ -1603,7 +1606,27 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     })
 
     it.each([
-      ['no contesta', () => mockMpConsultar.mockRejectedValue(new Error('sin red'))],
+      ['no contesta', new Error('sin red')],
+      ['contesta que está caído', Object.assign(new Error('MP getPayment failed: 503'), { mpStatus: 503 })],
+      ['contesta que son demasiadas preguntas', Object.assign(new Error('MP getPayment failed: 429'), { mpStatus: 429 })],
+    ])('🔴 se le pregunta y MP %s: la página conserva su botón, y al volver a tocarlo ve su ficha', async (_, error) => {
+      const id = await abrir()
+      const ficha = { id: 88, status: 'pending', status_detail: 'pending_waiting_payment', payment_type_id: 'ticket' }
+      mockMpCrear.mockResolvedValueOnce(ficha)
+      await pagar(id)
+      mockMpCrear.mockClear()
+      const antes = await sesion(id)
+      mockMpConsultar.mockRejectedValueOnce(error)
+      const fallo = await pagar(id).catch(e => e)
+      expect([fallo.statusCode, codigoDeMpPay(fallo)]).toEqual([503, {}]) // con código, la página esconde «Reintentar»
+      expect(await sesion(id)).toEqual(antes)
+      mockMpConsultar.mockResolvedValueOnce({ ...ficha, external_reference: id })
+      await expect(pagar(id)).resolves.toMatchObject({ paymentId: 88, status: 'pending' })
+      expect(mockMpCrear).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['contesta que esa cuenta no lo tiene', () => mockMpConsultar.mockRejectedValue(noLoTiene())],
       ['contesta otro pago', () => mockMpConsultar.mockResolvedValue({ id: 88, status: 'approved', external_reference: 'de-otro' })],
     ])('🔴 se le pregunta y MP %s: «sigue en proceso», sin cobrar ni tocar nada', async (_, comoEsta) => {
       const id = await abrir()
@@ -1688,21 +1711,21 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       expect(mockMpCrear).not.toHaveBeenCalled()
     })
 
-    it('🔴 soporte ya buscó el cobro en MP y cerró su caso: el canal se puede eliminar', async () => {
-      await enDuda()
-      await barrer(16)
-      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
-      await cerrarCaso(20)
-      await expect(eliminar()).resolves.toMatchObject({ success: true })
-    })
-
-    it('🔴 cerraron el caso y después MP dijo que sí cobró: otra vez no se puede', async () => {
+    it.each([
+      ['un cobro sin respuesta', undefined],
+      ['una ficha de OXXO todavía vigente', '88'],
+    ])('🔴 soporte cerró el caso de %s: no se elimina, porque todavía puede entrar; sí se desactiva', async (_, mpPaymentId) => {
       const id = await enDuda()
-      await barrer(16)
-      await cerrarCaso(20)
-      const db = (await sesion(id)).id
-      await alMinuto(25, () => escribirDesenlaceDeMercadoPago({ sessionDbId: db, mpPaymentId: '88', status: 'COMPLETED' }))
-      await expect(eliminar()).rejects.toMatchObject({ code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES' })
+      if (mpPaymentId) await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(id)).id, mpPaymentId, status: 'PENDING' })
+      const nace = mpPaymentId ? 24 * 60 + 1 : 16
+      await barrer(nace)
+      await cerrarCaso(nace + 5)
+      expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+      await expect(eliminar()).rejects.toMatchObject({
+        code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
+        message: expect.stringContaining('Usa "Desactivar"'),
+      })
+      await expect(toggleEcommerceMerchantStatus(canal, false, m.venueId)).resolves.toMatchObject({ active: false })
     })
 
     it('regresión: con un pago rechazado sí se elimina', async () => {

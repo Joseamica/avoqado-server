@@ -263,7 +263,9 @@ export async function getPayment(accessToken: string, paymentId: string): Promis
     return data
   } catch (err) {
     if (err instanceof AxiosError && err.response) {
-      throw new Error(`MP getPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`)
+      throw Object.assign(new Error(`MP getPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`), {
+        mpStatus: err.response.status,
+      })
     }
     throw err
   }

@@ -26,7 +26,6 @@ beforeEach(() => {
   prismaMock.payment.count.mockResolvedValue(0 as any)
   prismaMock.reservationCheckout.count.mockResolvedValue(0 as any)
   prismaMock.reservation.count.mockResolvedValue(0 as any)
-  prismaMock.$queryRaw.mockResolvedValue([] as any)
 })
 
 describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
@@ -54,14 +53,35 @@ describe('deleteEcommerceMerchant — cargos de pedidos en línea', () => {
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })
 
-  // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que no se ha confirmado.
-  it('🔴 con un cobro sin confirmar → 409 claro y no se borra', async () => {
-    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) => (where.paymentId === null ? 1 : 0)) as any)
+  // hz:3e3883b6:D4: el borrado se lleva la sesión, y con ella lo único con qué encontrar un cobro que no se ha aclarado.
+  it('🔴 con un cobro sin aclarar → 409 claro y no se borra', async () => {
+    prismaMock.checkoutSession.count.mockResolvedValue(1 as any)
     await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
       statusCode: 409,
       code: 'ECOMMERCE_MERCHANT_HAS_UNCONFIRMED_CHARGES',
       message:
-        'No se puede eliminar este canal: tiene 1 cobro que todavía no se confirma. Espera a que se resuelva o usa "Desactivar" para pausar el canal.',
+        'No se puede eliminar este canal: tiene 1 cobro sin aclarar (se necesita para encontrarlo). Usa "Desactivar" para pausar el canal.',
+    })
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un pago que pasa de abierto a cobrando ENTRE dos lecturas no se escapa', async () => {
+    let estado = 'PENDING'
+    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) => {
+      const visto = [where, ...(where.OR ?? [])].some(w => w.status?.in?.includes(estado) || w.status === estado)
+      estado = 'CHARGING' // la clienta toca «Pagar» justo después de cada lectura
+      return visto ? 1 : 0
+    }) as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toThrow('No se puede eliminar este canal')
+    expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
+  })
+
+  it('regresión: con un formulario abierto que nadie mandó → el 400 de siempre', async () => {
+    prismaMock.checkoutSession.count.mockImplementation((async ({ where }: any) =>
+      (where.OR ?? []).some((w: any) => w.status?.in?.includes('PENDING')) ? 1 : 0) as any)
+    await expect(deleteEcommerceMerchant('m1', 'v1')).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede eliminar este canal: tiene 1 sesión de pago activa. Cancela esas sesiones e inténtalo de nuevo.',
     })
     expect(prismaMock.ecommerceMerchant.delete).not.toHaveBeenCalled()
   })

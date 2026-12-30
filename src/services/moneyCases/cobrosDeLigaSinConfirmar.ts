@@ -98,18 +98,3 @@ export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClien
           AND (cs."paymentId" IS NOT NULL OR cs."status"::text IN (${Prisma.join([...COBRO_CON_UN_NO])}))
       )`
 }
-
-/**
- * Los cobros de este canal cuyo caso ya cerró alguien, sin noticias del procesador después (la misma cuenta con la que un caso se reabre):
- * ya no hay nada que esperar de ellos, así que no impiden eliminar el canal.
- */
-export async function cobrosYaRevisados(db: Pick<Prisma.TransactionClient, '$queryRaw'>, ecommerceMerchantId: string): Promise<string[]> {
-  const filas = await db.$queryRaw<Array<{ sessionId: string }>>`
-    SELECT cs."sessionId" FROM "CheckoutSession" cs
-    JOIN "MoneyAnomaly" m
-      ON m."stripeEventId" = ${LLAVE}::text || cs."sessionId" AND m."category" = ${CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR}
-    WHERE cs."ecommerceMerchantId" = ${ecommerceMerchantId}
-      AND cs."paymentId" IS NULL
-      AND m."resolvedAt" >= COALESCE(cs."completedAt", cs."chargeReviewAt")`
-  return filas.map(f => f.sessionId)
-}

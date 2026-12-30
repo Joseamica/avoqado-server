@@ -22,6 +22,7 @@ import {
   NotFoundError,
   PaymentOutcomeUnknownError,
   UnauthorizedError,
+  ServiceUnavailableError,
 } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { nanoid } from 'nanoid'
@@ -4782,11 +4783,10 @@ export async function enviarCobroDeMercadoPago(session: CheckoutSession, input: 
   // 🔴 MP ya le puso número: no se manda otra vez, se le pregunta cómo va. Repetirlo días después dependería de que MP recuerde la llave.
   const preguntar = async (mpPaymentId: string) => {
     const pago = await getPayment(creds.accessToken, mpPaymentId).catch(error => {
-      logger.warn('MP no contestó cómo va un pago que ya tiene', {
-        sessionId,
-        error: error instanceof Error ? error.message : String(error),
-      })
-      return null
+      logger.warn('MP no dijo cómo va un pago que ya tiene', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      if ([401, 403, 404].includes(error?.mpStatus)) return null // el negocio cambió de cuenta: con ésta no se puede saber
+      // Falló un momento. Sin código, la página conserva su botón: es el único camino del cliente para volver a ver su ficha.
+      throw new ServiceUnavailableError('No pudimos confirmar tu pago. Vuelve a intentarlo.')
     })
     if (pago?.external_reference !== sessionId) {
       throw new ConflictError('Tu pago sigue en proceso. Espera la confirmación antes de intentar de nuevo.', 'PAYMENT_IN_FLIGHT')
