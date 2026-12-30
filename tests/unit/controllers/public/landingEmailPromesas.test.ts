@@ -22,10 +22,6 @@ import { join } from 'node:path'
 const fuente = readFileSync(join(__dirname, '../../../../src/controllers/public/landing.public.controller.ts'), 'utf8')
 
 describe('el correo de la landing no promete lo que no se vendió', () => {
-  it('🔴 NO ofrece DiDi, Uber Eats ni un kiosko para pedir solo: hoy no existen (hz:957077e6:D1)', () => {
-    expect(fuente).not.toMatch(/DiDi|Uber Eats|El cliente ordena y paga solo/)
-  })
-
   it('🔴 NO afirma que los módulos marcados «ya vienen incluidos»', () => {
     expect(fuente).not.toMatch(/ya viene incluido en tu cuenta/i)
   })

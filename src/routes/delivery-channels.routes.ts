@@ -106,7 +106,7 @@ function withDeliveryPremiumMessage(req: Request, res: Response, next: NextFunct
         return originalJson({
           error: 'TRIAL_EXPIRED',
           code: 'TRIAL_EXPIRED',
-          message: `La prueba gratuita del envío a domicilio (Rappi) ya terminó. ${ACTIVAR_EN_DASHBOARD}`,
+          message: `La prueba gratuita del envío a domicilio (Uber Eats, Rappi, DiDi Food) ya terminó. ${ACTIVAR_EN_DASHBOARD}`,
           featureCode: 'DELIVERY_CHANNELS',
           requiredPlan: 'PREMIUM',
         })
@@ -131,10 +131,10 @@ function withDeliveryPremiumMessage(req: Request, res: Response, next: NextFunct
                   code: 'PLAN_REQUIRED',
                   message:
                     plan === null
-                      ? 'El envío a domicilio con Rappi ya no se incluye en los planes.'
+                      ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food ya no se incluye en los planes.'
                       : plan === 'ESCRIBENOS'
-                        ? 'El envío a domicilio con Rappi no está en tu plan. Escríbenos para agregarlo.'
-                        : `El envío a domicilio con Rappi requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
+                        ? 'El envío a domicilio con Uber Eats, Rappi o DiDi Food no está en tu plan. Escríbenos para agregarlo.'
+                        : `El envío a domicilio con Uber Eats, Rappi o DiDi Food requiere el plan ${plan}. ${ACTIVAR_EN_DASHBOARD}`,
                   featureCode: 'DELIVERY_CHANNELS',
                   requiredPlan: 'PREMIUM',
                 },

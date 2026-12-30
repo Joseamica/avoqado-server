@@ -213,16 +213,17 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
       {
         id: 'DELIVERY_CHANNELS',
         featureCode: 'DELIVERY_CHANNELS',
-        name: 'Delivery (Rappi)',
+        // Anunciar Uber Eats y DiDi se queda aunque todavía no exista: se construye después, no se quita (founder, 30-dic-2026): hz:957077e6:D1.
+        name: 'Delivery (Uber Eats, Rappi, DiDi)',
         description: 'Gestiona pedidos de tus canales de entrega.',
         category: 'sell',
         minimumTier: 'PREMIUM',
         offering: 'CONFIGURABLE',
         requirement: 'Requiere conectar los canales de entrega.',
         names: {
-          es: 'Delivery (Rappi)',
-          en: 'Delivery (Rappi)',
-          fr: 'Livraison (Rappi)',
+          es: 'Delivery (Uber Eats, Rappi, DiDi)',
+          en: 'Delivery (Uber Eats, Rappi, DiDi)',
+          fr: 'Livraison (Uber Eats, Rappi, DiDi)',
         },
       },
       {

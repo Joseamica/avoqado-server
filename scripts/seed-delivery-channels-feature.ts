@@ -13,7 +13,7 @@ async function main() {
     update: { active: true },
     create: {
       code: 'DELIVERY_CHANNELS',
-      name: 'Delivery (Rappi)',
+      name: 'Delivery (Uber Eats, Rappi, DiDi)',
       description: 'Pedidos de plataformas de delivery directo en tu POS y cocina (vía Deliverect)',
       category: 'INTEGRATIONS',
       monthlyPrice: 0, // se cobra vía tier PREMIUM, no como add-on suelto
