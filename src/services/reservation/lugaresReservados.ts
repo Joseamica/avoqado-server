@@ -1,6 +1,6 @@
-import { createHash } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
+import { utcTs } from '@/utils/sqlDates'
 
 export const LUGARES_RESERVADOS = 'LUGARES_RESERVADOS'
 /** Cuántas reservas se nombran en el aviso; `total` siempre dice las que son. */
@@ -32,36 +32,26 @@ export async function revisarLugaresReservados(
 
   // Quien reserva toma el candado de su clase: aquí se espera a la que va a medias, y la que llegue después truena (40001), se repite sola
   // y ya lee el mapa nuevo. Mismo truco que `checkIn.service`: escribir la fila sin cambiarla. En orden, para no cruzarse con otra.
+  const ahora = new Date()
   await tx.$executeRaw`
     UPDATE "ClassSession" SET "updatedAt" = "updatedAt" WHERE id IN (
       SELECT id FROM "ClassSession"
-      WHERE "venueId" = ${p.venueId} AND "productId" = ${p.productId} AND status = 'SCHEDULED' AND "endsAt" > ${new Date()}
+      WHERE "venueId" = ${p.venueId} AND "productId" = ${p.productId} AND status = 'SCHEDULED' AND "endsAt" > ${utcTs(ahora)}
       ORDER BY id FOR UPDATE)`
 
-  // Sin tope a propósito: la huella tiene que llevarlas todas. Sólo ids, y no pasan de los lugares quitados por las clases programadas.
-  const reservas = await tx.reservation.findMany({
-    where: {
-      venueId: p.venueId,
-      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-      spotIds: { hasSome: [...quitados.keys()] },
-      classSession: { venueId: p.venueId, productId: p.productId, status: 'SCHEDULED', endsAt: { gt: new Date() } },
-    },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-    select: { id: true },
-  })
-  const total = reservas.length
-  const huella = createHash('sha256')
-    .update(
-      reservas
-        .map(r => r.id)
-        .sort()
-        .join(),
-    )
-    .digest('hex')
+  // La base cuenta todas y saca la huella; aquí sólo llegan los ids de las que se nombran.
+  const [{ total, huella, primeras }] = await tx.$queryRaw<{ total: number; huella: string | null; primeras: string[] | null }[]>`
+    SELECT count(*)::int AS total,
+      md5(string_agg(r.id, ',' ORDER BY r.id)) AS huella,
+      (array_agg(r.id ORDER BY r."startsAt", r.id))[1:${EN_EL_AVISO}::int] AS primeras
+    FROM "Reservation" r JOIN "ClassSession" s ON s.id = r."classSessionId"
+    WHERE r."venueId" = ${p.venueId} AND r.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN') AND r."spotIds" && ${[...quitados.keys()]}::text[]
+      AND s."venueId" = ${p.venueId} AND s."productId" = ${p.productId} AND s.status = 'SCHEDULED' AND s."endsAt" > ${utcTs(ahora)}`
   if (total === 0 || p.vistos === huella) return total
 
   const enElAviso = await tx.reservation.findMany({
-    where: { id: { in: reservas.slice(0, EN_EL_AVISO).map(r => r.id) } },
+    where: { id: { in: primeras ?? [] } },
+    take: EN_EL_AVISO,
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
