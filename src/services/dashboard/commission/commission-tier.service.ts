@@ -20,7 +20,7 @@ import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, Co
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
-import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
+import { conLaRegla, exigirLoQueSeVio, exigirMismaMedida } from './conLaRegla'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -179,8 +179,9 @@ export async function createCommissionTier(configId: string, venueId: string, da
     )
   }
 
-  const tier = await conLaRegla(configId, tx =>
-    tx.commissionTier.create({
+  const tier = await conLaRegla(configId, async tx => {
+    await exigirMismaMedida(tx, configId, data)
+    return tx.commissionTier.create({
       data: {
         configId,
         tierLevel: data.tierLevel,
@@ -193,8 +194,8 @@ export async function createCommissionTier(configId: string, venueId: string, da
         rate: data.rate,
         tierPeriod: data.period ?? TierPeriod.MONTHLY,
       },
-    }),
-  )
+    })
+  })
 
   logger.info('Commission tier created', {
     tierId: tier.id,
@@ -356,6 +357,7 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
 
   const tier = await conLaRegla(existing.configId, async tx => {
     exigirLoQueSeVio(await tx.commissionTier.findUniqueOrThrow({ where: { id: tierId } }), data.expectedUpdatedAt)
+    if (data.expectedUpdatedAt) await exigirMismaMedida(tx, existing.configId, data, tierId)
     return tx.commissionTier.update({ where: { id: tierId }, data: updateData })
   })
 

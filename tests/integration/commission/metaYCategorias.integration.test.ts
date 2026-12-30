@@ -310,6 +310,15 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.1)
   })
 
+  it('«Meta como escalón»: con sólo una meta semanal se paga igual que sin meta: la tasa de su puesto y, si no tiene, la general', async () => {
+    const { role } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana } })
+    await metaComoEscalon()
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { roleRates: { [role]: 0.15 } } })
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.15)
+    await meta(m.ana, 50_000, 'WEEKLY')
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.15)
+  })
+
   it('🔴 «Meta como escalón»: con una diaria antes que la mensual, manda la mensual', async () => {
     await metaComoEscalon()
     await meta(m.ana, 50, 'DAILY')
@@ -428,6 +437,30 @@ describe('Dos personas con la misma ventana abierta (Codex r4)', () => {
         expect((await put(`/${tabla}/${id}`, cuerpo).set('Idempotency-Key', `repite-${id}`)).status).toBe(200)
       }
     }
+  })
+
+  it('🔴 dos ventanas no dejan un nivel semanal y otro mensual, en ningún orden; lo que no toca la medida sí se guarda', async () => {
+    const conBronce = async () => {
+      const { body } = await post(
+        '/configs',
+        esquema({ calcType: 'TIERED', tiers: [{ tierLevel: 1, name: 'Bronce', minThreshold: 0, maxThreshold: 100, rate: 0.02 }] }),
+      )
+      const bronce = (await prisma.commissionTier.findFirstOrThrow({ where: { configId: body.id } })).id
+      return { configId: body.id, bronce, expectedUpdatedAt: await visto('tiers', bronce) }
+    }
+    const plata = { tierLevel: 2, name: 'Plata', minThreshold: 100, rate: 0.03, tierType: 'BY_AMOUNT', period: 'MONTHLY' }
+    const resultado = (res: { status: number; body: { code?: string } }) => [res.status, res.body.code]
+    const rechazo = [409, 'CAMBIO_MIENTRAS_EDITABAS']
+
+    const a = await conBronce() // Bronce abierto como único; otra persona agrega Plata
+    expect((await post(`/configs/${a.configId}/tiers`, plata)).status).toBe(201)
+    expect(resultado(await put(`/tiers/${a.bronce}`, { period: 'WEEKLY', expectedUpdatedAt: a.expectedUpdatedAt }))).toEqual(rechazo)
+    expect((await put(`/tiers/${a.bronce}`, { rate: 0.025, expectedUpdatedAt: a.expectedUpdatedAt })).status).toBe(200)
+
+    const b = await conBronce() // «Agregar nivel» abierto; otra persona pasa Bronce a semanal
+    expect((await put(`/tiers/${b.bronce}`, { period: 'WEEKLY', expectedUpdatedAt: b.expectedUpdatedAt })).status).toBe(200)
+    expect(resultado(await post(`/configs/${b.configId}/tiers`, plata))).toEqual(rechazo)
+    expect((await post(`/configs/${b.configId}/tiers`, { ...plata, period: 'WEEKLY' })).status).toBe(201)
   })
 
   it('🔴 si la regla ya la reemplazó otra, lo que se guarda en la vieja se rechaza; en una sólo apagada, no', async () => {

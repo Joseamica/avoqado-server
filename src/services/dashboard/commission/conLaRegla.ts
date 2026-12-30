@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type TierPeriod, type TierType } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import { ConflictError } from '../../../errors/AppError'
 
@@ -33,6 +33,33 @@ export function exigirLoQueSeVio(hoy: { updatedAt: Date }, expectedUpdatedAt?: s
   if (expectedUpdatedAt && hoy.updatedAt.toISOString() !== expectedUpdatedAt) {
     throw new ConflictError(
       'Cambió mientras lo tenías abierto, así que no se guardó. Ya ves cómo quedó: ábrelo otra vez si todavía quieres cambiarlo.',
+      'CAMBIO_MIENTRAS_EDITABAS',
+    )
+  }
+}
+
+/**
+ * Al pagar, el tipo y el periodo de toda la regla son los de su primer nivel. Si alguien los cambió, o agregó un nivel, mientras otra persona tenía
+ * esta ventana abierta, guardar dejaría un nivel que dice «Mensual» y se paga con la meta semanal.
+ */
+export async function exigirMismaMedida(
+  tx: Prisma.TransactionClient,
+  configId: string,
+  nivel: { tierType?: TierType; period?: TierPeriod },
+  tierId?: string,
+): Promise<void> {
+  if (!nivel.tierType && !nivel.period) return
+  const primero = await tx.commissionTier.findFirst({
+    where: { configId, active: true, id: { not: tierId } },
+    orderBy: { tierLevel: 'asc' },
+    select: { tierType: true, tierPeriod: true },
+  })
+  if (
+    primero &&
+    ((nivel.tierType ?? primero.tierType) !== primero.tierType || (nivel.period ?? primero.tierPeriod) !== primero.tierPeriod)
+  ) {
+    throw new ConflictError(
+      'Los niveles de una comisión se miden igual, y los demás tienen otro tipo o periodo. No se guardó: ábrelo otra vez para ver cómo quedaron.',
       'CAMBIO_MIENTRAS_EDITABAS',
     )
   }
