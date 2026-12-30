@@ -3614,7 +3614,7 @@
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -3654,7 +3654,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -4802,7 +4802,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt": [
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -4810,7 +4810,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -4819,8 +4819,12 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CancelacionesDeCobroStore.kt": [
       {
+        "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
+      },
+      {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt": [
@@ -5044,7 +5048,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt": [
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -5068,7 +5072,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -5212,7 +5216,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
@@ -5272,7 +5276,7 @@
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5324,7 +5328,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -5390,7 +5394,7 @@
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5486,7 +5490,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -5670,7 +5674,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt": [
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5722,7 +5726,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -8912,7 +8916,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt": [
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
@@ -8928,7 +8932,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -10594,7 +10598,7 @@
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -10854,7 +10858,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -12882,7 +12886,7 @@
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
-        "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
+        "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88"
       },
       {
         "pagina": "windows/inventario/contar-existencia",

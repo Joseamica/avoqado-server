@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "65eeb01285c0e04200db4579b80e9767b38cc0f47897908fd46192131ca31cf4",
+      "sha256": "edc49d3cefd55a57bd4f4ab9045e41a47eee73065e47ce777fd5d2c6e42bfb83",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2570,7 +2570,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "7b5e787c49b1626b21c19ce275cf7fafa7ddcc87cc8f39a31bae6ba22e6563f0",
+      "sha256": "baee046124b3067893f0de080233a1eed06af9bc2d4e4c1576d6c6514c681648",
       "requiredPermissions": [
         "payments:create"
       ]
