@@ -17,7 +17,12 @@ import { utcTsParam } from '@/utils/sqlDates'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import {
+  SQL_COMISION_DEL_COBRO,
+  sqlCobroDeCuentaSinCobrar,
+  sqlComisionDeTerceros,
+  sqlLateralDeLaCuenta,
+} from '@/services/dashboard/salesSummaryPoblacion'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -301,9 +306,6 @@ type FilaDeCobros = Marcas & {
   devoluciones: number
   devoluciones_sin_venta: number
 }
-
-/** La comisión de UN cobro: la misma `SQL_COMISION_DEL_COBRO` de la cabecera (costo 1:1, o la del cobro en línea de Avoqado). */
-const SQL_COMISION_DEL_COBRO = `CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN p."fundsFlow" = 'AVOQADO_PROCESSED' OR p."ecommerceMerchantId" IS NOT NULL THEN COALESCE(p."feeAmount", 0) ELSE 0 END`
 
 /**
  * Las marcas de una cuenta `o` que deciden su canal y su tipo: la mesa; por dónde llegó su pedido en línea (sólo en `WEB`; `'TIENDA'`
