@@ -270,7 +270,7 @@ describe.each(ENTRADAS)('%s', (_nombre, preparar, llamar, procesador) => {
 
 /** hz:5889992b:D1 · Las entradas que cobran con un canal YA guardado (en la liga o en la sesión). Las otras 3 buscan uno activo. */
 const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
-const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Vuelve a empezarlo o comunícate con el negocio.'
+const PAGO_NO_DISPONIBLE = 'Este pago ya no está disponible. Comunícate con el negocio.'
 const CANAL_GUARDADO = ENTRADAS.filter(([nombre]) => nombre.startsWith('liga') || /Mercado Pago cobra|SDK/.test(nombre))
 
 describe.each(CANAL_GUARDADO)('canal desactivado · %s', (nombre, preparar, llamar, procesador) => {

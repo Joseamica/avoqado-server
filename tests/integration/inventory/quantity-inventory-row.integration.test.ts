@@ -224,3 +224,27 @@ test('asistente completo (paso 2 + paso 3): el primer saldo sigue anotándose co
   expect(row.movements[0]).toMatchObject({ reason: 'Saldo inicial (asistente de producto)' })
   expect(row.movements[0].quantity.toString()).toBe('12')
 })
+
+// hz:e8fc64b1:D7: el POS ya manda sólo lo que cambió esa persona, y con qué forma de venta vio el precio.
+test('/mobile: corregir sólo la descripción conserva el precio, el costo y el inventario que otra persona cambió', async () => {
+  const item = await product({ price: D(25), cost: D(10) })
+  await updateProduct(venueId, item.id, { price: 28, cost: 12, trackInventory: true, inventoryMethod: 'RECIPE' }, humanActor())
+
+  expect((await putFromPos(item.id, { description: 'Con ajonjolí' })).error).toBeUndefined()
+
+  const guardado = await prisma.product.findUniqueOrThrow({ where: { id: item.id } })
+  expect(guardado).toMatchObject({ description: 'Con ajonjolí', trackInventory: true, inventoryMethod: 'RECIPE', active: true })
+  expect([guardado.price.toString(), guardado.cost?.toString()]).toEqual(['28', '12'])
+})
+
+test('🔴 /mobile: un precio visto por pieza no se guarda si el producto ya se vende por kilo', async () => {
+  const item = await product({ price: D(180), soldByWeight: true, unit: 'KILOGRAM' })
+
+  const viejo = await putFromPos(item.id, { price: 28, description: 'Fresco', expectedSoldByWeight: false })
+
+  expect(viejo.error).toMatchObject({ statusCode: 409, code: 'PRODUCT_CHANGED' })
+  expect(await prisma.product.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ price: item.price, description: null })
+
+  expect((await putFromPos(item.id, { price: 200, expectedSoldByWeight: true })).error).toBeUndefined()
+  expect((await prisma.product.findUniqueOrThrow({ where: { id: item.id } })).price.toString()).toBe('200')
+})

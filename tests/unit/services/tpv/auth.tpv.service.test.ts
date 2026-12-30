@@ -65,6 +65,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
     posStaffId: 'POS001',
     venueId: 'venue-1',
     pin: '1234', // PIN is now venue-specific on StaffVenue
+    pinVersion: 3,
     role: StaffRole.WAITER,
     permissions: null,
     totalSales: new Decimal('1000.00'),
@@ -152,6 +153,9 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
         expiresIn: 2592000,
         tokenType: 'Bearer',
         firmaDeAutor: 'firma-de-autor',
+
+        // hz:5930cb52:D1: con ella la terminal sabe, antes de una caída, que el PIN que recuerda ya cambió.
+        pinVersion: 'staff-venue-1:3',
 
         // Metadata
         correlationId: expect.any(String),

@@ -22,6 +22,7 @@ import { mezclaPorTratamiento } from '@/services/fiscal/mezclaDeOrden'
 import { liberarSellosDe, sellarRenglones } from '@/services/fiscal/sellosIva'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
+import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { writeRefundInTx, type WriteRefundInput } from '@/services/shared/writeRefundInTx'
@@ -724,6 +725,48 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     expect((refund.processorData as any).refundedItems).toEqual([])
     expect((await accionDe(order.id, 'b')).settlement).toBe('PENDING')
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).tipAmount.toString()).toBe('10')
+  })
+
+  // hz:42319dbd:D1: el neto del cobro se guardaba sin la propina, pero toda devolución la resta de su neto.
+  describe('el neto del cobro lleva la propina que deposita la plataforma', () => {
+    const TZ = 'America/Mexico_City'
+    /** Lo que Conciliación espera ver en el banco por este negocio, en centavos. */
+    const depositoEsperado = async () => {
+      const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date())
+      const dias = await loadDepositCandidates(venueId, hoy, hoy, TZ)
+      return dias.reduce((s, d) => s + d.netCents, 0)
+    }
+    const netoDe = async (orderId: string) =>
+      (await prisma.payment.aggregate({ where: { orderId }, _sum: { netAmount: true } }))._sum.netAmount!.toFixed(2)
+    const taco: Renglon[] = [{ linea: 'a', nombre: 'Taco', precio: '175.00' }]
+
+    it('venta de 175 y propina de 20: neto 195, el depósito esperado sube 195 y devolver todo lo deja en 0', async () => {
+      const antes = await depositoEsperado()
+      const { order } = await sembrar(taco, pago('175.00', '0.00', '20.00'))
+      expect(await netoDe(order.id)).toBe('195.00')
+      expect((await depositoEsperado()) - antes).toBe(19_500)
+
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: order.id } })
+      await issueRefund({ venueId, paymentId: cobro.id, reason: 'OTHER', amount: 19_500 })
+      expect((await reembolsos(order.id)).map(r => [r.amount.toFixed(2), r.tipAmount.toFixed(2)])).toEqual([['-175.00', '-20.00']])
+      expect(await netoDe(order.id)).toBe('0.00')
+      expect((await depositoEsperado()) - antes).toBe(0)
+    })
+
+    it('la plataforma baja la propina de 20 a 10: el neto que queda es 185', async () => {
+      const { order, foto } = await sembrar(taco, pago('175.00', '0.00', '20.00'))
+      proveedorDevuelve(foto(['a'], pago('175.00', '0.00', '10.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'WEBHOOK' })).outcome).toBe('REFUNDED')
+      expect(await netoDe(order.id)).toBe('185.00')
+    })
+
+    it('sin propina no cambia: neto igual a la venta, y devolver todo lo deja en 0', async () => {
+      const { order } = await sembrar(taco, pago('175.00', '15.00'))
+      expect(await netoDe(order.id)).toBe('160.00')
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: order.id } })
+      await issueRefund({ venueId, paymentId: cobro.id, reason: 'OTHER', amount: 16_000 })
+      expect(await netoDe(order.id)).toBe('0.00')
+    })
   })
 
   it('el GET que falla no escribe NADA y deja la accion intacta', async () => {

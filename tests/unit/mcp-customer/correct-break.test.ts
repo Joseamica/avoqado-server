@@ -17,7 +17,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { timeEntryBreak: { findFirst: (...a: unknown[]) => mockDescanso(...a) } },
 }))
 jest.mock('@/services/dashboard/descansoCorregido.service', () => ({
-  revisarDescanso: jest.fn(),
+  revisarDescanso: async (_: unknown, { despues }: { despues: unknown }) => ({ nuevo: despues }),
   corregirDescanso: (...a: unknown[]) => mockCorregir(...a),
 }))
 
@@ -100,6 +100,27 @@ it('🔴 lo que se confirma es lo que se enseñó: con otra hora, otro motivo, o
     expect(r.expectedRevision).not.toBe(expectedRevision)
   }
   expect(mockCorregir).not.toHaveBeenCalled()
+})
+
+it('y si el que se perdió fue el «sí» de esta misma corrección, repetirlo contesta que ya estaba', async () => {
+  const pide = montar()
+  const { expectedRevision } = await pide(pedido)
+  const ahora = await mockDescanso()
+  // Así lo dejó el servicio: al minuto, con otra versión.
+  mockDescanso.mockResolvedValue({ ...ahora, startTime: new Date('2026-12-15T20:00:00.000Z'), endTime: FIN, updatedAt: new Date() })
+  mockCorregir.mockResolvedValueOnce({ ...(await mockCorregir()), repetida: true })
+  expect(await pide({ ...pedido, confirm: true, expectedRevision })).toMatchObject({ ok: true, alreadyDone: true })
+})
+
+it('🔴 si la rechazan justo al guardar, contesta con lo que quedó: sus horas no cuentan en la nómina', async () => {
+  const pide = montar()
+  const { expectedRevision, message } = await pide(pedido)
+  expect(message).toContain('Cambia sus horas en la nómina.')
+  mockCorregir.mockResolvedValueOnce({ ...(await mockCorregir()), rechazada: true })
+  expect(await pide({ ...pedido, confirm: true, expectedRevision })).toMatchObject({
+    ok: true,
+    message: expect.stringContaining('Está rechazada'),
+  })
 })
 
 it('🔴 una hora que pasó dos veces (la noche en que se atrasa el reloj) no se adivina: se corrige en el panel', async () => {

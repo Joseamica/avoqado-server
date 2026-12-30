@@ -90,3 +90,19 @@ describe('«Precio variable» desde el POS (hz:00e03653:D5)', () => {
     expect(db.product.update.mock.calls[0][0].data).toMatchObject({ price: 250 })
   })
 })
+
+describe('nombre en blanco desde el POS (hz:e8fc64b1:D6)', () => {
+  it.each([[''], ['   '], [null]])('editar con nombre %j: 400 con motivo y no toca el producto', async name => {
+    const { res, next } = await llamar(updateProduct, { name, price: 90 })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith({ success: false, message: 'El nombre del producto es obligatorio' })
+    expect(db.product.update).not.toHaveBeenCalled()
+  })
+
+  it('editar sin mandar el nombre guarda lo demás', async () => {
+    const { res } = await llamar(updateProduct, { price: 90 })
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(db.product.update).toHaveBeenCalled()
+  })
+})

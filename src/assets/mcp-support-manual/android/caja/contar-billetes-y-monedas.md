@@ -11,7 +11,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.88
 sourceRepo: avoqado-android
-sourceRef: 0cdb6f88e085e2f7d8de13f19a1504c7444fad6b
+sourceRef: cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2
 deviceTested: 2026-12-28
 keywords:
   - contar billetes y monedas

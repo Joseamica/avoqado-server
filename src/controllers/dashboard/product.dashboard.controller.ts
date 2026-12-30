@@ -1,11 +1,14 @@
 import { Request, Response, NextFunction } from 'express'
 import * as productService from '../../services/dashboard/product.dashboard.service'
-import AppError from '../../errors/AppError'
+import AppError, { ConflictError } from '../../errors/AppError'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
 import { estadoIvaPorProducto } from '../../services/fiscal/encendidoIva.service'
 import { marcasDelNegocio } from '../../services/menus/marcaDelProducto'
+import { getUserAccess, hasPermission } from '../../services/access/access.service'
+import { overrideDeImpersonacion } from './rh.dashboard.controller'
+import { LUGARES_RESERVADOS } from '../../services/reservation/lugaresReservados'
 import { Prisma } from '@prisma/client'
 import {
   catalogoMovilCacheado,
@@ -194,6 +197,18 @@ export const getProductBrandsHandler = async (req: Request, res: Response, next:
   }
 }
 
+const puedeVerReservas = async (req: Request): Promise<boolean> =>
+  hasPermission(
+    await getUserAccess(req.authContext!.userId, req.params.venueId, undefined, overrideDeImpersonacion(req)),
+    'reservations:read',
+  )
+
+/** Quien edita un producto no siempre puede ver las reservas: se entera de cuántas son, no de quién (hz:3558a552:D6). */
+export const sinNombresDeReservas = async (req: Request, error: unknown): Promise<unknown> =>
+  error instanceof ConflictError && error.code === LUGARES_RESERVADOS && !(await puedeVerReservas(req).catch(() => false))
+    ? new ConflictError(error.message, error.code, { ...(error.details as object), reservas: [] })
+    : error
+
 /**
  * Update an existing product
  */
@@ -221,7 +236,7 @@ export const updateProductHandler = async (req: Request, res: Response, next: Ne
       correlationId,
     })
   } catch (error) {
-    next(error)
+    next(await sinNombresDeReservas(req, error))
   }
 }
 
