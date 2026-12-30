@@ -21,6 +21,7 @@ import {
   filasDeLaOrden,
   guardarLaMesaEnTx,
   laMesaDe,
+  laMesaDeHoy,
   losRegalados,
   renglonesParaReparto,
 } from './repartoDescuentoTx'
@@ -36,7 +37,7 @@ type LaMesa = { mesa: FilaDeLaMesa[]; enCatalogo: Set<string> }
  */
 export async function tomarLaMesaEnTx(tx: TxConReintento, venueId: string, orderId: string, alDar = false): Promise<LaMesa> {
   const filas = await filasDeLaOrden(tx, orderId)
-  const guardada = laMesaDe(filas)
+  const guardada = laMesaDeHoy(filas, await renglonesParaReparto(tx, orderId))
   if (guardada.length === 0 && !alDar) return { mesa: [], enCatalogo: new Set() }
   const mesa = guardada.length > 0 ? guardada : filas.flatMap(filaDeLaMesa)
   const ids = [

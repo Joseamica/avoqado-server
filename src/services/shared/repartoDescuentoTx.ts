@@ -405,11 +405,13 @@ export async function guardarLaMesaEnTx(tx: Prisma.TransactionClient, orderId: s
 
 /**
  * hz:2eb4740a:D16: la mesa guardada, sin lo que alguien quitó, con lo que pusieron después y recalculada. De un descuento que se ve en la cuenta
- * aquí sólo se recuerda cuánto le tocaba a cada producto: su regla (tope, productos que ya no rebaja) es la de su fila, y nunca vale menos que
- * en ella (Codex código r4).
+ * aquí sólo se recuerda cuánto le tocaba a cada producto: su regla (tope, productos que ya no rebaja) es la de su fila (Codex código r4). Es la
+ * ÚNICA lectura para decidir: un escritor pudo cambiar una fila después del último recálculo (r5 #3). Vacía = sin cortesías de la terminal.
  */
-function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, renglones: RenglonParaReparto[]): FilaDeLaMesa[] {
+export function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, renglones: RenglonParaReparto[]): FilaDeLaMesa[] {
   const guardada = laMesaDe(filas)
+  if (guardada.length === 0) return []
+  const regalados = losRegalados(filas)
   const vivas = new Map(filas.flatMap(filaDeLaMesa).map(f => [f.id, f] as const))
   const nuevas = [...vivas.values()].filter(f => !guardada.some(g => g.id === f.id))
   // Volvieron a poner uno que estaba escondido: manda el nuevo («Este descuento ya está en la cuenta»: va una sola vez).
@@ -426,9 +428,11 @@ function laMesaDeHoy(filas: Array<Prisma.OrderDiscountGetPayload<object>>, rengl
     return viva ? [{ ...g, columnas: viva.columnas, reparto: { ...viva.reparto, renglones: partes, ...(extras ? { extras } : {}) } }] : []
   })
   // Un fijo que pusieron con la cortesía ya dada entra con lo que le cupo, y así se queda: quitarla no lo agranda (hz:2a215c44:D1).
-  return mesaAlDia([...siguen, ...nuevas], renglones, losRegalados(filas)).map(f => {
+  return mesaAlDia([...siguen, ...nuevas], renglones, regalados).map(f => {
+    // Lo que ninguna cortesía tapa nunca vale menos que en la cuenta: quitar otra no se lo lleva (r4 #1).
     const viva = vivas.get(f.id)
-    return viva && viva.amountCents > f.amountCents ? viva : f
+    const tapado = Object.keys(f.reparto.renglones).some(id => regalados.has(id))
+    return viva && !tapado && viva.amountCents > f.amountCents ? viva : f
   })
 }
 
@@ -490,7 +494,7 @@ export async function recortarDescuentosDeRenglones(
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
   // hz:2eb4740a:D16: al salir un renglón de la cuenta, o si lo regala la tableta (no tiene «Quitar»), también sale de lo que la cuenta sería sin
   // sus cortesías; la terminal (`compItems`) guarda la suya después. Va al final: el recorte escribe el reparto completo de la fila que la guarda.
-  const mesa = laMesaDe(filas)
+  const mesa = laMesaDeHoy(filas, vivos)
   const recortarSuMesa = async () => {
     if (mesa.length === 0) return
     const quedan = recortarMesa(mesa, vivos, losRegalados(filas), renglonesQueCambian).filter(f => f !== null)

@@ -1342,13 +1342,13 @@ export function mesaAlDia(mesa: FilaDeLaMesa[], renglones: RenglonParaReparto[],
     const { montosRederivados: montos } = importesDeLasFilas(cuenta, filas)
     return { montos, repartos: repartosDeLaOrden(cuenta, conSusMontos(filas, montos), { rederivadas: new Set(montos.keys()) }) }
   }
-  // Un fijo baja aquí sólo por lo que valen sus productos y los otros fijos. Lo que le quita un % se decide al quitar la cortesía, con la cuenta
-  // de verdad: mientras siga otra, ese % es más chico y el fijo sí cabe (Codex código r4 #1).
+  // A un fijo escondido no le quita lugar un %: eso se decide al quitar la cortesía, con la cuenta de verdad. Mientras siga otra, ese % es más
+  // chico y el fijo sí cabe (Codex código r4 #1).
   const esPorcentaje = (f: FilaParaReparto) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
   const filas = suyas.map(comoFila)
   const [todas, fijas] = [recalcular(filas), recalcular(filas.filter(f => !esPorcentaje(f)))]
   return suyas.map((f, i) => {
-    const { montos, repartos } = esPorcentaje(filas[i]) ? todas : fijas
+    const { montos, repartos } = f.escondida && !esPorcentaje(filas[i]) ? fijas : todas
     return { ...f, amountCents: montos.has(f.id) ? aCentavos(montos.get(f.id)) : f.amountCents, reparto: repartos.get(f.id) ?? f.reparto }
   })
 }
