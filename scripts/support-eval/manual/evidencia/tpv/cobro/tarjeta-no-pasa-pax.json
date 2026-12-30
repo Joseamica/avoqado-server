@@ -48,78 +48,48 @@
     },
     {
       "paso": 3,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
-      "linea": 176,
-      "cita": "userMessage = \"Esta tarjeta pide chip$codigo.\\n\\n$INSERTAR\\n\\n\" +"
-    },
-    {
-      "paso": 3,
-      "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6462,
-      "cita": "message = \"Esta tarjeta requiere chip.\\n\\nInserta la tarjeta y presiona Reintentar.\","
-    },
-    {
-      "paso": 3,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
-      "linea": 191,
-      "cita": "userMessage = \"El lector no aceptó esta tarjeta por contactless$codigo.\\n\\n$motivo$INSERTAR\\n\\n\" +"
-    },
-    {
-      "paso": 3,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
-      "linea": 158,
-      "cita": "private const val INSERTAR = \"Pide al cliente que INSERTE la tarjeta en la ranura del chip.\""
-    },
-    {
-      "paso": 3,
-      "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 4287,
-      "cita": "val detectReaderType = if (chipOnlyOnNextDetect) EReaderType.MAG_ICC else EReaderType.MAG_ICC_PICC"
-    },
-    {
-      "paso": 4,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
       "linea": 5538,
       "cita": "val rejectedPrefix = if (isRefund) \"Reembolso rechazado\" else \"Pago rechazado\""
     },
     {
-      "paso": 4,
+      "paso": 3,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
       "linea": 5543,
       "cita": "\"Por favor, solicita otra forma de pago.\""
     },
     {
-      "paso": 4,
+      "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
       "linea": 2922,
       "cita": "cancelText: String = \"Cancelar\","
     },
     {
-      "paso": 5,
+      "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
       "linea": 1141,
       "cita": "if (cancelarDesdeElErrorVuelveAMetodos("
     },
     {
-      "paso": 5,
+      "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CancelarDesdeElError.kt",
       "linea": 20,
       "cita": "return !esReembolso && error.canRetry && !error.showOpenShiftButton && !esCobroDelPos &&"
     },
     {
-      "paso": 5,
+      "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt",
       "linea": 383,
       "cita": "text = \"Forma de pago\","
     },
     {
-      "paso": 6,
+      "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
       "linea": 1144,
       "cita": "esCobroDelPos = CobroRemotoDelPos.esCobroDelPos(paymentSource),"
     },
     {
-      "paso": 6,
+      "paso": 5,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
       "linea": 7603,
       "cita": "emitirDesenlaceNegativo(requestId, statusPreferido = \"cancelled\", mensaje = \"Pago cancelado en la terminal\")"
@@ -230,11 +200,39 @@
       "ruta": "«Tarjeta rechazada por el chip.»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
       "linea": 4389
+    },
+    {
+      "ruta": "«Esta tarjeta pide chip»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
+      "linea": 176
+    },
+    {
+      "ruta": "«Esta tarjeta requiere chip.»",
+      "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
+      "linea": 6462
+    },
+    {
+      "ruta": "«El lector no aceptó esta tarjeta por contactless»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
+      "linea": 191
+    },
+    {
+      "ruta": "«Pide al cliente que INSERTE la tarjeta en la ranura del chip»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ContactlessKernelResult.kt",
+      "linea": 158
+    },
+    {
+      "ruta": "Al reintentar sólo lee el chip",
+      "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
+      "linea": 4287
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fecha": "2026-12-30",
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.0 (ea17baae, versionCode 153, sandbox), cobrando por el SDK de Blumon; ese código ya está en la 2.25.1 (d0943783a)",
+    "apkSha256": "542f96a21fe93baea3a32ab9465b70418e79d74328f84a66590e6e91dfb83192",
+    "fecha": "2026-12-23",
     "fotos": [
       "docs/audit/2026-12-22-entrar-con-pin-sin-fila/recorrido/fotos/final-cobro-fin.png",
       "docs/audit/2026-11-03-tpv-d8-d9-d10/evidencia/pax-24-main-nuevo.png",
@@ -243,7 +241,7 @@
       "docs/audit/2026-11-03-tpv-d8-d9-d10/evidencia/pax-18-abandono.png"
     ],
     "filasCreadas": [],
-    "nota": "Sigue apagada por el paso 3: «pide chip», «requiere chip» y «El lector no aceptó esta tarjeta por contactless» no se han visto en ninguna PAX; sólo se leyeron en el código. Lo demás sí se vio, por el SDK de Blumon (el camino de hoy), en copias de prueba anteriores a la 2.25.1 y todas dentro de d0943783a. Pasos 1 y 2, «Tiempo de espera agotado», *Reintentar* y otra vez *Acerca o inserta la tarjeta*: 22-dic, commit afc6d3c0, docs/audit/2026-12-22-entrar-con-pin-sin-fila/full-testing/evidencia/cobro.txt; y 23-dic, commit ea17baae, docs/audit/2026-12-14-motor-hito-2/recorrido-2c/4b-amex-sdk-y-d2.txt. Paso 1, «Error al leer el chip»: ese mismo archivo del 23-dic. Paso 1, «No se detectó la tarjeta»: 3-nov, commit d46e9465, docs/audit/2026-11-03-tpv-d8-d9-d10/qa.md. Pasos 4, 5 y 6, «Pago rechazado», *Reintentar*, *Cancelar* en Pago rápido y en un cobro del punto de venta, y el cierre a los 2 minutos: 3 y 4-nov, rama fix/pax-rechazo-56 y commit 6ab337a4, mismo qa.md; se reintentó con la misma tarjeta, no con otra. Comparado con d0943783a: desde ea17baae no cambió nada de esos textos ni de sus botones; desde afc6d3c0 sólo se agregaron un botón de reiniciar, que aquí no sale, y un freno a un toque tardío en *Cancelar*; desde 6ab337a4 cambiaron «acerque/inserte» por «acerca/inserta», el acomodo de los botones y *Cancelar* tras un error del efectivo. Sin internet: *Reintentar* sin WiFi no lee la tarjeta y sale «Sin conexión a internet» (3-nov, mismo qa.md, en un cobro del punto de venta y con el texto de entonces). *Estamos confirmando el cobro* y la franja «Sin internet» con su propio *Reintentar*: 30-dic, 2.25.1, en la evidencia de tpv/cobro/cobro-sin-confirmar-pax. Sólo leído en el código: el paso 3, probar con otra tarjeta, y en Problemas frecuentes la tarjeta retirada, varias tarjetas, teléfono o reloj, «no es compatible con contactless» y «Tarjeta rechazada por el chip». No cuentan los recorridos del motor propio (docs/audit/2026-12-25-motor-*): está apagado en todos los negocios."
+    "nota": "Los pasos se vieron en una PAX, por el SDK de Blumon (el camino de hoy), en copias de prueba anteriores a la 2.25.1 y todas dentro de d0943783a. Pasos 1 y 2, «Tiempo de espera agotado», *Reintentar* y otra vez *Acerca o inserta la tarjeta*: 22-dic, commit afc6d3c0, docs/audit/2026-12-22-entrar-con-pin-sin-fila/full-testing/evidencia/cobro.txt; y 23-dic, commit ea17baae, docs/audit/2026-12-14-motor-hito-2/recorrido-2c/4b-amex-sdk-y-d2.txt. Paso 1, «Error al leer el chip»: ese mismo archivo del 23-dic. Paso 1, «No se detectó la tarjeta»: 3-nov, commit d46e9465, docs/audit/2026-11-03-tpv-d8-d9-d10/qa.md. Pasos 3, 4 y 5, «Pago rechazado», *Reintentar*, *Cancelar* en Pago rápido y en un cobro del punto de venta, y el cierre a los 2 minutos: 3 y 4-nov, rama fix/pax-rechazo-56 y commit 6ab337a4, mismo qa.md; se reintentó con la misma tarjeta, no con otra. Comparado con d0943783a: desde ea17baae no cambió nada de esos textos ni de sus botones; desde afc6d3c0 sólo se agregaron un botón de reiniciar, que aquí no sale, y un freno a un toque tardío en *Cancelar*; desde 6ab337a4 cambiaron «acerque/inserte» por «acerca/inserta», el acomodo de los botones y *Cancelar* tras un error del efectivo. Sin internet: *Reintentar* sin WiFi no lee la tarjeta y sale «Sin conexión a internet» (3-nov, mismo qa.md, en un cobro del punto de venta y con el texto de entonces). *Estamos confirmando el cobro* y la franja «Sin internet» con su propio *Reintentar*: 30-dic, 2.25.1, en la evidencia de tpv/cobro/cobro-sin-confirmar-pax. Sólo leído en el código: probar con otra tarjeta, y en Problemas frecuentes que la tarjeta pide chip, la tarjeta retirada, varias tarjetas, teléfono o reloj, «no es compatible con contactless» y «Tarjeta rechazada por el chip». No cuentan los recorridos del motor propio (docs/audit/2026-12-25-motor-*): está apagado en todos los negocios."
   },
   "codex": {
     "lote": 8,

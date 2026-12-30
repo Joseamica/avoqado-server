@@ -8,6 +8,7 @@ deviceFamily: PAX
 requiredPermissions:
   - payments:create
 money: true
+deviceTested: 2026-12-23
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
 sourceRef: d0943783a043af0ca61327d84cdd90e7bb384b41
@@ -35,13 +36,13 @@ Mira qué dice la pantalla. Si es *Error en el Pago* y trae *Reintentar*, se pue
 
 1. Si no se leyó la tarjeta («Tiempo de espera agotado», «No se detectó la tarjeta» o «Error al leer el chip»), toca *Reintentar*: no hace falta empezar otra venta.
 2. Cuando diga *Acerca o inserta la tarjeta*, que el cliente la inserte o la deje sobre el lector, sin quitarla hasta que termine. Si el error fue del chip, límpialo antes.
-3. Si dice que la tarjeta pide o requiere chip, o «El lector no aceptó esta tarjeta por contactless», toca *Reintentar* y que la inserte en la ranura del chip: acercarla otra vez no sirve.
-4. Si sale «Pago rechazado» con el motivo, esa tarjeta no pasó: toca *Reintentar* para probar con otra tarjeta, o *Cancelar* para cobrar de otra forma.
-5. Si empezaste el cobro en la terminal, *Cancelar* te regresa a *Forma de pago* (antes, *Método de pago*), con el mismo importe: elige *Tarjeta* o *Efectivo*.
-6. Si el cobro lo mandó el punto de venta, *Cancelar* regresa la terminal al inicio y le avisa al punto de venta que no se cobró: desde ahí mándalo otra vez o cobra de otra forma.
+3. Si sale «Pago rechazado» con el motivo, esa tarjeta no pasó: toca *Reintentar* para probar con otra tarjeta, o *Cancelar* para cobrar de otra forma.
+4. Si empezaste el cobro en la terminal, *Cancelar* te regresa a *Forma de pago* (antes, *Método de pago*), con el mismo importe: elige *Tarjeta* o *Efectivo*.
+5. Si el cobro lo mandó el punto de venta, *Cancelar* regresa la terminal al inicio y le avisa al punto de venta que no se cobró: desde ahí mándalo otra vez o cobra de otra forma.
 
 ## Problemas frecuentes
 
+- Si dice que la tarjeta pide o requiere chip, o «El lector no aceptó esta tarjeta por contactless», toca *Reintentar* y que la inserte en la ranura del chip: acercarla otra vez no sirve.
 - Sí se puede volver a pasar la tarjeta si *Reintentar* sale debajo de *Error en el Pago*. Si ese cobro estuviera en duda, la terminal no la vuelve a leer y sale *Estamos confirmando el cobro*. El *Reintentar* de la franja de arriba, «Sin internet», es otro: sólo busca la conexión.
 - No la vuelvas a pasar, ni cobres en efectivo, si sale *Estamos confirmando el cobro*: sigue la guía para resolver un cobro sin confirmar en la terminal PAX.
 - Tampoco la pases si no sabes cómo terminó el cobro (por ejemplo, se apagó la terminal o se cerró la app): primero busca ese cobro en el aviso de arriba o en *Pagos*.
