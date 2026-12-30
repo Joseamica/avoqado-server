@@ -1,25 +1,25 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "6deb9ae071030a60b9dd7225052fd96fa1d3691c",
+  "sourceRef": "74dbe0a847c38503d07ba3c0c0de4bb7346aadb3",
   "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 169,
+      "linea": 172,
       "cita": "text = \"Sin registro de entrada\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 175,
+      "linea": 178,
       "cita": "text = \"Toca para registrar\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 132,
+      "linea": 135,
       "cita": ".clickable(enabled = turno == null) { onChecar(ENTRADA, \"\") }"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 147,
+      "linea": 150,
       "cita": "text = if (turno.isOnBreak) \"EN DESCANSO\" else \"TRABAJANDO\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 186,
+      "linea": 189,
       "cita": "boton = \"Registrar salida\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 267,
+      "linea": 270,
       "cita": "title = \"¿Registrar tu $cual?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 270,
+      "linea": 273,
       "cita": "confirmText = \"Registrar $cual\","
     }
   ],
@@ -65,49 +65,49 @@
     {
       "afirmacion": "La checada se guarda en la terminal, con su hora, antes de tocar la red",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 264
+      "linea": 275
     },
     {
       "afirmacion": "Sube sola al volver el internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 240
+      "linea": 250
     },
     {
       "afirmacion": "La tarjeta dice que falta mandarla",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 193
+      "linea": 196
     },
     {
       "afirmacion": "«Marcar entrada» o «Marcar salida» si registró en otro aparato",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 201
+      "linea": 204
     },
     {
-      "afirmacion": "Entrar con el PIN le pregunta al servidor",
+      "afirmacion": "Entra quien ya entró con su PIN en esa terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 127
+      "linea": 193
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: la tarjeta sale si el negocio pide la entrada o hay una abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1116
+      "linea": 1118
     },
     {
       "ruta": "Problema: «Ese turno ya se cerró…»: la salida queda anotada para el gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 489
+      "linea": 509
     },
     {
       "ruta": "Problema: recuadro rojo «…no se registró» con el motivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 490
+      "linea": 510
     },
     {
       "ruta": "Problema: el recuadro se queda hasta tocar «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt",
-      "linea": 250
+      "linea": 253
     },
     {
       "ruta": "Problema: «guardada»: ya quedó en la terminal con su hora",
@@ -122,7 +122,7 @@
     {
       "ruta": "Problema: «Tu PIN ya cambió»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 435
+      "linea": 547
     },
     {
       "ruta": "Problema: «Reintentar»",
@@ -167,7 +167,7 @@
     {
       "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
-      "linea": 657
+      "linea": 675
     },
     {
       "ruta": "Problema: con el inicio a la vista, los botones se ponen al día solos cada 15 segundos",

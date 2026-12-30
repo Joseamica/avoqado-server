@@ -6,7 +6,7 @@ category: sesion
 task: entrar-y-cambiar-usuario
 requiredPermissions: []
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 74dbe0a847c38503d07ba3c0c0de4bb7346aadb3
 keywords:
   - entrar con pin
   - iniciar sesión
@@ -14,6 +14,9 @@ keywords:
   - cerrar sesión
   - otro cajero
   - pin
+  - entrar sin internet
+  - cambiar usuario sin internet
+  - no puedo entrar sin internet
 ---
 
 ## Pasos
@@ -27,3 +30,11 @@ keywords:
 - «Tu cuenta ya no está activa en esta sucursal.» (en una versión anterior, «…en este establecimiento.»): pide al administrador del negocio que revise tu acceso.
 - «Este terminal ha sido desactivado.»: la terminal necesita un nuevo código de activación del administrador.
 - «La sucursal … no está habilitada para registrar ventas»: esa sucursal es un almacén o tiene las ventas apagadas, y ahí la terminal no entra. Si sí debe vender, pídele al dueño que prenda «Ventas habilitadas» en el panel.
+- «Sin internet sólo entra quien ya entró antes en esta terminal con su PIN.»: revisa el PIN. Si es el correcto, esa persona no ha entrado en esta terminal en los últimos 30 días: conecta la terminal para que entre, o que siga alguien que sí la usa.
+- «Espera 30 segundos y vuelve a intentar.»: hubo 3 PIN equivocados seguidos sin internet. Espera y vuelve a teclearlo.
+
+## Sin internet
+
+Funciona para quien ya entró con su PIN en esa terminal en los últimos 30 días: entra o cambia de usuario igual, con los permisos que tenía la última vez que hubo internet, y al volver el internet sigue adentro. Alguien nuevo necesita internet la primera vez. Una terminal sin actualizar pide internet para entrar («Error de conexión. Verifica tu internet e intenta nuevamente.»).
+
+Si das de baja a alguien o le cambias el PIN en el panel, la terminal se entera en unos 15 minutos con internet. Hasta entonces, su PIN anterior todavía puede abrirla si se va el internet.
