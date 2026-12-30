@@ -1635,7 +1635,7 @@
       ]
     },
     "dashboard/reembolsos/le-cobraron-doble": {
-      "sha256": "0468143d1abde46d8b36c4b8be50dd783a56f0469103b1c612f7291cded937b6",
+      "sha256": "235078a0218be32c362d56a5542644d55abc47624944ce153c22bc2968a0cb46",
       "requiredPermissions": [
         "payments:read",
         "orders:read",
@@ -1852,7 +1852,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "0b8d5d109d97ec31eeea6790e1bee55f33ed06705d8773b0a004adfd91991ad7",
+      "sha256": "c61568dd0e6b15f0a8a8cdfe215a71356bdda921e115de3304d8a65210d5cd72",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",

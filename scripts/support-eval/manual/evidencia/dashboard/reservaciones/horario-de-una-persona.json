@@ -283,10 +283,28 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/7-calendario.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/8-crear-cita.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9-ana-en-martes.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9b-horas.png"
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/9b-horas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/1-prender-antes-de-asignar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/10-servicio-nuevo-dice-todo-el-equipo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/11-guardado-sin-limitar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/12-citas-sin-profesionista.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/13-detalle-de-la-cita.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/14-reagendar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/15-calendario-por-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/16-calendario-semana-por-persona.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/17-crear-cita-servicio-sin-asignar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/18-crear-cita-con-personal-asignado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/19-gerente.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/20-gerente-paso2.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/3-limitar-todos-marcados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/4-solo-ana.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/5-falta-un-servicio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/6-paso2-guardado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/7-martes-cerrado-y-vacaciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reservaciones/horario-de-una-persona/vuelta-2/8-horario-guardado.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Las horas que ofrece la página de reservas se compararon con el servicio limitado y sin limitar. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día, en un negocio sin nada asignado de antemano (la primera lo traía por los datos de prueba): el orden nuevo se guardó completo y la página dejó de ofrecer su día libre y sus vacaciones. Asignar una cita desde el punto de venta no se vio en este recorrido: es del aparato."
   },
   "codex": {
     "lote": 28,

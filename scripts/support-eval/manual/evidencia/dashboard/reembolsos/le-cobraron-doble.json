@@ -222,10 +222,19 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/5-menu-del-pago.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6-un-solo-reembolso.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6b-un-solo-reembolso-pagos.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6c-transacciones-con-reembolso.png"
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6c-transacciones-con-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/2-historial-de-ventas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3a-servicio-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3b-descuento-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3c-propina-distinta-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3d-propina-distinta-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/4a-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/4c-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/5-detalle-del-cobro.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el reembolso hecho en la terminal (se mandó por la API de la terminal; lo que deja en el panel sí se vio). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el reembolso hecho en la terminal (se mandó por la API de la terminal; lo que deja en el panel sí se vio). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día: el paso 4 dio la respuesta correcta en cuatro ventas (con cargo por servicio, con descuento y con propina distinta en cada cobro)."
   },
   "codex": {
     "lote": 28,
