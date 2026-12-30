@@ -16167,6 +16167,12 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/lugaresReservados.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/noShowNotices.service.ts": [
       {
         "pagina": "dashboard/reservaciones/anticipo-sin-usar",

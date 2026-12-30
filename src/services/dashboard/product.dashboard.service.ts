@@ -161,6 +161,10 @@ export interface UpdateProductDto {
   requireCreditForBooking?: boolean
   upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 
+  // Mapa de lugares de una clase (null = sin mapa) y la huella del aviso LUGARES_RESERVADOS que aceptó quien edita (hz:3558a552:D6)
+  layoutConfig?: Prisma.InputJsonObject | null
+  lugaresReservadosVistos?: string
+
   // General-purpose duration
   durationMinutes?: number | null
 
