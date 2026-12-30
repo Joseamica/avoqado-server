@@ -358,6 +358,46 @@ async function lasQueLoEnsenan(rutas: string[]) {
   return { ensenan: [...ensenan].sort(), estados }
 }
 
+/** Lo que hoy enseña cada pantalla a quien sí ve el contacto. Una que deje de contestar o pierda el dato truena aquí (Codex código r5 y r6). */
+const ENSENAN: [string, ...string[]][] = [
+  ['dashboard/reports/pay-later-aging', 'teléfono'],
+  ['dashboard/reports/venues/:venueId/pay-later-aging', 'teléfono'],
+  ['dashboard/venues/:venueId/activity-log/', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/activity-log/export', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/credit-packs/purchases', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/credit-packs/purchases/:customerId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/customer-groups/:groupId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/customers', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/customers/:customerId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/customers/stats', 'teléfono'],
+  ['dashboard/venues/:venueId/gift-cards/:giftCardId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/orders', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/orders/:orderId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/payment-links/', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/payment-links/:linkId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/payments', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/payments/:paymentId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/payments/:paymentId/receipts', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/receipts/:receiptId', 'teléfono', 'correo'],
+  ['dashboard/venues/:venueId/referrals/', 'teléfono'],
+  ['dashboard/venues/:venueId/referrals/customers/:customerId/referrals', 'teléfono'],
+  ['dashboard/venues/:venueId/reviews', 'correo'],
+  ['mobile/venues/:venueId/customers', 'teléfono', 'correo'],
+  ['mobile/venues/:venueId/customers/:customerId/credit-balance', 'teléfono', 'correo'],
+  ['mobile/venues/:venueId/estimates', 'teléfono', 'correo'],
+  ['mobile/venues/:venueId/estimates/:estimateId', 'teléfono', 'correo'],
+  ['mobile/venues/:venueId/orders', 'teléfono'],
+  ['mobile/venues/:venueId/orders/:orderId', 'teléfono'],
+  ['mobile/venues/:venueId/transactions/:paymentId', 'teléfono'],
+  ['tpv/venues/:venueId/cuentas-por-cobrar', 'teléfono'],
+  ['tpv/venues/:venueId/customers/:customerId', 'teléfono', 'correo'],
+  ['tpv/venues/:venueId/customers/recent', 'teléfono', 'correo'],
+  ['tpv/venues/:venueId/customers/search', 'teléfono', 'correo'],
+  ['tpv/venues/:venueId/orders/:orderId', 'teléfono', 'correo'],
+  ['tpv/venues/:venueId/orders/:orderId/customers', 'teléfono', 'correo'],
+  ['tpv/venues/:venueId/orders/pay-later', 'teléfono', 'correo'],
+]
+
 it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el correo; con ella, las pantallas de siempre sí', async () => {
   const rutas = [...new Set(rutasGet((app as any)._router.stack))].filter(
     r => /^\/api\/v1\/(dashboard|mobile|tpv|organizations|me)\//.test(r) && !/superadmin|stream|\/auth\//.test(r),
@@ -386,10 +426,8 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
   // Con la casilla se ve exactamente donde se ve hoy, petición por petición y dato por dato; y son bastantes: la siembra llegó.
   expect(con.ensenan).toEqual(apagado.ensenan)
-  const pantallas = new Set(con.ensenan.map(r => r.split(/[? ]/)[0]))
-  if (process.env.VER_RUTAS)
-    console.log('PANTALLAS', pantallas.size, 'CONTESTAN', rutas.filter(r => FILTROS.some(f => con.estados[r + f] === 200)).length)
-  expect(pantallas.size).toBeGreaterThan(30)
+  const deHoy = new Set(con.ensenan.map(r => r.replace(/\?\S*/, '')))
+  expect(ENSENAN.flatMap(([ruta, ...datos]) => datos.map(d => `/api/v1/${ruta} ${d}`)).filter(r => !deHoy.has(r))).toEqual([])
 }, 300_000)
 
 describe('el recorrido de una cajera sin la casilla', () => {
