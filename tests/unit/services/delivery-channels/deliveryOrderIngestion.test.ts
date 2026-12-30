@@ -431,7 +431,7 @@ describe('ingestDeliveryOrder', () => {
     expect(callArg.data.tipAmount.toString()).toBe('10')
     expect(callArg.data.feePercentage.toString()).toBe('0')
     expect(callArg.data.feeAmount.toString()).toBe('0')
-    expect(callArg.data.netAmount.toString()).toBe('90')
+    expect(callArg.data.netAmount.toString()).toBe('100') // venta 90 + propina 10 (hz:42319dbd:D1)
     expect(callArg.data.order).toEqual({ connect: { id: 'order1' } })
     expect(callArg.data.venue).toEqual({ connect: { id: 'venue1' } })
   })
@@ -460,7 +460,7 @@ describe('ingestDeliveryOrder', () => {
     const callArg = (prisma.payment.create as jest.Mock).mock.calls[0][0]
     expect(callArg.data.amount.toString()).toBe('200') // la venta, SIN la propina
     expect(callArg.data.tipAmount.toString()).toBe('30') // la propina, aparte
-    expect(callArg.data.netAmount.toString()).toBe('200') // netAmount consistente con amount
+    expect(callArg.data.netAmount.toString()).toBe('230') // lo que deposita la plataforma: las dos (hz:42319dbd:D1)
   })
 
   it('🔴 rechaza un pedido cuyo reparto de dinero no cuadra, sin tocar la base (ni venue.findUnique)', async () => {
@@ -658,7 +658,7 @@ describe('ingestDeliveryOrder', () => {
     const callArg = (prisma.payment.create as jest.Mock).mock.calls[0][0]
     expect(callArg.data.feePercentage.toString()).toBe('0')
     expect(callArg.data.feeAmount.toString()).toBe('0')
-    expect(callArg.data.netAmount.toString()).toBe(callArg.data.amount.toString())
+    expect(callArg.data.netAmount.toString()).toBe(callArg.data.amount.plus(callArg.data.tipAmount).toString())
   })
 
   // ============================================================

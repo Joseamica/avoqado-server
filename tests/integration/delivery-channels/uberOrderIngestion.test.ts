@@ -173,6 +173,7 @@ describe('ingesta de pedido Uber → Order + Payment (durable)', () => {
     expect(p).not.toBeNull()
     expect(p!.amount.toString()).toBe('638') // venta + cargos, SIN propina
     expect(p!.tipAmount.toString()).toBe('20') // propina aparte: no se cuenta dos veces
+    expect(p!.netAmount.toString()).toBe('658') // lo que deposita la plataforma: venta + cargos + propina (hz:42319dbd:D1)
     expect(p!.method).toBe(PaymentMethod.OTHER)
     expect(p!.fundsFlow).toBe(PaymentFundsFlow.EXTERNAL_RECORDED) // Avoqado NO deposita este dinero
     expect(p!.status).toBe(TransactionStatus.COMPLETED)
