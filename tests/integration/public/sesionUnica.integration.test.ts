@@ -246,7 +246,7 @@ it.each([
     'post',
     '/venues/:venueSlug/reservations/:cancelSecret/reschedule',
     [
-      'cancelLimit',
+      'reservaLimit',
       'resolveVenueBySlug',
       'authenticateCustomerOptional',
       'activarReservasSiFalta',
@@ -270,7 +270,7 @@ it.each([
     'post',
     '/venues/:venueSlug/credit-packs/:packId/checkout',
     [
-      'writeLimit',
+      'pagoLimit',
       'resolveVenueBySlug',
       'authenticateCustomerOptional',
       'activarReservasSiFalta',
