@@ -210,9 +210,10 @@ async function applyPromotionInTransaction(
     (!p.validFrom || hora >= p.validFrom) &&
     (!p.validUntil || hora <= p.validUntil) &&
     isWithinVenueSchedule(p, hora, venue?.timezone || DEFAULT_TIMEZONE)
-  // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando la cajera la agregó y el dueño la cambió hace menos de 72 h. La misma
-  // regla que un producto suelto con la lista vieja (founder, 17-oct: `precioQueVioElCliente.ts`). Que en esas 72 h le haya tocado su día u hora no
-  // se mira a propósito: lo único que importa es qué tan vieja es la lista (Codex r3 y r4: comprobarlo negaba precios que el cliente sí vio).
+  // 🔴 Con internet: la versión que enseñó la caja se respeta si valía cuando la cajera la agregó y el dueño la cambió hace menos de 72 h. Es la idea
+  // del producto suelto con la lista vieja (founder, 17-oct: `precioQueVioElCliente.ts`), con dos diferencias a propósito: las 72 h corren desde la
+  // edición (la caja no manda de cuándo es su lista de paquetes) y se cobra lo que enseñó aunque el dueño lo haya bajado: el cliente eligió ese
+  // paquete y al dueño le queda por revisar. Que en esas 72 h le haya tocado su día u hora no se mira: negaba precios que el cliente sí vio.
   const acordada =
     agregada !== null &&
     anterior !== null &&
