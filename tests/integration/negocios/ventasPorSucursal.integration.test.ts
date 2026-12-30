@@ -318,7 +318,7 @@ const CASOS: Caso[] = [
     esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   {
-    nombre: 'reembolsos PENDING y FAILED (restan igual) y cobros que no terminaron (no cuentan)',
+    nombre: 'ni los reembolsos ni los cobros que no terminaron cuentan (PENDING y FAILED)',
     siembra: v =>
       cuenta(v, {
         subtotal: 100,
@@ -330,7 +330,7 @@ const CASOS: Caso[] = [
           { amount: -30, type: 'REFUND', status: 'FAILED' },
         ],
       }),
-    esperado: { grossSales: 100, refunds: 50, transactions: 1, charged: 100 },
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   { nombre: 'venta de una tarjeta de regalo', siembra: v => ventaDeTarjeta(v, [{ amount: 500 }]), esperado: {} },
   {

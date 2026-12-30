@@ -126,7 +126,7 @@ async function oldAlgorithm(vId: string, merchantAccountId?: string): Promise<Pa
     take: 1000,
   })
   const refunds = await prisma.payment.findMany({
-    where: { venueId: vId, ...dateFilter, type: 'REFUND', ...mf },
+    where: { venueId: vId, ...dateFilter, type: 'REFUND', status: 'COMPLETED', ...mf },
     select: { method: true, cardBrand: true, processorData: true, amount: true, tipAmount: true },
     take: 1000,
   })
@@ -296,11 +296,13 @@ beforeAll(async () => {
   await seed({ method: 'CASH', amount: 30, status: 'PENDING' })
   await seed({ method: 'CASH', amount: 25, at: BEFORE })
   await seed({ venue: otherVenueId, method: 'CASH', amount: 999 })
-  // Refunds: a COMPLETED card refund (also counted, negative, among the completed rows) and a PENDING cash one
+  // Refunds: a card one and two cash ones (also counted, with their sign, among the completed rows)
   await seed({ method: 'CREDIT_CARD', amount: -50, tip: -5, type: 'REFUND', cardBrand: 'VISA', merchant: merchantA })
-  await seed({ method: 'CASH', amount: -20, type: 'REFUND', status: 'PENDING' })
+  await seed({ method: 'CASH', amount: -20, type: 'REFUND' })
   // A refund stored POSITIVE in the same group: the magnitude is taken ROW BY ROW (|−20| + |10| = 30, not |−10|)
-  await seed({ method: 'CASH', amount: 10, type: 'REFUND', status: 'PENDING' })
+  await seed({ method: 'CASH', amount: 10, type: 'REFUND' })
+  // hz:2949dded:D2: a refund that has not gone out is not money returned
+  await seed({ method: 'CASH', amount: -7, type: 'REFUND', status: 'PENDING' })
 })
 
 afterAll(async () => {
@@ -349,7 +351,7 @@ describe('getSalesSummary — byPaymentMethodDetailed is aggregated in the datab
     expect(sub('INTERNATIONAL')).toEqual(expect.objectContaining({ count: 5, amount: 280, platformFees: 2.64 }))
     expect(card).toEqual(expect.objectContaining({ refunds: 55, tips: 15 }))
     const cash = detailed.find(b => b.bucket === 'CASH')
-    expect(cash).toEqual(expect.objectContaining({ count: 1, amount: 110.15, tips: 10.05, refunds: 30, platformFees: 0 }))
+    expect(cash).toEqual(expect.objectContaining({ count: 3, amount: 100.15, tips: 10.05, refunds: 30, platformFees: 0 }))
     expect(detailed.find(b => b.bucket === 'OTHER')).toEqual(expect.objectContaining({ count: 1, amount: 60 }))
   })
 
