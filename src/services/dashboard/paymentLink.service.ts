@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
 import type { PaymentResult } from '@/services/mercado-pago/payment.service'
 import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
-import AppError, {
+import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
@@ -4812,12 +4812,9 @@ export async function enviarCobroDeMercadoPago(
   const mandar = async () => {
     // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
     const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
-    // Negocio suspendido o canal desactivado: ya no sale ningún envío. A quien ya mandó el suyo no se le dice «vuelve a empezarlo».
-    try {
-      await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
-    } catch (error) {
-      throw session.status === 'CHARGING' && error instanceof AppError ? enProceso() : error
-    }
+    // Negocio suspendido o canal desactivado: ya no sale ningún envío. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró:
+    // nunca lo invites a empezar otro pago. La página distingue los dos casos; aquí no se adivina (hz:3e3883b6:D4, direccion.md).
+    await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
     const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
     return createPayment({
       accessToken: creds.accessToken,

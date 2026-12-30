@@ -1672,11 +1672,15 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
     afterEach(() => candado.mockReset())
     const apagar = () => toggleEcommerceMerchantStatus(canal, false, m.venueId)
 
-    it('🔴 el cliente repite el envío: «sigue en proceso», nunca «vuelve a empezarlo»; no sale otro, y el repaso encuentra el suyo', async () => {
+    // La página conserva «No sabemos todavía si tu pago entró» y su botón: el texto de aquí no puede invitarlo a pagar otra vez.
+    it('🔴 el cliente repite el envío: no sale otro, no se le dice que vuelva a empezar, y el repaso encuentra el suyo', async () => {
       const id = await enDuda()
       await apagar()
       mockMpCrear.mockClear()
-      await expect(pagar(id)).rejects.toMatchObject({ statusCode: 409, code: 'PAYMENT_IN_FLIGHT' })
+      await expect(pagar(id)).rejects.toMatchObject({
+        code: 'VENUE_NOT_OPERATIONAL',
+        message: 'Este pago ya no está disponible. Comunícate con el negocio.',
+      })
       expect(mockMpCrear).not.toHaveBeenCalled()
       mpLoTiene(id)
       await barrer(16)
@@ -1691,14 +1695,8 @@ describe('Página de cobro del negocio, sin liga: un pago nunca se queda sin ven
       await expect(pagarLiga()).rejects.toThrow('timeout')
       await apagar()
       mockMpCrear.mockClear()
-      await expect(pagarLiga()).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
+      await expect(pagarLiga()).rejects.toMatchObject({ code: 'VENUE_NOT_OPERATIONAL', message: 'Esta liga de pago no está disponible' })
       expect(mockMpCrear).not.toHaveBeenCalled()
-    })
-
-    it('🔴 si la base falla un momento al revisarlo, la página conserva su botón', async () => {
-      const id = await enDuda()
-      candado.mockRejectedValueOnce(new Error('P1001'))
-      await expect(pagar(id)).rejects.toThrow('P1001')
     })
 
     it('🔴 su ficha ya existe: se la enseña, porque preguntar no cobra', async () => {
