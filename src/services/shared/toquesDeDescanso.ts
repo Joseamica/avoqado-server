@@ -160,7 +160,9 @@ function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
         return [{ ...base, tipo: 'GERENTE', llave: `gerente:${b.id}:${+b.corregidoAt}`, hora: b.startTime, createdAt: b.corregidoAt }]
       }
       const llave = llaveDe(b)
-      const inicio: Toque = { ...base, tipo: 'INICIO', llave, hora: b.startTime, createdAt: b.createdAt }
+      // En cero y sin que lo cerrara el sistema: un SERVIDOR anterior lo recortó, y ya no se sabe a qué hora regresó. No se vuelve a abrir.
+      const cuenta = t.autoClockOut || !sinRegreso(b)
+      const inicio: Toque = { ...base, tipo: 'INICIO', llave, hora: b.startTime, cuenta, createdAt: b.createdAt }
       const loMarco = b.endTime && (b.llaveFin || (b.endTime > b.startTime && +b.endTime !== +(t.clockOutTime ?? 0)))
       if (!loMarco) return [inicio]
       const regreso = { llave: b.llaveFin ?? `regreso:${b.id}`, hora: b.endTime!, horaDelAparato: b.horaDelAparato }
@@ -277,6 +279,8 @@ export async function rehacerDescansos(
   const ultimo = nuevo ? ultimoAntesDe(turnos, hora) : null
   const turno = ultimo && contiene(ultimo, hora) ? ultimo : null
   const intocable = (t: Turno) => t.id !== deSuSalida && revisado(t)
+  /** Lo que empieza después de la salida no suma en ese turno: ponerlo o llevárselo no mueve las horas que ya se revisaron. */
+  const fijo = (t: Turno, inicio: Date) => intocable(t) && inicio < t.clockOutTime!
 
   const deCual = new Map(turnos.flatMap(t => t.breaks.map(b => [llaveDe(b), { b, t }] as const)))
   const cambios: { t: Turno; de?: { b: Descanso; t: Turno }; r: Renglon; fin: Date | null }[] = []
@@ -293,24 +297,26 @@ export async function rehacerDescansos(
       (de.b.llaveFin === r.llaveFin || (de.b.llaveFin === null && +fin! !== +r.inicio))
     if (igual) return
     if (t === turno && intocable(t)) throw yaTieneSalida(t)
-    if (!intocable(t) && !(de && intocable(de.t))) cambios.push({ t, de, r, fin })
+    if (!fijo(t, r.inicio) && !(de && fijo(de.t, de.b.startTime))) cambios.push({ t, de, r, fin })
   }
-  const quedan = new Map([...afectados].map(t => [t, renglonesDe(toques, t.clockInTime, t.hasta, delGerente(turnos))]))
+  const suyos = delGerente(turnos)
+  const quedan = new Map([...afectados].map(t => [t, renglonesDe(toques, t.clockInTime, t.hasta, suyos)]))
   for (const [t, renglones] of quedan) for (const r of renglones) dejar(t, r)
-  // El que ya no es de ningún turno (empezó después de la salida real) se queda donde está, en cero.
+  // El que no es de ningún turno (empezó después de la salida real) queda a la vista en el de antes, en cero. Sin una entrada después todavía
+  // puede llegar la suya: hasta entonces espera, y sólo se queda donde ya estaba.
   const puestos = new Set([...quedan.values()].flat().map(r => r.llave))
-  for (const t of afectados) {
-    for (const b of t.breaks) {
-      if (b.corregidoAt || puestos.has(llaveDe(b))) continue
-      dejar(t, { llave: llaveDe(b), inicio: b.startTime, fin: b.startTime, llaveFin: null, horaDelAparato: b.horaDelAparato })
-    }
+  for (const x of toques) {
+    if (x.tipo !== 'INICIO' || puestos.has(x.llave) || suyos.has(x.llave)) continue
+    const deAntes = ultimoAntesDe(turnos, +x.hora)
+    const t = deCual.get(x.llave)?.t ?? (deAntes !== turnos.at(-1) ? deAntes : null)
+    if (t && afectados.has(t)) dejar(t, { llave: x.llave, inicio: x.hora, fin: x.hora, llaveFin: null, horaDelAparato: x.horaDelAparato })
   }
 
   const porContar = new Set(turnos.filter(t => t.id === deSuSalida))
   // Lo que escribió el gerente también es del turno de su hora: si la segunda entrada subió después, se va con ella tal como él lo dejó.
   for (const t of afectados) {
     for (const b of t.breaks) {
-      if (!b.corregidoAt || intocable(t)) continue
+      if (!b.corregidoAt || fijo(t, b.startTime)) continue
       const suyo = turnos.filter(u => delMinuto(+u.clockInTime) <= +b.startTime).at(-1)
       if (!suyo || suyo === t || intocable(suyo) || (suyo.hasta && b.startTime >= suyo.hasta)) continue
       await tx.timeEntryBreak.update({ where: { id: b.id }, data: { timeEntryId: suyo.id } })
@@ -326,28 +332,26 @@ export async function rehacerDescansos(
     else await tx.timeEntryBreak.create({ data: { ...data, llaveInicio: r.llave } })
     porContar.add(t).add(de?.t ?? t)
   }
-  for (const t of porContar) await contarLaChecada(tx, t)
+  for (const t of porContar) if (!intocable(t)) await contarLaChecada(tx, t.id)
   return { turno, ultimo, renglones: (ultimo && quedan.get(ultimo)) ?? [] }
 }
 
 /** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (de cada descanso, sólo lo que cae dentro). */
-async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {
-  const breaks = await tx.timeEntryBreak.findMany({ where: { timeEntryId: t.id }, take: 1000, select: { startTime: true, endTime: true } })
-  const salida = t.clockOutTime
-  if (!salida) {
-    const status = breaks.some(b => b.endTime === null) ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN
-    await tx.timeEntry.update({ where: { id: t.id }, data: { status } })
-    return
-  }
-  const minutos = breaks.reduce(
-    (suma, b) => suma + Math.max(0, Math.min(+(b.endTime ?? salida), +salida) - Math.max(+b.startTime, +t.clockInTime)) / MINUTO,
-    0,
-  )
-  const horas = ((+salida - +t.clockInTime) / MINUTO - minutos) / 60
-  await tx.timeEntry.update({
-    where: { id: t.id },
-    data: { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) },
-  })
+async function contarLaChecada(tx: Tx, id: string) {
+  const [{ salida, abiertos, minutos, horas }] = await tx.$queryRaw<
+    { salida: Date | null; abiertos: number; minutos: number; horas: number }[]
+  >`
+    SELECT t."clockOutTime" AS salida, d.abiertos, d.minutos,
+      COALESCE((EXTRACT(EPOCH FROM t."clockOutTime" - t."clockInTime") / 60 - d.minutos) / 60, 0)::float8 AS horas
+    FROM "time_entries" t, LATERAL (
+      SELECT (COUNT(*) FILTER (WHERE b."endTime" IS NULL))::int AS abiertos, COALESCE(SUM(GREATEST(0, EXTRACT(EPOCH FROM
+        LEAST(COALESCE(b."endTime", t."clockOutTime"), t."clockOutTime") - GREATEST(b."startTime", t."clockInTime")))) / 60, 0)::float8 AS minutos
+      FROM "time_entry_breaks" b WHERE b."timeEntryId" = t.id
+    ) d WHERE t.id = ${id}`
+  const data = salida
+    ? { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) }
+    : { status: abiertos ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN }
+  await tx.timeEntry.update({ where: { id }, data })
 }
 
 /**
