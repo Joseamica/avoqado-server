@@ -40,8 +40,14 @@ export async function lockClassSession(
 
 /** Los lugares que el mapa del servicio ofrece hoy, con el nombre que se ve en cada uno (vacío = sin mapa). */
 export function lugaresDelMapa(layoutConfig: unknown): Map<string, string> {
-  const spots = (layoutConfig as { spots?: { id: string; label?: string; enabled: boolean }[] } | null)?.spots ?? []
-  return new Map(spots.filter(s => s.enabled).map(s => [s.id, s.label || s.id]))
+  const mapa = layoutConfig as {
+    rows: number
+    cols: number
+    spots?: { id: string; label?: string; enabled: boolean; row: number; col: number }[]
+  } | null
+  // Una casilla fuera de la cuadrícula no se dibuja en ningún lado: nadie la puede elegir, así que tampoco da cupo (Codex r2 #3).
+  const seVe = (s: { row: number; col: number }) => !(s.row >= mapa!.rows || s.col >= mapa!.cols)
+  return new Map((mapa?.spots ?? []).filter(s => s.enabled && seVe(s)).map(s => [s.id, s.label || s.id]))
 }
 
 /**

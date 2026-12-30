@@ -39,6 +39,8 @@ import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variant
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { revisarLugaresReservados } from '../reservation/lugaresReservados'
+import { lugaresDelMapa } from '../reservation/classBooking.service'
+import { enqueueHorizonSessionsSync } from '../aggregators/passSessionSync'
 import { exigirTipoFijo } from '../reservation/tipoFijo'
 
 export interface CreateProductDto {
@@ -1133,6 +1135,13 @@ export async function updateProduct(
         despues: productFields.layoutConfig,
         vistos: lugaresReservadosVistos,
       })
+      // Los pases publican cuántos caben: se les dice en ese momento, sin esperar a la vuelta de cada 10 min (hz:02940462:D2, Codex r2 #2).
+      if (
+        lugaresDelMapa(actual.layoutConfig).size !== lugaresDelMapa(productFields.layoutConfig).size &&
+        (await tx.aggregatorProductLink.count({ where: { venueId, productId, active: true } })) > 0
+      ) {
+        await enqueueHorizonSessionsSync(tx, venueId, [productId], new Date())
+      }
     }
     // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
     if (productFields.brand !== undefined) {

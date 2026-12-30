@@ -25,10 +25,11 @@ jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async
 
 const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
-const llamar = async (seats: string[], currentSeats: string[] | undefined = ['1']) =>
-  JSON.parse(
-    (await handlers.get('change_reservation_seat')!({ venueId: 'v1', confirmationCode: 'RES-1', seats, currentSeats }, {})).content[0].text,
-  )
+const LEIDA = '2026-12-30T10:00:00.000Z'
+const llamar = async (seats: string[], version: string | null = LEIDA) => {
+  const args = { venueId: 'v1', confirmationCode: 'RES-1', seats, version: version ?? undefined }
+  return JSON.parse((await handlers.get('change_reservation_seat')!(args, {})).content[0].text)
+}
 
 const spots = [
   { id: 'a', label: '1', enabled: true },
@@ -36,12 +37,20 @@ const spots = [
   { id: 'c', label: 'Ventana', enabled: true },
   { id: 'd', label: '4', enabled: false },
 ]
+const reserva = {
+  id: 'r1',
+  venueId: 'v1',
+  classSessionId: 'k1',
+  spotIds: ['a'],
+  updatedAt: new Date(LEIDA),
+  product: { layoutConfig: { rows: 1, cols: 4, spots } },
+}
 beforeAll(() => {
   registerReservationTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
 })
 beforeEach(() => {
   jest.clearAllMocks()
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: ['a'], product: { layoutConfig: { spots } } })
+  mockFindFirst.mockResolvedValue(reserva)
   mockCambiar.mockResolvedValue({ id: 'r1', spotIds: ['c'], previousSpotIds: ['a'] })
 })
 
@@ -68,23 +77,30 @@ it('ocupado: el error del servicio y los libres', async () => {
   await expect(llamar(['2'])).resolves.toMatchObject({ ok: false, code: 'SPOTS_TAKEN', freeSeats: ['Ventana'] })
 })
 
-it('sin decir de dónde la mueve no cambia nada, y se lo contesta', async () => {
-  const { content } = await handlers.get('change_reservation_seat')!({ venueId: 'v1', confirmationCode: 'RES-1', seats: ['Ventana'] }, {})
-  expect(JSON.parse(content[0].text)).toMatchObject({ code: 'CURRENT_SEATS_REQUIRED', currentSeats: ['1'], freeSeats: ['Ventana'] })
+it('sin la versión que leyó no cambia nada, y se la contesta', async () => {
+  await expect(llamar(['Ventana'], null)).resolves.toMatchObject({
+    code: 'VERSION_REQUIRED',
+    version: LEIDA,
+    currentSeats: ['1'],
+    freeSeats: ['Ventana'],
+  })
   expect(mockCambiar).not.toHaveBeenCalled()
 })
 
-it('repetir la llamada no deshace el cambio que otra persona hizo después; si ya quedó, es «listo»', async () => {
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: ['b'], product: { layoutConfig: { spots } } })
-  await expect(llamar(['Ventana'])).resolves.toMatchObject({ ok: false, code: 'SPOTS_CHANGED', currentSeats: ['2'] })
+it('🔴 repetir la llamada no deshace lo que otra persona corrigió después, ni si la regresó al lugar de antes; si ya quedó, es «listo»', async () => {
+  const despues = new Date('2026-12-30T10:05:00.000Z')
+  for (const spotIds of [['b'], ['a']]) {
+    mockFindFirst.mockResolvedValue({ ...reserva, spotIds, updatedAt: despues })
+    await expect(llamar(['Ventana'])).resolves.toMatchObject({ ok: false, code: 'RESERVATION_CHANGED', version: despues.toISOString() })
+  }
   expect(mockCambiar).not.toHaveBeenCalled()
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: ['c'], product: { layoutConfig: { spots } } })
+  mockFindFirst.mockResolvedValue({ ...reserva, spotIds: ['c'], updatedAt: despues })
   await expect(llamar(['Ventana'])).resolves.toMatchObject({ ok: true })
 })
 
 it('una clase sin mapa y una cita se dicen', async () => {
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: 'k1', spotIds: [], product: { layoutConfig: null } })
+  mockFindFirst.mockResolvedValue({ ...reserva, product: { layoutConfig: null } })
   await expect(llamar(['1'])).resolves.toMatchObject({ code: 'CLASS_WITHOUT_MAP' })
-  mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', classSessionId: null, spotIds: [], product: null })
+  mockFindFirst.mockResolvedValue({ ...reserva, classSessionId: null, product: null })
   await expect(llamar(['1'])).resolves.toMatchObject({ ok: false })
 })

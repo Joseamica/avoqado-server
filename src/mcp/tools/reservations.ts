@@ -979,18 +979,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // hz:02940462:D1: otro lugar en la MISMA clase (como «Cambiar lugar» del panel). Un paso: no avisa a nadie, no mueve dinero y se deshace igual.
   server.tool(
     'change_reservation_seat',
-    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person, plus currentSeats: the seats it has now. If you do not know them, call it without currentSeats: NOTHING changes and you get currentSeats and freeSeats. If the reservation is no longer in currentSeats (someone else moved it), NOTHING changes and you get SPOTS_CHANGED: tell the operator before trying again. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person, plus version. Call it first without version: NOTHING changes and you get currentSeats, freeSeats and version. If the reservation changed since that version, NOTHING changes and you get RESERVATION_CHANGED: tell the operator before trying again. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       seats: z.array(z.string().trim().min(1).max(64)).min(1).max(100).describe('New seat names as shown on the map, one per person'),
-      currentSeats: z
-        .array(z.string().trim().min(1).max(64))
-        .max(100)
+      version: z
+        .string()
+        .max(64)
         .optional()
-        .describe('Seats the reservation has now, as this tool last told you; [] when it has none. Omit it to read them first'),
+        .describe('The version this tool gave you when it read the reservation. Omit it to read it first'),
     },
-    async ({ venueId, confirmationCode, seats, currentSeats }) => {
+    async ({ venueId, confirmationCode, seats, version }) => {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('reservations:update', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
@@ -998,7 +998,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, classSessionId: true, spotIds: true, product: { select: { layoutConfig: true } } },
+        select: {
+          id: true,
+          venueId: true,
+          classSessionId: true,
+          spotIds: true,
+          updatedAt: true,
+          product: { select: { layoutConfig: true } },
+        },
       })
       if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       if (!reservation.classSessionId) return text({ ok: false, error: 'Esta es una cita, no una clase: no tiene lugar en un mapa.' })
@@ -1026,18 +1033,18 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
       }
       const spotIds = elegidos.map(([[id]]) => id)
-      const iguales = (a: string[], b: string[]) => [...a].sort().join('|').toLowerCase() === [...b].sort().join('|').toLowerCase()
-      const deAhora = nombres(reservation.spotIds)
-      // El asistente repite la llamada si se le pierde la respuesta: sin decir de dónde la mueve, desharía el cambio que otra persona hizo
-      // después (Codex r1 #2). Si ya está en los lugares pedidos, el servicio contesta «listo».
-      if (!iguales(reservation.spotIds, spotIds) && (!currentSeats || !iguales(deAhora, currentSeats))) {
+      // El asistente repite la llamada si se le pierde la respuesta: sin la versión que leyó, desharía lo que otra persona corrigió después,
+      // aunque la haya regresado al lugar de antes (Codex r1 #2, r2 #1). Si ya está en los lugares pedidos, el servicio contesta «listo».
+      const deAhora = reservation.updatedAt.toISOString()
+      if ([...reservation.spotIds].sort().join('|') !== [...spotIds].sort().join('|') && version !== deAhora) {
         return text({
           ok: false,
-          code: currentSeats ? 'SPOTS_CHANGED' : 'CURRENT_SEATS_REQUIRED',
-          error: currentSeats
-            ? 'Alguien más ya le cambió el lugar. No se cambió nada: revisa el de ahora.'
-            : 'No se cambió nada: vuelve a llamar con currentSeats.',
-          currentSeats: deAhora,
+          code: version ? 'RESERVATION_CHANGED' : 'VERSION_REQUIRED',
+          error: version
+            ? 'La reserva cambió desde que la leíste. No se cambió nada: revisa el lugar de ahora.'
+            : 'No se cambió nada: vuelve a llamar con version.',
+          currentSeats: nombres(reservation.spotIds),
+          version: deAhora,
           freeSeats: await libres(),
         })
       }

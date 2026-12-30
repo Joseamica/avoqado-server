@@ -11,8 +11,10 @@ import app from '@/app'
 import { createClassReservation } from '@/controllers/public/reservation.public.controller'
 import { buildSessionPublication } from '@/services/aggregators/core/sessionSync.service'
 import { getClassSessionSlots } from '@/services/dashboard/reservationAvailability.service'
+import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { cambiarLugarEnLaClase } from '@/services/reservation/cambiarLugar.service'
+import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/email.service', () => ({ __esModule: true, default: new Proxy({}, { get: () => jest.fn(async () => true) }) }))
@@ -235,6 +237,11 @@ describe('D2 · la dueña quitó lugares con la clase ya programada', () => {
     expect(nueva).toMatchObject({ partySize: 2, spotIds: [] })
   })
 
+  it('una casilla fuera de la cuadrícula no se dibuja, así que no da cupo (Codex r2 #3)', async () => {
+    await prisma.product.update({ where: { id: producto }, data: { layoutConfig: { ...mapa(6), cols: 4 } } })
+    await expect(getClassSessionSlots(venueId, producto, dia, 100)).resolves.toMatchObject([{ capacity: 4 }])
+  })
+
   it('cambiarse a esa clase: la clienta, con los lugares del mapa; recepción decide con el cupo escrito', async () => {
     await persona('Tres', ['0-1', '0-2', '0-3'])
     const otra = await nuevaClase(6, new Date(EMPIEZA.getTime() + 24 * 3600e3))
@@ -253,5 +260,10 @@ describe('D2 · la dueña quitó lugares con la clase ya programada', () => {
       data: { venueId, connectionId: conexion.id, productId: producto, externalPlanId: 'plan', active: true },
     })
     await expect(buildSessionPublication(clase, conexion.id)).resolves.toMatchObject({ spots: 2 })
+    // Y se les dice al guardar el mapa, sin esperar la vuelta de cada 10 min (Codex r2 #2).
+    const pendientes = () => prisma.aggregatorOutbox.count({ where: { venueId, operation: 'SYNC_SESSION', classSessionId: clase } })
+    expect(await pendientes()).toBe(0)
+    await updateProduct(venueId, producto, { layoutConfig: mapa(3) } as any, resolveLegacyCatalogActor(staffId, false))
+    expect(await pendientes()).toBe(1)
   })
 })
