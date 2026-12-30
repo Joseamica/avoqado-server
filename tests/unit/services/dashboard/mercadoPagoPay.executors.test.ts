@@ -127,6 +127,46 @@ it('🔴 el tope de tiempo del envío lo pone sólo la liga: la venta directa es
   expect(jest.mocked(paymentService.createPayment).mock.calls.map(([, tope]) => tope)).toEqual([expect.any(AbortSignal), undefined])
 })
 
+describe('la venta directa guarda lo que dijo Mercado Pago igual que antes de hz:57ef22f9:D4 (Codex r12)', () => {
+  const guardado = () => prismaMock.checkoutSession.updateMany.mock.calls[0][0]
+  beforeEach(() => Object.assign(session, { paymentLink: null, paymentLinkId: null, metadata: { type: 'venue_checkout' } }))
+
+  it.each(['venue', 'IPN'] as const)('%s: la aprobación es lo primero que se escribe, sin leer nada antes', async path => {
+    providerStatus = 'approved'
+    const lecturas: number[] = []
+    prismaMock.checkoutSession.updateMany.mockImplementationOnce(async ({ data }: any) => {
+      lecturas.push(prismaMock.checkoutSession.findUnique.mock.calls.length)
+      Object.assign(session, data)
+      return { count: 1 }
+    })
+    await execute(path)
+    expect(lecturas).toEqual([path === 'venue' ? 1 : 0]) // la de la sesión, antes de cobrar
+    const { mpMerchantOrderId: _, ...data } = guardado().data as any
+    expect(data).toEqual({ mpPaymentId: '777', status: 'COMPLETED', completedAt: expect.any(Date) })
+    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { not: 'FAILED' }, completedAt: null })
+    expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['venue', 'IPN'] as const)('%s: un «en revisión» tampoco cambió', async path => {
+    providerStatus = 'in_process'
+    await execute(path)
+    const { mpMerchantOrderId: _, ...data } = guardado().data as any
+    expect(data).toEqual({ mpPaymentId: '777', status: 'PENDING' })
+    expect(guardado().where).toEqual({ id: 'cs-db-1', status: { notIn: ['COMPLETED', 'FAILED'] } })
+  })
+})
+
+it('🔴 en una liga, si la base falla justo después de guardar la aprobación, la venta se registra igual', async () => {
+  session.paymentLinkId = 'pl-1'
+  providerStatus = 'approved'
+  const guardar = prismaMock.checkoutSession.updateMany.getMockImplementation() as any
+  prismaMock.checkoutSession.updateMany.mockImplementationOnce(guardar).mockRejectedValueOnce(new Error('se cayó la base un segundo'))
+  await execute('IPN')
+  expect(session.status).toBe('COMPLETED')
+  expect(session.mpPaymentId).toBe('777')
+  expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
+})
+
 for (const path of paths) {
   describe(`MP ${path} con finalizador real`, () => {
     it.each([

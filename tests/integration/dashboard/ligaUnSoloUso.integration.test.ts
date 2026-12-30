@@ -660,12 +660,12 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     const liga = await crearLiga('MERCADO_PAGO')
     const { id } = await sesion(await abrir(liga.shortCode))
     const estado = async () => (await prisma.checkoutSession.findUniqueOrThrow({ where: { id } })).status
-    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'CANCELLED' })
-    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'PENDING' })
+    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'CANCELLED', esLiga: true })
+    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'PENDING', esLiga: true })
     expect(await estado()).toBe('CANCELLED')
     // Cancelada sólo aquí (sin número de pago): su «pendiente» sí se escribe, para que el barrido la siga.
     await prisma.checkoutSession.update({ where: { id }, data: { mpPaymentId: null } })
-    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'PENDING' })
+    await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '77', status: 'PENDING', esLiga: true })
     expect(await estado()).toBe('PENDING')
   })
 
@@ -716,7 +716,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED', message: PAGO_EN_PROCESO })
       expect(await sinConfirmar()).toEqual([ABIERTO])
       const mpPaymentId = String(7_000_000 + ++mockN)
-      await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(a)).id, mpPaymentId, status: 'COMPLETED' })
+      await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(a)).id, mpPaymentId, status: 'COMPLETED', esLiga: true })
       await finalizeMercadoPagoCheckout({ sessionId: a, mpPaymentId })
       await barrer(48)
       expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'SYSTEM' }])
@@ -801,7 +801,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       const enRevision = async () => {
         const { liga, a, b } = await enDuda()
         const s = await sesion(a)
-        await escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'PENDING' })
+        await escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'PENDING', esLiga: true })
         return { liga, a, b, s }
       }
       const aviso = (data: object) => prisma.mercadoPagoWebhookEvent.updateMany({ where: { mpUserId: `mp-${m.key}` }, data })
@@ -843,7 +843,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         await barrer(16)
         await cerrarCaso(17)
         const { id, ecommerceMerchantId } = await sesion(a)
-        await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'COMPLETED' }))
+        await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'COMPLETED', esLiga: true }))
         await prisma.ecommerceMerchant.update({ where: { id: ecommerceMerchantId }, data: { providerMerchantId: null } })
         await barrer(32)
         expect(await sinConfirmar()).toEqual([ABIERTO])
@@ -899,7 +899,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
           await barrer(16)
           await cerrarCaso(17)
           const { id } = await sesion(a)
-          await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' }))
+          await alMinuto(20, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING', esLiga: true }))
           mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
           await barrer(20 + UN_DIA - 5)
           expect(await sinConfirmar()).toEqual([CERRADO])
@@ -948,7 +948,9 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
 
       it('🔴 en revisión, al otro día se aprueba y su venta no se guarda: el caso nace a los 15 min, no al día', async () => {
         const { s } = await enRevision()
-        await alMinuto(60, () => escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'COMPLETED' }))
+        await alMinuto(60, () =>
+          escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'COMPLETED', esLiga: true }),
+        )
         mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
         await barrer(70)
         expect(await sinConfirmar()).toEqual([])
@@ -1000,7 +1002,9 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       const a = await abrir(liga.shortCode)
       await sinPoderGuardarVentas(() => pagar(liga.shortCode, a))
       const { id, mpPaymentId } = await sesion(a)
-      await alMinuto(10, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: mpPaymentId!, status: 'COMPLETED' }))
+      await alMinuto(10, () =>
+        escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: mpPaymentId!, status: 'COMPLETED', esLiga: true }),
+      )
       await sinPoderGuardarVentas(() => barrer(16))
       expect(await sinConfirmar()).toEqual([ABIERTO])
     })
@@ -1039,7 +1043,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
     it('🔴 el negocio no puede cancelar desde su sistema un pago que MP tiene en revisión: la liga sigue apartada', async () => {
       const { liga, a, b } = await enDuda()
       const { id, ecommerceMerchantId } = await sesion(a)
-      await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' })
+      await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING', esLiga: true })
       await expect(cancelCheckoutSession(a, ecommerceMerchantId)).rejects.toMatchObject({ statusCode: 400 })
       expect((await sesion(a)).status).toBe('PENDING')
       await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ message: PAGO_EN_PROCESO })

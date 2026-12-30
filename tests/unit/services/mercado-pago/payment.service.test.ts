@@ -402,13 +402,15 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
         cuerpos.push(cuerpo)
         return true
       })
+    /** El de una liga. Sin él, `createPayment` es el de la venta directa. */
+    const tope = () => new AbortController().signal
     beforeEach(() => cuerpos.splice(0))
 
     it('🔴 se perdió la respuesta: la segunda vez MP devuelve el cobro que ya hizo', async () => {
       crear().replyWithError('socket hang up')
       crear().reply(423, { message: 'Already posted the same request in the last minute' })
       crear().reply(200, { id: 77, status: 'approved', status_detail: 'accredited' })
-      await expect(createPayment(envio)).resolves.toMatchObject({ id: 77, status: 'approved' })
+      await expect(createPayment(envio, tope())).resolves.toMatchObject({ id: 77, status: 'approved' })
       expect(nock.isDone()).toBe(true)
       expect(cuerpos[2]).toEqual(cuerpos[0])
     }, 10_000)
@@ -416,7 +418,7 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     it('un «no» firme al primer envío no se repite', async () => {
       crear().reply(400, { message: 'Card Token not found' })
       crear().reply(200, { id: 78, status: 'approved' })
-      const error = await createPayment(envio).catch(e => e)
+      const error = await createPayment(envio, tope()).catch(e => e)
       expect(mpDijoQueNo(error)).toBe(true)
       expect(nock.pendingMocks()).toHaveLength(1)
     })
@@ -424,7 +426,7 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     it('🔴 sin respuesta y luego un «no»: el primero pudo cobrar, así que sigue sin saberse', async () => {
       crear().replyWithError('socket hang up')
       crear().reply(400, { message: 'Card Token not found' })
-      const error = await createPayment(envio).catch(e => e)
+      const error = await createPayment(envio, tope()).catch(e => e)
       expect(String(error)).toContain('socket hang up')
       expect(mpDijoQueNo(error)).toBe(false)
     }, 10_000)
@@ -432,27 +434,27 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     it('MP caído: tres envíos y se rinde sin saber', async () => {
       crear().times(3).reply(500, {})
       crear().reply(200, { id: 79, status: 'approved' })
-      const error = await createPayment(envio).catch(e => e)
+      const error = await createPayment(envio, tope()).catch(e => e)
       expect(mpDijoQueNo(error)).toBe(false)
       expect(cuerpos).toHaveLength(3)
     }, 10_000)
 
     /** Contesta por partes: la segunda mitad llega a los 150 ms, y el tope se cumple a los 50. */
-    const aGotas = (status: number, cuerpo: string, tope: AbortController) =>
+    const aGotas = (status: number, cuerpo: string, corte: AbortController) =>
       crear().reply(status, () => {
         const respuesta = new Readable({ read() {} })
         respuesta.push(cuerpo.slice(0, 1))
-        setTimeout(() => tope.abort(), 50)
+        setTimeout(() => corte.abort(), 50)
         setTimeout(() => (respuesta.push(cuerpo.slice(1)), respuesta.push(null)), 150)
         return respuesta
       })
 
     it('🔴 MP contesta a gotas y se acaba el tope: no sale ningún otro cobro ni se espera de más (Codex r10 y r11)', async () => {
-      const tope = new AbortController()
-      aGotas(502, '{}', tope)
+      const corte = new AbortController()
+      aGotas(502, '{}', corte)
       crear().times(2).reply(200, { id: 80, status: 'approved' })
       const desde = Date.now()
-      const error = await createPayment(envio, tope.signal).catch(e => e)
+      const error = await createPayment(envio, corte.signal).catch(e => e)
       expect(mpDijoQueNo(error)).toBe(false)
       expect(cuerpos).toHaveLength(1)
       expect(Date.now() - desde).toBeLessThan(900)
@@ -461,6 +463,13 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     it('regresión: sin tope (la venta directa), una aprobada que llega a gotas se recibe completa', async () => {
       aGotas(201, JSON.stringify({ id: 81, status: 'approved' }), new AbortController())
       await expect(createPayment(envio)).resolves.toMatchObject({ id: 81, status: 'approved' })
+      expect(cuerpos).toHaveLength(1)
+    })
+
+    it('🔴 regresión: sin tope (la venta directa), un envío que falla no se repite: nadie buscaría lo que cobre la repetición (Codex r12)', async () => {
+      crear().replyWithError('getaddrinfo ENOTFOUND')
+      crear().times(2).reply(200, { id: 82, status: 'approved' })
+      await expect(createPayment(envio)).rejects.toThrow('ENOTFOUND')
       expect(cuerpos).toHaveLength(1)
     })
   })

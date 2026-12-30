@@ -395,7 +395,12 @@ export async function executeMercadoPagoPaymentForVenue(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: un «pendiente» de esta respuesta no baja un COMPLETED que el aviso de MP ya escribió.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({
+    sessionDbId: session.id,
+    mpPaymentId: String(payment.id),
+    status: optimisticStatus,
+    esLiga: false,
+  })
 
   // Record Order + Payment on approval (idempotent; IPN also calls this).
   if (optimisticStatus === 'COMPLETED') {

@@ -4820,7 +4820,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: si el aviso de MP ya marcó COMPLETED mientras esperábamos esta respuesta, un «pendiente» viejo no lo baja.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus, esLiga: true })
 
   // Record the Payment + Order now if the charge is already approved. The MP
   // IPN webhook does the same on its authoritative callback — both are

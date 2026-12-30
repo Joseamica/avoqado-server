@@ -167,6 +167,7 @@ export async function procesarPagoDeMercadoPago(
     mpPaymentId: String(payment.id),
     mpMerchantOrderId: payment.order?.id ? String(payment.order.id) : null,
     status: checkoutStatus,
+    esLiga: !!session.paymentLinkId,
   })
 
   const base = { checkoutSessionId: session.id, paymentId: String(payment.id), mpStatus: payment.status }
@@ -207,14 +208,16 @@ export async function procesarPagoDeMercadoPago(
  * FAILED: antes lo pisaba y la sesión cobrada se escondía de la recuperación
  * (Codex r2 H4). Una aprobación vieja tampoco pisa un FAILED (refunded /
  * charged_back, que MP reporta después de aprobar). completedAt sólo la primera vez.
- * Un «pendiente» viejo tampoco revive un rechazo (CANCELLED) del MISMO pago: el barrido ya no lo revisa y dejaría apartada su liga de un
- * solo uso (hz:57ef22f9:D4). Cancelada sólo aquí (sin número de pago), sí se escribe.
+ * `esLiga` (hz:57ef22f9:D4): además lleva la cuenta de cuándo revisar ese cobro, y un «pendiente» viejo no revive un rechazo (CANCELLED) del
+ * MISMO pago: el barrido ya no lo revisa y dejaría apartada su liga de un solo uso. Cancelada sólo aquí (sin número de pago), sí se escribe.
+ * 🔴 La aprobación se guarda primero, sin nada antes que pueda fallar: sin ese número, nadie vuelve a encontrar una venta directa cobrada.
  * Devuelve si escribió.
  */
 export async function escribirDesenlaceDeMercadoPago(args: {
   sessionDbId: string
   mpPaymentId: string
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  esLiga: boolean
   mpMerchantOrderId?: string | null
 }): Promise<boolean> {
   const data = {
@@ -226,12 +229,23 @@ export async function escribirDesenlaceDeMercadoPago(args: {
   if (args.status === 'COMPLETED') {
     // Una aprobación vieja no revive un reembolso ya escrito (FAILED): el cierre tampoco crea venta (lo reclama COMPLETED).
     const noReembolsada = { not: 'FAILED' as const }
-    const previa = await prisma.checkoutSession.findUnique({ where: { id: args.sessionDbId }, select: { chargeReviewAt: true } })
     const primera = await prisma.checkoutSession.updateMany({
       where: { id: args.sessionDbId, status: noReembolsada, completedAt: null },
-      data: { ...data, completedAt: ahora, chargeReviewAt: plazoDeRevision(previa?.chargeReviewAt, ahora) },
+      data: { ...data, completedAt: ahora },
     })
-    if (primera.count > 0) return true
+    if (primera.count > 0) {
+      // «En revisión» le daba un día; aprobada, 15 min para tener su venta.
+      const en15 = plazoDeRevision(null, ahora)
+      if (args.esLiga) {
+        await prisma.checkoutSession
+          .updateMany({
+            where: { id: args.sessionDbId, OR: [{ chargeReviewAt: null }, { chargeReviewAt: { gt: en15 } }] },
+            data: { chargeReviewAt: en15 },
+          })
+          .catch(error => logger.warn('[MP] Aprobación guardada sin adelantar su revisión', { sessionDbId: args.sessionDbId, error }))
+      }
+      return true
+    }
     return (await prisma.checkoutSession.updateMany({ where: { id: args.sessionDbId, status: noReembolsada }, data })).count > 0
   }
   const where =
@@ -240,12 +254,13 @@ export async function escribirDesenlaceDeMercadoPago(args: {
       : {
           id: args.sessionDbId,
           status: { notIn: ['COMPLETED' as const, 'FAILED' as const] },
-          ...(args.status === 'PENDING' && {
-            OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
-          }),
+          ...(args.esLiga &&
+            args.status === 'PENDING' && {
+              OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
+            }),
         }
   // En revisión, o una ficha por pagar: MP sí sabe cómo va, y cada vez que lo dice corre otro día.
-  const plazo = args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
+  const plazo = args.esLiga && args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
   return (await prisma.checkoutSession.updateMany({ where, data: { ...data, ...plazo } })).count > 0
 }
 

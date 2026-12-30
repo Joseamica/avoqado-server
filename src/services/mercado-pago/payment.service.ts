@@ -164,23 +164,24 @@ const ESPERA_AL_REPETIR_MS = 10_000
 export const ENVIO_COMPLETO_MS = PAUSAS_MS.reduce((total, pausa) => total + pausa + ESPERA_AL_REPETIR_MS, ESPERA_MS)
 
 /**
- * Cobra. Si se pierde la respuesta, repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese cobro y no
- * hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número, hz:57ef22f9:D4).
- * Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró.
- * `tope`: al cumplirse corta el envío y no sale otro. Lo pone sólo la liga, que después busca ese cobro y abre su caso; la venta directa no
- * tiene quien lo busque y espera la respuesta.
+ * Cobra. Con `tope`, si se pierde la respuesta repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese
+ * cobro y no hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número,
+ * hz:57ef22f9:D4). Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró. Al cumplirse el
+ * tope, corta el envío y no sale otro.
+ * 🔴 Lo pone sólo la liga, que después busca ese cobro y abre su caso. La venta directa no tiene quien lo busque: un solo envío, y se espera
+ * su respuesta.
  */
 export async function createPayment(p: CreatePaymentParams, tope?: AbortSignal): Promise<PaymentResult> {
   try {
     return await enviarPago(p, ESPERA_MS, tope)
   } catch (primero) {
-    if (mpDijoQueNo(primero) || tope?.aborted) throw primero
+    if (!tope || mpDijoQueNo(primero) || tope.aborted) throw primero
     for (const pausa of PAUSAS_MS) {
       await new Promise(listo => setTimeout(listo, pausa))
       try {
         return await enviarPago(p, ESPERA_AL_REPETIR_MS, tope)
       } catch (error) {
-        if (mpDijoQueNo(error) || tope?.aborted) break
+        if (mpDijoQueNo(error) || tope.aborted) break
       }
     }
     throw primero
