@@ -1211,7 +1211,7 @@
       ]
     },
     "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago": {
-      "sha256": "a75dde35f38e7fadf827c80d7e1bad22661d8eaa118a966118f0f8303945300a",
+      "sha256": "8d76c710e479149ce3037e8c0702f8aea9fb384a377197ffa298b9129415441f",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
