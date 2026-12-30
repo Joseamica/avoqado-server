@@ -480,6 +480,14 @@ describe('importar el menú: el precio de los extras', () => {
     expect(await prisma.product.count({ where: { venueId: x.venueId } })).toBe(2)
   })
 
+  it('🔴 y si el archivo trae dos veces la misma opción, no deja la de antes junto a otra con el precio nuevo (Codex r11 #2)', async () => {
+    const x = await negocio()
+    const mate = (price: number, veces: number) => archivo('merge', producto('A', Array(veces).fill({ name: 'Mate', price })))
+    await importMenu(x.venueId, mate(5, 1), SERVICIO)
+    await importMenu(x.venueId, mate(10, 2), SERVICIO)
+    expect((await extrasDe(x)).map(m => Number(m.price))).toEqual([5])
+  })
+
   it('«reemplazar» no pregunta: el archivo manda', async () => {
     const x = await negocio()
     await importar(x, '', producto('A', [{ name: 'Mediano', price: 15 }]))

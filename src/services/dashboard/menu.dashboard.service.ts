@@ -3527,7 +3527,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             Number(Number(b.price) === precio) - Number(Number(a.price) === precio) ||
             (a.id < b.id ? 1 : -1),
         )
-        for (let faltan = veces - iguales.length; faltan > 0; faltan--) {
+        // Un panel viejo no pregunta por el precio: si ya existe una, crear la repetida dejaría dos con precios distintos (Codex r11 #2).
+        const deseadas = data.mode === 'merge' && vista === undefined && iguales.length ? iguales.length : veces
+        for (let faltan = deseadas - iguales.length; faltan > 0; faltan--) {
           const creada = await tx.modifier.create({ data: { groupId, name, price: precio } })
           extrasDelArchivo.add(creada.id)
           modifiersCreated++
