@@ -20,6 +20,7 @@ import {
   crearMundoComisiones,
   type MundoComisiones,
 } from '../commission/_mundoComisiones'
+import { withSerializableRetry } from '@/utils/serializableRetry'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
@@ -62,7 +63,9 @@ async function llega(lugares: number): Promise<string> {
       modifiers: { create: { productId: corte, name: 'Esmalte', quantity: 1, price: 15 } },
     },
   })
-  return (await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId })))!.orderId
+  return (await withSerializableRetry(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }), {
+    reintentarInterbloqueo: true,
+  }))!.orderId
 }
 const cuenta = (id: string) =>
   prisma.order.findUniqueOrThrow({ where: { id }, include: { items: { orderBy: { createdAt: 'asc' }, include: { modifiers: true } } } })

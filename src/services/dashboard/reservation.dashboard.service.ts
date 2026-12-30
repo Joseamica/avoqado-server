@@ -20,7 +20,7 @@ import {
   trasDecidir,
   type DecisionDelDeposito,
 } from '@/services/reservation/decisionDelDeposito'
-import { cuentaPrevista, totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
+import { cuentaPrevista, topeDelAnticipo } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
@@ -2656,7 +2656,7 @@ export async function updateReservation(
     const { depositStatus, depositAmount } = updated
     const porDescontar = updated.depositRequestedAt && !updated.refundStatus && (depositStatus === 'PENDING' || depositStatus === 'PAID')
     if (cambiaLoAceptado && porDescontar && depositAmount) {
-      const total = (await totalDeLaLlegada(tx, { venueId, reservationId })) ?? new Prisma.Decimal(0)
+      const total = (await topeDelAnticipo(tx, { venueId, reservationId })) ?? new Prisma.Decimal(0)
       if (depositAmount.gt(total)) {
         const salida = depositStatus === 'PAID' ? 'Devuelve el anticipo y después cambia la cita.' : 'Quita el anticipo y vuelve a pedirlo.'
         throw new ConflictError(

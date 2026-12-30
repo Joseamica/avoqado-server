@@ -4,8 +4,10 @@ import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
+import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
+import { sumarUsosDeVentaEnTx } from '@/services/shared/usoDelDescuento'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { cuentaDeLaLlegada, SIN_IMPUESTO_SEPARADO } from './cuentaDeLaLlegada'
@@ -264,7 +266,7 @@ export async function abrirCuentaDeLaLlegadaEnTx(
  * truena antes de crear nada. La llegada de una reserva que ya existía entra por `abrirCuentaDeLaLlegadaEnTx`.
  */
 export async function createOrderFromReservation(
-  tx: Prisma.TransactionClient,
+  tx: TxConReintento,
   input: CreateOrderFromReservationInput,
   conReintento?: TxConReintento,
 ): Promise<CreateOrderResult | null> {
@@ -302,6 +304,7 @@ export async function createOrderFromReservation(
     select: {
       id: true,
       status: true,
+      startsAt: true,
       changedToReservationId: true,
       productId: true,
       productIds: true,
@@ -339,7 +342,7 @@ export async function createOrderFromReservation(
 
   const cuenta = await cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })
   if (!cuenta) return null
-  const { lines, subtotal, total, lugaresPagados, seatCount } = cuenta
+  const { lines, subtotal, descuento, descuentoQueNoCupo, total, lugaresPagados, seatCount } = cuenta
   // hz:99e19f75:D2 · clase o cita gratis: no hay nada que cobrar y no nace cuenta, sin error (como la visita de un pase). Con un extra
   // de paga, algo cubierto con paquete (D20 0a) o un anticipo ya pagado, sí nace.
   if (total.isZero() && lugaresPagados === 0 && !reservaTraeAnticipoPorAplicar(reservation)) return null
@@ -381,6 +384,7 @@ export async function createOrderFromReservation(
       createdById: input.createdByStaffId ?? undefined,
       ...(reservation.assignedStaffId !== null && { servedById: reservation.assignedStaffId }),
       subtotal,
+      discountAmount: descuento,
       taxAmount: SIN_IMPUESTO_SEPARADO,
       contratoDePrecio: 'IVA_INCLUIDO',
       total,
@@ -408,6 +412,7 @@ export async function createOrderFromReservation(
         unitPrice: line.unitPrice,
         taxAmount: line.taxAmount,
         total: line.total,
+        ...(line.automatico ? { discountAmount: line.automatico.pesos, appliedDiscountId: line.automatico.regla.id } : {}),
         sequence: i,
         ...(line.notes ? { notes: line.notes } : {}),
       },
@@ -424,7 +429,22 @@ export async function createOrderFromReservation(
         })),
       })
     }
+    if (line.automatico) {
+      const { regla, pesos } = line.automatico
+      const fila = buildItemDiscountRow({
+        orderId: created.id,
+        itemId: item.id,
+        discount: { id: regla.id, type: 'PERCENTAGE', name: regla.name, value: regla.value },
+        discountAmountPesos: pesos,
+        appliedById: null,
+        automatico: true,
+      })
+      await tx.orderDiscount.create({ data: { ...fila, usoContado: true } })
+    }
   }
+  // hz:2eb4740a:D15 · un uso por cada fila, como una ronda de Mesas: deshacer la llegada o quitar el descuento devuelven el suyo.
+  const discountIds = lines.flatMap(l => (l.automatico ? [l.automatico.regla.id] : []))
+  await sumarUsosDeVentaEnTx(tx, { venueId, orderId: created.id, discountIds, quien: input.createdByStaffId, unoPorFila: true })
 
   // D20 0a · el rastro: qué servicios cubrieron los créditos de la reserva (la cuenta nació con ellos en $0).
   if (lugaresPagados > 0) {
@@ -529,6 +549,8 @@ export async function createOrderFromReservation(
           applied: anticipo.toFixed(2),
           deposit: deposito.toFixed(2),
           ...(deposito.greaterThan(anticipo) ? { notApplied: deposito.minus(anticipo).toFixed(2) } : {}),
+          // hz:2eb4740a:D15: por qué un 20 % rebajó menos: el resto habría dejado la cuenta debajo de lo que ya pagó.
+          ...(descuentoQueNoCupo.gt(0) ? { discountNotApplied: descuentoQueNoCupo.toFixed(2) } : {}),
           total: total.toFixed(2),
         },
       },
