@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/corregir-descanso",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5815c4658f8fdeac4cf35892aa8af4025ab10793",
+  "sourceRef": "64d478ca8bde963103d0c8b43717eb70eee2f877",
   "version": "develop (rama feat/hz47a60776-d7-agregar-descanso, sin publicar; hz:47a60776:D7)",
   "pasos": [
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 226,
+      "linea": 228,
       "cita": "\"fix\": \"Corregir\""
     },
     {
@@ -37,31 +37,31 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 231,
+      "linea": 233,
       "cita": "\"start\": \"Inicio\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 232,
+      "linea": 234,
       "cita": "\"end\": \"Fin\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 245,
+      "linea": 247,
       "cita": "\"worked\": \"Trabajadas: {{value}} (antes {{before}}).\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 248,
+      "linea": 250,
       "cita": "\"save\": \"Guardar\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 249,
+      "linea": 251,
       "cita": "\"saved\": \"Descanso de {{name}} corregido\""
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/attendance.json",
-      "linea": 250,
+      "linea": 252,
       "cita": "\"remove\": \"Quitar descanso\""
     }
   ],
@@ -100,37 +100,37 @@
     {
       "ruta": "Problema: «Guardar» no se prende",
       "archivo": "src/pages/Attendance/Descansos.tsx",
-      "linea": 162
+      "linea": 175
     },
     {
       "ruta": "Problema: fuera de su turno",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 233
+      "linea": 235
     },
     {
       "ruta": "Problema: primero la salida",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 125
+      "linea": 118
     },
     {
       "ruta": "Problema: se encima con otro descanso",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 139
+      "linea": 132
     },
     {
       "ruta": "Problema: cambió mientras lo veías",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 122
+      "linea": 115
     },
     {
       "ruta": "Problema: ya se había guardado",
       "archivo": "avoqado-server/src/services/dashboard/descansoCorregido.service.ts",
-      "linea": 103
+      "linea": 108
     },
     {
       "ruta": "Problema: el propio",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 247
+      "linea": 249
     },
     {
       "ruta": "Problema: agregar el propio",
@@ -140,7 +140,7 @@
     {
       "ruta": "Problema: en turno, sus horas salen con su salida",
       "archivo": "src/locales/es/attendance.json",
-      "linea": 246
+      "linea": 248
     }
   ],
   "aparato": {
@@ -150,23 +150,26 @@
   },
   "navegador": {
     "estado": "PROBADO",
-    "herramienta": "browse",
-    "servidor": "SERVIDOR de la rama en http://127.0.0.1:3063 sobre una copia de la base local; panel de la rama con Vite en el 5179",
-    "fecha": "2026-12-26",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama en http://127.0.0.1:3064 sobre una copia de la base local; panel de la rama con Vite en el 5181",
+    "fecha": "2026-12-29",
     "fotos": [
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/02-abrir.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/04-corregido.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/05-gina-futuro.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/06-gina.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/07-nomina.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/10-quitar.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/11-quitado.png",
-      "docs/audit/2026-12-26-gerente-corrige-descanso/full-testing/fotos/13-tel-ventana.png"
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/01-lista-7-dias.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/02-ventana-vacia.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/03-llena.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/04-agregado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/05-en-turno.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/06-fuera.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/07-encimado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/11b-ya-estaba.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/14-el-propio.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/16-telefono-ventana.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/18-nomina.png"
     ],
     "filasCreadas": [
       "checadas y descansos de personas de prueba, en la copia de la base"
     ],
-    "nota": "Se siguieron los pasos tal cual: con la persona ya fuera y todavía en turno, quitar, la propia, dos gerentes a la vez, respuesta perdida, 3 s de demora y teléfono."
+    "nota": "Se siguieron los pasos tal cual, para corregir y para agregar: con la persona ya fuera y en turno, fuera de su turno, encimado, la propia, otra persona cambiándolo a la vez, respuesta perdida, 3 s de demora, error del servidor, otra sucursal, teléfono y Nómina."
   },
   "codex": {
     "lote": 3,

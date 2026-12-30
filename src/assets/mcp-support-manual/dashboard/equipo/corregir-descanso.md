@@ -7,7 +7,7 @@ task: corregir-descanso
 requiredPermissions:
   - attendance:manage
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5815c4658f8fdeac4cf35892aa8af4025ab10793
+sourceRef: 64d478ca8bde963103d0c8b43717eb70eee2f877
 keywords:
   - olvidó terminar su descanso
   - se le olvidó regresar del descanso
@@ -41,7 +41,7 @@ Necesitas permiso para administrar la asistencia (de fábrica: gerente, administ
 
 ¿No hubo descanso? Toca *Corregir* y luego *Quitar descanso*, revisa el *Motivo* y confirma: ese tiempo cuenta como trabajado.
 
-También puedes hacerlo con la persona en turno: si seguía en descanso, vuelve a salir *Trabajando*, y sus horas se calculan cuando marque su salida.
+También puedes hacerlo con la persona en turno: sus horas se calculan cuando marque su salida. Si corriges o quitas el descanso que no ha terminado, vuelve a salir *Trabajando*. Si agregas uno de antes y ahora está en otro, sigue *En descanso*.
 
 En *Checadas* queda escrito quién lo cambió o lo agregó, qué día, a qué horas y por qué.
 
