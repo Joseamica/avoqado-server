@@ -41,7 +41,10 @@ export function ocultarCostos(req: Request, res: Response, next: NextFunction): 
     if (tapado === cuerpo) return json(cuerpo)
     void veLosCostos(req)
       .then(losVe => {
-        if (!res.headersSent) json(losVe ? cuerpo : tapado)
+        if (res.headersSent) return
+        // El panel corrige con esto un permiso que le acaban de quitar, antes de pintar «$0.00» (`costosAlDia.ts` del DASHBOARD).
+        if (!losVe) res.setHeader('X-Costos-Ocultos', '1')
+        json(losVe ? cuerpo : tapado)
       })
       .catch(next)
     return res

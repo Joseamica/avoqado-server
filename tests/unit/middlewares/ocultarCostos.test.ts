@@ -1,5 +1,6 @@
 import express from 'express'
 import request from 'supertest'
+import { getCorsConfig } from '@/config/corsOptions'
 import { ocultarContacto } from '@/middlewares/ocultarContacto.middleware'
 import { exigirVerCostos, ocultarCostos, veLosCostos } from '@/middlewares/ocultarCostos.middleware'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
@@ -31,6 +32,18 @@ it('sin la casilla el costo sale en null y el precio de venta igual; con ella, t
   expect(permiso).toHaveBeenCalledWith(expect.anything(), 'inventory:view-costs')
   permiso.mockResolvedValue(true)
   expect(await pedir('/venues/v/products')).toContain('"cost":13.5791')
+})
+
+it('🔴 a quien se le tapó algo se le dice, para que el panel no lo pinte como $0.00 (Codex panel r1 #2)', async () => {
+  const marca = async () => (await request(app).get('/venues/v/products')).headers['x-costos-ocultos']
+  expect(await marca()).toBe('1')
+  permiso.mockResolvedValue(true)
+  expect(await marca()).toBeUndefined()
+  process.env.COSTOS_SE_PUEDEN_OCULTAR = '0'
+  permiso.mockResolvedValue(false)
+  expect(await marca()).toBeUndefined()
+  // Sin exponerla, el navegador no se la enseña al panel.
+  expect(getCorsConfig('development').exposedHeaders).toContain('X-Costos-Ocultos')
 })
 
 it('las dos casillas a la vez: cada una tapa lo suyo según SU permiso', async () => {
