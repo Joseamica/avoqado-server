@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
+sourceRef: 8b82a3aaedf2b2fd9cd6dd235821316364be27e2
 keywords:
   - como cambio el horario de una estilista
   - ella no trabaja los martes que no le agenden
@@ -28,6 +28,8 @@ keywords:
   - no hay profesionistas disponibles
   - el profesionista no está disponible en ese horario
   - solo trabaja en las tardes
+  - cambiar quién atiende una cita
+  - falta decir quién atiende
 ---
 
 ## Antes de empezar
@@ -48,13 +50,14 @@ Sí: cada persona puede tener sus propios días y horas para citas. La pantalla 
 - Con *Usar horario semanal propio* apagado, esa persona atiende en el horario del negocio.
 - En el paso 2 también sirve tener prendido *Permitir que el cliente elija profesionista*: con uno de los dos basta. Sin ninguno, su horario no limita las citas. Con uno cambian las citas de todo tu equipo: sólo se ofrecen horas en que alguien que da ese servicio puede atender.
 - Si guardas un servicio sin *Limitar a profesionistas seleccionados*, lo da todo tu equipo de ese momento, hasta la cajera: en el día libre de quien de verdad lo hace se siguen ofreciendo citas, a nombre de otra persona.
-- Un servicio nuevo no ofrece horas en línea hasta que le hagas el paso 1. El panel no te avisa.
+- Un servicio nuevo no ofrece horas en línea hasta que le hagas el paso 1. En esa pantalla sale en amarillo cuáles faltan.
 
 ## Problemas frecuentes
 
 - ¿Dice «Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones»…»? Te falta ese permiso: te lo da el dueño en *Configuración* › *Roles y permisos*. Si el paso 2 ya está como debe, no lo necesitas: pon el horario.
-- ¿Al guardar el paso 2 sale «Los siguientes servicios de cita no tienen profesionistas asignados: …»? Trae claves, no nombres. Elige cada servicio en *Profesionistas por servicio*: al que diga «Todo el equipo activo es elegible para este servicio.» hazle el paso 1.
-- ¿Sale «Hay citas futuras sin profesionista asignado.»? Cuenta toda cita sin asignar que no ha terminado. Búscalas en *Calendario* › *Agrupar por* › *Personal*, en *Sin asignar*, día por día. En el punto de venta, abre cada una en *Calendario* (si no lo ves: *Más* › *Reservaciones* › *Activar reservas*), toca *Editar* y luego la fila de *Detalles* (dice cuántas personas son); elige a alguien en *Staff asignado*, cierra con la ✕ y toca *Guardar*. La que ya marcaste como llegada no se puede editar: espera a que termine. Después repite el paso 2.
+- ¿Sale «Falta decir quién atiende: …» con nombres de servicios? Nadie los tiene asignados: haz el paso 1 con cada uno y vuelve a tocar *Guardar Cambios*.
+- ¿Sale «Falta decir quién atiende 3 citas próximas»? Son citas que ya tenías sin nadie. Ahí mismo sale la lista: toca *Asignar* en cada una, elige a la persona y toca *Guardar*. Cuando diga «Listo: ya puedes guardar los cambios», toca *Guardar Cambios*. Si una dice «Ya llegó», espera a que termine su cita.
+- ¿Quieres cambiar quién atiende una cita? Abre la cita y, en *Personal asignado*, toca *Cambiar*. La hora y el precio quedan igual, y a la clienta no se le avisa.
 - ¿Sale «Necesitas permiso para actualizar el menú y guardar esta asignación.»? Pídele al dueño que haga el paso 1.
 - ¿Siguen cayendo citas en su día libre? Revisa los pasos 1 y 2, servicio por servicio, y que hayas tocado los tres botones: *Guardar Cambios*, *Guardar asignación* y *Guardar horario*.
 - ¿Al agendar sale «El profesionista no está disponible en ese horario»? Esa persona no trabaja a esa hora o ya está ocupada: elige otra hora u otra persona.
