@@ -335,7 +335,7 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
               OR: [
                 nombre('firstName', searchTerm),
                 nombre('lastName', searchTerm),
-                ...(filters.sinVerContacto ? [] : [{ phone: { contains: searchTerm, mode: 'insensitive' } }]),
+                ...(filters.sinVerContacto ? [] : [{ phone: { contains: searchTerm, mode: 'insensitive' as const } }]),
               ],
             },
       ),
