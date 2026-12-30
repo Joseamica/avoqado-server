@@ -21,6 +21,7 @@ import {
 import { ROLE_HIERARCHY } from '@/lib/permissions'
 import { motivoPinNuevoInvalido } from '@/schemas/common/pin.schema'
 import { StaffRole } from '@prisma/client'
+import type { DescansoCorregido } from '@/services/dashboard/descansoCorregido.service'
 import { DateTime } from 'luxon'
 import { asignacionesVigentes } from '@/services/dashboard/rh/asignaciones.service'
 import { pagoGenericoPermitido } from '@/services/dashboard/rh/marcaBlanca'
@@ -70,6 +71,9 @@ function pasoDosVeces(fechas: DateTime[]) {
 
 /** Nómina y las horas extra dejan fuera una checada rechazada: ahí no se promete que cambie lo que se paga. */
 const RECHAZADA = 'Está rechazada: sus horas no cuentan en la nómina.'
+/** Contesta con lo que de verdad quedó, no con lo que decía la vista previa: la pudieron rechazar en ese mismo instante. */
+const loQueQuedo = ({ repetida, rechazada, ...checada }: DescansoCorregido, yaEstaba: string) =>
+  text({ ok: true, [yaEstaba]: repetida, ...checada, ...(rechazada && { message: RECHAZADA }) })
 
 /** 8.5 → «8 h 30 min». */
 const enHoras = (horas: number) => {
@@ -513,10 +517,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const fin = end ? horas.fechas[horas.fechas.length - 1].toJSDate() : b.endTime
       if (!remove && !fin) return text({ ok: false, error: 'Ese descanso sigue sin terminar: di a qué hora terminó (end).' })
 
-      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez. También si
-      // mientras tanto rechazaron la checada, o dejó de estarlo: lo que se dijo de la nómina ya no es cierto.
       const rechazada = b.timeEntry.validationStatus === 'REJECTED'
-      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason, rechazada })
+      const otro = cayoEnOtro([rechazada])
+      if (otro) return otro
+      // La versión que se enseñó y la huella de lo que se pidió: confirmar otra hora, otro motivo, o quitarlo, la enseña otra vez.
+      const pedido = operationHash({ breakId, remove: remove === true, start, end, reason })
       const vista = `${b.updatedAt.toISOString()}|${pedido}`
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
       const [version, aprobado] = (expectedRevision ?? '').split('|')
@@ -548,7 +553,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. ${rechazada ? RECHAZADA : 'Cambia sus horas en la nómina.'} Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
-      const { repetida, ...checada } = await corregirDescanso({
+      const quedo = await corregirDescanso({
         venueId,
         timeEntryId,
         breakId,
@@ -558,7 +563,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         actorStaffId: scope.staffId,
         source: 'customer-mcp',
       })
-      return text({ ok: true, alreadyDone: repetida, ...checada })
+      return loQueQuedo(quedo, 'alreadyDone')
     },
   )
 
@@ -581,7 +586,6 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const e = await prisma.timeEntry.findFirst({
         where: { ...where, id: timeEntryId },
         select: {
-          validationStatus: true,
           staff: { select: { firstName: true, lastName: true } },
           venue: { select: { timezone: true } },
         },
@@ -606,19 +610,15 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
       if (no) return no
       // La persona sí lo había marcado, o alguien ya lo agregó: no hay nada que confirmar.
-      if (r.yaEsta) {
-        const { repetida, ...checada } = r.yaEsta
-        return text({ ok: true, alreadyExisted: repetida, ...checada })
-      }
+      if (r.yaEsta) return loQueQuedo(r.yaEsta, 'alreadyExisted')
       const nombre = `${e.staff.firstName} ${e.staff.lastName}`.trim()
       const cambio = r.cerrada && { antes: enHoras(r.horas ?? 0), ahora: enHoras(r.cerrada.totalHours) }
-      const rechazada = e.validationStatus === 'REJECTED'
-      const otro = cayoEnOtro([nombre, cambio, rechazada])
+      const otro = cayoEnOtro([nombre, cambio, r.rechazada])
       if (otro) return otro
       if (!confirm) {
         const f = 'dd/MM/yyyy HH:mm'
         const sus = cambio
-          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${rechazada ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
+          ? `Sus horas trabajadas pasan de ${cambio.antes} a ${cambio.ahora}${r.rechazada ? `. ${RECHAZADA}` : ', y así cuentan en la nómina.'}`
           : 'Sigue en turno: sus horas se calculan cuando marque su salida.'
         return text({
           ok: false,
@@ -627,8 +627,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           message: `Vas a agregar un descanso de ${nombre}: ${inicio.toFormat(f)} a ${fin.toFormat(f)}. ${sus} Queda anotado por qué: ${reason}.`,
         })
       }
-      const { repetida, ...checada } = await agregarDescanso({ ...pedido, motivo: reason, source: 'customer-mcp' })
-      return text({ ok: true, alreadyExisted: repetida, ...checada })
+      return loQueQuedo(await agregarDescanso({ ...pedido, motivo: reason, source: 'customer-mcp' }), 'alreadyExisted')
     },
   )
 

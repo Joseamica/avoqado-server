@@ -31,6 +31,8 @@ export interface DescansoCorregido {
   /** null = sigue en turno: sus horas se calculan al salir. */
   totalHours: number | null
   breakMinutes: number | null
+  /** true = la checada está rechazada: sus horas no cuentan en Nómina ni en las horas extra. */
+  rechazada: boolean
   /** true = ya estaba así (doble toque, o se había perdido la respuesta): no se escribió otra vez. */
   repetida: boolean
 }
@@ -70,6 +72,7 @@ export async function revisarDescanso(
       breakMinutes: true,
       notes: true,
       salidaOlvidada: true,
+      validationStatus: true,
       breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true, updatedAt: true, llaveInicio: true } },
       venue: { select: { timezone: true } },
     },
@@ -78,39 +81,49 @@ export async function revisarDescanso(
   const actual = breakId ? e.breaks.find(b => b.id === breakId) : null
   if (actual === undefined) throw new NotFoundError('Ese descanso ya no está en la checada.', 'DESCANSO_NO_ENCONTRADO')
 
+  const rechazada = e.validationStatus === 'REJECTED'
   const hasta = e.clockOutTime ?? ahora
-  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
-  const otros = e.breaks.filter(b => b.id !== breakId && b !== guardado)
-  // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
-  // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
-  // restaría ese pedazo dos veces.
-  const nuevo = despues && { startTime: alMinuto(despues.startTime), endTime: alMinuto(despues.endTime) }
   const zone = e.venue.timezone || DEFAULT_TIMEZONE
   const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
   const texto = (t: Tramo) => `${local(t.startTime)}${t.endTime ? ` a ${local(t.endTime)}` : ', sin terminar'}`
-  // Al agregar, «ya está» = en pantalla se leen esas mismas horas: ese guardado ya había entrado, o la persona sí lo había marcado.
-  const [de, a] = nuevo ? [+nuevo.startTime, +nuevo.endTime] : [0, 0]
-  const mismasHoras = (b: Tramo) => a > de && !!b.endTime && +alMinuto(b.startTime) === de && +alMinuto(b.endTime) === a
-  if (nuevo) {
-    if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
-    for (const b of otros) {
+  // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
+  // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
+  // restaría ese pedazo dos veces.
+  const escrito = despues && { startTime: alMinuto(despues.startTime), endTime: alMinuto(despues.endTime) }
+  const pegadoA = (demas: Tramo[]) => {
+    const t = { ...escrito! }
+    if (t.startTime < e.clockInTime && +e.clockInTime - +t.startTime < MINUTO) t.startTime = e.clockInTime
+    for (const b of demas) {
       const fin = b.endTime ?? hasta
-      if (b.startTime <= nuevo.startTime && fin > nuevo.startTime && +fin - +nuevo.startTime < MINUTO) nuevo.startTime = fin
-      if (fin >= nuevo.endTime && b.startTime < nuevo.endTime && +nuevo.endTime - +b.startTime < MINUTO) nuevo.endTime = b.startTime
+      if (b.startTime <= t.startTime && fin > t.startTime && +fin - +t.startTime < MINUTO) t.startTime = fin
+      if (fin >= t.endTime && b.startTime < t.endTime && +t.endTime - +b.startTime < MINUTO) t.endTime = b.startTime
     }
+    return t
   }
-  const igual = (b: Tramo) => !!nuevo && +b.startTime === +nuevo.startTime && +(b.endTime ?? 0) === +nuevo.endTime
+  // Al agregar, «ya está» = en pantalla se lee lo mismo que él escribió, tal cual o ya pegado a los demás: ese guardado ya había entrado
+  // (con esta ventana o con otra), o la persona sí lo había marcado.
+  const seLeeIgual = (b: Tramo, t: { startTime: Date; endTime: Date }) => {
+    const [de, a] = [+alMinuto(t.startTime), +alMinuto(t.endTime)]
+    return a > de && !!b.endTime && +alMinuto(b.startTime) === de && +alMinuto(b.endTime) === a
+  }
+  const esElMismo = (b: Tramo) => seLeeIgual(b, escrito!) || seLeeIgual(b, pegadoA(e.breaks.filter(x => x !== b)))
   // Manda el de su llave, aunque haya otro con esas horas: si su guardado sí había entrado y ya no dice eso (escribió otras horas antes de
   // repetirlo, u otra persona lo movió), ni se agrega otro ni se le dice que quedaron las que está viendo.
-  const yaAgregado = !actual && (guardado ? mismasHoras(guardado) || igual(guardado) : e.breaks.some(mismasHoras))
+  const guardado = llave ? e.breaks.find(b => b.llaveInicio === llave) : undefined
+  const yaAgregado = !actual && (guardado ? esElMismo(guardado) : e.breaks.some(esElMismo))
   if (guardado && !yaAgregado) {
     throw new ConflictError(
       `Ese descanso ya se había guardado${descansoQuitado(guardado) ? ' y otra persona lo quitó' : `: ahora va de ${texto(guardado)}`}. Revísalo en la lista.`,
       'DESCANSO_YA_GUARDADO',
     )
   }
-  const yaEsta = !actual ? yaAgregado : nuevo ? igual(actual) : descansoQuitado(actual)
-  if (yaEsta) return { yaEsta: { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true } }
+  const otros = e.breaks.filter(b => b.id !== breakId)
+  const nuevo = escrito && pegadoA(otros)
+  const yaCorregido =
+    !!actual && (nuevo ? +actual.startTime === +nuevo.startTime && +(actual.endTime ?? 0) === +nuevo.endTime : descansoQuitado(actual))
+  if (yaAgregado || yaCorregido) {
+    return { yaEsta: { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, rechazada, repetida: true } }
+  }
   if (actual && +actual.updatedAt !== +visto!) {
     throw new ConflictError('Ese descanso cambió mientras lo veías. Revísalo otra vez antes de corregirlo.', 'DESCANSO_CAMBIO')
   }
@@ -141,7 +154,7 @@ export async function revisarDescanso(
     breakMinutes: Math.round(minutos),
     totalHours: Math.min(Math.max(0, Number((((+hasta - +e.clockInTime) / MINUTO - minutos) / 60).toFixed(2))), MAX_HORAS),
   }
-  return { staffId: duena.staffId, e, horas, actual, nuevo, cerrada, local, texto }
+  return { staffId: duena.staffId, e, horas, actual, nuevo, cerrada, rechazada, local, texto }
 }
 
 interface Guardado {
@@ -178,7 +191,7 @@ async function guardarDescanso(params: Correccion | Alta): Promise<DescansoCorre
   return prisma.$transaction(async tx => {
     const r = await revisarDescanso(tx, { ...params, ahora }, true)
     if (r.yaEsta) return r.yaEsta
-    const { staffId, e, horas, actual, nuevo, cerrada, local, texto } = r
+    const { staffId, e, horas, actual, nuevo, cerrada, rechazada, local, texto } = r
 
     const actor = await tx.staff.findUnique({ where: { id: actorStaffId }, select: { firstName: true, lastName: true } })
     const quien = `${actor?.firstName ?? ''} ${actor?.lastName ?? ''}`.trim() || 'el gerente'
@@ -231,6 +244,7 @@ async function guardarDescanso(params: Correccion | Alta): Promise<DescansoCorre
       timeEntryId,
       totalHours: cerrada ? cerrada.totalHours : null,
       breakMinutes: cerrada ? cerrada.breakMinutes : null,
+      rechazada,
       repetida: false,
     }
   })

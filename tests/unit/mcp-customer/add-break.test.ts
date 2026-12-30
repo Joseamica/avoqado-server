@@ -85,7 +85,7 @@ it('🔴 una conexión de sólo lectura no agrega, y una checada de otro negocio
 })
 
 it('🔴 en una checada rechazada no promete que cuente en la nómina', async () => {
-  mockChecada.mockResolvedValue({ ...RAUL, validationStatus: 'REJECTED' })
+  mockRevisar.mockResolvedValue({ horas: 9, cerrada: { totalHours: 8.5, breakMinutes: 30 }, rechazada: true })
   const { message } = await montar()(pedido)
   expect(message).toContain('pasan de 9 h a 8 h 30 min')
   expect(message).toContain('Está rechazada: sus horas no cuentan en la nómina.')

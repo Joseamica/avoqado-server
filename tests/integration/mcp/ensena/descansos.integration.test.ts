@@ -92,12 +92,26 @@ it('add_break · si sus horas cambian antes del «sí», no lo agrega y pide otr
   })
 })
 
-it('🔴 add_break · si rechazan la checada antes del «sí», ya no cuenta en la nómina: pide otra vista previa', async () => {
+it('🔴 add_break y correct_break · si rechazan la checada antes del «sí», no se guarda; con otra vista previa, el siguiente «sí» sí', async () => {
   const { id } = await cerrada()
-  await comprobarQueSeDetiene(mundo.c, 'add_break', {
-    pedir: pedir(id),
-    entretanto: () => prisma.timeEntry.update({ where: { id }, data: { validationStatus: 'REJECTED' } }),
-  })
+  const b = await prisma.timeEntryBreak.create({ data: { timeEntryId: id, startTime: cdmx('11:00'), endTime: cdmx('12:00') } })
+  const corrige = { venueId: mundo.m.venueId, timeEntryId: id, breakId: b.id, end: '2026-12-15T11:30', reason: 'Olvidó terminarlo' }
+  for (const [herramienta, pide] of [
+    ['correct_break', corrige],
+    ['add_break', pedir(id)],
+  ] as const) {
+    await prisma.timeEntry.update({ where: { id }, data: { validationStatus: 'PENDING' } })
+    await comprobarQueSeDetiene(mundo.c, herramienta, {
+      pedir: pide,
+      entretanto: () => prisma.timeEntry.update({ where: { id }, data: { validationStatus: 'REJECTED' } }),
+    })
+    const otra = await mundo.c.call(herramienta, pide)
+    expect(otra.message).toContain('Está rechazada: sus horas no cuentan en la nómina.')
+    expect(
+      await mundo.c.call(herramienta, { ...otra.confirmationArguments, confirm: true, confirmationToken: otra.confirmationToken }),
+    ).toMatchObject({ ok: true, message: 'Está rechazada: sus horas no cuentan en la nómina.' })
+  }
+  expect(await prisma.timeEntryBreak.count({ where: { timeEntryId: id } })).toBe(2)
 })
 
 it('add_break · si la persona sí lo había marcado, lo dice y no pide un «sí»', async () => {

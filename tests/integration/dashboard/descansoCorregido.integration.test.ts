@@ -80,7 +80,7 @@ describe('turno cerrado', () => {
 
     const r = await corregir(e, [cdmx('14:00'), cdmx('14:30')])
 
-    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, repetida: false })
+    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, rechazada: false, repetida: false })
     const quedo = await leer(e.id)
     expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, clockOutTime: cdmx('18:00') })
     expect(Number(quedo.totalHours)).toBe(8.5)
@@ -398,7 +398,7 @@ describe('agregar el que faltó', () => {
   it('turno cerrado: las horas bajan en la checada y en Nómina, y queda quién, cuándo y por qué', async () => {
     const e = await sinDescansos({ notes: 'Llegó en bici' })
     const r = await agregar(e, [cdmx('14:00'), cdmx('14:30')])
-    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, repetida: false })
+    expect(r).toEqual({ timeEntryId: e.id, totalHours: 8.5, breakMinutes: 30, rechazada: false, repetida: false })
     const quedo = await leer(e.id)
     expect(quedo).toMatchObject({ status: 'CLOCKED_OUT', breakMinutes: 30, clockOutTime: cdmx('18:00') })
     expect(Number(quedo.totalHours)).toBe(8.5)
@@ -478,6 +478,7 @@ describe('agregar el que faltó', () => {
       timeEntryId: e.id,
       totalHours: 8.5,
       breakMinutes: 30,
+      rechazada: false,
       repetida: true,
     })
     expect((await leer(e.id)).breaks).toHaveLength(1)
@@ -498,8 +499,22 @@ describe('agregar el que faltó', () => {
     const misma = { llave: llave() }
     const primera = await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)
     expect(primera.repetida).toBe(false)
-    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')], misma)).toEqual({ ...primera, repetida: true })
+    // Con la misma ventana, con otra (la cerró y la volvió a abrir) y sin llave (la IA conectada).
+    for (const quien of [misma, { llave: llave() }, {}]) {
+      expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')], quien)).toEqual({ ...primera, repetida: true })
+    }
+    // Pero uno que de verdad es otro sigue sin caber.
+    await expect(agregar(e, [cdmx('14:10'), cdmx('14:30')])).rejects.toMatchObject({ code: 'DESCANSO_SE_ENCIMA' })
     expect((await leer(e.id)).breaks).toHaveLength(2)
+  })
+
+  it('🔴 contesta con lo que quedó, también si la checada está rechazada: sus horas no cuentan en Nómina', async () => {
+    const e = await sinDescansos()
+    await prisma.timeEntry.update({ where: { id: e.id }, data: { validationStatus: 'REJECTED' } })
+    const como = { totalHours: 8.5, rechazada: true }
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')])).toMatchObject({ ...como, repetida: false })
+    expect(await agregar(e, [cdmx('14:00'), cdmx('14:30')])).toMatchObject({ ...como, repetida: true })
+    expect(await corregir(await leer(e.id), null)).toMatchObject({ totalHours: 9, rechazada: true })
   })
 
   it('🔴 A lo agrega y pierde la respuesta, B lo corrige o lo quita, y llega el reintento de A: no lo agrega otra vez', async () => {
