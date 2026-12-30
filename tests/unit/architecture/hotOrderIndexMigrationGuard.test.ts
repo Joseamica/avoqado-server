@@ -24,6 +24,9 @@ describe('migrations on the hot Order table', () => {
     'Order_deliveryReconcileBlocked_idx',
     // Shake al salir (hz:a5bfc2b4:D1): lo que cada clienta apuntó, en «Mi cuenta».
     'OnlineOrderGuardado_customerId_salida_idx',
+    // Encargos, 1a-2: las cuentas de un encargo, y una sola sin cerrar.
+    'Order_workOrderId_idx',
+    'Order_workOrder_sin_cerrar_key',
   ])('builds %s concurrently in a standalone migration', name => {
     const migrationsRoot = path.resolve(process.cwd(), 'prisma/migrations')
     const matches = fs
@@ -33,7 +36,7 @@ describe('migrations on the hot Order table', () => {
       .filter(sql => sql.includes(`"${name}"`))
 
     expect(matches).toHaveLength(1)
-    expect(matches[0]).toMatch(new RegExp(`CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}"`))
+    expect(matches[0]).toMatch(new RegExp(`CREATE ${name.endsWith('_key') ? 'UNIQUE ' : ''}INDEX CONCURRENTLY IF NOT EXISTS "${name}"`))
     expect(matches[0].replace(/--[^\n]*/g, '').match(/;/g)).toHaveLength(1)
   })
 })

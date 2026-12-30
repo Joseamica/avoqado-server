@@ -1,9 +1,11 @@
 /** Encargos contra Postgres real: negocio, sucursales con los ajustes prendidos, clientes y cotizaciones de prueba. */
 import { randomUUID } from 'crypto'
-import type { Prisma } from '@prisma/client'
+import type { Order, PaymentMethod, Prisma, WorkOrder } from '@prisma/client'
 import cuid from 'cuid'
+import { computeOrderBalance } from '@/services/shared/orderBalance'
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { aprobarPorPersonal, mandar as mandarCotizacion } from '@/services/workOrders/cotizacion.service'
+import { folioDeEncargo } from '@/services/workOrders/reglas'
 import type { AjustesInput, BorradorInput, CrearInput, PiezaInput } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 
@@ -49,6 +51,93 @@ export const reloj = (iso: string) =>
       'clearTimeout',
     ],
   })
+
+/**
+ * La cuenta de un encargo como la dejan sus escritores, directo en la base: sin caja, turno, comisión ni lealtad. `total` es lo
+ * acordado, sin propina; sin `pagadaEn` queda sin cerrar, y `fiada` es entregada debiendo.
+ * Nace pendiente el día de su primer abono. La fecha de la venta va aparte y al final: al quedar pagada la base le pone la de ese
+ * instante, y `reloj()` no mueve el reloj de la base.
+ */
+export async function cuentaDeEncargo(
+  encargo: WorkOrder,
+  {
+    total,
+    abonos = [],
+    pagadaEn,
+    fiada = false,
+  }: {
+    total: number
+    abonos?: { importe: number; cuando: Date; metodo?: PaymentMethod; propina?: number }[]
+    pagadaEn?: Date
+    fiada?: boolean
+  },
+): Promise<Order> {
+  const { venueId, customerId } = encargo
+  const importes = { subtotal: total, discountAmount: 0, serviceChargeAmount: 0, taxAmount: 0 }
+  const estado = { status: 'CONFIRMED', contratoDePrecio: 'IVA_INCLUIDO' } as const
+  const saldo = computeOrderBalance(
+    { ...importes, ...estado },
+    abonos.map(a => ({ amount: a.importe, tipAmount: a.propina ?? 0 })),
+  )
+  if (pagadaEn && !saldo.remainingBalance.isZero()) throw new Error(`Una cuenta pagada no debe nada: faltan ${saldo.remainingBalance}`)
+
+  return prisma.$transaction(async tx => {
+    const { id } = await tx.order.create({
+      data: {
+        venueId,
+        customerId,
+        workOrderId: encargo.id,
+        orderNumber: folioDeEncargo(encargo.number),
+        source: 'DASHBOARD_MANUAL',
+        type: 'MANUAL_ENTRY',
+        ...estado,
+        ...importes,
+        total: saldo.total,
+        tipAmount: saldo.tipAmount,
+        paidAmount: saldo.paidAmount,
+        remainingBalance: saldo.remainingBalance,
+        paymentStatus: abonos.length > 0 ? 'PARTIAL' : 'PENDING',
+        payLater: fiada,
+        customerName: encargo.customerName,
+        customerPhone: encargo.customerPhone,
+        servedById: encargo.sellerStaffId,
+        createdAt: abonos.map(a => a.cuando).sort((a, b) => +a - +b)[0],
+        orderCustomers: { create: { customerId, isPrimary: true } },
+        items: {
+          create: {
+            productName: 'Pieza',
+            categoryName: 'Encargos',
+            quantity: 1,
+            unitPrice: total,
+            taxAmount: 0,
+            total,
+            ivaTratamiento: encargo.ivaTratamiento,
+          },
+        },
+        payments: {
+          create: abonos.map(({ importe, cuando, metodo = 'CASH', propina = 0 }) => ({
+            venueId,
+            amount: importe,
+            tipAmount: propina,
+            netAmount: importe + propina,
+            feePercentage: 0,
+            feeAmount: 0,
+            method: metodo,
+            fundsFlow: metodo === 'CASH' ? 'CASH_DRAWER' : 'EXTERNAL_RECORDED',
+            status: 'COMPLETED',
+            createdAt: cuando,
+          })),
+        },
+      },
+    })
+    if (pagadaEn) {
+      await tx.order.update({ where: { id }, data: { paymentStatus: 'PAID', status: 'COMPLETED', completedAt: pagadaEn } })
+      await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+      await tx.order.update({ where: { id }, data: { createdAt: pagadaEn } })
+    }
+    return tx.order.findUniqueOrThrow({ where: { id } })
+  })
+}
 
 export function escenarioDeEncargos() {
   const venueIds: string[] = []
@@ -197,6 +286,7 @@ export function escenarioDeEncargos() {
     if (orgId && venueIds.length > 0) {
       const deEstas = { venueId: { in: venueIds } }
       await prisma.activityLog.deleteMany({ where: deEstas })
+      await prisma.order.deleteMany({ where: deEstas })
       await prisma.workOrder.deleteMany({ where: deEstas })
       await prisma.customer.deleteMany({ where: deEstas })
       await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })
