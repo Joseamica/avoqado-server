@@ -147,7 +147,7 @@
       "requiredPermissions": []
     },
     "android/clientes/vender-un-paquete-de-clases": {
-      "sha256": "09fe2006e3ce6ffa001766f0af05faefac5c7d569e5afc9f003aa13a640edc52",
+      "sha256": "a3a3b90b9384c0a1d8100403d74ef2f95aede9f380c379d8f09a6d12683f8a8a",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "ca74e85803d57d0cd3838912bca0113b456fb1d550d5f28dc185f74fe044f952",
+      "sha256": "3224e4d67b1d33c7f38eaba8d7d5ae6a4f5d654b65f67b9b5ea4269615b67ece",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -205,7 +205,7 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "5f89a2007061c22c8c2e470dafb83cc740e930b084d0d7c3584737db7e18fe01",
+      "sha256": "856e9bc2dde58871e6d9e9bfa70a64a183f4a2f7d9707911c3fefc8fca29ebd5",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -414,7 +414,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "c97defdf9344d3b4e129f22ce1b3e58c57b4b8b744bac7394b7e54c138f89acd",
+      "sha256": "be040d42219d0d011aea1b69c340a681cb221c5a74369ab06d81369a2bee2b18",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -573,7 +573,7 @@
       "gateKind": "FEATURE"
     },
     "android/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "7f8a26f3964fc2a1034fb97cdfe869519d60ceac0d59f58735704b96f63d7c28",
+      "sha256": "c087f3043edba8257ee6c21436e05ed920b204e8940bfac9c1b2cb0efcca5ec2",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -616,7 +616,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "24970ea8ad2d0532d0c9c26f04bb4de73acac4bbabef020f880115c930729f7f",
+      "sha256": "7d5bdc96a5bbb999c8325f4110765e02ddebfb7a9bc4fac340a39adb66f16490",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -669,7 +669,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "2143d7b30cf4bb6f40b3defcd6790e1d77b8e6c4d56b59f13e87470dabd40bb0",
+      "sha256": "000085c081574c9aa1994bb0fe8d62d981be89b1118ffcf2f08ae406a41e5510",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2534,7 +2534,7 @@
       "requiredPermissions": []
     },
     "windows/clientes/vender-un-paquete-de-clases": {
-      "sha256": "d218f53e9895971cd7cd7d61466cb4f115c424dadc89feffa81063ff8efa7a8b",
+      "sha256": "e0f2488f53b11fe83bd8c951cd6f5388f97f242f69d3a9d59ba03d90ed945bdc",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -2562,7 +2562,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "98547243ba79a26f4ab96c18391cd77f69a41185a2fb599f74aa7161675e30c6",
+      "sha256": "5a63f1a5ad1e09c05e18e384b4f3609ecddb631b077268347f4205b5be80c4c3",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2598,7 +2598,7 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "64b140c7fb7280521c256dffac495192d3e2f65325d21b4b81fefe1838b9e279",
+      "sha256": "bd46b45f03cb0f0692ca14a4a82d360d6e9157ba4b201f6cd44d364269385d8f",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2807,7 +2807,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "477901300254a9e0924546de1f83c867267fcb89ff0020750f651873810a0b8f",
+      "sha256": "df377d639970facf0e341e45d39d5ea9dcafd710214812c2b097b53cca5ab00c",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -2980,7 +2980,7 @@
       "gateKind": "FEATURE"
     },
     "windows/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "32d56942a3a127b0a18ff91f0d632d6a2207c01170f8fc80065c91d73cfb3456",
+      "sha256": "0694007c066f907bdabe64f2730baed35d7c02719de3c6f80a497972c2ba3716",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -3027,7 +3027,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "f7d01e0cdfdd1ce30d439c723b1fa8d5d5876acc1a021952029b01edf1f4aa07",
+      "sha256": "08d0a81f49d94684f0a0368da87c3d2add8ee490d81389ca626c7a5823c0410f",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -3086,7 +3086,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "3f60c92bee2b10a3768e4a9b8fa3a9ee4acda15a2cd8c4e5204c347289182648",
+      "sha256": "5ac6fc6152a8ec4421fcc55700a571874f6a6b984fe53864ff7b0c156f65420a",
       "requiredPermissions": [
         "reservations:update"
       ],
