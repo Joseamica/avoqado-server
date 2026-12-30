@@ -224,9 +224,11 @@ describe('requestRefundOnTerminal — el importe que se eligió en la caja', () 
     expect(r).toMatchObject({ status: 'opened', openedAmountCents: 5000 })
   })
 
-  it('🔴 una terminal de una versión vieja no repite el importe: la caja sabe que abrió con el total', async () => {
+  it('🔴 una terminal de una versión vieja no repite el importe: no se afirma con cuánto abrió (quizá ni encontró el cobro)', async () => {
     ackWith('opened')
-    expect(await abrir({ amountCents: 5000 })).toMatchObject({ status: 'opened', openedAmountCents: 12000 })
+    const r = await abrir({ amountCents: 5000 })
+    expect(r).toMatchObject({ status: 'opened', maxRefundableCents: 12000 })
+    expect(r).not.toHaveProperty('openedAmountCents')
   })
 
   it('sin importe (caja vieja, asistente) el aviso a la terminal queda como siempre', async () => {

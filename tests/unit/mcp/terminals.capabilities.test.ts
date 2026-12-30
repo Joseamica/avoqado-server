@@ -452,11 +452,12 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
       expect(requestRefundOnTerminal).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000 }))
     })
 
-    it('🔴 si la terminal es de una versión vieja y abrió con el total, lo dice', async () => {
-      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500, openedAmountCents: 13500 })
+    it('🔴 si la terminal es de una versión vieja y no confirmó el importe, lo dice y no afirma que abrió', async () => {
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500 })
       const { message } = await pedir({ confirm: true })
-      expect(message).toContain('de hasta $135.00')
+      expect(message).toContain('no confirmó los $50.00')
       expect(message).toContain('encender «Reembolso parcial»')
+      expect(message).not.toContain('ya tiene abierta')
     })
 
     it.each([

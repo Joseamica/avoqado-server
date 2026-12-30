@@ -1265,8 +1265,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           reason,
           storeCreditOnlyException,
         })
-        // Una terminal de una versión vieja ignora el importe y abre con todo lo que queda.
-        const abrioConTodo = amountCents !== undefined && result.openedAmountCents !== undefined && result.openedAmountCents !== amountCents
+        // Una terminal de una versión vieja no repite el importe: abre con todo lo que queda, o ni encuentra el cobro.
+        const sinSuImporte = amountCents !== undefined && result.openedAmountCents !== amountCents
         return text({
           ok: result.status === 'opened',
           status: result.status,
@@ -1275,11 +1275,11 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           message:
             result.status === 'opened'
               ? [
-                  amount !== undefined && !abrioConTodo
-                    ? `La terminal ${laTerminal} ya tiene abierta la devolución, de ${formatoPesos(amount)}.`
-                    : `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}.`,
-                  abrioConTodo &&
-                    `Ojo: abrió con el total, no con ${formatoPesos(amount!)}, porque su app es de una versión anterior. Antes de confirmar hay que encender «Reembolso parcial» ahí y escribir el importe.`,
+                  sinSuImporte
+                    ? `La terminal ${laTerminal} recibió la devolución, pero no confirmó los ${formatoPesos(amount!)}: su app es de una versión anterior. Si ahí se ve el cobro, antes de confirmar hay que encender «Reembolso parcial» y escribir ese importe. Si no se ve el cobro o esa opción, que no confirmen nada.`
+                    : amount !== undefined
+                      ? `La terminal ${laTerminal} ya tiene abierta la devolución, de ${formatoPesos(amount)}.`
+                      : `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}.`,
                   'Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
                 ]
                   .filter(Boolean)
