@@ -2726,6 +2726,21 @@ describe('Codex R12 (pasada exhaustiva) · R12-15: el costo NEGATIVO de un reemb
     }
   })
 
+  it('hz:52f90cc6:D4 · devuelto en dos partes ($40 y $60) y el costo de las dos lo crea el worker: sólo la que completa regresa la cuota fija', async () => {
+    const original = await originalConvergido()
+    const corte = jest.spyOn(costoDeTransaccion, 'createRefundTransactionCost').mockRejectedValue(new Error('fallo transitorio'))
+    const primera = await reembolsoTpv(original, 4000)
+    const ultima = await reembolsoTpv(original, 6000)
+    corte.mockRestore()
+    await correrEfectos()
+    const proyecciones = await Promise.all([primera, ultima].map(r => pago(r.id)))
+    expect(proyecciones.map(p => [Number(p.feeAmount), Number(p.netAmount)])).toEqual([
+      [-1, -39],
+      [-2, -58],
+    ])
+    expect(await efectoDelOriginal(original.id)).toMatchObject({ status: 'DONE' })
+  })
+
   it('CONCURRENCIA con una corrida YA RECLAMADA: el reembolso espera el mutex del original (la unidad de costo lo tiene), y al soltarse reabre la obligación que esa corrida cerró — un solo costo negativo', async () => {
     const original = await originalConvergido()
     const efecto = await efectoDelOriginal(original.id)

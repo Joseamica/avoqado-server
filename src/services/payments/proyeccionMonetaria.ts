@@ -17,8 +17,9 @@ export function proyectarComisionYNeto(amount: unknown, venueChargeAmount: unkno
 }
 
 /**
- * ¿La devolución regresa TODO lo cobrado (base + propina)? Sólo entonces se devuelve la cuota fija; una parcial la conserva. Se compara en
- * centavos: en flotante 56.90 + 5.69 no da 62.59 y una devolución total se tomaba por parcial (hz:1764cda1:D1).
+ * ¿Lo devuelto es TODO lo cobrado (base + propina)? Sólo entonces se devuelve la cuota fija, también si se devolvió en partes
+ * (`devolucionesQueCompletan`). Se compara en centavos: en flotante 56.90 + 5.69 no da 62.59 y una devolución total se tomaba por parcial
+ * (hz:1764cda1:D1).
  */
 export const esDevolucionTotal = (devuelto: number, cobrado: number): boolean =>
   Math.round(Math.abs(devuelto) * 100) === Math.round(Math.abs(cobrado) * 100)
