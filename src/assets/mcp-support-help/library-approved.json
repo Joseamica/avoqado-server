@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "1819668145378df4a6f23cfe9921672f22c10bbf41e4845289b91cb2efa3f38d",
+      "sha256": "f4d8870c207026fef8e3edfae0c146f075e08dcec085bf69526d3fd2c959bb30",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2681,7 +2681,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "5a9da6d4d8220bcc3e66adce05eec16ae70990a7ae1ff2add019452f421502de",
+      "sha256": "e54d536da230bbd87ba6975176652133068747502ccbfd179407c59d0bfd25b2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
