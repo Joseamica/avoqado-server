@@ -95,7 +95,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
     prisma.merchantFiscalConfig.findUnique({ where: { venueId_merchantAccountId: { venueId: venue[s], merchantAccountId: cuenta } } })
   const qrDelNegocio = async (s: 'A' | 'B') =>
     (await prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: rfc[s] } })).autofacturaSinComercio
-  const unComercio = (id: string) => ({ kind: 'merchantAccount', id, nombre: id, seAgrega: true })
+  const unComercio = (id: string, enUso = true) => ({ kind: 'merchantAccount', id, nombre: id, seAgrega: true, enUso })
 
   it('🔴 dos sucursales con la misma cuenta: cada una agrega la suya y decide lo suyo', async () => {
     await agregar('A', { facturacionEnabled: false, autofacturaEnabled: false })
@@ -170,7 +170,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
     await prisma.venuePaymentConfig.update({ where: { venueId: venue.A }, data: { primaryAccountId: deLaTerminal } })
     await prisma.merchantAccount.update({ where: { id: cuenta }, data: { active: false } })
     await quitarComercio({ venueId: venue.A, configId: deA.id })
-    expect(await sinLigar('A')).toEqual(expect.arrayContaining([unComercio(cuenta), unComercio(deLaTerminal)]))
+    expect(await sinLigar('A')).toEqual(expect.arrayContaining([unComercio(cuenta, false), unComercio(deLaTerminal)]))
     expect(await agregar('A', { includeInGlobal: true })).toMatchObject({ venueId: venue.A, includeInGlobal: true })
   })
 
@@ -188,12 +188,15 @@ describe('agregar un comercio en Facturación (base real)', () => {
     })
     expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
     await cobrada('A', { ecommerceMerchantId: canal.id })
-    expect(await sinLigar('A')).toEqual([unComercio(cuenta), { kind: 'ecommerceMerchant', id: canal.id, nombre: f, seAgrega: true }])
+    expect(await sinLigar('A')).toEqual([
+      unComercio(cuenta),
+      { kind: 'ecommerceMerchant', id: canal.id, nombre: f, seAgrega: true, enUso: false },
+    ])
   })
 
-  it('control — lo que cobró OTRA sucursal con esa cuenta, o ésta hace más de un año, no la trae', async () => {
+  it('control — lo que cobró OTRA sucursal con esa cuenta, o ésta hace más de cinco años, no la trae', async () => {
     await cobrada('B', { merchantAccountId: deLaTerminal })
-    await cobrada('A', { merchantAccountId: deLaTerminal }, new Date(Date.now() - 400 * 24 * 60 * 60 * 1000))
+    await cobrada('A', { merchantAccountId: deLaTerminal }, new Date(Date.now() - 6 * 366 * 24 * 60 * 60 * 1000))
     expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
     await expect(agregar('A', { merchantAccountId: deLaTerminal })).rejects.toThrow('Merchant not found')
   })

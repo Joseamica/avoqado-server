@@ -101,7 +101,7 @@ export interface FiscalConfigDeps {
   listEmisores: (venueId: string) => Promise<any[]>
   /** List all merchant fiscal configs whose emisor belongs to the venue. */
   listMerchantConfigs: (venueId: string) => Promise<any[]>
-  /** hz:0e700fcf:D1: los comercios con que cobra o cobró ventas este año el negocio y que nadie ha agregado AQUÍ en Facturación. */
+  /** hz:0e700fcf:D1: los comercios con que cobra o cobró ventas el negocio y que nadie ha agregado AQUÍ en Facturación. */
   listComerciosSinLigar: (venueId: string) => Promise<ComercioSinLigar[]>
 }
 
@@ -115,6 +115,8 @@ export interface ComercioSinLigar {
   nombre: string
   /** Siempre `true` desde hz:9d7aece9:D2 (toda cuenta con que cobra la sucursal se puede agregar): lo leen los paneles de antes. */
   seAgrega: true
+  /** `false`: hoy ya no se cobra con él aquí (cambiaron la terminal o lo desactivaron); sale por sus ventas pasadas. */
+  enUso: boolean
 }
 
 // ─── Service functions ────────────────────────────────────────────────────────
@@ -259,16 +261,16 @@ export async function getFiscalConfig(
 /** Muy por encima de lo que cabe en una sucursal: sólo evita leer sin límite. */
 const TOPE_POR_SUCURSAL = 500
 
-const UN_ANIO_MS = 366 * 24 * 60 * 60 * 1000
+const CINCO_ANIOS_MS = 5 * 366 * 24 * 60 * 60 * 1000
 
 /**
- * Las cuentas y canales con que la sucursal cobró ventas en el último año. Sin esto, la cuenta de una terminal que ya cambiaron no se podría
+ * Las cuentas y canales con que la sucursal cobró ventas en los últimos 5 años (lo que se guarda de contabilidad). Sin esto, la cuenta de una terminal que ya cambiaron no se podría
  * volver a agregar tras regresarla a «Igual que tu negocio», y sus ventas del mes se quedarían fuera de la factura global.
  */
 async function conLasQueCobroVentas(venueId: string): Promise<{ cuentas: string[]; canales: string[] }> {
   const filas = await prisma.payment.groupBy({
     by: ['merchantAccountId', 'ecommerceMerchantId'],
-    where: { venueId, status: 'COMPLETED', createdAt: { gte: new Date(Date.now() - UN_ANIO_MS) } },
+    where: { venueId, status: 'COMPLETED', createdAt: { gte: new Date(Date.now() - CINCO_ANIOS_MS) } },
   })
   return {
     cuentas: filas.flatMap(f => f.merchantAccountId ?? []),
@@ -297,13 +299,13 @@ async function listComerciosSinLigar(venueId: string): Promise<ComercioSinLigar[
   const [cuentas, canales] = await Promise.all([
     prisma.merchantAccount.findMany({
       where: { ...sinFila, OR: [{ id: { in: deHoy }, active: true }, { id: { in: cobraron.cuentas } }] },
-      select: { id: true, displayName: true, alias: true, externalMerchantId: true },
+      select: { id: true, displayName: true, alias: true, externalMerchantId: true, active: true },
       orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       take: TOPE_POR_SUCURSAL,
     }),
     prisma.ecommerceMerchant.findMany({
       where: { venueId, ...sinFila, OR: [{ active: true }, { id: { in: cobraron.canales } }] },
-      select: { id: true, channelName: true },
+      select: { id: true, channelName: true, active: true },
       orderBy: { createdAt: 'asc' },
       take: TOPE_POR_SUCURSAL,
     }),
@@ -314,8 +316,15 @@ async function listComerciosSinLigar(venueId: string): Promise<ComercioSinLigar[
       id: m.id,
       nombre: m.displayName || m.alias || m.externalMerchantId,
       seAgrega: true as const,
+      enUso: m.active && deHoy.includes(m.id),
     })),
-    ...canales.map(e => ({ kind: 'ecommerceMerchant' as const, id: e.id, nombre: e.channelName, seAgrega: true as const })),
+    ...canales.map(e => ({
+      kind: 'ecommerceMerchant' as const,
+      id: e.id,
+      nombre: e.channelName,
+      seAgrega: true as const,
+      enUso: e.active,
+    })),
   ]
 }
 
@@ -337,7 +346,7 @@ const defaultDeps: FiscalConfigDeps = {
    * Confirm a merchant belongs to the caller's venue; never returns another venue's id.
    *
    * MerchantAccount path: it has NO direct venueId and may be shared. It is this venue's if the venue already added it (it stays editable
-   * after the terminal stops using it), can charge with it today, or charged sales with it in the last year.
+   * after the terminal stops using it), can charge with it today, or charged sales with it in the last 5 years.
    * EcommerceMerchant path: has a direct venueId column.
    */
   findMerchantVenue: async (venueId: string, merchantAccountId?: string, ecommerceMerchantId?: string) => {
