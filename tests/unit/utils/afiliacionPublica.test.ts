@@ -51,6 +51,19 @@ describe('afiliación pública', () => {
     expect(cobroConAfiliacionPublica({ id: 'pay-2' })).toEqual({ id: 'pay-2' })
   })
 
+  it('🔴 lo que Avoqado paga y gana en el cobro sólo sale al superadmin; lo que se le cobra al negocio se queda (hz:20bf198f:D10)', () => {
+    const suyo = { amount: '200', transactionType: 'DEBIT', venueRate: '0.025', venueChargeAmount: '5', venueFixedFee: '0' }
+    const nuestro = {
+      ...{ providerRate: '0.02', providerCostAmount: '4', providerFixedFee: '0.5', providerCostStructureId: 'pcs' },
+      ...{ grossProfit: '1', profitMargin: '0.2' },
+    }
+    const cobro = { id: 'pay-3', transactionCost: { ...suyo, ...nuestro } }
+    expect(cobroConAfiliacionPublica(cobro)).toEqual({ id: 'pay-3', transactionCost: suyo })
+    expect(cobroConAfiliacionPublica(cobro, true)).toEqual(cobro)
+    expect(cobroConAfiliacionPublica({ id: 'efectivo', transactionCost: null })).toEqual({ id: 'efectivo', transactionCost: null })
+    expect(cobro.transactionCost.grossProfit).toBe('1')
+  })
+
   it('la config de pagos: sin secretos en sus tres afiliaciones, con la CLABE completa (es para quien configura pagos)', () => {
     const r = configConAfiliacionesPublicas({ id: 'c', primaryAccount: AFILIACION, secondaryAccount: null }) as any
     expect(r.primaryAccount).not.toHaveProperty('angelpayWebhookSecret')

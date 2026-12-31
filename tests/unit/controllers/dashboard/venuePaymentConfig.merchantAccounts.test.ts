@@ -52,6 +52,7 @@ describe('getVenueMerchantAccounts — secret stripping', () => {
         credentialsEncrypted: { iv: 'x', data: 'super-secret' },
         angelpayWebhookSecret: 'whsec_abc123',
         angelpayWebhookEndpointId: 'ep_xyz',
+        costStructures: [{ debitRate: '0.012', creditRate: '0.018', fixedCostPerTransaction: '1' }], // hz:20bf198f:D10
       },
     ])
 
@@ -61,7 +62,7 @@ describe('getVenueMerchantAccounts — secret stripping', () => {
     await getVenueMerchantAccounts(req, res)
 
     const account = res.__json.data[0]
-    for (const field of SECRET_FIELDS) {
+    for (const field of [...SECRET_FIELDS, 'costStructures']) {
       expect(account).not.toHaveProperty(field)
     }
     // display fields the Sales Summary report uses must survive

@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "65eeb01285c0e04200db4579b80e9767b38cc0f47897908fd46192131ca31cf4",
+      "sha256": "edc49d3cefd55a57bd4f4ab9045e41a47eee73065e47ce777fd5d2c6e42bfb83",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1677,7 +1677,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "d60ecdae59bd6ec32bf3e888f37f6de9c5c420c643944e7f6965038d31f8acf5",
+      "sha256": "6967fe49bb31a00f2a31de2c75574273846f2b9da49100a291d7e766c07456dd",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1810,6 +1810,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/cerrar-un-dia-por-vacaciones": {
+      "sha256": "294b0442c3c79e15f6c8a6c81f51bcae5db2582135a2c6a82f8ff29a77be7c11",
+      "requiredPermissions": [
+        "reservations:configure"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
       "sha256": "9f3ed389b1b46c07202fb6edad4c17a69eca2cf5ce9eac6ff3685145683fd810",
       "requiredPermissions": [
@@ -1887,7 +1895,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "1ba32bfcd39c6ccddaef9121bfc4923d2b719e23fca3ccab9dd067d78b1db2c7",
+      "sha256": "9fa13719e8164fab653e6f808fe65a26fb72e41c211ce9d2722783e39acd4311",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2072,7 +2080,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "3f987e544425785412de2b487900fbb4e052b56e1015eceb9bec8ae773f72933",
+      "sha256": "6cf62740c18cf436e63ab7bc6b4edf70550bec087d47f238e5021962c76a880b",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
@@ -2570,7 +2578,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "7b5e787c49b1626b21c19ce275cf7fafa7ddcc87cc8f39a31bae6ba22e6563f0",
+      "sha256": "baee046124b3067893f0de080233a1eed06af9bc2d4e4c1576d6c6514c681648",
       "requiredPermissions": [
         "payments:create"
       ]

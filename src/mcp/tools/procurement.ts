@@ -283,7 +283,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     async ({ venueId, xml }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       for (const code of ['INVENTORY_TRACKING', 'CFDI']) {
         const gate = await planGateMessage(venueId, code, 'Las compras desde XML')
         if (gate) return text({ ok: false, planRequired: true, error: gate })
@@ -451,7 +450,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     async ({ venueId, invoiceId, lineId, ...fields }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       for (const code of ['INVENTORY_TRACKING', 'CFDI']) {
         const gate = await planGateMessage(venueId, code, 'Las compras desde XML')
         if (gate) return text({ ok: false, planRequired: true, error: gate })
@@ -490,7 +488,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:create', venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       for (const code of ['INVENTORY_TRACKING', 'CFDI']) {
         const gate = await planGateMessage(venueId, code, 'Las compras desde XML')
         if (gate) return text({ ok: false, planRequired: true, error: gate })
@@ -591,7 +588,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     async ({ venueId, purchaseOrderId, confirmationKey, previewToken, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
@@ -655,7 +651,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     async ({ venueId, purchaseOrderId, previewToken, orderVersion, supplierEmail, emailRevision, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
@@ -938,7 +933,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     async ({ venueId, purchaseOrderId, itemIds, version, operationId, previewToken, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
-      guard.requirePermission('mcp:write', venueId)
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 

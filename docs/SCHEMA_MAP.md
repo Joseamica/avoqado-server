@@ -544,6 +544,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `ProductStaff`
 - `Reservation`
 - `ReservationCheckout`
+- `ReservationDateOverride`
 - `ReservationGoogleEventMapping`
 - `ReservationModifier`
 - `ReservationNoShowCorrection`

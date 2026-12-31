@@ -147,6 +147,7 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
         totalHours: true,
         autoClockOut: true,
         autoClockOutNote: true,
+        llaveEntrada: true,
       },
     })
 
@@ -158,6 +159,7 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
         totalHours: lastCompletedEntry.totalHours,
         autoClockOut: lastCompletedEntry.autoClockOut,
         autoClockOutNote: lastCompletedEntry.autoClockOutNote,
+        llaveEntrada: lastCompletedEntry.llaveEntrada,
       }
     }
   }
@@ -184,6 +186,8 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
           jobRole: activeEntry.jobRole,
           isOnBreak: activeEntry.status === TimeEntryStatus.ON_BREAK,
           activeBreak: activeEntry.breaks[0] || null,
+          // El toque que lo abrió: la caja que perdió esta respuesta sabe que su Entrada ya está aquí (hz:5930cb52:D2).
+          llaveEntrada: activeEntry.llaveEntrada,
         }
       : null,
     // Last completed entry (for auto clock-out notification)

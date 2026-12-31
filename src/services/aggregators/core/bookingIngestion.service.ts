@@ -15,6 +15,7 @@ import {
 } from '@/services/reservation/classBooking.service'
 import { resolvePassCap } from './capacityRules'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { claseCerradaPorSuFecha } from '@/services/reservation/fechasEspeciales.service'
 import { resolvePassCustomer } from './customerIdentity.service'
 import { receivesEvents } from './inboundEvent.service'
 import { enqueuePassOutbox } from './outbox.service'
@@ -152,6 +153,7 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, match: Ma
     select: { product: { select: { layoutConfig: true } } },
   })
   if (!linked) return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')
+  if (await claseCerradaPorSuFecha(tx, conn.venueId, session)) return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')
 
   const capacity = cupoConMapa(session.capacity, linked.product.layoutConfig)
   const occupied = await sumOccupiedSeats(tx, session.id)
