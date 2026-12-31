@@ -17,6 +17,7 @@ jest.mock('@/communication/sockets/managers/socketManager', () => {
 })
 
 const MENSAJE = 'Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.'
+const MENSAJE_SOLO_ENCARGOS = 'Esta sucursal ya tiene encargos. Para convertirla en almacén, escribe a soporte de Avoqado.'
 
 let f: Fixture
 let orgId: string
@@ -41,6 +42,7 @@ afterEach(async () => {
   await prisma.giftCard.deleteMany({ where: { venueId } })
   await prisma.creditPackPurchase.deleteMany({ where: { venueId } })
   await prisma.creditPack.deleteMany({ where: { venueId } })
+  await prisma.workOrder.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.checkoutSession.deleteMany({ where: { ecommerceMerchant: { venueId } } })
   await prisma.onlineOrderCharge.deleteMany({ where: { venueId } })
@@ -118,16 +120,30 @@ const comercioEnLinea = async () => {
 }
 
 /** 409 con el mensaje de soporte, la sucursal sigue vendiendo y el detalle dice qué encontró. */
-const yaVendio = async (intento: Promise<unknown>, encontro?: string) => {
+const yaVendio = async (intento: Promise<unknown>, encontro?: string, message = MENSAJE) => {
   const error = await intento.then(
     () => null,
     (e: unknown) => e,
   )
   expect(error).toBeInstanceOf(AppError)
-  expect(error).toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_SOLD', message: MENSAJE })
+  expect(error).toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_SOLD', message })
   if (encontro) expect((error as AppError).details).toMatchObject({ actividad: expect.arrayContaining([encontro]) })
   expect(await sucursal()).toMatchObject({ salesEnabled: true, operationalRole: 'STORE' })
   return error as AppError
+}
+const encargo = async () => {
+  const cliente = await prisma.customer.create({ data: { venueId: f.venueId, firstName: 'Clienta' }, select: { id: true } })
+  await prisma.workOrder.create({
+    data: {
+      venueId: f.venueId,
+      number: 1,
+      customerId: cliente.id,
+      customerName: 'Clienta',
+      publicToken: randomUUID(),
+      altaKey: randomUUID(),
+      ivaTratamiento: 'IVA_16',
+    },
+  })
 }
 const pausa = (ms: number) => new Promise(r => setTimeout(r, ms))
 const senal = () => {
@@ -362,6 +378,18 @@ describe('Apagar las ventas sólo en una sucursal sin estrenar', () => {
       },
     })
     await yaVendio(apagar(), 'Terminal')
+  })
+
+  it('con sólo un encargo no se apaga, y el mensaje habla de encargos', async () => {
+    await encargo()
+    const error = await yaVendio(apagar(), 'WorkOrder', MENSAJE_SOLO_ENCARGOS)
+    expect(error.details).toEqual({ actividad: ['WorkOrder'] })
+  })
+
+  it('con un encargo y además una venta, el mensaje es el de siempre', async () => {
+    await encargo()
+    await venta()
+    await yaVendio(apagar(), 'WorkOrder')
   })
 
   it('una reserva sin depósito no cuenta como venta', async () => {

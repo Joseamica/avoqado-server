@@ -7,7 +7,7 @@ import {
   publicBasicPlan,
   publicPlanOffer,
 } from '../controllers/hybridBilling.controller'
-import express, { ErrorRequestHandler, Router } from 'express'
+import express, { ErrorRequestHandler, RequestHandler, Router } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
 import { z } from 'zod'
 import cors from 'cors'
@@ -15,6 +15,7 @@ import crypto from 'crypto'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
 import { getPublicReceipt } from '../controllers/public/receipt.public.controller'
+import { descargarCobrosParaGoogleAds } from '../controllers/public/googleAdsFeed.public.controller'
 import { descargarAppDeCampo } from '../controllers/public/descargaDeCampo.controller'
 import {
   autofacturaController,
@@ -32,6 +33,7 @@ import * as venueCheckoutController from '../controllers/public/venueCheckout.pu
 import * as walletPassController from '../controllers/public/walletPass.public.controller'
 import * as walletStampsController from '../controllers/public/walletStamps.public.controller'
 import * as giftCardPublicController from '../controllers/public/giftCard.public.controller'
+import * as workOrderPublicController from '../controllers/public/workOrder.public.controller'
 import {
   submitContact,
   submitLabsBrief,
@@ -46,6 +48,8 @@ import * as customerEmailController from '../controllers/public/customerEmail.pu
 import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controllers/public/platformUnsubscribe.public.controller'
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
+import { aprobarPorLigaSchema } from '../schemas/public/workOrder.public.schema'
+import { BadRequestError } from '../errors/AppError'
 import { validateRequest } from '../middlewares/validation'
 import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
@@ -154,13 +158,13 @@ router.use('/document-requests', documentRequestsRoutes)
 // Nombres de Cloudflare Pages medidos el 21-oct (dig y la página que sirven: «Pago seguro — Avoqado»): `avoqado-checkout` y
 // `avoqado-checkout-staging`, sin sufijo. `*.pages.dev` es un espacio GLOBAL (el panel quedó en `-4wx`, ver `corsOptions.ts`):
 // si un proyecto cambia de nombre, se vuelve a medir antes de tocar esto.
-export const ORIGENES_DE_LA_PAGINA_DEL_REGALO: Array<string | RegExp> = [
+export const ORIGENES_DE_LA_PAGINA_DE_COBRO: Array<string | RegExp> = [
   'https://pay.avoqado.io',
   /^https:\/\/[a-z0-9-]+\.avoqado-checkout\.pages\.dev$/,
   /^https:\/\/[a-z0-9-]+\.avoqado-checkout-staging\.pages\.dev$/,
   'http://localhost:5174',
 ]
-const corsDeLaPaginaDelRegalo = cors({ origin: ORIGENES_DE_LA_PAGINA_DEL_REGALO, methods: ['GET', 'OPTIONS'], credentials: false })
+const corsDeLaPaginaDelRegalo = cors({ origin: ORIGENES_DE_LA_PAGINA_DE_COBRO, methods: ['GET', 'OPTIONS'], credentials: false })
 const regaloLimit = rateLimit({
   windowMs: 60_000,
   max: 60,
@@ -190,6 +194,35 @@ const tokenQueNoSeDecodifica: ErrorRequestHandler = (err, req, res, next) => {
 }
 router.use('/gift-cards', tokenQueNoSeDecodifica)
 
+// ── Encargos: la página donde el cliente ve su cotización y la aprueba ──────────────────────────────────────────────────
+// También antes del comodín, y con los mismos orígenes: es la misma página de cobro. Encabezados, CORS y límites van en el prefijo,
+// antes de leer la liga: así los lleva toda respuesta y también cuentan las ligas que no abren. El preflight termina en el CORS.
+const limiteDelEncargo = (max: number, cuenta: (metodo: string) => boolean) =>
+  rateLimit({
+    windowMs: 60_000,
+    max,
+    skip: req => !cuenta(req.method),
+    keyGenerator: req => ipDelCliente(req) || 'desconocida',
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      success: false,
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Demasiadas consultas seguidas. Espera un minuto e inténtalo de nuevo.',
+    },
+  })
+router.param('workOrderToken', workOrderPublicController.negocioDelEncargo)
+router.use(
+  '/work-orders',
+  workOrderPublicController.sinGuardarNiIndexar,
+  cors({ origin: ORIGENES_DE_LA_PAGINA_DE_COBRO, methods: ['GET', 'POST', 'OPTIONS'], credentials: false }),
+  limiteDelEncargo(60, metodo => metodo !== 'POST'),
+  limiteDelEncargo(10, metodo => metodo === 'POST'),
+)
+router.get('/work-orders/:workOrderToken', workOrderPublicController.getEncargo)
+router.post('/work-orders/:workOrderToken/approve', validateRequest(aprobarPorLigaSchema), workOrderPublicController.aprobarEncargo)
+router.use('/work-orders', workOrderPublicController.nadaMas, workOrderPublicController.ligaIlegible)
+
 // Wildcard CORS for public endpoints — no credentials needed, safe for embedding
 router.use(
   cors({ origin: '*', credentials: false, methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], exposedHeaders: ['x-customer-session'] }),
@@ -214,11 +247,14 @@ const cancelLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisi
 // así que aquí sólo va un techo por IP, el mismo de `/contact`.
 const checkInLimit = rateLimit({ windowMs: 60_000, max: 120, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // Entrar con código (founder, 16-nov, «A: subir a 30»): alumnas SIN sesión llegan juntas por el WiFi del estudio, o sea por
-// UNA IP. Pedir el código iba en `writeLimit` (5 por minuto por IP) y verificarlo + crear la ficha en `authLimit` (10, compartido
+// UNA IP. Pedir el código iba en `writeLimit` (5 por minuto por IP) y verificarlo + crear la ficha en `authLimit` (10, entonces compartido
 // con Google): la sexta del minuto se frenaba. Topes propios por IP: 30 códigos por minuto, y 60 para verificar y crear la ficha
 // (dos pasos por persona). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
 const otpRequestLimit = rateLimit({ windowMs: 60_000, max: 30, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
+// Entrar con Google (hz:fdfb76ce:D1): con los 10 de `authLimit`, la clienta 11 del WiFi no entraba a comprar. Cupo propio, para no quitarle
+// lugar a quien entra con código.
+const googleLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
 // mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
 // no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
@@ -235,6 +271,85 @@ const reservaLimit = rateLimit({
     message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
   },
 })
+// Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. `pagoReadLimit`, `pagoLimit` y `estadoDelPagoLimit` sólo paran
+// una avalancha: llevan el doble de lo que hacen 25 personas en un minuto.
+const muchoMovimiento = {
+  success: false,
+  code: 'RATE_LIMIT_EXCEEDED',
+  message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
+}
+// Mover la cita (hz:fdfb76ce:D1): apartar la hora nueva y confirmar. Cupo propio, con holgura para 25 personas que cambian de opinión: en el
+// de reservar, quien ya había apartado se podía quedar sin confirmar. Lo que lee la página para reservar o mover (horarios, cotización y la
+// reserva; unas 5 lecturas por persona, y una más por cada fecha que mira) sale de su propio cupo, como `portalReadLimit`.
+const cambioLimit = rateLimit({
+  windowMs: 60_000,
+  max: 120,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+const reservaReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// Abrir la liga.
+const pagoReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// Preparar el pago (la página lo repite con cada dígito del importe y de la propina: hasta 12 por persona), pagar y pedir el recibo.
+// También comprar un paquete de clases (hz:fdfb76ce:D1): sólo abre la página de Stripe, y la tarjeta va directo con ellos.
+const pagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 600,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// «¿Cómo va mi pago?»: la página pregunta cada 2 s, hasta 30 veces. Aparte, para que quien espera su SPEI no le quite a otro el abrir su liga.
+const estadoDelPagoLimit = rateLimit({
+  windowMs: 60_000,
+  max: 1800,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+// 🔴 Quien prueba tarjetas robadas: en las rutas donde viaja una tarjeta cuenta SÓLO lo que no se cobró, con un cupo para todas. 50 en 10
+// minutos son los mismos 5 por minuto de `writeLimit`. Un pago bueno ocupa un lugar mientras el banco contesta y luego lo regresa; lo que este
+// mismo tope frenó también, para no alargarle el castigo a toda la red. Mercado Pago contesta 201 aunque el banco diga que no: el controlador lo
+// marca en `sinCobrar`. SPEI y OXXO no llevan tarjeta. Con Stripe la tarjeta no pasa por aquí: la frena Stripe.
+const tarjetasSinCobrarLimit = rateLimit({
+  windowMs: 10 * 60_000,
+  max: 50,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => (res.statusCode < 400 && !res.locals.sinCobrar) || res.statusCode === 429,
+  skip: req => /\/mp-pay\/?$/i.test(req.path) && !req.body?.token && ['oxxo', 'clabe'].includes(req.body?.paymentMethodId),
+  message: { ...muchoMovimiento, message: 'Demasiados intentos sin cobrarse. Espera unos minutos y vuelve a intentar.' },
+})
+// Cada recibo manda un WhatsApp o un correo a donde diga quien pagó: el tope es por PAGO, para que uno solo no sirva para mandar muchos.
+const reciboLimit = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  keyGenerator: req => req.body.sessionId,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ...muchoMovimiento, message: 'Ya pediste varios recibos de este pago. Espera un minuto y vuelve a intentar.' },
+})
 const authLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // El actualizador del POS: cada aparato pregunta al abrir y al volver la red; 120 por minuto por visitante.
 const posAppVersionLimit = rateLimit({
@@ -248,6 +363,9 @@ const posAppVersionLimit = rateLimit({
 // muchísimas visitas comparten pocas IPs de salida. Con `readLimit` (60/min) el destino del
 // CTA pagado se apagaría solo en cuanto el anuncio funcionara — el peor momento posible.
 const offerReadLimit = rateLimit({ windowMs: 60_000, max: 600, standardHeaders: true, legacyHeaders: false })
+
+// Google Ads recoge aquí cada día los primeros cobros (hz:9401be1e:D1). Con usuario y contraseña; el límite frena quien adivine.
+router.get('/conversiones/google-ads.csv', readLimit, descargarCobrosParaGoogleAds)
 
 router.get('/feature-catalog', offerReadLimit, validateRequest(z.object({ query: featureCatalogQuery })), getFeatureCatalog)
 router.get('/pos-app-version', posAppVersionLimit, validateRequest(publicPosAppVersionQuerySchema), getPosAppVersion)
@@ -331,7 +449,7 @@ router.get(
 
 router.get(
   '/venues/:venueSlug/availability',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, query: getAvailabilityQuerySchema })),
   reservationPublicController.getAvailability,
@@ -354,7 +472,7 @@ router.post(
 // hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, calculado por el SERVIDOR (la página sólo lo enseña). Sólo lee.
 router.post(
   '/venues/:venueSlug/reservations/quote',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: publicQuoteAppointmentBodySchema })),
   reservationPublicController.quoteAppointment,
@@ -390,7 +508,7 @@ router.delete(
 
 router.get(
   '/venues/:venueSlug/reservations/:cancelSecret',
-  readLimit,
+  reservaReadLimit,
   validateRequest(z.object({ params: publicReservationParamsSchema })),
   reservationPublicController.getReservation,
 )
@@ -415,14 +533,14 @@ router.post(
 // but kept together for readability.
 router.get(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule/availability',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicReservationParamsSchema, query: rescheduleAvailabilityQuerySchema })),
   reservationPublicController.getRescheduleAvailability,
 )
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule/hold',
-  writeLimit,
+  cambioLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: rescheduleHoldBodySchema })),
   reservationPublicController.createRescheduleHold,
@@ -431,7 +549,7 @@ router.post(
 // rechazar un Authorization presente pero inválido/ajeno (nunca degradar a invitado en silencio).
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule',
-  cancelLimit, // same rate envelope — destructive-ish public mutation
+  cambioLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -467,7 +585,7 @@ router.get(
 // Sin header sigue siendo checkout de invitado.
 router.post(
   '/venues/:venueSlug/credit-packs/:packId/checkout',
-  writeLimit,
+  pagoLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -639,23 +757,34 @@ router.post(
 )
 router.post(
   '/venues/:venueSlug/auth/google',
-  authLimit,
+  googleLimit,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: googleSessionSchema })),
   otpAuthController.entrarConGoogle,
 )
 
 // ---- Public Payment Link Routes (unauthenticated) ----
 
-router.get('/payment-links/:shortCode', readLimit, validateRequest(publicShortCodeSchema), paymentLinkPublicController.resolvePaymentLink)
+router.get(
+  '/payment-links/:shortCode',
+  pagoReadLimit,
+  validateRequest(publicShortCodeSchema),
+  paymentLinkPublicController.resolvePaymentLink,
+)
 
-router.post('/payment-links/:shortCode/checkout', writeLimit, validateRequest(plCheckoutSchema), paymentLinkPublicController.createCheckout)
+router.post(
+  '/payment-links/:shortCode/checkout',
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  validateRequest(plCheckoutSchema),
+  paymentLinkPublicController.createCheckout,
+)
 
 // Stripe Connect hosted-checkout flow. Returns a redirect URL the public
 // checkout site sends the customer to — application_fee_amount (Avoqado's
 // margin) is automatically applied based on the merchant's platformFeeBps.
 router.post(
   '/payment-links/:shortCode/stripe-checkout',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicStripeCheckoutSchema),
   paymentLinkPublicController.createStripeCheckout,
 )
@@ -664,7 +793,7 @@ router.post(
 // via embedded Stripe Elements. Returns clientSecret to confirm on the frontend.
 router.post(
   '/payment-links/:shortCode/payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicStripePaymentIntentSchema),
   paymentLinkPublicController.createStripePaymentIntent,
 )
@@ -672,37 +801,57 @@ router.post(
 // Mercado Pago Bricks (inline) flow — customer stays on pay.avoqado.io and pays
 // via embedded MP Brick (analog of Stripe Elements). Returns publicKey +
 // sessionId so the frontend SDK can initialize and tokenize the card in-iframe.
-router.post('/payment-links/:shortCode/mp-payment-intent', writeLimit, paymentLinkPublicController.createMercadoPagoPaymentIntent)
+router.post('/payment-links/:shortCode/mp-payment-intent', pagoLimit, paymentLinkPublicController.createMercadoPagoPaymentIntent)
+
+// hz:3e3883b6:D5: si la revisión no pasa, el pago ni salió. Se dice con el código que la página entiende, para que deje corregirlo.
+const datosDelPagoConMp = (schema: Parameters<typeof validateRequest>[0]): RequestHandler => {
+  const validar = validateRequest(schema)
+  return (req, res, next) =>
+    void validar(req, res, error => {
+      if (!(error instanceof BadRequestError)) return next(error)
+      const motivo = error.message.replace('Error de validación: ', '')
+      next(new BadRequestError(`${motivo}. No se te cobró: revísalo e inténtalo otra vez.`, 'PAYMENT_DATA_REJECTED'))
+    })
+}
 
 // Brick onSubmit callback — receives the tokenized card from the Brick frontend
 // and creates the MP payment with application_fee on the seller's account.
 router.post(
   '/payment-links/:shortCode/mp-pay',
-  writeLimit,
-  validateRequest(paymentLinkMpPaySchema),
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  datosDelPagoConMp(paymentLinkMpPaySchema),
   paymentLinkPublicController.executeMercadoPagoPayment,
 )
 
-router.post('/payment-links/:shortCode/charge', writeLimit, validateRequest(publicChargeSchema), paymentLinkPublicController.completeCharge)
+router.post(
+  '/payment-links/:shortCode/charge',
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  validateRequest(publicChargeSchema),
+  paymentLinkPublicController.completeCharge,
+)
 
 router.get(
   '/payment-links/:shortCode/session/:sessionId',
-  readLimit,
+  estadoDelPagoLimit,
   validateRequest(publicSessionSchema),
   paymentLinkPublicController.getSessionStatus,
 )
 
 router.post(
   '/payment-links/:shortCode/send-receipt-whatsapp',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicSendReceiptWhatsappSchema),
+  reciboLimit,
   paymentLinkPublicController.sendReceiptWhatsapp,
 )
 
 router.post(
   '/payment-links/:shortCode/send-receipt-email',
-  writeLimit,
+  pagoLimit,
   validateRequest(publicSendReceiptEmailSchema),
+  reciboLimit,
   paymentLinkPublicController.sendReceiptEmail,
 )
 
@@ -710,7 +859,12 @@ router.post(
 // Powers the embeddable checkout widget. Charges go directly to a venue's
 // connected processor with a host/customer-provided amount — no payment link.
 
-router.get('/venues/:venueSlug/checkout-info', readLimit, validateRequest(venueCheckoutInfoSchema), venueCheckoutController.getCheckoutInfo)
+router.get(
+  '/venues/:venueSlug/checkout-info',
+  pagoReadLimit,
+  validateRequest(venueCheckoutInfoSchema),
+  venueCheckoutController.getCheckoutInfo,
+)
 
 // ==========================================
 // CREDENCIAL DE CLIENTE — Apple Wallet
@@ -750,28 +904,29 @@ router.get('/venues/:venueSlug/stamp-card', readLimit, requireWalletPlan, wallet
 
 router.post(
   '/venues/:venueSlug/checkout/payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(venueStripeIntentSchema),
   venueCheckoutController.createStripePaymentIntent,
 )
 
 router.post(
   '/venues/:venueSlug/checkout/mp-payment-intent',
-  writeLimit,
+  pagoLimit,
   validateRequest(venueMpIntentSchema),
   venueCheckoutController.createMercadoPagoPaymentIntent,
 )
 
 router.post(
   '/venues/:venueSlug/checkout/mp-pay',
-  writeLimit,
-  validateRequest(venueMpPaySchema),
+  pagoLimit,
+  tarjetasSinCobrarLimit,
+  datosDelPagoConMp(venueMpPaySchema),
   venueCheckoutController.executeMercadoPagoPayment,
 )
 
 router.get(
   '/venues/:venueSlug/checkout/session/:sessionId',
-  readLimit,
+  estadoDelPagoLimit,
   validateRequest(venueCheckoutSessionSchema),
   venueCheckoutController.getSessionStatus,
 )

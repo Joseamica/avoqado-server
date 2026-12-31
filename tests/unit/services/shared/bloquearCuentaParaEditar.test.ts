@@ -5,6 +5,12 @@ jest.mock('@/services/mobile/loyalty.mobile.service', () => ({ refundLoyaltyForO
 jest.mock('@/services/wallet/redeemStampReward.service', () => ({ refundStampRewardForOrderDiscount: jest.fn(async () => null) }))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ recalculateOrderTotals: jest.fn(async () => ({ total: 100 })) }))
 jest.mock('@/services/shared/repartoDescuentoTx', () => ({
+  filasDeLaOrden: jest.fn(async () => []),
+  laMesaDe: jest.fn(() => []),
+  filaDeLaMesa: jest.fn(() => []),
+  esCortesiaDeLaTerminal: jest.fn(() => false),
+  catalogoDe: jest.fn(() => null),
+  guardarLaMesaEnTx: jest.fn(async () => undefined),
   conservarDescuentoHistorico: jest.fn(async () => undefined),
   revertirDescuentoDelRenglon: jest.fn(async () => undefined),
 }))

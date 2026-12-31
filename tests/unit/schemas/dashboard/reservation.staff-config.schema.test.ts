@@ -83,8 +83,9 @@ describe('staff schedule schemas', () => {
   it('requires the complete schedule body and caps ProductStaff membership', () => {
     expect(replaceStaffScheduleBodySchema.parse({ weekly, exceptions: [] })).toEqual({ weekly, exceptions: [] })
     expect(replaceStaffScheduleBodySchema.safeParse({ exceptions: [] }).success).toBe(false)
-    expect(replaceProductStaffBodySchema.safeParse({ staffVenueIds: Array(100).fill('member') }).success).toBe(true)
-    expect(replaceProductStaffBodySchema.safeParse({ staffVenueIds: Array(101).fill('member') }).success).toBe(false)
+    expect(replaceProductStaffBodySchema.safeParse({ staffVenueIds: Array(500).fill('member') }).success).toBe(true)
+    expect(replaceProductStaffBodySchema.safeParse({ staffVenueIds: Array(501).fill('member') }).success).toBe(false)
+    expect(replaceProductStaffBodySchema.parse({ staffVenueIds: ['a'], expectedStaffVenueIds: ['b'] }).expectedStaffVenueIds).toEqual(['b'])
   })
 
   it('exports tenant-aware exact route parameter schemas', () => {

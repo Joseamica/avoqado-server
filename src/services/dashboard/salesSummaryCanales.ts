@@ -299,7 +299,7 @@ type FilaDeCobros = Marcas & {
   devuelto: string
   reabierto: string
   devoluciones: number
-  devoluciones_de_abono: number
+  devoluciones_sin_venta: number
 }
 
 /** La comisión de UN cobro: la misma `SQL_COMISION_DEL_COBRO` de la cabecera (costo 1:1, o la del cobro en línea de Avoqado). */
@@ -384,23 +384,25 @@ export async function computeSalesByChannel(
                 AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS comision,
              COALESCE(SUM(${sqlComisionDeTerceros('p', false)}) FILTER (WHERE p.status = 'COMPLETED'
                 AND p."tenderCommissionAmount" IS NOT NULL), 0)::text AS terceros,
-             COALESCE(SUM(p.amount + p."tipAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
-             COALESCE(SUM(COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)) FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
+             -- hz:nube0000:naa0573a: sólo la venta devuelta, como la cabecera; la propina devuelta ya baja la columna propinas.
+             COALESCE(SUM(p.amount) FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
+             COALESCE(SUM(p."reopenedAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
              (COUNT(*) FILTER (WHERE devolucion.cuenta))::int AS devoluciones,
-             (COUNT(*) FILTER (WHERE devolucion.cuenta AND p."reopenedAmount" > 0))::int AS devoluciones_de_abono
+             (COUNT(*) FILTER (WHERE devolucion.cuenta AND (p."reopenedAmount" > 0 OR p.amount = 0)))::int AS devoluciones_sin_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       ${marcasDe('o')}
       LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
-        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+        -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
+        SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
           AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
         -- Sólo los cobros que alguna métrica cuenta (Codex r2 #12): así las marcas no se calculan para intentos que no aportan nada.
-        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL OR p.type = 'REFUND')
+        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL)
       ${AGRUPAR('o')}
       `,
       venueId,
@@ -443,7 +445,7 @@ export async function computeSalesByChannel(
     acc.tenderCommissions += Number(f.terceros)
     // La cabecera: |Σ devoluciones| menos lo que sólo regresó un abono (vuelve a deberse en «Sin cobrar»).
     acc.refunds += -Number(f.devuelto) - Number(f.reabierto)
-    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_de_abono)
+    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_sin_venta)
   }
 
   const legacy = opts.legacy

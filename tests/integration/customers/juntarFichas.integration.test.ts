@@ -162,6 +162,7 @@ afterAll(async () => {
   await prisma.orderCustomer.deleteMany({ where: { order: { venueId: venues } } })
   await prisma.order.deleteMany({ where: { venueId: venues } })
   await prisma.customerTaxProfile.deleteMany({ where: { venueId: venues } })
+  await prisma.workOrder.deleteMany({ where: { venueId: venues } })
   await prisma.customer.updateMany({ where: { venueId: venues }, data: { juntadaConId: null, consumerId: null } })
   await prisma.customer.deleteMany({ where: { venueId: venues } })
   await prisma.consumer.deleteMany({ where: { email: { startsWith: `itest-jf-${RUN}` } } })
@@ -364,6 +365,27 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
     expect((await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: compra.id } })).customerId).toBe(queda.id)
     expect(await prisma.creditTransaction.count({ where: { customerId: queda.id } })).toBe(1)
     expect((await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: compra.itemBalances[0].id } })).remainingQuantity).toBe(4)
+  })
+
+  it('un encargo no frena la junta: pasa a la que queda', async () => {
+    const numero = tel()
+    const queda = await ficha({ firstName: 'Caro', phone: numero })
+    const seVa = await ficha({ phone: `+52${numero}` })
+    const encargo = await prisma.workOrder.create({
+      data: {
+        venueId: venueId!,
+        number: 1,
+        customerId: seVa.id,
+        customerName: 'Caro',
+        publicToken: `t-${RUN}`,
+        altaKey: `a-${RUN}`,
+        ivaTratamiento: 'IVA_16',
+      },
+    })
+
+    const r = await juntarFichas({ venueId: venueId!, quedaId: queda.id, seVanIds: [seVa.id] }, { motivo: MOTIVO })
+    expect(r.juntadas).toBe(true)
+    expect((await prisma.workOrder.findUniqueOrThrow({ where: { id: encargo.id } })).customerId).toBe(queda.id)
   })
 
   it('repetirlo no junta dos veces; lo que llega TARDE con el id de la que se fue cae en la que quedó, y la revisión pasa lo que un escritor viejo dejó', async () => {

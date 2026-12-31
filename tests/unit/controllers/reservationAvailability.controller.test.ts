@@ -128,6 +128,7 @@ describe('reservation availability controller boundaries', () => {
     expect(createSpy).toHaveBeenCalledWith('venue-1', createReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1')
     expect(updateSpy).toHaveBeenCalledWith('venue-1', 'reservation-1', updateReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1', {
       desdeLaApp: true,
+      citaVista: { expectedStartsAt: undefined, expectedStaffId: undefined, expectedProductIds: undefined }, // no dijo qué vio: no se compara
     })
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',
@@ -229,7 +230,7 @@ describe('reservation availability controller boundaries', () => {
       { guestName: 'Bea' },
       { writeOrigin: 'DASHBOARD', allowOverCapacity: true },
       'staff-1',
-      { desdeLaApp: true },
+      { desdeLaApp: true, citaVista: { expectedStartsAt: undefined, expectedStaffId: undefined, expectedProductIds: undefined } },
     )
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',
@@ -3663,6 +3664,7 @@ describe('reservation availability controller boundaries', () => {
           spots: [
             { id: 'A1', enabled: true },
             { id: 'A2', enabled: true },
+            { id: 'A3', enabled: true },
           ],
         },
         taken: [{ spotIds: ['A1', 'B9'] }],
@@ -3677,7 +3679,7 @@ describe('reservation availability controller boundaries', () => {
         statusCode: 409,
         code: 'SPOTS_TAKEN',
         details: { takenSpotIds: ['A1'] },
-        message: 'Los lugares A1 ya están reservados',
+        message: 'El lugar A1 ya está ocupado: elige otro.',
       })
     })
 

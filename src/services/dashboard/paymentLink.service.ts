@@ -13,7 +13,7 @@ import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
-import type { PaymentResult } from '@/services/mercado-pago/payment.service'
+import type { NoDeMercadoPago, PaymentResult } from '@/services/mercado-pago/payment.service'
 import { type CheckoutSession, PaymentLinkStatus, PaymentMethod, Prisma, type PaymentLinkStockHold } from '@prisma/client'
 import {
   BadRequestError,
@@ -44,6 +44,7 @@ import {
   reclamarCobro,
   vencerLiga,
 } from '@/services/dashboard/ligaDeUnSoloUso.service'
+import { codigoSinCobro, MOTIVOS, motivoSinCobro } from '@/services/mercado-pago/motivos'
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
@@ -56,7 +57,12 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { assertVenueOperational, assertVenueSalesEnabled, assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
+import {
+  assertVenueOperational,
+  assertVenueSalesEnabled,
+  assertVenueTakesOnlinePayments,
+  NO_RECIBE_PAGOS,
+} from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
@@ -366,12 +372,14 @@ async function totalDeItemsResueltos(
  *   descuento: es lo que la página muestra como «ya no está disponible».
  * - Abierta con un descuento que no cabe en lo escrito → 400 (nunca se cobra completo en silencio).
  * - `expectedTotal` (el total que mostró la página) distinto, en centavos → 409 con el desglose nuevo, sin cobrar.
+ * - Sólo pesos: una liga en otra moneda → 400.
  * - `minimoNeto` (pesos): con descuento efectivo, el neto solo, sin propina, debe alcanzar el mínimo del procesador.
  *   Sin descuento, cada camino valida el total exactamente como antes.
  */
 export async function cobroDeLiga(
   link: {
     venueId: string
+    currency: string
     purpose: string
     amountType: string
     amount: Prisma.Decimal | number | null
@@ -388,6 +396,9 @@ export async function cobroDeLiga(
   total: number
   fotoParaSesion: { foto: DescuentoDeLiga; descuento: number; base: number } | null
 }> {
+  // hz:37752219:D8: ya no se crean, pero una vieja en dólares se cobraba por el mismo número en pesos.
+  if (link.currency !== 'MXN')
+    throw new BadRequestError('Esta liga no está en pesos y no se puede pagar. Pídele al negocio una liga nueva.')
   const esPaquete = link.purpose === 'ITEM' && link.items.length > 0
   let base: number
   if (esPaquete) {
@@ -4172,6 +4183,26 @@ async function reciboParaElCliente(payment: { id: string; receiptUrl: string | n
 }
 
 /**
+ * Lo que ve quien acaba de pagar: su recibo y su tarjeta (sólo los últimos 4), en una liga y en la página de cobro del negocio
+ * (hz:3e3883b6:D6). Antes de COMPLETED, `null`: no se enseña la tarjeta de un cobro que sigue en camino.
+ */
+export async function pagoParaElCliente(session: Pick<CheckoutSession, 'sessionId' | 'paymentId' | 'status'>) {
+  if (session.status !== 'COMPLETED') return null
+  const p = await prisma.payment.findFirst({
+    where: pagoDeLaSesion(session),
+    select: { id: true, receiptUrl: true, cardBrand: true, maskedPan: true },
+    orderBy: { createdAt: 'desc' },
+  })
+  return (
+    p && {
+      receiptUrl: await reciboParaElCliente(p),
+      cardBrand: p.cardBrand,
+      last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
+    }
+  )
+}
+
+/**
  * Gets the status of a checkout session (for polling after 3DS)
  */
 export async function getSessionStatus(shortCode: string, sessionId: string) {
@@ -4201,29 +4232,6 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     throw new BadRequestError('Sesión no pertenece a esta liga de pago')
   }
 
-  // After completion, look up the Payment that finalize created — gives the
-  // customer-checkout success page the data it needs for the "Ver recibo"
-  // link + the masked card line ("Visa •••• 4242"). We don't expose it
-  // before status === COMPLETED to avoid leaking partial card details from
-  // an in-flight charge.
-  let payment: { receiptUrl: string | null; cardBrand: string | null; last4: string | null } | null = null
-  if (session.status === 'COMPLETED') {
-    const p = await prisma.payment.findFirst({
-      where: pagoDeLaSesion(session),
-      select: { id: true, receiptUrl: true, cardBrand: true, maskedPan: true },
-      orderBy: { createdAt: 'desc' },
-    })
-    if (p) {
-      payment = {
-        receiptUrl: await reciboParaElCliente(p),
-        cardBrand: p.cardBrand,
-        // maskedPan is stored as ************4242 — extract the last 4 for
-        // the UI so the customer-facing page doesn't have to parse it.
-        last4: p.maskedPan ? p.maskedPan.replace(/^[*]+/, '').slice(-4) : null,
-      }
-    }
-  }
-
   return {
     sessionId: session.sessionId,
     status: session.status,
@@ -4231,8 +4239,9 @@ export async function getSessionStatus(shortCode: string, sessionId: string) {
     currency: session.currency,
     completedAt: session.completedAt,
     errorMessage: session.errorMessage,
+    errorCode: codigoSinCobro(session),
     redirectUrl: session.paymentLink?.redirectUrl,
-    payment,
+    payment: await pagoParaElCliente(session),
     mpPaymentId: fichaPorPagar(session),
     variant: await tallaDeLaSesion(session),
   }
@@ -4747,10 +4756,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(shortCode: string,
     },
   })
   if (!session) throw new NotFoundError('Sesión de pago no encontrada')
-  // CHARGING: se perdió la respuesta de su envío. El mismo se puede repetir: lleva la misma llave y MP devuelve el mismo cobro.
-  if (session.status !== 'PENDING' && session.status !== 'CHARGING') {
-    throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
-  }
+  exigirQueSePuedaRepetir(session)
   if (session.paymentLink?.shortCode !== shortCode) {
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
@@ -4775,9 +4781,27 @@ export type PagoDeMercadoPago = {
   }
 }
 
+/** Lo que lee el cliente cuando MP dijo que no y consta que no se cobró. 401 y 403 son de la cuenta del negocio: él no los puede corregir. */
+function porQueNoLoAcepto({ mpStatus = 0, mpCausas = [] }: NoDeMercadoPago): string {
+  if ([401, 403].includes(mpStatus)) return NO_RECIBE_PAGOS
+  return mpCausas.some(causa => ['4050', '4051'].includes(causa)) ? MOTIVOS.correo : MOTIVOS.datos
+}
+
+/**
+ * ¿Este intento se puede mandar, o repetir porque al cliente se le perdió la respuesta? En CHARGING sí: el mismo envío lleva la misma llave y
+ * MP devuelve el mismo cobro. Uno que terminó sin cobrar repite su motivo (`errorMessage`), y con número de MP se contesta cómo quedó: no sale
+ * otro. Uno cancelado por otra razón no asegura nada (hz:3e3883b6:D5).
+ */
+export function exigirQueSePuedaRepetir(session: Pick<CheckoutSession, 'status' | 'mpPaymentId' | 'errorMessage'>): void {
+  const sinCobro = codigoSinCobro(session)
+  if (sinCobro) throw new BadRequestError(session.errorMessage!, sinCobro)
+  if (session.status === 'PENDING' || session.status === 'CHARGING' || session.mpPaymentId) return
+  throw new BadRequestError(`Esta sesión ya fue procesada (status=${session.status})`)
+}
+
 /**
  * El envío a Mercado Pago, el mismo para una liga y para la página de cobro del negocio (hz:3e3883b6:D4). Quien llama ya comprobó que la
- * sesión es suya, sigue PENDING o CHARGING y usa Mercado Pago. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
+ * sesión es suya, que usa Mercado Pago y `exigirQueSePuedaRepetir`. 🔴 No hagas otra copia: sin el plazo que guarda `reclamarCobro` nadie busca
  * el pago cuya respuesta se pierde, y no nace su caso.
  */
 export async function enviarCobroDeMercadoPago(
@@ -4791,13 +4815,33 @@ export async function enviarCobroDeMercadoPago(
   const { escribirDesenlaceDeMercadoPago } = await import('@/services/mercado-pago/payment-flow.service')
   const { sessionId } = session
 
+  // Ya terminó: se contesta con lo guardado, sin depender de que MP conteste ni de que el negocio siga conectado. Si a un cobro le faltó
+  // guardar su venta, la hace el repaso.
+  const comoQuedo = ({ COMPLETED: 'approved', CANCELLED: 'cancelled', FAILED: 'refunded' } as Record<string, string>)[session.status]
+  if (session.mpPaymentId && comoQuedo)
+    return { paymentId: Number(session.mpPaymentId), status: comoQuedo, statusDetail: undefined, threeDsRedirectUrl: undefined }
+
   // Negocio suspendido o canal desactivado: no sale ningún envío (preguntar por uno que MP ya tiene no cobra). Va antes que todo: así la
   // página sabe que su primer envío no se cobró. 🔴 Su texto lo lee también quien ya mandó el suyo y no sabe si entró: nunca lo invites a
   // empezar otro pago. La página distingue los dos casos; aquí no se adivina (hz:3e3883b6:D4, direccion.md).
   if (!session.mpPaymentId) await assertVenueTakesOnlinePayments(venueId, session.ecommerceMerchantId, siElCanalEstaApagado)
 
+  // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
+  const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
+
+  // Consta que no cobró. 🔴 Por eso se cierra: MP no recuerda su 4xx (medido el 30-dic) y un envío atrasado con la misma llave todavía podría
+  // cobrar después de que la página abra OTRO intento. Si alguien más ya la tomó, no se cierra ni se dice.
+  const cerrar = async (como: { status: CheckoutSession['status']; updatedAt?: Date }, motivo: string) => {
+    const { count } = await prisma.checkoutSession.updateMany({
+      where: { id: session.id, mpPaymentId: null, ...como },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), chargeReviewAt: null, errorMessage: motivo },
+    })
+    if (count > 0) throw new BadRequestError(motivo, codigoSinCobro({ status: 'CANCELLED', errorMessage: motivo })!)
+  }
+
   const creds = await loadCredentials(session.ecommerceMerchantId)
   if (!creds) {
+    if (!pudoCobrar && !session.mpPaymentId) await cerrar({ status: 'PENDING' }, NO_RECIBE_PAGOS)
     throw new BadRequestError('Credenciales de Mercado Pago no disponibles')
   }
 
@@ -4817,8 +4861,6 @@ export async function enviarCobroDeMercadoPago(
   }
 
   const mandar = async () => {
-    // CHARGING, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
-    const pudoCobrar = session.status === 'CHARGING' || !cuentaDeMp(session.metadata)
     const marca = await reclamarCobro(session, { cuenta: creds.mpUserId, pudoCobrar })
     return createPayment({
       accessToken: creds.accessToken,
@@ -4837,13 +4879,10 @@ export async function enviarCobroDeMercadoPago(
       payerIdentificationNumber: input.payer.identification?.number,
       idempotencyKey: sessionId,
     }).catch(async error => {
-      // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y se puede volver a pagar. Sin
-      // respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
+      // Sin respuesta, con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
       if (!pudoCobrar && mpDijoQueNo(error)) {
-        await prisma.checkoutSession.updateMany({
-          where: { id: session.id, status: 'CHARGING', updatedAt: marca },
-          data: { status: 'PENDING', chargeReviewAt: null },
-        })
+        logger.warn('Mercado Pago no aceptó un pago', { sessionId, error: String(error) })
+        await cerrar({ status: 'CHARGING', updatedAt: marca }, porQueNoLoAcepto(error)) // misma `marca`: ningún reintento va en camino
       }
       throw error
     })
@@ -4856,7 +4895,12 @@ export async function enviarCobroDeMercadoPago(
   const optimisticStatus = mpToCheckoutStatus(payment.status)
 
   // CAS: si el aviso de MP ya marcó COMPLETED mientras esperábamos esta respuesta, un «pendiente» viejo no lo baja.
-  await escribirDesenlaceDeMercadoPago({ sessionDbId: session.id, mpPaymentId: String(payment.id), status: optimisticStatus })
+  await escribirDesenlaceDeMercadoPago({
+    sessionDbId: session.id,
+    mpPaymentId: String(payment.id),
+    status: optimisticStatus,
+    motivo: motivoSinCobro(payment),
+  })
 
   // Record the Payment + Order now if the charge is already approved. The MP
   // IPN webhook does the same on its authoritative callback — both are

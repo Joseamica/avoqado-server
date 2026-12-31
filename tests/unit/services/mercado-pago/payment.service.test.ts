@@ -410,6 +410,10 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     [undefined, false],
   ])('mpDijoQueNo(%s) = %s', (mpStatus, esperado) => expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus }))).toBe(esperado))
 
+  it.each(['2004', '2007', '3005'])('🔴 mpDijoQueNo: un 400 con la causa %s (falla de MP o un pago en otro estado) no es un no', causa =>
+    expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus: 400, mpCausas: [causa] }))).toBe(false),
+  )
+
   // Medido el 29-dic en el ambiente de prueba de MP: con la respuesta cortada, el mismo envío contesta 423 mientras el primero sigue en
   // camino y, un segundo después, 200 con el MISMO cobro.
   describe('repite el mismo envío con la misma llave', () => {
@@ -441,6 +445,22 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
       expect(nock.isDone()).toBe(true)
       expect(cuerpos[2]).toEqual(cuerpos[0])
     }, 10_000)
+
+    it('🔴 MP no pudo hablar con el banco (400, causa 2004): repite el mismo envío, como pide, y sale el cobro', async () => {
+      crear().reply(400, { message: 'x', cause: [{ code: 2004, description: 'POST to Gateway Transactions API fail' }] })
+      crear().reply(200, { id: 79, status: 'approved' })
+      await expect(createPayment(envio)).resolves.toMatchObject({ id: 79 })
+    }, 10_000)
+
+    it.each([
+      ['una lista, como en el ambiente de prueba', [{ code: 4050, description: 'payer.email must be a valid email' }], ['4050']],
+      ['un solo objeto', { code: 3003 }, ['3003']],
+      ['un texto', 'x', []],
+      ['nada', undefined, []],
+    ])('dice las causas de su «no» cuando vienen en %s', async (_como, cause, mpCausas) => {
+      crear().reply(400, { message: 'x', cause })
+      await expect(createPayment(envio)).rejects.toMatchObject({ mpStatus: 400, mpCausas })
+    })
 
     it('un «no» firme al primer envío no se repite', async () => {
       crear().reply(400, { message: 'Card Token not found' })
