@@ -29,7 +29,7 @@ export const WHERE_NO_ES_AJUSTE_DE_LA_APP = {
 } satisfies Prisma.PaymentWhereInput
 
 /** La gemela en SQL; `p` es el alias del cobro. Texto de confianza (código propio), nunca entrada de usuario. */
-export function sqlNoEsAjusteDeLaApp(p: 'p' | '"Payment"'): Prisma.Sql {
+export function sqlNoEsAjusteDeLaApp(p: 'p' | 'r' | '"Payment"'): Prisma.Sql {
   return Prisma.raw(`${p}."processorData"->>'provenance' IS DISTINCT FROM 'PROVIDER_ADJUSTMENT'`)
 }
 
