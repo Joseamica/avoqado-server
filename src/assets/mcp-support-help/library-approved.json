@@ -1188,7 +1188,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/factura-global-de-lo-que-nadie-facturo": {
-      "sha256": "1d2b1e7bd11237445ec503d2bc50e317ec28ac35aceda9b1b0890c33f3b40155",
+      "sha256": "00af499469c98b2db64c99e27dd97f34c678ae10dcd4683546501d624640cd76",
       "requiredPermissions": [
         "cfdi:configure"
       ],

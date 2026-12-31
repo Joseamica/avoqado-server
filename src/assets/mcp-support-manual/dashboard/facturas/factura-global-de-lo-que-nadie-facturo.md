@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 browserTested: 2026-12-31
 sourceRepo: avoqado-web-dashboard
-sourceRef: d7d3d66de212479ff5a4296d4b4f3c02ec08b192
+sourceRef: e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c
 keywords:
   - factura global
   - factura a público en general
