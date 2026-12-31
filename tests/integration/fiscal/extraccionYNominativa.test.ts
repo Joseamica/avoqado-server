@@ -1020,6 +1020,20 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
     expect(payload.items).toEqual((r.cfdi.entrada as any).params.items)
   })
 
+  it('hz:d3f83370:D1 · la sustituta de una factura sellada ANTES de llevar el ticket sí lo lleva en su PDF', async () => {
+    const t = await venta([{ productId: p16, precio: 58 }])
+    await laGlobal()
+    const r = await issue(t.id)
+    const antes = { ...(r.cfdi.entrada as any).params }
+    delete antes.ticket
+    await prisma.cfdi.update({ where: { id: r.cfdi.id }, data: { entrada: { ...(r.cfdi.entrada as any), params: antes } } })
+    provider.cancelInvoice.mockResolvedValue({ status: 'canceled', cancelledAt: new Date() })
+    expect((await replaceCfdi({ cfdiId: r.cfdi.id, sandbox: true, expectedVenueId: venueId })).status).toBe('REPLACED')
+    const [payload] = provider.createInvoice.mock.calls.at(-1)!
+    const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: t.id }, select: { orderNumber: true } })
+    expect(payload.ticket).toBe(orderNumber.slice(-6))
+  })
+
   // ─── Tarea 5: un ticket extraído nunca vuelve a otra global (con extracciones REALES; `cfdiGlobal.service.ts` no cambia, Codex C3-15) ───────────
   const periodoMayo = closedPeriodFor('MENSUAL', NOW)
   const emisorGlobal = () => prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: fiscalEmisorId } })

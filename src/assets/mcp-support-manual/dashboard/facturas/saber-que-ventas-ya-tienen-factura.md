@@ -17,6 +17,7 @@ keywords:
   - qué ticket ya fue facturado
   - lista de ventas facturadas
   - de qué ticket es la factura
+  - el PDF de la factura no dice el ticket
   - número de ticket de la factura
   - mi contador hace la factura global
   - tickets facturados en excel
@@ -44,4 +45,4 @@ Necesitas ver facturas y ver ventas en tu puesto.
 - Si *Factura del cliente* no sale al exportar, tu puesto no puede ver facturas o tu negocio no tiene facturación.
 - Si «No encontramos facturas» con un ticket, busca por el nombre o el RFC del cliente: un ticket impreso sin internet puede traer otro número.
 - *Exportar* en *Facturas* baja las facturas del filtro con su ticket, su folio fiscal (UUID), subtotal, impuestos y total.
-- El PDF y el XML de la factura no traen el número de ticket.
+- El PDF de la factura de una venta dice *Ticket #* con su número; el XML no. La factura global, las notas de crédito y las facturas que ya estaban emitidas tampoco lo dicen.

@@ -62,6 +62,8 @@ export interface AvoqadoSaleInput {
   serie?: string
   idempotencyKey: string
   items: AvoqadoSaleItemInput[]
+  /** Folio de la venta, para que el PDF diga de qué ticket es (hz:d3f83370:D1). */
+  orderNumber?: string | null
 }
 
 function resolveItem(it: AvoqadoSaleItemInput, venueType: VenueType): CfdiItemInput {
@@ -93,6 +95,13 @@ function resolveItem(it: AvoqadoSaleItemInput, venueType: VenueType): CfdiItemIn
   }
 }
 
+/**
+ * El «Ticket #» de la factura: las últimas 6 del folio, la misma regla que la lista y el Excel de Facturas del panel. Se cortan por
+ * carácter: medio emoji no entra en el JSON de la entrada y la venta no se podría facturar.
+ */
+export const ticketDeLaFactura = (orderNumber?: string | null) =>
+  orderNumber ? { ticket: Array.from(orderNumber).slice(-6).join('') } : {}
+
 /** Pure: Avoqado sale → connector CreateInvoiceParams. Tip is intentionally dropped (D2). */
 export function buildCreateInvoiceParams(input: AvoqadoSaleInput): CreateInvoiceParams {
   return {
@@ -102,6 +111,7 @@ export function buildCreateInvoiceParams(input: AvoqadoSaleInput): CreateInvoice
     metodoPago: input.metodoPago,
     serie: input.serie,
     idempotencyKey: input.idempotencyKey,
+    ...ticketDeLaFactura(input.orderNumber),
   }
 }
 

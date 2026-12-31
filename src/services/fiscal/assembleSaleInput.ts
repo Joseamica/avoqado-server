@@ -38,6 +38,7 @@ export function clavesDelPaquete(it: { product?: unknown; creditPackSnapshot?: u
 
 export interface LoadedOrderForCfdi {
   venueType: VenueType
+  orderNumber?: string | null
   tipAmount: Prisma.Decimal
   items: LoadedOrderItemForCfdi[]
   /**
@@ -120,5 +121,6 @@ export function assembleSaleInput(order: LoadedOrderForCfdi, opts: AssembleOptio
     serie: opts.serie,
     idempotencyKey: opts.idempotencyKey,
     items,
+    orderNumber: order.orderNumber,
   }
 }
