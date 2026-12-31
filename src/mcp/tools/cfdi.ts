@@ -1078,7 +1078,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         const cerroAntes = !!emisor.globalDesde && Date.parse(vista.periodo.hasta) <= emisor.globalDesde.getTime()
         const irreversible = `Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.${
           cerroAntes
-            ? ' Ojo: ese periodo cerró antes de que prendieras tu factura global o cambiaras qué ventas entran. Si tu contador ya facturó esas ventas, no la timbres.'
+            ? ' Ojo: ese periodo cerró antes de que prendieras tu factura global, cambiaras qué ventas entran o renovaras tu sello. Si tu contador ya facturó esas ventas, no la timbres.'
             : ''
         }`
         const seToman = ninguna

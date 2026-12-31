@@ -1722,7 +1722,7 @@ export async function estaApagadaLaGlobal(
 const cerroAntesDePrenderla = (emisor: Pick<GlobalEmisor, 'globalDesde'>, period: ClosedPeriod): boolean =>
   !!emisor.globalDesde && period.periodEnd.getTime() <= emisor.globalDesde.getTime()
 export const MOTIVO_CERRO_ANTES_DE_PRENDERLA =
-  'Este periodo cerró antes de que prendieras tu factura global o cambiaras qué ventas entran, así que no sale sola. Si tu contador ya facturó esas ventas, no la emitas; si nadie lo ha hecho, emítela.'
+  'Este periodo cerró antes de que prendieras tu factura global, cambiaras qué ventas entran o renovaras tu sello, así que no sale sola. Si tu contador ya facturó esas ventas, no la emitas; si nadie lo ha hecho, emítela.'
 
 /**
  * De un periodo que cerró antes de `globalDesde` el trabajo sólo termina lo que ya se envió: recapturar una rechazada (o una que nunca salió)
@@ -1743,7 +1743,7 @@ const empezoEnMesCerrado = (emisor: Pick<GlobalEmisor, 'globalDesde' | 'globalPe
   const desde = emisor.globalDesde
   return emisor.globalPeriodicity === 'SEMANAL' && !!desde && desde >= enCurso.periodStart && mes(desde) !== mes(enCurso.periodStart)
 }
-const YA_NO_SE_REINTENTA = 'Ya no se reintenta sola, porque después cambiaste qué ventas entran a tu factura global.'
+const YA_NO_SE_REINTENTA = 'Ya no se reintenta sola, porque después cambiaste qué ventas entran a tu factura global o renovaste tu sello.'
 /** Lo que falta por corregir (si se sabe) y, detrás, que ya no sale sola. Un aviso «lo reintentaremos» de antes ya no es cierto: no se repite. */
 const conAvisoDeQueNoSale = (lastError: string | null | undefined, queHacer: string): string =>
   [lastError && lastError.trim().replace(/[^.!?]$/, '$&.'), YA_NO_SE_REINTENTA, queHacer].filter(Boolean).join(' ')
