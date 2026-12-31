@@ -2002,6 +2002,8 @@ model VenueRolePermission {
   fabricaConContacto Boolean @default(false)
   /// Lo mismo para «Ver costos y márgenes», que se separó después: van aparte porque un negocio creado entre los dos cambios nunca tuvo lo primero.
   fabricaConCostos   Boolean @default(false)
+  /// Lo mismo para «Ver todas las ventas en Inicio» (`analytics:read`), que dejará de venir de fábrica en los puestos de piso.
+  fabricaConVentas   Boolean @default(false)
 
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
