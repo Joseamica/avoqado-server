@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd",
+  "sourceRef": "081767f95cd4d47eb80de9bb03db78e44065de6f",
   "version": "sin publicar; sale en la siguiente a la 2.25.1",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 482,
+      "linea": 483,
       "cita": "Text(\"Abrir caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 399,
+      "linea": 400,
       "cita": "Text(\"Cerrar caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
@@ -55,43 +55,43 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 514,
+      "linea": 519,
       "cita": "text = \"Contar efectivo\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 536,
+      "linea": 541,
       "cita": "label = { Text(\"Efectivo total contado\") }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 600,
+      "linea": 605,
       "cita": "is CashCountParseResult.Success -> \"Incluye el fondo inicial\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 562,
+      "linea": 567,
       "cita": "text = \"Cerrar y conciliar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 574,
+      "linea": 579,
       "cita": "text = \"Cerrar sin conteo\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 505,
+      "linea": 510,
       "cita": "Text(\"Sí, cerrar sin conteo\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt",
-      "linea": 419,
+      "linea": 421,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -141,7 +141,7 @@
     {
       "afirmacion": "Abrir y cerrar se guardan primero en la terminal y la sincronización los envía después",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 300
+      "linea": 305
     },
     {
       "afirmacion": "Sin internet y sin caja, la franja de Inicio invita a abrirla",
@@ -156,7 +156,7 @@
     {
       "afirmacion": "Sin conexión, «Abrir caja» sale a los 5 s aunque Avoqado no conteste",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt",
-      "linea": 1273
+      "linea": 1271
     }
   ],
   "rutas": [
@@ -173,7 +173,7 @@
     {
       "ruta": "El cierre local no trae totales (financialTotalsKnown = false)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 1568
+      "linea": 1573
     },
     {
       "ruta": "Problema: «Caja pendiente de revisión»",
@@ -188,12 +188,12 @@
     {
       "ruta": "Problema: «Cierre guardado en este aparato»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 523
+      "linea": 524
     },
     {
       "ruta": "Problema: «Pendiente de confirmación. No es un corte definitivo.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 524
+      "linea": 525
     },
     {
       "ruta": "Problema: «Ya lo vi — liberar el cierre», sólo con permiso de cerrar la caja",
@@ -218,27 +218,52 @@
     {
       "ruta": "Problema: «Para cerrarla, un gerente pone su PIN» (sin la casilla, el botón se ve y pide el PIN)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 404
+      "linea": 405
     },
     {
       "ruta": "Cerrar caja sin la casilla pide el PIN de un gerente para ESA caja",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt",
-      "linea": 1263
+      "linea": 1261
     },
     {
       "ruta": "Problema: «Tu puesto no puede cerrar la caja. Pide a un gerente…» (PIN apagado)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt",
-      "linea": 1264
+      "linea": 1262
     },
     {
       "ruta": "Problema: «La caja cambió. Vuelve a abrir Caja.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 914
+      "linea": 919
     },
     {
       "ruta": "Problema: «Entró otra persona después del PIN»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 1613
+      "linea": 1618
+    },
+    {
+      "ruta": "Problema: «El servidor no aceptó la apertura de esta caja, así que no se va a subir sola…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt",
+      "linea": 116
+    },
+    {
+      "ruta": "Problema: «El servidor no aceptó el cierre de esta caja…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt",
+      "linea": 121
+    },
+    {
+      "ruta": "«Código para soporte» en «Ver detalles»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "«Cerrar caja» avisa que ese cierre no se va a enviar solo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt",
+      "linea": 119
+    },
+    {
+      "ruta": "Problema: «…por eso el PIN no alcanza» al abrir con el PIN de un gerente",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
+      "linea": 186
     }
   ],
   "aparato": {

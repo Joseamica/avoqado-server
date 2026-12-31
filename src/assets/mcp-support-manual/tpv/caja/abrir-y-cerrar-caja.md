@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 85e8709cb01645267e929f9b365c498edd2d73fd
+sourceRef: 081767f95cd4d47eb80de9bb03db78e44065de6f
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -32,6 +32,9 @@ keywords:
   - ya lo vi liberar el cierre
   - estado desconocido
   - abrir caja sin internet
+  - caja pendiente de revision
+  - el servidor no acepto la apertura
+  - apertura http
 ---
 
 ## Antes de empezar
@@ -51,7 +54,9 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 
 ## Problemas frecuentes
 
-- «Caja pendiente de revisión»: toca *Revisar registros pendientes*.
+- «Caja pendiente de revisión» con «El servidor no aceptó la apertura de esta caja» (en la 2.25.1 y anteriores sale «Apertura» con un código): esa caja no se va a subir sola. NO repitas los cobros ni borres los datos de la app: el efectivo cobrado sigue guardado en la terminal. Toca *Ver detalles* y avisa a soporte con el «Código para soporte». Para seguir vendiendo, un cajero o gerente entra con su usuario, toca *Cerrar caja* y luego *Abrir nueva caja*; con el PIN de un gerente no se puede («El servidor no aceptó una caja de esta terminal y por eso el PIN no alcanza»).
+- «Caja pendiente de revisión» con «El servidor no aceptó el cierre de esta caja» (antes salía «Cierre» con un código): el cierre sigue guardado en la terminal, pero no se va a enviar solo. Toca *Ver detalles* y avisa a soporte con el «Código para soporte».
+- «Caja pendiente de revisión» con otro motivo: léelo y toca *Revisar registros pendientes*.
 - «Cierre pendiente» que no termina y arriba «1 reembolso rechazado» (app 2.24.2 o más nueva): toca *Ver detalles* y *Revisar registros pendientes*, y lee el motivo. El reembolso SÍ se hizo: NO lo repitas. Toca *Ya lo vi — liberar el cierre* en cada reembolso y luego *Actualizar / enviar*. Si el motivo dice «Avoqado ya abrió un caso», Avoqado ya lo está revisando con el negocio; si dice «Un gerente debe conciliarlo a mano», que el gerente guarde el *Folio* que sale ahí.
 - Si a un reembolso con «No se pudo registrar» no le sale *Ya lo vi — liberar el cierre*, tu puesto no puede cerrar la caja: que entre alguien que sí pueda. En versiones anteriores a la 2.24.2 el botón no existe: actualiza la terminal.
 - «Cierre guardado en este aparato» con «Pendiente de confirmación. No es un corte definitivo.»: el cierre todavía no se confirma; toca *Listo*.
