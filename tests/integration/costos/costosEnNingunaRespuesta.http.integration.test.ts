@@ -442,7 +442,9 @@ async function lasQueLosEnsenan(rutas: string[]) {
         estados[clave] = r.status
         datos[clave] = cuerpo
         if (r.status === 403) cuerpos[clave] = cuerpo?.code
-        for (const [nombre, patron] of APARECE) if (patron.test(texto)) ensenan.add(`${clave} · ${nombre}`)
+        // Sin las horas: un movimiento creado a las 01:20:17.530 «traía» el costo 17.53.
+        const sinHoras = texto.replace(/T\d\d:\d\d:\d\d\.\d{3}Z/g, '')
+        for (const [nombre, patron] of APARECE) if (patron.test(sinHoras)) ensenan.add(`${clave} · ${nombre}`)
       }
   return { ensenan: [...ensenan].sort(), estados, cuerpos, datos }
 }
