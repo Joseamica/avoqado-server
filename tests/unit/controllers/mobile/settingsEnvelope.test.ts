@@ -195,7 +195,7 @@ describe('/settings — la huella', () => {
 })
 
 describe('/settings — componentsStatus', () => {
-  it('todo bien: ok en los cuatro, y el bloque de la pantalla del cliente', async () => {
+  it('todo bien: ok en todos, y el bloque de la pantalla del cliente', async () => {
     const r = res()
     await getVenueTpvSettings(req('dev-1'), r, jest.fn() as NextFunction)
     expect(r.body.data.componentsStatus).toEqual({
@@ -204,6 +204,7 @@ describe('/settings — componentsStatus', () => {
       promotionsPanel: 'ok',
       customerDisplay: 'ok',
       screenLock: 'ok',
+      calendar: 'ok',
     })
     expect(r.body.data.customerDisplay).toEqual({ terminalId: 't1', ficha: { fingerprint: 'f' }, imageOrigins: ['https://x'] })
   })

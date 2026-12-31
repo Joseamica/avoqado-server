@@ -72,11 +72,14 @@ export const etiquetaDeSuLlegadaDeshecha = (reservationId: string) => `${ETIQUET
  */
 export const whereCuentaNoAnuladaPorElDeshacer = { NOT: { tags: { has: ETIQUETA_LLEGADA_DESHECHA } } }
 
+/** Con lo que empieza la marca de todo renglón que nació con una llegada. */
+export const MARCA_DE_RESERVA = 'reserva:'
+
 /**
  * hz:nube0000:na59c6c6 · Cada renglón con que nace esa cuenta lleva escrito (en `externalId`) de qué reserva es: la suya. Se va con él al
  * separar, juntar o cambiar de clase, y no se edita. Lo agregado después no la trae.
  */
-export const marcaDeLoReservado = (reservationId: string, renglon: number) => `reserva:${reservationId}:${renglon}`
+export const marcaDeLoReservado = (reservationId: string, renglon: number) => `${MARCA_DE_RESERVA}${reservationId}:${renglon}`
 /** De qué reserva nació un renglón (`null` = no nació con una llegada). */
 export const reservaDeSuMarca = (externalId: string | null) => /^reserva:([^:]+):\d+$/.exec(externalId ?? '')?.[1] ?? null
 

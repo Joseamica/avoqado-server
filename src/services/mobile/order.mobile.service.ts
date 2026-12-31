@@ -42,6 +42,7 @@ import {
   tomarReservaDeHoy,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
+import { citasYaPagadas, NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import type { AutomaticServiceChargeCapture } from './service-charge.mobile.service'
 /**
@@ -816,7 +817,14 @@ export interface OrderSummaryResponse {
   total: number
   itemCount: number
   staffName: string | null
+  /** El nombre escrito en la cuenta o el de su cliente. */
   customerName: string | null
+  /** hz:15ec4b14:D20 (aditivo): la hora de la cita que abrió la cuenta; null si no es de una cita. */
+  citaAt?: Date | null
+  /** Aditivo: esa hora es la de una clase (la caja le dice «reserva», no «cita»). */
+  citaDeClase?: true
+  /** hz:15ec4b14:D22 (aditivo): la cita que su paquete ya pagó. No hay nada que cobrar ni que cerrar. */
+  pagadaConPaquete?: true
   createdAt: Date
   /**
    * ADITIVO — el carril del reembolso (founder, 2026-08-18). Una venta devuelta
@@ -1045,6 +1053,8 @@ export interface OrderDetailResponse {
    * cuenta abierta que nació al llegar a una cita: la venta de una caja puede tener su resto en el carrito de otra (Q67).
    */
   aceptaProductos?: boolean
+  /** hz:15ec4b14:D22 (aditivo): el mismo de la lista. */
+  pagadaConPaquete?: true
   /**
    * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
    * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
@@ -1126,6 +1136,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
   if (input.status) {
     const statuses = input.status.split(',').map(s => s.trim())
     where.status = { in: statuses }
+    // hz:15ec4b14:D22: «Abiertas» y «Pendientes» son lo que falta cobrar. Buscándola por su folio, o en «Todos», sí sale.
+    if (!statuses.includes('COMPLETED') && !input.search) where.AND.push(NO_ES_CITA_YA_PAGADA)
   }
 
   // Filter by payment status if provided
@@ -1155,6 +1167,14 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
         _count: {
           select: { items: true },
         },
+        // hz:15ec4b14:D20: de quién es la cuenta, como en «Cuentas por cobrar» de la terminal. Sólo el nombre.
+        customer: { select: { firstName: true, lastName: true } },
+        orderCustomers: {
+          select: { customer: { select: { firstName: true, lastName: true } } },
+          orderBy: { isPrimary: 'desc' },
+          take: 1,
+        },
+        reservation: { select: { startsAt: true, classSessionId: true } },
         // ADITIVO (reembolso): sólo los COMPLETED y pocas columnas; el array NO sale en la respuesta.
         payments: {
           where: { status: 'COMPLETED' },
@@ -1183,6 +1203,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
     prisma.order.count({ where }),
   ])
   const marca = await marcasDeRetenida(prisma, venueId, orders, new Date())
+  const yaPagadas = await citasYaPagadas(prisma, venueId, orders)
 
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
@@ -1202,7 +1223,11 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       total: Number(order.total),
       itemCount: order._count.items,
       staffName: order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}`.trim() : null,
-      customerName: order.customerName,
+      customerName:
+        order.customerName?.trim() || nombreDeLaClienta(order.customer) || nombreDeLaClienta(order.orderCustomers?.[0]?.customer),
+      citaAt: order.reservation?.startsAt ?? null,
+      ...(order.reservation?.classSessionId ? { citaDeClase: true as const } : {}),
+      ...(yaPagadas.has(order.id) ? { pagadaConPaquete: true as const } : {}),
       createdAt: order.createdAt,
       refundState: refunds.refundState,
       refundedAmount: Number(refunds.refundedAmount),
@@ -4487,6 +4512,12 @@ export async function getOrder(
     esCuentaDeUnaLlegada(flattenedOrder) &&
     !esVentaCerrada(flattenedOrder.paymentStatus) &&
     !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status)
+  const pagadaConPaquete = (await citasYaPagadas(prisma, venueId, [order])).has(order.id)
+  // La marca se lee después que el saldo: si en medio otra caja le agregó algo, «$0.00 sin marca» no fue verdad ni antes ni después (la
+  // caja ofrecería cerrarla en cero). Se lee de nuevo.
+  if (!pagadaConPaquete && order.reservationId && Number(order.total) === 0) {
+    if ((await prisma.order.count({ where: { id: orderId, venueId, total: 0 } })) === 0) return getOrder(venueId, orderId, caja)
+  }
 
   return {
     id: flattenedOrder.id,
@@ -4648,6 +4679,7 @@ export async function getOrder(
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
     aceptaProductos,
+    ...(pagadaConPaquete ? { pagadaConPaquete: true as const } : {}),
     externalId: flattenedOrder.externalId ?? null,
   }
 }

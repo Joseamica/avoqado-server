@@ -6,6 +6,7 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   ...jest.requireActual('@/services/dashboard/reservationSettings.service'),
   getReservationSettings: async () => ({ scheduling: { defaultDurationMin: 60 }, operatingHours: {} }),
 }))
+jest.mock('@/services/reservation/calendarioEnLaCaja', () => ({ calendarioEnLaCaja: async () => true }))
 
 import { getSettings } from '@/controllers/dashboard/reservation.dashboard.controller'
 
@@ -21,5 +22,6 @@ it.each([true, false])('cobra en línea: %s', async cobra => {
     specialDates: [],
     canChargeOnline: cobra,
     depositRequestsOffered: cobra,
+    calendarInPos: true,
   })
 })

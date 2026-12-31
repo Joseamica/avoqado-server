@@ -17023,6 +17023,10 @@ model ReservationSettings {
   waitlistPriorityMode String  @default("fifo") // fifo | party_size | broadcast
   waitlistNotifyWindow Int     @default(30) // minutes
 
+  /// ¿Sale el Calendario en las cajas de esta sucursal? (hz:d3f49dab:D1). `null` = nadie decidió: lo deduce `calendarioEnLaCaja`.
+  /// Lo escriben «Activar reservas» de la caja y DASHBOARD › Reservaciones › Ajustes.
+  calendarInPos Boolean?
+
   // Public booking
   publicBookingEnabled              Boolean     @default(false)
   showStaffPicker                   Boolean     @default(false)

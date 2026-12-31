@@ -7,7 +7,7 @@ import { RECEIPT_ASSOCIATION_COLUMNS, RECEIPT_EMISOR_COLUMNS } from '@/services/
  * Las firmas del venue que alimentan la huella `settings` (spec §5.7.4), en UNA sola sentencia con subconsultas
  * escalares: Prisma no tiene `relationJoins`, así que un select anidado serían varias consultas por poll.
  *
- * Índices que usa (existen): `Venue` PK, `VenueSettings.venueId` único, `ReceiptLayout.venueId` único,
+ * Índices que usa (existen): `Venue` PK, `VenueSettings.venueId` único, `ReceiptLayout.venueId` y `ReservationSettings.venueId` únicos,
  * `FiscalEmisor(venueId)` y `MerchantFiscalConfig(fiscalEmisorId)`. El plan se mide en la Task 13.
  *
  * 🔴 Por qué un hash del CONTENIDO y no `count + max(updatedAt)` (hallazgo E3 de la 5ª ronda): `@updatedAt` lo pone el
@@ -26,6 +26,11 @@ export interface VenueSignatures {
   emisores: string
   /** md5 de las asociaciones comercio-emisor de ESOS emisores. */
   asociaciones: string
+  /**
+   * `ReservationSettings.updatedAt`, sólo si alguien decidió «Calendario en la caja»: sin decidir, la huella es la de siempre (hz:d3f49dab:D1).
+   * La fecha y no el valor: apagado, prendido y apagado otra vez no puede dar la huella de antes.
+   */
+  calendarAt?: string
 }
 
 const IDENTIFICADOR = /^[A-Za-z][A-Za-z0-9]*$/
@@ -58,7 +63,8 @@ export function venueSignaturesSql(venueId: string): Prisma.Sql {
       (SELECT md5(coalesce(string_agg(json_build_array(${COLUMNAS_DE_LA_ASOCIACION})::text, ','
                     ORDER BY m."fiscalEmisorId", m."merchantAccountId", m.id), ''))
          FROM "MerchantFiscalConfig" m JOIN "FiscalEmisor" e ON e.id = m."fiscalEmisorId"
-        WHERE e."venueId" = v.id) AS asociaciones
+        WHERE e."venueId" = v.id) AS asociaciones,
+      (SELECT c."updatedAt" FROM "ReservationSettings" c WHERE c."venueId" = v.id AND c."calendarInPos" IS NOT NULL) AS calendar_at
     FROM "Venue" v
     WHERE v.id = ${venueId}
   `
@@ -70,6 +76,7 @@ interface FilaDeFirmas {
   receipt_layout: string | null
   emisores: string
   asociaciones: string
+  calendar_at: Date | null
 }
 
 /**
@@ -87,5 +94,6 @@ export async function readVenueSignatures(venueId: string): Promise<VenueSignatu
     receiptLayout: fila.receipt_layout,
     emisores: fila.emisores,
     asociaciones: fila.asociaciones,
+    ...(fila.calendar_at ? { calendarAt: fila.calendar_at.toISOString() } : {}),
   }
 }

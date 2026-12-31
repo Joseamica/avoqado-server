@@ -149,6 +149,7 @@ const LECTORES: Inventario = {
   'services/mobile/kdsOutOfStock.mobile.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
   'services/mobile/order.mobile.service.ts': {
     listOrders: 'OPERATIVO: «Pedidos», con reimpresión; se le esconde a la caja que no la conoce y a las demás se les marca',
+    getOrder: 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
     cancelOrderInTransaction: 'NO-APLICA: una cuenta por id, para cancelarla',
   },
   'services/mobile/separarCuenta/juntarLoQueNoVio.ts': 'NO-APLICA: cuentas que salieron de una separación, por id',
@@ -189,6 +190,7 @@ const LECTORES: Inventario = {
   'services/reservation/checkIn.service.ts': 'NO-APLICA: cuentas de una reserva',
   'services/reservation/conQueEntro.ts': 'NO-APLICA: la cuenta de una reserva, por id; sólo dice con qué pagó su clase',
   'services/reservation/cuantosSon.ts': 'NO-APLICA: cuántos hay sentados, en la cuenta original de la comida, por id',
+  'services/reservation/loYaPagadoDeLaReserva.ts': 'NO-APLICA: la cuenta de $0 de una reserva que su paquete ya pagó',
   'services/reservation/salonDeMesas.ts': 'NO-APLICA: cuentas con mesa',
   'services/shared/aplicacionDelDescuento.ts': 'FINANCIERO: usos de un descuento o cupón y su ahorro',
   'services/shared/cashDrawerPosting.ts': 'FINANCIERO: efectivo de la caja',
@@ -234,7 +236,6 @@ const A_MANO: Record<string, Decision> = {
     'OPERATIVO: la definición de «cuenta abierta»; listOpenOrdersBrief sólo la llama',
   'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta':
     'FINANCIERO: qué cuenta es venta o está «Sin cobrar»; mientras el banco confirma, ninguna de las dos',
-  'services/mobile/order.mobile.service.ts#getOrder': 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
   'services/tpv/order.tpv.service.ts#getOrder': 'OPERATIVO: el detalle de la terminal, con reimpresión',
   'services/mobile/transaction.mobile.service.ts#getTransactions':
     'FINANCIERO: Ventas del POS; el cobro cuenta desde que se pagó y aquí no se reimprimen comandas',
