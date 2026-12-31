@@ -41,9 +41,7 @@ beforeEach(() => {
   jest.resetAllMocks()
   mockEntitled.mockResolvedValue(new Set(['v1', 'v2']))
   mockHasPermission.mockReturnValue(true)
-  mockVenues.mockImplementation(async ({ where }: any) =>
-    where.id.in.map((id: string) => ({ id, name: id, timezone: 'America/Mexico_City' })),
-  )
+  mockVenues.mockImplementation(async ({ where }: any) => where.id.in.map((id: string) => ({ id, name: id, timezone: 'America/Tijuana' })))
   mockList.mockResolvedValue({
     total: 26,
     cfdis: [
@@ -72,14 +70,21 @@ it('cada factura dice su ticket, la fecha de la venta en la hora del negocio y p
   const r = await llamar({ venueId: 'v1', search: '001234', from: '2026-12-01' })
   expect(mockRequirePermission).toHaveBeenCalledWith('cfdi:view', 'v1')
   expect(mockList).toHaveBeenCalledWith(
-    expect.objectContaining({ venueId: 'v1', search: '001234', from: '2026-12-01', page: 1, pageSize: 25 }),
+    expect.objectContaining({
+      venueId: 'v1',
+      search: '001234',
+      from: '2026-12-01',
+      page: 1,
+      pageSize: 25,
+      venueTimezone: 'America/Tijuana',
+    }),
   )
   expect(r).toMatchObject({ total: 26, hasMore: true })
   expect(r.invoices[0]).toMatchObject({
     ticket: '001234',
     orderNumber: 'ORD-0000000001234',
-    saleDate: '2026-12-30 23:30',
-    stampedAt: '2027-01-02 12:00',
+    saleDate: '2026-12-30 21:30',
+    stampedAt: '2027-01-02 10:00',
     type: 'factura',
     folio: 'F-12',
     totalMxn: 116,

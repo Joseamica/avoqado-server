@@ -762,8 +762,9 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         })
       }
       const [venue] = venues
-      const fecha = (d: Date | null) => (d ? formatInTimeZone(d, venue.timezone ?? DEFAULT_TIMEZONE, 'yyyy-MM-dd HH:mm') : null)
-      const lista = await listCfdisForVenue({ venueId: venue.id, search, status, from, to, page, pageSize })
+      const tz = venue.timezone ?? DEFAULT_TIMEZONE
+      const fecha = (d: Date | null) => (d ? formatInTimeZone(d, tz, 'yyyy-MM-dd HH:mm') : null)
+      const lista = await listCfdisForVenue({ venueId: venue.id, search, status, from, to, page, pageSize, venueTimezone: tz })
       return text({
         venueId: venue.id,
         venueName: venue.name,

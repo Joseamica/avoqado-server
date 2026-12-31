@@ -92,7 +92,7 @@ const CFDI_LIST_SELECT = {
   isGlobal: true,
   orderId: true,
   // hz:eebc2dd4:D1: de qué ticket es la factura. Sale como `orderNumber` y `saleDate` (`conSuTicket`).
-  order: { select: { orderNumber: true, createdAt: true, completedAt: true, clientCreatedAt: true } },
+  order: { select: { orderNumber: true, createdAt: true, clientCreatedAt: true } },
   receptorRfc: true,
   receptorNombre: true,
   serie: true,
@@ -138,7 +138,7 @@ const CFDI_LIST_SELECT = {
 /** El ticket se busca como en el resto de las apps (`filtroPorFolio`): por las últimas cifras, que son las que trae impresas. */
 function buscarFactura(texto: string): Prisma.CfdiWhereInput {
   const contiene = { contains: texto, mode: 'insensitive' as const }
-  const serieYFolio = /^([a-z]+)-?(\d+)$/i.exec(texto)
+  const serieYFolio = /^(.+)-(\d+)$/.exec(texto) ?? /^([a-z]+)(\d+)$/i.exec(texto)
   return {
     OR: [
       { order: filtroPorFolio(texto) },
@@ -152,14 +152,14 @@ function buscarFactura(texto: string): Prisma.CfdiWhereInput {
   }
 }
 
-type VentaDeLaFactura = { orderNumber: string; createdAt: Date; completedAt: Date | null; clientCreatedAt: Date | null }
+type VentaDeLaFactura = { orderNumber: string; createdAt: Date; clientCreatedAt: Date | null }
 
-/** El folio y la fecha de la venta; una global no tiene una sola venta: los dos en null. */
+/** El folio y la fecha de la venta (la de los reportes: `clientCreatedAt ?? createdAt`, para cruzarla con el Excel de ventas); una global no tiene una sola venta: los dos en null. */
 function conSuTicket<T extends { order?: VentaDeLaFactura | null }>({ order, ...fila }: T) {
   return {
     ...fila,
     orderNumber: order?.orderNumber ?? null,
-    saleDate: order ? (order.clientCreatedAt ?? order.completedAt ?? order.createdAt) : null,
+    saleDate: order ? (order.clientCreatedAt ?? order.createdAt) : null,
   }
 }
 

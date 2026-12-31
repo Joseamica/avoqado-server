@@ -709,19 +709,16 @@ describe('cada factura dice de qué ticket es, y se busca por él', () => {
 
   it('trae el folio y la fecha de la venta (la hora real si se vendió sin internet), sin sacar la venta entera', async () => {
     const createdAt = new Date('2026-06-02T01:00:00.000Z')
-    const completedAt = new Date('2026-06-02T02:00:00.000Z')
     const clientCreatedAt = new Date('2026-06-01T23:00:00.000Z')
     findMany.mockResolvedValueOnce([
-      { ...SAMPLE_CFDI, order: { orderNumber: 'ORD-0000000001234', createdAt, completedAt, clientCreatedAt } },
-      { ...SAMPLE_CFDI, id: 'c2', order: { orderNumber: 'ORD-0000000001235', createdAt, completedAt, clientCreatedAt: null } },
-      { ...SAMPLE_CFDI, id: 'c3', order: { orderNumber: 'ORD-0000000001236', createdAt, completedAt: null, clientCreatedAt: null } },
+      { ...SAMPLE_CFDI, order: { orderNumber: 'ORD-0000000001234', createdAt, clientCreatedAt } },
+      { ...SAMPLE_CFDI, id: 'c2', order: { orderNumber: 'ORD-0000000001235', createdAt, clientCreatedAt: null } },
       { ...SAMPLE_CFDI, id: 'g', isGlobal: true, orderId: null, order: null },
     ])
     const { cfdis } = await lista()
     expect(cfdis.map((c: any) => [c.orderNumber, c.saleDate])).toEqual([
       ['ORD-0000000001234', clientCreatedAt],
-      ['ORD-0000000001235', completedAt],
-      ['ORD-0000000001236', createdAt],
+      ['ORD-0000000001235', createdAt],
       [null, null],
     ])
     expect(cfdis[0]).not.toHaveProperty('order')
@@ -746,12 +743,16 @@ describe('cada factura dice de qué ticket es, y se busca por él', () => {
     expect(findMany.mock.calls[0][0].where.AND.at(-1).OR).toContainEqual({ uuid: { contains: '3f2a9c10-aaaa', mode: 'insensitive' } })
   })
 
-  it('«F-12» y «f12» encuentran la factura con esa serie y ese folio', async () => {
-    for (const search of ['F-12', 'f12']) {
+  it('«F-12», «f12» y «A1-12» encuentran la factura con esa serie y ese folio', async () => {
+    for (const [search, serie] of [
+      ['F-12', 'F'],
+      ['f12', 'f'],
+      ['A1-12', 'A1'],
+    ]) {
       findMany.mockClear()
       await lista({ search })
       expect(findMany.mock.calls[0][0].where.AND.at(-1).OR).toContainEqual({
-        serie: { equals: search[0], mode: 'insensitive' },
+        serie: { equals: serie, mode: 'insensitive' },
         folio: '12',
       })
     }
