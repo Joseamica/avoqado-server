@@ -1692,6 +1692,10 @@
         "reports:read"
       ]
     },
+    "dashboard/reportes/correo-de-ventas-de-cada-manana": {
+      "sha256": "896a9719815134576f2b498497b9e4b906c2cd647c668f74b793173cfc31c52b",
+      "requiredPermissions": []
+    },
     "dashboard/reportes/dia-de-negocio": {
       "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
       "requiredPermissions": [
