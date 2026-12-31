@@ -26,7 +26,7 @@ import { devueltoPorVenta } from './facturaConDevolucion'
 import { estadoDeFacturaDeLaVenta, facturaDeLaVenta } from './facturaDeLaVenta'
 import { cobradoPorForma } from './formaDePagoGanadora'
 import { closedPeriodFor, mesDeCalendario } from './globalPeriod'
-import type { TasaDeCuadre } from './globalPorTratamiento'
+import type { MotivoExclusionGlobal, TasaDeCuadre } from './globalPorTratamiento'
 import { splitIvaIncluded } from './ivaMath'
 
 /**
@@ -127,6 +127,18 @@ export const MOTIVOS_DEL_CONTADOR = {
   YA_EXTRAIDA: 'Se sacó de una factura global de Avoqado para facturarla aparte y esa factura no está. Revísala en Facturas.',
 } as const
 
+/** Los textos de la global le dicen al dueño cómo meter la venta en la de Avoqado; aquí la hace el contador, así que éstos cambian. */
+const TICKET_PARA_EL_CONTADOR: Partial<Record<MotivoExclusionGlobal, string>> = {
+  FORMA_DE_PAGO_SIN_DEFINIR:
+    'La mayor parte se cobró con una forma de pago sin clave del SAT. Que tu contador diga en cuál va; para las siguientes, elígela en Configuración › Formas de pago.',
+  PRODUCTO_POR_REVISAR: 'Tiene un producto con el IVA por revisar en el catálogo. Corrígelo y descarga el archivo otra vez.',
+  DESCUENTO_SIN_REPARTO:
+    'Tiene un descuento de toda la cuenta y productos con IVA distinto: no se sabe cuánto descontar de cada tasa. Que tu contador lo decida.',
+  CONTRATO_DESCONOCIDO:
+    'Tiene productos con IVA distinto de 16 % y no consta que se cobró con IVA incluido. Que tu contador decida cómo separarlo.',
+  IVA_APARTE_MIXTA: 'Se le cobró el IVA aparte y mezcla productos con IVA distinto: Avoqado no puede separarlo. Que tu contador lo haga.',
+}
+
 export interface LoQueSeSabe {
   cobradoCents: number
   devueltoCents: number
@@ -169,7 +181,7 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
     return revisar(
       `Se cobraron ${pesos(v.cobradoCents)} y se devolvieron ${pesos(v.devueltoCents)}: quedaron ${pesos(v.cobradoCents - v.devueltoCents)}. Tu contador decide cómo restar la devolución.`,
     )
-  if (!v.ticket.ok) return revisar(v.ticket.detalle)
+  if (!v.ticket.ok) return revisar(TICKET_PARA_EL_CONTADOR[v.ticket.motivo] ?? v.ticket.detalle)
   const iva = (Object.entries(v.ticket.orden.porTratamiento) as Array<[TasaDeCuadre, number]>)
     .filter(([, cents]) => cents !== 0)
     .map(([tasa, totalCents]) => {

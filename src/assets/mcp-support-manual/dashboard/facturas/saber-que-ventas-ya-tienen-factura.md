@@ -39,7 +39,7 @@ Necesitas ver facturas y ver ventas en tu puesto.
 
 ## Problemas frecuentes
 
-- Si tu contador hace la factura global fuera de Avoqado, dale este archivo: las ventas con *Factura del cliente* ya se facturaron y no van otra vez en la global. Bájalo el mismo día que la haga, porque una venta se puede facturar después.
+- Si tu contador hace la factura global fuera de Avoqado, le sirve más *Descargar para mi contador*, en *Facturación* › *Configuración* › *Factura global*: trae lo que falta facturar por forma de pago, con su IVA. En este otro archivo, las ventas con *Factura del cliente* ya se facturaron y no van otra vez en la global. Bájalo el mismo día que la haga, porque una venta se puede facturar después.
 - Si dice «(en cancelación)», se pidió cancelar esa factura y el SAT todavía no contesta. Que tu contador lo revise antes de sumarla a la global.
 - La columna no cuenta la factura global de Avoqado: una venta que ya entró en ella sale vacía.
 - Si *Factura del cliente* no sale al exportar, tu puesto no puede ver facturas o tu negocio no tiene facturación.

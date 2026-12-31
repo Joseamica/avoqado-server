@@ -119,6 +119,19 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
       motivo: 'No cuadra.',
     })
   })
+
+  it.each([
+    'FORMA_DE_PAGO_SIN_DEFINIR',
+    'PRODUCTO_POR_REVISAR',
+    'DESCUENTO_SIN_REPARTO',
+    'CONTRATO_DESCONOCIDO',
+    'IVA_APARTE_MIXTA',
+  ] as const)('%s no manda al dueño a la factura global de Avoqado: aquí la hace el contador', motivo => {
+    const r = clasificarVenta(venta({ ticket: { ok: false, motivo, detalle: 'entrará a la siguiente factura global' } }))
+    expect(r.estado).toBe('REVISAR')
+    expect(r.motivo).toBeTruthy()
+    expect(r.motivo).not.toMatch(/factura global/)
+  })
 })
 
 describe('El archivo del contador: sumas', () => {
