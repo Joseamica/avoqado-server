@@ -5,6 +5,10 @@ import express from 'express'
 import request from 'supertest'
 
 jest.mock('@/services/tpv/customer.tpv.service')
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({
+  ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
+  tienePermisoEnVenue: jest.fn().mockResolvedValue(true), // quien pide ve el contacto (hz:e255fb63:D1)
+}))
 
 import * as controller from '@/controllers/tpv/customer.tpv.controller'
 import * as customerTpvService from '@/services/tpv/customer.tpv.service'
