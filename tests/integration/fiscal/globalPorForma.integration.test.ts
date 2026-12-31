@@ -628,6 +628,22 @@ describe('una factura global por forma de pago', () => {
     expect(await prisma.activityLog.count({ where: { venueId, action: 'CFDI_GLOBAL_INTENTO_RECHAZADO' } })).toBe(1) // su rastro queda
   })
 
+  it('🔴 r1 del código: si esa forma vuelve a tener ventas, su envío lleva identidad nueva: la rechazada no se manda dos veces', async () => {
+    await venta([['CREDIT_CARD', 100]])
+    const debito = await venta([['DEBIT_CARD', 200]])
+    falla([DEBITO], rechazo)
+    await emitir()
+    await emitir() // rechazada dos veces: #1 y #2
+    await prisma.payment.updateMany({ where: { orderId: debito.id }, data: { status: 'REFUNDED' as any } })
+    await emitir()
+    expect((await facturas()).map(f => f.forma)).toEqual([CREDITO])
+    await venta([['DEBIT_CARD', 70]])
+    provider.createGlobalInvoice.mockImplementation(async () => valida())
+    expect((await emitir()).status).toBe('STAMPED')
+    const enviadas = provider.createGlobalInvoice.mock.calls.map(([p]) => p.externalId).filter(id => id.includes(`-f${DEBITO}#`))
+    expect(enviadas.map(id => id.split('#')[1])).toEqual(['1', '2', '3'])
+  })
+
   it('🔴 un cobro con una clave que el SAT no tiene detiene el periodo, como en la global única: ni renglones ni facturas', async () => {
     await venta([['CREDIT_CARD', 100]])
     await venta([['OTHER', 50, '4']])

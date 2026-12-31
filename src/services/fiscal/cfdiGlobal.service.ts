@@ -836,6 +836,20 @@ async function apuntarFormas(
     for (const [i, key] of llaves.entries()) {
       if (ya.some(c => c.idempotencyKey === key)) continue // otra solicitud la apuntó: es la misma
       const { entrada } = await capturarGlobal(tx, emisor, period, [], unSoloEmisor, undefined, {}, { key })
+      // Auditoría del código, r1: la forma pudo tener un renglón rechazado que se quitó al quedarse sin ventas; sigue SU cuenta de intentos: la
+      // identidad que el PAC ya rechazó no se vuelve a mandar.
+      const rechazado = await tx.activityLog.findFirst({
+        where: {
+          venueId: emisor.venueId,
+          action: 'CFDI_GLOBAL_INTENTO_RECHAZADO',
+          data: { path: ['identidad'], string_starts_with: `${key}#` },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { data: true },
+      })
+      const ultimo = String((rechazado?.data as { identidad?: string } | undefined)?.identidad ?? '')
+        .split('#')
+        .pop()
       await deps.reserveCfdi(
         {
           ...baseGlobalCfdiData(emisor, key, period, entrada),
@@ -844,7 +858,7 @@ async function apuntarFormas(
           protocoloIva: 1,
           entrada: entrada as unknown as Prisma.InputJsonValue,
           entradaHuella: huellaDeEntrada(entrada),
-          attempts: 0,
+          attempts: Number(ultimo) || 0,
           lastError: MOTIVO_FORMA_EN_ESPERA,
         },
         tx,
@@ -937,7 +951,11 @@ export interface FormaPorTimbrar extends Pick<LoQueSeTimbraria, 'intento' | 'ven
   estado: EstadoDelPeriodo
   cfdiId: string | null
 }
-/** Las formas del periodo (las que ya tienen renglón y las que hoy traen ventas), con lo que se timbraría de cada una. Recorre TODO el periodo. */
+/**
+ * Las formas del periodo (las que ya tienen renglón y las que hoy traen ventas), con lo que se timbraría de cada una. ponytail: recorre TODO lo
+ * que falta por facturar del periodo (por páginas, sin candados) porque con un tope una forma podría faltar en el aviso; si un negocio con miles
+ * de ventas pendientes lo nota, contar por forma en la base.
+ */
 async function formasPorTimbrar(
   deps: Pick<IssueGlobalDeps, 'complementariasDe'>,
   emisor: GlobalEmisor,

@@ -1430,10 +1430,11 @@ const cfdiDeLaRespuesta = (c: any) => ({
  * hz:eebc2dd4:D2: la respuesta de un periodo que sale en una factura por forma de pago (la del periodo y la complementaria). Cada factura que
  * salió AHORA deja su CFDI_GLOBAL_ISSUED. `porForma` dice las que salieron y las que no, con su motivo:
  *   salió al menos una → 201 (con `cfdi` = la primera, para una pestaña de antes de este cambio) · ya estaban todas → 200 YA_TIMBRADA ·
- *   todas las que faltan están en proceso → 409 · ninguna salió → 422 { error, reasons }
+ *   todas las que faltan están en proceso → 409 · todas las que faltan esperan al PAC → 502 { timbreEnDuda }, como la global única ·
+ *   ninguna salió → 422 { error, reasons }
  */
 function responderPorForma(res: Response, result: GlobalPorForma, ctx: { venueId: string; userId?: string; emisorId: string }): void {
-  const { salieron, reasons, enProceso } = desenlacePorForma(result)
+  const { salieron, reasons, enProceso, enDuda } = desenlacePorForma(result)
   for (const f of salieron) logAction({ staffId: ctx.userId, venueId: ctx.venueId, ...auditoriaDeLaForma(result, f, ctx.emisorId) })
   const cuerpo = {
     excluidasPorIvaMixto: result.excluidasPorIvaMixto,
@@ -1460,6 +1461,14 @@ function responderPorForma(res: Response, result: GlobalPorForma, ctx: { venueId
       cfdi: cfdiDeLaRespuesta(result.porForma[0].cfdi),
     })
   else if (enProceso) res.status(409).json({ ...cuerpo, error: EN_PROCESO })
+  else if (enDuda)
+    res.status(502).json({
+      ...cuerpo,
+      error: 'El PAC no contestó claro',
+      message: textoDeTimbreEnDuda('la factura global'),
+      reasons,
+      timbreEnDuda: true,
+    })
   else res.status(422).json({ ...cuerpo, error: 'No se pudo generar la factura global', reasons })
 }
 

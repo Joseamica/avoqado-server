@@ -3241,6 +3241,22 @@ describe('hz:eebc2dd4:D2 — una factura global por forma de pago', () => {
       expect(cuerpo.porForma[1].timbreEnDuda).toBe(true)
       expect(JSON.stringify(cuerpo)).not.toContain('ETIMEDOUT')
     })
+    it('🔴 el PAC no contestó ninguna: 502 «en duda» como la global única, no «No se pudo generar»', async () => {
+      const enDuda = (f: string) => {
+        const r = rechazada(f)
+        return { ...r, cfdi: { ...r.cfdi, falloDefinitivo: false, protocoloIva: 1, lastError: 'ETIMEDOUT 10.0.0.1' } as any }
+      }
+      const res = await pedir(resultado('STAMP_FAILED', [salio('01', { yaTimbrada: true }), enDuda('04'), enDuda('28')]))
+      expect(res.status).toHaveBeenCalledWith(502)
+      const cuerpo = res.json.mock.calls[0][0]
+      expect(cuerpo).toMatchObject({ timbreEnDuda: true, message: expect.stringContaining('No la vuelvas a emitir') })
+      expect(cuerpo.porForma).toHaveLength(3)
+      expect(JSON.stringify(cuerpo)).not.toContain('ETIMEDOUT')
+      // Con una rechazada de verdad entre ellas sí hay algo que corregir: 422, como hoy.
+      const mixta = await pedir(resultado('STAMP_FAILED', [enDuda('04'), rechazada('28')]))
+      expect(mixta.status).toHaveBeenCalledWith(422)
+      expect(mixta.json.mock.calls[0][0]).not.toHaveProperty('timbreEnDuda')
+    })
     it('🔴 otra persona la está emitiendo: 409, no «el sello no está activo»', async () => {
       const res = await pedir(
         resultado('SKIPPED', [salio('04', { yaTimbrada: true }), { forma: '28', status: 'SKIPPED', reason: PROCESANDO }]),

@@ -30,6 +30,8 @@ export function desenlacePorForma(r: GlobalPorForma) {
     salieron: r.porForma.filter(f => f.status === 'STAMPED' && !f.yaTimbrada),
     reasons: [...faltan.map(f => `${nombreDeLaForma(f.forma)}: ${motivoDeLaForma(f)}`), ...delPeriodo],
     enProceso: faltan.length > 0 && faltan.every(f => f.reason === PROCESANDO),
+    /** Todas las que faltan esperan la respuesta del PAC: no es un rechazo. */
+    enDuda: faltan.length > 0 && faltan.every(f => f.status === 'STAMP_FAILED' && timbreEnDuda(f.cfdi)),
   }
 }
 
