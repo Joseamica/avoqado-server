@@ -29,7 +29,7 @@ keywords:
 
 1. En *Reportes* › *Saldo Disponible*, mira *Tu próximo depósito*: cuánto se estima que te cae y qué día. Si sale *En camino*, es lo que todavía falta por depositarte.
 2. En *Cuándo cae (semana)* cada día dice cuánto cae en tu banco. Cambia de semana con las flechas y toca un día para ver la comisión y lo que recibes.
-3. En *Desglose por Tipo de Tarjeta*, la columna *Liquidación* dice cuántos días tarda cada tipo de tarjeta; el efectivo dice *Inmediato*. En el teléfono sale debajo del nombre: «Llega en 1 día háb.».
+3. En *Desglose por Tipo de Tarjeta*, *Liquidación* dice los días (hábiles o naturales) que tarda cada tarjeta; el efectivo dice *Inmediato*. En el teléfono sale bajo el nombre: «Llega en 1 día háb.».
 4. Para un cobro en particular, toca *Simular Transacción*, llena *Monto de Transacción*, *Tipo de Tarjeta* y *Fecha de Transacción*, y toca *Calcular Liquidación*.
 5. Para bajar el detalle, toca *Descargar reporte*, elige *Transacciones* o *Dispersiones* (un renglón por día de depósito), las fechas y el formato, y toca *Descargar*.
 
