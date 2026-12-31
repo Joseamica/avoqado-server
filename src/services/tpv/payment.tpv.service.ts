@@ -402,6 +402,7 @@ import {
   resolvePaymentShiftReconciliationEnabled,
   ventaDeLaColaEnTx,
   entradaDelClaim,
+  ventaDeEncargoEnSuTurnoTx,
 } from '../shared/paymentShiftClaim'
 import { avisarCobroDobleSobrePedidoConTarjeta } from '../online-ordering/card/guards'
 import type { FolioCambiado } from '../online-ordering/constants'
@@ -1521,8 +1522,8 @@ export async function settleStandalonePaymentInTx(
   tx: TxConReintento,
   venueId: string,
   orderId: string,
-  /** `id` (Tarea 6a): la bitácora de la reapertura nombra el cobro; `newPayment` ya lo trae. */
-  payment: { id?: string; amount: Prisma.Decimal; tipAmount: Prisma.Decimal },
+  /** `id` (Tarea 6a): la bitácora de la reapertura nombra el cobro. `shiftId`: el turno que lo ganó. `newPayment` ya trae los dos. */
+  payment: { id?: string; amount: Prisma.Decimal; tipAmount: Prisma.Decimal; shiftId?: string | null },
   staffId?: string,
   /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda (o que trae el primer pago de la app). */
   marcarCocina = false,
@@ -1605,6 +1606,7 @@ export async function settleStandalonePaymentInTx(
       ...(((firstSettlement && marcarCocina && !reabiertaDeCancelada) || comandaConElAbono) && { kitchenPendingAt: new Date() }),
     },
   })
+  if (order.workOrderId && saldada && !cobro.cerrada) await ventaDeEncargoEnSuTurnoTx(tx, { orderId, shiftId: payment.shiftId ?? null })
   // 🔴 S9 v5 (B2, B3): con dinero que entra, la nota (aviso una vez a un folio «Nadie» anulado y su recuperación); sin dinero (el
   // origen de una reasignación) y saldada, una cuenta `WEB` sólo renueva la recuperación de su folio cerrado. Fuera de `WEB`, nada.
   if (entraDinero) {

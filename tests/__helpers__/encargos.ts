@@ -299,6 +299,7 @@ export function escenarioDeEncargos() {
       const deEstas = { venueId: { in: venueIds } }
       await prisma.activityLog.deleteMany({ where: deEstas })
       await prisma.order.deleteMany({ where: deEstas })
+      await prisma.shift.deleteMany({ where: deEstas })
       await prisma.workOrder.deleteMany({ where: deEstas })
       await prisma.customer.deleteMany({ where: deEstas })
       await prisma.venue.deleteMany({ where: { id: { in: venueIds } } })

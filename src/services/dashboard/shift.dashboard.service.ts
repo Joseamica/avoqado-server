@@ -12,6 +12,7 @@ import { calculateCashReconciliation, calculateCashReconciliationFromExpected } 
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
+import { cobroQueLaLiquido } from '../shared/cuentaDeEncargo'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { sinMarcaDeTurnoCerrado } from '../shared/paymentShiftClaim'
@@ -403,6 +404,9 @@ function cortesiasFueraDelSubtotal(items: Array<{ isCortesia?: boolean | null; t
 
 const ORDEN_DEL_DETALLE = {
   id: true,
+  // Un encargo es venta del turno en que quedó pagado, y de quien cobró ese saldo.
+  workOrderId: true,
+  shiftId: true,
   orderNumber: true,
   total: true,
   subtotal: true,
@@ -438,7 +442,17 @@ const ORDEN_DEL_DETALLE = {
   orderDiscounts: { select: { reparto: true } },
   payments: {
     where: { status: 'COMPLETED' },
-    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true, posRawData: true },
+    select: {
+      id: true,
+      method: true,
+      cardBrand: true,
+      maskedPan: true,
+      shiftId: true,
+      type: true,
+      createdAt: true,
+      posRawData: true,
+      processedById: true,
+    },
   },
 } satisfies Prisma.OrderSelect
 
@@ -621,7 +635,8 @@ export async function getShiftById(
 
   // R3 (full-testing v2 #2): la cuenta de tarjetas de regalo no es una orden de VENTA del turno: no entra a las órdenes por
   // empleado, a la lista, a los productos vendidos, al conteo ni al ticket promedio. Su dinero sí (cobros, efectivo y caja).
-  const ordenesDeVenta = orders.filter(order => !tieneRenglonDeTarjeta(order.items))
+  // Ni el encargo que en este turno sólo abonó: es venta del turno en que quedó pagado.
+  const ordenesDeVenta = orders.filter(order => !tieneRenglonDeTarjeta(order.items) && (!order.workOrderId || order.shiftId === shift.id))
 
   // ============================================================
   // Calculate Staff Breakdown (sales per employee)
@@ -667,7 +682,8 @@ export async function getShiftById(
 
   // Process orders to get order count per staff
   for (const order of ordenesDeVenta) {
-    const staffId = order.servedById
+    // El encargo se le cuenta a quien cobró el saldo (ya está en la lista por ese cobro), no a su vendedor.
+    const staffId = order.workOrderId ? cobroQueLaLiquido(order)?.processedById : order.servedById
     if (!staffId) continue
 
     const staffName = order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}` : 'Sin asignar'

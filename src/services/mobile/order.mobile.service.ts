@@ -293,6 +293,7 @@ import {
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
   type CapturedPaymentChannel,
+  ventaDeEncargoEnSuTurnoTx,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
 import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../menus/extrasDeLaVenta'
@@ -7846,6 +7847,7 @@ export async function registrarAbonoEnTx(
       cashTipDue: true,
       version: true,
       areaTicketCode: true,
+      workOrderId: true,
       tableId: true,
       // hz:fb02e3e1:D7: con `source`, si la cocina la recibe con su primer pago.
       payLater: true,
@@ -8193,6 +8195,7 @@ export async function registrarAbonoEnTx(
     // sin turno que se relee tras el claim. Todo por `entradaDelClaim` (Codex r5 código #1).
     ...entradaDelClaim(ventaDeLaCola),
   })
+  if (saldaAqui && fresh.workOrderId) await ventaDeEncargoEnSuTurnoTx(tx, { orderId, shiftId: shiftClaim.shiftId })
 
   // Rappi 2b: el tipo de pago del canal (lo creó la ingesta) para congelar su comisión en el cobro en efectivo.
   // Codex código r1 #4: también cuando el cobro llega con el «Efectivo» del catálogo (método CASH); un vale que cuenta como efectivo

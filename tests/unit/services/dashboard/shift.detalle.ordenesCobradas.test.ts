@@ -48,7 +48,7 @@ const cobro = (id: string, order: ReturnType<typeof orden>, over: Record<string,
     orderId: order.id,
     createdAt: new Date('2026-10-18T16:00:00Z'),
     // La marca de tarjetas (`ORDEN_DE_TARJETAS_SELECT`): sin renglón de tarjeta, una venta normal. `contarOrdenesCobradas` la exige.
-    order: { items: [] as { id: string }[] },
+    order: { items: [] as { id: string }[], workOrderId: null },
     ...over,
   }
 }
@@ -157,7 +157,7 @@ describe('detalle del turno · órdenes = cuentas cobradas en el turno', () => {
 
     const r = await getShiftById('venue-1', 'shift-1')
 
-    expect(r.totalOrders).toBe(contarOrdenesCobradas(pagos))
+    expect(r.totalOrders).toBe(contarOrdenesCobradas(pagos, () => false))
     expect(r.orders.map((o: any) => o.id)).toEqual(['nueva', 'vieja'])
     expect(r.stats.avgOrderValue).toBe(Number((r.totalSales / 2).toFixed(2)))
   })

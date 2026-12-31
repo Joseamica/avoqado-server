@@ -1250,6 +1250,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     class: 'METADATA',
     why: 'reopens the loyalty marks (processedAt/processingAt/lastError, eligibleAt if null) inside the customer-link tx',
   },
+  'src/services/shared/paymentShiftClaim.ts#ventaDeEncargoEnSuTurnoTx': {
+    class: 'METADATA',
+    why: 'the shift of a custom-order sale, once, in the transaction of the payment that settles it',
+    markers: ["paymentStatus: 'PAID', shiftId: null"],
+  },
   'src/jobs/kitchen-tickets-reconciliation.job.ts#KitchenTicketsReconciliationJob.runNow': {
     class: 'METADATA',
     why: 'KDS stage 3 sweep: only the kitchenPendingAt marker',

@@ -816,12 +816,19 @@ export async function claimShiftForCapturedPayment(
   // 🔴 Tarjetas de regalo (R3, pendientes 1a): la cuenta de tarjetas suma su dinero a `totalSales` —el turno sí lo cobró; su
   // arreglo de ventas vive en lectura (`ventasDelTurno.ts`)— pero NO es una orden de venta del turno. Basta un renglón con
   // `giftCardId`: las cuentas de tarjetas no se mezclan con mercancía (A5, `giftCardMarks.ts`). Sólo se lee si se iba a contar.
-  const esCuentaDeTarjetas =
+  // La cuenta de un encargo tampoco se cuenta aquí: es venta con el cobro que la deja pagada (`ventaDeEncargoEnSuTurnoTx`), no con el
+  // primero. Una sola lectura para las dos: ninguna cuenta de encargo nace sin renglones.
+  const noCuentaAqui =
     input.incrementTotalOrders &&
     input.orderId !== null &&
-    Boolean(await tx.orderItem.findFirst({ where: { orderId: input.orderId, ...WHERE_RENGLON_DE_TARJETA }, select: { id: true } }))
+    Boolean(
+      await tx.orderItem.findFirst({
+        where: { orderId: input.orderId, OR: [WHERE_RENGLON_DE_TARJETA, { order: { workOrderId: { not: null } } }] },
+        select: { id: true },
+      }),
+    )
 
-  const sumaOrden = input.incrementTotalOrders && !esCuentaDeTarjetas
+  const sumaOrden = input.incrementTotalOrders && !noCuentaAqui
   const claimed = await tx.shift.updateMany({
     where: {
       id: candidate.id,
@@ -896,6 +903,26 @@ export async function claimShiftForCompletedPayment(
   if (input.paymentStatus !== 'COMPLETED') return null
   const { paymentStatus: _paymentStatus, ...claimInput } = input
   return claimShiftForCapturedPayment(tx, claimInput)
+}
+
+/**
+ * La cuenta de un encargo es venta del turno que cobró lo último que debía, y ahí se cuenta. La llama cada camino que liquida, sólo si
+ * ESTE cobro la dejó pagada, en su misma transacción y ya con el turno reclamado: el candado de esa fila es el del reclamo, así que sigue
+ * abierto. `shiftId` es el que GANÓ el cobro; sin turno (cerrado, por conciliar) no es venta de ninguno, y ya no se le pone después.
+ * Repetirla no hace nada, y una cuenta que no es de encargo tampoco.
+ */
+export async function ventaDeEncargoEnSuTurnoTx(
+  tx: Pick<Prisma.TransactionClient, 'order' | 'shift'>,
+  { orderId, shiftId }: { orderId: string; shiftId: string | null },
+): Promise<boolean> {
+  if (!shiftId) return false
+  const { count } = await tx.order.updateMany({
+    where: { id: orderId, workOrderId: { not: null }, paymentStatus: 'PAID', shiftId: null },
+    data: { shiftId },
+  })
+  if (count === 0) return false
+  await tx.shift.update({ where: { id: shiftId }, data: { totalOrders: { increment: 1 } } })
+  return true
 }
 
 interface ClaimRefundShiftInput {

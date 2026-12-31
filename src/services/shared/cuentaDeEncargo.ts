@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { PaymentType, Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 
 /**
@@ -24,6 +24,21 @@ export function sqlYaEsVenta(o: string): string {
 /** `NO_ESTA_EN_CURSO` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
 export function sqlNoEstaEnCurso(o: string): string {
   return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
+}
+
+/**
+ * Cuál de sus cobros la dejó pagada: de los del turno de la venta, el de hora más cercana a ella (la base se la pone en la transacción de
+ * ese cobro). Perdonada, su venta no tiene turno y sus abonos sí: ninguno. `payments`: sólo los `COMPLETED`.
+ *
+ * ponytail: donde no hay turnos, una perdonada se le cuenta a quien cobró su último abono; guardar el cobro en la cuenta lo arregla.
+ */
+export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId: string | null; createdAt: Date }>(cuenta: {
+  shiftId: string | null
+  createdAt: Date
+  payments: P[]
+}): P | undefined {
+  const lejos = (p: P) => Math.abs(+p.createdAt - +cuenta.createdAt)
+  return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
 }
 
 const EN_ENCARGOS = {

@@ -37,6 +37,7 @@ const CON_PRODUCTO = 'NO-APLICA: une cada renglón con su producto del catálogo
 const FIADA_O_VIEJA = 'NO-APLICA: exige NO_ES_COBRO_DEL_MOMENTO: la que está en curso no sale, y la entregada debiendo sí debe'
 const SOLO_COMPLETED = 'COMPLETED: filtra status COMPLETED, y la de un encargo llega ahí pagada completa'
 const SOLO_PAGADAS = 'COMPLETED: filtra paymentStatus PAID'
+const POR_SU_TURNO = 'COMPLETED: por el turno de la cuenta, que la de un encargo sólo recibe al quedar pagada (ventaDeEncargoEnSuTurnoTx)'
 
 const CUENTAS: Lista = {
   // Carpetas: leídas todas sus consultas el 30-dic.
@@ -176,10 +177,12 @@ const CUENTAS: Lista = {
     compareProductSales: 'NO-VENTA: compara las ventas de dos productos',
     getStaffPerformance: 'NO-VENTA: las ventas de cada persona',
     getPendingOrders: 'EN-CURSO: las órdenes pendientes del asistente',
-    getActiveShifts: 'PENDIENTE: T10 · L45',
+    getActiveShifts: POR_SU_TURNO,
     'getTopProducts getRecipeUsage getProfitAnalysis': CON_PRODUCTO,
   },
-  'services/dashboard/shift.dashboard.service.ts': { leerElTurnoDelDetalle: 'PENDIENTE: T10 · L44' },
+  'services/dashboard/shift.dashboard.service.ts': {
+    leerElTurnoDelDetalle: 'POR-ID: las cuentas de los cobros del turno; cuáles son su venta lo dice getShiftById',
+  },
   'services/dashboard/staffPay/fuentesVenta.ts': {
     propinasBase: 'POR-ID: parte de un cobro o una comisión y lee el folio o el mesero de su cuenta',
   },
@@ -306,7 +309,7 @@ const CUENTAS: Lista = {
   },
   'services/tpv/payment.tpv.service.ts': { recordFastPayment: POR_SU_ID, findSesionesDeValesAtoradas: CON_VALES },
   'services/tpv/paymentEffects.service.ts': { runClaimedPaymentEffect: POR_SU_ID },
-  'services/tpv/shift.tpv.service.ts': { getCurrentShift: 'PENDIENTE: T10 · L42', getShiftsSummary: SOLO_COMPLETED },
+  'services/tpv/shift.tpv.service.ts': { getCurrentShift: POR_SU_TURNO, getShiftsSummary: SOLO_COMPLETED },
   'services/tpv/table.tpv.service.ts': {
     'getTablesWithStatus assignTable cadenaDeRondaTardia origenesDeRondaTardia clearTableInTransaction releaseTableIfSettled': DE_UNA_MESA,
   },
@@ -331,11 +334,12 @@ const A_MANO: Record<string, string> = {
   'mcp/tools/salesByChannel.ts#sales_by_channel': 'PENDIENTE: T10 · el mapa no lo vio: enseña el Resumen de ventas por canal',
   'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
-  'services/dashboard/shift.dashboard.service.ts#getShiftById': 'PENDIENTE: T10 · L44: las pide por id, pero son las cuentas del turno',
+  'services/dashboard/shift.dashboard.service.ts#getShiftById': POR_SU_TURNO,
   'services/organization/organization.service.ts#getTopItems': 'NO-VENTA: suma los renglones de ORDENES_QUE_CUENTAN',
-  'services/shared/paymentShiftClaim.ts#claimShiftForCapturedPayment': 'PENDIENTE: T10 · L46',
+  'services/shared/paymentShiftClaim.ts#claimShiftForCapturedPayment':
+    'NO-APLICA: no cuenta la de un encargo; ésa la suma ventaDeEncargoEnSuTurnoTx, y sólo ya pagada',
   'services/shared/ventasPorCategoria.ts#repartirPorCategoria': 'PENDIENTE: T11 · L53',
-  'services/tpv/shift.tpv.service.ts#contarOrdenesCobradas': 'PENDIENTE: T10 · L43',
+  'services/tpv/shift.tpv.service.ts#contarOrdenesCobradas': POR_SU_TURNO,
 }
 
 /** `archivo#función` de lo que ya trae la pieza y otros la usan: quien nombra a una de éstas también cumple. */

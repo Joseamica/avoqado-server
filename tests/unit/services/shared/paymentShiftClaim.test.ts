@@ -162,7 +162,7 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
     // Una sola lectura: A5 no deja mezclar tarjetas con mercancía, así que un renglón con tarjeta basta.
     expect(tx.orderItem.findFirst).toHaveBeenCalledTimes(1)
     expect(tx.orderItem.findFirst).toHaveBeenCalledWith({
-      where: { orderId: 'order-tarjetas', giftCardId: { not: null } },
+      where: { orderId: 'order-tarjetas', OR: [{ giftCardId: { not: null } }, { order: { workOrderId: { not: null } } }] },
       select: { id: true },
     })
     expect(claim).toMatchObject({ shiftId: 'shift-open', pendingReason: null })
@@ -182,8 +182,8 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
     })
 
     const { where } = tx.orderItem.findFirst.mock.calls[0][0]
-    expect(where).toEqual({ orderId: 'order-tarjetas', ...WHERE_RENGLON_DE_TARJETA })
-    expect(where.giftCardId).toBe(WHERE_RENGLON_DE_TARJETA.giftCardId)
+    expect(where.orderId).toBe('order-tarjetas')
+    expect(where.OR[0]).toBe(WHERE_RENGLON_DE_TARJETA)
     expect(tx.shift.updateMany.mock.calls[0][0].data).not.toHaveProperty('totalOrders')
   })
 
