@@ -27,7 +27,13 @@ import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { createOnlineOrder, getTrackingByToken, type CreateOnlineOrderResult } from '@/services/online-ordering/order.service'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
-import { acceptOnlineOrder, cancelOnlineOrderByStaff, rejectOnlineOrder } from '@/services/online-ordering/transitions.service'
+import {
+  acceptOnlineOrder,
+  cancelOnlineOrderByStaff,
+  expireOnlineOrder,
+  rejectOnlineOrder,
+} from '@/services/online-ordering/transitions.service'
+import { voidItems } from '@/services/tpv/order.tpv.service'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -304,6 +310,8 @@ async function cupon(neg: Negocio, usos: number | null = null) {
   return { discountId: d.id, codigo, couponCodeId: cc.id }
 }
 
+type Articulo = { productId: string; quantity: number }
+
 /** Pagar al recoger. `sesion`: 'correo' = sesión sin teléfono probado; 'telefono' = con el teléfono probado del pedido. */
 function pedir(
   neg: Negocio,
@@ -314,6 +322,7 @@ function pedir(
     expectedTotal: string
     key?: string
     puede?: typeof PUEDE
+    items?: Articulo[]
   },
 ): Promise<CreateOnlineOrderResult> {
   const sesion = o.c ? (o.sesion ?? 'correo') : null
@@ -321,7 +330,7 @@ function pedir(
     {
       venueId: neg.venueId,
       idempotencyKey: o.key ?? llave(),
-      items: [{ productId: neg.productoId, quantity: 1 }],
+      items: o.items ?? [{ productId: neg.productoId, quantity: 1 }],
       paymentMode: 'PAY_AT_PICKUP',
       expectedTotal: o.expectedTotal,
       customer: { name: 'Ana Canje', phone: sesion === 'telefono' ? o.c!.phone : null, email: null },
@@ -341,8 +350,8 @@ const rechazo = (p: Promise<unknown>) =>
     (e: unknown) => e as AppError & { details?: any; final?: true },
   )
 
-const cotizar = (neg: Negocio, c: Clienta, eleccion: EleccionDeBeneficios | null) =>
-  cotizarConBeneficios(neg.venueId, [{ productId: neg.productoId, quantity: 1 }], { customerId: c.id, eleccion })
+const cotizar = (neg: Negocio, c: Clienta, eleccion: EleccionDeBeneficios | null, items?: Articulo[]) =>
+  cotizarConBeneficios(neg.venueId, items ?? [{ productId: neg.productoId, quantity: 1 }], { customerId: c.id, eleccion })
 
 const filasDe = (orderId: string) =>
   prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 50 })
@@ -375,13 +384,16 @@ const apartado = (cents: number) => ({
 })
 
 /** El borrador de tarjeta de «Mi equipo» con su sesión de teléfono probado. */
-const borrador = (c: Clienta, o: { expectedTotal: string; beneficios?: EleccionDeBeneficios | null; key?: string; puede?: typeof PUEDE }) =>
+const borrador = (
+  c: Clienta,
+  o: { expectedTotal: string; beneficios?: EleccionDeBeneficios | null; key?: string; puede?: typeof PUEDE; items?: Articulo[] },
+) =>
   createCardOnlineDraft(
     {
       venueId: equipo.venueId,
       venueSlug: 'itest-s11',
       idempotencyKey: o.key ?? llave(),
-      items: [{ productId: equipo.productoId, quantity: 1 }],
+      items: o.items ?? [{ productId: equipo.productoId, quantity: 1 }],
       expectedTotal: o.expectedTotal,
       customer: { name: 'Ana Tarjeta', phone: c.phone, email: 'ana@test.com' },
       note: null,
@@ -962,5 +974,229 @@ describe("S11 · tarjeta: el borrador autoriza su total estricto y el folio nace
       expect(r.filter(v => v === 'ok')).toHaveLength(1)
       expect(r.find(v => v !== 'ok')).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT' })
     }
+  })
+})
+
+/**
+ * hz:8095744c:D14: el premio de varias partes («Pan + 1 de Bebidas») en la tienda, por cada camino de un pedido en línea. Se canjea y se
+ * regresa como el de una parte: el mismo total en los dos medios, UNA fila dirigida a sus renglones y un solo canje.
+ */
+describe('D14 · el premio combo en la tienda', () => {
+  interface Carta {
+    pan: string
+    agua: string
+    latte: string
+    bebidas: string
+  }
+  const cartas = new Map<string, Carta>()
+
+  async function carta(neg: Negocio): Promise<Carta> {
+    const ya = cartas.get(neg.venueId)
+    if (ya) return ya
+    const sello = `${RUN}-d14-${cartas.size + 1}`
+    const categoria = (nombre: string) =>
+      prisma.menuCategory.create({ data: { venueId: neg.venueId, name: nombre, slug: `${nombre}-${sello}`.toLowerCase() } })
+    const [panes, bebidas] = [await categoria('Panes'), await categoria('Bebidas')]
+    const producto = async (nombre: string, categoryId: string, price: number) =>
+      (
+        await prisma.product.create({
+          data: { venueId: neg.venueId, categoryId, name: nombre, sku: `${nombre}-${sello}`, price, availableOnline: true },
+        })
+      ).id
+    const c = {
+      pan: await producto('Pan', panes.id, 90),
+      agua: await producto('Agua', bebidas.id, 45),
+      latte: await producto('Latte', bebidas.id, 60),
+      bebidas: bebidas.id,
+    }
+    clearPublicMenuCache()
+    cartas.set(neg.venueId, c)
+    return c
+  }
+
+  /** Una clienta con «Pan + 1 de Bebidas» por cobrar. */
+  async function conCombo(neg: Negocio) {
+    const p = await carta(neg)
+    const c = await clienta(neg)
+    await prisma.stampReward.update({
+      where: { id: c.premioId },
+      data: {
+        rewardType: 'FREE_PRODUCT',
+        rewardValue: null,
+        rewardLabel: 'Pan + bebida',
+        parts: [
+          { tipo: 'PRODUCTO', productId: p.pan, nombre: 'Pan' },
+          { tipo: 'CATEGORIA', categoryId: p.bebidas, nombre: 'Bebidas', productIds: [] },
+        ],
+      },
+    })
+    const uno = (productId: string): Articulo => ({ productId, quantity: 1 })
+    // Agua $45, Pan $90, Latte $60 y el producto de $100: $295. El combo regala el Pan y la bebida que más vale: −$150 ⇒ $145.
+    return { c, p, eleccion: { premioId: c.premioId }, carrito: [uno(p.agua), uno(p.pan), uno(p.latte), uno(neg.productoId)], uno }
+  }
+
+  /** Lo que regala cada renglón según el reparto guardado de la fila del premio, por nombre. */
+  async function regalado(orderId: string) {
+    const [fila, ...otras] = await filasDe(orderId)
+    expect(otras).toEqual([])
+    const renglones = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true, productName: true }, take: 20 })
+    const nombre = new Map(renglones.map(r => [r.id, r.productName]))
+    const reparto = fila.reparto as { alcance: string; renglones: Record<string, number> }
+    expect(reparto.alcance).toBe('DIRIGIDO')
+    return { fila, porNombre: Object.fromEntries(Object.entries(reparto.renglones).map(([id, cents]) => [nombre.get(id), cents])) }
+  }
+
+  it('lo ofrece sin nombrar un solo renglón; elegido, la cotización es la del folio, dice qué renglones regala y se gasta una vez', async () => {
+    const { c, eleccion, carrito } = await conCombo(nadie)
+
+    const antes = await cotizar(nadie, c, null, carrito)
+    expect(antes.oferta?.premio).toEqual({ id: c.premioId, etiqueta: 'Pan + bebida' })
+    expect(PESOS(antes.totalConBeneficios!)).toBe('295.00')
+
+    const q = await cotizar(nadie, c, eleccion, carrito)
+    expect(PESOS(q.totalConBeneficios!)).toBe('145.00')
+    expect(cotizador.toPublicQuote(q).aplicados).toEqual([
+      {
+        tipo: 'PREMIO',
+        nombre: 'Pan + bebida',
+        monto: 150,
+        renglones: [
+          { lineIndex: 1, monto: 90 },
+          { lineIndex: 2, monto: 60 },
+        ],
+      },
+    ])
+    expect(await premio(c.premioId)).toMatchObject({ status: 'PENDING', orderDiscountId: null }) // cotizar no gasta
+
+    const key = llave()
+    const r = await pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito, key })
+    expect(r).toMatchObject({ replay: false, total: '145.00', status: 'PENDING_ACCEPTANCE' })
+    const { fila, porNombre } = await regalado(r.orderId)
+    expect([PESOS(fila.amount), porNombre]).toEqual(['150.00', { Pan: 9000, Latte: 6000 }])
+    expect(await premio(c.premioId)).toEqual({ status: 'REDEEMED', orderDiscountId: fila.id })
+
+    // Se perdió la respuesta y la tienda repite: su mismo folio, sin otro canje.
+    await expect(pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito, key })).resolves.toMatchObject({
+      replay: true,
+      orderId: r.orderId,
+    })
+    expect(await filasDe(r.orderId)).toHaveLength(1)
+  })
+
+  it('le falta la bebida: no lo ofrece, dice qué agregar, y si llega igual no se gasta (PRICE_CHANGED con [PREMIO])', async () => {
+    const { c, p, eleccion, uno } = await conCombo(nadie)
+    const carrito = [uno(p.pan), uno(nadie.productoId)]
+    const q = await cotizar(nadie, c, eleccion, carrito)
+    expect(q.oferta?.premio).toBeNull()
+    expect(q.oferta?.premioPorCompletar).toEqual({
+      premioId: c.premioId,
+      nombre: 'Pan + bebida',
+      faltante: 'Agrega Bebidas para usar el premio',
+    })
+    expect(q.descartados).toEqual(['PREMIO'])
+    expect(PESOS(q.totalConBeneficios!)).toBe('190.00')
+
+    const err = await rechazo(pedir(nadie, { c, beneficios: eleccion, expectedTotal: '40.00', items: carrito }))
+    expect(err).toMatchObject({ statusCode: 409, code: 'PRICE_CHANGED', details: { descartados: ['PREMIO'] } })
+    expect(await premio(c.premioId)).toMatchObject({ status: 'PENDING', orderDiscountId: null })
+  })
+
+  it('dos pestañas piden con el mismo combo A LA VEZ: una lo logra y la otra PRICE_CHANGED', async () => {
+    const { c, eleccion, carrito } = await conCombo(nadie)
+    const intento = () => pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito })
+    const r = await Promise.allSettled([intento(), intento()])
+    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    const perdio = r.find(x => x.status === 'rejected') as PromiseRejectedResult
+    expect(perdio.reason).toMatchObject({ code: 'PRICE_CHANGED', details: { descartados: ['PREMIO'] } })
+    expect(await prisma.order.count({ where: { venueId: nadie.venueId, customerId: c.id } })).toBe(1)
+  })
+
+  it.each([
+    ['vence', 'EXPIRED'],
+    ['lo cancela el negocio', 'CANCELLED_BY_STAFF'],
+  ] as const)(
+    'el folio %s: el combo vuelve por cobrar y la cuenta conserva el precio que ella vio, con el mismo reparto',
+    async (como, status) => {
+      const { c, eleccion, carrito } = await conCombo(nadie)
+      const r = await pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito })
+      const antes = await regalado(r.orderId)
+      if (como === 'vence') {
+        await prisma.onlineOrder.update({ where: { orderId: r.orderId }, data: { acceptDeadlineAt: new Date(Date.now() - 1_000) } })
+        await expect(expireOnlineOrder({ venueId: nadie.venueId, orderId: r.orderId })).resolves.toMatchObject({ outcome: 'OK' })
+      } else {
+        await expect(cancelOnlineOrderByStaff({ venueId: nadie.venueId, orderId: r.orderId, staffId: null })).resolves.toMatchObject({
+          outcome: 'OK',
+        })
+      }
+      expect(await prisma.onlineOrder.findUniqueOrThrow({ where: { orderId: r.orderId } })).toMatchObject({ status })
+      expect(await premio(c.premioId)).toEqual({ status: 'PENDING', orderDiscountId: null })
+      const cuenta = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId } })
+      expect([cuenta.status, PESOS(cuenta.total)]).toEqual(['CANCELLED', '145.00'])
+      const despues = await regalado(r.orderId)
+      expect(despues.fila).toMatchObject({ isComp: true })
+      expect(despues.porNombre).toEqual(antes.porNombre)
+      // Y lo puede usar en otro pedido.
+      await expect(pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito })).resolves.toMatchObject({
+        total: '145.00',
+      })
+    },
+  )
+
+  it('cubre todo el pedido: pagando en caja nace cerrado en $0; con tarjeta no se abre ningún cobro y el premio sigue ahí', async () => {
+    const { c, p, eleccion, uno } = await conCombo(nadie)
+    const r = await pedir(nadie, { c, beneficios: eleccion, expectedTotal: '0.00', items: [uno(p.pan), uno(p.agua)] })
+    expect(r).toMatchObject({ total: '0.00', status: 'ACCEPTED' })
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: r.orderId } })).toMatchObject({ paymentStatus: 'PAID' })
+
+    const otra = await conCombo(equipo)
+    const err = await rechazo(
+      borrador(otra.c, { expectedTotal: '0.00', beneficios: otra.eleccion, items: [otra.uno(otra.p.pan), otra.uno(otra.p.agua)] }),
+    )
+    expect(err).toMatchObject({ statusCode: 400, code: 'ZERO_TOTAL' })
+    expect(checkoutSpy).not.toHaveBeenCalled()
+    expect(await premio(otra.c.premioId)).toMatchObject({ status: 'PENDING' })
+  })
+
+  it('con tarjeta en línea autoriza y captura el MISMO total que en caja, y gasta el combo al nacer el pedido', async () => {
+    const { c, eleccion, carrito } = await conCombo(equipo)
+    const d = await borrador(c, { expectedTotal: '145.00', beneficios: eleccion, items: carrito })
+    const cargo = await cargoDe(d.trackingToken)
+    expect(PESOS(cargo.amount)).toBe('145.00')
+    expect(await premio(c.premioId)).toMatchObject({ status: 'PENDING' }) // mientras paga no se gasta
+    authSpy.mockResolvedValue(apartado(14500))
+    await expect(confirmCardAuthorization(cargo.id)).resolves.toBe('CREATED')
+    const pedido = await prisma.onlineOrder.findFirstOrThrow({ where: { trackingToken: d.trackingToken } })
+    expect((await regalado(pedido.orderId)).porNombre).toEqual({ Pan: 9000, Latte: 6000 })
+    expect(await premio(c.premioId)).toMatchObject({ status: 'REDEEMED' })
+    await expect(acceptOnlineOrder({ venueId: equipo.venueId, orderId: pedido.orderId, staffId: null })).resolves.toMatchObject({
+      outcome: 'OK',
+    })
+    expect(captureSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amountCents: 14500 }), CAPTURA_DE_QUIEN_ACEPTA)
+  })
+
+  it('con tarjeta, si otra pestaña ya gastó el combo al confirmar: no nace pedido, la tarjeta se suelta y el seguimiento lo dice', async () => {
+    const { c, eleccion, carrito } = await conCombo(equipo)
+    const d = await borrador(c, { expectedTotal: '145.00', beneficios: eleccion, items: carrito })
+    await pedir(equipo, { c, sesion: 'telefono', beneficios: eleccion, expectedTotal: '145.00', items: carrito })
+    authSpy.mockResolvedValue(apartado(14500))
+    await expect(confirmCardAuthorization((await cargoDe(d.trackingToken)).id)).resolves.toBe('RELEASED_LATE')
+    expect(voidSpy).toHaveBeenCalled()
+    expect(await getTrackingByToken(d.trackingToken)).toMatchObject({ precioNuevo: { motivo: 'BENEFIT_GONE', total: 295 } })
+  })
+
+  it('en la caja quitan el Latte del folio: el Pan sigue gratis y lo del Latte no se le pasa a otro producto', async () => {
+    const { c, eleccion, carrito } = await conCombo(nadie)
+    const staffId = (
+      await prisma.staff.create({ data: { email: `d14-${RUN}@example.test`, firstName: 'Caja', lastName: 'D14', active: true } })
+    ).id
+    await prisma.staffVenue.create({ data: { staffId, venueId: nadie.venueId, role: 'MANAGER', active: true } })
+    const r = await pedir(nadie, { c, beneficios: eleccion, expectedTotal: '145.00', items: carrito })
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId }, include: { items: true } })
+    const latte = o.items.find(i => i.productName === 'Latte')!
+    await voidItems(nadie.venueId, r.orderId, { itemIds: [latte.id], reason: 'D14', staffId, expectedVersion: o.version })
+    const despues = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId } })
+    // Agua $45 + Pan $90 + $100 = $235, menos el Pan.
+    expect(PESOS(despues.total)).toBe('145.00')
+    expect((await regalado(r.orderId)).porNombre).toMatchObject({ Pan: 9000 })
   })
 })
