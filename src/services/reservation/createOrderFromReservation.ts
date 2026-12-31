@@ -5,7 +5,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
-import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
+import { computeOrderBalance, PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { sumarUsosDeVentaEnTx } from '@/services/shared/usoDelDescuento'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
@@ -129,11 +129,12 @@ export async function cuentaVivaDeLaLlegada(
   return propia?.id ?? null
 }
 
-/** La cuenta de una cita que todavía debe. `isTableOrder`: está en una mesa y se cobra ahí. */
+/** La cuenta de una cita que todavía debe. `isTableOrder`: está en una mesa y se cobra ahí. `paidCents`: lo que ya pagó, sin propina. */
 export interface CuentaSinCobrar {
   id: string
   orderNumber: string
   amountDueCents: number
+  paidCents: number
   isTableOrder: boolean
 }
 
@@ -168,7 +169,9 @@ export async function cuentaSinCobrarDeLaReserva(
   if (!cuenta || cuenta.status === 'COMPLETED' || cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'REFUNDED') return null
   const amountDueCents = saldoPorCobrar(cuenta, cuenta.payments).times(100).round().toNumber()
   if (amountDueCents <= 0) return null
-  return { id: cuenta.id, orderNumber: cuenta.orderNumber, amountDueCents, isTableOrder: cuenta.tableId != null }
+  const { paidAmount, tipAmount } = computeOrderBalance(cuenta, cuenta.payments)
+  const paidCents = paidAmount.minus(tipAmount).times(100).round().toNumber()
+  return { id: cuenta.id, orderNumber: cuenta.orderNumber, amountDueCents, paidCents, isTableOrder: cuenta.tableId != null }
 }
 
 /** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */

@@ -1657,7 +1657,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_reservation',
-    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
+    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. Once the client has arrived (CHECKED_IN or COMPLETED), only the assigned professional can change, sent alone (staffId and nothing else), to record who really attended: while its check is unpaid, the check moves to that person and so does the commission of what is still to be charged; what was already paid stays with whoever had it. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -1673,7 +1673,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .min(1)
         .optional()
         .describe(
-          'Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time. Not for class reservations',
+          'Exact staff id (as returned by list_staff) of the professional who will attend it (or who attended it, once the client arrived); rejected if busy at that time. Not for class reservations',
         ),
     },
     async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
