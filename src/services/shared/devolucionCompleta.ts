@@ -58,8 +58,10 @@ export async function cobradoDeMasEnCentavos(
   const yaRestado = Number(reabierto._sum.reopenedAmount ?? 0) + Math.abs(Number(deLaApp._sum.amount ?? 0))
   // El total, al final: si la app baja la cuenta entre estas lecturas, sobra de más por un momento y su propia reversa lo empareja; al revés
   // se le quitarían puntos a la clienta que nadie le regresa.
-  const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true } })
-  if (!orden) return 0
+  const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true, paymentStatus: true } })
+  // Una venta vieja ya marcada REFUNDED se devolvió completa: el dinero que entra después no es un cobro repetido ni le da lealtad
+  // (R2-3 de vales; la misma regla de `decideSaleStamp`). Hoy ninguna devolución escribe ese estado en la venta.
+  if (!orden || orden.paymentStatus === 'REFUNDED') return 0
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
   const deMas = diferenciaEnCentavos(Number(cobros._sum.amount ?? 0) - yaRestado, mercancia)
   return deMas > 1 ? deMas : 0 // un centavo de más es redondeo
