@@ -113,6 +113,39 @@ export type RepartoDescuento = {
   reduccionGuardadaPorRenglon?: Record<string, number>
   /** hz:a9657299:D2: sólo DIRIGIDO a extras. Ausente = una fila de antes: su tope sigue siendo el producto. */
   extras?: ExtrasPorRenglon
+  /**
+   * hz:2eb4740a:D16: sólo en UNA fila «Cortesía» de la terminal: los descuentos de la cuenta como estarían sin ninguna cortesía. Cada
+   * recálculo los pone al día con la regla de siempre (`mesaAlDia`), y lo que se cobra sale de ahí menos lo regalado (`recortarMesa`).
+   */
+  mesa?: FilaDeLaMesa[]
+}
+
+/** hz:2eb4740a:D16: un descuento de la cuenta sin sus cortesías. Vive en la fila de una cortesía y se va con la última. */
+export type FilaDeLaMesa = {
+  id: string
+  amountCents: number
+  reparto: RepartoDescuento
+  appliedToItemIds: string[]
+  /** Las cortesías la sacaron de la cuenta. Sin esto, una que ya no está la quitó alguien a propósito: no vuelve. */
+  escondida?: true
+  columnas: {
+    discountId: string | null
+    type: string
+    name: string
+    nameMayBeInternal: boolean
+    value: string
+    isComp: boolean
+    compReason: string | null
+    isAutomatic: boolean
+    isManual: boolean
+    usoContado: boolean
+    usoDevueltoAlAnular: boolean
+    reason: string | null
+    reasonComment: string | null
+    appliedById: string | null
+    authorizedById: string | null
+    createdAt: string
+  }
 }
 
 /**
@@ -329,6 +362,23 @@ function extrasValidos(x: unknown): x is ExtrasPorRenglon {
   )
 }
 
+/** hz:2eb4740a:D16: lo mal formado se ignora (vuelve a precio lleno, como antes), nunca impide leer la cuenta. */
+function leerMesa(x: unknown): FilaDeLaMesa[] {
+  if (!Array.isArray(x)) return []
+  return x.flatMap((f): FilaDeLaMesa[] => {
+    const reparto = leerReparto(f?.reparto)
+    const c = f?.columnas
+    const sirve =
+      !!reparto &&
+      typeof f.id === 'string' &&
+      Array.isArray(f.appliedToItemIds) &&
+      Number.isInteger(f.amountCents) &&
+      f.amountCents >= 0 &&
+      [c?.type, c?.name, c?.value, c?.createdAt].every(y => typeof y === 'string')
+    return sirve ? [{ ...(f as FilaDeLaMesa), reparto: reparto! }] : []
+  })
+}
+
 /** El contrato v1 con combinaciones coherentes, o null (la factura aplica D8). Nunca lanza. */
 export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null
@@ -394,6 +444,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   const reduccionGuardadaPorRenglon = guardadoPorRenglon ? enteros(r.reduccionGuardadaPorRenglon, guardadoPorRenglon) : null
   const basePorRenglon = guardadoPorRenglon ? enteros(r.basePorRenglon, guardadoPorRenglon) : null
   const conBase = r.alcance === 'CUENTA' && Array.isArray(base) && base.length > 0
+  const mesa = r.mesa === undefined ? [] : leerMesa(r.mesa)
   return {
     v: REPARTO_VERSION,
     alcance: r.alcance,
@@ -426,6 +477,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(reduccionGuardadaPorRenglon ? { reduccionGuardadaPorRenglon } : {}),
     ...(guardadoPorRenglon && r.conCombos === true ? { conCombos: true } : {}),
     ...(r.alcance === 'DIRIGIDO' && extrasValidos(r.extras) ? { extras: r.extras } : {}),
+    ...(mesa.length > 0 ? { mesa } : {}),
   }
 }
 
@@ -460,6 +512,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.conCombos === b.conCombos &&
     !a.extras === !b.extras &&
     igualLista(listaDeExtras(a.extras), listaDeExtras(b.extras)) &&
+    JSON.stringify(a.mesa) === JSON.stringify(b.mesa) &&
     igualLista(ordenada(a.base), ordenada(b.base)) &&
     igualLista(ka, kb) &&
     ka.every(k => a.renglones[k] === b.renglones[k])
@@ -1137,6 +1190,16 @@ const techoDeLaCuentaCents = (renglones: Array<{ total: unknown; creditPackId?: 
   renglones.reduce((s, x) => (esRenglonDePaquete(x) ? s : s + aCentavos(x.total)), 0)
 
 /**
+ * W7 A1 y D5 (hz:518a5782): los renglones y las filas de ANTES del cambio dicen si la cuenta está llena, si un % de ámbito estaba topado,
+ * si le queda un renglón que valga algo y el lugar que le queda a cada uno, para saber si su ámbito está lleno aunque la cuenta no.
+ */
+export const contextoDeRecorte = (vivos: RenglonParaReparto[], filas: FilaParaReparto[]) => ({
+  vivos,
+  cuentaLlena: cuentaLlena(vivos, filas),
+  ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
+})
+
+/**
  * B2c (P4, P5; founder 1-oct): qué le pasa a una fila cuando ciertos renglones salen de la cuenta o dejan de costar. `contexto` (W7
  * A1): los renglones de la orden ANTES del cambio y si la cuenta estaba llena; sin él, el recorte es el de siempre.
  * DIRIGIDA (y espejo): se recorta por la parte GUARDADA de los destinos que salen; si salen todos, se retira entera. CUENTA:
@@ -1247,6 +1310,92 @@ export function recorteDeFila(
     return recortar(quita, null)
   }
   return { accion: 'NADA' }
+}
+
+// ── hz:2eb4740a:D16: los descuentos de la cuenta sin sus cortesías (`RepartoDescuento.mesa`) ─────────────────────────────
+
+export const comoFila = (f: FilaDeLaMesa): FilaParaRecorte => ({ ...f.columnas, ...f, amount: f.amountCents / 100 })
+/** Un % se calcula otra vez en cada cambio de la cuenta; un fijo guarda lo que le cupo al ponerlo (hz:2a215c44:D1). */
+export const esPorcentajeDeLaMesa = (f: FilaDeLaMesa): boolean =>
+  seRecalculaComoPorcentajeDeCuenta(comoFila(f)) || seRecalculaDentroDeSuAmbito(comoFila(f))
+
+/** Los renglones como si nadie los hubiera regalado: cada uno con su descuento propio, el que duplica su espejo. */
+export function sinRegalar(renglones: RenglonParaReparto[], mesa: FilaDeLaMesa[], regalados: ReadonlySet<string>): RenglonParaReparto[] {
+  const propio = new Map<string, number>()
+  for (const { reparto } of mesa)
+    if (reparto.espejo) for (const [id, c] of Object.entries(reparto.renglones)) propio.set(id, (propio.get(id) ?? 0) + c)
+  return renglones.map(x => (regalados.has(x.id) ? { ...x, isCortesia: false, discountAmount: (propio.get(x.id) ?? 0) / 100 } : x))
+}
+
+/** La mesa después de cualquier cambio de la cuenta, con la regla ÚNICA de los recalculadores. */
+export function mesaAlDia(mesa: FilaDeLaMesa[], renglones: RenglonParaReparto[], regalados: ReadonlySet<string>): FilaDeLaMesa[] {
+  const vale = new Map(renglones.map(x => [x.id, aCentavos(x.total)] as const))
+  // Lo de un renglón que ya no está se va con él, y un descuento propio nunca pasa de lo que hoy vale su renglón.
+  const suyas = mesa.flatMap(f => {
+    if (f.reparto.alcance === 'CUENTA') return [f]
+    const partes = Object.entries(f.reparto.renglones).flatMap(([id, c]) =>
+      vale.has(id) ? [[id, f.reparto.espejo ? Math.min(c, vale.get(id)!) : c] as const] : [],
+    )
+    if (partes.length === 0) return []
+    const perdio = Object.values(f.reparto.renglones).reduce((s, c) => s + c, 0) - partes.reduce((s, [, c]) => s + c, 0)
+    return [{ ...f, amountCents: f.amountCents - perdio, reparto: { ...f.reparto, renglones: Object.fromEntries(partes) } }]
+  })
+  const cuenta = sinRegalar(renglones, suyas, regalados)
+  const recalcular = (filas: FilaParaRecorte[]) => {
+    const { montosRederivados: montos } = importesDeLasFilas(cuenta, filas)
+    return { montos, repartos: repartosDeLaOrden(cuenta, conSusMontos(filas, montos), { rederivadas: new Set(montos.keys()) }) }
+  }
+  // A un fijo escondido no le quita lugar un %: eso se decide al quitar la cortesía, con la cuenta de verdad. Mientras siga otra, ese % es más
+  // chico y el fijo sí cabe (Codex código r4 #1).
+  const [todas, fijas] = [recalcular(suyas.map(comoFila)), recalcular(suyas.filter(f => !esPorcentajeDeLaMesa(f)).map(comoFila))]
+  return suyas.map(f => {
+    const { montos, repartos } = f.escondida && !esPorcentajeDeLaMesa(f) ? fijas : todas
+    return { ...f, amountCents: montos.has(f.id) ? aCentavos(montos.get(f.id)) : f.amountCents, reparto: repartos.get(f.id) ?? f.reparto }
+  })
+}
+
+/** Lo que queda de cada descuento de la mesa cuando ciertos renglones se regalan (`seQueda`) o salen de la cuenta. `null` = nada. */
+export function recortarMesa(
+  mesa: FilaDeLaMesa[],
+  renglones: RenglonParaReparto[],
+  regalados: ReadonlySet<string>,
+  salen: RenglonQueCambia[],
+): Array<FilaDeLaMesa | null> {
+  const vivos = sinRegalar(renglones, mesa, regalados)
+  const filas = mesa.map(comoFila)
+  const contexto = contextoDeRecorte(vivos, filas)
+  return mesa.map((f, i) => {
+    const r = recorteDeFila(filas[i], salen, contexto)
+    if (r.accion === 'NADA') return f
+    if (r.accion === 'RETIRAR') return null
+    return { ...f, amountCents: r.amountCents, appliedToItemIds: r.appliedToItemIds, reparto: r.reparto ?? f.reparto }
+  })
+}
+
+/**
+ * La otra forma de dejar la cuenta al quitar una cortesía: cada fijo se queda como se ve en los productos que esa cortesía no tapaba, y a los
+ * suyos (`vuelven`) les regresa lo que la mesa les daba, sin pasar de su importe. Un % se calcula otra vez con la cuenta, como siempre.
+ */
+export function regresarSoloLoSuyo(
+  mesa: FilaDeLaMesa[],
+  quedan: Array<FilaDeLaMesa | null>,
+  vivas: ReadonlyMap<string, FilaDeLaMesa>,
+  vuelven: ReadonlySet<string>,
+): Array<FilaDeLaMesa | null> {
+  return quedan.map((f, i) => {
+    const viva = vivas.get(mesa[i].id)
+    if (!f || (viva && f.reparto.alcance === 'CUENTA' && !esPorcentajeDeLaMesa(f))) return viva ?? f
+    if (esPorcentajeDeLaMesa(f)) return f
+    const partes = Object.fromEntries(Object.entries(viva?.reparto.renglones ?? {}).filter(([id]) => !vuelven.has(id)))
+    let amountCents = Object.values(partes).reduce((s, c) => s + c, 0)
+    for (const id of Object.keys(f.reparto.renglones).filter(x => vuelven.has(x))) {
+      partes[id] = Math.min(f.reparto.renglones[id], Math.max(0, mesa[i].amountCents - amountCents))
+      amountCents += partes[id]
+    }
+    if (Object.keys(partes).length === 0) return null
+    const extras = f.reparto.extras && { extras: { ...f.reparto.extras, ...viva?.reparto.extras } }
+    return { ...f, amountCents, appliedToItemIds: Object.keys(partes), reparto: { ...(viva ?? f).reparto, renglones: partes, ...extras } }
+  })
 }
 
 // ── D8: lo que no trae reparto (filas de antes de B2, cabecera de delivery). Lo consume la factura (B3a). ──────────────

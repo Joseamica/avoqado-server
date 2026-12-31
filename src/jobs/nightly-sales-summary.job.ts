@@ -695,6 +695,8 @@ export async function getOrderSourcesBreakdown(
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
       AND p.type = 'REFUND'
+      -- hz:2949dded:D2: only refunds that really went out (a voided one stays FAILED with its amount), like the headline.
+      AND p.status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
       AND ${sqlPaymentIsNotReservationPrepayment('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
