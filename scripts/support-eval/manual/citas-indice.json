@@ -16144,7 +16144,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
@@ -16550,7 +16550,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -16578,7 +16578,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -16774,7 +16774,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -16798,7 +16798,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17298,7 +17298,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17312,7 +17312,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationSettings.service.ts": [
@@ -18116,7 +18116,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/fechasEspeciales.service.ts": [
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/lugaresReservados.ts": [
@@ -18154,7 +18154,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/ratoAbierto.ts": [
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -18172,13 +18172,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/salonDeMesas.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/tipoFijo.ts": [
@@ -18880,7 +18880,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -18908,7 +18908,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -19542,7 +19542,7 @@
     "avoqado-web-dashboard:src/locales/es/floorPlan.json": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/giftCards.json": [
@@ -19968,7 +19968,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -20000,7 +20000,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -20126,7 +20126,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
@@ -20422,7 +20422,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
@@ -20446,7 +20446,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -21532,7 +21532,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/hours.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/marcaDelPedido.ts": [
@@ -21856,7 +21856,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -21866,7 +21866,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
-        "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8"
+        "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23"
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
@@ -21874,7 +21874,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -21914,7 +21914,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
@@ -21980,7 +21980,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
@@ -22038,7 +22038,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
@@ -22050,7 +22050,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
@@ -22334,7 +22334,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/TenderTypes.tsx": [
@@ -22940,7 +22940,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945"
+        "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",

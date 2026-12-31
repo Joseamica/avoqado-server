@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 33830ff40b0c94fd99ed0dbf63dd521bb64f13a8
+sourceRef: 01a0136997f368b2fa464ce3318443dff48c8f23
 keywords:
   - cómo cierro un día por vacaciones para que no agenden
   - cerrar un día
@@ -36,7 +36,7 @@ Lo hace quien tiene el permiso *Configurar reservaciones*: de fábrica, gerente,
 2. En *Día*, elige la fecha. Si son varias seguidas, pon la última en *Hasta (opcional)*.
 3. Deja *Cerrado*, o elige *Otro horario* y escribe las horas en que sí recibes.
 4. Si sale un aviso amarillo, toca *Ver reservas*: son las que quedan fuera. Siguen en pie; ábrelas para reagendar o avisar.
-5. Toca *Guardar*. La fecha queda en *Días con su propio horario* y en tu página ese día ya no se puede elegir, o sale con sus horas.
+5. Toca *Guardar*. La fecha queda en *Días con su propio horario* y en tu página ese día ya no se puede elegir, o sale con sus horas. Si ahí sale «Ya está guardado.» con reservas, son las que quedaron fuera: avísales.
 
 ## Si sólo falta una persona
 

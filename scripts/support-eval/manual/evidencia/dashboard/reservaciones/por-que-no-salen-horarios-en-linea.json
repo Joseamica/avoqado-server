@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "28d9b346debc72efe133ab32c04135afdc3ad945",
+  "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 50e9632100",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1009,
+      "linea": 1010,
       "cita": "\"enabled\": \"Habilitar reservaciones online\","
     },
     {
@@ -109,7 +109,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 833,
+      "linea": 834,
       "cita": "\"minNotice\": \"Aviso mínimo\","
     },
     {
@@ -127,13 +127,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 838,
+      "linea": 839,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 842,
+      "linea": 843,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
@@ -145,7 +145,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1011,
+      "linea": 1012,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 876,
+      "linea": 877,
       "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 890,
+      "linea": 891,
       "cita": "\"scheduleTitle\": \"Horario del profesionista\","
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 775,
+      "linea": 776,
       "cita": "\"appointments\": \"Citas\","
     },
     {
@@ -225,6 +225,24 @@
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
       "linea": 1475,
       "cita": "{t('calendar.createClase', { defaultValue: 'Clase' })}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 434,
+      "cita": "\"recurringSchedule\": \"Calendario recurrente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 433,
+      "cita": "\"singleChange\": \"Cambio único\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 452,
+      "cita": "\"savedDays\": \"Días con su propio horario\""
     },
     {
       "paso": 2,
@@ -339,12 +357,12 @@
     {
       "ruta": "Problema: secciones",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 876
+      "linea": 877
     },
     {
       "ruta": "Problema: secciones",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 890
+      "linea": 891
     },
     {
       "ruta": "Problema: ver asignaciones pide equipo y menú",
@@ -359,17 +377,17 @@
     {
       "ruta": "Problema: textos",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 878
+      "linea": 879
     },
     {
       "ruta": "Problema: textos",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 892
+      "linea": 893
     },
     {
       "ruta": "Problema: Máximo por horario",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 846
+      "linea": 847
     },
     {
       "ruta": "Problema: Máximo por horario en la pestaña General",
@@ -444,7 +462,7 @@
     {
       "ruta": "Problema: el horario se repite todas las semanas",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 467
+      "linea": 468
     },
     {
       "ruta": "Problema: cerrar «antes» de abrir es cerrar al día siguiente",

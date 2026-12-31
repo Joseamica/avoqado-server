@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8",
+  "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23",
   "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 50e9632100",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 458,
+      "linea": 459,
       "cita": "\"seeReservations\": \"Ver reservas\","
     },
     {
@@ -49,31 +49,37 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 461,
-      "cita": "\"counting\": \"Revisando si alguna reserva queda fuera…\","
+      "linea": 458,
+      "cita": "\"alreadySaved\": \"Ya está guardado.\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
       "linea": 462,
+      "cita": "\"counting\": \"Revisando si alguna reserva queda fuera…\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 463,
       "cita": "\"countFailed\": \"No pudimos revisar si alguna reserva queda fuera.\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 896,
+      "linea": 897,
       "cita": "\"addException\": \"Agregar excepción\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 900,
+      "linea": 901,
       "cita": "\"exceptionOff\": \"Ausencia\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 908,
+      "linea": 909,
       "cita": "\"saveSchedule\": \"Guardar horario\","
     },
     {
