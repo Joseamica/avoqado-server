@@ -1312,7 +1312,7 @@
       },
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -1388,7 +1388,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -1468,7 +1468,7 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1548,7 +1548,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -3798,7 +3798,7 @@
       },
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/cobro/el-cobro-no-llega-a-la-terminal",
@@ -3878,7 +3878,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -4010,7 +4010,7 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/el-cobro-no-llega-a-la-terminal",
@@ -4098,7 +4098,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -4954,7 +4954,7 @@
       },
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -4970,7 +4970,7 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -9814,29 +9814,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSplit.kt": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt": [
@@ -9846,7 +9846,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -9858,7 +9858,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -9882,11 +9882,11 @@
       },
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -9894,11 +9894,11 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt": [
@@ -9928,7 +9928,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -9956,7 +9956,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt": [
@@ -9970,7 +9970,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -9982,7 +9982,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt": [
@@ -9992,7 +9992,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -10000,7 +10000,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeBottomBar.kt": [
@@ -10112,7 +10112,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -10128,7 +10128,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -10136,7 +10136,7 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -10152,7 +10152,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -10774,7 +10774,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -11054,7 +11054,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -11298,17 +11298,17 @@
     "avoqado-android:avoqado-server/src/services/dashboard/payment.dashboard.service.ts": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -11316,11 +11316,11 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -11328,7 +11328,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -11378,17 +11378,17 @@
     "avoqado-android:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-server/src/services/giftCards/giftCardCancel.service.ts": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -11396,7 +11396,7 @@
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -12366,11 +12366,11 @@
     "avoqado-android:avoqado-server/src/services/storeCredit/storeCreditRefund.service.ts": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -12450,11 +12450,11 @@
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt": [
@@ -12506,19 +12506,19 @@
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt": [
@@ -12534,55 +12534,55 @@
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt": [
       {
         "pagina": "android/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/cobro/corregir-la-propina",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "03d468fb1b8df3cd11843c8a90155797a9546631"
+        "sourceRef": "38645a1c24afd9c1c19eefbc75b5afd57786de7d"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
@@ -13492,7 +13492,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       },
       {
         "pagina": "tpv/reportes/ver-reportes-de-otros-dias",
@@ -13674,7 +13674,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
@@ -14012,7 +14012,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/data/CuentasPorSubir.kt": [
@@ -14202,7 +14202,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt": [
@@ -14272,7 +14272,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonRecoveryContent.kt": [
@@ -14418,7 +14418,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
@@ -14570,7 +14570,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt": [
@@ -14590,7 +14590,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
@@ -14604,7 +14604,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
@@ -14618,7 +14618,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
@@ -14650,7 +14650,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/reports/data/repository/ReportsRepositoryImpl.kt": [
@@ -15292,7 +15292,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt": [
@@ -15790,7 +15790,7 @@
     "avoqado-tpv:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71"
+        "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5"
       }
     ],
     "avoqado-tpv:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [

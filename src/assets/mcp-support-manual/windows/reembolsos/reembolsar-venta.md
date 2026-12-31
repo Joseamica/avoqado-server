@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 03d468fb1b8df3cd11843c8a90155797a9546631
+sourceRef: 38645a1c24afd9c1c19eefbc75b5afd57786de7d
 deviceTested: 2026-11-18
 keywords:
   - reembolso

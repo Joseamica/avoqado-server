@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "bb60acd7e8aab417646aace2230055892cbd9d71",
+  "sourceRef": "baa4e90d90c72cd8e92ae847e01ada3e065ad2f5",
   "version": "2.24.1 en main c293c69c (sin publicar; trae hz:876d904b:D1, el motivo del rechazo)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 990,
+      "linea": 996,
       "cita": "label = \"Pagos\""
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2062,
+      "linea": 2066,
       "cita": "Text(text = \"Listo\")"
     },
     {

@@ -211,7 +211,7 @@
       ]
     },
     "android/cobro/corregir-la-propina": {
-      "sha256": "325539cd52632ccde274efa7b1102a520890edb3980d9ec682729a92f215bd05",
+      "sha256": "bf0bafec9e84d2ab91cac7c703a335ad3ef09d52ad06f31a0ff4fde62f7b7ab2",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -647,7 +647,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "68a7f39c51e3901806f9aef99de6fd8f2dbec513a6d0dcc8885e50fcf3f3198b",
+      "sha256": "f155be198c9ed37bf0fee0a4447f2c71f79f466f6a7eae32b3382ef80f0eafa3",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2370,7 +2370,7 @@
       ]
     },
     "tpv/reembolsos/reembolsar-cobro-pax": {
-      "sha256": "13177d166b6de6b60abd56200104821c65186b2814634f1f7ecd20393d962459",
+      "sha256": "a8c106cefc97a8fd7fd62f3640181f76a747fea9d980b40654023a00729bc6e4",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2612,7 +2612,7 @@
       ]
     },
     "windows/cobro/corregir-la-propina": {
-      "sha256": "95503e09edea8d6c3fcfa45a2cf9bade9cd9da4ef2400678259f0437a0a09d76",
+      "sha256": "b7fb7d8e9c5df570354513da25bfd52efab106b9e7202f067a6107769f1f3040",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -3072,7 +3072,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "f830acf351060f6918f637a1da287a131c8971f5ac80f2cc2be57b7e06376f45",
+      "sha256": "cd2ffc66e49eb73b50ed958f427865e7f71afbd7ee10da34f61695d52788cdd3",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
