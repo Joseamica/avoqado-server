@@ -80,6 +80,8 @@ export interface ResolveStaffAssignmentArgs {
 export interface StaffDayWindow {
   startsAt: Date
   endsAt: Date
+  /** El fin que ve la clienta, sin la preparación: con ése se mira el horario de la persona, como al guardar. Sin él, `endsAt`. */
+  serviceEndsAt?: Date
 }
 
 export interface EligibleStaffSummary {
@@ -780,7 +782,7 @@ export async function findEligibleStaffForDayWindows(
         if (
           !staffScheduleAllowsWindow({
             startsAt: window.startsAt,
-            endsAt: window.endsAt,
+            endsAt: window.serviceEndsAt ?? window.endsAt,
             timezone: candidate.venue.timezone,
             weekly: (scheduleByMember.get(candidate.id) as unknown as OperatingHours | undefined) ?? null,
             exceptions: exceptionsByMember.get(candidate.id) ?? [],

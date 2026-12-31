@@ -448,6 +448,43 @@ describe('agenda por profesionista', () => {
     expect(dijo(await reservar([id], '11:00', 60, { staffId: otra }))).toEqual(LLENO)
   })
 
+  describe('hz:db4e970e:D4 · la última hora de su turno', () => {
+    // La persona sale a las 11:00 y el negocio cierra a las 22:00.
+    const saleALas11 = async (id: string) => {
+      const staffId = await alta(id)
+      const weekly = Object.fromEntries(
+        Object.keys(semana).map(dia => [dia, { enabled: true, ranges: [{ open: '09:00', close: '11:00' }] }]),
+      )
+      await prisma.staffSchedule.updateMany({ where: { venueId, staffVenue: { staffId } }, data: { weekly } })
+      return staffId
+    }
+
+    it('🔴 se ofrece aunque la preparación pase de su salida, igual que se guarda; ni un rato más tarde', async () => {
+      const id = await servicio(15)
+      const staffId = await saleALas11(id)
+      expect((await horas(id)).at(-1)).toBe('10:00')
+      expect((await reservar([id], '10:15', 60, { staffId })).status).toBe(409)
+      expect((await reservar([id], '10:00', 60, { staffId })).status).toBe(201)
+      expect(await agenda()).toEqual(['10:00 11:00 11:15'])
+    })
+
+    it('si a su salida ya tiene otra cosa, no se ofrece: la preparación sigue contando contra lo que hay', async () => {
+      const id = await servicio(15)
+      const staffId = await saleALas11(id)
+      const { startsAt, endsAt } = rato('11:00')
+      const { id: productId } = await prisma.product.create({
+        data: { venueId: venueId!, categoryId, name: `C${++n}`, sku: `C-${n}-${RUN}`, price: 100, type: 'CLASS', maxParticipants: 5 },
+      })
+      const clase = await prisma.classSession.create({
+        data: { venueId: venueId!, productId, startsAt, endsAt, duration: 60, capacity: 5, assignedStaffId: staffId },
+      })
+      const lista = await horas(id)
+      await prisma.classSession.delete({ where: { id: clase.id } })
+      expect(lista).toContain('09:45')
+      expect(lista).not.toContain('10:00')
+    })
+  })
+
   describe('hz:99f43982:D3 · contra una clase o un evento del calendario a las 11:00', () => {
     // Con agenda por profesionista y sin ella: a la persona se le respeta igual.
     const AGENDAS = [
