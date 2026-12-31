@@ -63,6 +63,17 @@ describe('generateAndStoreReceipt · ticketTotals', () => {
     expect(prismaMock.digitalReceipt.create.mock.calls[0][0].data.dataSnapshot).not.toHaveProperty('lineasDelTicket', expect.anything())
   })
 
+  it('🔴 hz:2949dded:D4: un pago que falló no tiene ticket, aunque ya exista uno de antes (diría «Total pagado»)', async () => {
+    preparar({ amount: 500, tipAmount: 0 }, { subtotal: 500, taxAmount: 0, total: 500 })
+    prismaMock.payment.findUnique.mockResolvedValue({ ...(await prismaMock.payment.findUnique()), status: 'FAILED' })
+    prismaMock.digitalReceipt.findFirst.mockResolvedValue({ id: 'viejo', recipientEmail: null })
+    await expect(generateAndStoreReceipt('pay_1', 'cliente@example.test')).rejects.toThrow(
+      'Este pago no se completó, así que no tiene ticket.',
+    )
+    expect(prismaMock.digitalReceipt.create).not.toHaveBeenCalled()
+    expect(prismaMock.digitalReceipt.update).not.toHaveBeenCalled()
+  })
+
   it('🔴 hz:828283a6:D4: congela el folio de la venta (es texto: antes guardaba siempre 0)', async () => {
     preparar({ amount: 50, tipAmount: 0 }, { orderNumber: 'ORD-0000000000219', subtotal: 50, taxAmount: 0, total: 50 })
     await generateAndStoreReceipt('pay_1')

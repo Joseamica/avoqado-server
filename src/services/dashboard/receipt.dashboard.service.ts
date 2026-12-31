@@ -69,6 +69,8 @@ export async function generateAndStoreReceipt(
   if (!payment) {
     throw new NotFoundError(venueId ? 'Payment not found in this venue' : 'Payment not found')
   }
+  // Diría «Total pagado» de un dinero que no se movió. Aquí pasan el panel, la tablet y la terminal (hz:2949dded:D4).
+  if (payment.status === 'FAILED') throw new BadRequestError('Este pago no se completó, así que no tiene ticket.')
 
   // Check if a digital receipt already exists for this payment
   // r4 R4-A1: el recibo canónico (el más viejo por (createdAt, id)), el mismo que el TPV, el POS y el móvil.
