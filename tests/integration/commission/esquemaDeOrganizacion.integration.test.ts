@@ -20,6 +20,7 @@ import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { registerCommissionTools } from '@/mcp/tools/commissions'
+import { findActiveCommissionConfigs } from '@/services/dashboard/commission/commission-utils'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones, ventaConComision } from './_mundoComisiones'
 
 jest.mock('@/services/access/basePlan.service', () => ({
@@ -79,6 +80,18 @@ const esquemaDeOrg = (extra: Partial<Prisma.CommissionConfigUncheckedCreateInput
       ...extra,
     },
   })
+
+/** `list_commission_schemes` como la llama la IA del dueño de `m`. */
+const reglasDeLaIA = () => {
+  const herramientas = new Map<string, (args: object) => Promise<{ content: { text: string }[] }>>()
+  const servidor = { tool: (...a: unknown[]) => herramientas.set(a[0] as string, a[a.length - 1] as never) }
+  const acceso = { corePermissions: ['*:*'], enabledFeatures: [], whiteLabelEnabled: false, role: 'OWNER' }
+  registerCommissionTools(
+    servidor as never,
+    { staffId: m.owner, activeOrgId: m.orgId, allowedVenueIds: [m.venueId], perVenueAccess: new Map([[m.venueId, acceso]]) } as never,
+  )
+  return async () => JSON.parse((await herramientas.get('list_commission_schemes')!({})).content[0].text).schemes
+}
 
 describe('T1 · el cuerpo no puede mover ni inyectar nada en un esquema de la organización', () => {
   it('🔴 PUT hostil (otra organización, otra sede, borrado, autor): sólo cambia el nombre y el esquema sigue en su organización', async () => {
@@ -242,17 +255,57 @@ describe('hz:db4e970e:D2 · la comisión heredada del negocio se VE desde su suc
   it('🔴 la IA también la ve, y sólo cuando la sucursal la hereda (con comisión propia, la del negocio no aplica)', async () => {
     const cfg = await esquemaDeOrg()
     await esquemaDeOrg({ orgId: ajeno.orgId, createdById: ajeno.owner, name: 'De otro negocio' })
-    const herramientas = new Map<string, (args: object) => Promise<{ content: { text: string }[] }>>()
-    const servidor = { tool: (...a: unknown[]) => herramientas.set(a[0] as string, a[a.length - 1] as never) }
-    const acceso = { corePermissions: ['*:*'], enabledFeatures: [], whiteLabelEnabled: false, role: 'OWNER' }
-    registerCommissionTools(
-      servidor as never,
-      { staffId: m.owner, activeOrgId: m.orgId, allowedVenueIds: [m.venueId], perVenueAccess: new Map([[m.venueId, acceso]]) } as never,
-    )
-    const reglas = async () => JSON.parse((await herramientas.get('list_commission_schemes')!({})).content[0].text).schemes
+    const reglas = reglasDeLaIA()
     expect((await reglas()).map((r: { name: string }) => r.name)).toEqual(['Comisión 10 %'])
 
     await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
     expect(await reglas()).toEqual([expect.objectContaining({ id: cfg.id, venueId: null, inheritedByVenueIds: [m.venueId] })])
+  })
+})
+
+describe('una comisión propia fuera de sus fechas no tapa la del negocio, que es la que paga (hz:523de63d:D2)', () => {
+  const DIA = 86_400_000
+  const vencida = () => ({ effectiveFrom: new Date(Date.now() - 60 * DIA), effectiveTo: new Date(Date.now() - DIA) })
+  const programada = () => ({ effectiveFrom: new Date(Date.now() + 5 * DIA), effectiveTo: null })
+  const lista = async () => {
+    const r = await request(server).get(ruta('/effective-configs')).set('Authorization', `Bearer ${token()}`)
+    return r.body.data.map((e: { config: { id: string }; source: string }) => [e.config.id, e.source])
+  }
+
+  it.each([
+    ['vencida', vencida, 'EXPIRED'],
+    ['programada', programada, 'SCHEDULED'],
+  ] as const)('🔴 propia %s: el panel y la IA enseñan las dos, y la del negocio es la que paga', async (_n, fechas, status) => {
+    const delNegocio = await esquemaDeOrg()
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: fechas() })
+
+    // El motor es el juez: con la propia fuera de sus fechas paga la del negocio.
+    expect((await findActiveCommissionConfigs(m.venueId)).map(c => c.id)).toEqual([delNegocio.id])
+    expect(await lista()).toEqual([
+      [m.configId, 'venue'],
+      [delNegocio.id, 'organization'],
+    ])
+    const deLaIA = await reglasDeLaIA()()
+    expect(deLaIA).toHaveLength(2)
+    expect(deLaIA).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: m.configId, status }),
+        expect.objectContaining({ id: delNegocio.id, status: 'ACTIVE', inheritedByVenueIds: [m.venueId] }),
+      ]),
+    )
+  })
+
+  it('con una propia vigente, la del negocio no sale aunque haya otra propia vencida', async () => {
+    await esquemaDeOrg()
+    const otra = await prisma.commissionConfig.create({
+      data: { venueId: m.venueId, name: 'Vieja', createdById: m.owner, defaultRate: 0.05, categoryIds: [], ...vencida() },
+    })
+    expect((await lista()).sort()).toEqual(
+      [
+        [m.configId, 'venue'],
+        [otra.id, 'venue'],
+      ].sort(),
+    )
+    expect((await reglasDeLaIA()()).map((r: { id: string }) => r.id).sort()).toEqual([m.configId, otra.id].sort())
   })
 })

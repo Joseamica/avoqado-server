@@ -17,7 +17,8 @@ import type { UpdateCommissionConfigInput } from './commission-config.service'
 /**
  * Lo único que un cuerpo puede escribir en un esquema: los MISMOS campos que guarda el PUT de la sede. Nunca la sede, la
  * organización, el autor, el borrado, ids ni escrituras anidadas de Prisma (FT-GRAVES T1: el de la organización guardaba el
- * cuerpo tal cual y movía el esquema a otro negocio). `active` sólo al actualizar.
+ * cuerpo tal cual y movía el esquema a otro negocio). `active` sólo al actualizar. `aggregationPeriod` no está a propósito: cada cuánto se
+ * paga se elige en Pago al personal, y el panel ya no lo ofrece aquí (31-dic-2026, hz:523de63d:D2).
  */
 export const CAMPOS_DEL_ESQUEMA = [
   'name',
