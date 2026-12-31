@@ -416,6 +416,10 @@ export class DeliveryLineActionReconcilerJob {
             -- Un retiro en curso bloquea el «listo» (spec §3.2): reintentarlo sólo gastaría reservas.
             AND NOT EXISTS (
               SELECT 1 FROM "DeliveryLineAction" a WHERE a."orderId" = o.id AND a.status IN ('PENDING', 'UNCERTAIN'))
+            -- hz:0a8a6dbd:D6: con otra comanda del pedido en la cocina todavía no está listo.
+            AND NOT EXISTS (
+              SELECT 1 FROM "KdsOrder" otra WHERE otra."orderId" = o.id AND otra."venueId" = o."venueId"
+                AND otra."archivedAt" IS NULL AND otra.status IN ('NEW', 'PREPARING'))
           GROUP BY o.id, o."venueId"
           ORDER BY MIN(k."updatedAt"), o.id
           LIMIT ${LOTE}`,

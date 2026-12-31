@@ -630,7 +630,13 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
  * (READY y luego COMPLETED) es inofensivo.
  */
 function avisarListoAlMarketplace(venueId: string, orderId: string, orderNumber: string): void {
-  void markDeliveryOrderReady(venueId, orderId).catch(error => {
+  void (async () => {
+    // hz:0a8a6dbd:D6: con algo agregado por la app el pedido tiene dos comandas, y «listo» es irrevocable: sale con la última.
+    const abiertas = await prisma.kdsOrder.count({
+      where: { venueId, orderId, archivedAt: null, status: { in: [KdsStatus.NEW, KdsStatus.PREPARING] } },
+    })
+    if (abiertas === 0) await markDeliveryOrderReady(venueId, orderId)
+  })().catch(error => {
     logger.warn('No se pudo avisar el "listo" al marketplace (la comanda avanzó igual)', {
       orderId,
       orderNumber,

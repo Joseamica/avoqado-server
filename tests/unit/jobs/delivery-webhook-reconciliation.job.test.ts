@@ -733,7 +733,8 @@ describe('DeliveryWebhookReconciliationJob', () => {
       const seguimientos = Array.from({ length: 50 }, (_, i) =>
         eventoUber({
           id: `evt_seg_${i}`,
-          eventType: 'order.fulfillment_issues.resolved',
+          // Los dos avisos de cambio de Uber van por el mismo carril (hz:0a8a6dbd:D6).
+          eventType: i % 2 ? 'orders.customer_order_edit' : 'order.fulfillment_issues.resolved',
           error: 'CAMBIO_SIN_CONFIRMAR',
           receivedAt: new Date(NOW - 90 * 60_000 + i * 1000), // TODOS más viejos que el pedido nuevo
         }),
