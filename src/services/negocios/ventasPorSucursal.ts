@@ -7,7 +7,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { foldGiveawaysIntoSummary } from '@/services/dashboard/salesGiveaways'
-import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlAdelantado, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { sqlPaymentIsNotExchangeCredit } from '@/services/exchanges/exchangeMarks'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
@@ -108,6 +108,7 @@ export async function ventasPorSucursal(
       WHERE p."venueId" = ANY($1::text[])
         AND ${rango('p')}
         AND p.type = 'REFUND'
+        AND NOT ${sqlAdelantado('p', 'o', tz)}
         AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}

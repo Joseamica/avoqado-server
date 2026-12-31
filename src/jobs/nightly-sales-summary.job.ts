@@ -19,7 +19,7 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlAdelantado, sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
 import { sqlYaEsVenta } from '../services/shared/cuentaDeEncargo'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
@@ -309,7 +309,7 @@ export class NightlySalesSummaryJob {
           )
 
           // Get order sources breakdown
-          const orderSources = await getOrderSourcesBreakdown(venue.id, reportDay.start, reportDay.end)
+          const orderSources = await getOrderSourcesBreakdown(venue.id, reportDay.start, reportDay.end, timezone)
 
           // Prepare email data
           const lwSummary = lastWeekSummary.summary
@@ -639,6 +639,7 @@ export async function getOrderSourcesBreakdown(
   venueId: string,
   startDate: Date,
   endDate: Date,
+  timezone = 'America/Mexico_City',
 ): Promise<Array<{ source: string; orders: number; netSales: number; avgOrder: number }>> {
   const result = await prisma.$queryRaw<Array<{ source: string; orders: number; net_sales: number }>>`
     SELECT
@@ -701,6 +702,8 @@ export async function getOrderSourcesBreakdown(
       AND ${sqlPaymentIsNotReservationPrepayment('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
+      -- Encargos: a down payment returned before its account is a sale is not a sales refund, like the headline.
+      AND NOT ${Prisma.raw(sqlAdelantado('p', 'o', timezone))}
       AND ${sqlOrdenSinTarjetas('o.id')}
     GROUP BY COALESCE(o.source::text, 'TPV')
   `

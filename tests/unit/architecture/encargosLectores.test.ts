@@ -64,7 +64,7 @@ const CUENTAS: Lista = {
   'jobs/money-integrity-watchdog.job.ts': { buildWatchdogSql: 'PENDIENTE: T11 · L63' },
   'jobs/nightly-sales-summary.job.ts': {
     getCategoryBreakdown: 'NO-VENTA: la mezcla de categorías del correo diario',
-    getOrderSourcesBreakdown: 'PENDIENTE: T8 y T11 · L52 y L57',
+    getOrderSourcesBreakdown: 'PENDIENTE: T11 · L57',
     warnOnClampedOrders: 'NO-VENTA: avisa de las cuentas dañadas que suma el correo diario',
   },
   'jobs/nightly-upsell-rules.job.ts': { findBasketPairs: SOLO_PAGADAS },
@@ -154,14 +154,17 @@ const CUENTAS: Lista = {
       'NO-VENTA: las ventas por artículo, con ordenesDelReporte',
   },
   'services/dashboard/sales-summary.dashboard.service.ts': {
-    getSalesSummary: 'PENDIENTE: T8 · L49 a L52',
-    calculateTimePeriodMetrics: 'PENDIENTE: T8 · L49 a L52',
+    getSalesSummary: 'NO-VENTA: la cabecera del Resumen de ventas; lo adelantado de un encargo va aparte y se resta el día de su venta',
+    calculateTimePeriodMetrics: 'NO-VENTA: la cabecera del Resumen de ventas, por barra',
     computeGiftCardFigures: CON_TARJETAS,
   },
-  'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T8 y T11 · L52 y L57' },
+  'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T11 · L57' },
+  'services/dashboard/salesSummaryCobradoPorAdelantado.ts': {
+    encargosDelPeriodo: 'NO-VENTA: sólo encargos: los que ya son venta con sqlCuentaQueEsVenta, y aparte lo que recibieron antes',
+  },
   'services/dashboard/salesSummaryPoblacion.ts': {
     sqlComisionDeTerceros: 'NO-VENTA: la comisión de lo que ya es venta, con sqlCuentaQueEsVenta',
-    sqlCobroDeCuentaSinCobrar: 'PENDIENTE: T8 · L49',
+    sqlCobroDeCuentaSinCobrar: 'NO-VENTA: qué cobros no son de una venta; los adelantados de un encargo, nunca',
   },
   'services/dashboard/shared-query.service.ts': {
     getSalesForPeriod: 'NO-VENTA: cuántas ventas hubo; el importe suma cobros',
@@ -239,7 +242,7 @@ const CUENTAS: Lista = {
   'services/moneyCases/pagadosSinLlegada.ts': EN_LINEA,
   'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
   'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'NO-VENTA: lo más vendido del panel de negocios' },
-  'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T8 y T10 · L52 y L48' },
+  'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T10 · L48' },
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: junta las cuentas de una demostración para borrarlas todas',
   'services/online-ordering/order.service.ts': { pickOrderNumber: 'NO-APLICA: sólo pregunta si un folio está en uso, para no repetirlo' },
   'services/organization-dashboard/organizationDashboard.service.ts': {
@@ -321,7 +324,6 @@ const A_MANO: Record<string, string> = {
   'mcp/tools/salesByChannel.ts#sales_by_channel': 'PENDIENTE: T10 · el mapa no lo vio: enseña el Resumen de ventas por canal',
   'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
-  'services/dashboard/salesSummaryCobradoPorAdelantado.ts#computePrepaidOutsideSales': 'PENDIENTE: T8 · L51',
   'services/dashboard/shift.dashboard.service.ts#getShiftById': 'PENDIENTE: T10 · L44: las pide por id, pero son las cuentas del turno',
   'services/organization/organization.service.ts#getTopItems': 'NO-VENTA: suma los renglones de ORDENES_QUE_CUENTAN',
   'services/shared/paymentShiftClaim.ts#claimShiftForCapturedPayment': 'PENDIENTE: T10 · L46',
@@ -677,7 +679,7 @@ describe('la guardia, contra textos inventados', () => {
       'PENDIENTE: T9 · L01',
     ])
       expect(de(suma('venueId'), lista(mala))).toHaveLength(1)
-    expect(de(suma('venueId'), lista('PENDIENTE: T8 y T11 · L06'))).toEqual([])
+    expect(de(suma('venueId'), lista('PENDIENTE: T10 y T11 · L06'))).toEqual([])
   })
 
   it('un archivo entero o una carpeta sólo pueden decir NO-APLICA, y gana lo más específico', () => {

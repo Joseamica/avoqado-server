@@ -56,7 +56,8 @@ export const reloj = (iso: string) =>
  * La cuenta de un encargo como la dejan sus escritores, directo en la base: sin caja, turno, comisión ni lealtad. `total` es lo
  * acordado, sin propina; sin `pagadaEn` queda sin cerrar, y `fiada` es entregada debiendo. Truena si los abonos no cuadran con eso.
  * Nace pendiente el día de su primer abono. La fecha de la venta va aparte y al final: al quedar pagada la base le pone la de ese
- * instante, y `reloj()` no mueve el reloj de la base.
+ * instante, y `reloj()` no mueve el reloj de la base. Un importe negativo es un abono que se le regresó mientras debía: vuelve a deberse
+ * (`reopenedAmount`), como lo deja `fijarSaldoReabiertoEnTx`.
  */
 export async function cuentaDeEncargo(
   encargo: WorkOrder,
@@ -67,7 +68,14 @@ export async function cuentaDeEncargo(
     fiada = false,
   }: {
     total: number
-    abonos?: { importe: number; cuando: Date; metodo?: PaymentMethod; propina?: number }[]
+    abonos?: {
+      importe: number
+      cuando: Date
+      metodo?: PaymentMethod
+      propina?: number
+      /** Lo demás del cobro: su comisión, la hora del aparato. */
+      mas?: Partial<Prisma.PaymentUncheckedCreateWithoutOrderInput>
+    }[]
     pagadaEn?: Date
     fiada?: boolean
   },
@@ -75,10 +83,12 @@ export async function cuentaDeEncargo(
   const { venueId, customerId } = encargo
   const importes = { subtotal: total, discountAmount: 0, serviceChargeAmount: 0, taxAmount: 0 }
   const estado = { status: 'CONFIRMED', contratoDePrecio: 'IVA_INCLUIDO' } as const
-  const saldo = computeOrderBalance(
-    { ...importes, ...estado },
-    abonos.map(a => ({ amount: a.importe, tipAmount: a.propina ?? 0 })),
-  )
+  const cobros = abonos.map(({ importe, propina = 0 }) => ({
+    amount: importe,
+    tipAmount: propina,
+    ...(importe < 0 ? { type: 'REFUND' as const, reopenedAmount: -importe, reopenedTipAmount: -propina } : { type: 'REGULAR' as const }),
+  }))
+  const saldo = computeOrderBalance({ ...importes, ...estado }, cobros)
   if (saldo.paidAmount.greaterThan(saldo.total)) throw new Error(`Los abonos pasan del total por ${saldo.paidAmount.minus(saldo.total)}`)
   if (pagadaEn && !saldo.remainingBalance.isZero()) throw new Error(`Una cuenta pagada no debe nada: faltan ${saldo.remainingBalance}`)
   if (!pagadaEn && abonos.length > 0 && saldo.isFullyPaid) throw new Error('Los abonos cubren todo: falta decir pagadaEn')
@@ -117,10 +127,9 @@ export async function cuentaDeEncargo(
           },
         },
         payments: {
-          create: abonos.map(({ importe, cuando, metodo = 'CASH', propina = 0 }) => ({
+          create: abonos.map(({ importe, cuando, metodo = 'CASH', propina = 0, mas }, i) => ({
             venueId,
-            amount: importe,
-            tipAmount: propina,
+            ...cobros[i],
             netAmount: importe + propina,
             feePercentage: 0,
             feeAmount: 0,
@@ -128,6 +137,7 @@ export async function cuentaDeEncargo(
             fundsFlow: metodo === 'CASH' ? 'CASH_DRAWER' : 'EXTERNAL_RECORDED',
             status: 'COMPLETED',
             createdAt: cuando,
+            ...mas,
           })),
         },
       },

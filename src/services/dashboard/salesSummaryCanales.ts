@@ -17,7 +17,14 @@ import { utcTsParam } from '@/utils/sqlDates'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import {
+  SQL_COMISION_DEL_COBRO,
+  sqlAdelantado,
+  sqlCobroDeCuentaSinCobrar,
+  sqlComisionDeTerceros,
+  sqlLateralDelAbono,
+  sqlLateralDeLaCuenta,
+} from '@/services/dashboard/salesSummaryPoblacion'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -290,6 +297,10 @@ type FilaDeCuentas = Marcas & {
   cuentas: number
   /** `NULL` si ninguna cuenta del grupo trae anticipo. */
   anticipo: string | null
+  /** Lo adelantado de sus encargos; `NULL` si no hay. */
+  abono: string | null
+  abono_comision: string | null
+  abono_terceros: string | null
 }
 type FilaDeCobros = Marcas & {
   propinas: string
@@ -301,9 +312,6 @@ type FilaDeCobros = Marcas & {
   devoluciones: number
   devoluciones_de_abono: number
 }
-
-/** La comisión de UN cobro: la misma `SQL_COMISION_DEL_COBRO` de la cabecera (costo 1:1, o la del cobro en línea de Avoqado). */
-const SQL_COMISION_DEL_COBRO = `CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN p."fundsFlow" = 'AVOQADO_PROCESSED' OR p."ecommerceMerchantId" IS NOT NULL THEN COALESCE(p."feeAmount", 0) ELSE 0 END`
 
 /**
  * Las marcas de una cuenta `o` que deciden su canal y su tipo: la mesa; por dónde llegó su pedido en línea (sólo en `WEB`; `'TIENDA'`
@@ -324,6 +332,7 @@ const COLUMNAS_DE_MARCA = (o: string) =>
 /**
  * El desglose por canal y por tipo de pedido del rango, en la vista de ventas.
  *
+ * @param zona la de la sucursal y la misma de la cabecera: con ella se decide qué se recibió antes de la venta de un encargo.
  * @param cabecera la `summary` ya calculada: cada columna se reparte hasta su cifra (al centavo de lo que enseña la pantalla).
  * @param legacy lo que el puente QR del sistema anterior ya sumó a la cabecera (renglón «QR (sistema anterior)» en las dos tablas).
  * @param db cliente de lectura: la transacción de la foto única del reporte cuando exista (D17/D18), o el de siempre.
@@ -332,6 +341,7 @@ export async function computeSalesByChannel(
   venueId: string,
   start: Date,
   end: Date,
+  zona: string,
   opts: { cabecera?: CabeceraDeCanales; legacy?: LegacyQrAggregate | null; db?: Pick<typeof prisma, '$queryRawUnsafe'> } = {},
 ): Promise<SalesByChannel> {
   const db = opts.db ?? prisma
@@ -346,11 +356,15 @@ export async function computeSalesByChannel(
              COALESCE(SUM(comp.given_away), 0)::text AS cortesias,
              COUNT(*)::int AS cuentas,
              -- hz:fa9494ad:D14: lo «Pagado en línea», igual que la cabecera (misma subconsulta, misma población).
-             SUM(anticipo.aplicado)::text AS anticipo
+             SUM(anticipo.aplicado)::text AS anticipo,
+             SUM(abono.aplicado)::text AS abono,
+             SUM(abono.comision)::text AS abono_comision,
+             SUM(abono.terceros)::text AS abono_terceros
       FROM "Order"
       ${marcasDe('"Order"')}
       ${sqlLateralDeLaCuenta('"Order"')}
       ${SQL_LATERAL_DEL_ANTICIPO}
+      ${sqlLateralDelAbono(zona)}
       LEFT JOIN LATERAL (
         SELECT SUM("discountCents") AS discount_cents FROM "OrderPromotion" WHERE "orderId" = "Order".id
       ) promo ON TRUE
@@ -376,13 +390,13 @@ export async function computeSalesByChannel(
     db.$queryRawUnsafe<FilaDeCobros[]>(
       `
       SELECT ${COLUMNAS_DE_MARCA('o')},
-             COALESCE(SUM(p."tipAmount") FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS propinas,
-             (COUNT(*) FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}
+             COALESCE(SUM(p."tipAmount") FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}), 0)::text AS propinas,
+             (COUNT(*) FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}
                 AND p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
                 AND ${sqlPaymentIsNotReservationPrepayment('p').sql}))::int AS cobros,
              COALESCE(SUM(${SQL_COMISION_DEL_COBRO}) FILTER (WHERE (tc."id" IS NOT NULL OR p.status = 'COMPLETED')
-                AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS comision,
-             COALESCE(SUM(${sqlComisionDeTerceros('p', false)}) FILTER (WHERE p.status = 'COMPLETED'
+                AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}), 0)::text AS comision,
+             COALESCE(SUM(${sqlComisionDeTerceros('p', false, zona)}) FILTER (WHERE p.status = 'COMPLETED'
                 AND p."tenderCommissionAmount" IS NOT NULL), 0)::text AS terceros,
              COALESCE(SUM(p.amount + p."tipAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
              COALESCE(SUM(COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)) FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
@@ -395,7 +409,7 @@ export async function computeSalesByChannel(
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
         SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND NOT ${sqlAdelantado('p', 'o', zona)}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
@@ -433,7 +447,9 @@ export async function computeSalesByChannel(
     acc.grossSales += Number(f.bruto) + regalado
     acc.discounts += Number(f.descuentos) + regalado
     acc.orderCount = (acc.orderCount ?? 0) + Number(f.cuentas)
-    acc.anticipo += Number(f.anticipo ?? 0)
+    acc.anticipo += Number(f.anticipo ?? 0) + Number(f.abono ?? 0)
+    acc.platformFees += Number(f.abono_comision ?? 0)
+    acc.tenderCommissions += Number(f.abono_terceros ?? 0)
   }
   for (const f of cobros) {
     const acc = grupo(f)

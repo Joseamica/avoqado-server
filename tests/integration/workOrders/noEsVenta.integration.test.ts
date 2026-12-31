@@ -88,11 +88,6 @@ type Lector = {
   sube: number[]
   /** Campos que cuentan COBROS, no cuentas: ahí cada abono sale el día en que entró. */
   enSuDia?: string[]
-  /**
-   * Al liquidarlo, `transactionCount` sube también en el mes del abono (y abre ahí un renglón en ceros): es dinero, lo cuadra la parte de
-   * los abonos. Mientras, del mes pasado se compara sólo lo que dice de las ventas.
-   */
-  conSusCobros?: true
   /** No distingue meses. */
   sinPeriodo?: true
 }
@@ -204,7 +199,8 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
         suma(byChannel, 'grossSales'),
       ],
       sube: [1, 100, 0, 100, 1, 100],
-      conSusCobros: true,
+      // «Abonos de encargos»: `adelantado.integration.test.ts`.
+      enSuDia: ['workOrderPayments', 'workOrderPaymentsCount'],
     },
     'L04 · panel de negocios, por sucursal': {
       lee: r => ventasPorSucursal([v], ZONA, r.from, r.to, 'month'),
@@ -525,12 +521,11 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
   })
 
   it.each(Object.keys(LECTORES))('%s: el que se liquida hoy sale una vez, con su total, y el mes pasado sigue igual', nombre => {
-    const { dice, sube, enSuDia, conSusCobros, sinPeriodo } = LECTORES[nombre]
+    const { dice, sube, sinPeriodo } = LECTORES[nombre]
     const habia = dice(antes[nombre].este)
     expect(dice(liquidado[nombre].este)).toEqual(habia.map((n, i) => n + sube[i]))
-    if (sinPeriodo) return
-    const delPasado = conSusCobros ? dice : (respuesta: any) => sin(enSuDia, respuesta)
-    expect(delPasado(liquidado[nombre].pasado)).toEqual(delPasado(antes[nombre].pasado))
+    // Ni siquiera el dinero de su abono se mueve de mes.
+    if (!sinPeriodo) expect(liquidado[nombre].pasado).toEqual(conEncargos[nombre].pasado)
   })
 
   it('el dinero de la organización y del asistente del panel sí suma cada abono el día en que entró', () => {

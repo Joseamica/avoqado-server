@@ -78,7 +78,10 @@ describe('centavosComoSeVen (el redondeo del formateador de la pantalla)', () =>
 describe('computeSalesByChannel', () => {
   it('el QR del sistema anterior sale como su propio renglón en las dos tablas, con lo que sumó la cabecera', async () => {
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValue([]) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), { legacy: { amount: 300, tips: 30, count: 3 }, db: db as never })
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
+      legacy: { amount: 300, tips: 30, count: 3 },
+      db: db as never,
+    })
     for (const filas of [r.byChannel, r.byOrderType]) {
       expect(filas).toEqual([
         expect.objectContaining({ key: 'QR_LEGACY', grossSales: 300, netSales: 300, tips: 30, totalCollected: 330, transactionCount: 3 }),
@@ -143,7 +146,7 @@ describe('computeSalesByChannel', () => {
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', { db: db as never })
     // La promoción de $5 va a los dos lados (como la cabecera): bruto 105, descuentos 15; neto 105 − 15 − 20 = 70.
     const esperado = {
       grossSales: 105,
@@ -193,12 +196,18 @@ describe('computeSalesByChannel', () => {
     })
     // $6.30 − $0.3150: la cabecera enseña $5.98 (5.984999…); el decimal exacto redondearía a $5.99.
     let db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros('0.3150')) }
-    let r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never, cabecera: { totalCollected: 6.3 - 0.315 } })
+    let r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
+      db: db as never,
+      cabecera: { totalCollected: 6.3 - 0.315 },
+    })
     expect(r.byChannel[0].totalCollected).toBe(5.98)
     // Si la cabecera dice otra cosa que no es redondeo, la tabla dice lo suyo (y lo avisa en el log): no reparte un descuadre.
     expect(r.cuadra).toBe(true)
     db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros('0.3150')) }
-    r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never, cabecera: { totalCollected: 10 } })
+    r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
+      db: db as never,
+      cabecera: { totalCollected: 10 },
+    })
     expect(r.byChannel[0].totalCollected).toBe(5.98)
     expect(r.cuadra).toBe(false)
   })
@@ -229,7 +238,10 @@ describe('computeSalesByChannel', () => {
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce([]) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never, cabecera: { grossSales: 100 } })
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
+      db: db as never,
+      cabecera: { grossSales: 100 },
+    })
     // Antes: $99.99 y $0.01 (el centavo de más se le quitaba al mostrador). Ahora cada renglón dice lo suyo y la respuesta lo avisa.
     expect(r.byChannel.map(f => [f.key, f.grossSales])).toEqual([
       ['COUNTER', 100],
@@ -270,7 +282,10 @@ describe('computeSalesByChannel', () => {
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never, cabecera: { platformFees: 0 } })
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
+      db: db as never,
+      cabecera: { platformFees: 0 },
+    })
     const comision = Object.fromEntries(r.byChannel.map(f => [f.key, f.platformFees]))
     // Antes: Mesas $0.01 y Mostrador −$0.01 con `cuadra: true`. Ahora cada uno lo suyo y el aviso.
     expect(comision).toEqual({ TABLES: 0.01, COUNTER: 0 })
@@ -295,7 +310,7 @@ describe('computeSalesByChannel', () => {
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), {
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
       db: db as never,
       cabecera: { transactionCount: 1, refundCount: 0 },
     })
@@ -334,7 +349,7 @@ describe('computeSalesByChannel', () => {
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
     ;(logger.error as jest.Mock).mockClear()
     // La cabecera de `getSalesSummary` con ese anticipo (sales-summary.pagadoEnLinea.test.ts).
-    const r = await computeSalesByChannel('v', new Date(), new Date(), {
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', {
       db: db as never,
       cabecera: { grossSales: 116, netSales: 116, totalCollected: 66, transactionCount: 1, refundCount: 0 },
     })
@@ -353,7 +368,7 @@ describe('computeSalesByChannel', () => {
 
   it('🔴 c2 #5 · el reverso de «Deshacer llegada» no cuenta como devolución del canal (como la cabecera)', async () => {
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]) }
-    await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', { db: db as never })
     const [sqlDeCobros] = db.$queryRawUnsafe.mock.calls[1] as [string]
     const lateral = sqlDeCobros.slice(sqlDeCobros.indexOf('CROSS JOIN LATERAL'), sqlDeCobros.indexOf(') devolucion'))
     expect(lateral).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
@@ -375,7 +390,7 @@ describe('computeSalesByChannel', () => {
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce([]) }
-    const r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    const r = await computeSalesByChannel('v', new Date(), new Date(), 'America/Mexico_City', { db: db as never })
     expect(r.byChannel).toEqual([expect.objectContaining({ key: 'COUNTER', netSales: 10, totalCollected: 10 })])
   })
 })

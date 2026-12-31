@@ -221,6 +221,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',
   'services/dashboard/sale-verification.org.dashboard.service.ts': 'IGUAL: ventas de SIMs; sin reservas con anticipo',
   'services/dashboard/sales-by-item.dashboard.service.ts': 'IGUAL: ventas por artículo; el cobro sólo reparte la venta por método',
+  'services/dashboard/salesSummaryCobradoPorAdelantado.ts':
+    'IGUAL: sólo cuentas de encargo, que nunca nacen de una reserva, así que no llevan anticipo',
   'services/dashboard/salesSummaryPoblacion.ts': 'IGUAL: decide si la cuenta es venta con lo pagado; el anticipo es pago real de la cuenta',
   'services/dashboard/settlementCalendar.dashboard.service.ts': 'IGUAL: exige comercio y costo de cobro; el anticipo no tiene ninguno',
   'services/dashboard/settlementReport/settlementReport.service.ts': 'IGUAL: descarta lo que no deposita Avoqado (EXTERNAL_RECORDED)',

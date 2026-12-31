@@ -16,9 +16,13 @@
  * - Depósitos: lo cobrado en el rango (`depositPaidAt`) menos lo devuelto en el rango (`REFUNDED` + `depositRefundedAt`), con el
  *   conteo de los cobrados. Uno perdido por no-show (`FORFEITED`) o en disputa conserva su cobro. Sin `depositPaidAt` no hay fecha
  *   de cobro y no se cuenta.
+ *
+ * El tercero sí tiene cuenta y cobros: los abonos de un encargo antes de su venta (`encargosDelPeriodo`).
  */
+import { sqlAdelantado, sqlCuentaQueEsVenta, sqlLoQueCobraLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
-import { utcTs } from '@/utils/sqlDates'
+import { utcTs, utcTsParam } from '@/utils/sqlDates'
 
 export interface PrepaidOutsideSales {
   /** Paquetes en pesos (los del reporte). */
@@ -88,4 +92,82 @@ export async function computePrepaidOutsideSales(
     reservationDepositsCount: Number(depositos[0]?.cuantos ?? 0),
     reservationDepositsRefunded: round2(Number(depositos[0]?.devuelto ?? 0)),
   }
+}
+
+/** Los encargos de una sucursal en un rango, en pesos. */
+export interface EncargosDelPeriodo {
+  /** Los que quedaron pagados en el rango: con su descuento y sin propina, como las ventas de la cabecera. */
+  ventas: number
+  numero: number
+  /** Lo devuelto en el rango de los que ya eran venta. En positivo. */
+  devueltoDeVentas: number
+  devolucionesDeVentas: number
+  /** Lo que entró antes de su venta, con propina y menos lo devuelto: puede ser negativo. */
+  abonos: number
+  /** Cuántos abonos entraron, y cuánto se devolvió de ellos (en positivo). */
+  abonosNumero: number
+  abonosDevueltos: number
+}
+
+/**
+ * Lo que un rango debe a los encargos, un renglón por sucursal aunque no tenga ninguno. Las de una llamada comparten zona y límites: quien
+ * llama las agrupa antes. Ventas y reembolsos llevan las condiciones de la cabecera del Resumen, que ya los trae dentro.
+ */
+export async function encargosDelPeriodo(
+  venueIds: string[],
+  zona: string,
+  from: Date,
+  to: Date,
+  db: Pick<typeof prisma, '$queryRawUnsafe'> = prisma,
+): Promise<Map<string, EncargosDelPeriodo>> {
+  if (venueIds.length === 0) return new Map()
+  const rango = (alias: string) => sqlRangoHoraReal(alias, utcTsParam(2), utcTsParam(3))
+  const filas = await db.$queryRawUnsafe<Array<{ venueId: string } & Record<keyof EncargosDelPeriodo, unknown>>>(
+    `
+    SELECT f."venueId",
+           SUM(f.venta) AS ventas,
+           COUNT(f.venta) AS numero,
+           SUM(-f.movido - f.reabierto - f."propinaReabierta") FILTER (WHERE f.que = 'REEMBOLSO') AS "devueltoDeVentas",
+           COUNT(*) FILTER (WHERE f.que = 'REEMBOLSO' AND f.reabierto <= 0) AS "devolucionesDeVentas",
+           SUM(f.movido) FILTER (WHERE f.que IN ('ABONO', 'ABONO DEVUELTO')) AS abonos,
+           COUNT(*) FILTER (WHERE f.que = 'ABONO') AS "abonosNumero",
+           SUM(-f.movido) FILTER (WHERE f.que = 'ABONO DEVUELTO') AS "abonosDevueltos"
+    FROM (
+      SELECT o."venueId", ${sqlLoQueCobraLaCuenta('o')} AS venta, NULL AS que, NULL::numeric AS movido, NULL::numeric AS reabierto,
+             NULL::numeric AS "propinaReabierta"
+      FROM "Order" o
+      WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('o')} AND ${sqlCuentaQueEsVenta('o')}
+      UNION ALL
+      SELECT o."venueId", NULL,
+             CASE WHEN NOT ${sqlAdelantado('p', 'o', zona)} THEN (CASE WHEN p.type = 'REFUND' THEN 'REEMBOLSO' END)
+                  WHEN p.status = 'COMPLETED' THEN (CASE WHEN p.type = 'REFUND' THEN 'ABONO DEVUELTO' ELSE 'ABONO' END) END,
+             p.amount + p."tipAmount", COALESCE(p."reopenedAmount", 0), COALESCE(p."reopenedTipAmount", 0)
+      FROM "Order" o
+      JOIN "Payment" p ON p."orderId" = o.id
+      WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('p')}
+    ) f
+    GROUP BY 1
+  `,
+    venueIds,
+    from,
+    to,
+  )
+  const porSucursal = new Map(filas.map(f => [f.venueId, f]))
+  return new Map(
+    venueIds.map(id => {
+      const de = (cifra: keyof EncargosDelPeriodo) => round2(Number(porSucursal.get(id)?.[cifra] ?? 0))
+      return [
+        id,
+        {
+          ventas: de('ventas'),
+          numero: de('numero'),
+          devueltoDeVentas: de('devueltoDeVentas'),
+          devolucionesDeVentas: de('devolucionesDeVentas'),
+          abonos: de('abonos'),
+          abonosNumero: de('abonosNumero'),
+          abonosDevueltos: de('abonosDevueltos'),
+        },
+      ]
+    }),
+  )
 }

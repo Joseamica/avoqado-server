@@ -100,6 +100,7 @@ const LECTORES: Inventario = {
   'services/dashboard/sales-by-item.dashboard.service.ts': 'FINANCIERO: ventas por artículo',
   'services/dashboard/sales-summary.dashboard.service.ts': 'FINANCIERO: resumen de ventas',
   'services/dashboard/salesSummaryCanales.ts': 'FINANCIERO: ventas por canal',
+  'services/dashboard/salesSummaryCobradoPorAdelantado.ts': 'FINANCIERO: encargos del periodo; un encargo no lleva pedido en línea',
   'services/dashboard/salesSummaryPoblacion.ts': 'FINANCIERO: la población del resumen de ventas',
   'services/dashboard/shared-query.service.ts': {
     getSalesForPeriod: 'FINANCIERO: ventas',
