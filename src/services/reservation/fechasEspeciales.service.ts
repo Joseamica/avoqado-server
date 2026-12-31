@@ -38,12 +38,14 @@ export interface ReservaFuera {
 interface Fuera {
   total: number
   reservations: ReservaFuera[]
+  /** Quiénes son, a qué hora y a nombre de quién: cambia si alguien reserva, cancela, se mueve o ya es de otra persona. */
+  version: string
 }
 
 export interface FechasGuardadas {
   specialDates: FechaEspecial[]
   /** Las reservas activas que no caben en el horario que resulta. No se cancelan ni se mueven: alguien les tiene que avisar. */
-  outside: Fuera & { version: string }
+  outside: Fuera
 }
 
 /** Para las apps: `operatingHours` sigue siendo la semana y las fechas van aparte. */
@@ -127,8 +129,7 @@ export async function ponerFechasEspeciales(a: {
         await tx.reservationDateOverride.deleteMany({ where: { venueId, date: { gte: from, lte: to } } })
       }
     }
-    const fuera = await reservasFuera(tx, { venueId, from, to, antes, despues, timezone, conMesas: recibeMesas(type), scheduling })
-    const outside = { ...fuera, version: versionDe(fuera) }
+    const outside = await reservasFuera(tx, { venueId, from, to, antes, despues, timezone, conMesas: recibeMesas(type), scheduling })
     if (!soloVer && version && version !== outside.version) {
       throw new ConflictError(
         'Mientras lo revisabas cambió una reserva de esos días. Mira quién queda fuera y confírmalo otra vez.',
@@ -150,13 +151,6 @@ export async function ponerFechasEspeciales(a: {
   }
   return resultado
 }
-
-/** Quiénes son y a qué hora: cambia si alguien reserva, cancela o se mueve. */
-const versionDe = ({ total, reservations }: Fuera) =>
-  createHash('sha256')
-    .update(JSON.stringify([total, reservations.map(r => [r.id, r.startsAt])]))
-    .digest('hex')
-    .slice(0, 16)
 
 /**
  * Las reservas activas que EMPIEZAN de las 0:00 de `from` a las 4:00 del día que sigue a `to` (o hasta donde cierre esa noche, si cierra
@@ -191,8 +185,9 @@ async function reservasFuera(
           ' OR ',
         )
   const fin = a.conMesas ? finDeMesa(venueId, a.scheduling.tableDurationMin) : Prisma.sql`r."endsAt"`
-  const filas = await tx.$queryRaw<{ id: string; total: bigint }[]>`
-    SELECT r.id, COUNT(*) OVER () AS total
+  // `todas`: también las que no caben en la lista. Una suma, para que no importe el orden.
+  const filas = await tx.$queryRaw<{ id: string; total: bigint; todas: string }[]>`
+    SELECT r.id, COUNT(*) OVER () AS total, SUM(hashtextextended(r.id || r."startsAt"::text, 0)) OVER ()::text AS todas
     FROM "Reservation" r CROSS JOIN LATERAL (SELECT ${fin} AS fin) f
     WHERE r."venueId" = ${venueId}
       AND r.status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
@@ -201,7 +196,7 @@ async function reservasFuera(
       AND NOT (${cabe})
     ORDER BY r."startsAt", r.id
     LIMIT ${RESERVAS_A_LA_VISTA}`
-  if (filas.length === 0) return { total: 0, reservations: [] }
+  if (filas.length === 0) return { total: 0, reservations: [], version: 'nadie' }
 
   const reservas = await tx.reservation.findMany({
     where: { venueId, id: { in: filas.map(fila => fila.id) } },
@@ -217,14 +212,16 @@ async function reservasFuera(
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
     take: RESERVAS_A_LA_VISTA,
   })
-  return {
-    total: Number(filas[0].total),
-    reservations: reservas.map(({ guestName, customer, product, ...r }) => ({
-      ...r,
-      name: [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || guestName || null,
-      service: product?.name ?? null,
-    })),
-  }
+  const reservations = reservas.map(({ guestName, customer, product, ...r }) => ({
+    ...r,
+    name: [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || guestName || null,
+    service: product?.name ?? null,
+  }))
+  const version = createHash('sha256')
+    .update(JSON.stringify([filas[0].todas, reservations]))
+    .digest('hex')
+    .slice(0, 16)
+  return { total: Number(filas[0].total), reservations, version }
 }
 
 /**

@@ -356,11 +356,16 @@ describe('las reservas que quedan fuera', () => {
     expect((await verFechasEspeciales(venueId)).specialDates.map(f => f.date)).toContain(domingo)
   })
 
-  it('la que movieron de hora también cuenta como cambio', async () => {
+  it('la que movieron de hora, o ya es de otra persona, también cuenta como cambio', async () => {
     const cita = await apuntar(viernes, '11:00')
     const { version } = (await poner(viernes, CERRADO, { soloVer: true })).outside
-    await prisma.reservation.update({ where: { id: cita.id }, data: { startsAt: en(viernes, '12:00'), endsAt: en(viernes, '13:00') } })
-    await expect(poner(viernes, CERRADO, { version })).rejects.toMatchObject({ code: 'OUTSIDE_CHANGED' })
+    for (const data of [
+      { startsAt: en(viernes, '12:00'), endsAt: en(viernes, '13:00') },
+      { startsAt: cita.startsAt, guestName: 'Beto' },
+    ]) {
+      await prisma.reservation.update({ where: { id: cita.id }, data })
+      await expect(poner(viernes, CERRADO, { version })).rejects.toMatchObject({ code: 'OUTSIDE_CHANGED' })
+    }
   })
 
   it('de una fecha a otra, cada reserva una sola vez', async () => {
@@ -407,8 +412,14 @@ describe('las reservas que quedan fuera', () => {
         partySize: 1,
       })),
     })
-    const { outside } = await poner(viernes, CERRADO)
+    const { outside } = await poner(viernes, CERRADO, { soloVer: true })
     expect([outside.total, outside.reservations.length]).toEqual([503, 500])
+    // De las que no caben en la lista también se da cuenta: una cancela y entra otra, y el total es el mismo.
+    const ultima = await prisma.reservation.findFirstOrThrow({ where: { venueId }, orderBy: { id: 'desc' } })
+    await prisma.reservation.update({ where: { id: ultima.id }, data: { status: 'CANCELLED' } })
+    await apuntar(viernes, '13:00')
+    expect((await poner(viernes, CERRADO, { soloVer: true })).outside).toMatchObject({ total: 503, reservations: outside.reservations })
+    await expect(poner(viernes, CERRADO, { version: outside.version })).rejects.toMatchObject({ code: 'OUTSIDE_CHANGED' })
   })
 })
 
