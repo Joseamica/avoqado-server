@@ -9,7 +9,7 @@ import { esDevolucionTotal } from './proyeccionMonetaria'
  *
  * Se suma lo devuelto HASTA cada una, en el orden en que se registraron. Cada devolución nace con la fila de su cobro bloqueada y con fecha
  * posterior a la anterior, así que lo acumulado hasta ella ya no cambia: no importa cuándo, ni en qué orden, se calcule su comisión. Sólo
- * cuenta lo que regresó por donde se cobró: ni el saldo a favor ni el crédito de un cambio (los mismos filtros que `reembolsosConTrabajoPendiente`).
+ * cuenta lo que regresó por donde se cobró: ni una anulada, ni el saldo a favor, ni el crédito de un cambio.
  */
 export async function devolucionesQueCompletan(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
