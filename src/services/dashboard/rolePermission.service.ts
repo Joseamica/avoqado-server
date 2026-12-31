@@ -300,10 +300,8 @@ export function versionDeFabrica(role: StaffRole): string {
  * una lista con `*:*`), en vez de guardar con un mapa de dependencias viejo. Con una marca de fábrica (`esDeFabrica`) lo que se ve sale de ella:
  * lleva también su huella.
  */
-export const versionDelPuesto = (
-  fila: { updatedAt: Date; fabricaConContacto?: boolean; fabricaConCostos?: boolean } | null,
-  role: StaffRole,
-) => (fila ? `${fila.updatedAt.toISOString()}|${esDeFabrica(fila) ? versionDeFabrica(role) : catalogoCanonico()}` : versionDeFabrica(role))
+export const versionDelPuesto = (fila: ({ updatedAt: Date } & Parameters<typeof esDeFabrica>[0]) | null, role: StaffRole) =>
+  fila ? `${fila.updatedAt.toISOString()}|${esDeFabrica(fila) ? versionDeFabrica(role) : catalogoCanonico()}` : versionDeFabrica(role)
 
 /** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
 const SENSIBLES = [

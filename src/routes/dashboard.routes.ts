@@ -19,7 +19,8 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { altaSinCosto, edicionSinCosto, importarSinCosto } from '../middlewares/costoQueNoSeVe.middleware'
-import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { PERMISOS_PARA_VENTAS_DE_HOY } from '../services/dashboard/ventasDeHoy.service'
 import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
   MENSAJE_SIN_PERMISO_DEL_PORTAL,
@@ -7177,6 +7178,14 @@ router.get(
   checkPermission('analytics:read'),
   validateRequest(z.object({ query: BasicMetricsQuerySchema })),
   generalStatsController.getVentasDelInicio,
+)
+
+// Lo cobrado hoy, sin fechas, para quien no puede ver los demás días (hz:e255fb63:D1, fase 6).
+router.get(
+  '/venues/:venueId/ventas-de-hoy',
+  authenticateTokenMiddleware,
+  checkAnyPermission(PERMISOS_PARA_VENTAS_DE_HOY),
+  generalStatsController.getVentasDeHoy,
 )
 
 router.get(
