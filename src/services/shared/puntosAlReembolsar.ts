@@ -5,6 +5,7 @@ import { PRESUPUESTO_DE_LA_LEALTAD_DE_LA_VENTA } from '@/services/dashboard/loya
 import { EXCHANGE_REFUND_ROLE, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, origenEconomicoDeDevolucion } from '@/services/exchanges/exchangeMarks'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { cobradoDeMasEnCentavos } from './devolucionCompleta'
 import { articulosDeLaDevolucion, devolucionQuitaLealtad, renglonesDePaqueteDeLaCuenta } from './devolucionQuitaLealtad'
 
 /**
@@ -44,6 +45,23 @@ type Devolucion = { id: string; amount: Prisma.Decimal; processedById: string | 
 /** Lo que `processorData` dice del cambio al que pertenece la devolución. */
 const marcaDelCambio = (processorData: Prisma.JsonValue) =>
   (processorData as { exchange?: { role?: unknown; rootPaymentId?: unknown } } | null)?.exchange
+
+/**
+ * El dinero que sobró en la venta (`cobradoDeMasEnCentavos`) menos lo que ya regresó sin dejar reversa: la devolución se procesó antes de que
+ * la venta diera puntos (a la clienta la ligaron después) o no quita lealtad. Una que sigue pendiente se cuenta cuando le toque; las del
+ * cambio las pone al corriente `quitarDevolucionesDelCambioEnTx`.
+ */
+async function dineroQueSobro(tx: TxConReintento, venueId: string, orderId: string, devolucionId: string): Promise<Prisma.Decimal> {
+  const centavos = await cobradoDeMasEnCentavos(tx, { venueId, orderId })
+  if (centavos === 0) return new Prisma.Decimal(0)
+  const [sinReversa] = await tx.$queryRaw<Array<{ devuelto: Prisma.Decimal | null }>>`
+    SELECT SUM(ABS(d.amount)) AS devuelto FROM "Payment" d
+    WHERE d."venueId" = ${venueId} AND d."orderId" = ${orderId} AND d.type = 'REFUND' AND d.status = 'COMPLETED' AND d.id <> ${devolucionId}
+      AND d."processorData"->'exchange'->>'role' IS NULL
+      AND NOT EXISTS (SELECT 1 FROM "LoyaltyTransaction" lt WHERE lt."refundPaymentId" = d.id)
+      AND NOT EXISTS (SELECT 1 FROM "PaymentEffect" e WHERE e."paymentId" = d.id AND e.kind = 'LOYALTY_POINTS_REVERSAL' AND e.status <> 'DONE')`
+  return Prisma.Decimal.max(0, new Prisma.Decimal(centavos).div(100).minus(sinReversa?.devuelto ?? 0))
+}
 
 /**
  * La reversa de UNA devolución. Quien llama ya tiene el candado de la venta. Sin puntos en esa venta, o con su reversa ya escrita, no
@@ -86,16 +104,23 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
     .reduce<Prisma.Decimal | null>((menor, d) => (menor === null || d.lt(menor) ? d : menor), null)
   // Lo ya procesado: lo devuelto por las reversas anteriores de esta venta. Se cuenta lo que TOCABA, no lo que se pudo quitar: lo que un
   // cliente ya había gastado se perdona, nunca se le cobra después de sus puntos nuevos.
-  const [previo] = await tx.$queryRaw<Array<{ devuelto: Prisma.Decimal | null }>>`
-    SELECT SUM(ABS(p."amount")) AS devuelto FROM "LoyaltyTransaction" lt
+  const [previo] = await tx.$queryRaw<Array<{ devuelto: Prisma.Decimal | null; quitados: number | null }>>`
+    SELECT SUM(ABS(p."amount")) AS devuelto, -SUM(lt.points)::int AS quitados FROM "LoyaltyTransaction" lt
     JOIN "Payment" p ON p.id = lt."refundPaymentId" AND p."venueId" = ${venueId}
     WHERE lt."orderId" = ${orderId}`
   const devueltoAntes = new Prisma.Decimal(previo?.devuelto ?? 0)
   const devuelto = devueltoAntes.plus(devolucion.amount.abs())
+  // hz:89d0c1e8:D1: en una venta cobrada dos veces lo primero que regresa es el dinero que sobró, y ése no quita puntos.
+  const deMas = await dineroQueSobro(tx, venueId, orderId, devolucion.id)
+  const deLaVenta = (d: Prisma.Decimal) => Prisma.Decimal.max(0, d.minus(deMas))
   const base = { ganados: earn.points, bono: earn.visitBonusPoints ?? 0, cobrado: cobrado ?? new Prisma.Decimal(0) }
   if (base.cobrado.lte(0))
     logger.error('[LEALTAD] venta con puntos y sin cobros legibles: no se quitan', { venueId, orderId, refundPaymentId: devolucion.id })
-  const tocaba = puntosPerdidos({ ...base, devuelto }) - puntosPerdidos({ ...base, devuelto: devueltoAntes })
+  // El tope: si el otro cobro se registró después de devolver el primero, esa devolución ya se llevó los puntos.
+  const tocaba = Math.min(
+    puntosPerdidos({ ...base, devuelto: deLaVenta(devuelto) }) - puntosPerdidos({ ...base, devuelto: deLaVenta(devueltoAntes) }),
+    earn.points - (previo?.quitados ?? 0),
+  )
 
   // 🔴 La venta ANTES que el cliente, como el reembolso y `earnPoints`. La fila de abajo liga la venta (su llave foránea pide `FOR KEY SHARE`):
   // si se pidiera con el cliente ya tomado, un reembolso que tiene la venta y le abre su primer saldo a favor (llave foránea al cliente)
@@ -130,11 +155,13 @@ async function reversaEnTx(tx: TxConReintento, venueId: string, orderId: string,
   const quitados = yaVencieron ? 0 : Math.min(tocaba, saldo)
 
   const venta = `la venta ${earn.order?.orderNumber ?? orderId}`
-  const completo = devuelto.gte(base.cobrado) && base.cobrado.gt(0)
+  const completo = deLaVenta(devuelto).gte(base.cobrado) && base.cobrado.gt(0)
   const reason =
-    (completo
-      ? `Reembolso completo de ${venta}`
-      : `Reembolso parcial de ${venta} (devuelto ${pesos(devuelto)} de ${pesos(base.cobrado)})`) +
+    (deLaVenta(devuelto).isZero()
+      ? `Reembolso de lo que se cobró de más en ${venta}`
+      : completo
+        ? `Reembolso completo de ${venta}`
+        : `Reembolso parcial de ${venta} (devuelto ${pesos(deLaVenta(devuelto))} de ${pesos(base.cobrado)})`) +
     (tocaba === 0
       ? ': los puntos no cambian'
       : yaVencieron
