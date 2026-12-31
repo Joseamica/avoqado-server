@@ -17,6 +17,7 @@ import { PaymentType, TransactionStatus } from '@prisma/client'
 
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
+import { DE_QUE_ENCARGO, encargoDelCobro, type EncargoDelCobro } from '@/services/shared/cuentaDeEncargo'
 import prisma from '@/utils/prismaClient'
 
 // ============================================================
@@ -36,7 +37,8 @@ export type RefundReason =
   | 'OTHER'
   | 'DELIVERY_ITEM_REMOVED'
 
-export interface RefundRecord {
+/** `workOrder` (opcional): de qué encargo es. */
+export interface RefundRecord extends EncargoDelCobro {
   id: string
   createdAt: Date
   orderNumber: string | null
@@ -132,7 +134,7 @@ export async function getRefundsReport(venueId: string, filters: RefundsReportFi
       createdAt: true,
       processorData: true,
       processedBy: { select: { firstName: true, lastName: true } },
-      order: { select: { orderNumber: true } },
+      order: { select: { orderNumber: true, ...DE_QUE_ENCARGO } },
     },
   })
 
@@ -150,6 +152,7 @@ export async function getRefundsReport(venueId: string, filters: RefundsReportFi
       id: r.id,
       createdAt: r.createdAt,
       orderNumber: r.order?.orderNumber ?? null,
+      ...encargoDelCobro(r.order),
       originalPaymentId: typeof pd.originalPaymentId === 'string' ? pd.originalPaymentId : null,
       method: r.method,
       reason: typeof pd.refundReason === 'string' ? (pd.refundReason as RefundReason) : null,

@@ -13,6 +13,7 @@ import {
   type Unit,
 } from '@prisma/client'
 import logger from '../../config/logger'
+import { filaConEncargo, DE_QUE_ENCARGO, type EncargoDelCobro } from '../shared/cuentaDeEncargo'
 import { finalizeCouponsForOrder } from '../shared/cuponDeLaVenta'
 import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
@@ -2859,7 +2860,7 @@ interface PaginationResponse<T> {
   }
 }
 
-interface PaymentHistoryItem extends Payment {
+interface PaymentHistoryItem extends Payment, EncargoDelCobro {
   refundedAmount?: string | null
   isFullyRefunded?: boolean
 }
@@ -2972,6 +2973,7 @@ export async function getPayments(
             source: true,
             type: true,
             externalId: true,
+            ...DE_QUE_ENCARGO,
           },
         },
         // Include allocations for tip information
@@ -3022,7 +3024,7 @@ export async function getPayments(
     const isFullyRefunded = refundedAmount != null && totalOriginalAmount > 0 ? refundedAmount >= totalOriginalAmount : false
 
     return {
-      ...payment,
+      ...filaConEncargo(payment), // aditivo: `workOrder`, sólo en el abono de un encargo
       refundedAmount: refundedAmount != null ? refundedAmount.toString() : null,
       isFullyRefunded,
     }

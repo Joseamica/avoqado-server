@@ -94,6 +94,7 @@ const LECTORES: Inventario = {
   'services/dashboard/openOrders.service.ts': 'OPERATIVO: la definición de «cuenta abierta»',
   'services/dashboard/order.dashboard.service.ts': 'FINANCIERO: Órdenes del panel, donde el dueño ve la venta desde el pago',
   'services/dashboard/orderSummary.dashboard.service.ts': 'FINANCIERO: totales de Órdenes del panel',
+  'services/dashboard/payment.dashboard.service.ts': 'NO-APLICA: qué cobro dejó pagado un encargo, por su id; no lleva pedido en línea',
   'services/dashboard/promotion-sales.dashboard.service.ts': 'FINANCIERO: ventas con promoción',
   'services/dashboard/report.service.ts': 'FINANCIERO: reportes de ventas',
   'services/dashboard/reports.dashboard.service.ts': 'FINANCIERO: antigüedad de los fiados',

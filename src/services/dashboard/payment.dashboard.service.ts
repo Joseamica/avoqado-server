@@ -1,7 +1,8 @@
 // services/dashboard/payment.dashboard.service.ts
 
+import { cobroQueLaLiquido, filaConEncargo, DE_QUE_ENCARGO, type EncargoDelCobro } from '../shared/cuentaDeEncargo'
 import { COBROS_DE_VENTA } from '../shared/ticketTotals'
-import { Prisma, TransactionStatus, PaymentMethod, PaymentSource, CardBrand, CardEntryMode } from '@prisma/client'
+import { Prisma, TransactionStatus, PaymentMethod, PaymentSource, PaymentType, CardBrand, CardEntryMode } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, bloquearConSuOriginal, cobrosDelProtocolo } from '../shared/cobroDelProtocolo'
 import { exchangeProtectedPayments, paymentProtectedByExchange } from '../exchanges/exchangeMarks'
@@ -199,14 +200,15 @@ export async function conAparato<
  * D-3 (saldo a favor): el medio de sistema de la fila (`STORE_CREDIT`, `GIFT_CARD`, `EXCHANGE_CREDIT`) o null, como campo OPCIONAL
  * `tenderSystemKind` (el mismo nombre que el detalle del Cambio, `exchangeDetail.ts`). Sin él, el panel enseñaba una devolución a saldo
  * a favor como «Otro» (`method = OTHER`). Se lee en la MISMA consulta (este `select` en el `include`) y sólo viaja el campo plano.
+ * Igual con el encargo del que es el abono (`DE_QUE_ENCARGO`): sale como `workOrder`, y sólo si es de uno.
  */
 const MEDIO_DE_SISTEMA = { select: { systemKind: true } } as const
 /** El aparato de la TPV de la fila (columna «Aparato»). El del POS lo pone `conAparato`. */
 const APARATO_DE_LA_FILA = { select: { id: true, name: true, venueId: true } } as const
-function conMedioDeSistema<T extends { tenderType?: { systemKind: string | null } | null }>(
+function conMedioDeSistema<T extends { tenderType?: { systemKind: string | null } | null } & Parameters<typeof filaConEncargo>[0]>(
   p: T,
-): Omit<T, 'tenderType'> & { tenderSystemKind: string | null } {
-  const { tenderType, ...resto } = p
+): Omit<T, 'tenderType'> & { tenderSystemKind: string | null } & EncargoDelCobro {
+  const { tenderType, ...resto } = filaConEncargo(p)
   return { ...resto, tenderSystemKind: tenderType?.systemKind ?? null }
 }
 
@@ -266,7 +268,7 @@ export async function getPaymentsData(
   const sharedInclude = {
     processedBy: { select: STAFF_PUBLIC_SELECT },
     shift: true,
-    order: { include: { table: true } },
+    order: { include: { table: true, ...DE_QUE_ENCARGO } },
     merchantAccount: {
       include: {
         provider: { select: { id: true, code: true, name: true } },
@@ -527,6 +529,34 @@ export async function countPaymentsForExport(venueId: string, filters?: PaymentF
 }
 
 /**
+ * La columna «Encargo» del archivo: «Encargo E-0142» en el cobro que dejó pagada su cuenta y en lo que se le regresó; en los demás,
+ * «Abono de encargo E-0142». Sólo si la página trae encargos ya pagados se leen sus otros cobros, que pueden estar en otra página.
+ */
+async function conColumnaDeEncargo<
+  T extends { id: string; orderId: string; type: PaymentType | null } & Parameters<typeof filaConEncargo>[0],
+>(filas: Promise<T[]>): Promise<Array<T & { encargo: string }>> {
+  const rows = (await filas).map(filaConEncargo)
+  const cuentas = [...new Set(rows.flatMap(r => (r.workOrder ? [r.orderId] : [])))]
+  const pagadas =
+    cuentas.length > 0
+      ? await prisma.order.findMany({
+          where: { id: { in: cuentas }, paymentStatus: 'PAID' },
+          select: {
+            shiftId: true,
+            createdAt: true,
+            payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
+          },
+          take: cuentas.length,
+        })
+      : []
+  const liquidaron = new Set(pagadas.map(o => cobroQueLaLiquido(o)?.id))
+  return rows.map(r => {
+    const esAbono = r.type !== 'REFUND' && !liquidaron.has(r.id)
+    return { ...r, encargo: r.workOrder ? `${esAbono ? 'Abono de encargo' : 'Encargo'} ${r.workOrder.folio}` : '' }
+  })
+}
+
+/**
  * Fetch all matching payment rows for export (caller is responsible for caps).
  * Returns a flat shape with everything the export columns need.
  */
@@ -537,7 +567,7 @@ export async function fetchPaymentsForExport(venueId: string, filters: PaymentFi
     where: llaves ? porLlaves(venueId, llaves) : buildPaymentsWhereClause(venueId, filters),
     include: {
       processedBy: { select: { firstName: true, lastName: true } },
-      order: { include: { table: { select: { number: true } } } },
+      order: { include: { table: { select: { number: true } }, ...DE_QUE_ENCARGO } },
       merchantAccount: { select: { displayName: true, externalMerchantId: true } },
       ecommerceMerchant: { select: { channelName: true } },
       tenderType: MEDIO_DE_SISTEMA, // «Saldo a favor», como en la pantalla
@@ -546,10 +576,10 @@ export async function fetchPaymentsForExport(venueId: string, filters: PaymentFi
     orderBy: llaves ? ORDEN_DE_LA_LISTA : { createdAt: 'desc' },
     take: limit,
   })
-  return conZona(venueId, conAparato(venueId, rows))
+  return conZona(venueId, conColumnaDeEncargo(conAparato(venueId, rows)))
 }
 
-/** Lo que leen las 14 columnas del exporte de cobros, y nada más (el GET viejo trae la fila entera + su orden con mesa). */
+/** Lo que leen las 15 columnas del exporte de cobros, y nada más (el GET viejo trae la fila entera + su orden con mesa). */
 export const PAYMENTS_EXPORT_SELECT = {
   id: true,
   createdAt: true,
@@ -562,6 +592,8 @@ export const PAYMENTS_EXPORT_SELECT = {
   tipAmount: true,
   status: true,
   type: true,
+  orderId: true,
+  order: { select: DE_QUE_ENCARGO },
   tenderType: MEDIO_DE_SISTEMA,
   processedBy: { select: { firstName: true, lastName: true } },
   merchantAccount: { select: { displayName: true, externalMerchantId: true } },
@@ -600,7 +632,7 @@ export async function fetchPaymentsExportPage(
   const rows = enSql
     ? await prisma.$transaction(leer, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
     : await leer(prisma)
-  return conZona(venueId, conAparato(venueId, rows))
+  return conZona(venueId, conColumnaDeEncargo(conAparato(venueId, rows)))
 }
 
 /**
@@ -618,6 +650,7 @@ export async function getPaymentById(venueId: string, paymentId: string) {
       order: {
         include: {
           table: true, // AQUÍ INCLUIMOS LA INFORMACIÓN DE LA MESA
+          ...DE_QUE_ENCARGO,
           customer: true, // Customer associated with the order (nullable)
           items: {
             // Line items (products + custom "Otro importe" entries) with their modifiers,

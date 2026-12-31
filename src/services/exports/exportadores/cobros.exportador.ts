@@ -56,6 +56,7 @@ export const COBROS_COLUMNAS: ExportColumnDef<FilaCobro>[] = [
     value: r => (r.tenderType?.systemKind === 'STORE_CREDIT' ? 'Saldo a favor' : NOMBRE_DEL_METODO[r.method]),
     pdfAncho: 1.4,
   },
+  { id: 'workOrder', label: 'Encargo', value: r => r.encargo, pdfAncho: 1.4, pdfAjustar: true },
   { id: 'source', label: 'Origen', value: r => r.source ?? '' },
   {
     id: 'international',
@@ -78,8 +79,8 @@ export const COBROS_COLUMNAS: ExportColumnDef<FilaCobro>[] = [
   },
 ]
 
-/** Sin `columns`, el GET viejo sigue dando sus 13 columnas de siempre: «Aparato» (30-nov) sólo sale si se pide. */
-export const COBROS_POR_DEFECTO = COBROS_COLUMNAS.filter(c => c.id !== 'device')
+/** Sin `columns`, el GET viejo sigue dando sus 13 columnas de siempre: «Aparato» (30-nov) y «Encargo» sólo salen si se piden. */
+export const COBROS_POR_DEFECTO = COBROS_COLUMNAS.filter(c => c.id !== 'device' && c.id !== 'workOrder')
 
 export const cobros: Exportador<PaymentFilters, FilaCobro> = {
   kind: 'cobros',

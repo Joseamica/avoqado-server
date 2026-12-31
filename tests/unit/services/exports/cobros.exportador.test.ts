@@ -40,7 +40,7 @@ const filaCompleta = {
 }
 
 describe('exportador cobros', () => {
-  it('las 13 columnas del exporte de hoy, en el mismo orden, + «Aparato» (30-nov) que el GET viejo NO da sin pedirla', () => {
+  it('las 13 columnas del exporte de hoy, en el mismo orden, + «Aparato» (30-nov) y «Encargo», que el GET viejo NO da sin pedirlas', () => {
     expect(COBROS_POR_DEFECTO.map(c => c.id)).toEqual([
       'createdAt',
       'paymentId',
@@ -63,6 +63,7 @@ describe('exportador cobros', () => {
       'merchantAccount',
       'device',
       'method',
+      'workOrder',
       'source',
       'international',
       'cardBrand',

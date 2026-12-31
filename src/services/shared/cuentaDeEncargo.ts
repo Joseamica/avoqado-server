@@ -41,6 +41,27 @@ export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId:
   return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
 }
 
+export const folioDeEncargo = (n: number): string => `E-${String(n).padStart(4, '0')}`
+
+/** Lo que se lee de la cuenta de un cobro para decir de qué encargo es. */
+export const DE_QUE_ENCARGO = { workOrder: { select: { id: true, number: true } } } satisfies Prisma.OrderSelect
+
+type ConSuEncargo = { workOrder?: { id: string; number: number } | null }
+export type EncargoDelCobro = { workOrder?: { id: string; folio: string } }
+
+/** De qué encargo es un cobro, para esparcirlo en su fila. Si no es de ninguno el campo no viene: esa respuesta queda como siempre. */
+export function encargoDelCobro(cuenta: ConSuEncargo | null | undefined): EncargoDelCobro {
+  const w = cuenta?.workOrder
+  return w ? { workOrder: { id: w.id, folio: folioDeEncargo(w.number) } } : {}
+}
+
+/** Lo mismo para un cobro que viaja entero: sube el dato a su fila y deja `order` con la forma que ya leen las apps. */
+export function filaConEncargo<T extends { order?: ConSuEncargo | null }>(cobro: T): T & EncargoDelCobro {
+  if (!cobro.order) return cobro
+  const { workOrder, ...order } = cobro.order
+  return { ...cobro, order: order as T['order'], ...encargoDelCobro({ workOrder }) }
+}
+
 const EN_ENCARGOS = {
   cambiar: 'Esta cuenta es de un encargo: se cambia en Encargos.',
   liquidar: 'Se cobra en Encargos, con su forma de pago.',
