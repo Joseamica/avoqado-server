@@ -214,7 +214,7 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
       sube: [1, 100],
     },
     'L06 · correo diario, de dónde vienen': {
-      lee: r => getOrderSourcesBreakdown(v, r.from, r.to),
+      lee: r => getOrderSourcesBreakdown(v, r.from, r.to, ZONA),
       dice: filas => [suma(filas, 'orders'), suma(filas, 'netSales')],
       sube: [1, 100],
     },
@@ -545,7 +545,7 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     const avisar = jest.spyOn(logger, 'warn')
     const avisadas = async () => {
       avisar.mockClear()
-      await getOrderSourcesBreakdown(v, MESES.este.from, MESES.este.to)
+      await getOrderSourcesBreakdown(v, MESES.este.from, MESES.este.to, ZONA)
       return (avisar.mock.calls as unknown[][]).map(([, datos]) => (datos as { orderId?: string } | undefined)?.orderId)
     }
     await prisma.$transaction(async tx => {

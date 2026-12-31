@@ -130,7 +130,7 @@ export function filasDelArchivo(rows: SalesSummaryExportRow[], report: SalesSumm
     const yaRecibido = (s.workOrderPaymentsApplied ?? 0) + (s.reservationPrepaymentsApplied ?? 0)
     if (hay(yaRecibido)) {
       const neto = totales.findIndex(f => f.concepto === 'Neto cobrado')
-      totales.splice(neto, 0, fila('Totales', 'Ya lo habías recibido', null, alCentavo(-yaRecibido)))
+      totales.splice(neto >= 0 ? neto : totales.length, 0, fila('Totales', 'Ya lo habías recibido', null, alCentavo(-yaRecibido)))
     }
     if (hay(s.packagesSoldOnline)) aparte('Paquetes vendidos en línea', s.packagesSoldOnlineCount, s.packagesSoldOnline)
     for (const o of s.packagesSoldOnlineOtherCurrencies ?? []) aparte(`Paquetes vendidos en línea, en ${o.currency}`, o.count, o.amount)

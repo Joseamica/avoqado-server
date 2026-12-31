@@ -133,8 +133,9 @@ export function sqlCuentaQueEsVenta(o: AliasDeOrden): string {
  * Con `REFUNDED` nunca lo fue: se canceló en $0. Lo cobrado y lo devuelto se miden igual, cada uno en su día.
  *
  * Es la única definición: el Resumen de ventas lo enseña ese día como «Abonos de encargos» y lo resta el día de la venta, así que la suma de
- * los dos es lo que entró en cualquier rango de días de negocio completos. Compara días y no horas porque la fecha de la venta la pone la
- * base al liquidar, instantes después de su último cobro. `zona` es la de la sucursal.
+ * los dos es lo que entró en cualquier rango de días de negocio completos (con las salvedades de `workOrderPayments`, en `SalesSummaryMetrics`).
+ * Compara días y no horas porque la fecha de la venta la pone la base al liquidar, instantes después de su último cobro. `zona` es la de la
+ * sucursal.
  */
 export function sqlAdelantado(p: string, o: string, zona: string): string {
   const dia = (hora: string) => diaDeNegocioSqlRaw(zona, hora)

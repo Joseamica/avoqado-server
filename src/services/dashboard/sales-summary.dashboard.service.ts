@@ -184,8 +184,10 @@ export interface SalesSummaryMetrics {
    * venta). YA está en las ventas y YA está restado de `totalCollected`: se pagó al reservar, no es dinero nuevo del rango.
    */
   reservationPrepaymentsApplied?: number
-  // Encargos (hz:57ef22f9): el abono se enseña el día en que entra y se resta el día en que su cuenta es venta, así que
-  // `workOrderPayments + totalCollected` es lo que entró (sin sus comisiones) en cualquier rango de días de negocio completos.
+  // Encargos (hz:57ef22f9): el abono se enseña el día en que entra y se resta el día en que su cuenta es venta. En cualquier rango de días de
+  // negocio completos, `workOrderPayments + totalCollected`, más las comisiones que éste ya trae restadas, es el importe y la propina que se
+  // cobraron de sus cuentas, menos lo devuelto. Salvo lo que se cobró de más, que no es venta: no sale ni el día en que entra ni el día en que
+  // regresa (`sqlDevueltoDeLoCobradoDeMas`), y sólo cuadra el rango que trae los dos.
   /** Con `includePrepaid`: lo que entró de abonos antes de su venta, con propina y menos lo devuelto. No está en grossSales ni en totalCollected. */
   workOrderPayments?: number
   workOrderPaymentsCount?: number

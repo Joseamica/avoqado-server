@@ -653,13 +653,13 @@ async function warnOnClampedOrders(venueId: string, startDate: Date, endDate: Da
 }
 
 /**
- * Get order sources breakdown (POS, QR, etc.)
+ * Get order sources breakdown (POS, QR, etc.). `timezone` is the venue's: it decides which day a down payment and its sale fall on.
  */
 export async function getOrderSourcesBreakdown(
   venueId: string,
   startDate: Date,
   endDate: Date,
-  timezone = 'America/Mexico_City',
+  timezone: string,
 ): Promise<Array<{ source: string; orders: number; netSales: number; avgOrder: number }>> {
   const result = await prisma.$queryRaw<Array<{ source: string; orders: number; net_sales: number }>>`
     SELECT

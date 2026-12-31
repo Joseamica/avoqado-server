@@ -182,7 +182,7 @@ describe('D43 · el correo nocturno no resta dos veces la cortesía', () => {
   })
 
   it('«Origen del pedido» dice por canal lo que se cobró: $49.50 la mesa (no $29.50) y $49.50 la terminal', async () => {
-    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO))
+    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO), TZ)
     // Mesas (49.50 + la de toda la cuenta en 0) en un canal, la terminal (49.50) en otro y la importada (40) en el suyo.
     const porCanal = fuentes.map(f => Math.round(f.netSales * 100) / 100).sort((a, b) => a - b)
     expect(porCanal).toEqual([40, 49.5, 49.5])
@@ -191,14 +191,14 @@ describe('D43 · el correo nocturno no resta dos veces la cortesía', () => {
 
   it('la suma por canal es la venta neta del Resumen de ventas, al centavo', async () => {
     const r = await getSalesSummary(venueId, { startDate: FROM, endDate: TO, timezone: TZ })
-    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO))
+    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO), TZ)
     expect(r.summary.netSales).toBeCloseTo(VENTA_NETA, 2)
     expect(Math.round(fuentes.reduce((s, f) => s + f.netSales, 0) * 100)).toBe(Math.round((r.summary.netSales ?? 0) * 100))
   })
 
   it('una cortesía de toda la cuenta en mesas NO se avisa como «data dañada»', async () => {
     ;(logger.warn as jest.Mock).mockClear()
-    await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO))
+    await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO), TZ)
     const avisos = (logger.warn as jest.Mock).mock.calls.filter(([m]) => String(m).includes('net sales negativo'))
     expect(avisos).toEqual([])
   })

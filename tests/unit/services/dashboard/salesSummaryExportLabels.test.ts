@@ -251,6 +251,10 @@ describe('el archivo del Resumen de ventas dice lo mismo que la pantalla (full-t
     }
     expect(totales(reporte({ summary: { ...BASE, ...enCero } }))).toEqual(totales(reporte()))
     expect(filasDelArchivo([], conAnticipos, [])).toEqual([]) // sólo con «Totales» elegido
+    // Sin el renglón «Neto cobrado» va después de los que sí hay, no antes del último.
+    const sinNeto = flattenSalesSummaryForExport(conAnticipos, ['totals']).rows.filter(r => r.label !== 'Total cobrado')
+    const antes = filasDelArchivo(sinNeto, { ...conAnticipos, summary: BASE }, []).filter(f => !f.concepto.startsWith('Sin cobrar'))
+    expect(filasDelArchivo(sinNeto, conAnticipos, []).findIndex(f => f.concepto === 'Ya lo habías recibido')).toBe(antes.length)
   })
 
   it('🔴 W4 · arriba del archivo: el periodo y los filtros', () => {

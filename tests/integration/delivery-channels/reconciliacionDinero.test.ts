@@ -800,7 +800,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
         getSalesSummary(venueId, { ...rango, reportType: 'days' }),
         computeSalesByChannel(venueId, desde, hasta, TZ),
         ventasPorSucursal([venueId], TZ, desde, hasta, 'day'),
-        getOrderSourcesBreakdown(venueId, desde, hasta),
+        getOrderSourcesBreakdown(venueId, desde, hasta, TZ),
         getSalesSummary(venueId, { ...rango, paymentMethod: 'OTHER', reportType: 'days' }),
       ])
       const suma = <T>(filas: T[], de: (f: T) => number | null | undefined) => filas.reduce((s, f) => s + c(de(f)), 0)
