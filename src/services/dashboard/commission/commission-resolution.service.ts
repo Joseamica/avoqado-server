@@ -19,7 +19,7 @@ import { rechazarCambiosConComisiones, sinLoQueNoCambia, soloCamposDelEsquema } 
 import { validateAttendanceRule } from './commission-config.service'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { ORDEN_DE_ESQUEMAS } from './duenoDeCategorias'
-import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
+import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
 import { conReemplazadoPor } from './reemplazadoPor'
 
 export type CommissionConfigSource = 'venue' | 'organization'
@@ -178,7 +178,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
       } as Prisma.CommissionConfigUncheckedUpdateInput,
       include: configInclude,
     })
-    if (nivelesNuevos?.length) await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, nivelesNuevos) })
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,

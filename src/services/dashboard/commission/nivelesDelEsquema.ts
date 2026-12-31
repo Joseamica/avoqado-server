@@ -92,6 +92,12 @@ export function exigirUnaSolaMedida(tiers: CreateCommissionTierInput[]): void {
   }
 }
 
+/** Una regla que vuelve a ser por niveles se queda sólo con los que se mandan: los de antes, que ya nadie veía, se mezclaban o chocaban. */
+export async function reemplazarNiveles(tx: Prisma.TransactionClient, configId: string, tiers: CreateCommissionTierInput[]): Promise<void> {
+  await tx.commissionTier.deleteMany({ where: { configId } })
+  await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, tiers) })
+}
+
 /** Las filas de los niveles, con los mismos valores de fábrica que `/tiers/batch`. */
 export function nivelesParaGuardar(configId: string, tiers: CreateCommissionTierInput[]): Prisma.CommissionTierCreateManyInput[] {
   return tiers.map(t => ({

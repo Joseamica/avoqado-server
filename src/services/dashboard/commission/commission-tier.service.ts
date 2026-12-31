@@ -21,7 +21,7 @@ import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
 import { conLaRegla, exigirLoQueSeVio, exigirMismaMedida } from './conLaRegla'
-import { exigirUnaSolaMedida } from './nivelesDelEsquema'
+import { exigirUnaSolaMedida, nivelesParaGuardar } from './nivelesDelEsquema'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -181,7 +181,7 @@ export async function createCommissionTier(configId: string, venueId: string, da
   }
 
   const tier = await conLaRegla(configId, async tx => {
-    await exigirMismaMedida(tx, configId, data)
+    await exigirMismaMedida(tx, configId, comoSeGuarda(data))
     return tx.commissionTier.create({
       data: {
         configId,
@@ -216,6 +216,12 @@ export async function createCommissionTier(configId: string, venueId: string, da
 
   return tier
 }
+
+/** Sin decirlos, un nivel nace por importe y mensual: eso es lo que se compara con los demás. */
+const comoSeGuarda = (nivel: CreateCommissionTierInput) => ({
+  tierType: nivel.tierType ?? TierType.BY_AMOUNT,
+  period: nivel.period ?? TierPeriod.MONTHLY,
+})
 
 /**
  * Create multiple tiers at once (batch)
@@ -262,25 +268,11 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     }
   }
 
-  // Create all tiers in transaction
-  const createdTiers = await prisma.$transaction(
-    tiers.map(tier =>
-      prisma.commissionTier.create({
-        data: {
-          configId,
-          tierLevel: tier.tierLevel,
-          tierName: tier.name,
-          tierType: tier.tierType ?? TierType.BY_AMOUNT,
-          minThreshold: tier.minThreshold,
-          maxThreshold: tier.maxThreshold,
-          minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
-          maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
-          rate: tier.rate,
-          tierPeriod: tier.period ?? TierPeriod.MONTHLY,
-        },
-      }),
-    ),
-  )
+  // Todos o ninguno, y con la misma medida que los que ya tenga la regla.
+  const createdTiers = await conLaRegla(configId, async tx => {
+    if (tiers.length) await exigirMismaMedida(tx, configId, comoSeGuarda(tiers[0]))
+    return tx.commissionTier.createManyAndReturn({ data: nivelesParaGuardar(configId, tiers) })
+  })
 
   logger.info('Commission tiers batch created', {
     configId,
@@ -484,7 +476,8 @@ export async function getStaffTierProgress(
     },
   })
 
-  if (!config || config.tiers.length === 0) {
+  // Con «Meta como escalón» prendida paga la meta, no los niveles que la regla traiga guardados.
+  if (!config || config.tiers.length === 0 || (config.useGoalAsTier && config.goalBonusRate)) {
     return null
   }
 
