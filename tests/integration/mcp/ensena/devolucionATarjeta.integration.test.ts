@@ -451,7 +451,8 @@ it('🔴 hz:15ec4b14:D7 · una terminal de una versión anterior abre con el tot
   const hecho = await mundo.c.call('refund_card_on_terminal', {
     ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
   })
-  expect(hecho.message).toContain('de hasta $110.00. Ojo: abrió con el total, no con $40.00')
+  expect(hecho.message).toContain('no confirmó los $40.00: su app es de una versión anterior.')
+  expect(hecho.message).toContain('encender «Reembolso parcial» y escribir ese importe')
 })
 
 it('🔴 entre leer y confirmar ya se devolvió una parte en la terminal: dice lo que de verdad queda', async () => {
