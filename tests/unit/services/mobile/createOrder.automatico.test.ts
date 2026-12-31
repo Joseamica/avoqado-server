@@ -51,6 +51,7 @@ const deHoy = (cambio: object = {}) => ({
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   source: null,
   couponCodes: [],
@@ -315,6 +316,57 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
     ])
     expect(Number(orden().total)).toBe(20)
     expect(filas()).toHaveLength(1)
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
+  const delGrupo = (rebaja: Partial<ReglaDeCaja>) => auto({ value: undefined, customerGroupId: 'grupo-a', requiere: ['GRUPO'], ...rebaja })
+  const suGrupo = prismaMock.customer.findFirst as jest.Mock
+  const renglon = (rebaja: Partial<ReglaDeCaja>) => ({ productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: delGrupo(rebaja) })
+  const enLaBaseDelGrupo = (cambio: object = {}) => [
+    deHoy({ value: D(30), customerGroupId: 'grupo-a', customerGroup: { active: true }, ...cambio }),
+  ]
+  beforeEach(() => {
+    enLaBase = enLaBaseDelGrupo()
+    prismaMock.customer.findUnique.mockResolvedValue({ id: 'cliente-1', venueId: 'venue-1', firstName: 'Ana', active: true })
+    suGrupo.mockReset().mockResolvedValue({ customerGroup: { id: 'grupo-a' }, juntadaCon: null })
+  })
+
+  describe.each([
+    ['en línea', {}],
+    ['de la cola sin red', { isOfflineReplay: true }],
+  ])('%s', (_c, camino) => {
+    it.each<[string, Partial<ReglaDeCaja>, object, object, number]>([
+      ['30 %', { porcentaje: 30 }, {}, { type: 'PERCENTAGE', value: 30 }, 15],
+      ['$10 por pieza', { montoCents: 1000 }, { type: 'FIXED_AMOUNT', value: D(10) }, { type: 'FIXED_AMOUNT', value: 10 }, 10],
+    ])('%s, y la clienta es del grupo: su fila con nombre y rebaja, sin rastro', async (_n, rebaja, cambio, fila, pesos) => {
+      enLaBase = enLaBaseDelGrupo(cambio)
+      await vender([renglon(rebaja)], { customerId: ' cliente-1 ', ...camino })
+      expect([Number(renglones()[0].discountAmount), renglones()[0].appliedDiscountId, Number(orden().total)]).toEqual([
+        pesos,
+        'auto-1',
+        50 - pesos,
+      ])
+      expect(filas()).toMatchObject([{ discountId: 'auto-1', name: 'Tardes de café', isAutomatic: true, ...fila }])
+      expect(suGrupo).toHaveBeenCalledTimes(1)
+      expect(suGrupo.mock.calls[0][0].where).toEqual({ id: 'cliente-1', venueId: 'venue-1' })
+      expect(rastros()).toEqual([])
+    })
+
+    it.each([
+      ['la clienta es de otro grupo', { customerId: 'cliente-1' }],
+      ['la venta no tiene cliente', {}],
+    ])('%s: entra igual lo que vio, y queda dicho', async (_n, venta) => {
+      suGrupo.mockResolvedValue({ customerGroup: { id: 'grupo-b' }, juntadaCon: null })
+      await vender([renglon({ porcentaje: 30 })], { ...venta, ...camino })
+      expect(Number(orden().total)).toBe(35)
+      expect(rastros().map(r => r.data.renglones)).toMatchObject([[{ motivo: 'CLIENTE_NO_ES_DEL_GRUPO', value: 30, pesos: 15 }]])
+    })
+  })
+
+  it('sin ningún automático no pregunta por el grupo', async () => {
+    await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1' }], { customerId: 'cliente-1' })
+    expect(suGrupo).not.toHaveBeenCalled()
   })
 })
 

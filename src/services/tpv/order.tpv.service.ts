@@ -67,6 +67,7 @@ import {
   decidirAutomaticos,
   desligarBorradosEnTx,
   filaDelAutomatico,
+  grupoDelCliente,
   idsDeAutomaticos,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
@@ -1601,7 +1602,16 @@ export async function createOrderWithItems(
       : [],
   )
   const decisiones =
-    conAutomatico.length > 0 ? await decidirAutomaticos(prisma, venueId, await zonaDelNegocio(venueId), conAutomatico, horaDeLaVenta) : null
+    conAutomatico.length > 0
+      ? await decidirAutomaticos(
+          prisma,
+          venueId,
+          await zonaDelNegocio(venueId),
+          conAutomatico,
+          horaDeLaVenta,
+          await grupoDelCliente(prisma, venueId, input.customerId),
+        )
+      : null
   if ([...(decisiones?.values() ?? [])].some(d => !d.entra)) {
     const yaCreada = await laQueYaSeCreo()
     if (yaCreada) return yaCreada
@@ -2661,6 +2671,7 @@ export async function addItemsToOrder(
           await zonaDelNegocio(venueId, tx),
           conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, horaDeLaRonda) })),
           llegada,
+          await grupoDelCliente(tx, venueId, order.customerId),
         )
         // De la cola la ronda ya se sirvió: entra a precio lleno y con rastro. En línea todavía se puede corregir.
         if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {

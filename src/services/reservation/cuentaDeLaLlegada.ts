@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { zonaDelNegocio } from '@/services/exports/horaDelNegocio'
+import { grupoDelCliente } from '@/services/shared/decidirAutomatico'
 import { esMonto, rebajaDe, rebajaDelAutomaticoCents } from '@/services/shared/descuentoSoloEnLaCaja'
 import { elegirRegla, reglasDeCaja, type ReglaConAlcance } from '@/services/shared/reglasDeCaja'
 import { aCentavos, porcentajeEnCentavos, repartirConTopes } from '@/services/shared/repartoDescuento'
@@ -33,6 +34,7 @@ type ConSuAutomatico = LineDraft & { automatico: { regla: ReglaConAlcance; pesos
 
 interface ReservaParaSuCuenta {
   startsAt: Date
+  customerId: string | null
   productId: string | null
   productIds: string[]
   partySize: number | null
@@ -240,27 +242,29 @@ export async function cuentaDeLaLlegada(
   const aceptada = cuentaCon(aceptado)
   const anticipo = reservaTraeAnticipoPorAplicar(reservation) ? reservation.depositAmount : null
   const cuenta = anticipo?.equals(aceptada.subtotal) ? aceptada : cuentaCon(p => Prisma.Decimal.min(aceptado(p), p.price))
-  const { rebajados, descuento, descuentoQueNoCupo } = await ponerAutomaticos(tx, venueId, reservation.startsAt, cuenta, anticipo)
+  const { rebajados, descuento, descuentoQueNoCupo } = await ponerAutomaticos(tx, venueId, reservation, cuenta, anticipo)
   return { ...cuenta, lines: rebajados, descuento, descuentoQueNoCupo, total: cuenta.subtotal.sub(descuento) }
 }
 
 /**
- * hz:2eb4740a:D15 · Los descuentos que el dueño marcó para que la caja los ponga sola, según la hora de la CITA: llegar antes o tarde no lo
- * cambia. La rebaja nunca deja la cuenta por debajo del anticipo que se le va a descontar: lo que la clienta ya pagó de más no quedaría en
- * ninguna cuenta (la misma razón de D8, arriba). Tampoco en $0 (un 99.99 % de $10 redondea a los $10): sin total no nace cuenta.
+ * hz:2eb4740a:D15 · Los descuentos que el dueño marcó para que la caja los ponga sola, según la hora de la CITA (llegar antes o tarde no lo
+ * cambia) y el grupo de hoy de la clienta (D14). La rebaja nunca deja la cuenta por debajo del anticipo que se le va a descontar: lo que la
+ * clienta ya pagó de más no quedaría en ninguna cuenta (la misma razón de D8, arriba). Tampoco en $0 (un 99.99 % de $10 redondea a los $10):
+ * sin total no nace cuenta.
  */
 async function ponerAutomaticos(
   tx: Prisma.TransactionClient,
   venueId: string,
-  horaDeLaCita: Date,
+  { startsAt: horaDeLaCita, customerId }: Pick<ReservaParaSuCuenta, 'startsAt' | 'customerId'>,
   { lines, subtotal }: { lines: LineDraft[]; subtotal: Prisma.Decimal },
   anticipo: Prisma.Decimal | null,
 ) {
   const reglas = await reglasDeCaja(tx, venueId, horaDeLaCita)
   const zona = reglas.length > 0 ? await zonaDelNegocio(venueId, tx) : ''
+  const grupoId = reglas.length > 0 ? await grupoDelCliente(tx, venueId, customerId) : null
   const candidatos = lines.map(l => {
     const producto = { id: l.productId, categoryId: l.categoryId, precioCents: aCentavos(l.unitPrice) }
-    const regla = elegirRegla(reglas, producto, horaDeLaCita, zona, null)
+    const regla = elegirRegla(reglas, producto, horaDeLaCita, zona, grupoId)
     if (!regla) return { regla, centavos: 0 }
     const base = aCentavos(l.total)
     const rebaja = rebajaDe(regla)
@@ -289,6 +293,7 @@ export async function cuentaPrevista(tx: Prisma.TransactionClient, { venueId, re
     where: { id: reservationId, venueId },
     select: {
       startsAt: true,
+      customerId: true,
       productId: true,
       productIds: true,
       partySize: true,

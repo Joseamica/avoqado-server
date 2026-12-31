@@ -56,7 +56,7 @@ const cuerpo = (firma: string) => jwt.decode(firma) as jwt.JwtPayload
 const conOtroCuerpo = (cambio: object, llave = VIGENTE, regla: ReglaDeCaja = REGLA) =>
   jwt.sign({ ...cuerpo(firmarReglaDeCaja('venue-1', regla, EMITIDA)), ...cambio }, llave, { algorithm: 'HS256' })
 const elMonto = (cambio: object) => conOtroCuerpo(cambio, VIGENTE, MONTO)
-const delGrupo = (cambio: object, regla = GRUPO_PCT) => conOtroCuerpo(cambio, VIGENTE, regla)
+const delGrupo = (cambio: object, regla: ReglaDeCaja = GRUPO_PCT) => conOtroCuerpo(cambio, VIGENTE, regla)
 
 afterEach(() => delete process.env.ACCESS_TOKEN_SECRET_ANTERIOR)
 

@@ -13,6 +13,7 @@ import {
   CAMPOS_PARA_ENTRAR_SOLO,
   CAMPOS_QUE_SE_FIRMAN,
   esMonto,
+  grupoDe,
   loQueSeFirma,
   motivoNoEntraSolo,
   rebajaDe,
@@ -28,7 +29,7 @@ export interface AutoDiscountDelRenglon {
   /** Cuándo se agregó el producto (ISO), con el reloj del aparato. */
   addedAt?: string
 }
-export type MotivoSinComprobar = 'HORA' | 'PRODUCTO_NO_PARTICIPA' | 'DESCUENTO_CAMBIO' | 'DESCUENTO_BORRADO'
+export type MotivoSinComprobar = 'HORA' | 'PRODUCTO_NO_PARTICIPA' | 'CLIENTE_NO_ES_DEL_GRUPO' | 'DESCUENTO_CAMBIO' | 'DESCUENTO_BORRADO'
 export type DecisionAutomatica =
   | {
       entra: true
@@ -81,13 +82,32 @@ const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja) => ({
   ...(esMonto(firmada) || hoy.type === 'FIXED_AMOUNT' ? { type: hoy.type } : {}),
 })
 
-/** Decide todos los renglones con UNA lectura de `Discount`. La llave es de quien llama. */
+/**
+ * hz:2eb4740a:D14 · el grupo de HOY de esa persona. `null`: sin cliente, sin grupo, o el grupo está eliminado. Si su ficha se juntó con otra,
+ * el de la que quedó.
+ */
+export async function grupoDelCliente(
+  db: Pick<Prisma.TransactionClient, 'customer'>,
+  venueId: string,
+  customerId: string | null | undefined,
+): Promise<string | null> {
+  if (!customerId) return null
+  const customerGroup = { where: { active: true }, select: { id: true } }
+  const ficha = await db.customer.findFirst({
+    where: { id: customerId, venueId },
+    select: { customerGroup, juntadaCon: { select: { customerGroup } } },
+  })
+  return (ficha?.juntadaCon ?? ficha)?.customerGroup?.id ?? null
+}
+
+/** Decide todos los renglones con UNA lectura de `Discount`. La llave es de quien llama. `grupoId`: el del cliente (`grupoDelCliente`). */
 export async function decidirAutomaticos(
   db: Db,
   venueId: string,
   zona: string,
   renglones: Array<{ llave: string; autoDiscount: AutoDiscountDelRenglon; producto: { id: string; categoryId: string | null } }>,
   llegada: Date,
+  grupoId: string | null,
 ): Promise<Map<string, DecisionAutomatica>> {
   const leidos = renglones.map(r => ({ ...r, regla: leerFirmaDeReglaDeCaja(r.autoDiscount.firma, venueId) }))
   const ids = [...new Set(leidos.flatMap(r => (r.regla ? [r.regla.id] : [])))]
@@ -112,9 +132,11 @@ export async function decidirAutomaticos(
           ? 'HORA'
           : !participa(hoy, producto)
             ? 'PRODUCTO_NO_PARTICIPA'
-            : !hoy.autoApplyInPos || motivoNoEntraSolo(hoy) !== null || !isDeepStrictEqual(firmado, loQueSeFirma(hoy))
-              ? 'DESCUENTO_CAMBIO'
-              : null
+            : ![null, grupoId].includes(grupoDe(regla))
+              ? 'CLIENTE_NO_ES_DEL_GRUPO'
+              : !hoy.autoApplyInPos || motivoNoEntraSolo(hoy) !== null || !isDeepStrictEqual(firmado, loQueSeFirma(hoy))
+                ? 'DESCUENTO_CAMBIO'
+                : null
       const { id: discountId, name } = regla
       const rebaja = rebajaDe(regla)
       return [

@@ -58,6 +58,7 @@ const deHoy = {
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   source: null,
   couponCodes: [],
@@ -67,6 +68,7 @@ const deHoy = {
 const cuenta = {
   id: ORDEN,
   venueId: VENUE,
+  customerId: null as string | null,
   orderNumber: 'ORD-1',
   source: 'AVOQADO_ANDROID',
   version: 1,
@@ -110,6 +112,7 @@ beforeEach(() => {
     }),
     $executeRaw: jest.fn(async () => 1),
     venue: { findUnique: jest.fn(async () => ({ timezone: 'America/Mexico_City' })) },
+    customer: { findFirst: jest.fn(async () => ({ customerGroup: { id: 'grupo-a' }, juntadaCon: null })) },
     order: {
       count: jest.fn(async () => 0),
       findUnique: jest.fn(async () => cuenta),
@@ -246,11 +249,52 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
+  const delGrupo = (rebaja: Partial<ReglaDeCaja>) => auto({ value: undefined, customerGroupId: 'grupo-a', requiere: ['GRUPO'], ...rebaja })
+  const enLaBase = (cambio: object = {}) =>
+    tx.discount.findMany.mockResolvedValue([
+      { ...deHoy, value: D(30), customerGroupId: 'grupo-a', customerGroup: { active: true }, ...cambio },
+    ])
+  const deQuien = (customerId: string | null) => tx.order.findUnique.mockResolvedValue({ ...cuenta, customerId })
+  beforeEach(() => {
+    enLaBase()
+    deQuien('cliente-1')
+  })
+
+  it.each<[string, Partial<ReglaDeCaja>, object, object, number]>([
+    ['30 %', { porcentaje: 30 }, {}, { type: 'PERCENTAGE', value: 30 }, 30],
+    ['$10 por pieza', { montoCents: 1000 }, { type: 'FIXED_AMOUNT', value: D(10) }, { type: 'FIXED_AMOUNT', value: 10 }, 10],
+  ])('%s, y la mesa es de una clienta del grupo: su fila con nombre y rebaja, sin rastro', async (_n, rebaja, cambio, fila, pesos) => {
+    enLaBase(cambio)
+    await mandar([{ productId: 'cafe', quantity: 1, autoDiscount: delGrupo(rebaja) }])
+    expect(filas).toMatchObject([{ discountId: 'auto-1', name: 'Tardes', isAutomatic: true, ...fila }])
+    expect(totales()).toEqual([100, pesos, 100 - pesos])
+    expect(tx.customer.findFirst).toHaveBeenCalledTimes(1)
+    expect(tx.customer.findFirst.mock.calls[0][0].where).toEqual({ id: 'cliente-1', venueId: VENUE })
+    expect(tx.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['la clienta de la mesa es de otro grupo', 'cliente-1'],
+    ['la mesa no tiene cliente', null],
+  ])('%s: entra igual lo que vio, y queda dicho', async (_n, customerId) => {
+    deQuien(customerId)
+    tx.customer.findFirst.mockResolvedValue({ customerGroup: { id: 'grupo-b' }, juntadaCon: null })
+    await mandar([{ productId: 'cafe', quantity: 1, autoDiscount: delGrupo({ porcentaje: 30 }) }])
+    expect(totales()).toEqual([100, 30, 70])
+    expect(tx.activityLog.create.mock.calls.map(([c]: any) => c.data)).toMatchObject([
+      { action: 'ORDER_AUTO_DISCOUNT_UNVERIFIED', data: { renglones: [{ motivo: 'CLIENTE_NO_ES_DEL_GRUPO', value: 30, pesos: 30 }] } },
+    ])
+  })
+})
+
 describe('lo que no cambia', () => {
   it('una ronda sin `autoDiscount` no pregunta por descuentos y escribe el renglón de siempre', async () => {
+    tx.order.findUnique.mockResolvedValue({ ...cuenta, customerId: 'cliente-1' })
     await mandar([{ productId: 'cafe', quantity: 1, externalId: 'sync:r1:0' }])
     expect(tx.discount.findMany).not.toHaveBeenCalled()
     expect(tx.venue.findUnique).not.toHaveBeenCalled()
+    expect(tx.customer.findFirst).not.toHaveBeenCalled()
     expect(pasos).toEqual(['renglón'])
     expect(renglones[0]).toMatchObject({ discountAmount: 0 })
     expect(renglones[0]).not.toHaveProperty('appliedDiscountId')

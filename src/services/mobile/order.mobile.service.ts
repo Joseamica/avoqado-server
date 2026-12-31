@@ -177,6 +177,7 @@ import {
   decidirAutomaticos,
   desligarBorradosEnTx,
   filaDelAutomatico,
+  grupoDelCliente,
   idsDeAutomaticos,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
@@ -1759,7 +1760,8 @@ export async function buildOrderItemsData(
   fulfillmentAreaId?: string | null,
   precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; rechazarSiNoSeReconoce: boolean; revisaPorRenglon?: boolean },
   db?: Prisma.TransactionClient,
-  compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
+  /** `customerId`: para saber si el descuento automático de un grupo es de esta persona (hz:2eb4740a:D14). */
+  compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay' | 'customerId'>,
   /**
    * D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto.
    * hz:3d4be3d8:D3: con `VALE`, `autoDiscount` también se ignora: un vale nunca lleva el descuento que la caja pone sola.
@@ -1961,6 +1963,7 @@ export async function buildOrderItemsData(
           await zonaDelNegocio(venueId, cliente),
           conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, precioMostrado?.horaDeLaVenta ?? llegada) })),
           llegada,
+          await grupoDelCliente(cliente, venueId, compAuthority?.customerId?.trim()),
         )
       : null
   if (compAuthority?.isOfflineReplay !== true && [...(decisiones?.values() ?? [])].some(d => !d.entra)) {
