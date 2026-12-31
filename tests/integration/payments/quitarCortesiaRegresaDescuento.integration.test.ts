@@ -10,7 +10,14 @@ import { firmarReglaDeCaja } from '@/security'
 import { addItemsToOrder, compItems, createOrderWithItems as crearEnTerminal, voidItems } from '@/services/tpv/order.tpv.service'
 import { applyDiscountToOrder, applyManualDiscount, removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { applyOrderDiscount, mergeOrders, removeOrderDiscount, updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import {
+  applyOrderDiscount,
+  mergeOrders,
+  removeOrderDiscount,
+  splitOrderItems,
+  updateOrderDetails,
+} from '@/services/mobile/order.mobile.service'
+import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import { filaDeAjustesDePrecio } from '@/services/shared/discount.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { recalcular } from '@tests/__helpers__/mesaSeparada'
@@ -51,6 +58,7 @@ beforeAll(async () => {
     ['C', categoriaY, 50],
     ['D', categoriaY, 100],
     ['E', categoriaY, 100],
+    ['F', categoriaY, 8],
   ] as const)
     productos[clave] = (await prisma.product.create({ data: { venueId, categoryId, name: clave, sku: `Q-${clave}`, price } })).id
 })
@@ -116,15 +124,16 @@ async function piezas(orderId: string, cuantas: Record<string, number>) {
   await addItemsToOrder(venueId, orderId, carrito as any, version)
 }
 
-/** La ronda en que la caja puso solo ese descuento (en %) en ese producto. */
-async function rondaConAutomatico(orderId: string, { id, name, value }: Discount, p = 'A') {
+/** La ronda en que la caja puso solo ese descuento (en %, o en pesos por pieza) en ese producto. */
+async function rondaConAutomatico(orderId: string, { id, name, type, value }: Discount, p = 'A', quantity = 1) {
   const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
   const siempre = { validFrom: null, validUntil: null, daysOfWeek: [], timeFrom: null, timeUntil: null }
+  const rebaja = type === 'FIXED_AMOUNT' ? { montoCents: Math.round(Number(value) * 100) } : { value: Number(value) }
   const autoDiscount = {
-    firma: firmarReglaDeCaja(venueId, { id, name, value: Number(value), ...siempre } as any, new Date(Date.now() - 3_600_000)),
+    firma: firmarReglaDeCaja(venueId, { id, name, ...rebaja, ...siempre } as any, new Date(Date.now() - 3_600_000)),
     addedAt: new Date().toISOString(),
   }
-  await addItemsToOrder(venueId, orderId, [{ productId: productos[p], quantity: 1, autoDiscount }] as any, version, true)
+  await addItemsToOrder(venueId, orderId, [{ productId: productos[p], quantity, autoDiscount }] as any, version, true)
 }
 
 /** Todo lo que cobra, imprime o reporta la cuenta. Sin ids de filas ni horas: la que vuelve es otra fila con lo mismo. */
@@ -1118,6 +1127,152 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
 })
 
 /**
+ * El que la caja pone sola en pesos rebaja por pieza: con 3 de C ($50) y «$10 menos», la fila guarda `value` 10 y `amount` 30. Al quitar la
+ * cortesía vuelve lo que vio el cliente, no lo que el catálogo dice hoy: aquí el dueño siempre lo cambió, lo apagó o lo borró antes.
+ */
+describe.each(CAMINOS)('🔴 hz:2eb4740a:D14 — «$10 menos» por pieza, puesto solo, y una cortesía encima, por %s', camino => {
+  async function mesa(otros: string[], { p = 'C', quantity = 3, enProductos = [p] } = {}) {
+    const targetItemIds = enProductos.map(x => productos[x])
+    const d = await catalogo({ type: 'FIXED_AMOUNT', value: 10, targetItemIds, autoApplyInPos: true })
+    const orderId = await cuenta(otros)
+    await rondaConAutomatico(orderId, d, p, quantity)
+    return { orderId, d }
+  }
+  const elDueno = (d: Discount, data: Prisma.DiscountUpdateInput) => prisma.discount.update({ where: { id: d.id }, data })
+  const quitarla = async (orderId: string) => quitar[camino](orderId, (await laCortesia(orderId)).id)
+  /** Lo que cobra el producto y cada descuento de la cuenta, con los productos a los que les quita algo. */
+  async function comoQuedo(orderId: string, p = 'C') {
+    const { items, orderDiscounts } = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { items: true, orderDiscounts: { orderBy: { createdAt: 'asc' } } },
+    })
+    const clave = (itemId: string) => {
+      const { productId } = items.find(i => i.id === itemId)!
+      return Object.keys(productos).find(k => productos[k] === productId)!
+    }
+    const partes = (reparto: any) => Object.entries<number>(reparto.renglones).filter(([, centavos]) => centavos > 0)
+    const suyo = items.find(i => i.productId === productos[p])!
+    return {
+      renglon: [Number(suyo.total), Number(suyo.discountAmount), suyo.appliedDiscountId, suyo.isCortesia],
+      filas: orderDiscounts.map(f => ({
+        value: Number(f.value),
+        amount: Number(f.amount),
+        discountId: f.discountId,
+        isAutomatic: f.isAutomatic,
+        usoContado: f.usoContado,
+        centavos: Object.fromEntries(partes(f.reparto).map(([id, centavos]) => [clave(id), centavos])),
+      })),
+    }
+  }
+  const TRES_DE_C = { value: 10, amount: 30, isAutomatic: true, usoContado: true, centavos: { C: 3000 } }
+
+  it.each([
+    ['le subió a $15', { value: 15 }],
+    ['lo apagó', { active: false, autoApplyInPos: false, validUntil: new Date(Date.now() - 86_400_000) }],
+  ])('el dueño ya %s: con la cortesía no cuestan nada y al quitarla vuelven sus $30', async (_, cambio) => {
+    const { orderId, d } = await mesa(['A'])
+    const antes = await foto(orderId)
+    await elDueno(d, cambio)
+    await regalar(orderId, 'C')
+    expect([await total(orderId), await usosDe(d.id)]).toEqual([100, 0])
+
+    await quitarla(orderId)
+
+    expect(await comoQuedo(orderId)).toEqual({ renglon: [150, 30, d.id, false], filas: [{ ...TRES_DE_C, discountId: d.id }] })
+    expect([await total(orderId), await usosDe(d.id)]).toEqual([220, 1]) // A 100 + C 120
+    expect(await foto(orderId)).toEqual(antes)
+  })
+
+  it.each<[string, (orderId: string) => Promise<unknown>, number]>([
+    ['anulan otro producto', orderId => anular(orderId, 'B'), 220],
+    [
+      'mueven la cuenta a otra mesa',
+      async orderId => {
+        const { id } = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
+        await moveOrderToTable(venueId, orderId, id)
+      },
+      280,
+    ],
+    [
+      'intentan separarla, y con la cortesía no se deja',
+      async orderId => {
+        const b = (await renglonDe(orderId, 'B')).id
+        await expect(splitOrderItems(venueId, orderId, [b], staffId, { newLocalOrderId: randomUUID() })).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining('Quita los descuentos'),
+        })
+      },
+      280,
+    ],
+  ])('%s con la cortesía puesta: al quitarla vuelven los $30, y ya se pueden separar con ellos', async (_, pasa, debe) => {
+    const { orderId, d } = await mesa(['A', 'B'])
+    await elDueno(d, { value: 15, active: false })
+    await regalar(orderId, 'C')
+    await pasa(orderId)
+    expect(await total(orderId)).toBe(debe - 120)
+
+    await quitarla(orderId)
+
+    expect(await comoQuedo(orderId)).toEqual({ renglon: [150, 30, d.id, false], filas: [{ ...TRES_DE_C, discountId: d.id }] })
+    expect([await total(orderId), await usosDe(d.id)]).toEqual([debe, 1])
+
+    const c = (await renglonDe(orderId, 'C')).id
+    const { created } = await splitOrderItems(venueId, orderId, [c], staffId, { newLocalOrderId: randomUUID() })
+    expect([await total(orderId), await total(created.id)]).toEqual([debe - 120, 120])
+  })
+
+  it.each([
+    ['$15', { value: 15 }, 15, 205],
+    ['20 %', { type: 'PERCENTAGE', value: 20 }, 20, 200],
+  ] as const)('el dueño lo cambió a %s y lo ponen a mano en la cuenta: nadie lo lleva dos veces', async (_, cambio, a, debe) => {
+    const { orderId, d } = await mesa(['A'], { enProductos: ['A', 'C'] })
+    await elDueno(d, cambio)
+    await regalar(orderId, 'C')
+    await aplicar(orderId, d.id)
+    expect(await total(orderId)).toBe(100 - a)
+
+    await quitarla(orderId)
+
+    expect([await total(orderId), await usosDe(d.id)]).toEqual([debe, 2]) // A con el de la mano, C con sus $30 de la caja
+    expect((await comoQuedo(orderId)).filas).toEqual([
+      { ...TRES_DE_C, discountId: d.id },
+      { value: a, amount: a, discountId: d.id, isAutomatic: false, usoContado: false, centavos: { A: a * 100 } }, // esa puerta suma su uso sin marcar la fila
+    ])
+  })
+
+  it('el dueño lo borró del catálogo con la cortesía puesta: vuelven los $30, sin liga ni uso', async () => {
+    const { orderId, d } = await mesa(['A'])
+    await regalar(orderId, 'C')
+    await prisma.discount.delete({ where: { id: d.id } })
+
+    await quitarla(orderId)
+
+    expect(await comoQuedo(orderId)).toEqual({
+      renglon: [150, 30, null, false],
+      filas: [{ ...TRES_DE_C, discountId: null, usoContado: false }],
+    })
+    expect(await total(orderId)).toBe(220)
+  })
+
+  it('un producto de $8 que ya había quedado en $0.00: la cortesía y su «Quitar» no lo mueven de ahí', async () => {
+    const { orderId, d } = await mesa(['A'], { p: 'F', quantity: 1 })
+    const antes = await foto(orderId)
+    await elDueno(d, { value: 5 })
+    await regalar(orderId, 'F')
+    expect(await total(orderId)).toBe(100)
+
+    await quitarla(orderId)
+
+    expect(await comoQuedo(orderId, 'F')).toEqual({
+      renglon: [8, 8, d.id, false],
+      filas: [{ value: 10, amount: 8, discountId: d.id, isAutomatic: true, usoContado: true, centavos: { F: 800 } }],
+    })
+    expect(await total(orderId)).toBe(100)
+    expect(await foto(orderId)).toEqual(antes)
+  })
+})
+
+/**
  * La familia completa (Codex código r1): cuentas al azar con varios descuentos y de una a tres cortesías. Al quitar cada una, la cuenta queda
  * como una gemela que nunca la tuvo; al quitar la última, como estaba. Con semilla fija; `D16_CUENTAS=300 D16_SEMILLA=7` corre más.
  */
@@ -1263,10 +1418,13 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
     expect(van.comparadas).toBeGreaterThanOrEqual(van.corridas / 3)
     expect(van.aFavor.length).toBeLessThanOrEqual(1 + van.comparadas / 50)
   })
-  /** Lo que los fijos que se ven le quitan a cada producto, por su lugar en la cuenta: `[catálogo o «cuenta», [centavos por lugar]]`. */
+  /**
+   * Lo que los fijos que se ven le quitan a cada producto, por su lugar en la cuenta: `[catálogo o «cuenta», [centavos por lugar]]`. Sin los que
+   * puso la caja: cada uno vive en su producto y no se mueve.
+   */
   const losFijos = async (orderId: string) => {
     const items = await prisma.orderItem.findMany({ where: { orderId }, orderBy: { id: 'asc' }, select: { id: true }, take: 30 })
-    const fijos = { orderId, isComp: false, type: 'FIXED_AMOUNT' as const }
+    const fijos = { orderId, isComp: false, isAutomatic: false, type: 'FIXED_AMOUNT' as const }
     const filas = await prisma.orderDiscount.findMany({ where: fijos, orderBy: { createdAt: 'asc' }, take: 20 })
     return new Map(
       filas.map(f => [f.discountId ?? 'cuenta', items.map(x => ((f.reparto as any)?.renglones?.[x.id] ?? 0) as number)] as const),
@@ -1295,8 +1453,7 @@ describe('🔴 hz:2eb4740a:D16 — cuentas al azar: quitar una cortesía deja la
         if (que < 0.18) return agregar(c, productos[producto], 1)
         if (que < 0.3) {
           const d = await prisma.discount.findUniqueOrThrow({ where: { id: discountId } })
-          if (d.type !== 'PERCENTAGE') return false
-          await rondaConAutomatico(c.orderId, d, producto)
+          await rondaConAutomatico(c.orderId, d, producto, d.type === 'PERCENTAGE' ? 1 : cantidad)
           return !!(await prisma.orderDiscount.count({ where: { orderId: c.orderId, isAutomatic: true } }))
         }
         // Otra ronda del mismo producto. Cambiar las piezas de un renglón ya guardado no: sólo lo hace «Órdenes» de la TPV (legacy).
