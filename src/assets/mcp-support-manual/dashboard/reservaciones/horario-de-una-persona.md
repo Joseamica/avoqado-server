@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 02117be85057310c673065d9d2087f4672c7210e
+sourceRef: 9e5fed38e866cbceb7a3151d9f536b87c20c6172
 keywords:
   - como cambio el horario de una estilista
   - ella no trabaja los martes que no le agenden
@@ -30,6 +30,9 @@ keywords:
   - solo trabaja en las tardes
   - cambiar quién atiende una cita
   - falta decir quién atiende
+  - la atendió otra estilista
+  - cambiar quién atendió una cita que ya llegó
+  - la comisión salió a nombre de otra persona
 ---
 
 ## Antes de empezar
@@ -58,6 +61,8 @@ Sí: cada persona puede tener sus propios días y horas para citas. La pantalla 
 - ¿Sale «Falta decir quién atiende: …» con nombres de servicios? Nadie los tiene asignados: haz el paso 1 con cada uno y vuelve a tocar *Guardar Cambios*.
 - ¿Sale «Falta decir quién atiende 3 citas próximas»? Son citas que ya tenías sin nadie. Ahí mismo sale la lista: toca *Asignar* en cada una, elige a la persona y toca *Guardar*. Cuando diga «Listo: ya puedes guardar los cambios», toca *Guardar Cambios*. Si una dice «Ya llegó», espera a que termine su cita.
 - ¿Quieres cambiar quién atiende una cita? Abre la cita y, en *Personal asignado*, toca *Cambiar*. La hora y el precio quedan igual, y a la clienta no se le avisa.
+- ¿Ya llegó y la atendió otra persona? Haz lo mismo, aunque la cita ya esté completada: su cuenta pasa a esa persona y, si pagas comisión a quien atiende, al cobrarla es suya. La comisión de lo que ya había pagado, como un anticipo, no cambia. Si *Cambiar* no sale y dice «La cuenta … ya se cerró», ya se cobró y no se mueve: tómalo en cuenta al pagarles o, si usas *Pago al personal*, agrega un ajuste a cada una. Si dice «La cuenta se separó o se juntó con la …», tampoco se cambia.
+- ¿Sale «Esa persona ya tiene otra a esa hora: …. Toca «Completar» en ésta y vuelve a cambiarla.»? Hazlo así: una cita completada ya no aparta la hora.
 - ¿Sale «Necesitas permiso para actualizar el menú y guardar esta asignación.»? Pídele al dueño que haga el paso 1.
 - ¿Siguen cayendo citas en su día libre? Revisa los pasos 1 y 2, servicio por servicio, y que hayas tocado los tres botones: *Guardar Cambios*, *Guardar asignación* y *Guardar horario*.
 - ¿Al agendar sale «El profesionista no está disponible en ese horario»? Esa persona no trabaja a esa hora o ya está ocupada: elige otra hora u otra persona.
