@@ -40,6 +40,7 @@ import defaultPrisma from '../../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
+import { cuentaDelTurno, guardarLoQueDicen, rehacerDescansos } from './toquesDeDescanso'
 
 /**
  * Para buscar las checadas que ESTORBAN a otra: una agregada a mano y rechazada ya no cuenta, así que no impide guardar la que la
@@ -69,7 +70,6 @@ const puedenHaberVencido = (ahora: Date): Prisma.TimeEntryWhereInput => ({
 })
 /** Llegar hasta 4 h antes de la entrada de su horario todavía es ese turno. */
 const LLEGADA_ANTICIPADA_MIN = 4 * 60
-const MAX_HORAS = 999.99 // Decimal(5,2)
 /** Por pasada del job: lo viejo se va cerrando en tandas, nunca una lectura sin tope. */
 export const TOPE_POR_PASADA = 500
 /**
@@ -97,7 +97,7 @@ export async function candadoDeLaRegla(db: Db, venueId: string): Promise<void> {
   await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`salida-olvidada:${venueId}`}))::text`
 }
 
-/** La hora de corte de la sucursal («HH:mm», 00:00–23:59) como [hora, minuto]; cualquier otra cosa es la de fábrica (null). */
+/** Una hora guardada («HH:mm», 00:00–23:59) como [hora, minuto]; cualquier otra cosa es null: la de corte, la de fábrica. */
 export function leerCorte(corte: string | null | undefined): [number, number] | null {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(corte ?? '')
   return m ? [Number(m[1]), Number(m[2])] : null
@@ -162,11 +162,13 @@ export function salidaDeSuHorario(
   const t = clockIn.getTime()
   const turnos: { inicio: number; fin: number }[] = []
   for (const d of dias) {
-    if (!d.start || !d.end) continue
+    // Una hora que no se puede leer es como no tener horario: si tronara, esa persona no podría checar.
+    const [entra, sale] = [leerCorte(d.start), leerCorte(d.end)]
+    if (!entra || !sale) continue
     const base = DateTime.fromISO(d.fecha, { zone: zona })
     if (!base.isValid) continue
-    const [hi, mi] = d.start.split(':').map(Number)
-    const [hf, mf] = d.end.split(':').map(Number)
+    const [hi, mi] = entra
+    const [hf, mf] = sale
     const inicio = base.set({ hour: hi, minute: mi, second: 0, millisecond: 0 })
     let fin = base.set({ hour: hf, minute: mf, second: 0, millisecond: 0 })
     if (fin <= inicio) fin = fin.plus({ days: 1 })
@@ -277,6 +279,26 @@ async function horarioDe(db: Db, e: TurnoDeLaPersona): Promise<HorarioDelDia[]> 
 export async function limiteYSalidaDeSuHorario(db: Db, e: TurnoDeLaPersona): Promise<{ limite: Date; deSuHorario: Date | null }> {
   const fin = salidaDeSuHorario(e.clockInTime, e.timezone, await horarioDe(db, e))
   return { limite: limiteDelTurno(e.clockInTime, e.timezone, fin, e.corte), deSuHorario: fin }
+}
+
+/** Cuándo cerrará el sistema, como salida olvidada, el turno abierto que empezó a las [clockInTime]; `null` si el negocio apagó la regla. */
+export async function vigenciaDelTurno(db: Db, e: Pick<TurnoDeLaPersona, 'staffId' | 'venueId' | 'clockInTime'>): Promise<Date | null> {
+  const venue = await db.venue.findUnique({
+    where: { id: e.venueId },
+    select: {
+      timezone: true,
+      settings: { select: { salidaOlvidadaEnabled: true, salidaOlvidadaCorte: true, rotatingShiftsEnabled: true } },
+    },
+  })
+  const regla = venue?.settings
+  if (regla?.salidaOlvidadaEnabled === false) return null
+  const { limite } = await limiteYSalidaDeSuHorario(db, {
+    ...e,
+    timezone: venue?.timezone,
+    rotativos: regla?.rotatingShiftsEnabled === true,
+    corte: regla?.salidaOlvidadaCorte,
+  })
+  return limite
 }
 
 /**
@@ -401,17 +423,8 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
   if (ahora < limite) return null // un nocturno largo con horario, o el corte se movió más tarde: todavía es su turno
 
   const salida = deSuHorario ?? e.clockInTime
-  // Descansos: los terminados antes de la salida cuentan; uno abierto (o que pasa de la salida) termina en la salida.
-  const descansos = e.breaks.map(b => {
-    const fin = b.endTime === null || b.endTime > salida ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime
-    return { id: b.id, abierto: b.endTime === null, inicio: b.startTime, fin }
-  })
-  const minutosDescanso = descansos.reduce(
-    (t, b) => t + Math.max(0, Math.min(b.fin.getTime(), salida.getTime()) - b.inicio.getTime()) / 60_000,
-    0,
-  )
-  const minutos = (salida.getTime() - e.clockInTime.getTime()) / 60_000 - minutosDescanso
-  const totalHours = deSuHorario ? Math.min(Math.max(0, Number((minutos / 60).toFixed(2))), MAX_HORAS) : 0
+  // Sin horario, la salida es la entrada: cero horas y cero descanso.
+  const cuenta = cuentaDelTurno(e.breaks, e.clockInTime, salida)
   const motivo = deSuHorario ? 'HORARIO' : 'SIN_HORARIO'
   const nota = deSuHorario
     ? `${NOTA_SALIDA_OLVIDADA}: no marcó salida; se cerró con la salida de su horario.`
@@ -425,8 +438,7 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,
-      totalHours,
-      breakMinutes: deSuHorario ? Math.round(minutosDescanso) : 0,
+      ...cuenta,
       autoClockOut: true,
       salidaOlvidada: true,
       limiteOlvidada: limite,
@@ -439,8 +451,11 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     const deAhora = await db.timeEntry.findFirst({ where: { id: e.id, clockOutTime: null, status: ABIERTA }, select: ENTRADA_SELECT })
     return deAhora ? cerrarSiOlvidada(db, deAhora, ahora, disparador) : null
   }
-  for (const b of descansos) {
-    if (b.abierto) await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: b.fin } })
+  // El descanso abierto termina en la salida, o en su propio inicio si empezó después.
+  for (const b of e.breaks) {
+    if (b.endTime) continue
+    const endTime = new Date(Math.max(b.startTime.getTime(), salida.getTime()))
+    await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime } })
   }
   return {
     timeEntryId: e.id,
@@ -448,7 +463,7 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     venueId: e.venueId,
     clockInTime: e.clockInTime,
     clockOutTime: salida,
-    totalHours,
+    totalHours: cuenta.totalHours,
     motivo,
     disparador,
   }
@@ -639,7 +654,6 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -680,34 +694,18 @@ export async function corregirSalidaOlvidada(params: {
     })
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')
 
-    // Un descanso que terminó el SISTEMA al cerrar (a la hora del cierre, o en su propio inicio si el cierre fue en 0 h) sigue
-    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas). Con
-    // `llaveFin` lo terminó la persona en el POS (hz:45c542ef:D4): no se toca, aunque las horas coincidan.
-    const cierre = e.clockOutTime
-    const descansos = e.breaks.map(b => {
-      const delSistema =
-        !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
-        b.endTime !== null &&
-        !b.llaveFin &&
-        (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
-      const cambia = b.endTime === null || b.endTime > salida || delSistema
-      const fin = cambia ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime!
-      return { id: b.id, cambia, inicio: b.startTime, fin }
-    })
-    const minutosDescanso = descansos.reduce((t, b) => t + Math.max(0, b.fin.getTime() - b.inicio.getTime()) / 60_000, 0)
-    const minutos = (salida.getTime() - e.clockInTime.getTime()) / 60_000 - minutosDescanso
-    const totalHours = Math.min(Math.max(0, Number((minutos / 60).toFixed(2))), MAX_HORAS)
     const zona = zonaDe(e.venue.timezone)
     const fmt = (d: Date) => DateTime.fromJSDate(d, { zone: zona }).toFormat('HH:mm dd/MM')
     const anotacion = `Salida corregida por el gerente: ${fmt(salida)} (antes ${fmt(e.clockOutTime)}, salida olvidada).`
 
+    const q = { venueId, staffId: e.staffId }
+    // Antes de cambiarla: con la salida nueva ya no se sabría que el fin de un descanso lo puso el cierre, y no la persona.
+    await guardarLoQueDicen(tx, q, e)
     const { count } = await tx.timeEntry.updateMany({
       // También la nota y la llave: si una salida tardía del celular se anotó después de leer, se relee (Codex r1 #6).
       where: { id: e.id, salidaOlvidada: true, clockOutTime: e.clockOutTime, notes: e.notes, llaveSalida: e.llaveSalida },
       data: {
         clockOutTime: salida,
-        totalHours,
-        breakMinutes: Math.round(minutosDescanso),
         salidaOlvidada: false,
         autoClockOut: false,
         editedBy: actorStaffId,
@@ -715,7 +713,10 @@ export async function corregirSalidaOlvidada(params: {
       },
     })
     if (count !== 1) throw new ConflictError('La checada cambió mientras la corregías. Vuelve a abrirla.', 'CHECADA_EN_PROCESO')
-    for (const b of descansos) if (b.cambia) await tx.timeEntryBreak.update({ where: { id: b.id }, data: { endTime: b.fin } })
+    // El descanso que terminó el SISTEMA al cerrar sigue abierto para la corrección: termina en la salida real (Codex r1 #12; antes valía cero
+    // y sumaba horas).
+    await rehacerDescansos(tx, q, [e.clockInTime], { deSuSalida: e.id })
+    const totalHours = Number((await tx.timeEntry.findUniqueOrThrow({ where: { id: e.id }, select: { totalHours: true } })).totalHours)
     return {
       antes: { clockOutTime: e.clockOutTime.toISOString(), totalHours: Number(e.totalHours ?? 0) },
       despues: { clockOutTime: salida.toISOString(), totalHours },

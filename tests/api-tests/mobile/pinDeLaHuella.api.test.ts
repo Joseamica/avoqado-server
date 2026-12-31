@@ -163,6 +163,9 @@ beforeEach(() => {
   // El checador: nadie con turno abierto ni olvidado.
   prismaMock.timeEntry.findFirst.mockResolvedValue(null)
   prismaMock.timeEntry.findMany.mockResolvedValue([])
+  prismaMock.timeEntryBreak.findMany.mockResolvedValue([])
+  prismaMock.toqueDeDescanso = { findMany: jest.fn().mockResolvedValue([]) }
+  prismaMock.$queryRaw.mockResolvedValue([{ leidoEn: Date.now() * 1000 }])
   prismaMock.timeEntry.create.mockImplementation((async (args: any) => ({
     id: 'cte00000000000000000000a',
     ...args.data,
