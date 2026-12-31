@@ -1,0 +1,138 @@
+{
+  "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "33830ff40b0c94fd99ed0dbf63dd521bb64f13a8",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 50e9632100",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 206,
+      "cita": "\"calendar\": \"Calendario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1461,
+      "cita": "title={t('availability.title', { defaultValue: 'Editar disponibilidad' })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 433,
+      "cita": "\"singleChange\": \"Cambio único\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 442,
+      "cita": "\"until\": \"Hasta (opcional)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 445,
+      "cita": "\"otherHours\": \"Otro horario\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 458,
+      "cita": "\"seeReservations\": \"Ver reservas\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 448,
+      "cita": "\"savedDays\": \"Días con su propio horario\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 461,
+      "cita": "\"counting\": \"Revisando si alguna reserva queda fuera…\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 462,
+      "cita": "\"countFailed\": \"No pudimos revisar si alguna reserva queda fuera.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 896,
+      "cita": "\"addException\": \"Agregar excepción\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 900,
+      "cita": "\"exceptionOff\": \"Ausencia\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 908,
+      "cita": "\"saveSchedule\": \"Guardar horario\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/reservation/ratoAbierto.ts",
+      "linea": 42,
+      "cita": "export const horarioDelDia = (hours: OperatingHours, fecha: string): DaySchedule => hours.fechas?.[fecha] ?? hours[diaDeLaSemana(fecha)]"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:configure",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 94
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1274
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4964
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1303
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Guardar, quitar y contar un solo día",
+      "archivo": "avoqado-server/src/services/reservation/fechasEspeciales.service.ts",
+      "linea": 58
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base desechable",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "workspace: docs/audit/2026-12-30-cerrar-una-fecha/recorrido/fotos/"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 10,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
