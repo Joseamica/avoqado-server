@@ -208,6 +208,48 @@ export class SimRegistrationService {
     return 'REJECTED'
   }
 
+  /**
+   * One page of the pending queue for the assistant (MCP). Paginated by SIM, not by request: one request can carry hundreds,
+   * so this keeps the read bounded and every SIM reachable. `listPending` stays whole: the dashboard tab has no pagination yet.
+   */
+  async listPendingPage(organizationId: string, opts: { cursor?: string; limit?: number; search?: string } = {}) {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
+    const search = opts.search?.trim().toUpperCase()
+    const rows = await this.db.simRegistrationRequestItem.findMany({
+      where: {
+        status: 'PENDING',
+        request: { organizationId, status: 'PENDING' },
+        ...(search ? { serialNumber: { contains: search } } : {}),
+        // Prisma ubica el cursor sólo por id: si alguien ya aprobó ese SIM, un `skip: 1` se comería el siguiente. Se excluye por id.
+        ...(opts.cursor ? { id: { not: opts.cursor } } : {}),
+      },
+      take: limit + 1,
+      ...(opts.cursor ? { cursor: { id: opts.cursor } } : {}),
+      orderBy: [{ request: { createdAt: 'asc' } }, { requestId: 'asc' }, { id: 'asc' }],
+      include: {
+        request: {
+          include: {
+            requestedBy: { select: { id: true, firstName: true, lastName: true } },
+            registeredFromVenue: { select: { id: true, name: true } },
+            proposedCategory: { select: { id: true, name: true } },
+          },
+        },
+      },
+    })
+    const items = rows.slice(0, limit)
+    const requests = new Map<string, (typeof rows)[number]['request'] & { items: Omit<(typeof rows)[number], 'request'>[] }>()
+    for (const { request, ...item } of items) {
+      const group = requests.get(request.id) ?? { ...request, items: [] }
+      group.items.push(item)
+      requests.set(request.id, group)
+    }
+    return { requests: [...requests.values()], nextCursor: rows.length > limit ? items[items.length - 1].id : null }
+  }
+
+  async countPendingSims(organizationId: string): Promise<number> {
+    return this.db.simRegistrationRequestItem.count({ where: { status: 'PENDING', request: { organizationId, status: 'PENDING' } } })
+  }
+
   async listPending(organizationId: string) {
     return this.db.simRegistrationRequest.findMany({
       where: { organizationId, status: 'PENDING' },

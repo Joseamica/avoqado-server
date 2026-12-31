@@ -115,8 +115,9 @@ for the refunded payment and create a proportional negative calc for **each** (s
 
 ### 3.4 Split commissions (payment links)
 
-`createSplitCommissionForPayment` also uses a single config; update it to the same multi-config partition so multi-staff payment-link splits
-respect per-category schemes. (Tiered rates still intentionally skipped for splits, per its existing docstring.)
+`createSplitCommissionForPayment` uses the same multi-config partition as a single-staff payment (`importesPorRegla`), so multi-staff
+payment-link splits respect per-category schemes: one row per scheme and person (hz:db4e970e:D9, 2026-12-30). Each person is paid with their
+own tier (hz:db4e970e:D5).
 
 ### 3.5 Goal-based tier boundary — "Option A" (R2, R4)
 

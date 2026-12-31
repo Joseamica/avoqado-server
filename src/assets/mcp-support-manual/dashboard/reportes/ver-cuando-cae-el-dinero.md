@@ -35,6 +35,7 @@ keywords:
 
 - El efectivo no sale en *Cuándo cae (semana)*: ya está en tu mano. Lo ves en la pestaña *Efectivo*.
 - *Tu próximo depósito* sólo cuenta cobros con tarjeta que procesó Avoqado: una venta con la terminal de otro banco o por transferencia no sale ahí.
+- Un pago en línea (liga de pago o tu tienda) cuenta en *En camino* 7 días y luego sale solo. Es un estimado, puede caerte antes o después: Stripe o Mercado Pago te lo deposita directo, por eso aquí no trae día. La fecha exacta está en tu cuenta de Stripe o Mercado Pago.
 - Si debajo del desglose dice «No incluye … transacciones (por ejemplo, pagos en línea)…», la tabla no las reparte por tipo de tarjeta, pero sí cuentan en tu saldo.
 - Las *Comisiones Estimadas* del simulador son un porcentaje aproximado, no tu tarifa; la comisión de tus cobros sale en la columna *Comisiones* de *Desglose por Tipo de Tarjeta*, en pantalla ancha.
 - Si el simulador dice «No se encontró configuración de liquidación para este tipo de tarjeta…», no hay reglas de depósito cargadas para ese tipo de tarjeta o para el negocio.

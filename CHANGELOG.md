@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `GET /mobile/venues/:venueId/tables` (y el de la terminal): cada renglón de `currentOrder.items` trae sus extras en `modifiers` (`name`, `price` y `notes`
+  si la parte la tiene), para que la caja distinga dos productos iguales al dar una cortesía (hz:2d85d6fc:D3). Aditivo.
 - Preparado y apagado: «Ver teléfono y correo del cliente» (hz:e255fb63:D1, etapa A). Existe el permiso `customers:view-contact`, sin casilla todavía, y
   nadie deja de ver nada. Cuando se prenda, a quien no lo tenga las respuestas del personal le llegan con el contacto en `null` y `contactoOculto`, busca
   al cliente por su nombre, su número completo, sus 4 últimos o su correo completo, y no puede reemplazar un contacto que no ve (403 `CONTACTO_OCULTO`).

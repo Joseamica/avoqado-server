@@ -356,12 +356,12 @@
     {
       "ruta": "Problema: sólo lo procesado por Avoqado",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 178
+      "linea": 236
     },
     {
       "ruta": "Problema: filtro de lo procesado por Avoqado",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 248
+      "linea": 302
     },
     {
       "ruta": "Problema: la nota de lo que el desglose no incluye",
@@ -376,7 +376,7 @@
     {
       "ruta": "Problema: comisiones del simulador son porcentajes fijos",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 783
+      "linea": 845
     },
     {
       "ruta": "Problema: texto Comisiones Estimadas",
@@ -391,17 +391,17 @@
     {
       "ruta": "Problema: la comisión del desglose sale de los costos de cada cobro",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 435
+      "linea": 494
     },
     {
       "ruta": "Problema: sin configuración devuelve fecha nula",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 759
+      "linea": 829
     },
     {
       "ruta": "Problema: sin configuración del negocio, 404",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 750
+      "linea": 813
     },
     {
       "ruta": "Problema: el 404 sale como resultado sin configuración",
@@ -412,6 +412,16 @@
       "ruta": "Problema: texto sin configuración",
       "archivo": "src/locales/es/availableBalance.json",
       "linea": 157
+    },
+    {
+      "ruta": "Problema: un pago en línea cuenta «En camino» 7 días",
+      "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
+      "linea": 76
+    },
+    {
+      "ruta": "Problema: pasados los 7 días sale de «En camino»",
+      "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
+      "linea": 371
     }
   ],
   "aparato": {

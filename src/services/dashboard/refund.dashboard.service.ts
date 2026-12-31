@@ -1513,7 +1513,7 @@ export async function writeRefundInTx(
   })
 
   // Venue transaction for financial tracking — sólo si el cobro original tiene la suya (Codex r3 #2 de pedidos fase 2). Un cobro
-  // sin VenueTransaction (Stripe de pedidos en línea, ligas de pago) vive en «Pendiente» del saldo; una devolución SETTLED restaba de
+  // sin VenueTransaction (Stripe de pedidos en línea, ligas de pago) vive en «Pendiente» del saldo 7 días y luego en «Disponible»; una devolución SETTLED restaba de
   // «Disponible» lo que nunca entró ahí y dejaba el cobro en «Pendiente» para siempre. Sin fila, la devolución cae en el mismo lado
   // que su cobro y se anulan. El costo diferido no la extraña: un cobro con costo siempre tiene VenueTransaction (R6 i).
   // El crédito de un cambio sí la lleva siempre: no revierte al original, se netea con el cobro de crédito de la venta nueva.

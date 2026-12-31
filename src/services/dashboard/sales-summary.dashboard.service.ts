@@ -16,7 +16,7 @@ import {
  *   (onboarding demo data, imported SoftRestaurant history) adds it back (`sqlImpuestoQueSeCobraAparte`, D16), so every sale is
  *   what the customer paid for the goods. Tips are never sales.
  * - items: Sum of Order.subtotal + IVA charged on top (item prices as paid, without tips)
- * - serviceCosts: Service fees, delivery fees (future)
+ * - serviceCosts: Service charges and the store's own charges on a delivery-app order (bag, delivery) (`sqlCargosDeLaCuenta`)
  * - discounts: Total discounts applied
  * - refunds: Total refunded payments
  * - netSales: grossSales - discounts - refunds
@@ -76,6 +76,7 @@ import { proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
 import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import {
   SQL_COMISION_DEL_COBRO,
+  sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
   sqlLateralDeLaCuenta,
@@ -89,6 +90,7 @@ import {
   type SalesChannel,
   type SalesOrderType,
 } from '@/services/dashboard/salesSummaryCanales'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { computePrepaidOutsideSales } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { conZona } from '@/services/exports/horaDelNegocio'
 import { relojDelNegocio } from '@/utils/datetime'
@@ -1449,7 +1451,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         >(
           `
       SELECT SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta) AS subtotal,
-             SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta) AS service,
+             SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta) AS service,
              SUM("taxAmount") FILTER (WHERE cuenta.es_venta) AS tax,
              SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta) AS discounts,
              SUM(promo."discount_cents") FILTER (WHERE cuenta.es_venta) AS promo_discount_cents,
@@ -1700,7 +1702,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   const deferredSales = openAccountsResult ? openAccountsResult.deferred : null
   const unpaidSales = openAccountsResult ? round2(openAccountsResult.unpaid) : null
   const unpaidOrders = openAccountsResult ? openAccountsResult.cuentas : null
-  // D2: los cargos por servicio de las mismas cuentas (`Order.serviceChargeAmount`). Ya están dentro de `grossSales`.
+  // D2: los cargos de las mismas cuentas (`sqlCargosDeLaCuenta`: por servicio y los de un pedido de app). Ya están dentro de `grossSales`.
   const serviceCosts = grossSalesResult ? grossSalesResult.serviceCosts : null
 
   // Payment-derived metrics — always computed (filter or not).
@@ -1710,29 +1712,39 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // En la vista de movimientos sí va: `chargedAmount` trae propina y Cobrado − Reembolsos − comisiones = Neto cobrado.
   // D6 (Codex r1 #2): en la vista de ventas, la parte de una devolución que sólo regresó un ABONO (y volvió a deberse) no es
   // devolución de venta. En la vista de movimientos sí: ese dinero salió.
+  // hz:89d0c1e8:D2: ni la que sólo regresó lo cobrado de más (`sqlDevueltoDeLoCobradoDeMas`): la venta buena se queda.
+  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono, las de sólo propina (`amount` 0) ni
+  // las de lo cobrado de más: su importe tampoco cuenta. La misma población que `refundsResult`: sin el reverso de «Deshacer llegada»
+  // (hz:fa9494ad:D14, Codex c4 #1) y sin el ajuste de la app (hz:2949dded:D1), que no están ahí y no hay que restar.
+  const [sinVenta] = vistaDeMovimientos
+    ? []
+    : await prisma.$queryRawUnsafe<Array<{ de_mas: Prisma.Decimal | null; devoluciones: number | null }>>(
+        `
+    SELECT SUM(d.de_mas) AS de_mas,
+           (COUNT(*) FILTER (WHERE p."reopenedAmount" > 0 OR ABS(p.amount) = d.de_mas))::int AS devoluciones
+    FROM "Payment" p
+    JOIN "Order" o ON o.id = p."orderId"
+    CROSS JOIN LATERAL (SELECT ${sqlDevueltoDeLoCobradoDeMas('p')} AS de_mas OFFSET 0) d
+    WHERE p."venueId" = $1
+      AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
+      AND p.type = 'REFUND'
+      AND p.status = 'COMPLETED'
+      AND o.status NOT IN ('CANCELLED', 'DELETED')
+      AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
+      AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
+      AND ${sqlNoEsAjusteDeLaApp('p').sql}
+  `,
+        venueId,
+        parsedStartDate,
+        parsedEndDate,
+      )
   const refunds = vistaDeMovimientos
     ? Math.abs(Number(refundsResult._sum.amount || 0) + Number(refundsResult._sum.tipAmount || 0))
-    : Math.max(0, Math.abs(Number(refundsResult._sum.amount || 0)) - Number(refundsResult._sum.reopenedAmount || 0))
-  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono ni las de sólo propina (`amount` 0):
-  // su importe tampoco cuenta.
-  const devolucionesSinVenta = vistaDeMovimientos
-    ? 0
-    : await prisma.payment.count({
-        where: enElRango({
-          venueId,
-          type: 'REFUND' as const,
-          status: 'COMPLETED' as const,
-          OR: [{ reopenedAmount: { gt: 0 } }, { amount: 0 }],
-          // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
-          // hz:2949dded:D1: el ajuste de la app tampoco está ahí (el que sólo baja la propina tiene `amount` 0).
-          AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT, WHERE_NO_ES_AJUSTE_DE_LA_APP],
-          order: {
-            ...WHERE_ORDEN_SIN_TARJETAS,
-            status: { notIn: ['CANCELLED', 'DELETED'] as Array<'CANCELLED' | 'DELETED'> },
-          },
-        }),
-      })
-  const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesSinVenta || 0))
+    : Math.max(
+        0,
+        Math.abs(Number(refundsResult._sum.amount || 0)) - Number(refundsResult._sum.reopenedAmount || 0) - Number(sinVenta?.de_mas ?? 0),
+      )
+  const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(sinVenta?.devoluciones ?? 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
   // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
   // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
@@ -2968,7 +2980,7 @@ async function calculateTimePeriodMetrics(
       ${groupByExpression} as period,
       COALESCE(SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta), 0) as gross_sales,
       -- D2: the service charges of the same accounts (grossSales = items + serviceCosts).
-      COALESCE(SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta), 0) as service_costs,
+      COALESCE(SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta), 0) as service_costs,
       COALESCE(SUM("taxAmount") FILTER (WHERE cuenta.es_venta), 0) as taxes,
       -- EFFECTIVE discount per order (header can exceed the subtotal since B2/B2c); same rule as the summary cards.
       COALESCE(SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta), 0) as discounts,
@@ -3038,11 +3050,12 @@ async function calculateTimePeriodMetrics(
   // magnitude matching the consumer contract of the non-raw aggregate above.
   // D6 (Codex r1 #2): in the sales view, the part of a refund that only returned a down payment (`reopenedAmount`, owed again in
   // «Sin cobrar») is not a sales refund, and the refunded tip only lowers `tips` (hz:nube0000:naa0573a) — same rule as the headline.
+  // hz:89d0c1e8:D2: nor is the part that only returned money charged twice; same rule as the headline.
   // In the movement view every refund that went out counts, tip included, a gift-card cancellation too (Codex r2 #7).
   const refundsQuery = `
     SELECT
       ${groupByExpression} as period,
-      COALESCE(SUM(${isFiltered ? 'ABS(amount) + ABS("tipAmount")' : 'ABS(amount) - COALESCE("reopenedAmount", 0)'}), 0) as refunds
+      COALESCE(SUM(${isFiltered ? 'ABS(amount) + ABS("tipAmount")' : `ABS(amount) - COALESCE("reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('"Payment"')}`}), 0) as refunds
     FROM "Payment"
     WHERE "venueId" = $1
       AND ${rangoHoraReal}

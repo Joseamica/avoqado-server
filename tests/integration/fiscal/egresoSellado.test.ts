@@ -117,7 +117,7 @@ describe('egreso con entrada congelada', () => {
       data: { id: fixture, providerId: fixture, externalMerchantId: fixture, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true },
+      data: { venueId, merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true },
     })
   })
   afterEach(() => jest.restoreAllMocks())
@@ -480,6 +480,12 @@ describe('egreso con entrada congelada', () => {
     const s = await sale()
     await prisma.merchantFiscalConfig.updateMany({ where: { fiscalEmisorId }, data: { facturacionEnabled: false } })
     try {
+      // hz:9d7aece9:D2: cobrada en efectivo no es de ese comercio; apagarlo no la apaga.
+      expect((await getRefundCreditNoteStatus(venueId, s.refund.id))?.preview).not.toHaveProperty('avisoFacturacionApagada')
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: s.o.id, type: { not: 'REFUND' } }, select: { id: true } })
+      await prisma.payment.update({ where: { id: cobro.id }, data: { merchantAccountId: fixture } })
+      const processorData = { ...(s.refund.processorData as object | null), originalPaymentId: cobro.id }
+      await prisma.payment.update({ where: { id: s.refund.id }, data: { processorData } })
       const st = await getRefundCreditNoteStatus(venueId, s.refund.id)
       expect(st?.eligibility.eligible).toBe(true)
       expect(st?.preview).toMatchObject({

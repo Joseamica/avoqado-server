@@ -87,7 +87,7 @@ describe('sustitución sellada', () => {
       data: { id: fixture, providerId: fixture, externalMerchantId: fixture, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true },
+      data: { venueId, merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true },
     })
   })
   beforeEach(async () => {

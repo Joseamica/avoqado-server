@@ -2,7 +2,8 @@ import { Prisma } from '@prisma/client'
 import { ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { isDeadlockError, isRetryableDbError } from '../../utils/serializableRetry'
-import { claseDeEstado, computeOrderBalance, esVentaCerrada, type OrderAmountsForBalance } from './orderBalance'
+import { cobradoDeMasEnCentavos } from './devolucionCompleta'
+import { claseDeEstado, computeOrderBalance, diferenciaEnCentavos, esVentaCerrada, type OrderAmountsForBalance } from './orderBalance'
 import { cobradoQueCubreEnTx } from './saldoReabiertoAlReembolsar'
 import { WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO } from '../exchanges/exchangeMarks'
 import { articulosDeLaDevolucion, devolucionQuitaLealtad, renglonesDePaqueteDeLaCuenta } from './devolucionQuitaLealtad'
@@ -177,9 +178,11 @@ const TOPE_DE_DEVOLUCIONES = 200
  *
  * hz:433063d4:D18: en una cuenta con renglón de paquete sólo cuenta la devolución que quita lealtad (`devolucionQuitaLealtad`). Sólo ahí,
  * y sólo si hubo alguna, se leen sus filas.
+ *
+ * hz:89d0c1e8:D1: en una venta cobrada dos veces, mientras sólo haya regresado el dinero que sobró, la clienta tiene su compra: no cuenta.
  */
 export async function ventaTieneReembolso(
-  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
+  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem' | 'order'>,
   venta: { venueId: string; orderId: string },
 ): Promise<boolean> {
   const where = {
@@ -191,6 +194,11 @@ export async function ventaTieneReembolso(
   } satisfies Prisma.PaymentWhereInput
   const reembolsos = await db.payment.count({ where })
   if (!(reembolsos > 0)) return false
+  const deMas = await cobradoDeMasEnCentavos(db, venta)
+  if (deMas > 0) {
+    const devuelto = await db.payment.aggregate({ where, _sum: { amount: true } })
+    if (diferenciaEnCentavos(Math.abs(Number(devuelto._sum.amount ?? 0)), 0) <= deMas) return false
+  }
   const renglonesDePaquete = await renglonesDePaqueteDeLaCuenta(db, venta.orderId)
   if (renglonesDePaquete.size === 0) return true
   // Con tope; pasado, cuenta como hoy (no se otorga): nunca se decide con una lista incompleta.

@@ -56,4 +56,5 @@ No vuelvas a cobrar ni devuelvas nada. Es lo que Avoqado tiene anotado hasta aho
 - En el panel, *Emitir reembolso* de un cobro de la terminal sólo lo anota: «Aquí sólo se anota el reembolso: a tu cliente no le llega dinero.»
 - ¿Ya lo devolviste y arriba de la venta dice «Reembolso parcial»? Puede ser normal: se devolvió uno de los dos cobros. Comprueba en *Pagos* que haya un solo *Reembolso*, por el importe del cobro repetido.
 - ¿El cliente se quedó con el producto? Tus existencias no cambian al devolver en la terminal sólo el cobro repetido. Las piezas regresan solas si después devuelves ahí también el otro cobro completo.
+- ¿El cliente junta puntos o sellos? Al devolver sólo el cobro repetido, conserva los de su compra. Se le quitan si después devuelves también el otro cobro.
 - ¿Pagó en línea y no en la terminal? Sigue la guía para reembolsar un pago en el panel.

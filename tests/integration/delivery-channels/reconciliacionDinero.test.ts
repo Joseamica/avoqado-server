@@ -4,7 +4,15 @@
  * leída bajo el candado del pedido, ya no trae el renglón; y entonces se escribe un REEMBOLSO
  * PARCIAL compensatorio con los deltas EXACTOS del bloque `payment` y el reparto fiscal por tasa.
  */
-import { DeliveryChannelLink, DeliveryProvider, OrderSource, Prisma, PrismaClient, type IvaTratamiento } from '@prisma/client'
+import {
+  DeliveryChannelLink,
+  DeliveryProvider,
+  OrderSource,
+  Prisma,
+  PrismaClient,
+  type IvaTratamiento,
+  type OriginSystem,
+} from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import logger from '@/config/logger'
@@ -25,10 +33,12 @@ import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.se
 import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { computeSalesByChannel } from '@/services/dashboard/salesSummaryCanales'
+import { sqlCargosDeAppVigentes } from '@/services/dashboard/salesSummaryPoblacion'
 import { ventasPorSucursal } from '@/services/negocios/ventasPorSucursal'
-import { getOrderSourcesBreakdown } from '@/jobs/nightly-sales-summary.job'
+import { getCategoryBreakdown, getOrderSourcesBreakdown, reconcileCategoryBreakdown } from '@/jobs/nightly-sales-summary.job'
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import { cargosDeAppVigentes } from '@/services/shared/ticketTotals'
 import { writeRefundInTx, type WriteRefundInput } from '@/services/shared/writeRefundInTx'
 import { desenlace, hastaQue, nuevoRfc, retener } from '../fiscal/exclusionContable.fixtures'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -796,6 +806,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       const suma = <T>(filas: T[], de: (f: T) => number | null | undefined) => filas.reduce((s, f) => s + c(de(f)), 0)
       return {
         brutas: c(r.summary.grossSales),
+        cargos: [c(r.summary.serviceCosts), suma(r.byPeriod ?? [], p => p.metrics.serviceCosts)],
         propinas: c(r.summary.tips),
         cobrado: c(r.summary.totalCollected),
         cuantos: r.summary.refundCount ?? 0,
@@ -813,6 +824,11 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
         ],
       }
     }
+    const hoyEntero = () => ({
+      startDate: new Date(Date.now() - DIA_MS / 2).toISOString(),
+      endDate: new Date(Date.now() + DIA_MS / 2).toISOString(),
+      timezone: TZ,
+    })
     type Lectura = Awaited<ReturnType<typeof leer>>
     const resta = (a: unknown, b: unknown): unknown =>
       Array.isArray(a) ? a.map((x, i) => x - (b as number[])[i]) : (a as number) - (b as number)
@@ -828,6 +844,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
 
       expect(cambio(await leer(), antes)).toEqual({
         brutas: 15_000,
+        cargos: [0, 0],
         propinas: 1_000,
         cobrado: 14_500,
         cuantos: 0,
@@ -885,6 +902,18 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(await porDia()).toEqual(new Map(diasAntes).set(diaDeLaVenta, [0, 15_000]))
     })
 
+    it('🔴 hz:89d0c1e8:D2 · con $5 de bolsa, el cobro de $205 no trae dinero de más: devolver $20 es un reembolso de $20', async () => {
+      const antes = await leer()
+      const { order } = await sembrar(dosProductos, pago('200.00', '0.00', '0.00', '5.00'))
+      await manual(order.id, 2_000)
+
+      const r = cambio(await leer(), antes) as Record<string, number[]>
+      expect([r.cabecera, r.porPeriodo, r.porCanal, r.porTipo, r.porSucursal].map(([reembolsos]) => reembolsos)).toEqual(
+        Array(5).fill(2_000),
+      )
+      expect([r.cuantos, r.cuantosPorCanal]).toEqual([1, 1])
+    })
+
     it('las devoluciones que NO bajan la cuenta se siguen restando: la del panel y el contracargo de la app (sin `processorData`)', async () => {
       const antes = await leer()
       const { order } = await sembrar(dosProductos, pago('200.00', '0.00'))
@@ -909,6 +938,267 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
         porSucursal: [5_000, 15_000],
         correo: 15_000,
       })
+    })
+
+    // hz:0a8a6dbd:D1: la bolsa y el envío que cobra el negocio también son venta.
+    describe('con cargos del negocio (bolsa, envío)', () => {
+      const todas = (reembolsos: number, netas: number) => ({
+        cabecera: [reembolsos, netas],
+        porPeriodo: [reembolsos, netas],
+        porCanal: [reembolsos, netas],
+        porTipo: [reembolsos, netas],
+        porSucursal: [reembolsos, netas],
+        correo: netas,
+      })
+
+      it('$200 − $20 + $5 de bolsa: brutas $205, netas $185 y lo cobrado cuadra con el cobro', async () => {
+        const antes = await leer()
+        await sembrar(dosProductos, pago('200.00', '20.00', '20.00', '5.00'))
+        expect(cambio(await leer(), antes)).toMatchObject({
+          brutas: 20_500,
+          cargos: [500, 500],
+          propinas: 2_000,
+          cobrado: 20_500,
+          ...todas(0, 18_500),
+        })
+      })
+
+      it('Uber retira un producto y el cargo baja de $5 a $3: cuenta el cargo vigente, no el del cobro', async () => {
+        const antes = await leer()
+        const { order, foto } = await sembrar(dosProductos, pago('200.00', '0.00', '0.00', '5.00'))
+        proveedorDevuelve(foto(['a'], pago('150.00', '0.00', '0.00', '3.00'), { providerAccepted: true }))
+        expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+        expect(cambio(await leer(), antes)).toMatchObject({ brutas: 15_300, cargos: [300, 300], cobrado: 15_300, ...todas(0, 15_300) })
+      })
+
+      it('devuelto entero a mano: netas $0, no −$5', async () => {
+        const antes = await leer()
+        const { order } = await sembrar(dosProductos, pago('200.00', '0.00', '0.00', '5.00'))
+        await manual(order.id, 20_500)
+        expect(cambio(await leer(), antes)).toMatchObject({ brutas: 20_500, cobrado: 0, ...todas(20_500, 0) })
+      })
+
+      it('por cobrar: «Sin cobrar» pide la comida y el cargo', async () => {
+        const antes = await getSalesSummary(venueId, hoyEntero())
+        const { order } = await sembrar(dosProductos, pago('200.00', '0.00', '0.00', '5.00'))
+        await prisma.payment.deleteMany({ where: { orderId: order.id } })
+        await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'PENDING', paidAmount: 0, remainingBalance: 205 } })
+        const despues = await getSalesSummary(venueId, hoyEntero())
+        expect(c(despues.summary.unpaidSales) - c(antes.summary.unpaidSales)).toBe(20_500)
+        expect(c(despues.summary.grossSales) - c(antes.summary.grossSales)).toBe(0)
+      })
+
+      it('la regla en SQL es la de `cargosDeAppVigentes`, cuenta por cuenta', async () => {
+        // [origen, app, subtotal, descuento, cargo por servicio, cargo de la app, IVA, propina, total, cargo vigente]
+        const casos: Array<[OriginSystem, OrderSource, ...number[]]> = [
+          ['DELIVERY_PLATFORM', 'UBER_EATS', 200, 20, 0, 5, 0, 20, 185, 5],
+          ['DELIVERY_PLATFORM', 'UBER_EATS', 150, 0, 0, 5, 0, 0, 153, 3],
+          // El cargo es igual a la propina: en Uber es cargo (su total nunca la lleva).
+          ['DELIVERY_PLATFORM', 'UBER_EATS', 200, 0, 0, 0, 0, 20, 220, 20],
+          // Rappi en efectivo ya cobrado: lo de encima es la propina.
+          ['DELIVERY_PLATFORM', 'RAPPI', 200, 0, 0, 0, 0, 20, 220, 0],
+          ['DELIVERY_PLATFORM', 'RAPPI', 200, 0, 0, 0, 0, 20, 230, 30],
+          ['DELIVERY_PLATFORM', 'RAPPI', 200, 0, 10, 0, 0, 0, 210, 0],
+          // Un total por debajo de la comida no es un cargo negativo.
+          ['DELIVERY_PLATFORM', 'UBER_EATS', 200, 0, 0, 0, 0, 0, 180, 0],
+          // Una venta del negocio, con propina en el total y con IVA aparte.
+          ['AVOQADO', 'TPV', 200, 0, 0, 0, 0, 30, 230, 0],
+          ['AVOQADO', 'TPV', 100, 0, 0, 0, 16, 0, 116, 0],
+        ]
+        for (const [
+          originSystem,
+          source,
+          subtotal,
+          discountAmount,
+          serviceChargeAmount,
+          deliveryFeeAmount,
+          taxAmount,
+          tipAmount,
+          total,
+          cargo,
+        ] of casos) {
+          const o = await prisma.order.create({
+            data: {
+              venueId,
+              orderNumber: `CARGO-${++n}-${Date.now()}`,
+              originSystem,
+              source,
+              subtotal,
+              discountAmount,
+              serviceChargeAmount,
+              deliveryFeeAmount,
+              taxAmount,
+              tipAmount,
+              total,
+              contratoDePrecio: taxAmount ? 'IVA_APARTE' : 'IVA_INCLUIDO',
+              status: 'COMPLETED',
+              paymentStatus: 'PAID',
+              createdAt: new Date(Date.now() - 30 * DIA_MS),
+            },
+          })
+          const [conAlias] = await prisma.$queryRawUnsafe<Array<{ v: unknown }>>(
+            `SELECT ${sqlCargosDeAppVigentes('o')} AS v FROM "Order" o WHERE o.id = $1`,
+            o.id,
+          )
+          const [sinAlias] = await prisma.$queryRawUnsafe<Array<{ v: unknown }>>(
+            `SELECT ${sqlCargosDeAppVigentes('"Order"')} AS v FROM "Order" WHERE id = $1`,
+            o.id,
+          )
+          expect([cargosDeAppVigentes(o), Number(conAlias.v), Number(sinAlias.v)]).toEqual([cargo, cargo, cargo])
+        }
+      })
+    })
+  })
+
+  // hz:0a8a6dbd:D2: el reparto del correo cobraba a la categoría del producto retirado una parte de lo que ya sólo pagaron las demás.
+  describe('correo de la noche: la categoría del producto que la app retiró', () => {
+    /** Un pedido con un producto de cada categoría, solo en su propia hora para que el desglose sea nada más suyo. */
+    async function pedidoPorCategorias(
+      antes: NormalizedDeliveryPayment,
+      renglones: Renglon[] = [
+        { linea: 'a', nombre: 'Tacos', precio: '80.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00' },
+      ],
+    ) {
+      const cuantos = ++n
+      const { order, item, foto } = await sembrar(renglones, antes)
+      for (const { linea, nombre } of renglones) {
+        const name = `${nombre} ${cuantos}`
+        const categoria = await prisma.menuCategory.create({ data: { venueId, name, slug: `c${linea}-${cuantos}-${Date.now()}` } })
+        await prisma.product.update({ where: { id: item[linea].productId! }, data: { categoryId: categoria.id } })
+      }
+      const hora = new Date(Date.now() - (10 + cuantos) * 24 * 60 * 60 * 1000)
+      await prisma.order.update({ where: { id: order.id }, data: { createdAt: hora } })
+      await prisma.payment.updateMany({ where: { orderId: order.id }, data: { createdAt: hora } })
+      const [desde, hasta] = [new Date(hora.getTime() - 60_000), new Date(hora.getTime() + 60_000)]
+      /** El desglose como sale en el correo; de paso, que sume las ventas netas del mismo correo. */
+      const desglose = async () => {
+        const { summary } = await getSalesSummary(venueId, { startDate: desde.toISOString(), endDate: hasta.toISOString() })
+        const filas = reconcileCategoryBreakdown(await getCategoryBreakdown(venueId, desde, hasta), summary.netSales ?? 0, summary.refunds)
+        expect(filas.reduce((s, f) => s + Math.round(f.netSales * 100), 0)).toBe(Math.round((summary.netSales ?? 0) * 100))
+        return filas.map(f => [f.name.split(' ')[0], f.itemsSold, f.netSales])
+      }
+      return { order, item, foto, desglose }
+    }
+
+    it('mientras la cuenta no baja, el refresco conserva sus $20 (sin piezas); al bajar a $80, todo es de los tacos', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 80],
+        ['Bebidas', 0, 20],
+      ])
+
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      expect(await desglose()).toEqual([['Tacos', 1, 80]])
+    })
+
+    it('la app quita el producto y su promoción por el mismo importe (sin reembolso): los $80 son de los tacos', async () => {
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([['Tacos', 1, 80]])
+    })
+
+    it('la app cierra el pedido con el producto adentro y lo cobra: la cuenta sigue en $100 y el refresco conserva sus $20', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      proveedorDevuelve(foto(['a', 'b'], pago('100.00', '0.00'), { providerClosed: true }))
+      await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
+      expect((await accionDe(order.id, 'b')).settlement).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 80],
+        ['Bebidas', 0, 20],
+      ])
+    })
+
+    it('dos retiros con finales distintos (Codex r1 #1): sale el que la app quitó y se queda el que cobró', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '60.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00' },
+        { linea: 'c', nombre: 'Postres', precio: '20.00' },
+      ])
+      // Se van el postre y su promoción: la cuenta baja a $80 sin reembolso.
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('NO_DELTA')
+      // La cocina también pide quitar la bebida, pero la app cierra el pedido con ella adentro.
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00'), { providerClosed: true }))
+      await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
+      expect((await accionDe(order.id, 'b')).settlement).toBe('NO_DELTA')
+      expect((await accionDe(order.id, 'c')).settlement).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 60],
+        ['Bebidas', 0, 20],
+      ])
+    })
+
+    it('un retiro ya ajustado y otro que viene en camino: sale sólo el ajustado', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '50.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '30.00' },
+        { linea: 'c', nombre: 'Postres', precio: '20.00' },
+      ])
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 50],
+        ['Bebidas', 0, 30],
+      ])
+    })
+
+    it.each([
+      ['al mismo precio', '20.00', 'NO_DELTA'],
+      ['más barato', '15.00', 'REFUNDED'],
+    ])('la app cambió el refresco por otro producto %s (r2 #1): los tacos dicen sus $80, no lo del sustituto', async (_, precio, final) => {
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      const venta = (80 + Number(precio)).toFixed(2)
+      const conSustituto = foto(['a'], pago(venta, '0.00'))
+      proveedorDevuelve({
+        ...conSustituto,
+        items: [...conSustituto.items, { ...conSustituto.items[0], lineId: 'sustituto', name: 'Agua', unitPrice: precio, total: precio }],
+      })
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe(final)
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).subtotal.toFixed(2)).toBe(venta)
+      // No tenemos renglón del sustituto: lo suyo sale en «Ventas sin producto», no en los tacos.
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 80],
+        ['Ventas', null, Number(precio)],
+      ])
+    })
+
+    it('el producto que se quedó trae un descuento en su renglón: la cuenta va en bruto y no aparece una venta sin producto', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.orderItem.update({ where: { id: item.a.id }, data: { discountAmount: new Prisma.Decimal(8) } })
+      expect(await desglose()).toEqual([['Tacos', 1, 80]])
+    })
+
+    it('todos los renglones retirados y la app cobró uno: lo cobrado se queda en su categoría', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.a.id, origin: 'STAFF' }))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00'), { providerClosed: true }))
+      await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
+      expect((await accionDe(order.id, 'a')).settlement).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([['Tacos', 0, 80]])
+    })
+
+    it('el ajuste se queda esperando a una persona: la cuenta sigue en $100 y los $20 no se le pasan a los tacos', async () => {
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '80.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00', tasa: 0 },
+      ])
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 64],
+        ['Bebidas', 0, 16],
+      ])
     })
   })
 

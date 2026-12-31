@@ -36,6 +36,7 @@ type Row = {
   first_name: string | null
   last_name: string | null
   venue_name: string | null
+  iccid: string | null
 }
 const saleRow = (n: string, id: string, total: number, opts: Partial<Row> = {}): Row => ({
   n,
@@ -47,6 +48,7 @@ const saleRow = (n: string, id: string, total: number, opts: Partial<Row> = {}):
   first_name: 'Ana',
   last_name: 'Pérez',
   venue_name: 'Walmart Centro',
+  iccid: `SIM-${id}`,
   ...opts,
 })
 const histRow = (n: string, iccid: string, total: number, d: Date | null = null): Row => ({
@@ -59,6 +61,7 @@ const histRow = (n: string, iccid: string, total: number, d: Date | null = null)
   first_name: null,
   last_name: null,
   venue_name: null,
+  iccid,
 })
 const sale = (o: Partial<SaleNumbers> & { key: string }): SaleNumbers => ({
   verificationId: null,
@@ -93,8 +96,9 @@ describe('findDuplicatesForSales', () => {
           date: new Date('2026-10-19T18:00:00Z'),
           staffName: 'Ana Pérez',
           venueName: 'Walmart Centro',
+          iccid: 'SIM-r',
         },
-        expect.objectContaining({ kind: 'SALE', verificationId: 'f', status: 'FAILED' }),
+        expect.objectContaining({ kind: 'SALE', verificationId: 'f', status: 'FAILED', iccid: 'SIM-f' }),
       ],
     })
     expect(out.get('x')).not.toHaveProperty('ported')
@@ -103,6 +107,15 @@ describe('findDuplicatesForSales', () => {
     expect(sql).toContain('sv."linkingNumber" = ANY(')
     expect(sql).toContain('sv."portedNumber" = ANY(')
     expect(sql).not.toMatch(/\bstatus\s*(=|<>|IN\b|NOT IN\b)/i)
+  })
+
+  // Asana 1219829498479091 (18-dic): el back-office rastrea el choque por el ID SIM.
+  it('dice la SIM de la otra venta sin espacios, y null si esa venta no tiene SIM', async () => {
+    queryRaw.mockResolvedValue([saleRow(N, 'a', 2, { iccid: ' 8952140064659819677F\t' }), saleRow(N, 'b', 2, { iccid: null })])
+
+    const out = await findDuplicatesForSales(ORG, [sale({ key: 'nueva', linkingNumber: N })])
+
+    expect(out.get('nueva')?.linking?.matches.map(m => m.iccid)).toEqual(['8952140064659819677F', null])
   })
 
   it('no choca consigo misma aunque tenga el mismo número en vinculación y portado', async () => {
@@ -120,7 +133,7 @@ describe('findDuplicatesForSales', () => {
   it('una fila del histórico con otro ICCID choca; con el mismo ICCID no', async () => {
     queryRaw.mockResolvedValue([saleRow(N, 'x', 2), histRow(N, 'I2', 2)])
     const otra = await findDuplicatesForSales(ORG, [sale({ key: 'x', verificationId: 'x', iccid: 'I1', linkingNumber: N })])
-    expect(otra.get('x')?.linking).toEqual({ total: 1, matches: [{ kind: 'HISTORICAL', date: null }] })
+    expect(otra.get('x')?.linking).toEqual({ total: 1, matches: [{ kind: 'HISTORICAL', date: null, iccid: 'I2' }] })
 
     queryRaw.mockResolvedValue([saleRow(N, 'x', 2), histRow(N, 'I1', 2)])
     histFindMany.mockResolvedValue([{ iccid: 'I1', number: N }])

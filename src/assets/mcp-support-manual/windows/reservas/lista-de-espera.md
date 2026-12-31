@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 34d9921851d12555a99acfda83eb5f9a06d0850f
+sourceRef: 90510562962c883f994c07f13b4536f281499e29
 keywords:
   - lista de espera
   - anotar cliente en espera
@@ -25,7 +25,7 @@ keywords:
 
 ## Antes de empezar
 
-*Lista de espera* sale en *Más* cuando en esta computadora se activaron las reservas y el plan las incluye. La lista necesita conexión. Agregar y promover piden el permiso de crear reservaciones (promover, también el de editarlas), y quitar, el de cancelarlas. Elegir a un cliente guardado pide el permiso de ver clientes, y elegir el servicio al promover, el de ver el menú.
+*Lista de espera* sale en *Más* cuando las reservas están activadas y el plan las incluye. La lista necesita conexión. Agregar y promover piden el permiso de crear reservaciones (promover, también el de editarlas), y quitar, el de cancelarlas. Elegir a un cliente guardado pide el permiso de ver clientes, y elegir el servicio al promover, el de ver el menú.
 
 ## Pasos
 

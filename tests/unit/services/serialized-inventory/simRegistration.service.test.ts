@@ -198,3 +198,40 @@ describe('SimRegistrationService.approve — P2002 race (Fix 2)', () => {
     expect(txStub.simRegistrationRequestItem.update).not.toHaveBeenCalled()
   })
 })
+
+describe('SimRegistrationService.listPendingPage', () => {
+  const item = (id: string, requestId: string) => ({
+    id,
+    serialNumber: `ICC-${id}`,
+    status: 'PENDING',
+    requestId,
+    request: { id: requestId, requestedByStaffId: 's1' },
+  })
+  const db = (rows: any[]) => makeDb({ simRegistrationRequestItem: { findMany: jest.fn().mockResolvedValue(rows) } })
+
+  it('pide una página de SIMs con tope aunque le pidan 100000, y dice que hay más', async () => {
+    const d = db(Array.from({ length: 201 }, (_, i) => item(`i${i}`, 'r1')))
+    const page = await new SimRegistrationService(d).listPendingPage('org_1', { limit: 100000 })
+    expect(d.simRegistrationRequestItem.findMany.mock.calls[0][0]).toMatchObject({
+      take: 201,
+      where: { status: 'PENDING', request: { organizationId: 'org_1', status: 'PENDING' } },
+    })
+    expect(page.requests[0].items).toHaveLength(200)
+    expect(page.nextCursor).toBe('i199')
+  })
+
+  it('agrupa por solicitud, sin repetirla, y la última página no trae cursor', async () => {
+    const d = db([item('a', 'r1'), item('b', 'r1'), item('c', 'r2')])
+    const page = await new SimRegistrationService(d).listPendingPage('org_1', { cursor: 'z', search: ' icc ' })
+    expect(page.requests.map(r => [r.id, r.items.map(i => i.id)])).toEqual([
+      ['r1', ['a', 'b']],
+      ['r2', ['c']],
+    ])
+    expect(page.nextCursor).toBeNull()
+    expect(d.simRegistrationRequestItem.findMany.mock.calls[0][0]).toMatchObject({
+      cursor: { id: 'z' },
+      take: 51,
+      where: { serialNumber: { contains: 'ICC' }, id: { not: 'z' } },
+    })
+  })
+})

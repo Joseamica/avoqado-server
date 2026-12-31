@@ -359,7 +359,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           _count: { select: { breaks: { where: { horaDelAparato: true } } } },
           agregadaAMano: true,
           notes: true,
-          breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true }, orderBy: { startTime: 'asc' }, take: 50 },
+          breaks: {
+            select: { id: true, startTime: true, endTime: true, corregidoAt: true, llaveFin: true },
+            orderBy: { startTime: 'asc' },
+            take: 50,
+          },
           staff: { select: { firstName: true, lastName: true } },
         },
         orderBy: { clockInTime: 'desc' },
@@ -367,6 +371,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
 
       const { descansoQuitado } = await import('../../services/dashboard/descansoCorregido.service')
+      const { sinRegreso } = await import('../../services/shared/toquesDeDescanso')
       return text({
         venueId,
         // A qué hora se da por olvidada una salida en esta sucursal (la elige en Equipo → Asistencia; de fábrica, 04:00).
@@ -379,7 +384,10 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           clockOut: r.clockOutTime,
           hours: r.totalHours == null ? null : Number(r.totalHours),
           breakMinutes: r.breakMinutes ?? 0,
-          breaks: r.breaks.filter(b => !descansoQuitado(b)).map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime })), // end null = sin terminar
+          // end null = sin terminar. noReturnMarked = lo inició, no marcó su regreso y luego marcó otra cosa: no se descontó y falta corregirlo.
+          breaks: r.breaks
+            .filter(b => !descansoQuitado(b))
+            .map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime, ...(sinRegreso(b) && { noReturnMarked: true }) })),
           stillIn: r.clockOutTime === null,
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).

@@ -19,6 +19,12 @@ jest.mock('@/services/shared/salidaOlvidada', () => ({
   limiteYSalidaDeSuHorario: jest.fn(),
 }))
 
+// Recoge los descansos que subieron antes que la entrada: se prueba contra Postgres (`checadorSinRed.integration.test.ts`).
+jest.mock('@/services/shared/toquesDeDescanso', () => ({
+  ...jest.requireActual('@/services/shared/toquesDeDescanso'),
+  alEntrar: jest.fn(),
+}))
+
 import { logAction } from '@/services/dashboard/activity-log.service'
 import {
   anotarCierres,

@@ -29,13 +29,28 @@ export const WHERE_NO_ES_AJUSTE_DE_LA_APP = {
 } satisfies Prisma.PaymentWhereInput
 
 /** La gemela en SQL; `p` es el alias del cobro. Texto de confianza (código propio), nunca entrada de usuario. */
-export function sqlNoEsAjusteDeLaApp(p: 'p' | '"Payment"'): Prisma.Sql {
+export function sqlNoEsAjusteDeLaApp(p: 'p' | 'r' | '"Payment"'): Prisma.Sql {
   return Prisma.raw(`${p}."processorData"->>'provenance' IS DISTINCT FROM 'PROVIDER_ADJUSTMENT'`)
+}
+
+/**
+ * hz:0a8a6dbd:D1 · los cargos del negocio en un pedido de app (bolsa, envío), la gemela en SQL de `cargosDeAppVigentes` (`ticketTotals.ts`;
+ * una prueba las compara): lo que el total trae encima de la comida. No es `deliveryFeeAmount`, que se queda con el cargo del cobro cuando
+ * la app retira un producto. 0 en toda cuenta que no es de una app.
+ */
+export function sqlCargosDeAppVigentes(o: AliasDeOrden): string {
+  const encima = `(${o}.total - ${o}.subtotal + ${o}."discountAmount" - ${o}."serviceChargeAmount" - ${sqlImpuestoQueSeCobraAparte(o)})`
+  return `(CASE WHEN ${o}."originSystem" <> 'DELIVERY_PLATFORM' OR (${o}.source <> 'UBER_EATS' AND ${o}."deliveryFeeAmount" = 0 AND ${encima} = ${o}."tipAmount") THEN 0 ELSE GREATEST(${encima}, 0) END)`
+}
+
+/** Los cargos de la cuenta que son venta («Cargos por servicio» del Resumen): el del negocio (servicio, descorche) y el de un pedido de app. */
+export function sqlCargosDeLaCuenta(o: AliasDeOrden): string {
+  return `(${o}."serviceChargeAmount" + ${sqlCargosDeAppVigentes(o)})`
 }
 
 /** Lo que la cuenta cobra sin propina, en las unidades de las ventas brutas: mercancía (con tope en 0) + IVA aparte + cargos. */
 export function sqlLoQueCobraLaCuenta(o: AliasDeOrden): string {
-  return `(GREATEST(0, ${o}.subtotal - ${o}."discountAmount") + ${sqlImpuestoQueSeCobraAparte(o)} + ${o}."serviceChargeAmount")`
+  return `(GREATEST(0, ${o}.subtotal - ${o}."discountAmount") + ${sqlImpuestoQueSeCobraAparte(o)} + ${sqlCargosDeLaCuenta(o)})`
 }
 
 /** D6 · «Sin cobrar» de UNA cuenta abierta: lo que todavía debe sin propina (lo pagado que cubre: sin propina y con los abonos devueltos que volvieron a deberse). */

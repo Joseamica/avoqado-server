@@ -21,7 +21,7 @@ import { refundsReport } from '@/controllers/dashboard/refunds.dashboard.control
 import { classAttendanceReport } from '@/controllers/dashboard/class-attendance.dashboard.controller'
 import { kitchenHistoryReport } from '@/controllers/dashboard/kitchen-history.dashboard.controller'
 import { checkPermission, resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
-import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
+import { checkFeatureAccess, requestIsSuperAdmin } from '@/middlewares/checkFeatureAccess.middleware'
 import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 
 const router = express.Router()
@@ -69,7 +69,8 @@ export async function clampSalesSummaryRangeToToday(req: Request, res: Response,
     if (!venueId) return next() // controller surfaces its own missing-venue error
     const { startDate, endDate } = req.query
     if (typeof startDate !== 'string' || typeof endDate !== 'string') return next() // controller 400s
-    if (await rangoBloqueadoPorPlan(venueId, startDate, endDate)) {
+    // El superadmin de Avoqado pasa, como en `checkFeatureAccess` (hz:0a8a6dbd:D4). Se pregunta sólo si el plan ya dijo que no.
+    if ((await rangoBloqueadoPorPlan(venueId, startDate, endDate)) && !(authContext && (await requestIsSuperAdmin(authContext)))) {
       res.status(403).json(await respuestaRangoFueraDelPlan(venueId))
       return
     }

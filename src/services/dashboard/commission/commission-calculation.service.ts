@@ -122,6 +122,30 @@ type LoadedPayment = {
 /** Un monto al centavo, ½↑ en decimal: lo que guarda una columna `Decimal(10,2)`. */
 const alCentavo = (n: number) => new Prisma.Decimal(n).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
 
+/** ¿La tasa depende de lo que la persona lleva vendido? Por niveles, o con «Meta como escalón». */
+const metaComoEscalon = (config: CommissionConfigWithRelations) => !!(config.useGoalAsTier && config.goalBonusRate)
+const pagaPorNivel = (config: CommissionConfigWithRelations) => metaComoEscalon(config) || config.calcType === CommissionCalcType.TIERED
+
+/**
+ * El nivel en que va la persona, por lo que ELLA lleva vendido en el periodo de `at`; `null` si la regla no paga por niveles.
+ * Es el mismo para una venta suya y para su parte de una liga repartida: no depende del tamaño del cobro (hz:db4e970e:D5).
+ */
+async function nivelDeLaPersona(
+  config: CommissionConfigWithRelations,
+  staffId: string,
+  venueId: string,
+  at: Date,
+  db: Prisma.TransactionClient,
+): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
+  if (metaComoEscalon(config)) {
+    const timezone = await getVenueTimezone(venueId, db)
+    const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, at, timezone)
+    const periodBase = (await committedAndPendingCommissionProgress(db, venueId, staffId, start, end)).amount
+    return resolveGoalBasedTier(staffId, venueId, config, periodBase, db)
+  }
+  return config.calcType === CommissionCalcType.TIERED ? getApplicableTierRate(config.id, staffId, venueId, db, at) : null
+}
+
 async function createCalcForConfig(
   payment: LoadedPayment,
   config: CommissionConfigWithRelations,
@@ -169,30 +193,8 @@ async function createCalcForConfig(
 
   // El periodo de los niveles y de la meta es el de la fecha con que ESTA comisión se guarda (hz:15ec4b14:D21).
   const calculatedAt = options.sink ? payment.createdAt : new Date()
-  let tierLevel: number | undefined
-  let tierName: string | undefined
-  let tierRate: number | null = null
-
-  if (config.useGoalAsTier && config.goalBonusRate) {
-    const timezone = await getVenueTimezone(payment.venueId, db)
-    const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, calculatedAt, timezone)
-    const periodBase = (await committedAndPendingCommissionProgress(db, payment.venueId, recipientStaffId, start, end)).amount
-    const goalTierInfo = await resolveGoalBasedTier(recipientStaffId, payment.venueId, config, periodBase, db)
-    if (goalTierInfo) {
-      tierLevel = goalTierInfo.tierLevel
-      tierName = goalTierInfo.tierName
-      tierRate = goalTierInfo.rate
-    }
-  } else if (config.calcType === CommissionCalcType.TIERED) {
-    const tierInfo = await getApplicableTierRate(config.id, recipientStaffId, payment.venueId, db, calculatedAt)
-    if (tierInfo) {
-      tierLevel = tierInfo.tierLevel
-      tierName = tierInfo.tierName
-      tierRate = tierInfo.rate
-    }
-  }
-
-  const effectiveRate = calculateFinalRate(config, override, staffInfo.role, tierRate)
+  const nivel = await nivelDeLaPersona(config, recipientStaffId, payment.venueId, calculatedAt, db)
+  const effectiveRate = calculateFinalRate(config, override, staffInfo.role, nivel?.rate ?? null)
 
   let grossCommission =
     config.calcType === CommissionCalcType.FIXED
@@ -230,8 +232,8 @@ async function createCalcForConfig(
     grossCommission,
     netCommission,
     calcType: config.calcType,
-    tier: tierLevel,
-    tierName,
+    tier: nivel?.tierLevel,
+    tierName: nivel?.tierName,
     attendancePenaltyRate,
     status: CommissionCalcStatus.CALCULATED,
     calculatedAt,
@@ -246,9 +248,102 @@ async function createCalcForConfig(
     effectiveRate,
     grossCommission,
     netCommission,
-    tierLevel,
-    tierName,
+    tierLevel: nivel?.tierLevel,
+    tierName: nivel?.tierName,
   }
+}
+
+type ImportesDeRegla = { baseAmount: number; tipAmount: number; discountAmount: number; taxAmount: number }
+
+/**
+ * Cuánto de ESTE cobro le toca a cada regla activa: primero las de categorías, luego la general con el sobrante. La que no trae nada no sale.
+ * Es la misma cuenta para la venta de una persona y para una liga repartida (hz:db4e970e:D9: el reparto pagaba una sola regla). Recibe las
+ * reglas en `ORDEN_DE_ESQUEMAS` y corre con el candado de la orden tomado.
+ */
+async function importesPorRegla(
+  payment: Prisma.PaymentGetPayload<{ include: { order: { select: typeof ORDEN_PARA_REPARTO_SELECT } } }>,
+  configs: CommissionConfigWithRelations[],
+  db: Prisma.TransactionClient,
+): Promise<Array<{ config: CommissionConfigWithRelations; importes: ImportesDeRegla }>> {
+  // A1 (Codex r3-14): el descuento, el IVA y la base por categorías son de la ORDEN; cada cobro comisiona SU parte. Los
+  // otros cobros se leen por esquema (`otrosCobros`) con el candado de la orden.
+  const enLaOrden = cobroDeLaOrden(payment)
+
+  const categoryScoped = configs.filter(c => c.filterByCategories && c.categoryIds.length > 0)
+  const generalConfig = configs.find(c => !(c.filterByCategories && c.categoryIds.length > 0))
+  const claimed = [...new Set(categoryScoped.flatMap(c => c.categoryIds))]
+  // S-SOLAPE (dinero): cada categoría tiene UN dueño —el esquema de mayor prioridad que la reclama— y paga una sola vez.
+  const propias = categoriasPropias(categoryScoped)
+
+  // 🔴 MONEY: la base por categorías y la del sobrante vienen de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte
+  // proporcional (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más de
+  // lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6). Y queda guardado renglón por renglón
+  // (`comisionPorRenglon.ts`): lo leen el siguiente cobro de la cuenta y la devolución de éste.
+  const cuenta = categoryScoped.length > 0 && payment.orderId ? await loadOrderCommissionLines(payment.orderId, db) : null
+  const porEsquema =
+    cuenta && payment.orderId
+      ? await comisionarPorRenglon(
+          db,
+          { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
+          enLaOrden,
+          cuenta,
+          [
+            ...categoryScoped.map(config => ({ config, suyos: deCategorias(propias.get(config.id) ?? []) })),
+            ...(generalConfig ? [{ config: generalConfig, suyos: sobranteDe(claimed) }] : []),
+          ],
+          generalConfig ? null : sobranteDe(claimed),
+        )
+      : new Map<string, number>()
+  const deRenglones = (config: CommissionConfigWithRelations): ImportesDeRegla => {
+    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
+    return { baseAmount: (porEsquema.get(config.id) ?? 0) + tip, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
+  }
+  /** El cobro entero: no hay de qué categoría sea. */
+  const cobroEntero = async (config: CommissionConfigWithRelations): Promise<ImportesDeRegla> => {
+    const otros = await otrosCobros(db, payment, config.id)
+    if (resolveCommissionBase(config) === COMMISSION_BASE.PRECIO_DE_LISTA && payment.orderId && payment.order) {
+      // A1e (Codex r3-2 y r3-3): «precio de lista» es la lista de la ORDEN —renglones más cargo, la misma con y sin IVA
+      // (`listaDeLaOrden`)— y cada cobro se lleva su parte, como la base de categorías. Sigue siendo el esquema GENERAL: el
+      // sobrante no lleva el cargo.
+      const base = baseDelCobro(
+        enLaOrden,
+        listaDeLaOrden(payment.order, config),
+        await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
+        otros,
+      )
+      const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
+      // La fila guarda, como en «Lo cobrado», su parte del descuento de la orden (A1b: los otros cobros la leen) y el IVA de su
+      // póliza.
+      return {
+        baseAmount: base + tip,
+        tipAmount: tip,
+        discountAmount: repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento').toNumber(),
+        taxAmount: ivaDelCobro(payment).toNumber(),
+      }
+    }
+    // A1: la parte de ESTE cobro del descuento efectivo de la orden, con lo que ya recibieron los otros cobros (sus filas de
+    // este esquema, no el orden de las fechas). A1e: el IVA es el de la póliza de ESTE cobro, no una parte del de la orden.
+    const r = calculateBaseAmount(
+      {
+        amount: payment.amount,
+        tipAmount: payment.tipAmount,
+        taxAmount: ivaDelCobro(payment),
+        discountAmount: repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento'),
+      },
+      config,
+    )
+    // La fila guarda la propina que ENTRÓ a la base (el reverso de un reembolso lo lee así).
+    return { ...r, tipAmount: config.includeTips ? r.tipAmount : 0 }
+  }
+
+  // 🔴 hz:97eaf58b:D1: sin nada de sus categorías en este cobro, la propina sola no le paga a una regla por categoría.
+  const reglas = categoryScoped.filter(c => porEsquema.has(c.id)).map(config => ({ config, importes: deRenglones(config) }))
+  if (generalConfig) {
+    // Sin reglas por categoría, o en una venta de importe libre (no trae productos), todo es sobrante. Antes esa venta le pagaba $0.
+    const todoEsSobrante = !cuenta?.lines.length
+    reglas.push({ config: generalConfig, importes: todoEsSobrante ? await cobroEntero(generalConfig) : deRenglones(generalConfig) })
+  }
+  return reglas.filter(({ importes }) => alCentavo(importes.baseAmount) > 0)
 }
 
 // ============================================
@@ -314,101 +409,10 @@ export async function createCommissionForPayment(
       )
   }
 
-  // A1 (Codex r3-14): el descuento, el IVA y la base por categorías son de la ORDEN; cada cobro comisiona SU parte. Los
-  // otros cobros se leen por esquema (`otrosCobros`) con el candado de la orden ya tomado arriba.
-  const enLaOrden = cobroDeLaOrden(payment)
-
-  const categoryScoped = configs.filter(c => c.filterByCategories && c.categoryIds.length > 0)
-  const catchAll = configs.filter(c => !(c.filterByCategories && c.categoryIds.length > 0))
-  const claimed = [...new Set(categoryScoped.flatMap(c => c.categoryIds))]
-  // S-SOLAPE (dinero): cada categoría tiene UN dueño —el esquema de mayor prioridad que la reclama— y paga una sola vez.
-  const propias = categoriasPropias(categoryScoped)
-
   const results: CommissionCalculationResult[] = []
-
-  const generalConfig = catchAll[0]
-
-  // 🔴 MONEY: la base por categorías y la del sobrante vienen de los ITEMS DE LA ORDEN pero esto corre POR COBRO. Cada cobro se lleva su parte
-  // proporcional (antes el PRIMERO se llevaba toda: devolverlo dejaba la comisión en $0 aunque seguía cobrada la otra mitad) y nunca más de
-  // lo que queda por comisionar (Mindform, $34.20 sobre una venta de $380; 268c5fc6). Y queda guardado renglón por renglón
-  // (`comisionPorRenglon.ts`): lo leen el siguiente cobro de la cuenta y la devolución de éste.
-  const porEsquema =
-    categoryScoped.length > 0 && payment.orderId
-      ? await comisionarPorRenglon(
-          db,
-          { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
-          enLaOrden,
-          await loadOrderCommissionLines(payment.orderId, db),
-          [
-            ...categoryScoped.map(config => ({ config, suyos: deCategorias(propias.get(config.id) ?? []) })),
-            ...(generalConfig ? [{ config: generalConfig, suyos: sobranteDe(claimed) }] : []),
-          ],
-          generalConfig ? null : sobranteDe(claimed),
-        )
-      : new Map<string, number>()
-  const deRenglones = (config: CommissionConfigWithRelations) => {
-    const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
-    return { baseAmount: (porEsquema.get(config.id) ?? 0) + tip, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
-  }
-
-  // 1) Category-scoped configs — each bills ONLY the categories it owns (`duenoDeCategorias.ts`).
-  for (const config of categoryScoped) {
-    // 🔴 hz:97eaf58b:D1: sin nada de sus categorías en este cobro, la propina sola no le paga.
-    if (!porEsquema.has(config.id)) continue
-    const amounts = deRenglones(config)
-    if (amounts.baseAmount <= 0) continue
-    const r = await createCalcForConfig(payment, config, amounts, options)
+  for (const { config, importes } of await importesPorRegla(payment, configs, db)) {
+    const r = await createCalcForConfig(payment, config, importes, options)
     if (r) results.push(r)
-  }
-
-  // 2) Catch-all config (highest priority) — bills the leftover. If there are
-  //    no category-scoped configs, claimed is empty → whole payment (today's behavior).
-  if (generalConfig) {
-    let amounts: { baseAmount: number; tipAmount: number; discountAmount: number; taxAmount: number } | null = null
-    const esLista = resolveCommissionBase(generalConfig) === COMMISSION_BASE.PRECIO_DE_LISTA
-    if (claimed.length === 0 && esLista && payment.orderId && payment.order) {
-      // A1e (Codex r3-2 y r3-3): «precio de lista» es la lista de la ORDEN —renglones más cargo, la misma con y sin IVA
-      // (`listaDeLaOrden`)— y cada cobro se lleva su parte, como la base de categorías. Sigue siendo el esquema GENERAL: el
-      // sobrante no lleva el cargo.
-      const otros = await otrosCobros(db, payment, generalConfig.id)
-      let base = baseDelCobro(
-        enLaOrden,
-        listaDeLaOrden(payment.order, generalConfig),
-        await alreadyCommissionedItemBase(payment.orderId, generalConfig.id, db, true),
-        otros,
-      )
-      const tip = generalConfig.includeTips ? decimalToNumber(payment.tipAmount) : 0
-      if (generalConfig.includeTips) base += tip
-      // La fila guarda, como en «Lo cobrado», su parte del descuento de la orden (A1b: los otros cobros la leen) y el IVA de su
-      // póliza.
-      amounts = {
-        baseAmount: base,
-        tipAmount: tip,
-        discountAmount: repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento').toNumber(),
-        taxAmount: ivaDelCobro(payment).toNumber(),
-      }
-    } else if (claimed.length === 0) {
-      // A1: la parte de ESTE cobro del descuento efectivo de la orden, con lo que ya recibieron los otros cobros (sus filas de
-      // este esquema, no el orden de las fechas). A1e: el IVA es el de la póliza de ESTE cobro, no una parte del de la orden.
-      const otros = await otrosCobros(db, payment, generalConfig.id)
-      const r = calculateBaseAmount(
-        {
-          amount: payment.amount,
-          tipAmount: payment.tipAmount,
-          taxAmount: ivaDelCobro(payment),
-          discountAmount: repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento'),
-        },
-        generalConfig,
-      )
-      // La fila guarda la propina que ENTRÓ a la base (el reverso de un reembolso lo lee así).
-      amounts = { ...r, tipAmount: generalConfig.includeTips ? r.tipAmount : 0 }
-    } else if (payment.orderId) {
-      amounts = deRenglones(generalConfig)
-    }
-    if (amounts && amounts.baseAmount > 0) {
-      const r = await createCalcForConfig(payment, generalConfig, amounts, options)
-      if (r) results.push(r)
-    }
   }
 
   logger.info('Commission(s) created for payment', { paymentId, count: results.length })
@@ -1328,24 +1332,25 @@ export async function getCommissionByPaymentId(paymentId: string, venueId: strin
 // ============================================
 
 /**
- * Create N commission rows for a single payment, splitting the base amount
- * (and any tips/discounts/taxes carried into the commission base) equally
- * across the provided staff list.
+ * Create the commission rows of a single payment shared by several people: every
+ * active scheme pays its part, exactly as in a single-staff payment
+ * (`importesPorRegla`, hz:db4e970e:D9), and splits it equally across the list.
  *
  * Used exclusively by payment links with multiple attributed staff. Bypasses
  * the recipient-enum cascade in `getRecipientStaffId` (the link itself names
  * the recipients) and bypasses the paymentId-level idempotency guard (which
- * was designed for the 1-recipient-per-payment TPV model). Per-staff
- * idempotency is enforced row-by-row with `(paymentId, staffId)` lookups.
+ * was designed for the 1-recipient-per-payment TPV model). Idempotency is
+ * enforced row-by-row with `(paymentId, configId, staffId)` lookups.
  *
  * Each row is computed independently:
  *   1. Validate the staff is still active in the venue.
  *   2. Apply any staff-level override (custom rate / exclusion).
- *   3. Use the staff's role-based rate from `config.roleRates` if set,
- *      otherwise the config defaultRate. (Tiered rates are intentionally
- *      NOT applied for splits — the per-staff base is artificially small,
- *      which would force everyone into the lowest tier.)
- *   4. Apply min/max bounds AFTER splitting.
+ *   3. Use the rate of the tier the staff member is in (their own sales in
+ *      the period, not the size of this payment), then `config.roleRates`,
+ *      then the config defaultRate — same cascade as a single-staff payment.
+ *   4. Min/max bounds are per TRANSACTION, not per person: they are checked
+ *      against what the scheme pays in the whole payment, and the adjustment
+ *      is shared in proportion to each one's part (hz:523de63d:D1).
  *   5. Round to cents.
  *
  * Failures for individual staff (excluded, inactive, override-excluded) are
@@ -1353,8 +1358,7 @@ export async function getCommissionByPaymentId(paymentId: string, venueId: strin
  * spirit of `createCommissionForPayment`, which returns null silently on
  * non-fatal skips.
  *
- * @returns Array of created calculations (one per eligible staff). May be
- *          shorter than the input if some staff were filtered out.
+ * @returns Array of created calculations (one per scheme and eligible staff).
  */
 export async function createSplitCommissionForPayment(
   paymentId: string,
@@ -1392,82 +1396,19 @@ export async function createSplitCommissionForPayment(
     return []
   }
 
-  const config = await findActiveCommissionConfig(payment.venueId, payment.createdAt, db)
-  if (!config) {
+  const configs = await findActiveCommissionConfigs(payment.venueId, payment.createdAt, db)
+  if (configs.length === 0) {
     logger.info('No active commission config for venue (split)', { paymentId, venueId: payment.venueId })
     return []
   }
 
-  // A1: la base de la venta que le toca a ESTE cobro (su parte del descuento, del IVA o de la base por categorías). Se
-  // calcula UNA vez y se divide entre las personas de la liga. Bajo el candado de la orden, como `createCommissionForPayment`:
-  // los otros cobros se leen ya confirmados (Codex plan r2). Congelando (A5) ya lo tomó `freezePaymentCommissionInTx`.
+  // Bajo el candado de la orden, como `createCommissionForPayment`: los otros cobros se leen ya confirmados (Codex plan r2).
+  // Congelando (A5) ya lo tomó `freezePaymentCommissionInTx`.
   if (payment.orderId)
     await db.$queryRaw(Prisma.sql`SELECT id FROM "Order" WHERE id = ${payment.orderId} AND "venueId" = ${payment.venueId} FOR UPDATE`)
-  const enLaOrden = cobroDeLaOrden(payment)
-  const otros = await otrosCobros(db, payment, config.id)
-  let totalBaseAmount: number
-  let totalTipAmount: number
-  let totalDiscountAmount: number
-  let totalTaxAmount: number
-
-  if (config.filterByCategories && config.categoryIds.length > 0 && payment.orderId) {
-    // 🔴 MONEY: base DE ORDEN evaluada POR COBRO — su parte, y nunca más de lo que queda por comisionar (las N filas de un
-    // cobro dividido suman la base completa, que es lo que `alreadyCommissionedItemBase` ve), contando también lo que sigue en
-    // cola, como la rama de una persona. La liga paga con UN esquema: los renglones de los demás quedan guardados sin esquema.
-    const porEsquema = await comisionarPorRenglon(
-      db,
-      { id: payment.id, venueId: payment.venueId, orderId: payment.orderId },
-      enLaOrden,
-      await loadOrderCommissionLines(payment.orderId, db),
-      [{ config, suyos: deCategorias(config.categoryIds) }],
-      sobranteDe(config.categoryIds),
-    )
-    const base = porEsquema.get(config.id)
-    if (base === undefined) {
-      logger.info('Skipping split commission: nothing of the scheme in this payment', { paymentId, configId: config.id })
-      return []
-    }
-    totalBaseAmount = base
-    totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
-    totalDiscountAmount = 0
-    totalTaxAmount = 0
-    if (config.includeTips) totalBaseAmount += totalTipAmount
-  } else if (resolveCommissionBase(config) === COMMISSION_BASE.PRECIO_DE_LISTA && payment.orderId && payment.order) {
-    // A1e (Codex r3-2): la lista de la orden con el cargo, la misma con y sin IVA; ESTE cobro se lleva su parte.
-    totalBaseAmount = baseDelCobro(
-      enLaOrden,
-      listaDeLaOrden(payment.order, config),
-      await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
-      otros,
-    )
-    totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
-    // Como en «Lo cobrado»: su parte del descuento de la orden y el IVA de su póliza.
-    totalDiscountAmount = repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento').toNumber()
-    totalTaxAmount = ivaDelCobro(payment).toNumber()
-    if (config.includeTips) totalBaseAmount += totalTipAmount
-  } else {
-    const result = calculateBaseAmount(
-      {
-        amount: payment.amount,
-        tipAmount: payment.tipAmount,
-        taxAmount: ivaDelCobro(payment),
-        discountAmount: repartir(enLaOrden, enLaOrden.descuento, otros, 'descuento'),
-      },
-      config,
-    )
-    totalBaseAmount = result.baseAmount
-    // La fila guarda la propina que ENTRÓ a la base (el reverso de un reembolso lo lee así).
-    totalTipAmount = config.includeTips ? result.tipAmount : 0
-    totalDiscountAmount = result.discountAmount
-    totalTaxAmount = result.taxAmount
-  }
-
-  // Al centavo ANTES de decidir y de repartir: los totales llegan como `number` (base + propina en binario: 225.1 + 0.2 =
-  // 225.29999999999998) y `redondearRepartido` exige un total que sus partes de centavos sumen exacto. Una base de basura
-  // binaria (3e-14) pasaría un `<= 0` en crudo y crearía N filas de $0.00.
-  const alCentavo = (n: number) => new Prisma.Decimal(n).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-  if (alCentavo(totalBaseAmount).lte(0)) {
-    logger.info('Skipping split commission: base amount zero or negative', { paymentId, totalBaseAmount })
+  const reglas = await importesPorRegla(payment, configs, db)
+  if (reglas.length === 0) {
+    logger.info('Skipping split commission: nothing to commission in this payment', { paymentId })
     return []
   }
 
@@ -1477,111 +1418,144 @@ export async function createSplitCommissionForPayment(
   // datos redondeaba cada fila por su cuenta.
   const orden = [...personas].sort()
   const enPartes = (total: number) => {
-    const t = alCentavo(total)
+    const t = new Prisma.Decimal(total).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
     return redondearRepartido(
       orden.map(() => t.div(splitCount)),
       t,
     )
   }
-  const bases = enPartes(totalBaseAmount)
-  const propinas = enPartes(totalTipAmount)
-  const descuentos = enPartes(totalDiscountAmount)
-  const impuestos = enPartes(totalTaxAmount)
+  // Las personas, en el mismo orden que `createCommissionForPayment`: el nivel sale de lo vendido, y dos cobros a la vez de la
+  // misma persona no pueden leer los dos el avance de antes. Sin niveles el avance no decide nada y no se espera a nadie. Una vez
+  // por cobro, no por regla: la espera tiene tope por persona.
+  if (reglas.some(({ config }) => pagaPorNivel(config)))
+    await db.$queryRaw(
+      Prisma.sql`SELECT id FROM "StaffVenue" WHERE "venueId" = ${payment.venueId} AND "staffId" IN (${Prisma.join(orden)}) ORDER BY "staffId" FOR UPDATE`,
+    )
 
-  // 1) Quién cobra y con qué tasa: las reglas de cada persona que deciden SI cobra.
-  const elegibles: Array<{ i: number; staffId: string; effectiveRate: number }> = []
-  for (const [i, staffId] of orden.entries()) {
-    // D-ELEGIDOS (fase 3): en un esquema de «sólo personas elegidas», quien no está en la lista no recibe su parte (como una
-    // excepción que excluye: la parte de los demás no cambia).
-    if (!aplicaALaPersona(config, staffId)) {
-      logger.info('Staff not chosen by the scheme, skipping split row', { paymentId, staffId })
-      continue
+  // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal; el nivel es el del periodo de esa fecha.
+  const calculatedAt = options.sink ? payment.createdAt : new Date()
+  const results: CommissionCalculationResult[] = []
+  for (const { config, importes } of reglas) {
+    const bases = enPartes(importes.baseAmount)
+    const propinas = enPartes(importes.tipAmount)
+    const descuentos = enPartes(importes.discountAmount)
+    const impuestos = enPartes(importes.taxAmount)
+
+    // 1) Quién cobra y con qué tasa: las reglas de cada persona que deciden SI cobra.
+    const elegibles: Array<{ i: number; staffId: string; nivel: Awaited<ReturnType<typeof nivelDeLaPersona>>; effectiveRate: number }> = []
+    for (const [i, staffId] of orden.entries()) {
+      // D-ELEGIDOS (fase 3): en un esquema de «sólo personas elegidas», quien no está en la lista no recibe su parte (como una
+      // excepción que excluye: la parte de los demás no cambia).
+      if (!aplicaALaPersona(config, staffId)) {
+        logger.info('Staff not chosen by the scheme, skipping split row', { paymentId, staffId })
+        continue
+      }
+      // Idempotency per (payment, config, staff), like a single-staff payment:
+      // lets webhooks retry without creating duplicates.
+      const existing = await db.commissionCalculation.findFirst({
+        where: { paymentId, configId: config.id, staffId, status: { not: CommissionCalcStatus.VOIDED } },
+        select: { id: true },
+      })
+      if (existing) {
+        logger.info('Split commission row already exists, skipping', { paymentId, configId: config.id, staffId })
+        continue
+      }
+
+      const staffInfo = await validateStaffForCommission(staffId, payment.venueId, db)
+      if (!staffInfo) {
+        logger.info('Staff not eligible for split commission, skipping', { paymentId, configId: config.id, staffId })
+        continue
+      }
+
+      const override = await findActiveOverride(config.id, staffId, payment.createdAt, db)
+      if (override?.excludeFromCommissions) {
+        logger.info('Staff excluded via override, skipping split row', { paymentId, staffId })
+        continue
+      }
+
+      const nivel = await nivelDeLaPersona(config, staffId, payment.venueId, calculatedAt, db)
+      elegibles.push({ i, staffId, nivel, effectiveRate: calculateFinalRate(config, override, staffInfo.role, nivel?.rate ?? null) })
     }
-    // Per-staff idempotency: skip if a calc already exists for this
-    // (paymentId, staffId). Lets webhooks retry without creating duplicates.
-    const existing = await db.commissionCalculation.findFirst({
-      where: { paymentId, staffId, status: { not: CommissionCalcStatus.VOIDED } },
-      select: { id: true },
-    })
-    if (existing) {
-      logger.info('Split commission row already exists, skipping', { paymentId, staffId })
-      continue
-    }
 
-    const staffInfo = await validateStaffForCommission(staffId, payment.venueId, db)
-    if (!staffInfo) {
-      logger.info('Staff not eligible for split commission, skipping', { paymentId, staffId })
-      continue
-    }
-
-    const override = await findActiveOverride(config.id, staffId, payment.createdAt, db)
-    if (override?.excludeFromCommissions) {
-      logger.info('Staff excluded via override, skipping split row', { paymentId, staffId })
-      continue
-    }
-
-    // Splits intentionally skip TIERED rate calculation — see function-level
-    // docstring. Pass tierRate=null so the cascade falls back to override →
-    // role-based → default.
-    elegibles.push({ i, staffId, effectiveRate: calculateFinalRate(config, override, staffInfo.role, null) })
-  }
-
-  // 2) 🔴 MONEY (Codex plan r1-4): la comisión de cada una sobre SU parte, con los centavos repartidos sobre el total exacto:
-  // $10 entre tres son 3.34 + 3.33 + 3.33, nunca $9.99. Un FIXED se divide entre las N personas de la liga, como siempre.
-  const brutas = redondearRepartido(
-    elegibles.map(e =>
+    // 2) 🔴 MONEY (Codex plan r1-4): la comisión de cada una sobre SU parte, con los centavos repartidos sobre el total exacto:
+    // $10 entre tres son 3.34 + 3.33 + 3.33, nunca $9.99. Un FIXED se divide entre las N personas de la liga, como siempre.
+    const exactas = elegibles.map(e =>
       config.calcType === CommissionCalcType.FIXED
         ? new Prisma.Decimal(config.defaultRate).div(splitCount)
         : bases[e.i].mul(e.effectiveRate),
-    ),
-  )
-
-  // 3) Las reglas de cada persona que quedan: topes y asistencia.
-  const results: CommissionCalculationResult[] = []
-  for (const [k, e] of elegibles.entries()) {
-    const grossCommission = brutas[k].toNumber()
-    let netCommission = Math.round(applyCommissionBounds(grossCommission, config) * 100) / 100
-
-    // Cada persona del split se juzga con SU asistencia — el retardo de una no toca a la otra.
-    const attendancePenaltyRate = await resolveAttendancePenaltyRate(
-      { config, staffId: e.staffId, venueId: payment.venueId, at: payment.createdAt },
-      db,
     )
-    netCommission = applyAttendancePenalty(netCommission, attendancePenaltyRate)
+    const brutas = redondearRepartido(exactas)
 
-    const data: Prisma.CommissionCalculationUncheckedCreateInput = {
-      venueId: payment.venueId,
-      staffId: e.staffId,
-      attendancePenaltyRate,
-      paymentId: payment.id,
-      orderId: payment.orderId,
-      shiftId: payment.shift?.id,
-      configId: config.id,
-      baseAmount: bases[e.i],
-      tipAmount: propinas[e.i],
-      discountAmount: descuentos[e.i],
-      taxAmount: impuestos[e.i],
-      effectiveRate: e.effectiveRate,
-      grossCommission,
-      netCommission,
-      calcType: config.calcType,
-      status: CommissionCalcStatus.CALCULATED,
-      // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal.
-      calculatedAt: options.sink ? payment.createdAt : new Date(),
+    // 3) 🔴 MONEY (hz:523de63d:D1): el mínimo y el máximo son «por transacción», uno por cobro y no uno por persona. Se miden contra
+    // la suma, y lo que suben o bajan se reparte en proporción a la tasa de cada una (la base es la misma para todas; repartido en
+    // centavos, el que sobra crecería con el mínimo). Quien no cobra se lleva su parte del tope, como la de un monto fijo: no pasa
+    // a las demás.
+    const suParte = new Prisma.Decimal(elegibles.length).div(splitCount)
+    const suma = exactas.reduce((s, x) => s.plus(x), new Prisma.Decimal(0))
+    const conTopes = new Prisma.Decimal(
+      applyCommissionBounds(suma.toNumber(), {
+        minAmount: config.minAmount && suParte.mul(config.minAmount),
+        maxAmount: config.maxAmount && suParte.mul(config.maxAmount),
+      }),
+    )
+    const pesos = elegibles.map(e => (config.calcType === CommissionCalcType.FIXED || suma.isZero() ? 1 : e.effectiveRate))
+    const totalDePesos = Prisma.Decimal.sum(0, ...pesos)
+    const netas = conTopes.equals(suma)
+      ? brutas
+      : redondearRepartido(
+          pesos.map(p => conTopes.mul(p).div(totalDePesos)),
+          conTopes.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+        )
+
+    // 4) La asistencia, de cada quien.
+    for (const [k, e] of elegibles.entries()) {
+      const grossCommission = brutas[k].toNumber()
+      let netCommission = netas[k].toNumber()
+
+      // Cada persona del split se juzga con SU asistencia — el retardo de una no toca a la otra.
+      const attendancePenaltyRate = await resolveAttendancePenaltyRate(
+        { config, staffId: e.staffId, venueId: payment.venueId, at: payment.createdAt },
+        db,
+      )
+      netCommission = applyAttendancePenalty(netCommission, attendancePenaltyRate)
+
+      const data: Prisma.CommissionCalculationUncheckedCreateInput = {
+        venueId: payment.venueId,
+        staffId: e.staffId,
+        attendancePenaltyRate,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        shiftId: payment.shift?.id,
+        configId: config.id,
+        baseAmount: bases[e.i],
+        tipAmount: propinas[e.i],
+        discountAmount: descuentos[e.i],
+        taxAmount: impuestos[e.i],
+        effectiveRate: e.effectiveRate,
+        grossCommission,
+        netCommission,
+        calcType: config.calcType,
+        tier: e.nivel?.tierLevel,
+        tierName: e.nivel?.tierName,
+        status: CommissionCalcStatus.CALCULATED,
+        calculatedAt,
+      }
+      const calc = options.sink ? await options.sink(data) : await db.commissionCalculation.create({ data })
+
+      logger.info('Split commission row created', { calculationId: calc.id, paymentId, staffId: e.staffId, netCommission, splitCount })
+
+      results.push({
+        calculationId: calc.id,
+        paymentId,
+        staffId: e.staffId,
+        baseAmount: bases[e.i].toNumber(),
+        effectiveRate: e.effectiveRate,
+        grossCommission,
+        netCommission,
+        tierLevel: e.nivel?.tierLevel,
+        tierName: e.nivel?.tierName,
+      })
     }
-    const calc = options.sink ? await options.sink(data) : await db.commissionCalculation.create({ data })
-
-    logger.info('Split commission row created', { calculationId: calc.id, paymentId, staffId: e.staffId, netCommission, splitCount })
-
-    results.push({
-      calculationId: calc.id,
-      paymentId,
-      staffId: e.staffId,
-      baseAmount: bases[e.i].toNumber(),
-      effectiveRate: e.effectiveRate,
-      grossCommission,
-      netCommission,
-    })
   }
 
   return results

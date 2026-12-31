@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import crypto from 'crypto'
 import { z } from 'zod'
+import { calendarioEnLaCaja } from '@/services/reservation/calendarioEnLaCaja'
 import { cuentaPrevista } from '@/services/reservation/cuentaDeLaLlegada'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
@@ -214,6 +215,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
   waitlistNotifyWindow: 'Ventana de notificación (min; hoy no se usa)',
+  calendarInPos: 'Calendario en la caja (todas las de la sucursal)',
   publicBookingEnabled: 'Reservaciones online habilitadas',
   requirePhone: 'Requerir teléfono',
   requireEmail: 'Requerir email',
@@ -1671,7 +1673,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_reservation',
-    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
+    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. Once the client has arrived (CHECKED_IN or COMPLETED), only the assigned professional can change, sent alone (staffId and nothing else), to record who really attended: while its check is unpaid, the check moves to that person too, so a commission paid to whoever attended will be theirs when it is charged; the commission of what was already paid does not change. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -1687,7 +1689,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .min(1)
         .optional()
         .describe(
-          'Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time. Not for class reservations',
+          'Exact staff id (as returned by list_staff) of the professional who will attend it (or who attended it, once the client arrived); rejected if busy at that time. Not for class reservations',
         ),
     },
     async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
@@ -1741,7 +1743,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('reservations:read', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      return text({ venueId, ...paraEnsenar(await getReservationSettings(venueId)) })
+      const settings = { ...(await getReservationSettings(venueId)), calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false }
+      return text({ venueId, ...paraEnsenar(settings) })
     },
   )
 
@@ -1899,6 +1902,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .positive()
         .optional()
         .describe('Stored but NOT used today: Avoqado does not notify the waitlist when a spot opens; the staff contacts them'),
+      calendarInPos: z
+        .boolean()
+        .optional()
+        .describe('Show the Calendar tab in every POS device (tablet or PC) of this branch. It does not change online booking'),
       // Public online booking
       publicBookingEnabled: z.boolean().optional().describe('Enable online (public) booking'),
       requirePhone: z.boolean().optional().describe('Require phone for online booking'),
@@ -1970,10 +1977,12 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // Show each change as label + CURRENT → NEW so the operator can catch a
         // misread instruction before anything is written. Read the current row flat
         // (same column names as the update keys); null/absent → '(predeterminado)'.
+        const calendarInPos: Record<string, unknown> =
+          'calendarInPos' in update ? { calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } : {}
         const changes = Object.entries(update).map(([field, to]) => ({
           field,
           label: RESERVATION_FIELD_LABELS[field] ?? field,
-          from: current ? (displayValue(current[field]) ?? null) : null,
+          from: displayValue({ ...current, ...calendarInPos }[field]) ?? null,
           to,
         }))
         return text({
@@ -1995,7 +2004,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { fields: Object.keys(update) },
         })
-        return text({ ok: true, changed: Object.keys(update), ...paraEnsenar(await getReservationSettings(venueId)) }) // fresh, full config
+        const settings = await getReservationSettings(venueId) // return the fresh, full config
+        const calendarInPos = 'calendarInPos' in update ? { calendarInPos: update.calendarInPos } : {}
+        return text({ ok: true, changed: Object.keys(update), ...paraEnsenar({ ...settings, ...calendarInPos }) })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

@@ -144,7 +144,7 @@ async function main(): Promise<void> {
         data: { providerId: paymentProvider.id, externalMerchantId: fixture, credentialsEncrypted: {} },
       })
       await tx.merchantFiscalConfig.create({
-        data: { merchantAccountId: merchant.id, fiscalEmisorId: emisor.id, facturacionEnabled: true },
+        data: { venueId: emisor.venueId, merchantAccountId: merchant.id, fiscalEmisorId: emisor.id, facturacionEnabled: true },
       })
       const products = []
       for (const [tratamiento, price] of [

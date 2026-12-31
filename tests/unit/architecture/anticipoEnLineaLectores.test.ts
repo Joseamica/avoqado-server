@@ -76,6 +76,8 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/refund.tpv.service.ts': APARTE,
   'services/reservation/anticipoDelPersonal.service.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
+  'services/reservation/loYaPagadoDeLaReserva.ts':
+    'NO-SUMA: sólo mira si la cuenta de $0 de una cita pagada con paquete tiene algún cobro; con uno (también «Pagado en línea») es una cuenta como cualquiera',
   'services/reservation/createOrderFromReservation.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
@@ -130,6 +132,7 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeTx.ts': 'NO-SUMA: escritor del Cambio: lecturas por id y candados',
   'services/fiscal/cogs.service.ts': 'NO-SUMA: liga insumos que regresaron con el reembolso; no suma su importe',
   'services/fiscal/deliveryFiscalDelta.ts': 'NO-SUMA: datos de devoluciones por id',
+  'services/fiscal/fiscalConfig.service.ts': 'NO-SUMA: con qué cuentas y canales cobró la sucursal, para poder elegirlos; no suma importes',
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
@@ -217,6 +220,8 @@ const LECTORES: Record<string, Decision> = {
     'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts':
+    'IGUAL: ¿la cuenta se cobró de más?; el anticipo es pago de la cuenta y su reverso lo quita completo',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
   'services/dashboard/manualPayment.service.ts': 'IGUAL: cobros de la cuenta para su saldo; llaves de idempotencia',
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',

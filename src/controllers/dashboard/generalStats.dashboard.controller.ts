@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as generalStatsService from '../../services/dashboard/generalStats.dashboard.service'
+import { ventasDeHoy } from '../../services/dashboard/ventasDeHoy.service'
 import * as ventasPorHoraLaboralService from '../../services/dashboard/ventasPorHoraLaboral.service'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
@@ -60,6 +61,15 @@ export async function getVentasDelInicio(
 ): Promise<void> {
   try {
     res.status(200).json(await generalStatsService.getVentasDelInicio(req.params.venueId, req.query))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Rutas: GET /api/v1/{dashboard,mobile}/venues/:venueId/ventas-de-hoy. Ignora cualquier fecha que llegue. */
+export async function getVentasDeHoy(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.status(200).json({ success: true, data: await ventasDeHoy(req.params.venueId) })
   } catch (error) {
     next(error)
   }

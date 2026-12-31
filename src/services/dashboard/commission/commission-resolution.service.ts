@@ -16,10 +16,10 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia, soloCamposDelEsquema } from './cambiosConComisiones'
-import { validateAttendanceRule } from './commission-config.service'
+import { validarVigencia, validateAttendanceRule } from './commission-config.service'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { ORDEN_DE_ESQUEMAS } from './duenoDeCategorias'
-import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
+import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
 import { conReemplazadoPor } from './reemplazadoPor'
 
 export type CommissionConfigSource = 'venue' | 'organization'
@@ -103,6 +103,7 @@ export async function createOrgCommissionConfig(venueId: string, cuerpo: unknown
   // Final-fijo-niveles (fase 3): esta ruta no validaba ninguna tasa — un fijo de $5 con niveles quedaba como 500 %.
   validarTasasDelEsquema(data)
   validateAttendanceRule(data)
+  validarVigencia(data)
   // S-NIVELES-ATÓMICO: un TIERED nace con sus niveles (formato de `/tiers/batch`), o no nace.
   const niveles = nivelesAlCrear(data.calcType, (cuerpo as { tiers?: unknown } | null)?.tiers, data.useGoalAsTier)
   const organizationId = await getOrgIdFromVenue(venueId)
@@ -156,6 +157,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
   const data = sinLoQueNoCambia(soloCamposDelEsquema(cuerpo, { conActive: true }), existing)
   rechazarCambiosConComisiones(data, existing, existing._count.calculations)
   validateAttendanceRule(data)
+  validarVigencia(data, existing)
   validarTasasDelEsquema(data, existing) // lo que QUEDA (final-fijo-niveles, fase 3)
   exigirCategorias(data, existing)
   const elegidos = await personasElegidasAGuardar(data, { organizationId }, existing)
@@ -169,16 +171,16 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
 
   // El cambio y su ActivityLog (con quién lo hizo) en la MISMA transacción.
   return prisma.$transaction(async tx => {
-    const actualizado = await tx.commissionConfig.update({
+    await tx.commissionConfig.update({
       where: { id: configId },
       data: {
         ...data,
         ...(data.roleRates === null ? { roleRates: Prisma.JsonNull } : {}),
         ...elegidos,
       } as Prisma.CommissionConfigUncheckedUpdateInput,
-      include: configInclude,
     })
-    if (nivelesNuevos?.length) await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, nivelesNuevos) })
+    // Con la regla ya tomada: dos personas a la vez no dejan revueltos los niveles de las dos.
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,
@@ -187,7 +189,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
       entityId: configId,
       data: { changes: Object.keys(data), ...(data.active !== undefined ? { active: data.active } : {}) },
     })
-    return actualizado
+    return tx.commissionConfig.findUniqueOrThrow({ where: { id: configId }, include: configInclude })
   })
 }
 

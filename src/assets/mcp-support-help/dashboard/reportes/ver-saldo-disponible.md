@@ -51,4 +51,6 @@ Para explicar un depósito, revisa primero el calendario. Después compara trans
 
 ## Cuándo pedir ayuda
 
-Escala el caso si un depósito vencido no aparece, si hay un ajuste sin contexto claro o si una transacción aprobada no entra al calendario después del tiempo esperado. Incluye monto, fecha de venta, fecha esperada de depósito, sucursal y referencia disponible.
+Un pago en línea (liga de pago o tienda) no sale en el calendario, y eso es normal: Stripe o Mercado Pago lo deposita directo.
+
+Escala el caso si un depósito vencido no aparece, si hay un ajuste sin contexto claro o si un cobro aprobado en tu terminal no entra al calendario después del tiempo esperado. Incluye monto, fecha de venta, fecha esperada de depósito, sucursal y referencia disponible.

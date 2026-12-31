@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 332606e000b4fd22a37c2be9055eb5d1fd94fa88
+sourceRef: bfedf2e6832c32c8bef969019a0f5371c936cd8c
 deviceTested: 2026-12-10
 keywords:
   - cancelar cobro
@@ -30,7 +30,7 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 ## Pasos
 
 1. Mientras dice *Esperando respuesta de la terminal*, toca *Cancelar*.
-2. Espera «Cancelando el cobro…». Si sale «El cobro se canceló. No se cobró la tarjeta.», toca *Reintentar tarjeta* (la misma venta, sin otro PIN) o *Cancelar venta*. Si sí cobró, sale «La terminal sí cobró este pago…».
+2. Espera «Cancelando el cobro…». Si sale «El cobro se canceló. No se cobró la tarjeta.», toca *Reintentar tarjeta* (la misma venta, sin otro PIN) o *Volver al carrito*. Si sí cobró, sale «La terminal sí cobró este pago…».
 3. Si sale «Cancelación pendiente», mira la pantalla de la terminal.
 4. Si la terminal no cobró, toca *No se cobró* y luego *Sí, no se cobró*; si sale «Pide a un gerente que ingrese su PIN», un gerente teclea su PIN.
 5. Para no esperar, toca *Salir (queda pendiente)*: mientras siga pendiente, arriba sale la banda «Cancelaciones pendientes».
@@ -38,6 +38,7 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 
 ## Problemas frecuentes
 
+- *Volver al carrito* cancela esa venta y deja los productos en el carrito: cóbralos de otra forma o quítalos. Antes de la versión 2.25.88 ese botón dice *Cancelar venta* y hace lo mismo.
 - Si la cancelación termina sin esa pantalla, sales del cobro y la venta se cancela sola. *Reintentar tarjeta* conserva el folio y el descuento de la venta.
 - Si la terminal sí cobró y era sólo una parte de una venta dividida, lo demás sigue por cobrar.
 - Si tras cancelar el POS pregunta si se cobró la venta, no la vuelvas a cobrar: mira la terminal y sigue esa pantalla.

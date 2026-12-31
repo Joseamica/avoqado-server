@@ -15,12 +15,12 @@ import prisma from '../../../utils/prismaClient'
 import logger from '../../../config/logger'
 import { Prisma, CommissionRecipient, CommissionTrigger, CommissionCalcType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
-import { RoleRates } from './commission-utils'
+import { RoleRates, suyasODelNegocio } from './commission-utils'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia } from './cambiosConComisiones'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
-import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
+import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
 import { excepcionesAlCrear } from './commission-override.service'
 import { conReemplazadoPor } from './reemplazadoPor'
 import { logAction } from '../activity-log.service'
@@ -29,6 +29,22 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 // ============================================
 // Type Definitions
 // ============================================
+
+type Vigencia = { effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null; active?: boolean }
+
+/**
+ * La vigencia que QUEDA no puede terminar antes de empezar: la comisión saldría «Activa» sin pagar nada. La usan crear y editar, la de la
+ * sucursal y la del negocio (hz:db4e970e:D2). Sin fecha de inicio, una nueva empieza ahora. Si no se tocan las fechas no se revisan: una que
+ * ya quedó al revés se puede desactivar o renombrar, pero no reactivar así.
+ */
+export function validarVigencia(data: Vigencia, existing: Vigencia = { effectiveFrom: new Date() }): void {
+  if (data.effectiveFrom === undefined && data.effectiveTo === undefined && data.active !== true) return
+  const desde = data.effectiveFrom ?? existing.effectiveFrom
+  const hasta = data.effectiveTo === undefined ? existing.effectiveTo : data.effectiveTo
+  if (desde && hasta && new Date(hasta) <= new Date(desde)) {
+    throw new BadRequestError('La fecha de fin debe ser posterior a la de inicio.')
+  }
+}
 
 /**
  * Asistencia → comisiones: el porcentaje de castigo vive en (0, 1] — 0.25 = pierde el 25% del
@@ -182,11 +198,7 @@ export async function getCommissionConfigs(venueId: string, filters: CommissionC
  */
 export async function getCommissionConfigById(configId: string, venueId: string): Promise<any> {
   const config = await prisma.commissionConfig.findFirst({
-    where: {
-      id: configId,
-      venueId,
-      deletedAt: null,
-    },
+    where: { id: configId, deletedAt: null, ...suyasODelNegocio(venueId) },
     include: {
       createdBy: {
         select: {
@@ -248,12 +260,7 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
   await asegurarIdsDelNegocio({ venueId }, { categoryIds: data.categoryIds }) // las categorías, de ESTA sede (T1-hermanos)
   const crearExcepciones = await excepcionesAlCrear(data.overrides, venueId, createdById)
 
-  // Validate date range
-  if (data.effectiveTo && data.effectiveFrom) {
-    if (new Date(data.effectiveTo) <= new Date(data.effectiveFrom)) {
-      throw new BadRequestError('effectiveTo must be after effectiveFrom')
-    }
-  }
+  validarVigencia(data)
 
   // Validate min/max
   if (data.minAmount !== undefined && data.maxAmount !== undefined) {
@@ -384,15 +391,7 @@ export async function updateCommissionConfig(
     data.useGoalAsTier ?? existing.useGoalAsTier,
   )
 
-  // Validate date range
-  const effectiveFrom = data.effectiveFrom ?? existing.effectiveFrom
-  const effectiveTo = data.effectiveTo === undefined ? existing.effectiveTo : data.effectiveTo
-
-  if (effectiveTo && effectiveFrom) {
-    if (new Date(effectiveTo) <= new Date(effectiveFrom)) {
-      throw new BadRequestError('effectiveTo must be after effectiveFrom')
-    }
-  }
+  validarVigencia(data, existing)
 
   // Build update data
   const updateData: Prisma.CommissionConfigUpdateInput = {}
@@ -429,7 +428,7 @@ export async function updateCommissionConfig(
       data: updateData,
       include: { createdBy: { select: { id: true, firstName: true, lastName: true } } },
     })
-    if (nivelesNuevos?.length) await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, nivelesNuevos) })
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,

@@ -258,21 +258,21 @@ describe('getStaffTierProgress — STAFF_GOAL boundaries', () => {
 
   it('puts a staff at 8% when current sales exceed their goal (40k goal, 45k sales)', async () => {
     ;(getStaffSalesGoalPolicy as jest.MockedFunction<typeof getStaffSalesGoalPolicy>).mockResolvedValue({ goal: 40000 } as any)
-    prismaMock.commissionCalculation.aggregate.mockResolvedValue({ _sum: { baseAmount: new Decimal(45000) } })
+    prismaMock.$queryRaw.mockResolvedValue([{ amount: new Decimal(45000), count: 1n }])
     const progress = await getStaffTierProgress('cfg', 'staff-1', 'v')
     expect(progress?.currentTier).toBe(3)
   })
 
   it('puts a staff at 6% when between 30k and their goal (40k goal, 35k sales)', async () => {
     ;(getStaffSalesGoalPolicy as jest.MockedFunction<typeof getStaffSalesGoalPolicy>).mockResolvedValue({ goal: 40000 } as any)
-    prismaMock.commissionCalculation.aggregate.mockResolvedValue({ _sum: { baseAmount: new Decimal(35000) } })
+    prismaMock.$queryRaw.mockResolvedValue([{ amount: new Decimal(35000), count: 1n }])
     const progress = await getStaffTierProgress('cfg', 'staff-1', 'v')
     expect(progress?.currentTier).toBe(2)
   })
 
   it('no goal → stays in 6% band, 8% unreachable (45k sales, no goal)', async () => {
     ;(getStaffSalesGoalPolicy as jest.MockedFunction<typeof getStaffSalesGoalPolicy>).mockResolvedValue(null)
-    prismaMock.commissionCalculation.aggregate.mockResolvedValue({ _sum: { baseAmount: new Decimal(45000) } })
+    prismaMock.$queryRaw.mockResolvedValue([{ amount: new Decimal(45000), count: 1n }])
     const progress = await getStaffTierProgress('cfg', 'staff-1', 'v')
     expect(progress?.currentTier).toBe(2)
   })

@@ -6,7 +6,7 @@ category: personal
 task: checar-entrada-y-salida
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: a06a2ea423006c9d3c1f010c750807adac5be9ea
+sourceRef: 9330d889284a941dfc3d5fd00b002a27ee4ca77b
 keywords:
   - checar entrada
   - checador
@@ -48,8 +48,8 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 
 ## Sin internet
 
-- Desde la versión 2.25.88 también se checa sin internet, si ya habías puesto tu PIN en el *Reloj checador* de ese aparato con internet. Toca *Entrada*, *Terminar descanso* o *Salida* como siempre: el aviso dice «Sin conexión: se guardó en este aparato y sube sola» y queda con la hora en que lo tocaste.
-- *Iniciar descanso* sí pide internet: «Sin conexión: para iniciar tu descanso se necesita internet». Tócalo cuando vuelva la red; si ya te fuiste a tu descanso, avísale a tu gerente.
+- Desde la versión 2.25.88 también se checa sin internet, si ya habías puesto tu PIN en el *Reloj checador* de ese aparato con internet. Toca *Entrada*, *Iniciar descanso*, *Terminar descanso* o *Salida* como siempre: el aviso dice «Sin conexión: se guardó en este aparato y sube sola» y queda con la hora en que lo tocaste.
+- Regresas de tu descanso y dice «Trabajando»: lo iniciaste en otro aparato que todavía no lo manda. Debajo de «¿Regresas de un descanso?» toca *Terminar descanso*; queda con tu hora de regreso.
 - «Sin conexión: es lo último que supo este aparato. ¿No es así?»: checaste en otro aparato. Toca abajo lo que te toque: *Marcar entrada*, *Marcar salida* o *Terminar descanso*.
 - «Este aparato todavía no conoce tu PIN: la primera vez necesita internet»: entrar con *Cambiar usuario* no cuenta, el PIN se pone una vez aquí. Checa en el aparato donde siempre lo haces, o avísale a tu gerente para que anote tu hora.
 - Si al volver el internet sale «1 operación necesita revisión», un gerente la abre: en *Checadas* ve de quién es, la hora y por qué no entró. *Reintentar* la manda otra vez; *Descartar* la borra de ese aparato y no cuenta.

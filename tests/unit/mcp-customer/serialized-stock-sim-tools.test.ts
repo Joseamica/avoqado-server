@@ -13,6 +13,8 @@ const mockGetStockVsSales = jest.fn()
 const mockGetStockMetrics = jest.fn()
 const mockListPending = jest.fn()
 const mockCountPending = jest.fn()
+const mockListPendingPage = jest.fn()
+const mockCountPendingSims = jest.fn()
 const mockListPendingStockApprovals = jest.fn()
 const mockCountPendingStockApprovals = jest.fn()
 
@@ -38,6 +40,8 @@ jest.mock('@/services/serialized-inventory/simRegistration.service', () => ({
   simRegistrationService: {
     listPending: (...a: unknown[]) => mockListPending(...(a as [])),
     countPending: (...a: unknown[]) => mockCountPending(...(a as [])),
+    listPendingPage: (...a: unknown[]) => mockListPendingPage(...(a as [])),
+    countPendingSims: (...a: unknown[]) => mockCountPendingSims(...(a as [])),
     listPendingStockApprovals: (...a: unknown[]) => mockListPendingStockApprovals(...(a as [])),
     countPendingStockApprovals: (...a: unknown[]) => mockCountPendingStockApprovals(...(a as [])),
   },
@@ -222,18 +226,21 @@ describe('sim_pending_approvals', () => {
     )
     expect(mockListPending).not.toHaveBeenCalled()
     expect(mockCountPending).not.toHaveBeenCalled()
+    expect(mockListPendingPage).not.toHaveBeenCalled()
+    expect(mockCountPendingSims).not.toHaveBeenCalled()
     expect(mockListPendingStockApprovals).not.toHaveBeenCalled()
     expect(mockCountPendingStockApprovals).not.toHaveBeenCalled()
   })
 
-  it('queue="registration", permitted → lists + counts pending registration requests', async () => {
-    mockListPending.mockResolvedValue([{ id: 'r1' }])
-    mockCountPending.mockResolvedValue(1)
-    const out = parse(await call('sim_pending_approvals', { queue: 'registration' }))
-    expect(mockListPending).toHaveBeenCalledWith('o1')
-    expect(mockCountPending).toHaveBeenCalledWith('o1')
+  it('queue="registration", permitted → a page plus exact totals, forwards paging params', async () => {
+    mockListPendingPage.mockResolvedValue({ requests: [{ id: 'r1' }], nextCursor: 'i50' })
+    mockCountPending.mockResolvedValue(1200)
+    mockCountPendingSims.mockResolvedValue(9000)
+    const out = parse(await call('sim_pending_approvals', { queue: 'registration', limit: 10, cursor: 'c1', search: 'ICC' }))
+    expect(mockListPendingPage).toHaveBeenCalledWith('o1', { cursor: 'c1', limit: 10, search: 'ICC' })
+    expect(mockListPending).not.toHaveBeenCalled()
     expect(mockListPendingStockApprovals).not.toHaveBeenCalled()
-    expect(out).toMatchObject({ queue: 'registration', orgId: 'o1', count: 1 })
+    expect(out).toMatchObject({ queue: 'registration', orgId: 'o1', count: 1200, pendingSims: 9000, nextCursor: 'i50' })
     expect(out.requests).toEqual([{ id: 'r1' }])
   })
 

@@ -4,6 +4,7 @@ import { assertFotoNoPrivada } from '../dashboard/fotoDeEntrada'
 import { conCandadoDeEntrada } from './candadoDeEntrada'
 import { cerrarEntrada } from '../mobile/time-entry.mobile.service'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
+import { alEntrar, sinRegreso } from '../shared/toquesDeDescanso'
 import { TimeEntryStatus } from '@prisma/client'
 import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
 
@@ -198,7 +199,7 @@ export async function clockIn(params: ClockInParams) {
     }
 
     // Create new time entry with photo and GPS data
-    return tx.timeEntry.create({
+    const creada = await tx.timeEntry.create({
       data: {
         staffId,
         venueId,
@@ -212,16 +213,13 @@ export async function clockIn(params: ClockInParams) {
         status: TimeEntryStatus.CLOCKED_IN,
         breakMinutes: 0,
       },
-      include: {
-        staff: {
-          select: {
-            firstName: true,
-            lastName: true,
-            employeeCode: true,
-          },
-        },
-        breaks: true,
-      },
+      select: { id: true, clockInTime: true },
+    })
+    await alEntrar(tx, { venueId, staffId }, creada.clockInTime)
+    // Se lee después: un descanso que la estaba esperando ya quedó en ella (hz:47a60776:D7).
+    return tx.timeEntry.findUniqueOrThrow({
+      where: { id: creada.id },
+      include: { staff: { select: { firstName: true, lastName: true, employeeCode: true } }, breaks: true },
     })
   })
 
@@ -504,7 +502,7 @@ export async function getTimeEntries(params: TimeEntriesQueryParams) {
   ])
 
   return {
-    timeEntries,
+    timeEntries: timeEntries.map(e => ({ ...e, breaks: e.breaks.map(b => ({ ...b, sinRegreso: sinRegreso(b) })) })),
     total,
     limit,
     offset,

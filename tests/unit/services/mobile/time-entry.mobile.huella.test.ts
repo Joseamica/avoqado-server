@@ -9,6 +9,12 @@ jest.mock('@/services/shared/salidaOlvidada', () => ({
   anotarSalidaQueNoSeUso: jest.fn().mockResolvedValue(null),
 }))
 
+// Recoge los descansos que subieron antes que la entrada: se prueba contra Postgres (`checadorSinRed.integration.test.ts`).
+jest.mock('@/services/shared/toquesDeDescanso', () => ({
+  ...jest.requireActual('@/services/shared/toquesDeDescanso'),
+  alEntrar: jest.fn(),
+}))
+
 import { prismaMock } from '@tests/__helpers__/setup'
 import { clockIn, clockOut, endBreak, identifyByPin, startBreak } from '@/services/mobile/time-entry.mobile.service'
 
@@ -47,6 +53,7 @@ beforeEach(() => {
   prismaMock.timeEntry.findFirst.mockResolvedValue(null)
   prismaMock.timeEntry.findMany.mockResolvedValue([])
   prismaMock.timeEntry.create.mockImplementation((async (args: any) => ({ id: 'te-1', ...args.data, staff: {} })) as any)
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ leidoEn: 1 }]) // cuándo se leyó su turno (`turnoAbierto`)
 })
 
 describe.each(OPERACIONES)('checador · %s', (_nombre, operar) => {

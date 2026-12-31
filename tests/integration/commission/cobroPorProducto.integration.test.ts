@@ -409,17 +409,25 @@ describe('D5 · la comisión sigue a los productos que pagó cada cobro (hz:b315
     ])
   })
 
-  it('🔴 una liga repartida entre dos personas comisiona sólo si ese cobro pagó algo de su esquema', async () => {
+  it('🔴 una liga repartida entre dos personas: cada cobro comisiona sólo en el esquema de lo que pagó', async () => {
     await mundoDeTres('d5-liga')
     const orderId = await orden(m, TRES_DE_90())
     const [idCafe, idPostre] = await idsDe(orderId)
-    // La liga paga con un solo esquema, el de mayor prioridad: aquí, el del café.
-    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { priority: 9 } })
-    const delSuPostre = await guardarPorProducto(orderId, 90, [idPostre])
-    expect(await createSplitCommissionForPayment(delSuPostre, [m.ana, m.bea])).toEqual([])
-    const delCafe = await guardarPorProducto(orderId, 90, [idCafe])
-    await createSplitCommissionForPayment(delCafe, [m.ana, m.bea])
-    expect([await neto({ orderId, staffId: m.ana }), await neto({ orderId, staffId: m.bea })]).toEqual(['4.50', '4.50'])
+    const pagoDelPostre = await guardarPorProducto(orderId, 90, [idPostre])
+    await createSplitCommissionForPayment(pagoDelPostre, [m.ana, m.bea])
+    const pagoDelCafe = await guardarPorProducto(orderId, 90, [idCafe])
+    await createSplitCommissionForPayment(pagoDelCafe, [m.ana, m.bea])
+    for (const [paymentId, categoria] of [
+      [pagoDelPostre, postre],
+      [pagoDelCafe, cafe],
+    ]) {
+      const filas = await prisma.commissionCalculation.findMany({
+        where: { paymentId },
+        select: { staffId: true, netCommission: true, config: { select: { categoryIds: true } } },
+      })
+      expect(filas.map(f => f.staffId).sort()).toEqual([m.ana, m.bea].sort())
+      expect(filas.every(f => f.config.categoryIds[0] === categoria && f.netCommission.toFixed(2) === '4.50')).toBe(true)
+    }
   })
 
   it('🔴 con propina: sólo la comisiona el esquema de lo que ese cobro pagó', async () => {

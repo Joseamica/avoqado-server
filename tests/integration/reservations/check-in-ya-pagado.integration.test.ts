@@ -12,6 +12,14 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { checkInReservationAndOpenOrder, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { addItemsToOrder, voidItems } from '@/services/tpv/order.tpv.service'
+import { getOrder, listOrders } from '@/services/mobile/order.mobile.service'
+import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
+import { getReservationById } from '@/services/dashboard/reservation.dashboard.service'
+import * as cuentasUnidas from '@/services/mobile/unirCuentas.mobile.service'
+import * as cuentaDeLaCita from '@/services/reservation/createOrderFromReservation'
+import { revisarEliminacion } from '@/services/customers/eliminarCliente'
+import { ES_CITA_YA_PAGADA, SQL_NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { pagarConPaquete as canjearPaquete } from './_pagarConPaquete'
 
 const RUN = Date.now()
@@ -347,5 +355,204 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
     expect(order.status).toBe('PENDING')
     expect(sinCobrar).toBe(true)
     expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'RESERVATION_ORDER_PREPAID_APPLIED' } })).toBe(0)
+  })
+
+  // hz:15ec4b14:D22: nadie tiene que cerrar a mano la cuenta de $0 de una cita que su paquete ya pagó.
+  describe('la caja no espera a la cita ya pagada con paquete', () => {
+    const ABIERTAS = 'PENDING,CONFIRMED,PREPARING,READY'
+    const enLaLista = async (orderId: string, filtro: { status?: string; search?: string } = {}) =>
+      (await listOrders(venueId!, { page: 1, pageSize: 100, ...filtro })).data.find(o => o.id === orderId)
+    const abiertasDelCierre = async () => (await getEndOfDaySummary(venueId!)).openChecks.count
+
+    it('🔴 no frena el «Cierre del día», no sale en «Abiertas» ni «Pendientes», y en «Todos» o por su folio dice que ya está pagada', async () => {
+      const antes = await abiertasDelCierre()
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+
+      expect(await abiertasDelCierre()).toBe(antes)
+      expect(await enLaLista(id, { status: ABIERTAS })).toBeUndefined()
+      expect(await enLaLista(id, { status: 'PENDING' })).toBeUndefined()
+      expect(await enLaLista(id)).toEqual(expect.objectContaining({ pagadaConPaquete: true, saldoPendienteCents: 0 }))
+      const folio = (await prisma.order.findUniqueOrThrow({ where: { id } })).orderNumber
+      expect(await enLaLista(id, { status: ABIERTAS, search: folio })).toBeDefined()
+      expect((await getOrder(venueId!, id)).pagadaConPaquete).toBe(true)
+      expect((await getReservationById(venueId!, r.id)) as any).toEqual(expect.objectContaining({ paidWithPack: true, unpaidOrder: null }))
+    })
+
+    // Codex r1 #4: lo que pagó el paquete se reconoce por su marca, no por una nota que también escribe quien atiende.
+    it.each([
+      ['', {}],
+      [' con la nota «Pagada con paquete» escrita a mano', { notes: 'Pagada con paquete' }],
+    ])('🔴 al agregarle un producto, aunque sea de $0%s, vuelve a ser una cuenta abierta', async (_c, nota) => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const antes = await abiertasDelCierre()
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await addItemsToOrder(venueId!, id, [{ customName: 'Muestra', customUnitPriceCents: 0, quantity: 1, ...nota }] as any, version, true)
+
+      expect(await abiertasDelCierre()).toBe(antes + 1)
+      const fila = await enLaLista(id, { status: ABIERTAS })
+      expect(fila).toBeDefined()
+      expect(fila!.pagadaConPaquete).toBeUndefined()
+      expect((await getOrder(venueId!, id)).pagadaConPaquete).toBeUndefined()
+    })
+
+    it('al cancelar lo que se le agregó, vuelve a quedar pagada (Codex r2)', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const antes = await abiertasDelCierre()
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await addItemsToOrder(venueId!, id, [{ customName: 'Agua', customUnitPriceCents: 2500, quantity: 1 }] as any, version, true)
+      expect(await abiertasDelCierre()).toBe(antes + 1)
+
+      const conAgua = await prisma.order.findUniqueOrThrow({ where: { id }, include: { items: true } })
+      const agua = conAgua.items.find(i => i.productName === 'Agua')!
+      await voidItems(venueId!, id, { itemIds: [agua.id], reason: 'por error', staffId, expectedVersion: conAgua.version } as any)
+      expect(await abiertasDelCierre()).toBe(antes)
+      expect(await enLaLista(id)).toEqual(expect.objectContaining({ pagadaConPaquete: true, saldoPendienteCents: 0 }))
+    })
+
+    // Codex r4 #2: otra caja cambia la cuenta entre las dos lecturas de la misma respuesta.
+    it('🔴 si le agregan algo a media lectura del detalle, no contesta «$0 por cerrar»: dice lo que debe', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      const enMedio = jest.spyOn(cuentasUnidas, 'cuentasUnidasEn').mockImplementationOnce(async () => {
+        await addItemsToOrder(venueId!, id, [{ customName: 'Crema', customUnitPriceCents: 28000, quantity: 1 }] as any, version, true)
+        return []
+      })
+      const cuenta = await getOrder(venueId!, id)
+      enMedio.mockRestore()
+      expect(cuenta.total).toBe(280)
+      expect(cuenta.pagadaConPaquete).toBeUndefined()
+    })
+
+    it('🔴 si quitan lo agregado a media lectura de la cita, la ficha no dice «falta cobrar» y «pagada» a la vez', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      await addItemsToOrder(venueId!, id, [{ customName: 'Crema', customUnitPriceCents: 28000, quantity: 1 }] as any, version, true)
+      const conCrema = await prisma.order.findUniqueOrThrow({ where: { id }, include: { items: true } })
+      const leerDeuda = cuentaDeLaCita.cuentaSinCobrarDeLaReserva
+      const enMedio = jest.spyOn(cuentaDeLaCita, 'cuentaSinCobrarDeLaReserva').mockImplementationOnce(async (...args) => {
+        const deuda = await leerDeuda(...args)
+        const crema = conCrema.items.find(i => i.productName === 'Crema')!
+        await voidItems(venueId!, id, { itemIds: [crema.id], reason: 'por error', staffId, expectedVersion: conCrema.version } as any)
+        return deuda
+      })
+      const ficha = (await getReservationById(venueId!, r.id)) as any
+      enMedio.mockRestore()
+      expect(ficha.unpaidOrder?.amountDueCents).toBe(28000)
+      expect(ficha.paidWithPack).toBe(false)
+      expect((await getReservationById(venueId!, r.id)) as any).toEqual(expect.objectContaining({ paidWithPack: true, unpaidOrder: null }))
+    })
+
+    it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, number]>([
+      ['sin paquete', {}, 0],
+      ['2 personas y un solo crédito', { partySize: 2 }, 1],
+    ])('sigue abierta la que todavía debe: %s', async (_c, extra, creditos) => {
+      const r = await mkReservation(extra)
+      if (creditos) await pagarConPaquete(r.id, { creditos })
+      const antes = await abiertasDelCierre()
+      const id = (await llegada(r.id)).orderId!
+      expect(await abiertasDelCierre()).toBe(antes + 1)
+      expect((await enLaLista(id, { status: ABIERTAS }))?.pagadaConPaquete).toBeUndefined()
+      expect(((await getReservationById(venueId!, r.id)) as any).paidWithPack).toBe(false)
+    })
+
+    it('un extra gratis (puede descontar inventario) la deja abierta', async () => {
+      const r = await mkReservation()
+      await prisma.reservationModifier.create({ data: { reservationId: r.id, productId: yogaId, name: 'Toalla', quantity: 1, price: 0 } })
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      expect(await enLaLista(id, { status: ABIERTAS })).toBeDefined()
+    })
+
+    it('🔴 si el servicio descuenta inventario (su receta), sigue abierta: lo que gastó sale de las existencias al cerrarla (Codex r1 #2)', async () => {
+      await prisma.product.update({ where: { id: yogaId }, data: { trackInventory: true } })
+      try {
+        const r = await mkReservation()
+        await pagarConPaquete(r.id)
+        const id = (await llegada(r.id)).orderId!
+        expect(await enLaLista(id, { status: ABIERTAS })).toBeDefined()
+      } finally {
+        await prisma.product.update({ where: { id: yogaId }, data: { trackInventory: false } })
+      }
+    })
+
+    it('la de una mesa sigue contando: hay que liberar la mesa', async () => {
+      const r = await mkReservation()
+      await pagarConPaquete(r.id)
+      const id = (await llegada(r.id)).orderId!
+      const antes = await abiertasDelCierre()
+      const area = await prisma.area.create({ data: { venueId: venueId!, name: `Sala ${RUN}` } })
+      const mesa = await prisma.table.create({
+        data: { venueId: venueId!, areaId: area.id, number: `P-${RUN}`, capacity: 2, qrCode: `qr-${RUN}` },
+      })
+      await prisma.order.update({ where: { id }, data: { tableId: mesa.id } })
+      expect(await abiertasDelCierre()).toBe(antes + 1)
+      await prisma.order.update({ where: { id }, data: { tableId: null } })
+      await prisma.table.delete({ where: { id: mesa.id } })
+      await prisma.area.delete({ where: { id: area.id } })
+    })
+
+    it('🔴 no frena la baja de la clienta; la que debe, sí', async () => {
+      const otra = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Bea' }, select: { id: true } })
+      const conPaquete = await mkReservation({ customerId: otra.id })
+      await pagarConPaquete(conPaquete.id)
+      const pagada = (await llegada(conPaquete.id)).orderId!
+      const cuentas = async () => (await revisarEliminacion(prisma, venueId!, otra.id)).frenos.filter(f => f.tipo === 'CUENTA')
+      expect(await cuentas()).toEqual([])
+      // Con una muestra gratis ya no es sólo la cita: puede faltar algo por hacer (Codex r1 #3).
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: pagada } })
+      await addItemsToOrder(venueId!, pagada, [{ customName: 'Muestra', customUnitPriceCents: 0, quantity: 1 }] as any, version, true)
+      expect(await cuentas()).toHaveLength(1)
+      await llegada((await mkReservation({ customerId: otra.id })).id)
+      expect(await cuentas()).toEqual([expect.objectContaining({ monto: 200 })])
+    })
+
+    it('🔴 la regla en SQL (la baja y los casos de dinero) dice lo mismo que la de Prisma, en todas las cuentas de este archivo', async () => {
+      const citas = { venueId: venueId!, reservationId: { not: null } }
+      const porPrisma = await prisma.order.findMany({ where: { ...citas, ...ES_CITA_YA_PAGADA }, select: { id: true } })
+      const porSql = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT o.id FROM "Order" o WHERE o."venueId" = ${venueId} AND o."reservationId" IS NOT NULL AND NOT (${SQL_NO_ES_CITA_YA_PAGADA})`
+      expect(porPrisma.length).toBeGreaterThan(2)
+      expect(await prisma.order.count({ where: citas })).toBeGreaterThan(porPrisma.length + 5)
+      expect(porSql.map(o => o.id).sort()).toEqual(porPrisma.map(o => o.id).sort())
+    })
+  })
+
+  // hz:15ec4b14:D20: el renglón de «Cuentas» dice de quién es.
+  describe('de quién es la cuenta', () => {
+    const fila = async (orderId: string) => (await listOrders(venueId!, { page: 1, pageSize: 100 })).data.find(o => o.id === orderId)!
+
+    it('🔴 el nombre de quien reservó y la hora de su cita', async () => {
+      const r = await mkReservation({ guestName: 'Carla Ruiz' })
+      const f = await fila((await llegada(r.id)).orderId!)
+      expect(f.customerName).toBe('Carla Ruiz')
+      expect(f.citaAt).toEqual(r.startsAt)
+      expect(f.citaDeClase).toBeUndefined()
+    })
+
+    it('la de una clase lo dice: la caja le llama «Reserva», no «Cita»', async () => {
+      const cuando = { startsAt: new Date(Date.now() + 3600_000), endsAt: new Date(Date.now() + 7200_000) }
+      const clase = await prisma.classSession.create({
+        data: { venueId: venueId!, productId: yogaId, ...cuando, duration: 60, capacity: 5 },
+        select: { id: true },
+      })
+      const r = await mkReservation({ classSessionId: clase.id, ...cuando })
+      expect(await fila((await llegada(r.id)).orderId!)).toMatchObject({ customerName: 'Ana', citaDeClase: true })
+    })
+
+    it('🔴 sin nombre escrito en la cuenta, el de su ficha', async () => {
+      const ficha = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Dora', lastName: 'Paz' }, select: { id: true } })
+      const r = await mkReservation({ guestName: null, customerId: ficha.id })
+      expect((await fila((await llegada(r.id)).orderId!)).customerName).toBe('Dora Paz')
+    })
   })
 })

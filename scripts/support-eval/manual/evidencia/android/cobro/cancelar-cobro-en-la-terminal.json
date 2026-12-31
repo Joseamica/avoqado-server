@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "332606e000b4fd22a37c2be9055eb5d1fd94fa88",
+  "sourceRef": "bfedf2e6832c32c8bef969019a0f5371c936cd8c",
   "version": "2.25.42",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 240,
+      "linea": 247,
       "cita": "const val SE_COBRO_AL_FINAL = \"La terminal sí cobró este pago: la venta queda pagada.\""
     },
     {
@@ -72,9 +72,9 @@
     },
     {
       "paso": 2,
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 116,
-      "cita": "const val BOTON_CANCELAR_VENTA_CONSERVADA = \"Cancelar venta\""
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
+      "linea": 1160,
+      "cita": "PaymentErrorSource.CANCELADO -> \"Volver al carrito\""
     },
     {
       "paso": 2,
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 145,
+      "linea": 152,
       "cita": "const val DECLARACION_CONFIRMAR = \"Sí, no se cobró\""
     },
     {
@@ -139,7 +139,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 704,
+      "linea": 710,
       "cita": "com.avoqado.pos.sync.presentation.CancelacionesPendientesBanner { showQuarantineSheet = true }"
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 251,
+      "linea": 258,
       "cita": "fun bannerPendientes(cuantas: Int): String = \"Cancelaciones pendientes: $cuantas\""
     },
     {
@@ -228,7 +228,7 @@
     {
       "ruta": "Si aparece: la cancelación no se guardó en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 237
+      "linea": 244
     },
     {
       "ruta": "Problema: venta dividida: se lee el saldo tras la tarjeta",
@@ -273,7 +273,7 @@
     {
       "ruta": "Problema: sin el permiso (403) el borrado se reintenta y queda pendiente",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 357
+      "linea": 364
     },
     {
       "ruta": "Problema: queda pendiente en Operaciones por revisar",
