@@ -1740,7 +1740,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "080c85e9be33428743b7bf2730d3afc4bcc047287d4e731b20619e21fcb7d875",
+      "sha256": "a709dff494c3fba2344255bb51370c9140a7fa00ba466e509cd0eef92acc0072",
       "requiredPermissions": [
         "settlements:read"
       ],
@@ -1756,7 +1756,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-saldo-disponible": {
-      "sha256": "1dc38d63aebc3444332817b982f96d6938f4650b1fc05fafccd05ba078174815",
+      "sha256": "6524b35eeda24c3bb0a5d8bb21cd35e877eb044fc0593d20785abf93787b1d00",
       "requiredPermissions": [
         "settlements:read"
       ],
