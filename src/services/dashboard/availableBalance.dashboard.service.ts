@@ -248,8 +248,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   let pendingSettlement = 0
   let uncostedCount = 0
   let uncostedAmount = 0
-  let firstUpcomingDate: Date | null = null
-  const settlementsByDate = new Map<string, number>()
+  const settlementsByDate = new Map<string, { date: Date; amount: number }>()
   const settlementConfigs: ActiveConfig[] = []
   const loadedMerchantIds = new Set<string>()
   let cursorId: string | undefined
@@ -362,10 +361,11 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
           pendingSettlement += effectiveNet
           if (effectiveDate) {
             const dateKey = formatInTimeZone(effectiveDate, venueTimezone, 'yyyy-MM-dd')
-            settlementsByDate.set(dateKey, (settlementsByDate.get(dateKey) ?? 0) + effectiveNet)
-            if (!firstUpcomingDate || effectiveDate.getTime() < firstUpcomingDate.getTime()) {
-              firstUpcomingDate = effectiveDate
-            }
+            const dia = settlementsByDate.get(dateKey)
+            settlementsByDate.set(dateKey, {
+              date: dia && dia.date <= effectiveDate ? dia.date : effectiveDate,
+              amount: (dia?.amount ?? 0) + effectiveNet,
+            })
           }
         }
       } else if (yaCayoSinMovimiento(cobroDe.get(payment.id) ?? payment, now)) {
@@ -407,17 +407,22 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   // Cash has 0 fees, so no totalFees increment
   availableNow += cashTotal // Cash is immediately available
 
-  // Find next settlement date and amount
+  // Las devoluciones restan de lo pendiente: al centavo, para que una venta devuelta completa deje $0.00 y no un residuo de la suma.
+  pendingSettlement = Math.round(pendingSettlement * 100) / 100 || 0 // nunca -0
+
+  // El próximo depósito es el primer día que de verdad trae dinero: si un día se devolvió más de lo que se vendió, el procesador lo
+  // descuenta del siguiente (hz:52f90cc6:D12). Nunca se promete un depósito de $0 ni negativo.
   let estimatedNextSettlement: { date: Date | null; amount: number } = {
     date: null,
     amount: 0,
   }
 
-  if (firstUpcomingDate) {
-    const firstDateKey = formatInTimeZone(firstUpcomingDate, venueTimezone, 'yyyy-MM-dd')
-    estimatedNextSettlement = {
-      date: firstUpcomingDate,
-      amount: settlementsByDate.get(firstDateKey) || 0,
+  let acumulado = 0
+  for (const [, dia] of [...settlementsByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    acumulado = Math.round((acumulado + dia.amount) * 100) / 100
+    if (acumulado > 0) {
+      estimatedNextSettlement = { date: dia.date, amount: acumulado }
+      break
     }
   }
 

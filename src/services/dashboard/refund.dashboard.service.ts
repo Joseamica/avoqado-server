@@ -36,6 +36,7 @@ import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero 
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { type Caja, cajaDelPago } from '../shared/cajaDelAparato'
+import { paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 import { assertCardRefundGoesThroughOnlineOrders } from '../online-ordering/card/guards'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import {
@@ -1529,7 +1530,8 @@ export async function writeRefundInTx(
         grossAmount: centsToDecimal(-refundCents),
         feeAmount: feeRefundCents > 0 ? centsToDecimal(-feeRefundCents) : new Prisma.Decimal(0),
         netAmount: centsToDecimal(-(refundCents - feeRefundCents)),
-        status: 'SETTLED',
+        // La misma regla que el cobro (hz:52f90cc6:D12): si la deposita Avoqado, todavía no se descuenta de ningún depósito.
+        status: paymentIsAvoqadoSettled(refundPayment) ? 'PENDING' : 'SETTLED',
       },
     })
   }

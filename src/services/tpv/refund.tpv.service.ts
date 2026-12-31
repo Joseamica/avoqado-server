@@ -14,6 +14,7 @@ import {
 import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
+import { paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, esTenderDeSaldo, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
@@ -1304,7 +1305,8 @@ export async function recordRefund(
             grossAmount: new Decimal(-refundAmountInPesos),
             feeAmount: new Decimal(0),
             netAmount: new Decimal(-refundAmountInPesos),
-            status: 'SETTLED',
+            // La misma regla que el cobro (hz:52f90cc6:D12): si la deposita Avoqado, todavía no se descuenta de ningún depósito.
+            status: paymentIsAvoqadoSettled(refundPayment) ? 'PENDING' : 'SETTLED',
           },
         })
 
