@@ -25,7 +25,7 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { uploadFileToStorage } from '../storage.service'
 import { resolveFiscalProvider } from './fiscalProvider.factory'
-import { buildCreateInvoiceParams } from './cfdiPayloadBuilder'
+import { buildCreateInvoiceParams, ticketDeLaFactura } from './cfdiPayloadBuilder'
 import { SIN_CONCEPTOS, validateBeforeStamp } from './cfdiValidation'
 import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
 import { splitIvaIncluded } from './ivaMath'
@@ -1193,6 +1193,8 @@ export async function emitirConEntrada(
         replacesCfdiId: sustitucion!.id,
         params: {
           ...extraidaDeLaOriginal.params,
+          // La original pudo sellarse antes de que la factura llevara su ticket.
+          ...ticketDeLaFactura(bundle.order.orderNumber),
           formaPago: mapFormaPago(bundle.paymentMethod, bundle.tenderSatFormaPago),
           receptor: params.receptor,
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },

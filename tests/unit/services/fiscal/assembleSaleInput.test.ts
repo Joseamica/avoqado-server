@@ -165,6 +165,9 @@ describe('el ticket en la factura', () => {
     expect(ticket('WAB2C')).toBe('WAB2C')
   })
 
+  it('no parte un carácter a la mitad (la base rechazaría medio emoji y la venta no se podría facturar)', () => {
+    expect(ticket('ORD-😀12345')).toBe('😀12345')
+  })
   it('sin folio no manda nada', () => {
     expect(buildCreateInvoiceParams(assembleSaleInput(order, opciones))).not.toHaveProperty('ticket')
   })
