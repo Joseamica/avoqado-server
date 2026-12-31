@@ -1,4 +1,5 @@
 import type { InventoryMethod, Prisma } from '@prisma/client'
+import AppError from '../../errors/AppError'
 
 /**
  * Método de inventario de un producto NUEVO. Las altas (Artículos de Android/iOS, dashboard, alta
@@ -48,6 +49,13 @@ export function costoViejoNoAplica(
 ): boolean {
   return !traeCosto && Number(antes.cost ?? 0) !== 0 && despues.soldByWeight !== Boolean(antes.soldByWeight)
 }
+
+/**
+ * Quien no ve costos no vacía uno sin enterarse (hz:e255fb63:D1). Lo niega `edicionSinCosto` antes de empezar, y otra vez quien lo vaciaría,
+ * dentro de su transacción: el dueño pudo capturar el primer costo mientras tanto (Codex r2 #1).
+ */
+export const costoGuardadoError = () =>
+  new AppError('Este producto tiene un costo guardado. Pídele a quien ve los costos que haga este cambio.', 409, true, 'COSTO_GUARDADO')
 
 /**
  * 🔴 Invariante: producto «por cantidad» (trackInventory + QUANTITY) ⇒ tiene fila de Inventory.

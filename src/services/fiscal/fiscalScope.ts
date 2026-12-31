@@ -12,6 +12,20 @@
 //     sales reach the fiscal numbers at all (cash has no merchant, so it's governed here, not per-merchant).
 
 /**
+ * «En contabilidad» del comercio de un cobro, la que le puso ESTA sucursal (hz:9d7aece9:D2): dos pueden cobrar con la misma cuenta y que una
+ * la saque de sus libros no la saca de los de la otra.
+ */
+export const selectInterruptorDeLibros = (venueId: string) => {
+  const comercio = { select: { fiscalConfigs: { where: { venueId }, select: { includeInAccounting: true }, take: 1 } } }
+  return { merchantAccount: comercio, ecommerceMerchant: comercio }
+}
+type ComercioDelCobro = { fiscalConfigs: Array<{ includeInAccounting: boolean }> } | null
+export type ConInterruptorDeLibros = { merchantAccount: ComercioDelCobro; ecommerceMerchant: ComercioDelCobro }
+/** Lo que leyó `selectInterruptorDeLibros`; sin comercio, o sin nada que le haya puesto la sucursal, `undefined`. */
+export const interruptorDeLibros = (p?: ConInterruptorDeLibros): boolean | undefined =>
+  (p?.merchantAccount?.fiscalConfigs[0] ?? p?.ecommerceMerchant?.fiscalConfigs[0])?.includeInAccounting
+
+/**
  * Whether a payment is inside the venue's fiscal accounting scope.
  *
  * @param method                       Payment.method ('CASH', 'CREDIT_CARD', …)

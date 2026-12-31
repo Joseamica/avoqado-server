@@ -5,6 +5,7 @@
 // filter set; the listing-specific service builds the rows and calls
 // `encodeExport()` to get back a `{ buffer, contentType, extension }` tuple.
 
+import { BadRequestError } from '@/errors/AppError'
 import { construirXlsxDesdeMatriz } from '@/services/exports/xlsxDesdeMatriz'
 import PDFDocument from 'pdfkit'
 import { Response } from 'express'
@@ -21,6 +22,8 @@ export interface ExportColumnDef<TRow> {
   label: string
   /** Pluck the cell value from a row. Returns string | number | null. */
   value: (row: TRow) => string | number | null | undefined
+  /** Dice lo que cuesta algo: no sale en el archivo de quien no ve costos (`columnasQueVe`, hz:e255fb63:D1). */
+  costo?: true
   /** Sólo Excel: formato de número de sus celdas NUMÉRICAS (p. ej. `'$#,##0.00'`). Sin él, la celda queda como siempre. */
   numFmt?: string
   /** Sólo PDF: peso relativo de su ancho (default 1). Si ninguna columna lo trae, columnas iguales, como siempre. */
@@ -56,6 +59,10 @@ export interface EncodedExport {
 /**
  * Pick the columns the user asked for, preserving `allColumns` order. Unknown ids are skipped silently.
  */
+/** Las columnas del archivo de esta persona. */
+export const columnasQueVe = <T extends { costo?: true }>(columnas: T[], veCostos: boolean): T[] =>
+  veCostos ? columnas : columnas.filter(c => !c.costo)
+
 function pickColumns<TRow>(allColumns: ExportColumnDef<TRow>[], requestedIds: string[]): ExportColumnDef<TRow>[] {
   const wanted = new Set(requestedIds)
   return allColumns.filter(c => wanted.has(c.id))
@@ -230,7 +237,7 @@ export async function encodeExport<TRow>(
 ): Promise<EncodedExport> {
   const columns = pickColumns(allColumns, requestedColumnIds)
   if (columns.length === 0) {
-    throw new Error('No valid columns requested for export')
+    throw new BadRequestError('Elige al menos una columna válida para exportar')
   }
   if (format === 'csv') return encodeCsv(columns, rows)
   if (format === 'xlsx') return encodeXlsx(columns, rows, sheetName ?? title)

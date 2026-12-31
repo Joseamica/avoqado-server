@@ -28,6 +28,7 @@ import {
 } from '@/services/inventory/produccion.service'
 import { ensayar, soloSiEs } from '@/utils/ensayar'
 import type { McpScope } from '../scope'
+import { costoVisible } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -205,7 +206,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
               },
               dice: [
                 `${verbo(e.entra, 'Entra', 'Entran')} ${di(e.entra, i.unit)} de «${i.name}» (SKU ${i.sku}): ${deCuantoACuanto(from, e.quedan, false)}.`,
-                ...detalles(e, { unidad: i.unit, zona, ya: false }),
+                ...detalles(e, { unidad: i.unit, zona, ya: false, dice: costoVisible(guard, venueId) }),
                 ultima
                   ? `La última producción fue de ${di(Number(ultima.quantity), i.unit)} (${hora(ultima.createdAt, zona)}${ultima.createdByName ? `, ${ultima.createdByName}` : ''})${ultima.undoneAt ? ' y ya se deshizo' : ''}.`
                   : 'Es su primera producción.',

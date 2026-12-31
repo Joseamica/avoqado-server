@@ -94,17 +94,21 @@ describe('loadOrderForCfdiFromDb', () => {
     expect(bundle!.taxCents).toBe(1600)
     expect(bundle!.totalCents).toBe(11600)
     // resolved by merchantAccountId (in-person), not ecommerce
-    expect(cfgMock).toHaveBeenCalledWith(expect.objectContaining({ where: { merchantAccountId: 'm1' } }))
+    expect(cfgMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId_merchantAccountId: { venueId: 'venueB', merchantAccountId: 'm1' } } }),
+    )
   })
 
-  it('SECURITY: refuses to stamp when the merchant emisor belongs to a DIFFERENT venue', async () => {
+  it('SECURITY: a shared merchant that only ANOTHER venue configured never lends its emisor', async () => {
     orderMock.mockResolvedValue(anOrder({ venueId: 'venueB' }))
-    // shared MerchantAccount whose fiscal config points at venue A's emisor
-    cfgMock.mockResolvedValue(aConfig({ fiscalEmisor: { ...aConfig().fiscalEmisor, venueId: 'venueA' } }))
-
-    const bundle = await loadOrderForCfdiFromDb('o1')
-
-    expect(bundle).toBeNull() // never returns another venue's emisor
+    // The row is looked up by (venue of the sale, merchant): venue A's row is not found, and venue B has no RFC of its own.
+    cfgMock.mockImplementation(async (q: any) =>
+      q.where.venueId_merchantAccountId?.venueId === 'venueA'
+        ? aConfig({ fiscalEmisor: { ...aConfig().fiscalEmisor, venueId: 'venueA' } })
+        : null,
+    )
+    ;((prisma as any).fiscalEmisor.findMany as jest.Mock).mockResolvedValue([])
+    expect(await loadOrderForCfdiFromDb('o1')).toBeNull()
   })
 
   it('returns null when the order does not exist', async () => {
@@ -187,7 +191,8 @@ describe('loadOrderForCfdiFromDb', () => {
         csdStatus: 'ACTIVE',
         serie: 'A',
         invoiceCashSales: false,
-        merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }],
+        autofacturaSinComercio: true,
+        merchantConfigs: [{ id: 'c1' }],
         ...over,
       }
     }
@@ -232,25 +237,12 @@ describe('loadOrderForCfdiFromDb', () => {
       expect(await loadOrderForCfdiFromDb('o1', { permitirEfectivo: true })).toBeNull()
     })
 
-    it('autofactura sólo si TODOS los comercios con facturación encendida la tienen encendida', async () => {
+    it.each([true, false])('🔴 la autofactura es la del interruptor del negocio (%s), tenga o no comercios agregados', async prendido => {
       orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
-      emisorMock.mockResolvedValue([
-        unEmisor({
-          merchantConfigs: [
-            { facturacionEnabled: true, autofacturaEnabled: true },
-            { facturacionEnabled: true, autofacturaEnabled: false },
-          ],
-        }),
-      ])
-      const bundle = await loadOrderForCfdiFromDb('o1')
-      expect(bundle!.facturacionEnabled).toBe(true)
-      expect(bundle!.autofacturaEnabled).toBe(false)
-    })
-
-    it('sin ningún comercio con facturación encendida ⇒ facturación apagada', async () => {
-      orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
-      emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [{ facturacionEnabled: false, autofacturaEnabled: false }] })])
-      expect((await loadOrderForCfdiFromDb('o1'))!.facturacionEnabled).toBe(false)
+      for (const merchantConfigs of [[], [{ id: 'c1' }]]) {
+        emisorMock.mockResolvedValue([unEmisor({ autofacturaSinComercio: prendido, merchantConfigs })])
+        expect(await loadOrderForCfdiFromDb('o1')).toMatchObject({ facturacionEnabled: true, autofacturaEnabled: prendido })
+      }
     })
 
     it('REGRESIÓN: una venta con tarjeta sigue resolviendo por su comercio, sin consultar emisores', async () => {
@@ -292,7 +284,9 @@ describe('loadOrderForCfdiFromDb', () => {
     cfgMock.mockResolvedValue(aConfig())
     const bundle = await loadOrderForCfdiFromDb('o1')
     expect(bundle).not.toBeNull()
-    expect(cfgMock).toHaveBeenCalledWith(expect.objectContaining({ where: { ecommerceMerchantId: 'ec9' } }))
+    expect(cfgMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId_ecommerceMerchantId: { venueId: 'venueB', ecommerceMerchantId: 'ec9' } } }),
+    )
   })
 
   it('only considers COMPLETED payments (settled merchant), not refunds', async () => {
@@ -1463,20 +1457,22 @@ describe('loadOrderForCfdiFromDb', () => {
     )
     // m1 habilitado; m2 con facturación APAGADA → razón (no gana «el primero»)
     cfgMock.mockImplementation(async (args: any) =>
-      args.where.merchantAccountId === 'm2' ? aConfig({ facturacionEnabled: false }) : aConfig(),
+      args.where.venueId_merchantAccountId.merchantAccountId === 'm2' ? aConfig({ facturacionEnabled: false }) : aConfig(),
     )
     let bundle = await loadOrderForCfdiFromDb('o1')
     expect(bundle!.unsupportedReasons?.join(' ')).toMatch(/comercio.*facturaci/i)
 
     // m2 SIN configuración → razón
-    cfgMock.mockImplementation(async (args: any) => (args.where.merchantAccountId === 'm2' ? null : aConfig()))
+    cfgMock.mockImplementation(async (args: any) => (args.where.venueId_merchantAccountId.merchantAccountId === 'm2' ? null : aConfig()))
     bundle = await loadOrderForCfdiFromDb('o1')
     // D11: el mismo texto del aviso previo (dice qué falta y dónde se arregla).
     expect(bundle!.unsupportedReasons?.join(' ')).toMatch(/no tiene la facturación configurada/i)
 
     // los dos bien pero m2 sin autofactura → la cuenta NO ofrece autofactura
     cfgMock.mockImplementation(async (args: any) =>
-      args.where.merchantAccountId === 'm2' ? aConfig({ autofacturaEnabled: false }) : aConfig({ autofacturaEnabled: true }),
+      args.where.venueId_merchantAccountId.merchantAccountId === 'm2'
+        ? aConfig({ autofacturaEnabled: false })
+        : aConfig({ autofacturaEnabled: true }),
     )
     bundle = await loadOrderForCfdiFromDb('o1')
     expect(bundle!.unsupportedReasons ?? []).toEqual([])
@@ -1523,7 +1519,9 @@ describe('loadOrderForCfdiFromDb', () => {
       }),
     )
     cfgMock.mockImplementation(async (args: any) =>
-      args.where.merchantAccountId === 'm2' ? aConfig({ fiscalEmisor: { ...aConfig().fiscalEmisor, id: 'e2' } }) : aConfig(),
+      args.where.venueId_merchantAccountId.merchantAccountId === 'm2'
+        ? aConfig({ fiscalEmisor: { ...aConfig().fiscalEmisor, id: 'e2' } })
+        : aConfig(),
     )
     const bundle = await loadOrderForCfdiFromDb('o1')
     expect(bundle!.unsupportedReasons?.join(' ')).toMatch(/RFC distinto/i)

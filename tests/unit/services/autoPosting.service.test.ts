@@ -482,7 +482,7 @@ describe('alcance fiscal configurable', () => {
         id: 'out',
         amount: 100,
         method: PaymentMethod.CREDIT_CARD,
-        merchantAccount: { fiscalConfig: { includeInAccounting: false } },
+        merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] },
       }),
     ])
     const r = await generatePoliciesForVenue('v1')
@@ -492,7 +492,7 @@ describe('alcance fiscal configurable', () => {
   })
 
   describe('la devolución sigue a su venta (hz:42319dbd:D4)', () => {
-    const excluido = { fiscalConfig: { includeInAccounting: false } }
+    const excluido = { fiscalConfigs: [{ includeInAccounting: false }] }
     /** Una devolución `r` de $100 y los cobros de donde pudo salir. `enElLibro`: los que ya tienen póliza. */
     const generar = async (
       fila: Record<string, unknown>,

@@ -3883,7 +3883,8 @@ Servicios Tecnologicos Avo S.A. de C.V.
       pending?: {
         count: number
         url: string
-        orders: Array<{ url: string; orderNumber: string; total: string; overdue: boolean; items: string[]; moreItems: number }>
+        /** `total` null: quien lo recibe no ve costos. */
+        orders: Array<{ url: string; orderNumber: string; total: string | null; overdue: boolean; items: string[]; moreItems: number }>
       }
       dashboardUrl: string
       preferencesUrl: string
@@ -3922,7 +3923,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
       order.orderNumber,
       ...order.items,
       ...(order.moreItems ? [`y ${order.moreItems} más`] : []),
-      `$${order.total} MXN con IVA`,
+      ...(order.total === null ? [] : [`$${order.total} MXN con IVA`]),
     ]
     const pendingHtml = pendingSections
       .map(

@@ -613,6 +613,7 @@ model Venue {
   classSessions          ClassSession[]
   waitlistEntries        ReservationWaitlistEntry[]
   reservationSettings    ReservationSettings?
+  reservationDates       ReservationDateOverride[]
   // Fase 1 — avisos de aprobación de clientes pendientes de entregar
   customerApprovalOutbox CustomerApprovalOutbox[]
   // Pago por servicio — tablas de pago por clase de esta sede
@@ -1997,6 +1998,8 @@ model VenueRolePermission {
   /// dato se separó en su propia casilla (hz:e255fb63:D1). `exactPermissions` no se lee mientras esté en `true`; guardar o restablecer
   /// el puesto la apaga.
   fabricaConContacto Boolean @default(false)
+  /// Lo mismo para «Ver costos y márgenes», que se separó después: van aparte porque un negocio creado entre los dos cambios nunca tuvo lo primero.
+  fabricaConCostos   Boolean @default(false)
 
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
@@ -4762,6 +4765,9 @@ model TimeEntry {
   llaveEntrada           String?
   llaveSalida            String?
   clockOutRecibidaAt     DateTime?
+  /// El aparato (`deviceUid` de su firma) que marcó la salida en el reloj del POS o de la terminal. Sólo sirve para saber si una entrada de
+  /// segundos antes se tocó ahí mismo (`checadaDeCampo.service.ts`); null en todo lo demás.
+  clockOutAparato        String?
   clockInOrigenHora      OrigenDeLaHora?
   clockOutOrigenHora     OrigenDeLaHora?
   clockInUbicacionFalsa  Boolean?
@@ -7778,7 +7784,7 @@ model MerchantAccount {
   rateCorrectionBatches RateCorrectionBatch[]
 
   // Facturación CFDI 4.0
-  fiscalConfig MerchantFiscalConfig?
+  fiscalConfigs MerchantFiscalConfig[]
 
   // Reglas condicionales de visibilidad en TPV (máx. 1 por venue vía @@unique en MerchantRoutingRule)
   routingRules MerchantRoutingRule[]
@@ -8026,7 +8032,7 @@ model EcommerceMerchant {
   onlineOrderCharges OnlineOrderCharge[]
 
   // Facturación CFDI 4.0
-  fiscalConfig MerchantFiscalConfig?
+  fiscalConfigs MerchantFiscalConfig[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -16708,6 +16714,22 @@ model StaffSchedule {
   @@index([venueId])
 }
 
+/// hz:nube0000:na2e9b25: el horario de reservas de UNA fecha del negocio («cerrado el 1 de enero», «el domingo 4 abre 10 a 14»). Le gana al
+/// día de la semana de `ReservationSettings.operatingHours`; sin fila, vale la semana. Una fila por fecha: dos personas con fechas distintas no se pisan.
+model ReservationDateOverride {
+  id          String   @id @default(cuid())
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  date        String // "YYYY-MM-DD", en la zona del negocio
+  enabled     Boolean
+  ranges      Json // [{ open: "18:00", close: "02:00" }], la misma forma que un día de `operatingHours`
+  createdById String? // Staff que lo puso por última vez
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([venueId, date])
+}
+
 model StaffScheduleException {
   id           String     @id @default(cuid())
   staffVenueId String
@@ -20283,10 +20305,10 @@ model FiscalEmisor {
   // RFC in the venue (with several, nobody knows whose they are). Off => those sales are excluded with motive SIN_TERMINAL;
   // on => they enter (cash still needs invoiceCashSales). Sales WITH a merchant are governed by MerchantFiscalConfig.
   includeOffTerminalSalesInGlobal Boolean           @default(false)
-  // OPT-IN (default false; hz:b0c28cec:D3, 3-dic-2026): customer self-invoice with the ticket QR (Flow A) for a sale WITHOUT
-  // a merchant, when this is the venue's ONLY RFC and it has NO MerchantFiscalConfig linked (a POS-only business). With
-  // merchants linked, autofactura is decided per merchant (MerchantFiscalConfig.autofacturaEnabled) and this is ignored.
-  // Cash still needs invoiceCashSales.
+  // OPT-IN (default false): el interruptor del NEGOCIO para que el cliente se facture solo con el QR del ticket. Vale para lo cobrado sin
+  // terminal y para todo comercio sin fila propia en MerchantFiscalConfig; uno con fila es una excepción que no lo cambia
+  // (hz:b0c28cec:D3 y hz:9d7aece9:D2). Sólo con UN RFC. El efectivo además pide invoiceCashSales. El nombre es de cuando sólo valía para
+  // un RFC sin comercios.
   autofacturaSinComercio          Boolean           @default(false)
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
@@ -20304,6 +20326,7 @@ model FiscalEmisor {
   updatedAt DateTime @updatedAt
 
   @@unique([venueId, rfc])
+  @@unique([id, venueId]) // la usa la llave foránea compuesta de MerchantFiscalConfig
   @@index([venueId])
 }
 
@@ -20312,13 +20335,17 @@ model FiscalEmisor {
 model MerchantFiscalConfig {
   id String @id @default(cuid())
 
-  merchantAccountId   String?            @unique // in-person POS merchant
+  // hz:9d7aece9:D2: la configuración es de UNA sucursal. Varias pueden cobrar con la misma cuenta y cada una decide la suya. La llave
+  // foránea compuesta impide que la fila de una sucursal apunte al RFC de otra.
+  venueId String
+
+  merchantAccountId   String? // in-person POS merchant
   merchantAccount     MerchantAccount?   @relation(fields: [merchantAccountId], references: [id], onDelete: Cascade)
-  ecommerceMerchantId String?            @unique // online channel merchant
+  ecommerceMerchantId String? // online channel merchant
   ecommerceMerchant   EcommerceMerchant? @relation(fields: [ecommerceMerchantId], references: [id], onDelete: Cascade)
 
   fiscalEmisorId String
-  fiscalEmisor   FiscalEmisor @relation(fields: [fiscalEmisorId], references: [id], onDelete: Restrict)
+  fiscalEmisor   FiscalEmisor @relation(fields: [fiscalEmisorId, venueId], references: [id, venueId], onDelete: Restrict)
 
   facturacionEnabled  Boolean @default(false) // master switch for this merchant
   autofacturaEnabled  Boolean @default(false) // customer self-invoice (Flow A) allowed
@@ -20334,6 +20361,8 @@ model MerchantFiscalConfig {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([venueId, merchantAccountId])
+  @@unique([venueId, ecommerceMerchantId])
   @@index([fiscalEmisorId])
 }
 

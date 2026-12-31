@@ -41,7 +41,6 @@ import {
   filtrosDeExclusion,
   MAX_REVISAR_TOTALES,
   MOTIVO_LISTADO_HEREDADA,
-  DETALLE_OTRA_SUCURSAL,
   type GlobalEmisor,
 } from '@/services/fiscal/cfdiGlobal.service'
 import * as admisionIva from '@/services/fiscal/admisionIva'
@@ -131,6 +130,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
   /** Ajuste del founder (7-oct): `fueraDeTerminal` = «Incluir en la global las ventas cobradas fuera de la terminal» (apagado de fábrica). */
   const emisorDe = (invoiceCashSales = true, fueraDeTerminal = false) => ({
     id: fiscalEmisorId,
+    venueId,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal: fueraDeTerminal,
   })
@@ -169,7 +169,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       data: { id: m1, providerId: fixture, externalMerchantId: m1, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: { venueId, merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
     })
   })
 
@@ -208,10 +208,11 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
   })
 
   /** Un comercio de la prueba, con su configuración fiscal o sin ella. */
-  async function comercio(sufijo: string, config: Config | null) {
+  async function comercio(sufijo: string, config: Config | null, sucursal = venueId) {
     const id = `${fixture}-${sufijo}`
     await prisma.merchantAccount.create({ data: { id, providerId: fixture, externalMerchantId: id, credentialsEncrypted: {} } })
-    if (config) await prisma.merchantFiscalConfig.create({ data: { merchantAccountId: id, autofacturaEnabled: false, ...config } })
+    if (config)
+      await prisma.merchantFiscalConfig.create({ data: { venueId: sucursal, merchantAccountId: id, autofacturaEnabled: false, ...config } })
     return id
   }
   /** Un segundo RFC en el mismo negocio. */
@@ -295,7 +296,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
   }
   /** La función pura con los cobros REALES de la venta, leídos de la base. */
   async function claseEnLaFuncion(orderId: string, emisor: EmisorDePrueba, unSolo: boolean) {
-    const cfg = { select: { fiscalEmisorId: true, facturacionEnabled: true, includeInGlobal: true } }
+    const cfg = { where: { venueId }, select: { fiscalEmisorId: true, facturacionEnabled: true, includeInGlobal: true } }
     const pagos = await prisma.payment.findMany({
       where: { orderId, status: 'COMPLETED' },
       select: {
@@ -303,8 +304,8 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
         tenderCountsAsCash: true,
         merchantAccountId: true,
         ecommerceMerchantId: true,
-        merchantAccount: { select: { fiscalConfig: cfg } },
-        ecommerceMerchant: { select: { fiscalConfig: cfg } },
+        merchantAccount: { select: { fiscalConfigs: cfg } },
+        ecommerceMerchant: { select: { fiscalConfigs: cfg } },
       },
       take: 20,
     })
@@ -313,7 +314,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
         method: p.method,
         alCajon: p.tenderCountsAsCash,
         conComercio: p.merchantAccountId !== null || p.ecommerceMerchantId !== null,
-        config: p.merchantAccount?.fiscalConfig ?? p.ecommerceMerchant?.fiscalConfig ?? null,
+        config: p.merchantAccount?.fiscalConfigs[0] ?? p.ecommerceMerchant?.fiscalConfigs[0] ?? null,
       })),
       emisor,
       unSolo,
@@ -452,6 +453,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     try {
       await prisma.merchantFiscalConfig.create({
         data: {
+          venueId,
           ecommerceMerchantId: tienda.id,
           fiscalEmisorId,
           facturacionEnabled: true,
@@ -463,7 +465,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       await prisma.payment.updateMany({ where: { orderId: v.id }, data: { ecommerceMerchantId: tienda.id } })
       expect(await clasesEnSql(v.id, emisorDe(), true)).toEqual(['CANDIDATA'])
       expect(await claseEnLaFuncion(v.id, emisorDe(), true)).toBe('CANDIDATA')
-      await prisma.merchantFiscalConfig.update({ where: { ecommerceMerchantId: tienda.id }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_ecommerceMerchantId: { venueId, ecommerceMerchantId: tienda.id } },
+        data: { includeInGlobal: false },
+      })
       expect(await clasesEnSql(v.id, emisorDe(), true)).toEqual(['COMERCIO_FUERA'])
       expect(await claseEnLaFuncion(v.id, emisorDe(), true)).toBe('COMERCIO_FUERA')
     } finally {
@@ -756,14 +761,20 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
         where: { id: fiscalEmisorId },
         data: { invoiceCashSales: true, includeOffTerminalSalesInGlobal: false, globalPeriodicity: 'MENSUAL', regimenFiscal: '601' },
       })
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: true } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: true },
+      })
     })
 
     it('🔴 ola final — `globalApagada` contra la base: Testarudo (1 RFC, efectivo ON, 0 comercios en la global, interruptor OFF) ⇒ true; un comercio de este RFC en la global o el interruptor (con UN RFC) ⇒ false; con DOS RFC el interruptor no la enciende', async () => {
       const enLosPeriodos = async () => (await periodosDeLaGlobal({ venueId, emisorId: fiscalEmisorId, now: NOW })).globalApagada
       const enElListado = async () => (await listarExcluidasDeLaGlobal({ venueId, emisorId: fiscalEmisorId, now: NOW })).globalApagada
       expect(await enLosPeriodos()).toBe(false) // control: el fixture tiene m1 en la global
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       expect(await enLosPeriodos()).toBe(true) // el día de publicar en Testarudo
       expect(await enElListado()).toBe(true) // el resumen de «Ver cuáles» dice lo mismo
       const e2 = await segundoEmisor()
@@ -833,7 +844,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       await venta([['CREDIT_CARD', m1, MAYO]])
       provider.createGlobalInvoice.mockImplementation(async () => valid())
       expect((await global()).status).toBe('STAMPED')
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       expect(await contarExcluidasPorConfiguracion(await emisorGlobal(), periodoMayo, true)).toEqual({})
       // La misma regla SÍ cuenta una venta igual que no está en ninguna global (no es un conteo vacío por construcción).
       await venta([['CREDIT_CARD', m1, MAYO]])
@@ -855,7 +869,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       const reserva = await filaDeMayo()
       expect(reserva).toMatchObject({ status: 'STAMPING', enviadoAt: null })
       expect(await manifiesto(reserva.id)).toEqual([a.id])
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       const r = await global()
       expect(r).toMatchObject({ status: 'VALIDATION_FAILED', reasons: [MOTIVO_SIN_TICKETS] })
       expect(r.excluidas).toEqual({ COMERCIO_FUERA: 1 })
@@ -863,7 +880,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     })
 
     it('🔴 founder · Testarudo: un RFC, «Facturar efectivo» encendido, comercios sin global, ventas de puro efectivo y de transferencia ⇒ 0 candidatas y SIN_TERMINAL contadas', async () => {
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       await venta([['CASH', null, MAYO]])
       await venta([['CASH', null, MAYO]])
       await venta([['BANK_TRANSFER', null, MAYO]])
@@ -877,7 +897,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
 
     it('🔴 founder: con el interruptor encendido, esas mismas ventas entran a la global', async () => {
       await prisma.fiscalEmisor.update({ where: { id: fiscalEmisorId }, data: { includeOffTerminalSalesInGlobal: true } })
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       const dentro = [
         await venta([['CASH', null, MAYO]]),
         await venta([['CASH', null, MAYO]]),
@@ -1228,7 +1251,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       await reservarSinEnviar({ now: NOW })
       const principal = await prisma.cfdi.findFirstOrThrow({ where: { venueId, isGlobal: true } })
       expect(await manifiesto(principal.id)).toEqual([a.id])
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      })
       const r = await listarExcluidasDeLaGlobal({ venueId, emisorId: fiscalEmisorId, now: NOW })
       expect(r.excluidas.map(x => [x.orderId, x.motivo])).toEqual([[a.id, 'COMERCIO_FUERA']])
       expect(r.totales).toMatchObject({ porMotivo: { COMERCIO_FUERA: 1 }, total: 1 })
@@ -1532,7 +1558,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     it('🔴 C1-23: una reserva existente pierde TODOS sus candidatos ⇒ VALIDATION_FAILED con su motivo; el siguiente intento la LEE y, corregido, se timbra', async () => {
       const a = await order([{ productId: p16, precio: 116 }])
       await reservaV2SinEnviar([a.id])
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } }) // deja de pertenecer
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      }) // deja de pertenecer
       try {
         const r = await global()
         expect(r).toMatchObject({ status: 'VALIDATION_FAILED', reasons: [MOTIVO_SIN_TICKETS] })
@@ -1540,7 +1569,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
         expect(leerGlobal(fila, 'DIAGNOSTICO')).toMatchObject({ ordenes: [], cuadre: { ok: false, motivo: MOTIVO_SIN_TICKETS } })
         expect(() => leerGlobal(fila, 'PARA_ENVIAR')).toThrow()
       } finally {
-        await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: true } }) // se corrige
+        await prisma.merchantFiscalConfig.update({
+          where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+          data: { includeInGlobal: true },
+        }) // se corrige
       }
       provider.createGlobalInvoice.mockImplementation(async () => valid())
       expect((await global()).status).toBe('STAMPED')
@@ -2005,14 +2037,20 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
           ),
         ).rejects.toThrow('sin proveedor')
         // La venta deja de pertenecer: la reserva se recaptura vacía y queda VALIDATION_FAILED (C1-23); luego se corrige.
-        await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+        await prisma.merchantFiscalConfig.update({
+          where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+          data: { includeInGlobal: false },
+        })
         try {
           expect(await issueGlobalForEmisor({ emisorId: fiscalEmisorId, now: dic2024, sandbox: true })).toMatchObject({
             status: 'VALIDATION_FAILED',
             reasons: [MOTIVO_SIN_TICKETS],
           })
         } finally {
-          await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: true } })
+          await prisma.merchantFiscalConfig.update({
+            where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+            data: { includeInGlobal: true },
+          })
         }
         const fila = await prisma.cfdi.findUniqueOrThrow({ where: { idempotencyKey: `cfdi-global-${fiscalEmisorId}-2024-11-04` } })
         expect(fila).toMatchObject({ status: 'VALIDATION_FAILED', enviadoAt: null })
@@ -2824,7 +2862,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
         where: { id: fiscalEmisorId },
         data: { invoiceCashSales: true, includeOffTerminalSalesInGlobal: false, globalPeriodicity: 'MENSUAL' },
       })
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: true } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: true },
+      })
     })
     /** Un producto propio con el IVA por revisar (objeto 04); `p0` es compartido y el trigger no deja mandar `objetoImp` con el enum. */
     async function productoPorRevisar() {
@@ -3088,7 +3129,10 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       [
         'COMERCIO_FUERA',
         async () => {
-          await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+          await prisma.merchantFiscalConfig.update({
+            where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+            data: { includeInGlobal: false },
+          })
           return venta([['CREDIT_CARD', m1, MAYO]])
         },
       ],
@@ -3139,7 +3183,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       },
     )
 
-    /** Otra sucursal del mismo grupo con su propio RFC (`e2`) y un comercio configurado a ESE RFC (`m3`); se borra al terminar. */
+    /** Otra sucursal del mismo grupo con su propio RFC (`e2`), que agregó allá un comercio (`m3`) con el que aquí también se cobra; se borra. */
     async function conOtraSucursal(trabajo: (m3: string) => Promise<void>) {
       const venue2 = `${fixture}-b12`
       await prisma.venue.create({ data: { id: venue2, organizationId: fixture, name: venue2, slug: venue2 } })
@@ -3157,7 +3201,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
           },
         })
       ).id
-      const m3 = await comercio('m3-12', { fiscalEmisorId: e2, facturacionEnabled: true, includeInGlobal: true })
+      const m3 = await comercio('m3-12', { fiscalEmisorId: e2, facturacionEnabled: true, includeInGlobal: true }, venue2)
       try {
         await trabajo(m3)
       } finally {
@@ -3166,7 +3210,8 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       }
     }
 
-    it('🔴 M6 de la T5: con un solo RFC, la venta cobrada con un comercio del RFC de OTRA sucursal sale como COMERCIO_FUERA con su detalle (antes no salía en ningún listado)', async () => {
+    // hz:9d7aece9:D2: cada sucursal agrega sus comercios. Lo que decidió la otra ya no decide aquí: aquí `m3` es un comercio que nadie ha agregado.
+    it('🔴 la venta cobrada aquí con un comercio que sólo agregó OTRA sucursal sale como «todavía no lo agregas» (SIN_EMISOR), en el listado y en la captura', async () => {
       await conOtraSucursal(async m3 => {
         const v = await venta([['CREDIT_CARD', m3, MAYO]])
         const r = await listar()
@@ -3175,29 +3220,39 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
             orderId: v.id,
             folio: v.orderNumber,
             cobradoCents: 11600,
-            motivo: 'COMERCIO_FUERA',
-            texto: TEXTO_EXCLUSION_GLOBAL.COMERCIO_FUERA,
-            detalle: DETALLE_OTRA_SUCURSAL,
+            motivo: 'SIN_EMISOR',
+            texto: TEXTO_EXCLUSION_GLOBAL.SIN_EMISOR,
+            detalle: TEXTO_EXCLUSION_GLOBAL.SIN_EMISOR,
           },
         ])
-        expect(r.totales).toEqual({ porMotivo: { COMERCIO_FUERA: 1 }, total: 1, completo: true, revisadas: 0 })
+        expect(r.totales).toEqual({ porMotivo: { SIN_EMISOR: 1 }, total: 1, completo: true, revisadas: 0 })
+        await venta([['CREDIT_CARD', m1, MAYO]]) // entra
+        provider.createGlobalInvoice.mockImplementation(async () => valid())
+        expect(await global()).toMatchObject({ status: 'STAMPED', candidateCount: 1, excluidas: { SIN_EMISOR: 1 } })
+        const l = await listar()
+        // «Ver cuáles» y «última captura» dicen lo mismo: esa venta ya estaba fuera al capturar (no es una corrección posterior).
+        expect(l.totales).toMatchObject({ porMotivo: { SIN_EMISOR: 1 }, total: 1 })
+        expect(l.ultimaCaptura).toEqual({ al: expect.any(Date), excluidas: { SIN_EMISOR: 1 } })
       })
     })
 
-    // Ola final (m1 de la revisión de la T12): esto NO es la regla deseada, es el HUECO 4(a) conocido (en la lista del founder): con dos RFC en ESTE
-    // negocio, `AJENA` se trata como «de otro RFC» (puede ser el hermano) y no se lista, aunque el RFC sea de OTRA sucursal. Se fija como control
-    // de lo que pasa HOY; el día que se cierre (comparar el `venueId` del emisor de la configuración), esta prueba cambia: no es una regresión.
-    it('🔴 ola final (m2 de la T12): con un solo RFC, la venta de OTRA sucursal cuenta también en la estadística de la captura (COMERCIO_FUERA), igual que en el listado', async () => {
+    it('🔴 dos sucursales con la MISMA cuenta: aquí entra a la global aunque la otra la haya sacado de la suya', async () => {
       await conOtraSucursal(async m3 => {
-        await venta([['CREDIT_CARD', m3, MAYO]]) // otra sucursal
-        await venta([['CREDIT_CARD', m1, MAYO]]) // entra
+        await prisma.merchantFiscalConfig.updateMany({ where: { merchantAccountId: m3 }, data: { includeInGlobal: false } }) // la de allá
+        await prisma.merchantFiscalConfig.create({
+          data: {
+            venueId,
+            merchantAccountId: m3,
+            fiscalEmisorId,
+            facturacionEnabled: true,
+            autofacturaEnabled: false,
+            includeInGlobal: true,
+          },
+        })
+        await venta([['CREDIT_CARD', m3, MAYO]])
+        expect((await listar()).excluidas).toEqual([])
         provider.createGlobalInvoice.mockImplementation(async () => valid())
-        const r = await global()
-        expect(r).toMatchObject({ status: 'STAMPED', candidateCount: 1, excluidas: { COMERCIO_FUERA: 1 } })
-        const l = await listar()
-        // «Ver cuáles» y «última captura» dicen lo mismo: esa venta ya estaba fuera al capturar (no es una corrección posterior).
-        expect(l.totales).toMatchObject({ porMotivo: { COMERCIO_FUERA: 1 }, total: 1 })
-        expect(l.ultimaCaptura).toEqual({ al: expect.any(Date), excluidas: { COMERCIO_FUERA: 1 } })
+        expect(await global()).toMatchObject({ status: 'STAMPED', candidateCount: 1 })
       })
     })
 
@@ -3207,20 +3262,24 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       const g = (await global()).cfdi
       await extraccionTimbradaDe(v.id, g.id)
       await cancelarGlobalConfirmada(g.id)
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } }) // el afterEach lo restaura
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { includeInGlobal: false },
+      }) // el afterEach lo restaura
       const r = await listar()
       expect(motivos(r)).toEqual([[v.id, 'COMERCIO_FUERA']])
       expect(r.totales).toMatchObject({ porMotivo: { COMERCIO_FUERA: 1 }, total: 1 })
     })
 
-    it('control — hoy no se lista (hueco 4a): con DOS RFC en el negocio, la venta de un comercio del RFC de OTRA sucursal no sale en el listado', async () => {
+    // El hueco 4(a) (con dos RFC, la venta del comercio de OTRA sucursal no salía en ningún listado) se cerró con hz:9d7aece9:D2.
+    it('🔴 con DOS RFC en el negocio, la venta de un comercio que sólo agregó OTRA sucursal también sale en el listado', async () => {
       await conOtraSucursal(async m3 => {
-        await venta([['CREDIT_CARD', m3, MAYO]])
+        const v = await venta([['CREDIT_CARD', m3, MAYO]])
         const e3 = await segundoEmisor()
         try {
           const r2 = await listar()
-          expect(r2.excluidas).toEqual([])
-          expect(r2.totales).toEqual({ porMotivo: {}, total: 0, completo: true, revisadas: 0 })
+          expect(motivos(r2)).toEqual([[v.id, 'SIN_EMISOR']])
+          expect(r2.totales).toEqual({ porMotivo: { SIN_EMISOR: 1 }, total: 1, completo: true, revisadas: 0 })
         } finally {
           await prisma.fiscalEmisor.delete({ where: { id: e3 } })
         }

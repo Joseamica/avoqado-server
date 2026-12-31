@@ -19,11 +19,12 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
+import { NOMBRE_DEL_CANAL } from '../services/dashboard/salesSummaryCanales'
 import { repartirPorCategoria } from '../services/shared/ventasPorCategoria'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
@@ -699,6 +700,8 @@ export async function getOrderSourcesBreakdown(
       AND p.status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
       AND ${sqlPaymentIsNotReservationPrepayment('p')}
+      -- hz:2949dded:D1: the delivery app's own adjustment already lowered the order, like the headline.
+      AND ${sqlNoEsAjusteDeLaApp('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       AND ${sqlOrdenSinTarjetas('o.id')}
@@ -733,16 +736,26 @@ export async function getOrderSourcesBreakdown(
 }
 
 /**
- * Format order source for display
+ * Format order source for display. Every `OrderSource` needs its name here (a test checks it): one without it reads as its system
+ * key («UBER_EATS»). Same names as «Ventas por canal»; the ones that report does not have, as «Origen» in the dashboard's order.
  */
 function formatOrderSource(source: string | null): string {
   const sources: Record<string, string> = {
     TPV: 'Punto de venta',
     POS: 'Punto de venta',
     QR: 'Avoqado QR',
-    ONLINE: 'Online',
+    WEB: 'Web',
     KIOSK: 'Kiosco',
     APP: 'App',
+    AVOQADO_IOS: 'Avoqado iOS',
+    AVOQADO_ANDROID: 'Avoqado Android',
+    PHONE: NOMBRE_DEL_CANAL.PHONE,
+    PAYMENT_LINK: NOMBRE_DEL_CANAL.PAYMENT_LINK,
+    DASHBOARD_MANUAL: NOMBRE_DEL_CANAL.DASHBOARD,
+    UBER_EATS: NOMBRE_DEL_CANAL.UBER_EATS,
+    RAPPI: NOMBRE_DEL_CANAL.RAPPI,
+    DIDI_FOOD: NOMBRE_DEL_CANAL.DIDI_FOOD,
+    DELIVERY_PLATFORM: NOMBRE_DEL_CANAL.OTHER_DELIVERY,
   }
   return sources[source?.toUpperCase() || 'TPV'] || source || 'Punto de venta'
 }

@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 6c203c85a84d83b5d749b8500bd9cd5806e45df5
+sourceRef: 332606e000b4fd22a37c2be9055eb5d1fd94fa88
 deviceTested: 2026-12-10
 keywords:
   - cancelar cobro
@@ -20,6 +20,7 @@ keywords:
   - reintentar tarjeta
   - el cobro se canceló
   - volver a cobrar la misma venta
+  - falta cancelar la venta
 ---
 
 ## Antes de empezar
@@ -33,7 +34,7 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 3. Si sale «Cancelación pendiente», mira la pantalla de la terminal.
 4. Si la terminal no cobró, toca *No se cobró* y luego *Sí, no se cobró*; si sale «Pide a un gerente que ingrese su PIN», un gerente teclea su PIN.
 5. Para no esperar, toca *Salir (queda pendiente)*: mientras siga pendiente, arriba sale la banda «Cancelaciones pendientes».
-6. Toca esa banda: en *Operaciones por revisar*, la cancelación tiene *Volver a consultar*.
+6. Toca esa banda: en *Operaciones por revisar*, la cancelación tiene *Volver a consultar*; en las versiones nuevas, si ya consta que no se cobró, dice *Cancelar la venta*.
 
 ## Problemas frecuentes
 
@@ -43,7 +44,8 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 - Si aparece «La terminal ya está libre, pero no consta si esta venta se cobró…», mira la terminal: si no cobró, decláralo con *No se cobró*.
 - Si aparece *No se cobró* en esa cancelación, mira la terminal: si no cobró, tócalo para declararlo.
 - Cancelar el cobro de una mesa o de una cuenta que ya existía (por ejemplo, la siguiente parte de una venta dividida) no cancela la cuenta: si consta que no se cobró, sigue abierta; si la terminal sí cobró, ese cobro se queda en la cuenta.
-- Si la venta se creó en ese cobro, para cancelarla el usuario del aparato necesita además el permiso de cancelar ventas sin cobrar; sin él, la cancelación se queda en *Operaciones por revisar* y la venta sigue abierta.
+- Si la venta se creó en ese cobro, para cancelarla el usuario del aparato necesita además el permiso de cancelar ventas sin cobrar; sin él, la cancelación se queda en *Operaciones por revisar* y la venta sigue abierta hasta que alguien con ese permiso la toque ahí.
+- Si entra otra persona al aparato con la cancelación pendiente: en las versiones nuevas termina sola a nombre de quien canceló y ahí dice «La canceló…»; si le falta el permiso, la termina quien sí lo tenga con el botón de esa cancelación. En una anterior sale con los permisos de quien esté.
 - Si aparece «No se pudo guardar la cancelación en este equipo. Inténtalo de nuevo.», no se mandó nada: vuelve a tocar *Cancelar*.
 
 ## Sin internet

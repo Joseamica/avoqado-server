@@ -23,6 +23,9 @@ export async function conectarPorElCatalogo(registrar: (server: McpServer) => vo
     esquema: (name: string) => ((server as any)._registeredTools[name].inputSchema as z.ZodObject<z.ZodRawShape>).shape,
     call: async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0].text),
+    /** Lo que contesta, tal cual: una negativa («Missing permission…») no es JSON. */
+    texto: async (name: string, args: Record<string, unknown>) =>
+      ((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0].text,
     close: async () => {
       await client.close()
       await server.close()

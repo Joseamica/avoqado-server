@@ -126,7 +126,8 @@ const movimiento = (f: Record<string, any>): MovimientoLeido => ({
   method: f.method ?? null,
   processorData: f.processorData,
   tenderSystemKind: f.tenderSystemKind,
-  incluirEnContabilidad: f.merchantAccount?.fiscalConfig?.includeInAccounting ?? f.ecommerceMerchant?.fiscalConfig?.includeInAccounting,
+  incluirEnContabilidad:
+    f.merchantAccount?.fiscalConfigs?.[0]?.includeInAccounting ?? f.ecommerceMerchant?.fiscalConfigs?.[0]?.includeInAccounting,
 })
 const enumeracion = () => p.$queryRaw.mock.calls[0][0] as Prisma.Sql
 /**
@@ -252,7 +253,7 @@ describe('getIncomeStatement (Capa A — estado de resultados)', () => {
         tipAmount: 0,
         type: 'REGULAR',
         method: PaymentMethod.CREDIT_CARD,
-        merchantAccount: { fiscalConfig: { includeInAccounting: false } },
+        merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] },
       },
     ])
     const r = await getIncomeStatement(VENUE, FILTERS)

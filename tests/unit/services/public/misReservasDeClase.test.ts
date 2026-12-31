@@ -37,7 +37,7 @@ const SESION = { customerId: ANA.id, venueId: VENUE, tipo: 'SESION', contactos: 
 const AJUSTES = {
   scheduling: { onlineCapacityPercent: 100, minNoticeMin: 0, maxAdvanceDays: 0 },
   publicBooking: { enabled: true },
-  operatingHours: null,
+  operatingHours: {},
 } as any
 
 // ── Una base falsa que entiende las consultas de Prisma que usan estas dos rutas ──────────────────────────────────────────────

@@ -130,6 +130,7 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeTx.ts': 'NO-SUMA: escritor del Cambio: lecturas por id y candados',
   'services/fiscal/cogs.service.ts': 'NO-SUMA: liga insumos que regresaron con el reembolso; no suma su importe',
   'services/fiscal/deliveryFiscalDelta.ts': 'NO-SUMA: datos de devoluciones por id',
+  'services/fiscal/fiscalConfig.service.ts': 'NO-SUMA: con qué cuentas y canales cobró la sucursal, para poder elegirlos; no suma importes',
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
@@ -184,6 +185,8 @@ const LECTORES: Record<string, Decision> = {
   'services/terminal-payment.service.ts': 'NO-SUMA: cobros por id, llave o solicitud a la terminal',
   'services/tpv/avisoDeCobroSinPermiso.ts': 'NO-SUMA: cobro con tarjeta por id',
   'services/tpv/campo/ventaDeCampo.service.ts': 'NO-SUMA: conteo y búsqueda por llave de la venta de campo',
+  'services/tpv/clienteDelCobro.service.ts':
+    'NO-SUMA: de quién es UN cobro, por id; con otro cobro (también el anticipo) no propone a nadie',
   'services/tpv/digitalReceipt.tpv.service.ts': 'NO-SUMA: recibo de un cobro por id',
   'services/tpv/no-instrument-resolution.service.ts': 'NO-SUMA: ¿existe cobro del intento?',
   'services/tpv/reembolsoRechazadoConCaso.ts': 'NO-SUMA: el cobro original de UNA devolución rechazada, por id, para abrir su caso',
@@ -264,6 +267,8 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
+  'services/moneyCases/ventaCobradaDosVeces.ts':
+    'IGUAL: sólo el cobro de la caja que dijo de qué tarjeta dudaba y el de esa tarjeta, por id',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
   'services/online-ordering/salida/ventaDevuelta.ts':

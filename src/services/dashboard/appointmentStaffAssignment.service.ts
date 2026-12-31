@@ -2,8 +2,9 @@ import { Prisma, type ReservationStatus } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
+import { deUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
-import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
+import { horarioDelDia, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
 import { PIDE_PROFESIONISTA } from './productStaff.service'
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
@@ -31,7 +32,7 @@ export interface OrganizationStaffAvailabilityArgs {
   staffId: string
   startsAt: Date
   endsAt: Date
-  /** El fin con su tiempo de preparación: contra otra RESERVA también cuenta (hz:4088e050:D3). Sin él, `endsAt`. */
+  /** El fin con su tiempo de preparación: cuenta contra otra cita, una clase y un evento (hz:99f43982:D3). Sin él, `endsAt`. */
   blockedEndsAt?: Date
   checkedAt: Date
   excludeReservationId?: string
@@ -68,6 +69,7 @@ export interface ResolveStaffAssignmentArgs {
   productIds: string[]
   startsAt: Date
   endsAt: Date
+  blockedEndsAt?: Date
   checkedAt: Date
   settings: ReservationConfig
   requestedStaffId?: string
@@ -78,6 +80,8 @@ export interface ResolveStaffAssignmentArgs {
 export interface StaffDayWindow {
   startsAt: Date
   endsAt: Date
+  /** El fin que ve la clienta, sin la preparación: con ése se mira el horario de la persona, como al guardar. Sin él, `endsAt`. */
+  serviceEndsAt?: Date
 }
 
 export interface EligibleStaffSummary {
@@ -151,7 +155,7 @@ function normalizedIntervals(intervals: Rato[]): Rato[] {
 
 function scheduleDayIntervals(schedule: OperatingHours, localDate: string, timezone: string): Rato[] | null {
   if (!schedule || typeof schedule !== 'object') return null
-  const day = (schedule as unknown as Record<string, unknown>)[diaDeLaSemana(localDate)]
+  const day = horarioDelDia(schedule, localDate) as unknown // la semana propia de una persona no trae `fechas`; la del negocio, sí
   if (!day || typeof day !== 'object') return null
   const candidate = day as { enabled?: unknown; ranges?: unknown }
   if (typeof candidate.enabled !== 'boolean' || !Array.isArray(candidate.ranges)) return null
@@ -265,11 +269,10 @@ export async function assertOrganizationStaffAvailability(
     select: { venueId: true },
   })
   const venueIds = [...new Set(memberships.map(membership => membership.venueId))]
-  const overlap = { startsAt: { lt: args.endsAt }, endsAt: { gt: args.startsAt } }
-  // Una RESERVA ocupa hasta su `blockedEndsAt` (servicio + tiempo de limpieza).
-  // Las demás tablas (clases, holds, bloques externos) no tienen buffer, así que
-  // conservan `overlap`. Con buffer 0 ambos son equivalentes.
-  const reservationOverlap = { startsAt: { lt: args.blockedEndsAt ?? args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
+  // La que se guarda ocupa hasta el fin de su preparación. De lo que ya está, sólo una RESERVA trae la suya (`blockedEndsAt`).
+  const overlap = { startsAt: { lt: args.blockedEndsAt ?? args.endsAt }, endsAt: { gt: args.startsAt } }
+  const reservationOverlap = { startsAt: overlap.startsAt, blockedEndsAt: { gt: args.startsAt } }
+  // Un apartado no cuenta contra la preparación, gana quien confirma primero (hz:bea1acdf:D1); el de pago, sí: `choqueConApartadoDePago`.
 
   const [reservation, classSession, hold, personalBlock] = await Promise.all([
     tx.reservation.findFirst({
@@ -297,6 +300,7 @@ export async function assertOrganizationStaffAvailability(
         staffId: args.staffId,
         venueId: { in: venueIds },
         ...overlap,
+        startsAt: { lt: args.endsAt },
         expiresAt: { gt: args.checkedAt },
         // La misma regla de `isLiveSlotHold`, en la consulta.
         OR: [
@@ -345,7 +349,7 @@ export async function assertLegacyStaffEligible(tx: Prisma.TransactionClient, ar
     venueId: args.venueId,
     staffId: null,
     startsAt: args.startsAt,
-    endsAt: args.endsAt,
+    endsAt: args.blockedEndsAt ?? args.endsAt,
   })
   if (venueMasterBlock) throw genericBusy()
 
@@ -451,7 +455,7 @@ async function assertLoadedStaffEligible(
     venueId: args.venueId,
     staffId: null,
     startsAt: args.startsAt,
-    endsAt: args.endsAt,
+    endsAt: args.blockedEndsAt ?? args.endsAt,
   })
   if (venueMasterBlock) throw genericBusy()
 
@@ -778,7 +782,7 @@ export async function findEligibleStaffForDayWindows(
         if (
           !staffScheduleAllowsWindow({
             startsAt: window.startsAt,
-            endsAt: window.endsAt,
+            endsAt: window.serviceEndsAt ?? window.endsAt,
             timezone: candidate.venue.timezone,
             weekly: (scheduleByMember.get(candidate.id) as unknown as OperatingHours | undefined) ?? null,
             exceptions: exceptionsByMember.get(candidate.id) ?? [],
@@ -867,15 +871,15 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
       venueId: args.venueId,
       staffId: null,
       startsAt: args.startsAt,
-      endsAt: args.endsAt,
+      endsAt: args.blockedEndsAt ?? args.endsAt,
     }),
   ])
   if (venueMasterBlock) throw noAvailableStaff()
 
   const venuesByStaff = groupVenuesByStaff(organizationMemberships)
-  const overlap = { startsAt: { lt: args.endsAt }, endsAt: { gt: args.startsAt } }
-  // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
-  const reservationOverlap = { startsAt: { lt: args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
+  // Ver nota en `assertOrganizationStaffAvailability`.
+  const overlap = { startsAt: { lt: args.blockedEndsAt ?? args.endsAt }, endsAt: { gt: args.startsAt } }
+  const reservationOverlap = { startsAt: overlap.startsAt, blockedEndsAt: { gt: args.startsAt } }
 
   const [reservations, classes, holds, personalBlocks, dailyCounts] = await Promise.all([
     tx.reservation.findMany({
@@ -899,6 +903,8 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
       where: {
         OR: candidateConflictOr(candidates, venuesByStaff, 'staffId'),
         ...overlap,
+        // El de pago cuenta también contra la preparación: `choqueConApartadoDePago` la rechazaría al guardar.
+        AND: { OR: [{ startsAt: { lt: args.endsAt } }, deUnaCitaPorPagar] },
         expiresAt: { gt: args.checkedAt },
         ...(args.excludeHoldId && { id: { not: args.excludeHoldId } }),
       },

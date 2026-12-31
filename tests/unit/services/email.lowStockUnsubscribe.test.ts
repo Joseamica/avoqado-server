@@ -60,13 +60,15 @@ describe('sendLowStockDigestEmail — one-click unsubscribe wiring', () => {
         url: pendingUrl,
         orders: [
           { ...order, url: overdueUrl, overdue: true },
-          { ...order, orderNumber: 'PO-002', url: newUrl, overdue: false },
+          { ...order, orderNumber: 'PO-002', total: null, url: newUrl, overdue: false }, // no ve costos
         ],
       },
     })
 
     const { text } = sendSpy.mock.calls[0][0] as { text: string }
     expect(text).not.toContain('\\n')
+    expect(text).toContain('PO-001 · 1 kg de harina · $116.00 MXN con IVA — ')
+    expect(text).toContain('PO-002 · 1 kg de harina — ')
     expect(text).toContain(`Revisar y enviar: ${overdueUrl}\n\nÓrdenes nuevas\n`)
     expect(text).toContain(`Revisar y enviar: ${newUrl}\n\nVer órdenes de compra por enviar: ${pendingUrl}\n`)
   })

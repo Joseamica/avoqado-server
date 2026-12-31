@@ -34,6 +34,7 @@ async function issuer(s: Seed, rfc = 'AAA010101AAA', merchantId?: string) {
   if (merchantId)
     await prisma.merchantFiscalConfig.create({
       data: {
+        venueId: s.venueId,
         merchantAccountId: merchantId,
         fiscalEmisorId: e.id,
         facturacionEnabled: true,
@@ -52,7 +53,11 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 describe('exchange fiscal treatment against Postgres', () => {
-  beforeAll(() => expect(new URL(process.env.TEST_DATABASE_URL!).pathname).toMatch(/^\/avoqado_(?:cambio_(?:fix_|r5_)?test_\d{8}|h1a_test_\d{8}(?:_\d+)?)$/))
+  beforeAll(() =>
+    expect(new URL(process.env.TEST_DATABASE_URL!).pathname).toMatch(
+      /^\/avoqado_(?:cambio_(?:fix_|r5_)?test_\d{8}|h1a_test_\d{8}(?:_\d+)?)$/,
+    ),
+  )
   it('new order paid with exchange credit resolves the issuer through the root merchant with two RFCs', async () => {
     const s = await seed(true)
     const other = await issuer(s, 'BBB010101BBB')
@@ -161,8 +166,8 @@ describe('exchange fiscal treatment against Postgres', () => {
       take: 10,
       include: {
         tenderType: true,
-        merchantAccount: { include: { fiscalConfig: true } },
-        ecommerceMerchant: { include: { fiscalConfig: true } },
+        merchantAccount: { include: { fiscalConfigs: { where: { venueId: s.venueId } } } },
+        ecommerceMerchant: { include: { fiscalConfigs: { where: { venueId: s.venueId } } } },
         order: true,
       },
     })

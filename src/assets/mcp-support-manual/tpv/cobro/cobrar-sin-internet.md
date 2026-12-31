@@ -18,6 +18,10 @@ keywords:
   - offline
   - pagos pendientes
   - pagos fallidos
+  - cobro aprobado por subir
+  - falta subir lo cobrado
+  - subiendo lo cobrado
+  - la tarjeta pasó y en la caja dice que no
   - la terminal no cobra con tarjeta porque Avoqado no contesta
   - franja naranja sin internet
   - sin conexión con avoqado
@@ -30,7 +34,7 @@ keywords:
 
 ## Antes de empezar
 
-Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin internet» si la terminal no tiene internet, o «Sin conexión con Avoqado» si tiene internet pero Avoqado no contesta. Las dos dicen «Lo cobrado se guarda y sube solo». En versiones anteriores dice «Sin conexión a internet».
+Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin internet» si la terminal no tiene internet, o «Sin conexión con Avoqado» si tiene internet pero Avoqado no contesta. Las dos dicen «Lo cobrado se guarda y sube solo». Desde la versión siguiente a la 2.25.1, si hay una tarjeta aprobada que todavía no sube, ahí mismo lo dice: «Cobro aprobado de … por subir: no lo cobres otra vez». En versiones anteriores dice «Sin conexión a internet».
 
 ## Pasos
 
@@ -41,6 +45,7 @@ Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin
 
 ## Problemas frecuentes
 
+- Si arriba sale «Cobro aprobado de … por subir: no lo cobres otra vez» (con «Sin internet», «Sin conexión con Avoqado», «1 pago pendiente», «Falta subir lo cobrado» o «Subiendo lo cobrado»), la tarjeta sí pasó, aunque la caja diga que quedó sin confirmar: no la cobres otra vez, ni con tarjeta ni en efectivo. Sube solo al volver la conexión y el aviso se quita. Si ya la cobraste otra vez, haz el reembolso del segundo cobro.
 - En la PAX, si al terminar un cobro en efectivo dice «Ticket pendiente» o el cuadro del código QR sale vacío, el cobro quedó guardado: no lo cobres otra vez. Desde la versión siguiente a la 2.25.1, deja esa pantalla a la vista: al volver la conexión sale solo el código QR y se prenden *Email* y *WhatsApp*. En versiones anteriores la pantalla no cambia aunque el cobro ya se haya enviado: búscalo en *Pagos*.
 - Si *Pago rápido* sale apagado con *Abre la caja primero* (en la versión 2.25.1 y anteriores, *Sin conexión*), falta abrir la caja y se puede sin internet: toca *Caja* y *Abrir caja*, y el botón se prende.
 - En la PAX, si sale «Sin conexión con el servidor.» con «No se pudo confirmar que la caja esté abierta. Intenta de nuevo cuando regrese la conexión.», el cobro no se hizo: cóbralo cuando regrese la conexión.

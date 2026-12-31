@@ -4,6 +4,7 @@ import { NotFoundError } from '@/errors/AppError'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities, SE_RESERVA_EN_LINEA } from '@/services/reservation/publicReservationCapabilities'
+import { soloLaSemana } from '@/services/reservation/ratoAbierto'
 
 const bookableVenueWhere: Prisma.VenueWhereInput = {
   active: true,
@@ -195,7 +196,7 @@ export async function getVenueDetail(venueSlug: string) {
         })),
     })),
     publicBooking: settings.publicBooking,
-    operatingHours: settings.operatingHours,
+    operatingHours: soloLaSemana(settings.operatingHours),
     ...bookingCapabilities,
   }
 }

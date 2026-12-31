@@ -20,6 +20,9 @@ import {
   rescheduleClassBodySchema,
   changeSpotsBodySchema,
   updateReservationSettingsBodySchema,
+  removeSpecialDatesQuerySchema,
+  specialDatesBodySchema,
+  specialDatesPreviewBodySchema,
   addToWaitlistBodySchema,
   promoteWaitlistBodySchema,
   venueParamsSchema,
@@ -84,6 +87,28 @@ router.put(
   checkPermission('reservations:configure'),
   validateRequest(z.object({ body: updateReservationSettingsBodySchema })),
   controller.updateSettings,
+)
+
+// ---- El horario de una sola fecha (antes de /:id) ----
+
+router.get('/special-dates', checkPermission('reservations:read'), controller.getSpecialDates)
+router.post(
+  '/special-dates/preview',
+  checkPermission('reservations:configure'),
+  validateRequest(z.object({ body: specialDatesPreviewBodySchema })),
+  controller.previewSpecialDates,
+)
+router.put(
+  '/special-dates',
+  checkPermission('reservations:configure'),
+  validateRequest(z.object({ body: specialDatesBodySchema })),
+  controller.setSpecialDates,
+)
+router.delete(
+  '/special-dates',
+  checkPermission('reservations:configure'),
+  validateRequest(z.object({ query: removeSpecialDatesQuerySchema })),
+  controller.removeSpecialDates,
 )
 
 // ---- Branding (MUST be before /:id to avoid shadowing) ----
