@@ -11,7 +11,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: baa4e90d90c72cd8e92ae847e01ada3e065ad2f5
+sourceRef: 244fa6018443e4cfd102dd112ba5b8c5ae3e3cb6
 keywords:
   - reembolso
   - devolver un cobro
