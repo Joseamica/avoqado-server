@@ -58,7 +58,7 @@ const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
   'utils/requestDeviceUid.ts': [],
   'utils/ventasApagadas.ts': ['../errors/AppError'],
   'utils/serieRetirada.ts': ['../errors/AppError'],
-  'utils/cuentaDeEncargoEnLaBase.ts': ['@/services/shared/cuentaDeEncargo'],
+  'utils/cuentaDeEncargoEnLaBase.ts': ['@/services/shared/cuentaDeEncargo', '../config/logger'],
   'services/shared/cuentaDeEncargo.ts': ['@/errors/AppError'],
   'errors/AppError.ts': [],
   'observability/executionContext.ts': ['node:async_hooks'],

@@ -1,4 +1,5 @@
-import { esDeEncargo } from '@/services/shared/cuentaDeEncargo'
+import { errorDeEncargo } from '@/services/shared/cuentaDeEncargo'
+import logger from '../config/logger'
 
 /**
  * El disparador `cuentaDeEncargoGuard` (migración 20261230100500) rechaza con P0001 «WORK_ORDER_ACCOUNT» lo que cambie por fuera la
@@ -13,13 +14,18 @@ function esElRechazo(err: unknown): boolean {
   )
 }
 
+type Operacion = { model?: string; operation: string; args: unknown; query: (args: unknown) => Promise<unknown> }
+
 /** Va ANTES de `extensionCancellableTransactions`, para que el `tx` también traduzca. No lanza consultas propias. */
 export const extensionCuentaDeEncargo = {
   name: 'cuentaDeEncargo',
   query: {
-    $allOperations: ({ args, query }: { args: unknown; query: (args: unknown) => Promise<unknown> }) =>
+    $allOperations: ({ model, operation, args, query }: Operacion) =>
       query(args).catch(err => {
-        throw esElRechazo(err) ? esDeEncargo() : err
+        if (!esElRechazo(err)) throw err
+        // Las puertas frenan antes: si contestó la base, a una le falta su freno (o a Encargos, su permiso).
+        logger.warn('[encargos] La base frenó un cambio a la cuenta de un encargo', { model, operation })
+        throw errorDeEncargo()
       }),
   },
 } as const

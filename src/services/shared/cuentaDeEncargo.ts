@@ -32,12 +32,12 @@ const EN_ENCARGOS = {
 }
 
 /** 400 y no 409: la TPV cambia el texto de todo 409. */
-export const esDeEncargo = (para: keyof typeof EN_ENCARGOS = 'cambiar') => new BadRequestError(EN_ENCARGOS[para], 'WORK_ORDER_ACCOUNT')
+export const errorDeEncargo = (para: keyof typeof EN_ENCARGOS = 'cambiar') => new BadRequestError(EN_ENCARGOS[para], 'WORK_ORDER_ACCOUNT')
 
 /**
  * Lo cotizado y lo que falta salen de esta cuenta: por fuera no se le cambia, cancela ni liquida nada. Registrar un cobro no llama
  * aquí: ese dinero ya entró. Lo que se salte esto lo frena la base (`utils/cuentaDeEncargoEnLaBase.ts`).
  */
 export function exigirQueNoSeaDeEncargo(workOrderId: string | null | undefined, para?: keyof typeof EN_ENCARGOS): void {
-  if (workOrderId) throw esDeEncargo(para)
+  if (workOrderId) throw errorDeEncargo(para)
 }

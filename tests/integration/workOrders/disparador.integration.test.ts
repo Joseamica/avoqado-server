@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
+import logger from '@/config/logger'
 import { juntarFichas } from '@/services/dashboard/juntarFichas.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
@@ -78,6 +79,7 @@ describe('Encargos: el disparador de la cuenta', () => {
       await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
       return hacer(tx)
     })
+  const [, , cobrarConTarjeta] = COBROS_DE_60.find(([, metodo]) => metodo === 'CREDIT_CARD')!
   /** Lo que falta ya se cobró, pero la cuenta no se enteró. */
   const cobrarSinAvisarle = (orderId: string) =>
     prisma.payment.create({
@@ -154,8 +156,11 @@ describe('Encargos: el disparador de la cuenta', () => {
           return prisma.payment.update({ where: { id: cobro }, data: { order: { update: { subtotal: 90 } } } })
         },
       ],
-    ])('por %s llega como el mismo 400 de las puertas', async (_como, cambia) => {
-      await expect(cambia((await enCurso()).id)).rejects.toMatchObject(RECHAZO)
+    ])('por %s llega como el mismo 400 de las puertas, y queda en el registro', async (_como, cambia) => {
+      const { id } = await enCurso()
+      jest.mocked(logger.warn).mockClear()
+      await expect(cambia(id)).rejects.toMatchObject(RECHAZO)
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[encargos\]/), expect.anything())
     })
   })
 
@@ -201,6 +206,14 @@ describe('Encargos: el disparador de la cuenta', () => {
       await cambiar(id, { clientCreatedAt: HACE_UN_MES })
       const antes = Date.now()
       await liquida(id)
+      await esVentaDesde(id, antes)
+    })
+
+    it('es la de quedar pagada, aunque Encargos ya la hubiera cancelado: el dinero que llega después entra', async () => {
+      const { id } = await enCurso()
+      await conPermiso(tx => tx.order.update({ where: { id }, data: { status: 'CANCELLED' } }))
+      const antes = Date.now()
+      await cobrarConTarjeta({ venueId: v, staffId, orderId: id })
       await esVentaDesde(id, antes)
     })
 
