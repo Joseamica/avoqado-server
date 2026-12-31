@@ -94,7 +94,6 @@ export const getGlobalMovementsHandler = async (req: Request, res: Response, nex
     logger.info(`Fetching global inventory movements for venue ${venueId}`, {
       correlationId,
       venueId,
-      query,
     })
 
     const result = await productInventoryService.getGlobalMovements(venueId, {

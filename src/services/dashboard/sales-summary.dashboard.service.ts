@@ -1512,6 +1512,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     where: enElRango({
       venueId,
       type: 'REFUND' as const,
+      // hz:2949dded:D2: sólo lo que de verdad salió, en las dos vistas. Un reembolso anulado conserva su importe y queda FAILED.
+      status: 'COMPLETED' as const,
       // hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero; si la cuenta se reabre, no es devolución.
       AND: [...filtrosDePago, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       // Tarjetas de regalo: la cancelación de una venta de tarjetas no es devolución de mercancía (resta de «tarjetas cargadas»).
@@ -1522,10 +1524,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       // (ventas netas nulas, cobrado = suma con signo) y la devolución que sí salió se ve.
       // Codex r2 #7: en la vista de movimientos (método o comercio) TODA devolución que salió, también la cancelación de una venta de
       // tarjetas de regalo: «Total cobrado» ahí ya la resta (suma con signo) y sin esto «Devoluciones» no la explicaba.
-      // D16.2 (carril F, Codex r5 #1): en la vista de movimientos sólo lo que de verdad salió (`COMPLETED`), como el neto, que sale
-      // de los pagos `COMPLETED`: un reembolso anulado (FAILED) no es dinero devuelto. La vista de ventas no cambia aquí.
       ...(vistaDeMovimientos
-        ? { status: 'COMPLETED' as const }
+        ? {}
         : {
             order: {
               ...WHERE_ORDEN_SIN_TARJETAS,
@@ -1722,6 +1722,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         where: enElRango({
           venueId,
           type: 'REFUND' as const,
+          status: 'COMPLETED' as const,
           OR: [{ reopenedAmount: { gt: 0 } }, { amount: 0 }],
           // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
           AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
@@ -2112,6 +2113,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         WHERE p."venueId" = ${venueId}
           AND ${sqlRangoHoraRealSql('p', parsedStartDate, parsedEndDate)}
           AND p."type" = 'REFUND'
+          AND p."status" = 'COMPLETED'
           ${merchantSql}
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
@@ -3050,12 +3052,13 @@ async function calculateTimePeriodMetrics(
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       AND type = 'REFUND'
+      -- hz:2949dded:D2: sólo lo que de verdad salió, como la cabecera.
+      AND status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
       AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}
       ${
         isFiltered
-          ? // D16.2 (carril F, Codex r6): en la vista de movimientos sólo lo que de verdad salió, como la cabecera.
-            `AND status = 'COMPLETED'`
+          ? ''
           : `AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')}
       -- Codex r3 #1: igual que el resumen, la devolución de una cuenta cancelada o borrada no se resta (r4 H5: sin filtro).
       AND NOT EXISTS (SELECT 1 FROM "Order" o WHERE o.id = "Payment"."orderId" AND o.status IN ('CANCELLED', 'DELETED'))`
