@@ -361,6 +361,38 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.2)
   })
 
+  it('🔴 niveles «Quincenal»: empiezan de cero el 1 y el 16, a la hora del negocio (hz:6f171c72:D1)', async () => {
+    const nivel = { tierType: 'BY_AMOUNT', tierPeriod: 'BIWEEKLY' } as const
+    await prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: {
+        calcType: 'TIERED',
+        tiers: {
+          create: [
+            { ...nivel, tierLevel: 1, tierName: 'Bajo', minThreshold: 0, maxThreshold: 100, rate: 0.1 },
+            { ...nivel, tierLevel: 2, tierName: 'Alto', minThreshold: 100, maxThreshold: null, rate: 0.2 },
+          ],
+        },
+      },
+    })
+    const tasas: Array<[string, number]> = []
+    for (const [dia, instante] of [
+      ['5-oct', '2026-10-05T18:00:00Z'],
+      ['15-oct 11:30 p. m.', '2026-10-16T05:30:00Z'],
+      ['16-oct 12:30 a. m.', '2026-10-16T06:30:00Z'],
+      ['31-oct 11:30 p. m.', '2026-11-01T05:30:00Z'],
+      ['1-nov 12:30 a. m.', '2026-11-01T06:30:00Z'],
+    ])
+      tasas.push([dia, await tasaDeLaSiguienteVenta(100, new Date(instante))])
+    expect(tasas).toEqual([
+      ['5-oct', 0.1],
+      ['15-oct 11:30 p. m.', 0.2],
+      ['16-oct 12:30 a. m.', 0.1],
+      ['31-oct 11:30 p. m.', 0.2],
+      ['1-nov 12:30 a. m.', 0.1],
+    ])
+  })
+
   it('🔴 la copia de una regla conserva «Meta del empleado»', async () => {
     await nivelesHastaLaMeta('MONTHLY')
     const { body } = await post(`/configs/${m.configId}/copy`, { name: 'Copia' })

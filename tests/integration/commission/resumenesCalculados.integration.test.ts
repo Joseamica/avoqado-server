@@ -229,6 +229,8 @@ describe('C6 · la tabla «Resumen de Comisiones» dice lo CALCULADO, con la fue
     async periodo => {
       await prisma.commissionConfig.update({ where: { id: m.configId }, data: { aggregationPeriod: periodo } })
       const instantes = ['2026-10-05T06:30:00Z', '2026-01-01T07:00:00Z', '2026-12-31T23:00:00Z', '2026-03-15T12:00:00Z']
+      // Las orillas de la quincena: 15 y 16 de octubre, y fin de febrero.
+      instantes.push('2026-10-16T05:30:00Z', '2026-10-16T06:30:00Z', '2026-02-28T18:00:00Z', '2026-03-01T05:30:00Z')
       for (const iso of instantes) await comision(m.ana, iso, 1)
       const filas = await renglones(m.venueId)
       for (const iso of instantes) {
