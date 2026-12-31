@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e",
+  "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d",
   "version": "main",
   "pasos": [
     {
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 781,
+      "linea": 818,
       "cita": "{!sinLeer && <GlobalInvoiceSection emisores={emisores} live={hasCfdi} />}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 188,
+      "linea": 196,
       "cita": "{t('paraElContador.boton')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 828,
+      "linea": 859,
       "cita": "\"boton\": \"Descargar para mi contador\","
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 834,
+      "linea": 865,
       "cita": "\"descargar\": \"Descargar Excel\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 860,
+      "linea": 891,
       "cita": "\"falta\": \"Falta facturar\","
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 847,
+      "linea": 878,
       "cita": "\"revisar\": \"Por revisar\""
     }
   ],
@@ -112,7 +112,7 @@
     {
       "ruta": "Problema: el mes no ha terminado",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 833
+      "linea": 864
     },
     {
       "ruta": "Problema: por revisar",
@@ -127,7 +127,7 @@
     {
       "ruta": "Problema: propina y dos formas de pago",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 900
+      "linea": 931
     },
     {
       "ruta": "Problema: mes del último cobro",
@@ -137,7 +137,7 @@
     {
       "ruta": "Problema: una sola sucursal",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 852
+      "linea": 883
     }
   ],
   "aparato": {
