@@ -17,9 +17,11 @@ import {
   emitirGlobalesPendientes,
   formasPorFacturar,
   issueGlobalForEmisor,
+  issueGlobalForPeriod,
   leerGlobal,
   listarExcluidasDeLaGlobal,
   llaveDeLaGlobal,
+  loadGlobalCandidates,
   periodosDeLaGlobal,
   vistaPreviaComplementaria,
   vistaPreviaPrincipal,
@@ -416,6 +418,59 @@ describe('una factura global por forma de pago', () => {
     await expect(issueGlobalForEmisor({ emisorId, now: NOW, sandbox: true }, { loadEmisor: leerCon(true) })).rejects.toThrow(/procesando/)
     expect((await enUna).status).toBe('STAMPED')
     expect((await facturas()).map(f => [f.idempotencyKey, f.status])).toEqual([[mayo, 'STAMPED']])
+  })
+
+  describe('cada factura lee y bloquea sólo SUS ventas, no todo el mes otra vez (recorrido con 3,131 ventas: 77 s)', () => {
+    const espiar = (antes: () => Promise<unknown> = async () => undefined) => {
+      const vistas: Record<string, string[]> = {}
+      const emitirPeriodo = async (p: any, o: any = {}) => {
+        const id = (await prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: emisorId } })) as any
+        vistas[formaDeLaLlave(p.key) as string] = [...(await (o.loadGlobalCandidates ?? loadGlobalCandidates)(id, p.period, true))].sort()
+        await antes()
+        return issueGlobalForPeriod(p, o)
+      }
+      return { vistas, emitirPeriodo }
+    }
+    it.each([
+      ['«Emitir»', (o: any) => issueGlobalForEmisor({ emisorId, now: NOW, sandbox: true }, o)],
+      ['el trabajo de las 4:00', (o: any) => emitirGlobalesPendientes({ emisorId, now: NOW, sandbox: true }, o)],
+    ])(
+      '🔴 %s: el reparto del primer recorrido es el que usa cada una, y lo que quedó fuera se guarda igual en todas',
+      async (_n, correr) => {
+        const v = await lasCuatro()
+        await venta([['OTHER', 90]]) // sin forma del SAT: queda fuera
+        const { vistas, emitirPeriodo } = espiar()
+        await correr({ emitirPeriodo })
+        expect(vistas).toEqual({
+          [EFECTIVO]: [v.efectivo.id],
+          [CREDITO]: [v.credito.id],
+          [DEBITO]: [v.debito.id, v.partida.id].sort(),
+        })
+        const f = await facturas()
+        expect(f.map(x => [x.forma, x.status])).toEqual([
+          [EFECTIVO, 'STAMPED'],
+          [CREDITO, 'STAMPED'],
+          [DEBITO, 'STAMPED'],
+        ])
+        for (const x of f) expect((x.entrada as any).excluidas).toEqual({ FORMA_DE_PAGO_SIN_DEFINIR: 1 })
+        await enUnaSola(Object.values(v).map(o => o.id))
+      },
+    )
+
+    it('🔴 una venta que cambia de forma de pago en ese instante no va en la equivocada ni se pierde: el panel la dice', async () => {
+      const v = await lasCuatro()
+      let ya = false
+      const { emitirPeriodo } = espiar(async () => {
+        if (ya) return
+        ya = true
+        await prisma.payment.updateMany({ where: { orderId: v.debito.id }, data: { method: 'CASH' } })
+      })
+      await issueGlobalForEmisor({ emisorId, now: NOW, sandbox: true }, { emitirPeriodo })
+      expect((await facturas()).flatMap(f => f.ventas)).not.toContain(v.debito.id)
+      const { periodos } = await periodosDeLaGlobal({ venueId, emisorId, now: NOW })
+      const mes = periodos.find(p => p.meses === '05')!
+      expect(mes.porForma!.find(f => f.forma === EFECTIVO)!.corregidasPendientes).toEqual({ n: 1, completo: true })
+    })
   })
 
   it('🔴 el servidor se cae después de apuntar las formas y antes de timbrar: no hay ventas apartadas, se ve cuáles faltan y el trabajo las termina', async () => {

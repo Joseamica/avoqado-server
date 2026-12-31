@@ -171,12 +171,12 @@ export interface IssueGlobalDeps {
     unSoloEmisor: boolean,
     propias: string[],
   ) => Promise<{ porForma: Map<string, number>; completo: boolean }>
-  /** hz:eebc2dd4:D2: con qué formas se pagaron las ventas del periodo que hoy entrarían, y lo que queda fuera (contado una vez). */
+  /** hz:eebc2dd4:D2: las ventas del periodo que hoy entrarían, repartidas por forma de pago, y lo que queda fuera (contado una vez). */
   formasPorFacturar: (
     emisor: GlobalEmisor,
     period: ClosedPeriod,
     unSoloEmisor: boolean,
-  ) => Promise<{ formas: string[]; excluidas: ExcluidasPorMotivo }>
+  ) => Promise<{ ventas: Map<string, string[]>; excluidas: ExcluidasPorMotivo }>
   /**
    * Sólo ids; páginas completas y ordenadas, la elegibilidad se relee en la reserva. `self`: la reserva que se retoma (sus propios
    * tickets siguen siendo candidatos, Codex C1-13).
@@ -772,13 +772,31 @@ export async function formasPorFacturar(
   emisor: GlobalEmisor,
   period: ClosedPeriod,
   unSoloEmisor: boolean,
-): Promise<{ formas: string[]; excluidas: ExcluidasPorMotivo }> {
+): Promise<{ ventas: Map<string, string[]>; excluidas: ExcluidasPorMotivo }> {
   const excluidas = await contarExcluidasPorConfiguracion(emisor, period, unSoloEmisor)
   const { ordenes } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, Infinity, undefined, excluidas)
-  const formas = [...new Set(ordenes.map(o => o.formaPago))].sort()
-  if (formas.some(f => !FORMAS_DE_PAGO_SAT.has(f))) throw new ConflictError(REVISION_DE_SOPORTE)
-  return { formas, excluidas }
+  const ventas = new Map<string, string[]>()
+  for (const { formaPago, orderId } of ordenes) {
+    if (!FORMAS_DE_PAGO_SAT.has(formaPago)) throw new ConflictError(REVISION_DE_SOPORTE)
+    const suyas = ventas.get(formaPago)
+    if (suyas) suyas.push(orderId)
+    else ventas.set(formaPago, [orderId])
+  }
+  return { ventas, excluidas }
 }
+/**
+ * La factura de una forma lee y bloquea sólo SUS ventas (las del recorrido que ya las repartió), no todo el periodo otra vez por cada forma. La
+ * captura las relee bajo el candado: la que en ese instante cambió de forma no entra en ninguna y queda pendiente, como una que llega tarde.
+ */
+const conSusVentas = (
+  overrides: Partial<IssueGlobalDeps>,
+  { ventas, excluidas }: { ventas: Map<string, string[]>; excluidas: ExcluidasPorMotivo },
+  forma: string,
+): Partial<IssueGlobalDeps> => ({
+  ...overrides,
+  loadGlobalCandidates: async () => ventas.get(forma) ?? [],
+  contarExcluidasPorConfiguracion: async () => excluidas,
+})
 /** El turno de un periodo: quien crea su principal y quien apunta sus formas nunca lo hacen a la vez (así no nace en los dos modos). */
 const candadoDelPeriodo = (tx: Prisma.TransactionClient, llaveDelPeriodo: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`cfdi-global:${llaveDelPeriodo}`}, 0))`
@@ -793,17 +811,17 @@ async function apuntarFormas(
   deps: IssueGlobalDeps,
   p: { period: ClosedPeriod; llave: string; now: Date },
   conFila: ReadonlySet<string | null>,
-): Promise<{ alto?: IssueGlobalResult; excluidas: ExcluidasPorMotivo }> {
+): Promise<{ alto?: IssueGlobalResult; ventas: Map<string, string[]>; excluidas: ExcluidasPorMotivo }> {
   const { period } = p
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
-  const { formas, excluidas } = await deps.formasPorFacturar(emisor, period, unSoloEmisor)
-  const nuevas = formas.filter(f => !conFila.has(f))
-  if (!nuevas.length) return { excluidas, alto: { status: 'NOTHING_TO_INVOICE' } }
+  const reparto = await deps.formasPorFacturar(emisor, period, unSoloEmisor)
+  const nuevas = [...reparto.ventas.keys()].filter(f => !conFila.has(f)).sort()
+  if (!nuevas.length) return { ...reparto, alto: { status: 'NOTHING_TO_INVOICE' } }
   const motivo =
     motivoDePeriodicidad(period.satPeriodicidad, emisor.regimenFiscal) ?? (await motivoAntesDeEmitir(deps, emisor, period, p.now, true))
   if (motivo)
     return {
-      excluidas,
+      ...reparto,
       alto: motivo === MOTIVO_ANIO_FUERA ? { status: 'SKIPPED', reason: motivo } : { status: 'VALIDATION_FAILED', reasons: [motivo] },
     }
   await deps.runInTransaction(async tx => {
@@ -833,7 +851,7 @@ async function apuntarFormas(
       )
     }
   })
-  return { excluidas }
+  return reparto
 }
 
 /**
@@ -850,7 +868,7 @@ async function emitirPorForma(
   if (emisor.csdStatus !== 'ACTIVE') return { status: 'SKIPPED', reason: 'CSD inactivo' }
   const antes = await deps.globalesPorForma(emisor.id, p.llave)
   const period = periodoDeLaPrincipal(antes[0] ?? null, p.period)
-  const { alto, excluidas } = await apuntarFormas(
+  const { alto, ...reparto } = await apuntarFormas(
     emisor,
     deps,
     { period, llave: p.llave, now: p.now },
@@ -861,11 +879,15 @@ async function emitirPorForma(
     const forma = formaDeLaLlave(fila.idempotencyKey) as string
     if (fila.status === 'CANCELLED' || fila.status === 'CANCEL_REQUESTED' || (p.sinFactura && fila.status === 'STAMPED')) continue
     const r = await deps
-      .emitirPeriodo({ emisorId: emisor.id, now: p.now, sandbox: p.sandbox, period, key: fila.idempotencyKey }, overrides)
+      .emitirPeriodo(
+        { emisorId: emisor.id, now: p.now, sandbox: p.sandbox, period, key: fila.idempotencyKey },
+        conSusVentas(overrides, reparto, forma),
+      )
       .catch(err => desenlaceDelError(err, `emisor ${emisor.id} periodo ${period.periodStart.toISOString()} forma ${forma}`, true))
     if (r.status !== 'NOTHING_TO_INVOICE') porForma.push({ ...r, forma })
   }
   // Lo que quedó fuera es del periodo, no de cada forma: se cuenta una vez.
+  const { excluidas } = reparto
   const cuentas = {
     period,
     candidateCount: porForma.reduce((n, r) => n + (r.candidateCount ?? 0), 0),
@@ -1853,14 +1875,15 @@ export async function emitirGlobalesPendientes(
   for (const period of vigilados.slice(0, n).reverse()) {
     if (cerroAntesDePrenderla(emisor, period) || resultados.some(r => r.period && mismoPeriodo(r.period, period))) continue
     let apuntadas: any[] = []
+    let reparto: Awaited<ReturnType<typeof apuntarFormas>> = { ventas: new Map(), excluidas: {} }
     await aislado(
       async () => {
         // Ya empezó (timbrada, cancelada o en proceso, en una factura o por forma): lo pendiente es del bucle 1; una forma nueva, de una persona.
         if (await yaEmpezo(period)) return null
         const key = llaveDeLaGlobal(emisor.id, period)
         if (!emisor.globalPorFormaDePago) return deps.emitirPeriodo({ ...base, period, key }, overrides)
-        const { alto, excluidas } = await apuntarFormas(emisor, deps, { period, llave: key, now: params.now }, new Set())
-        if (alto) return { ...alto, excluidas }
+        reparto = await apuntarFormas(emisor, deps, { period, llave: key, now: params.now }, new Set())
+        if (reparto.alto) return { ...reparto.alto, excluidas: reparto.excluidas }
         apuntadas = await deps.globalesPorForma(emisor.id, key)
         return null
       },
@@ -1868,14 +1891,16 @@ export async function emitirGlobalesPendientes(
       true,
     )
     // hz:eebc2dd4:D2: cada forma aislada, con su propio renglón y su propio aviso.
-    for (const fila of apuntadas)
+    for (const fila of apuntadas) {
+      const forma = formaDeLaLlave(fila.idempotencyKey) as string
       await aislado(
-        () => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides),
+        () => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, conSusVentas(overrides, reparto, forma)),
         period,
         true,
         undefined,
-        formaDeLaLlave(fila.idempotencyKey),
+        forma,
       )
+    }
   }
   // I1 (c): los periodos que acaban de salir de la ventana. Sin principal y con ventas por facturar ⇒ se avisa UNA vez («pídelo a soporte»);
   // nunca se emiten desde aquí (C1-P16 = B).
