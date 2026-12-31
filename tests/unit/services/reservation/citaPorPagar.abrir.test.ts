@@ -128,6 +128,8 @@ beforeEach(() => {
   prismaMock.reservation.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.reservation.groupBy.mockReset().mockResolvedValue([])
   prismaMock.slotHold.findFirst.mockReset().mockResolvedValue(null)
+  prismaMock.classSession.findFirst.mockReset().mockResolvedValue(null)
+  prismaMock.externalBusyBlock.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.slotHold.findMany.mockReset().mockResolvedValue([])
   prismaMock.slotHold.update.mockReset().mockResolvedValue({})
   prismaMock.reservationCheckout.create.mockReset().mockImplementation(async ({ data }: any) => ({ id: 'cita-por-pagar-d7', ...data }))
@@ -382,6 +384,33 @@ describe('D7 · abrirCitaPorPagar', () => {
           blockedEndsAt: { gt: FIN },
         },
         select: { id: true },
+      })
+      sinCambios()
+    })
+
+    it('hz:99f43982:D3: mientras se abría su pago, RECEPCIÓN le puso una clase en su preparación', async () => {
+      prismaMock.classSession.findFirst.mockResolvedValue({ id: 'clase' })
+
+      await expect(abrirCitaPorPagar(entrada())).rejects.toMatchObject(horarioNoDisponible)
+      expect(prismaMock.classSession.findFirst).toHaveBeenCalledWith({
+        where: {
+          venue: { organization: { venues: { some: { id: NEGOCIO } } } },
+          assignedStaffId: 'prof-1',
+          status: 'SCHEDULED',
+          startsAt: { lt: FIN_DEL_BLOQUE },
+          endsAt: { gt: FIN },
+        },
+        select: { id: true },
+      })
+      sinCambios()
+    })
+
+    it('hz:99f43982:D3: o entró un evento del calendario, suyo o del negocio', async () => {
+      prismaMock.externalBusyBlock.findFirst.mockResolvedValue({ id: 'evento' })
+
+      await expect(abrirCitaPorPagar(entrada())).rejects.toMatchObject(horarioNoDisponible)
+      expect(prismaMock.externalBusyBlock.findFirst).toHaveBeenCalledWith({
+        where: { OR: [{ venueId: NEGOCIO }, { staffId: 'prof-1' }], startsAt: { lt: FIN_DEL_BLOQUE }, endsAt: { gt: FIN } },
       })
       sinCambios()
     })
