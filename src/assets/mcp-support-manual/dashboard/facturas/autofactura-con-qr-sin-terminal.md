@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: f95966a4de4f3782686840be8fc5b0573d28fc8d
+sourceRef: 01ea63e29c198b06b6f18e9857bd98574b9f9ac7
 keywords:
   - mi cliente no se puede facturar solo
   - el qr no deja facturar

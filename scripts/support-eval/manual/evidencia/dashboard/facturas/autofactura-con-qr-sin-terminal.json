@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d",
-  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en a1600c4348",
+  "sourceRef": "01ea63e29c198b06b6f18e9857bd98574b9f9ac7",
+  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en 81f6a9328e",
   "pasos": [
     {
       "paso": 1,
@@ -188,12 +188,12 @@
     {
       "ruta": "Problema: el interruptor no se puede tocar",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 389
+      "linea": 390
     },
     {
       "ruta": "Problema: texto comercios ligados",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 378
+      "linea": 381
     },
     {
       "ruta": "Problema: texto comercios ligados (es)",
@@ -203,7 +203,7 @@
     {
       "ruta": "Problema: texto varios RFC",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 376
+      "linea": 379
     },
     {
       "ruta": "Problema: texto varios RFC (es)",
@@ -213,27 +213,27 @@
     {
       "ruta": "Problema: sección Comercios de la misma página",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 635
+      "linea": 636
     },
     {
       "ruta": "Problema: texto Comercios",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 341
+      "linea": 343
     },
     {
       "ruta": "Problema: casilla Autofactura de cada comercio",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 679
+      "linea": 680
     },
     {
       "ruta": "Problema: texto Autofactura",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 345
+      "linea": 347
     },
     {
       "ruta": "Problema: gris, guardar manda apagado",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 139
+      "linea": 142
     },
     {
       "ruta": "Problema: Configuración sólo con el permiso",
@@ -243,7 +243,7 @@
     {
       "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 573
+      "linea": 574
     },
     {
       "ruta": "Antes y problema: texto CSD activo",
@@ -253,7 +253,7 @@
     {
       "ruta": "Problema: botón Subir CSD",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 609
+      "linea": 610
     },
     {
       "ruta": "Problema: texto Subir CSD",
@@ -263,12 +263,12 @@
     {
       "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 593
+      "linea": 594
     },
     {
       "ruta": "Problema: texto Conectar al PAC",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 604
+      "linea": 605
     },
     {
       "ruta": "Problema: texto Conectar al PAC (es)",
@@ -283,7 +283,7 @@
     {
       "ruta": "Problema: fecha Vence junto a la insignia",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 575
+      "linea": 576
     },
     {
       "ruta": "Problema: texto Vence (es)",
@@ -348,22 +348,22 @@
     {
       "ruta": "Problema: texto Igual que tu negocio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 387
+      "linea": 389
     },
     {
       "ruta": "Problema: texto Falta elegir su RFC (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 388
+      "linea": 390
     },
     {
       "ruta": "Problema: texto para cambiar algo, escríbenos a soporte (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 394
+      "linea": 396
     },
     {
       "ruta": "Problema: con una cuenta nueva y un solo RFC usa la configuración del negocio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 389
+      "linea": 391
     }
   ],
   "aparato": {
