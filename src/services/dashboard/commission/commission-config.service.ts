@@ -20,7 +20,7 @@ import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia } from './cambiosConComisiones'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
-import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
+import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
 import { excepcionesAlCrear } from './commission-override.service'
 import { conReemplazadoPor } from './reemplazadoPor'
 import { logAction } from '../activity-log.service'
@@ -429,7 +429,7 @@ export async function updateCommissionConfig(
       data: updateData,
       include: { createdBy: { select: { id: true, firstName: true, lastName: true } } },
     })
-    if (nivelesNuevos?.length) await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, nivelesNuevos) })
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,
