@@ -99,7 +99,8 @@ const CUENTAS: Lista = {
   'services/customers/eliminarCliente.ts': { revisarEliminacion: FIADA_O_VIEJA },
   'services/dashboard/assistant.dashboard.service.ts': {
     getAlertsData: 'EN-CURSO: las órdenes por atender del asistente',
-    getStaffData: 'PENDIENTE: T10 · el mapa no lo vio: el ranking del personal suma las cuentas que abrió cada quien, sin ver si son venta',
+    getStaffData:
+      'NO-APLICA: el ranking pide cuentas sin encargo; la de uno es venta de quien cobró el saldo (cobroQueLaLiquido), ya pagada',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
   'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'NO-VENTA: la meta por número de ventas' },
@@ -125,11 +126,13 @@ const CUENTAS: Lista = {
     'aggregateProductQuantities generateTablePerformance generateProductProfitability generatePeakHoursData getRevenueTrendsData getAOVTrendsData getOrderFrequencyData getSalesByWeekdayData getCategoryMixData getCategoryMixConDato getChannelMixData getSalesHeatmapData getDiscountAnalysisData getStaffRankingData':
       'NO-VENTA: las gráficas de ventas, con orderScope',
     generateWeeklyTrendsData: 'NO-VENTA: compara las ventas de dos semanas',
-    getBasicMetricsData: 'PENDIENTE: T10 · L47',
+    getBasicMetricsData: 'NO-VENTA: el número de ventas de Inicio; las de encargos las suma encargosDelPeriodo',
     getKitchenPerformanceData: CON_PRODUCTO,
   },
   'services/dashboard/historialDeCocina.service.ts': CON_COMANDA,
-  'services/dashboard/indicadoresDelTablero.service.ts': { getIndicadoresDelTablero: 'PENDIENTE: T10 · L07' },
+  'services/dashboard/indicadoresDelTablero.service.ts': {
+    getIndicadoresDelTablero: 'NO-VENTA: las órdenes, piezas y comensales de Inicio, con sqlCuentaQueEsVenta',
+  },
   'services/dashboard/juntarFichas.service.ts': {
     revisarEnTx: 'EN-CURSO: la cuenta abierta que no deja juntar dos fichas; la de un encargo pasa con él',
   },
@@ -165,7 +168,7 @@ const CUENTAS: Lista = {
   },
   'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T11 · L57' },
   'services/dashboard/salesSummaryCobradoPorAdelantado.ts': {
-    encargosDelPeriodo: 'NO-VENTA: sólo encargos: los que ya son venta con sqlCuentaQueEsVenta, y aparte lo que recibieron antes',
+    encargosPorCubeta: 'NO-VENTA: sólo encargos: los que ya son venta con sqlCuentaQueEsVenta, y aparte lo que recibieron antes',
   },
   'services/dashboard/salesSummaryPoblacion.ts': {
     sqlComisionDeTerceros: 'NO-VENTA: la comisión de lo que ya es venta, con sqlCuentaQueEsVenta',
@@ -173,6 +176,7 @@ const CUENTAS: Lista = {
   },
   'services/dashboard/shared-query.service.ts': {
     getSalesForPeriod: 'NO-VENTA: cuántas ventas hubo; el importe suma cobros',
+    getSalesTimeSeries: 'NO-VENTA: la gráfica de ventas del asistente; las de encargos las suma encargosPorCubeta',
     getProductSalesByName: 'NO-VENTA: cuánto se vendió de un producto',
     compareProductSales: 'NO-VENTA: compara las ventas de dos productos',
     getStaffPerformance: 'NO-VENTA: las ventas de cada persona',
@@ -252,7 +256,9 @@ const CUENTAS: Lista = {
   },
   'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
   'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'NO-VENTA: lo más vendido del panel de negocios' },
-  'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T10 · L48' },
+  'services/negocios/ventasPorSucursal.ts': {
+    ventasPorSucursal: 'NO-VENTA: las ventas del panel de negocios, copia de la cabecera del Resumen',
+  },
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: junta las cuentas de una demostración para borrarlas todas',
   'services/online-ordering/order.service.ts': { pickOrderNumber: 'NO-APLICA: sólo pregunta si un folio está en uso, para no repetirlo' },
   'services/organization-dashboard/organizationDashboard.service.ts': {
@@ -330,8 +336,6 @@ const A_MANO: Record<string, string> = {
   'config/chatbot/tables/order.table.ts#ORDER_ITEM_TABLE':
     'PENDIENTE: T11 · L64, el mapa no vio éste: su ejemplo suma renglones de todas las cuentas',
   'controllers/public/cfdi.public.controller.ts#autofacturaController': 'PENDIENTE: T11 · L61',
-  'mcp/tools/compareSalesPeriods.ts#compare_sales_periods': 'PENDIENTE: T10 · el mapa no lo vio: compara dos Resúmenes de ventas',
-  'mcp/tools/salesByChannel.ts#sales_by_channel': 'PENDIENTE: T10 · el mapa no lo vio: enseña el Resumen de ventas por canal',
   'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/shift.dashboard.service.ts#getShiftById': POR_SU_TURNO,
@@ -348,6 +352,8 @@ const YA_LA_TRAEN: Record<Pieza, string[]> = {
     'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta',
     'services/dashboard/salesSummaryPoblacion.ts#sqlCuentaQueEsVenta',
     'services/dashboard/salesSummaryPoblacion.ts#sqlLateralDeLaCuenta',
+    'services/dashboard/salesSummaryCobradoPorAdelantado.ts#encargosPorCubeta',
+    'services/dashboard/salesSummaryCobradoPorAdelantado.ts#encargosDelPeriodo',
     'services/dashboard/generalStats.dashboard.service.ts#orderScope',
     'services/dashboard/sales-by-item.dashboard.service.ts#ordenesDelReporte',
     'services/dashboard/promotion-sales.dashboard.service.ts#ORDER_SCOPE_SQL',

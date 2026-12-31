@@ -179,10 +179,12 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
   const grafica = (tipo: string) => (r: Rango) => getChartData(v, tipo, { fromDate: iso(r).startDate, toDate: iso(r).endDate })
   const metrica = (tipo: string) => (r: Rango) => getExtendedMetrics(v, tipo, { fromDate: iso(r).startDate, toDate: iso(r).endDate })
   // Se apartan de la comparación porque suman o cuentan COBROS, no cuentas: ahí cada abono sale el día en que entró, antes de ser venta.
-  // `averageTicket*` divide ese dinero entre las cuentas: el de la organización y el de «¿Cuánto vendí?» los cierra la tarea 10.
-  // `CRECE` son los porcentajes contra el periodo anterior de esos mismos importes. El número de ventas no se aparta nunca.
-  const DE_COBROS = ['revenue', 'totalRevenue', 'paymentCount', 'payments', 'totalPayments', 'averageTicketSize', 'averageTicket']
-  const CRECE = ['growth', 'revenueChange', 'paymentsChange', 'ticketSizeChange']
+  // `CRECE` son los porcentajes contra el periodo anterior de esos mismos importes. El número de ventas y el ticket promedio, que es de
+  // ventas y no de lo cobrado, no se apartan nunca.
+  const DE_COBROS = ['revenue', 'totalRevenue', 'paymentCount', 'payments', 'totalPayments']
+  const CRECE = ['growth', 'revenueChange', 'paymentsChange']
+  /** Lo que el ticket promedio dice que se vendió. */
+  const vendido = (ticket: number, cuentas: number) => Math.round(ticket * cuentas)
 
   const LECTORES: Record<string, Lector> = {
     'L01 a L03 · Resumen de ventas': {
@@ -204,9 +206,9 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     },
     'L04 · panel de negocios, por sucursal': {
       lee: r => ventasPorSucursal([v], ZONA, r.from, r.to, 'month'),
-      dice: filas => [suma(filas, 'grossSales'), suma(filas, 'unpaid')],
-      sube: [100, 0],
-      enSuDia: ['charged', 'transactions', 'salesCount'],
+      dice: filas => [suma(filas, 'grossSales'), suma(filas, 'unpaid'), suma(filas, 'salesCount')],
+      sube: [100, 0, 1],
+      enSuDia: ['charged', 'transactions'],
     },
     'L05 · correo diario, categorías': {
       lee: r => getCategoryBreakdown(v, r.from, r.to),
@@ -307,14 +309,24 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     },
     'L13 · organización, con el periodo anterior': {
       lee: r => getEnhancedOrganizationOverview(orgId, r),
-      dice: ({ totalOrders, previousPeriod }) => [totalOrders, previousPeriod.totalOrders],
-      sube: [1, 0],
+      dice: ({ totalOrders, averageTicketSize, previousPeriod: p }) => [
+        totalOrders,
+        vendido(averageTicketSize, totalOrders),
+        p.totalOrders,
+        vendido(p.averageTicketSize, p.totalOrders),
+      ],
+      sube: [1, 100, 0, 0],
       enSuDia: [...DE_COBROS, ...CRECE],
     },
     'L13 · organización, comparativo': {
       lee: r => getVenueBenchmarks(orgId, r),
-      dice: ({ averages, venues }) => [averages.orders, venues[0].metrics.orders],
-      sube: [1, 1],
+      dice: ({ averages, venues: [{ metrics }] }) => [
+        averages.orders,
+        vendido(averages.averageTicketSize, averages.orders),
+        metrics.orders,
+        vendido(metrics.averageTicketSize, metrics.orders),
+      ],
+      sube: [1, 100, 1, 100],
       enSuDia: DE_COBROS,
     },
     'L13 · organización, sucursales': {
@@ -336,8 +348,8 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     },
     'L15 · asistente del panel, cuánto vendí': {
       lee: r => SharedQueryService.getSalesForPeriod(v, r),
-      dice: ({ orderCount }) => [orderCount],
-      sube: [1],
+      dice: ({ orderCount, averageTicket }) => [orderCount, vendido(averageTicket, orderCount)],
+      sube: [1, 100],
       enSuDia: DE_COBROS,
     },
     'L16 · asistente del panel, un producto': {

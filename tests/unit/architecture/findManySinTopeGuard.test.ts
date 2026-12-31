@@ -169,7 +169,9 @@ const INVENTARIO: Record<string, number> = {
   // un `take` ofrecería como libre a quien está ocupado.
   'src/services/dashboard/appointmentStaffAssignment.service.ts': 25,
   'src/services/dashboard/areaTicket.dashboard.service.ts': 4,
-  'src/services/dashboard/assistant.dashboard.service.ts': 6,
+  // hz:57ef22f9 (6 → 7): los cobros de encargos de UN negocio en 30 días, unos pocos por encargo. Sin `take` a propósito: cortar la
+  // lista le quitaría ventas a alguien del ranking del personal, que ya lee así sus cuentas.
+  'src/services/dashboard/assistant.dashboard.service.ts': 7,
   'src/services/dashboard/attendance.dashboard.service.ts': 4,
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,

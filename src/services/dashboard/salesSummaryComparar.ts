@@ -168,6 +168,9 @@ export const CIFRAS_QUE_SE_COMPARAN = [
   'reservationDeposits',
   'reservationDepositsCount',
   'transactionCount',
+  'workOrderPayments',
+  'workOrderPaymentsCount',
+  'workOrderPaymentsApplied',
 ] as const satisfies ReadonlyArray<keyof SalesSummaryMetrics>
 
 export type CambiosDelResumen = Record<(typeof CIFRAS_QUE_SE_COMPARAN)[number], CambioDeCifra | null>

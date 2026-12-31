@@ -9,6 +9,12 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { hasPermission } from '@/services/access/access.service'
+import {
+  abonosDeEncargos,
+  ajusteDeEncargos,
+  encargosDeSucursales,
+  sumarEncargos,
+} from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -99,7 +105,7 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
           _sum: { amount: true },
           _count: { _all: true },
         }),
-        prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, currency: true }, take: ids.length }),
+        prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, currency: true, timezone: true }, take: ids.length }),
       ])
       if (venues.length !== ids.length)
         return text({
@@ -107,17 +113,26 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
           contextChanged: true,
           error: 'Cambió el conjunto de sucursales. Vuelve a consultar; no se calculó un total parcial.',
         })
+      // Un encargo es venta el día en que queda pagado; lo que entró antes va aparte.
+      const [curEncargos, prevEncargos] = await Promise.all([
+        encargosDeSucursales(venues, curStart, now),
+        encargosDeSucursales(venues, prevStart, new Date(curStart.getTime() - 1)),
+      ])
       const currencyByVenue = new Map(venues.map(v => [v.id, (v.currency || 'UNKNOWN').toUpperCase()]))
-      const summarize = (groups: typeof cur, currency?: string) => {
-        const matching = currency ? groups.filter(g => currencyByVenue.get(g.venueId) === currency) : groups
+      const summarize = (groups: typeof cur, encargos: typeof curEncargos, currency?: string) => {
+        const deLaMoneda = (g: { venueId: string }) => !currency || currencyByVenue.get(g.venueId) === currency
+        const matching = groups.filter(deLaMoneda)
+        const deEncargos = sumarEncargos(encargos.filter(deLaMoneda))
+        const ajuste = ajusteDeEncargos(deEncargos)
         return {
-          gross: round2(matching.reduce((total, g) => total + num(g._sum.amount), 0)),
-          transactions: matching.reduce((total, g) => total + g._count._all, 0),
+          gross: round2(matching.reduce((total, g) => total + num(g._sum.amount), ajuste.importe)),
+          transactions: matching.reduce((total, g) => total + g._count._all, ajuste.cobros),
+          ...abonosDeEncargos(deEncargos),
         }
       }
       const compare = (currency?: string) => {
-        const current = summarize(cur, currency),
-          previous = summarize(prev, currency)
+        const current = summarize(cur, curEncargos, currency),
+          previous = summarize(prev, prevEncargos, currency)
         const delta = round2(current.gross - previous.gross)
         return {
           current: { from: curStart.toISOString(), to: now.toISOString(), ...current },
@@ -140,8 +155,9 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
         currency: byCurrency.length === 1 ? byCurrency[0].currency : null,
         ...(byCurrency.length > 1
           ? {
-              current: { ...totals.current, gross: null },
-              previous: { ...totals.previous, gross: null },
+              // Los abonos tampoco se suman entre monedas: van en byCurrency.
+              current: { ...totals.current, gross: null, workOrderAdvances: undefined },
+              previous: { ...totals.previous, gross: null, workOrderAdvances: undefined },
               change: null,
               currencyNote:
                 'Compara los importes y porcentajes por moneda en byCurrency. No se mezclan monedas ni se convierte automáticamente.',
@@ -179,7 +195,7 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
         }),
         prisma.venue.findMany({
           where: { id: { in: entitledIds } },
-          select: { id: true, name: true, currency: true },
+          select: { id: true, name: true, currency: true, timezone: true },
           take: entitledIds.length,
         }),
       ])
@@ -190,17 +206,21 @@ export function registerTrendTools(server: McpServer, scope: McpScope) {
           contextChanged: true,
           error: 'Cambió el conjunto de sucursales. Vuelve a consultar; no se calculó un total parcial.',
         })
+      const encargos = await encargosDeSucursales(venues, start, new Date('9999-12-31')) // sólo «desde», como los cobros
       const byVenue = new Map(groups.map(g => [g.venueId, g]))
       // Build from the full scoped venue list so venues with zero sales still show (ranked last).
       const rows = venues
         .map(v => {
           const g = byVenue.get(v.id)
+          const deEncargos = sumarEncargos(encargos.filter(e => e.venueId === v.id))
+          const ajuste = ajusteDeEncargos(deEncargos)
           return {
             venueId: v.id,
             venue: v.name,
             currency: (v.currency || 'UNKNOWN').toUpperCase(),
-            gross: round2(num(g?._sum.amount ?? null)),
-            transactions: g?._count._all ?? 0,
+            gross: round2(num(g?._sum.amount ?? null) + ajuste.importe),
+            transactions: (g?._count._all ?? 0) + ajuste.cobros,
+            ...abonosDeEncargos(deEncargos),
           }
         })
         .sort((a, b) => a.currency.localeCompare(b.currency) || b.gross - a.gross || a.venueId.localeCompare(b.venueId))

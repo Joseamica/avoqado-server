@@ -24,11 +24,22 @@ import {
   type AnalyticsMethodTotal,
   type AnalyticsProcessorTips,
 } from '@/services/legacy/mergedPayments.service'
-import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
+import {
+  WHERE_CUENTA_DE_TARJETAS_PAGADA,
+  WHERE_ORDEN_DE_TARJETAS,
+  WHERE_ORDEN_SIN_TARJETAS,
+  sqlCobroNoEsSaldoDeRegaloTexto,
+} from '@/services/giftCards/giftCardMarks'
 import {
   WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
   sqlPaymentIsReservationPrepayment,
 } from '@/services/reservation/reservationPrepaymentMarks'
+import {
+  abonosDeEncargos,
+  ajusteDeEncargos,
+  encargosPorVentana,
+  sumarEncargos,
+} from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { sqlCuentaQueEsVenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { planGateMessage } from '../planGate'
 import {
@@ -129,6 +140,15 @@ export function rankTopProducts(products: BestSellingProduct[], limit = 10): Ran
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
+
+/** En `byMethod` y `byType` de `daily_sales`: la parte de la venta de un encargo que se había recibido antes. */
+const YA_RECIBIDO = 'WORK_ORDER_ADVANCES_APPLIED'
+const sinCeros = (porClave: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(porClave)
+      .map(([clave, n]) => [clave, round2(n)] as const)
+      .filter(([, n]) => n !== 0),
+  )
 
 export interface StaffRankingRow {
   name: string
@@ -488,7 +508,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       // deshacer la llegada no son dinero del día: fuera de lo cobrado, como el Resumen de ventas; lo aplicado va aparte
       // (`reservationPrepaymentsApplied`), para que la venta del día = lo cobrado + lo aplicado. c3 #4: sólo de cuentas que YA son
       // venta, con la misma bandera del panel (`sqlCuentaQueEsVenta`): una cuenta que todavía debe va a «Sin cobrar», no a ventas.
-      const [groups, cargas, dineroDeTarjetasPorComercio, anticipos] = await Promise.all([
+      const [groups, cargas, dineroDeTarjetasPorComercio, anticipos, encargos] = await Promise.all([
         prisma.payment.groupBy({
           by: ['venueId', 'method', 'type', 'merchantAccountId', 'tenderTypeId'],
           where: {
@@ -517,10 +537,15 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
             )})
             AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
           GROUP BY p."venueId"`),
+        encargosPorVentana(windows, alias =>
+          alias === 'o'
+            ? `'|'`
+            : `(CASE WHEN ${sqlCobroNoEsSaldoDeRegaloTexto('p')} THEN p.method::text ELSE 'GIFT_CARD' END) || '|' || COALESCE(p.type::text, 'UNKNOWN')`,
+        ),
       ])
       const tendersDeSaldo = await tendersDeSaldoDeRegalo(groups.map(g => g.tenderTypeId))
-      const rows = groups.map(group => ({
-        venueId: group.venueId ?? venueId,
+      const rows: Array<SalesInput & { venueId: string }> = groups.map(group => ({
+        venueId: group.venueId,
         // Lo pagado con saldo es GIFT_CARD, nunca OTHER.
         method: group.tenderTypeId && tendersDeSaldo.has(group.tenderTypeId) ? 'GIFT_CARD' : group.method,
         type: group.type,
@@ -530,6 +555,22 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         status: 'COMPLETED',
         paymentCount: group._count._all,
       }))
+      // Un encargo es venta el día en que queda pagado: sus abonos salen de su forma de pago y su tipo (el dinero del comercio no se
+      // toca), y ese día entra en su propio renglón lo que ya se había recibido, para que las formas de pago sumen la venta.
+      for (const e of encargos) {
+        const [method, type] = e.cubeta.split('|')
+        const ajuste = ajusteDeEncargos(e)
+        const abonado = e.abonos - e.abonosPropina
+        const comun = { venueId: e.venueId, status: 'COMPLETED' }
+        rows.push(
+          { ...comun, method, type, amount: -abonado, paymentCount: ajuste.cobros },
+          { ...comun, method: YA_RECIBIDO, type: YA_RECIBIDO, amount: ajuste.importe + abonado, paymentCount: 0 },
+        )
+      }
+      const resumir = (r: SalesInput[]) => {
+        const s = summarizeSales(r)
+        return encargos.length ? { ...s, gross: round2(s.gross), byMethod: sinCeros(s.byMethod), byType: sinCeros(s.byType) } : s
+      }
       const currencies = new Map(venueRows.map(v => [v.id, (v.currency || 'UNKNOWN').toUpperCase()]))
       const cargasPorMoneda = new Map<string, number>()
       for (const c of cargas) {
@@ -552,16 +593,17 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         return total
       }
       const totalsByCurrency = [...new Set(currencies.values())].sort().map(currency => {
-        const deLaMoneda = summarizeSales(rows.filter(row => currencies.get(row.venueId!) === currency))
+        const deLaMoneda = resumir(rows.filter(row => currencies.get(row.venueId) === currency))
         return {
           currency,
           ...deLaMoneda,
           byMerchantAccount: conDineroDeTarjetas(deLaMoneda.byMerchantAccount, currency),
           giftCardLoads: round2(cargasPorMoneda.get(currency) ?? 0),
           reservationPrepaymentsApplied: round2(anticiposPorMoneda.get(currency) ?? 0),
+          ...abonosDeEncargos(sumarEncargos(encargos.filter(e => currencies.get(e.venueId) === currency))),
         }
       })
-      const summary = summarizeSales(rows)
+      const summary = resumir(rows)
       summary.byMerchantAccount = conDineroDeTarjetas(summary.byMerchantAccount)
       const mixedCurrencies = totalsByCurrency.length > 1
       const window = venueId
@@ -593,6 +635,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         ...summary,
         giftCardLoads: round2([...cargasPorMoneda.values()].reduce((s, n) => s + n, 0)),
         reservationPrepaymentsApplied: round2([...anticiposPorMoneda.values()].reduce((s, n) => s + n, 0)),
+        ...(mixedCurrencies ? {} : abonosDeEncargos(sumarEncargos(encargos))),
         currency: mixedCurrencies ? null : (totalsByCurrency[0]?.currency ?? null),
         totalsByCurrency,
         ...(mixedCurrencies
