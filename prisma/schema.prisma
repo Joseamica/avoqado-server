@@ -613,6 +613,7 @@ model Venue {
   classSessions          ClassSession[]
   waitlistEntries        ReservationWaitlistEntry[]
   reservationSettings    ReservationSettings?
+  reservationDates       ReservationDateOverride[]
   // Fase 1 — avisos de aprobación de clientes pendientes de entregar
   customerApprovalOutbox CustomerApprovalOutbox[]
   // Pago por servicio — tablas de pago por clase de esta sede
@@ -16709,6 +16710,22 @@ model StaffSchedule {
   updatedAt    DateTime   @updatedAt
 
   @@index([venueId])
+}
+
+/// hz:nube0000:na2e9b25: el horario de reservas de UNA fecha del negocio («cerrado el 1 de enero», «el domingo 4 abre 10 a 14»). Le gana al
+/// día de la semana de `ReservationSettings.operatingHours`; sin fila, vale la semana. Una fila por fecha: dos personas con fechas distintas no se pisan.
+model ReservationDateOverride {
+  id          String   @id @default(cuid())
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  date        String // "YYYY-MM-DD", en la zona del negocio
+  enabled     Boolean
+  ranges      Json // [{ open: "18:00", close: "02:00" }], la misma forma que un día de `operatingHours`
+  createdById String? // Staff que lo puso por última vez
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([venueId, date])
 }
 
 model StaffScheduleException {

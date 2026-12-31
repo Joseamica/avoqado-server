@@ -102,7 +102,8 @@ import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/rese
 import { politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
-import { diaDeLaSemana, nocheDelDia } from '@/services/reservation/ratoAbierto'
+import { exigirClaseAbierta, fechasDe } from '@/services/reservation/fechasEspeciales.service'
+import { cabeEnElHorario, horarioDelDia, laSacaUnaFecha, soloLaSemana } from '@/services/reservation/ratoAbierto'
 import { mesaEnLinea, recibeMesas } from '@/services/reservation/salonDeMesas'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
@@ -135,7 +136,7 @@ type UpfrontPolicy = Exclude<(typeof UPFRONT_POLICY_VALUES)[number], 'inherit'>
  * operating hours (e.g. a 6am Pilates when operatingHours starts at 9am).
  */
 function classSessionFitsOperatingHours(startsAt: Date, endsAt: Date, operatingHours: OperatingHours, timezone: string): boolean {
-  return nocheDelDia(operatingHours, startsAt, timezone).some(rato => rato.startsAt <= startsAt && rato.endsAt >= endsAt)
+  return cabeEnElHorario(operatingHours, startsAt, endsAt, timezone)
 }
 
 /**
@@ -755,7 +756,9 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // only fails after they fill out the form. `mode` is exposed for clients
       // that want to branch (e.g. skip the doomed relay POST for wa.me venues).
       chat: { mode: chatMode, canMessage },
-      operatingHours: settings.operatingHours,
+      operatingHours: soloLaSemana(settings.operatingHours),
+      // hz:nube0000:na2e9b25: las fechas con su propio horario, que le gana al de la semana. Quien no lo conoce, sigue como antes.
+      specialDates: fechasDe(settings.operatingHours),
       // hz:7adb287b:D4: false = es el horario de fábrica, que no esconde clases: el calendario de clases no apaga días con él.
       operatingHoursSetByVenue: horarioDelDueno !== null,
       payments: settings.payments,
@@ -878,9 +881,11 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 
       // Hide sessions that fall outside the venue's CONFIGURED operating hours.
       const horario = await horarioPuestoPorElNegocio(venue.id, settings.operatingHours)
-      const sessionsInHours = horario
-        ? sessionsRaw.filter(s => classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
-        : sessionsRaw
+      const sessionsInHours = sessionsRaw.filter(
+        s =>
+          !laSacaUnaFecha(settings.operatingHours, s.startsAt, s.endsAt, tz) &&
+          (!horario || classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz)),
+      )
 
       const slots = sessionsInHours.map(session => {
         const enrolled = session.reservations.reduce((sum, r) => sum + r.partySize, 0)
@@ -931,12 +936,13 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
         const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)
         // Un día cerrado se puede tocar por la noche de ayer (hz:dfe25992:D33): de él, sólo las clases que la lista de arriba enseña.
-        const cerrado = settings.operatingHours?.[diaDeLaSemana(date!)]?.enabled === false
+        const cerrado = horarioDelDia(settings.operatingHours, date!)?.enabled === false
         const horario = cerrado ? await horarioPuestoPorElNegocio(venue.id, settings.operatingHours) : null
         return res.json({
           date,
           slots: classSlots
             .filter(s => (!earliestStart || s.startsAt >= earliestStart) && (!latestStart || s.startsAt <= latestStart))
+            .filter(s => !laSacaUnaFecha(settings.operatingHours, s.startsAt, s.endsAt, tz))
             .filter(s => !horario || classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
             .map(s => ({
               startsAt: s.startsAt,
@@ -979,7 +985,10 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
           }))
         }),
       )
-      const merged = perProduct.flat().sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
+      const merged = perProduct
+        .flat()
+        .filter(s => !laSacaUnaFecha(settings.operatingHours, new Date(s.startsAt), new Date(s.endsAt), tz))
+        .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
       return res.json({ date, slots: merged })
     }
 
@@ -2707,6 +2716,8 @@ export async function createClassReservation(
       if (session.status !== 'SCHEDULED' || session.endsAt <= new Date()) {
         throw new BadRequestError('Esta sesión de clase ya no acepta reservaciones')
       }
+
+      await exigirClaseAbierta(tx, venueId, session)
 
       // hz:79185340:D6 (Codex código r2 H3): la hora que vio la clienta, bajo el candado de la clase y antes de apartar o canjear, como
       // al cambiar de clase. Un envío repetido con su número ya se reconoció antes de llegar aquí (hz:0f02ba7c:D5).

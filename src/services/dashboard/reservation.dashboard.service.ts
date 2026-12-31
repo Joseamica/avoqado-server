@@ -81,6 +81,7 @@ import {
   shouldAutoAssign,
 } from './appointmentStaffAssignment.service'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { exigirClaseAbierta } from '@/services/reservation/fechasEspeciales.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
   exigirHorarioDelNegocio,
@@ -710,11 +711,6 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
-      if (deLaPagina && !nacePagada && !context.appointmentHoldId) {
-        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
-      }
-
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
@@ -728,7 +724,14 @@ export async function createReservation(
         esDelCliente && !noSeTopa
           ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
           : null
-      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+      const deMesa = !!negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta. Desde
+      // hz:nube0000:na2e9b25 también la app y la liga vieja: sin servicio, el fin que mandaron. La mesa tiene su propia cuenta, abajo.
+      if ((negocio || (deLaPagina && !nacePagada)) && !deMesa && !context.appointmentHoldId) {
+        const endsAt = bookedProductIds.length === 0 ? data.endsAt : finalEndsAt
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt, settings })
+      }
+      if (negocio && deMesa) {
         await lockAppointmentVenue(tx, venueId)
         if (!(await mesaEnLinea(tx, negocio, settings))) {
           throw new BadRequestError(
@@ -3602,6 +3605,7 @@ export async function rescheduleClassReservation(args: {
           endsAt: newSession.endsAt,
         })
         if (bloqueo) throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
+        await exigirClaseAbierta(tx, venueId, newSession)
         const settings = await getReservationSettings(venueId, tx)
         enforceBookingWindow(newSession.startsAt, settings.scheduling)
         capacidad = Math.floor(

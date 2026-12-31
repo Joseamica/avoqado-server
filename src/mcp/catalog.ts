@@ -99,6 +99,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   configure_service_courses: 'write',
   configure_referral: 'write',
   configure_reservations: 'write',
+  reservation_special_dates: 'read', // hz:nube0000:na2e9b25: sólo modo libre
+  set_reservation_special_dates: 'write',
   configure_wallet_card: 'write',
   confirm_catalog_import: 'write',
   confirm_catalog_publication: 'write',
