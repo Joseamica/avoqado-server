@@ -97,8 +97,10 @@ export const localDateStringSchema = z
 
 // hz:nube0000:na2e9b25: el horario de una sola fecha, o de `from` a `to`.
 const deFechaAFecha = z.object({ from: localDateStringSchema, to: localDateStringSchema.optional() })
-export const removeSpecialDatesQuerySchema = deFechaAFecha
-export const specialDatesBodySchema = deFechaAFecha.extend(dayScheduleSchema.shape)
+/** La `outside.version` que vio quien confirma: si ya cambió, 409 `OUTSIDE_CHANGED` y no se guarda. */
+const loQueVio = { version: z.string().max(64).optional() }
+export const removeSpecialDatesQuerySchema = deFechaAFecha.extend(loQueVio)
+export const specialDatesBodySchema = deFechaAFecha.extend(dayScheduleSchema.shape).extend(loQueVio)
 /** Con `remove`, lo que pasaría al quitarlas: ese día vuelve a su horario de la semana. */
 export const specialDatesPreviewBodySchema = deFechaAFecha.extend({
   remove: z.boolean().optional(),

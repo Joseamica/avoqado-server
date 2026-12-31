@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -34,10 +35,15 @@ export interface ReservaFuera {
   service: string | null
 }
 
+interface Fuera {
+  total: number
+  reservations: ReservaFuera[]
+}
+
 export interface FechasGuardadas {
   specialDates: FechaEspecial[]
   /** Las reservas activas que no caben en el horario que resulta. No se cancelan ni se mueven: alguien les tiene que avisar. */
-  outside: { total: number; reservations: ReservaFuera[] }
+  outside: Fuera & { version: string }
 }
 
 /** Para las apps: `operatingHours` sigue siendo la semana y las fechas van aparte. */
@@ -64,6 +70,9 @@ export async function verFechasEspeciales(venueId: string): Promise<{ specialDat
 /**
  * Pone (`horario`) o quita (`horario: null`) el horario de cada fecha de `from` a `to`. Con `soloVer` no guarda nada: contesta lo mismo que
  * contestaría al guardar. Repetir el mismo guardado deja lo mismo y contesta el mismo número.
+ *
+ * `version` es la `outside.version` que vio quien confirma: si desde entonces cambió quién queda fuera, no se guarda y lo tiene que ver otra vez.
+ * Así nadie se queda con su cita en un día cerrado sin que el dueño lo haya visto, y no depende de que le llegue la respuesta de guardar.
  */
 export async function ponerFechasEspeciales(a: {
   venueId: string
@@ -71,9 +80,10 @@ export async function ponerFechasEspeciales(a: {
   to?: string
   horario: DaySchedule | null
   soloVer?: boolean
+  version?: string
   staffId?: string
 }): Promise<FechasGuardadas> {
-  const { venueId, from, horario, soloVer = false, staffId } = a
+  const { venueId, from, horario, soloVer = false, version, staffId } = a
   const to = a.to ?? from
   if (to < from) throw new BadRequestError('La fecha final debe ser igual o posterior a la inicial')
   const fechas: string[] = []
@@ -117,7 +127,14 @@ export async function ponerFechasEspeciales(a: {
         await tx.reservationDateOverride.deleteMany({ where: { venueId, date: { gte: from, lte: to } } })
       }
     }
-    const outside = await reservasFuera(tx, { venueId, from, to, antes, despues, timezone, conMesas: recibeMesas(type), scheduling })
+    const fuera = await reservasFuera(tx, { venueId, from, to, antes, despues, timezone, conMesas: recibeMesas(type), scheduling })
+    const outside = { ...fuera, version: versionDe(fuera) }
+    if (!soloVer && version && version !== outside.version) {
+      throw new ConflictError(
+        'Mientras lo revisabas cambió una reserva de esos días. Mira quién queda fuera y confírmalo otra vez.',
+        'OUTSIDE_CHANGED',
+      )
+    }
     return { specialDates, outside }
   })
 
@@ -133,6 +150,13 @@ export async function ponerFechasEspeciales(a: {
   }
   return resultado
 }
+
+/** Quiénes son y a qué hora: cambia si alguien reserva, cancela o se mueve. */
+const versionDe = ({ total, reservations }: Fuera) =>
+  createHash('sha256')
+    .update(JSON.stringify([total, reservations.map(r => [r.id, r.startsAt])]))
+    .digest('hex')
+    .slice(0, 16)
 
 /**
  * Las reservas activas que EMPIEZAN de las 0:00 de `from` a las 4:00 del día que sigue a `to` (o hasta donde cierre esa noche, si cierra
@@ -150,7 +174,7 @@ async function reservasFuera(
     conMesas: boolean
     scheduling: { tableDurationMin: number | null }
   },
-): Promise<FechasGuardadas['outside']> {
+): Promise<Fuera> {
   const { venueId, from, to, antes, despues, timezone } = a
   const desde = fromZonedTime(`${from}T00:00:00`, timezone)
   const corte = fromZonedTime(`${otroDia(to, 1)}T0${HORA_DE_CORTE}:00:00`, timezone)

@@ -850,9 +850,11 @@ export async function previewSpecialDates(req: Request, res: Response, next: Nex
 /** PUT /venues/:venueId/reservations/special-dates — cierra esos días o les pone su propio horario. */
 export async function setSpecialDates(req: Request, res: Response, next: NextFunction) {
   try {
-    const { from, to, enabled, ranges } = req.body
+    const { from, to, enabled, ranges, version } = req.body
     const { userId } = (req as any).authContext
-    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: { enabled, ranges }, staffId: userId }))
+    res.json(
+      await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: { enabled, ranges }, version, staffId: userId }),
+    )
   } catch (error) {
     next(error)
   }
@@ -861,9 +863,9 @@ export async function setSpecialDates(req: Request, res: Response, next: NextFun
 /** DELETE /venues/:venueId/reservations/special-dates?from=&to= — esos días vuelven a su horario de la semana. */
 export async function removeSpecialDates(req: Request, res: Response, next: NextFunction) {
   try {
-    const { from, to } = req.query as { from: string; to?: string }
+    const { from, to, version } = req.query as { from: string; to?: string; version?: string }
     const { userId } = (req as any).authContext
-    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: null, staffId: userId }))
+    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: null, version, staffId: userId }))
   } catch (error) {
     next(error)
   }

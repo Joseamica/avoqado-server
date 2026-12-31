@@ -2071,7 +2071,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           data: { from, to: to ?? from, action, ranges },
         })
         // El total es el exacto; por nombre, las primeras 50 (las demás se leen con `reservations`).
-        return text({ ok: true, specialDates, outside: { ...outside, reservations: outside.reservations.slice(0, 50) } })
+        return text({ ok: true, specialDates, outside: { total: outside.total, reservations: outside.reservations.slice(0, 50) } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

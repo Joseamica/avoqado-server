@@ -306,6 +306,7 @@ describe('las reservas que quedan fuera', () => {
     expect(hecho).toEqual(vista)
     expect(hecho.outside).toEqual({
       total: 1,
+      version: expect.any(String),
       reservations: [
         {
           id: tarde.id,
@@ -333,6 +334,33 @@ describe('las reservas que quedan fuera', () => {
     await ponerSemana(semana(CERRADO, { friday: abre(['22:00', '06:00']) }))
     await apuntar(sabado, '05:00')
     expect(await fuera(viernes, CERRADO)).toEqual([`${dia(sabado)} 05:00`])
+  })
+
+  it('🔴 si mientras lo revisaba reservó alguien más, no se guarda: el dueño siempre vio a quién deja fuera', async () => {
+    await apuntar(viernes, '11:00')
+    const vio = (await poner(viernes, CERRADO, { soloVer: true })).outside
+    await apuntar(viernes, '12:00')
+    await expect(poner(viernes, CERRADO, { version: vio.version })).rejects.toMatchObject({ statusCode: 409, code: 'OUTSIDE_CHANGED' })
+    expect(await prisma.reservationDateOverride.count({ where: { venueId } })).toBe(0)
+
+    const ahora = (await poner(viernes, CERRADO, { soloVer: true })).outside
+    expect(ahora.total).toBe(2)
+    expect((await poner(viernes, CERRADO, { version: ahora.version })).outside).toEqual(ahora)
+
+    // Quitar, igual: el domingo abría sólo por su fecha, hasta las 6:00 del lunes.
+    await poner(domingo, abre(['20:00', '06:00']))
+    const alQuitar = (await poner(domingo, null, { soloVer: true })).outside
+    expect(alQuitar.total).toBe(0)
+    await apuntar(otroDia(domingo, 1), '05:00', { duration: 30 })
+    await expect(poner(domingo, null, { version: alQuitar.version })).rejects.toMatchObject({ code: 'OUTSIDE_CHANGED' })
+    expect((await verFechasEspeciales(venueId)).specialDates.map(f => f.date)).toContain(domingo)
+  })
+
+  it('la que movieron de hora también cuenta como cambio', async () => {
+    const cita = await apuntar(viernes, '11:00')
+    const { version } = (await poner(viernes, CERRADO, { soloVer: true })).outside
+    await prisma.reservation.update({ where: { id: cita.id }, data: { startsAt: en(viernes, '12:00'), endsAt: en(viernes, '13:00') } })
+    await expect(poner(viernes, CERRADO, { version })).rejects.toMatchObject({ code: 'OUTSIDE_CHANGED' })
   })
 
   it('de una fecha a otra, cada reserva una sola vez', async () => {
@@ -442,6 +470,21 @@ describe('dos cosas a la vez', () => {
       ]) {
         const [entro, { outside }] = await Promise.all([entra(), poner(viernes, CERRADO)])
         expect({ entro, contadas: outside.total }).toEqual({ entro, contadas: entro ? 1 : 0 })
+        await prisma.reservation.deleteMany({ where: { venueId } })
+        await prisma.reservationDateOverride.deleteMany({ where: { venueId } })
+        // Desde el panel, que manda lo que el dueño vio (nadie): o ella no entra, o él no guarda sin verla.
+        const { version } = (await poner(viernes, CERRADO, { soloVer: true })).outside
+        const [reservo, guardo] = await Promise.all([
+          entra(),
+          poner(viernes, CERRADO, { version }).then(
+            () => true,
+            e => {
+              expect(e).toMatchObject({ code: 'OUTSIDE_CHANGED' })
+              return false
+            },
+          ),
+        ])
+        expect(reservo).toBe(!guardo)
         await prisma.reservation.deleteMany({ where: { venueId } })
         await prisma.reservationDateOverride.deleteMany({ where: { venueId } })
       }
