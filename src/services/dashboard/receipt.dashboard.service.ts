@@ -300,8 +300,11 @@ export async function generateAndStoreReceipt(
   return digitalReceipt
 }
 
-// Function to send the receipt via email
-export async function sendReceiptByEmail(receiptId: string): Promise<DigitalReceipt> {
+/**
+ * Manda el recibo a `para`, el correo de ESTA petición. Nunca al `recipientEmail` guardado: el recibo es uno por cobro y otro aparato
+ * pudo cambiárselo en ese mismo segundo (hz:20bf198f:D15).
+ */
+export async function sendReceiptByEmail(receiptId: string, para: string): Promise<DigitalReceipt> {
   const receipt = await prisma.digitalReceipt.findUnique({
     where: { id: receiptId },
     include: { payment: true },
@@ -311,7 +314,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     throw new BadRequestError('Receipt not found')
   }
 
-  if (!receipt.recipientEmail) {
+  if (!para) {
     throw new BadRequestError('No recipient email provided')
   }
 
@@ -343,7 +346,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     const totales = totalesConLaCopia(congelados ?? ticketTotalsSinDesglose({ amount: 0, tipAmount: 0 }), dataSnapshot)
 
     // Send actual email using the email service with full receipt data
-    const emailSent = await emailService.sendReceiptEmail(receipt.recipientEmail, {
+    const emailSent = await emailService.sendReceiptEmail(para, {
       // Venue info
       venueName: venue.name || 'Sucursal',
       venueLogoUrl: venue.logo || undefined,
@@ -389,7 +392,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       throw new Error('Email service failed to send receipt')
     }
 
-    logger.info(`Receipt email sent successfully to ${receipt.recipientEmail}`, {
+    logger.info(`Receipt email sent successfully to ${para}`, {
       receiptId: receipt.id,
       accessKey: receipt.accessKey,
       venueName: venue.name,
@@ -401,6 +404,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       data: {
         status: ReceiptStatus.SENT,
         sentAt: new Date(),
+        recipientEmail: para, // a quién salió de verdad el último
       },
     })
   } catch (error) {

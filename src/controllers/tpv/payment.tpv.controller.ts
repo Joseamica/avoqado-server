@@ -338,7 +338,7 @@ export async function sendPaymentReceipt(req: Request, res: Response, next: Next
     const receipt = await receiptDashboardService.generateAndStoreReceipt(paymentId, recipientEmail)
 
     // Se espera a que salga (como el panel y la tablet): la terminal enseña «✓ Ticket enviado» con este 200 (hz:828283a6:D10).
-    await receiptDashboardService.sendReceiptByEmail(receipt.id)
+    await receiptDashboardService.sendReceiptByEmail(receipt.id, recipientEmail)
 
     // Send success response
     res.status(200).json({

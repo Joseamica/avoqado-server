@@ -146,7 +146,7 @@ async function correoDe(receiptId: string) {
   await prisma.digitalReceipt.update({ where: { id: receiptId }, data: { recipientEmail: 'cliente@example.test' } })
   const espia = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
   try {
-    await sendReceiptByEmail(receiptId)
+    await sendReceiptByEmail(receiptId, 'cliente@correo.mx')
     const [{ html, text }] = espia.mock.calls.at(-1)! as [{ html: string; text: string }]
     return { html, text }
   } finally {

@@ -143,7 +143,7 @@ export async function sendPaymentReceipt(
     const receipt = await receiptDashboardService.generateAndStoreReceipt(venueId, paymentId, recipientEmail)
 
     // Se espera el envío: el panel dice «Ticket enviado» con este 201, igual que la tablet (hz:828283a6:D6).
-    const enviado = await receiptDashboardService.sendReceiptByEmail(receipt.id)
+    const enviado = await receiptDashboardService.sendReceiptByEmail(receipt.id, recipientEmail)
 
     res.status(201).json({
       message: 'Receipt created successfully',
