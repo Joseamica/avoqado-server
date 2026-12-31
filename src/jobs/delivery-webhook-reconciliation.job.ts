@@ -568,14 +568,8 @@ export class DeliveryWebhookReconciliationJob {
       // NO lanza: reporta el desenlace. Traducirlo es lo que decide reintento vs. rendición.
       const r = await processUberEvent(event.id)
 
-      if (
-        r.outcome === 'PROCESSED' ||
-        r.outcome === 'ALREADY_DONE' ||
-        r.outcome === 'NOT_AN_ORDER' ||
-        r.outcome === 'RECONCILED' ||
-        r.outcome === 'STORE_STATE'
-      )
-        return true
+      // Todo lo demás ya terminó (y el procesador lo dejó PROCESSED): una lista de éxitos se quedaba corta y reportaba fallos falsos.
+      if (r.outcome !== 'FAILED' && r.outcome !== 'ORPHANED') return true
 
       // Sin vínculo no hay a quién ingerirle: el procesador ya lo dejó visible y no hay
       // nada que reintentar. (En la práctica el guard de `channelLink` del llamador lo

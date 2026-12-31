@@ -632,6 +632,16 @@ describe('DeliveryWebhookReconciliationJob', () => {
       expect(mockedUpdate).not.toHaveBeenCalled()
     })
 
+    it.each(['RELEASED', 'SCHEDULED', 'CANCELLED', 'MENU_SENT', 'REPORT'])('%s también es un final: ni backoff ni error', async outcome => {
+      mockedFindMany.mockResolvedValueOnce([eventoUber({ eventType: 'orders.release' })]).mockResolvedValueOnce([])
+      mockedProcessUber.mockResolvedValueOnce({ outcome, orderId: 'ord_u' })
+
+      const result = await new DeliveryWebhookReconciliationJob().runOnce()
+
+      expect(result.reprocessed).toBe(1)
+      expect(mockedUpdate).not.toHaveBeenCalled()
+    })
+
     it('🔴 pedido que Uber YA CANCELÓ: es terminal, no se reintenta más', async () => {
       // Medido el 2026-08-20: pasado el plazo Uber responde "The order is no longer active".
       // Reintentar no lo resucita — sólo ocuparía un lugar del lote cada 2 minutos.
