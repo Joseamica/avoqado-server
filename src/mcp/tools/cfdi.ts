@@ -1,3 +1,4 @@
+import { paginaDelContador, resumirPorForma, type VentaDelMes } from '@/services/fiscal/archivoDelContador.service'
 import { DONDE_TIMBRE_EN_DUDA, textoDeTimbreEnDuda, timbreEnDuda } from '../../services/fiscal/timbreEnDuda'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -128,6 +129,8 @@ export function argsDeConfirmacion(args: Record<string, unknown>, extra: Record<
 /** Sólo para las que atan la huella de la vista previa y no hacen nada si cambió (`emit_refund_credit_note`, `confirm_order_price_contract`). */
 export const INSTRUCCION_DE_CONFIRMACION =
   'Para ejecutar, llama otra vez con los confirmationArgs TAL CUAL (traen confirm:true y la huella de esta vista previa) junto con el confirmationToken. Si algo cambia antes, no se hace nada y se pide otra vista previa. No le muestres al usuario el confirmationToken ni los confirmationArgs: son internos.'
+/** Lo que `month_sales_for_accountant` suma en una llamada (30 páginas); con más, el Excel. */
+const MAX_VENTAS_DEL_CONTADOR = 3000
 const SU_CORREO_NO_SE_VE = 'el correo que se registró al facturar (tu puesto no puede verlo)'
 
 /** OF-1 (T9 N-2): las que no llevan huella (`send_cfdi_email`, `emit_global_invoice`) prometen sólo lo que hace el token del catálogo. */
@@ -1340,6 +1343,106 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           // Ola final de C1: true ⇒ la factura global de Avoqado está APAGADA para este RFC (ningún comercio suyo en la global y el
           // interruptor de las ventas fuera de la terminal apagado): lo que no entró es por eso, no un error.
           globalApagada: r.globalApagada,
+        })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  // ─── Las ventas del mes para el contador que hace la global por fuera (hz:eebc2dd4:D1) ───────
+  server.tool(
+    'month_sales_for_accountant',
+    'What an outside accountant needs to issue the monthly global invoice themselves (público en general) for ONE RFC: by SAT payment form (01 cash, 04 credit card, 28 debit card, 03 transfer…), how much was collected, how much is already invoiced, how much is LEFT TO INVOICE split by VAT rate (16 %, 8 %, 0 %, exempt) and how much needs a person to check it, with the reason for up to 20 of those sales. Collected = invoiced + left + to check, without tips. Same rules as the Avoqado global invoice (a sale belongs to the month of its last payment; a split payment counts whole in the form with the most money), but it ignores the «Incluir en global» switches, because here the accountant issues it. Fully refunded sales (`devueltas`) and gift cards sold (`tarjetasDeRegalo`, invoiced when used) are apart and not in those totals; `cobradoPorAdelantadoMxn` = class packs and booking deposits paid online, not sales yet, for the whole venue. When the Avoqado global invoice is ON for this RFC, the sales it will stamp come as to-check: the accountant must not invoice them too. `mesEnCurso: true` = the month has not ended, so later sales are missing. A month with more than 3,000 sales is not summed here (`demasiadasVentas`): send them to the Excel. The Excel with every sale, its ticket and the products is in Facturación › Configuración › Factura global › «Descargar para mi contador». Read-only: it stamps nothing.',
+    {
+      venueId: z.string().describe('The venue (must be in your scope)'),
+      emisorId: z.string().optional().describe('The issuing RFC; omit it when the venue has only one'),
+      month: z
+        .string()
+        .regex(/^20[2-9]\d-(0[1-9]|1[0-2])$/)
+        .describe('YYYY-MM'),
+    },
+    async ({ venueId, emisorId, month }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('cfdi:view', venueId)
+      const entitled = await venuesWithFeatureAccess([venueId], 'CFDI')
+      if (!entitled.has(venueId))
+        return text({ ok: false, planRequired: true, feature: 'CFDI', error: 'CFDI (facturación) no está activo en este local.' })
+      const emisores = await prisma.fiscalEmisor.findMany({
+        where: { venueId, ...(emisorId ? { id: emisorId } : {}) },
+        select: { id: true, rfc: true, legalName: true },
+        orderBy: { id: 'asc' },
+        take: 20,
+      })
+      if (!emisores.length)
+        return text({ ok: false, error: emisorId ? 'No encontré ese RFC emisor en este local.' : 'Este local no tiene RFC emisor.' })
+      if (emisores.length > 1)
+        return text({
+          ok: false,
+          needsInput: true,
+          field: 'emisorId',
+          question: '¿De cuál RFC?',
+          opciones: emisores.map(e => ({ emisorId: e.id, rfc: e.rfc, nombre: e.legalName })),
+        })
+      try {
+        const now = new Date()
+        const ventas: VentaDelMes[] = []
+        const primera = await paginaDelContador({ venueId, emisorId: emisores[0].id, mes: month, now })
+        if ((primera.total ?? 0) > MAX_VENTAS_DEL_CONTADOR)
+          return text({
+            ok: false,
+            demasiadasVentas: primera.total,
+            error:
+              'Ese mes tiene demasiadas ventas para sumarlas aquí. Baja el Excel en Facturación › Configuración › Factura global › «Descargar para mi contador».',
+          })
+        let pagina = primera
+        ventas.push(...pagina.ventas)
+        while (pagina.siguiente) {
+          pagina = await paginaDelContador({
+            venueId,
+            emisorId: emisores[0].id,
+            mes: month,
+            now,
+            corte: pagina.corte,
+            cursor: pagina.siguiente,
+          })
+          ventas.push(...pagina.ventas)
+        }
+        const { resumen, devueltas, tarjetasDeRegalo } = resumirPorForma(ventas)
+        const porRevisar = ventas.filter(v => v.estado === 'REVISAR')
+        return text({
+          ok: true,
+          mes: month,
+          rfc: pagina.rfc,
+          variosRfc: pagina.variosRfc,
+          mesEnCurso: now < new Date(pagina.hasta),
+          porFormaDePago: resumen.map(r => ({
+            formaSat: r.forma,
+            ventas: r.ventas,
+            ventasSinFactura: r.faltan,
+            cobradoMxn: r.cobradoCents / 100,
+            facturadoMxn: r.facturadoCents / 100,
+            faltaFacturarMxn: r.faltaCents / 100,
+            porRevisarMxn: r.revisarCents / 100,
+            iva: Object.fromEntries(
+              Object.entries(r.iva).map(([t, i]) => [
+                t,
+                { baseMxn: i.baseCents / 100, ivaMxn: i.ivaCents / 100, totalMxn: i.totalCents / 100 },
+              ]),
+            ),
+          })),
+          devueltas: { ventas: devueltas.ventas, mxn: devueltas.cents / 100 },
+          tarjetasDeRegalo: { ventas: tarjetasDeRegalo.ventas, mxn: tarjetasDeRegalo.cents / 100 },
+          cobradoPorAdelantadoMxn: {
+            paquetes: (primera.porAdelantado?.paquetesCents ?? 0) / 100,
+            depositos: (primera.porAdelantado?.depositosCents ?? 0) / 100,
+          },
+          porRevisar: {
+            total: porRevisar.length,
+            primeras: porRevisar
+              .slice(0, 20)
+              .map(v => ({ orderNumber: v.folio, ticket: v.folio.slice(-6), cobradoMxn: v.cobradoCents / 100, motivo: v.motivo })),
+          },
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })

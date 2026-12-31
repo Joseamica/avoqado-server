@@ -3,6 +3,7 @@ import {
   MOTIVOS_DEL_CONTADOR,
   productosDeLosTickets,
   resumirPorForma,
+  tocaElMes,
   type FacturaDelMes,
   type LoQueSeSabe,
   type VentaDelMes,
@@ -19,6 +20,7 @@ const factura = (x: Partial<FacturaDelMes> = {}): FacturaDelMes => ({
   serie: 'A',
   folio: '7',
   uuid: 'uuid-1',
+  fiscalEmisorId: 'e1',
   ...x,
 })
 const ticket = (porTratamiento: Record<string, number>, conceptosReales: unknown[] | null = null) =>
@@ -90,6 +92,26 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
     expect(clasificarVenta(venta({ pertenencia: 'DOS_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.DOS_RFC })
   })
 
+  it('con varios RFC, la que facturó el otro no sale facturada en éste', () => {
+    expect(clasificarVenta(venta({ soloEmisor: 'e1', individuales: [factura()] })).estado).toBe('FACTURADA')
+    for (const x of [{ individuales: [factura()] }, { globales: [factura()] }])
+      expect(clasificarVenta(venta({ soloEmisor: 'e2', ...x }))).toMatchObject({ motivo: MOTIVOS_DEL_CONTADOR.LA_FACTURO_OTRO_RFC })
+  })
+
+  it('la que Avoqado va a timbrar en su global no se le da al contador, tampoco devuelta en parte; la de 8 % sí (la global no la toma)', () => {
+    const motivo = MOTIVOS_DEL_CONTADOR.VA_A_LA_GLOBAL
+    expect(clasificarVenta(venta({ vaALaGlobal: true }))).toMatchObject({ estado: 'REVISAR', motivo })
+    expect(clasificarVenta(venta({ vaALaGlobal: true, devueltoCents: 100 }))).toMatchObject({ estado: 'REVISAR', motivo })
+    expect(clasificarVenta(venta({ vaALaGlobal: true, ticket: ticket({ IVA_8: 11600 }) })).estado).toBe('FALTA')
+  })
+
+  it('la venta de una tarjeta de regalo va aparte: se factura al usarse', () => {
+    expect(clasificarVenta(venta({ ticket: { ok: false, motivo: 'TARJETA_DE_REGALO', detalle: 'x' } }))).toEqual({
+      estado: 'TARJETA_DE_REGALO',
+      iva: [],
+    })
+  })
+
   it('lo que la global no puede comprobar se revisa con su razón', () => {
     expect(clasificarVenta(venta({ ticket: { ok: false, motivo: 'NO_CUADRA', detalle: 'No cuadra.' } }))).toEqual({
       estado: 'REVISAR',
@@ -111,7 +133,8 @@ describe('El archivo del contador: sumas', () => {
   })
 
   it('por forma: cobrado = facturado + falta + por revisar; las devueltas van aparte', () => {
-    const { resumen, devueltas } = resumirPorForma([
+    const { resumen, devueltas, tarjetasDeRegalo } = resumirPorForma([
+      v({ forma: '01', cobradoCents: 50000, estado: 'TARJETA_DE_REGALO' }),
       v({ forma: '04', cobradoCents: 5000, estado: 'FACTURADA' }),
       v({
         forma: '01',
@@ -137,6 +160,7 @@ describe('El archivo del contador: sumas', () => {
     })
     for (const r of resumen) expect(r.facturadoCents + r.faltaCents + r.revisarCents).toBe(r.cobradoCents)
     expect(devueltas).toEqual({ ventas: 1, cents: 999 })
+    expect(tarjetasDeRegalo).toEqual({ ventas: 1, cents: 50000 })
   })
 
   it('los productos suman lo que falta en cada tasa, con el redondeo y el importe libre sin nombre', () => {
@@ -187,6 +211,20 @@ describe('El archivo del contador: piezas de la global', () => {
       zona: 'America/Mexico_City',
     })
     expect(mesDeCalendario('2026-12', 'America/Tijuana').periodEnd).toEqual(new Date('2027-01-01T08:00:00Z'))
+  })
+
+  it.each([
+    ['mensual de ese mes', { periodicidad: '04', meses: '10', anio: 2026 }, true],
+    ['mensual de otro mes', { periodicidad: '04', meses: '09', anio: 2026 }, false],
+    ['bimestral que lo trae', { periodicidad: '05', meses: '17', anio: 2026 }, true],
+    ['semanal que empezó el mes anterior', { periodicidad: '02', meses: '09', anio: 2026 }, true],
+    ['semanal de dos meses antes', { periodicidad: '02', meses: '08', anio: 2026 }, false],
+    ['diaria del mes anterior', { periodicidad: '01', meses: '09', anio: 2026 }, false],
+    ['diaria de ese mes', { periodicidad: '01', meses: '10', anio: 2026 }, true],
+    ['sin periodo legible', null, true],
+  ])('una global sin registro de sus ventas, %s', (_, globalPeriod, toca) => {
+    const { periodStart, periodEnd } = mesDeCalendario('2026-10', 'America/Mexico_City')
+    expect(tocaElMes({ entrada: null, globalPeriod, idempotencyKey: null }, '2026-10', periodStart, periodEnd)).toBe(toca)
   })
 
   it('el 8 % sólo pasa con `conOcho`: la global de Avoqado lo sigue dejando fuera', () => {
