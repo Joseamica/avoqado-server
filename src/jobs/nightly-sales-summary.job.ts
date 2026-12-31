@@ -548,7 +548,8 @@ export async function getCategoryBreakdown(
   endDate: Date,
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
   const categories = await repartirPorCategoria(prisma, {
-    nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    // A work order's lines have no product: they read as what they are, not as an uncategorized product.
+    nombre: Prisma.sql`COALESCE(c.name, CASE WHEN cu.de_encargo THEN ${NOMBRE_DEL_CANAL.WORK_ORDERS} ELSE 'Sin categorizar' END)`,
     // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled, which is when the order went down.
     // `removedAt` alone comes earlier, and stays if the adjustment waits for a person: the order still charges the line and its money
     // would land on the other categories. NO_DELTA is also a removal that never happened (the app closed the order with the product
@@ -569,6 +570,7 @@ export async function getCategoryBreakdown(
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
+        o."workOrderId" IS NOT NULL AS de_encargo,
         CASE WHEN EXISTS (SELECT 1 FROM "OrderItem" r WHERE r."orderId" = o.id AND r."removedAt" IS NOT NULL) THEN o.subtotal ELSE 0 END AS vendido,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
@@ -653,6 +655,12 @@ async function warnOnClampedOrders(venueId: string, startDate: Date, endDate: Da
 }
 
 /**
+ * Where an order came from, for its sales AND its refunds: with two rules, money returned on a work order would lower another source. A
+ * work order wins over the source its account was written with, like in «Ventas por canal».
+ */
+const SQL_ORIGEN = Prisma.sql`CASE WHEN o."workOrderId" IS NOT NULL THEN 'WORK_ORDERS' ELSE COALESCE(o.source::text, 'TPV') END`
+
+/**
  * Get order sources breakdown (POS, QR, etc.). `timezone` is the venue's: it decides which day a down payment and its sale fall on.
  */
 export async function getOrderSourcesBreakdown(
@@ -663,7 +671,7 @@ export async function getOrderSourcesBreakdown(
 ): Promise<Array<{ source: string; orders: number; netSales: number; avgOrder: number }>> {
   const result = await prisma.$queryRaw<Array<{ source: string; orders: number; net_sales: number }>>`
     SELECT
-      COALESCE(o.source, 'TPV') as source,
+      ${SQL_ORIGEN} as source,
       COUNT(*)::int as orders,
       -- Same defect as getCategoryBreakdown above, same email, same "netSales"
       -- label: this summed Order.subtotal, which is GROSS of every giveaway.
@@ -697,7 +705,7 @@ export async function getOrderSourcesBreakdown(
       -- D6 (21-nov-2026, Codex r1 #10): the SAME accounts as the headline — collected, not a draft/cancelled/deleted, not a
       -- gift-card sale. It used to count drafts, deleted accounts, open tables and gift-card sales the headline leaves out.
       AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
-    GROUP BY o.source
+    GROUP BY 1
     ORDER BY net_sales DESC
   `
 
@@ -711,7 +719,7 @@ export async function getOrderSourcesBreakdown(
   // A refund whose order was sold before the window still lands in its channel, even with 0 orders today.
   const refundsBySource = await prisma.$queryRaw<Array<{ source: string; refunds: unknown }>>`
     SELECT
-      COALESCE(o.source::text, 'TPV') as source,
+      ${SQL_ORIGEN} as source,
       -- Refund rows are negative; −SUM keeps Σ groups = |Σ all| like the summary.
       -- D6 (Codex r1 #2): minus what only returned a down payment, owed again (reopenedAmount), like the headline.
       -- hz:89d0c1e8:D2: and minus what only returned money charged twice, like the headline.
@@ -731,7 +739,7 @@ export async function getOrderSourcesBreakdown(
       -- Encargos: a down payment returned before its account is a sale is not a sales refund, like the headline.
       AND NOT ${Prisma.raw(sqlAdelantado('p', 'o', timezone))}
       AND ${sqlOrdenSinTarjetas('o.id')}
-    GROUP BY COALESCE(o.source::text, 'TPV')
+    GROUP BY 1
   `
 
   // The clamp above may have silently zeroed a damaged order. Name them.
@@ -778,6 +786,7 @@ function formatOrderSource(source: string | null): string {
     PHONE: NOMBRE_DEL_CANAL.PHONE,
     PAYMENT_LINK: NOMBRE_DEL_CANAL.PAYMENT_LINK,
     DASHBOARD_MANUAL: NOMBRE_DEL_CANAL.DASHBOARD,
+    WORK_ORDERS: NOMBRE_DEL_CANAL.WORK_ORDERS,
     UBER_EATS: NOMBRE_DEL_CANAL.UBER_EATS,
     RAPPI: NOMBRE_DEL_CANAL.RAPPI,
     DIDI_FOOD: NOMBRE_DEL_CANAL.DIDI_FOOD,
