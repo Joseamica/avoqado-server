@@ -1169,7 +1169,7 @@
       ]
     },
     "dashboard/facturas/autofactura-con-qr-sin-terminal": {
-      "sha256": "156d799d41faf5499b218a712376eca5ce8316dfdcf0a437779f97a1a8783d5f",
+      "sha256": "e25502cd154343a961c112480c74e670bb1599fba3d4572d9c2d08561061d42e",
       "requiredPermissions": [
         "cfdi:configure"
       ],
@@ -1183,6 +1183,14 @@
         "cfdi:issue",
         "cfdi:configure",
         "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/facturas/factura-global-de-lo-que-nadie-facturo": {
+      "sha256": "f74e7812b961d584b21a46c278dd056d906adaa6dbca0bb03aab3b1a1abf6924",
+      "requiredPermissions": [
+        "cfdi:configure"
       ],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
@@ -2074,7 +2082,7 @@
       ]
     },
     "general/facturacion-y-contabilidad": {
-      "sha256": "60e444f17b0530842e467ba967f862502dd38cc5493d628eb429c6f4054c8c5a",
+      "sha256": "0566cc4f656caf08237aad0e60f69c1c10cd1349efcf8cc114a3a6463eb701da",
       "requiredPermissions": [],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"

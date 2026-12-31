@@ -219,7 +219,6 @@
     "dashboard accion:ruta:venue/bancos/transferencias/enviar-traspaso: sin página",
     "dashboard accion:ruta:venue/cfdi/configuracion/agregar-comercio: sin página",
     "dashboard accion:ruta:venue/cfdi/configuracion/crear-emisor: sin página",
-    "dashboard accion:ruta:venue/cfdi/configuracion/generar-factura-global: sin página",
     "dashboard accion:ruta:venue/cfdi/configuracion/poner-logo: sin página",
     "dashboard accion:ruta:venue/cfdi/configuracion/subir-csd: sin página",
     "dashboard accion:ruta:venue/cfdi/emitir-complementaria: sin página",
