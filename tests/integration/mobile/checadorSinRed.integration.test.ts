@@ -23,6 +23,7 @@ import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, limiteDelTurno, notas
 import * as salidaOlvidada from '@/services/shared/salidaOlvidada'
 import { sinRegreso } from '@/services/shared/toquesDeDescanso'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
+import * as checadaDeCampo from '@/services/tpv/campo/checadaDeCampo.service'
 import { checarCoachEnKiosco } from '@/services/mobile/kioskCoachClock.service'
 import { clockIn as entrarEnElPos } from '@/services/mobile/time-entry.mobile.service'
 import { clockIn as entrarEnLaPax, clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
@@ -933,6 +934,17 @@ describe('iniciar un descanso sin internet', () => {
     expect(await dicho(...deLaManana)).toEqual(['ENTRADA_SE_ENCIMA   ENTRADA_NO_ENCONTRADA', [...deAyer, '60 sin regreso 0 4']])
   })
 
+  it.each([
+    ['es su primer turno', []],
+    ['trabajó tres días antes', ['']],
+  ])('y aunque la que subió primero sea la del día siguiente, más de un día después: %s (r13 #1)', async (_caso, antes) => {
+    if (antes.length) await turno({ clockInTime: alas(-72), clockOutTime: alas(-64), status: 'CLOCKED_OUT', totalHours: 8 })
+    for (const x of [entra(alas(10)), sale(alas(17))]) expect((await registrar(x)).status).toBe(201)
+    const inicio = inicia(alas(-18))
+    for (const x of [inicio, regresa(alas(-17), inicio.llave)]) expect((await registrar(x)).body.guardado).toBe(true)
+    expect((await lasDeAna()).map(e => [renglones(e), Number(e.totalHours)])).toEqual([...antes.map(b => [b, 8]), ['-1620 sin regreso', 7]])
+  })
+
   it('un descanso que esperaba su entrada también se ve cuando la que llega es la de la tarde (r12 #1)', async () => {
     await registrar(inicia(alas(10)))
     await registrar(entra(alas(13)))
@@ -1000,6 +1012,14 @@ describe('iniciar un descanso sin internet', () => {
     await entrar()
     const dicho = (await lasDeAna()).map(x => [renglones(x), x.breakMinutes ?? 0, x.status].join(' '))
     expect(dicho).toEqual(['195 sin regreso 0 CLOCKED_OUT', ' 0 CLOCKED_IN'])
+  })
+
+  it('y la terminal recibe su entrada como quedó, con el descanso que la estaba esperando (r13 #4)', async () => {
+    await turno({ clockInTime: alas(9), clockOutTime: alas(10), status: 'CLOCKED_OUT', totalHours: 1 })
+    await registrar(inicia(new Date(Date.now() - H)))
+    const dicha = await entrarEnLaPax({ venueId, staffId, pin: PIN })
+    expect(dicha.breaks).toHaveLength(1)
+    expect(dicha).toMatchObject((await lasDeAna())[1])
   })
 
   it.each([
@@ -1106,18 +1126,38 @@ describe('iniciar un descanso sin internet', () => {
     })
 
     // El PIN cierra lo olvidado antes de que suba la entrada de ayer. Si esa respuesta la enseñara abierta, la hoja no ofrecería «Entrada» (r11 #1).
-    // Y no la cierra: al repetirla, la terminal todavía la da por abierta, que es como sigue guardada hasta que la cierra el sistema (r12 #2).
+    // Y no la cierra (r12 #2). `yaTerminada` se lo dice a la terminal, que no lee el turno: siempre es lo mismo que `ahora` (r13 #3).
     it('la entrada de un día que ya terminó sube y no se enseña abierta: la caja ofrece la de hoy', async () => {
       expect((await identificar()).body.currentEntry).toBeNull()
       const ayer = entra(a(-24))
       for (const status of [201, 200]) {
         const r = await registrar(ayer)
-        expect([r.status, r.body.ahora.turno, r.body.yaTerminada]).toEqual([status, null, undefined])
+        expect([r.status, r.body.ahora.turno, r.body.yaTerminada]).toEqual([status, null, true])
         expect(await suEntrada()).toMatchObject({ clockOutTime: null })
       }
       expect((await registrar(entra(new Date(Date.now() - 60_000)))).body.ahora.turno).toMatchObject({ descanso: null })
       expect((await lasDeAna()).map(e => e.status)).toEqual(['CLOCKED_OUT', 'CLOCKED_IN'])
     })
+
+    it.each(['la primera vez', 'al repetirla'])(
+      'si sale en otra caja justo al contestarle su entrada, la respuesta no se contradice: %s (r13 #3)',
+      async caso => {
+        const toque = entra(new Date(Date.now() - H))
+        if (caso === 'al repetirla') await registrar(toque)
+        const guarda = checadaDeCampo.registrarEntradaDeCampo
+        const enMedio = jest.spyOn(checadaDeCampo, 'registrarEntradaDeCampo').mockImplementationOnce(async (...x) => {
+          const quedo = await guarda(...x)
+          expect((await registrar({ ...sale(new Date()), timeEntryId: quedo.timeEntryId })).status).toBe(201)
+          return quedo
+        })
+        try {
+          const r = await registrar(toque)
+          expect([r.body.ahora.turno, r.body.yaTerminada]).toEqual([null, true])
+        } finally {
+          enMedio.mockRestore()
+        }
+      },
+    )
 
     it('tampoco un rechazo la enseña abierta', async () => {
       await turno({ clockInTime: a(-24) })

@@ -1849,7 +1849,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
- *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó).
+ *       es la misma checada (200 con `repetida: true`). `yaTerminada: true` si es una entrada cuyo turno ya acabó, sea la primera vez o no.
  *       Toda respuesta trae cómo quedó la persona en `ahora` (en un rechazo, `details.ahora`): `turno` (null si no está adentro; con `timeEntryId`, `clockInTime`, `llaveEntrada`,
  *       `descanso` y `vigenteHasta`) y `leidoEn`. De dos respuestas, también la de `identify`, vale la de `leidoEn` mayor.
  *       Un rechazo dice además a qué hora se tocó, con el reloj de aquí (`details.hora`).

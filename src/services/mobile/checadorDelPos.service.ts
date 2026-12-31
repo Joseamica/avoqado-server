@@ -154,7 +154,10 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
       }
     }
     const quedo = await guardar()
-    return { ...quedo, ahora: await comoQuedo(q) }
+    const ahora = await comoQuedo(q)
+    // Para la terminal, que no lee el turno: esa entrada ya no está abierta. Sale de `ahora`: entre guardarla y leerlo pudo salir en otro aparato.
+    const yaTerminada = v.tipo === 'ENTRADA' && ahora.turno?.timeEntryId !== quedo.timeEntryId
+    return { ...quedo, ...(yaTerminada && { yaTerminada }), ahora }
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
     const definitivo = error.code !== YA_ANOTADA && !SE_REINTENTAN.has(error.code ?? '')

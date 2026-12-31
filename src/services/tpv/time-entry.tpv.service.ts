@@ -213,19 +213,14 @@ export async function clockIn(params: ClockInParams) {
         status: TimeEntryStatus.CLOCKED_IN,
         breakMinutes: 0,
       },
-      include: {
-        staff: {
-          select: {
-            firstName: true,
-            lastName: true,
-            employeeCode: true,
-          },
-        },
-        breaks: true,
-      },
+      select: { id: true, clockInTime: true },
     })
     await alEntrar(tx, { venueId, staffId }, creada.clockInTime)
-    return creada
+    // Se lee después: un descanso que la estaba esperando ya quedó en ella (hz:47a60776:D7).
+    return tx.timeEntry.findUniqueOrThrow({
+      where: { id: creada.id },
+      include: { staff: { select: { firstName: true, lastName: true, employeeCode: true } }, breaks: true },
+    })
   })
 
   return timeEntry

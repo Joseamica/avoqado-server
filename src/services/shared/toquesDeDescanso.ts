@@ -25,7 +25,8 @@ interface Quien {
 }
 
 const MINUTO = 60_000
-const DIA = 24 * 60 * MINUTO
+/** Lo que tarda en subir una checada, a lo más (`horaDelToque`): dentro de ella, la entrada de otro aparato pudo ganarle a la suya. */
+const SEMANA = 7 * 24 * 60 * MINUTO
 const POR_PAGINA = 1000
 /** Cuántos turnos hacia atrás se miran. */
 const TURNOS_ANTES = 6
@@ -161,7 +162,7 @@ function elMasCercano(turnos: Turno[], hora: number): Turno | null {
   if (!despues) return null
   const antes = ultimoAntesDe(turnos, hora)
   const falta = +despues.clockInTime - hora
-  if (falta > DIA || (!antes && turnos.length >= TURNOS_ANTES)) return antes
+  if (!antes && turnos.length >= TURNOS_ANTES) return null
   return antes && hora - +antes.hasta! <= falta ? antes : despues
 }
 
@@ -193,8 +194,8 @@ function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
  * puso el cierre parecería un regreso (`guardarLoQueDicen` ya guardó lo suyo antes de cambiarla).
  */
 async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuardados?: string): Promise<Toque[]> {
-  // Desde un día antes: también los que esperaban una entrada que ya no llegó.
-  const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - DIA)
+  // Desde una semana antes: también los que esperaban una entrada que ya no llegó.
+  const desde = new Date(Math.min(...turnos.map(t => +t.clockInTime), ...horas.map(Number)) - SEMANA)
   // Por páginas: si se dejara fuera un regreso, su descanso se alargaría hasta la salida.
   const toques: Toque[] = []
   for (let cursor: string | undefined; ; ) {

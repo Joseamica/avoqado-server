@@ -148,7 +148,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     const misma = await tx.timeEntry.findUnique({
       where: { staffId_llaveEntrada: { staffId: q.staffId, llaveEntrada: v.llave } },
-      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true },
+      select: { id: true, venueId: true, clockInTime: true },
     })
     if (misma) {
       if (misma.venueId !== q.venueId) throw llaveReusada()
@@ -156,8 +156,6 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         timeEntryId: misma.id,
         repetida: true,
         hora: misma.clockInTime.toISOString(),
-        // Entre la primera vez y ésta se pudo cerrar en otro aparato: sin saberlo, la terminal lo daría por abierto (hz:47a60776:D2).
-        ...(misma.clockOutTime ? { yaTerminada: true } : {}),
       }
     }
 
