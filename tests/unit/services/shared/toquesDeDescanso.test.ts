@@ -59,27 +59,33 @@ describe('cuentaDelTurno: lo que se descuenta al cerrar', () => {
   })
 })
 
-describe('después de que el gerente corrige, lo marcado antes sólo puede bajar', () => {
-  // El inicio que ya no cuenta empujaba el regreso que lo nombra, y el descanso de antes se quedaba con el siguiente (Codex, código r16 #2).
-  it('el inicio que sube después no mueve el regreso que lo nombra', () => {
-    const marcas = [I(m(180, 42), 'a'), R(m(200, 10), 'x', 'b'), R(m(200, 14), 'y', 'a')]
-    expect(queda(marcas)).toEqual(['a: 180.7-200.17'])
-    expect(queda([...marcas, I(m(200, 15), 'b', { cuenta: false })])).toEqual(['a: 180.7-200.17', 'b: 200.25 en cero'])
-  })
-
-  it('al azar: nada de lo que llega después alarga un descanso', () => {
+describe('después de que el gerente corrige', () => {
+  // Una sola regla para todos: si el inicio que ya no cuenta no moviera a su regreso, saldría distinto según qué subió primero (código r17).
+  it('al azar: suba lo que suba, ningún descanso cuenta más de lo que él vio, salvo lo que la red volteó un regreso', () => {
     let semilla = 7
     const azar = (n: number) => (semilla = (semilla * 48271) % 2147483647) % n
-    for (let dia = 0; dia < 3000; dia++) {
+    const masLargos: number[] = []
+    for (let dia = 0; dia < 4000; dia++) {
       const hora = () => m(azar(12), azar(60))
-      const llaves = ['a', 'b', 'c', 'nuevo']
-      const marcas = llaves.slice(0, 3).flatMap(l => [I(hora(), l), ...(azar(4) ? [R(hora(), `r${l}`, llaves[azar(4)])] : [])])
+      const llaves = ['a', 'b', 'c', 'd', 'e']
+      const inicio = (l: string, mas = {}) => I(hora(), l, mas)
+      const regreso = (l: string) => R(hora(), `r${l}`, llaves[azar(5)])
+      const marcas = llaves.slice(0, 3).flatMap(l => [inicio(l), ...(azar(4) ? [regreso(l)] : [])])
       const duran = (t: Toque[]) => new Map(renglonesDe(t, ENTRADA, SALIDA, new Set()).map(r => [r.llave, +(r.fin ?? SALIDA) - +r.inicio]))
-      const antes = duran(marcas)
-      const congelados = marcas.map(t => (antes.get(t.llave) === 0 ? { ...t, cuenta: false } : t))
-      const llega = azar(2) ? I(hora(), 'nuevo', { cuenta: false }) : R(hora(), 'rn', llaves[azar(4)])
-      for (const [l, d] of duran([...congelados, llega])) expect(d).toBeLessThanOrEqual(antes.get(l) ?? 0)
+      const vio = duran(marcas)
+      let hay = marcas.map(t => (vio.get(t.llave) === 0 ? { ...t, cuenta: false } : t))
+      for (const llega of [inicio('d', { cuenta: false }), regreso('x'), inicio('e', { cuenta: false }), regreso('y')]) {
+        if (azar(3)) hay = [...hay, llega]
+        const tarde = hay.filter(t => t.llave === 'd' || t.llave === 'e')
+        const suInicio = (r: Toque) => +(tarde.find(t => t.llave === r.nombra)?.hora ?? 0)
+        const volteado = Math.max(0, ...hay.filter(t => t.tipo === 'REGRESO').map(r => suInicio(r) - +r.hora))
+        for (const [l, dura] of duran(hay)) {
+          expect(dura).toBeLessThanOrEqual((vio.get(l) ?? 0) + volteado)
+          if (vio.has(l) && dura > vio.get(l)!) masLargos.push(dura)
+        }
+      }
     }
+    expect(masLargos.length).toBeGreaterThan(0) // si no, no se probó el caso
   })
 })
 

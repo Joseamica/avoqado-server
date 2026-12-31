@@ -6,8 +6,8 @@
  * 1. Cada inicio acaba en lo siguiente que la persona marcó. Si es un regreso, ése es su fin; si es otro inicio, se queda «sin regreso»: cero
  *    minutos, a la vista. El último sigue abierto hasta que regrese, salga o lo cierre el sistema.
  * 2. Un regreso nunca queda antes del inicio que nombra: lo que tarda la red los puede voltear.
- * 3. Lo que escribe el gerente queda fijo y no mueve ningún otro renglón. Desde ahí, lo marcado antes ya sólo puede bajar: un inicio que llega
- *    después, o que estaba sin regreso, se queda en cero.
+ * 3. Lo que escribe el gerente queda fijo y no mueve ningún otro renglón. Desde ahí, un inicio que llega después, o que estaba sin regreso, se
+ *    queda en cero, y ningún descanso cuenta más de lo que él vio (salvo los segundos que la regla 2 mueve un regreso).
  * En la duda se descuenta de menos y se ve; nunca se le quitan horas a quien sí trabajó.
  *
  * Por qué así, y los días al azar con que se comprobó: workspace `docs/audit/2026-12-29-descanso-sin-internet/promesa.md`.
@@ -60,8 +60,7 @@ export const sinRegreso = (b: { startTime: Date; endTime: Date | null; llaveFin:
 
 /** Los descansos de un turno, sin los que tocó el gerente. `hasta` = donde ya no recoge toques: su salida o la entrada siguiente. */
 export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, delGerente: ReadonlySet<string>): Renglon[] {
-  // El inicio que ya no cuenta no empuja a su regreso: si lo moviera después de la corrección, alargaría el descanso de antes.
-  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO' && t.cuenta).map(t => [t.llave, +t.hora]))
+  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO').map(t => [t.llave, +t.hora]))
   const enOrden = toques
     .filter(t => t.tipo !== 'GERENTE')
     .map(t => {
