@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 01ea63e29c198b06b6f18e9857bd98574b9f9ac7
+sourceRef: fc0c9c31f3113943457d09a9bd33a57376f394c2
 keywords:
   - mi cliente no se puede facturar solo
   - el qr no deja facturar
@@ -46,7 +46,7 @@ Es para negocios con un solo RFC y sin comercios ligados a él. Vale para lo cob
 - Si el cliente no ve *Facturar mi cuenta*, revisa tu RFC en *Emisores*. Si aparece el botón *Conectar al PAC*, tócalo primero. Luego, si no dice *CSD activo* (dice *Sin CSD* o *CSD vencido*) o la fecha de *Vence* ya pasó, toca *Subir CSD* y sube tu CSD vigente.
 - Una cuenta pagada, toda o en parte, con el depósito que la clienta pagó en línea al reservar («Pagado en línea») no ofrece *Facturar mi cuenta*: esa venta todavía no se factura en Avoqado.
 - Una cuenta que se abrió en un mes anterior ya no se puede facturar con el QR, aunque se haya cobrado este mes: sólo se facturan las cuentas abiertas en el mes en curso. Si la cuenta se abrió sin internet, cuenta el día en que llegó a Avoqado al volver la conexión.
-- ¿Pusiste una terminal nueva? Si cobra con una cuenta que nadie ha agregado en *Comercios*, no tienes que hacer nada: usa la misma configuración de facturación que tus demás ventas y ahí sale con *Igual que tu negocio*. Si a alguno de tus comercios le apagaste la *Autofactura*, la nueva tampoco ofrece el QR. Si cobra con una cuenta que ya estaba en la lista, vale lo que esa cuenta tiene prendido. Si dice *Falta elegir su RFC*, tienes varios RFC: si sale en *Agregar comercio*, agrégalo, elige el suyo y prende su *Autofactura* si quieres el QR; si no sale, pide que lo revise una persona del equipo de Avoqado.
+- ¿Pusiste una terminal nueva? Si cobra con una cuenta que nadie ha agregado en *Comercios*, no tienes que hacer nada: usa la misma configuración de facturación que tus demás ventas y ahí sale con *Igual que tu negocio*. Si alguno de tus comercios tiene apagada la *Autofactura*, la nueva tampoco ofrece el QR. Si cobra con una cuenta que ya estaba en la lista, vale lo que esa cuenta tiene prendido. Si dice *Falta elegir su RFC*, tienes varios RFC: si sale en *Agregar comercio*, agrégalo, elige el suyo y prende su *Autofactura* si quieres el QR; si no sale, pide que lo revise una persona del equipo de Avoqado.
 - Si en *Comercios* dice «Para cambiar algo de … escríbenos a soporte», esa cuenta no la puedes cambiar tú (por ejemplo, la configuró otra sucursal). Pide que lo revise una persona del equipo de Avoqado.
 - Si el interruptor sale gris y dice que el RFC tiene comercios ligados, la autofactura se prende en cada comercio, en la sección *Comercios* de la misma página (*Autofactura*).
 - Si sale gris y dice que el negocio tiene varios RFC, las ventas cobradas sin terminal no se pueden facturar con el QR del ticket, porque no se sabe a cuál RFC pertenecen.
