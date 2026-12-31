@@ -1,5 +1,7 @@
 export interface PromotionDraftOption {
   productId: string
+  /** Cómo se llama en el menú, para el motivo del rechazo. Sin él (no existe o es de otra sucursal) se dice su clave. */
+  productName?: string
   /** venueId del producto — se compara contra el de la promoción. */
   productVenueId: string
   productActive: boolean
@@ -63,6 +65,14 @@ export function validatePromotionForPublish(draft: PromotionDraft): ValidationRe
     }
   }
 
+  // Un 2x1 con 1 y 1 se publicaba, salía en la caja y cobraba el precio completo (hz:15ec4b14:D17).
+  const opciones = draft.groups.flatMap(g => g.options)
+  if (draft.pricingMode === 'PER_UNIT' && opciones.length > 0 && opciones.every(o => o.chargedQuantity === o.quantity)) {
+    errors.push(
+      'Esta promoción no regala nada: se cobran las mismas unidades que entran. Para un 2x1, pon 2 en «Entran» y 1 en «Se cobran».',
+    )
+  }
+
   for (const group of draft.groups) {
     if (group.options.length === 0) {
       errors.push(`El grupo "${group.name}" no tiene opciones.`)
@@ -75,26 +85,27 @@ export function validatePromotionForPublish(draft: PromotionDraft): ValidationRe
     }
 
     for (const option of group.options) {
+      const producto = option.productName ? `«${option.productName}»` : option.productId
       if (option.productVenueId !== draft.venueId) {
-        errors.push(`El producto ${option.productId} no pertenece a esta sucursal.`)
+        errors.push(`El producto ${producto} no pertenece a esta sucursal.`)
       }
       if (!option.productActive) {
-        errors.push(`El producto ${option.productId} está desactivado.`)
+        errors.push(`El producto ${producto} está desactivado.`)
       }
       if (option.chargedQuantity < 0) {
         // 🔴 Un negativo produce un target net negativo → descuento MAYOR que el
         // bruto → línea negativa en la cuenta (audit 2026-08-13).
-        errors.push(`El producto ${option.productId} no puede cobrar una cantidad negativa.`)
+        errors.push(`El producto ${producto} no puede cobrar una cantidad negativa.`)
       }
       if (option.quantity < 1) {
-        errors.push(`El producto ${option.productId} debe entregar al menos una unidad.`)
+        errors.push(`El producto ${producto} debe entregar al menos una unidad.`)
       } else if (option.chargedQuantity > option.quantity) {
         // Sólo se evalúa con un quantity válido: contra 0 todo "cobra de más"
         // y el error derivado taparía al de raíz.
-        errors.push(`El producto ${option.productId} cobra más unidades de las que entrega.`)
+        errors.push(`El producto ${producto} cobra más unidades de las que entrega.`)
       }
       if (option.priceDeltaCents < 0) {
-        errors.push(`El sobreprecio del producto ${option.productId} no puede ser negativo.`)
+        errors.push(`El sobreprecio del producto ${producto} no puede ser negativo.`)
       }
     }
   }

@@ -18,6 +18,8 @@ keywords:
   - cambiar el monto de la liga
   - corregir liga de pago
   - ya la mandé
+  - liga en dólares
+  - cobrar en otra moneda
 ---
 
 ## Antes de empezar
@@ -32,6 +34,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- El monto siempre va en pesos mexicanos: por ahora una liga no se puede cobrar en dólares ni en otra moneda.
 - Una liga de productos no tiene *Monto (MXN)*: su total sale de los productos que lleva.
 - Si la liga tiene un descuento, cambiar el monto también pide permiso para aplicar descuentos.
 - Cambiar el monto no toca los pagos que ya entraron por esa liga; en su renglón, *Pagos* y *Total cobrado* dicen lo que ya entró.

@@ -335,6 +335,14 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `Shift`
 - `TpvShiftOperation`
 - `VenueAreaTicketSettings`
+- `WorkOrder`
+- `WorkOrderFile`
+- `WorkOrderItem`
+- `WorkOrderQuote`
+- `WorkOrderQuoteItem`
+- `WorkOrderQuoteLine`
+- `WorkOrderSettings`
+- `WorkOrderStage`
 
 ### Payments & Fees
 

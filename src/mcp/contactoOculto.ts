@@ -36,6 +36,7 @@ export async function clientesQueCoinciden(guard: Guard, venueId: string, texto:
 /** Reservas, clases y pedidos en línea: hay que poder llamarle a quien reservó o pidió. Las mismas exentas del panel. */
 export const HAY_QUE_PODER_LLAMAR = new Set([
   ...['create_reservation', 'reservations', 'reserved_tables', 'reschedule_reservation', 'change_reservation_class', 'cancel_reservation'],
+  'change_reservation_seat',
   ...['set_reservation_status', 'undo_check_in', 'undo_no_show', 'reservation_detail', 'update_reservation', 'reservation_settings'],
   ...['my_class_now', 'configure_reservations', 'staff_schedule', 'set_staff_schedule', 'service_staff', 'set_service_staff'],
   ...['list_class_sessions', 'class_session_access', 'class_session_detail', 'class_attendance_report', 'list_waitlist', 'add_to_waitlist'],

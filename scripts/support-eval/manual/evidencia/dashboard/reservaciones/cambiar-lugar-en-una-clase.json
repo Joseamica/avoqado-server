@@ -1,0 +1,160 @@
+{
+  "pagina": "dashboard/reservaciones/cambiar-lugar-en-una-clase",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443",
+  "version": "rama feat/hz02940462-mapa-de-lugares (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1665,
+      "cita": "<EditClassSessionDialog open={!!editSessionId}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 510,
+      "cita": "\"attendees\": \"Asistentes\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 456,
+      "cita": "\"name_one\": \"Lugar {{spots}}\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 459,
+      "cita": "\"change\": \"Cambiar lugar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 458,
+      "cita": "\"none\": \"Sin lugar en el mapa\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 461,
+      "cita": "\"choose\": \"Elegir lugar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 455,
+      "cita": "\"section\": \"Lugar en el mapa\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 348,
+      "cita": "\"spotsHint\": \"Los lugares en gris ya están ocupados.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/components/MapaParaElegir.tsx",
+      "linea": 8,
+      "cita": "return marcados.length < personas ? [...marcados, id] : marcados"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 466,
+      "cita": "\"save\": \"Guardar lugar\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 467,
+      "cita": "\"success\": \"Listo: lugar cambiado\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 667
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 312
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 1303
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red no espera a que vuelva: falla y lo dice",
+      "archivo": "src/pages/Reservations/components/LugarEnElMapa.tsx",
+      "linea": 115
+    },
+    {
+      "afirmacion": "Sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa el lugar antes de repetirlo.»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 468
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: misma clase y mismo pago; no se le avisa",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 464
+    },
+    {
+      "ruta": "Problema: pendiente, confirmada o ya llegó",
+      "archivo": "avoqado-server/src/services/reservation/cambiarLugar.service.ts",
+      "linea": 41
+    },
+    {
+      "ruta": "Problema: el lugar ya está ocupado",
+      "archivo": "avoqado-server/src/services/reservation/classBooking.service.ts",
+      "linea": 89
+    },
+    {
+      "ruta": "Problema: no hay otro lugar libre",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 465
+    },
+    {
+      "ruta": "Problema: sin permiso o clase terminada no sale el botón",
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 299
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama en http://localhost:3041 sobre una base de prueba; panel de la rama con Vite en el 5188",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/t2-lista.png",
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/t3-mapa.png",
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/t4-guardado.png",
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/f2-respuesta-perdida.png",
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/f3-ganado.png",
+      "docs/audit/2026-12-30-mapa-de-lugares/fotos/f5-celular-dos.png"
+    ],
+    "filasCreadas": [
+      "3 clases y 5 reservas de prueba, en la base de prueba"
+    ],
+    "nota": "Se siguieron los pasos tal cual desde la lista de la clase y desde la reservación. También con 3 s de demora, la respuesta perdida, sin red, otra persona que gana el lugar, a 375 px en oscuro, como recepción y sin permiso."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

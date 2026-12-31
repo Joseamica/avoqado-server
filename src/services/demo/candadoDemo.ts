@@ -343,6 +343,7 @@ export const PANEL_PERMITIDAS: ReadonlySet<string> = new Set([
   'upsell-products',
   'upsell-rules',
   'upsell-surfaces',
+  'work-orders',
   'work-shifts',
 ])
 

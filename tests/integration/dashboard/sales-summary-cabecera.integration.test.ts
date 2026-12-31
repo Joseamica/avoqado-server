@@ -16,6 +16,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
+import { computeSalesByChannel } from '@/services/dashboard/salesSummaryCanales'
 import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { getCategoryBreakdown, getOrderSourcesBreakdown, reconcileCategoryBreakdown } from '@/jobs/nightly-sales-summary.job'
 
@@ -60,6 +61,7 @@ type Pago = {
   tenderCommission?: number
   fundsFlow?: 'EXTERNAL_RECORDED' | 'CASH_DRAWER'
   reopenedAmount?: number
+  reopenedTipAmount?: number
   at?: Date
 }
 
@@ -114,6 +116,7 @@ async function cuenta(c: Cuenta) {
         fundsFlow: p.fundsFlow,
         tenderCommissionAmount: p.tenderCommission === undefined ? undefined : new Prisma.Decimal(p.tenderCommission),
         reopenedAmount: p.reopenedAmount,
+        reopenedTipAmount: p.reopenedTipAmount,
         feePercentage: 0,
         feeAmount: 0,
         netAmount: p.amount,
@@ -152,6 +155,7 @@ let conCargo: string
 let uber: string
 let mixto: string
 let devolucion: string
+let conPropina: string
 
 beforeAll(async () => {
   orgId = (
@@ -271,6 +275,38 @@ beforeAll(async () => {
       { amount: -30, method: 'CREDIT_CARD', type: 'REFUND', at: INSIDE },
     ],
   })
+
+  // hz:nube0000:naa0573a · devoluciones con propina: completa, en parte, de sólo la propina, y un abono devuelto que luego se cobró.
+  conPropina = await venue('con-propina')
+  await cuenta({
+    venueId: conPropina,
+    subtotal: 1000,
+    pagos: [
+      { amount: 1000, tip: 50 },
+      { amount: -1000, tip: -50, type: 'REFUND' },
+    ],
+  })
+  await cuenta({
+    venueId: conPropina,
+    subtotal: 200,
+    pagos: [
+      { amount: 200, tip: 10 },
+      { amount: -47.62, tip: -2.38, type: 'REFUND' },
+    ],
+  })
+  await cuenta({
+    venueId: conPropina,
+    subtotal: 100,
+    pagos: [
+      { amount: 100, tip: 10 },
+      { amount: 0, tip: -10, type: 'REFUND' },
+    ],
+  })
+  await cuenta({
+    venueId: conPropina,
+    subtotal: 100,
+    pagos: [{ amount: 40, tip: 4 }, { amount: -40, tip: -4, type: 'REFUND', reopenedAmount: 40, reopenedTipAmount: 4 }, { amount: 100 }],
+  })
 })
 
 afterAll(async () => {
@@ -382,6 +418,42 @@ describe('D2 · los cargos por servicio son venta', () => {
     )
     expect(filas).toContainEqual({ name: 'Cargos por servicio', itemsSold: null, netSales: 15 })
     expect(filas.reduce((s, f) => s + Math.round(f.netSales * 100), 0)).toBe(cents(r.summary.netSales))
+  })
+})
+
+describe('hz:nube0000:naa0573a · la propina devuelta se resta una sola vez, en «Propinas»', () => {
+  it('«Reembolsos» trae sólo la venta devuelta y «Neto cobrado» es el dinero que quedó', async () => {
+    const { summary } = await resumen(conPropina)
+    expect(cents(summary.grossSales)).toBe(140000)
+    // $1,000 + $47.62. Ni la propina ni el abono que volvió a deberse; la devolución de sólo propina tampoco cuenta como reembolso.
+    expect(cents(summary.refunds)).toBe(104762)
+    expect(summary.refundCount).toBe(2)
+    expect(cents(summary.netSales)).toBe(35238)
+    expect(cents(summary.netProfit)).toBe(35238)
+    // $74 cobradas − $66.38 devueltas.
+    expect(cents(summary.tips)).toBe(762)
+    // Lo que de verdad quedó: Σ (venta + propina) de todos los movimientos. Antes salía $62.38 más abajo.
+    expect(cents(summary.totalCollected)).toBe(36000)
+  })
+
+  it('por periodo, por canal y por tipo de pedido suman la cabecera', async () => {
+    const r = await resumen(conPropina, { reportType: 'days' })
+    const canales = await computeSalesByChannel(conPropina, new Date(FROM), new Date(TO))
+    for (const campo of ['refunds', 'netSales', 'tips', 'totalCollected'] as const) {
+      const cabecera = cents(r.summary[campo])
+      expect((r.byPeriod ?? []).reduce((s, p) => s + cents(p.metrics[campo])!, 0)).toBe(cabecera)
+      expect(canales.byChannel.reduce((s, f) => s + cents(f[campo])!, 0)).toBe(cabecera)
+      expect(canales.byOrderType.reduce((s, f) => s + cents(f[campo])!, 0)).toBe(cabecera)
+    }
+    expect(canales.byChannel.reduce((s, f) => s + f.refundCount, 0)).toBe(2)
+  })
+
+  it('con filtro de método «Reembolsos» sigue con propina: Cobrado − Reembolsos = Neto cobrado', async () => {
+    const { summary } = await resumen(conPropina, { paymentMethod: 'CASH' })
+    expect(cents(summary.chargedAmount)).toBe(151400)
+    expect(cents(summary.refunds)).toBe(115400)
+    expect(summary.refundCount).toBe(4)
+    expect(cents(summary.totalCollected)).toBe(36000)
   })
 })
 

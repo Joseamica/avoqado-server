@@ -4,8 +4,11 @@ import { ForbiddenError } from '@/errors/AppError'
 import { costosSePuedenOcultar, PERMISO_VER_COSTOS, taparCostos } from '@/lib/costosOcultos'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
 
-/** Contabilidad se ve con su propio permiso (`accounting:read`), y el catálogo maestro de la organización con el puesto en ella (founder, 30-dic). */
-const CON_SU_PROPIO_PERMISO = /\/accounting(\/|$)|\/organizations\/[^/]+\/master-catalog(\/|$)/
+/**
+ * Contabilidad se ve con su propio permiso (`accounting:read`), el catálogo maestro de la organización con el puesto en ella (founder, 30-dic) y lo
+ * que cuesta UN encargo con `work-orders:view-costs`, que tapa su propia vista.
+ */
+const CON_SU_PROPIO_PERMISO = /\/accounting(\/|$)|\/venues\/[^/]+\/work-orders(\/|$)|\/organizations\/[^/]+\/master-catalog(\/|$)/
 
 const preguntas = new WeakMap<object, Map<string, Promise<boolean>>>()
 

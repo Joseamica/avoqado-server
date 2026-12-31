@@ -1435,16 +1435,12 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     })
     expect(pago.message).toContain(firstName)
     expect(pago.message).toContain('Gerente X')
-    const liga = await asistente('create_customer_payment_link', {
-      venueId,
-      customerId,
-      title: 'Boda',
-      amount: 100,
-      currency: 'USD',
-      purpose: 'donation',
-      expiresAt: '2030-01-01T00:00:00.000Z',
-    })
-    for (const dice of ['donativo', '$100.00 USD', '2030-01-01']) expect(liga.message).toContain(dice)
+    const datosDeLiga = { venueId, customerId, title: 'Boda', amount: 100, purpose: 'donation', expiresAt: '2030-01-01T00:00:00.000Z' }
+    const liga = await asistente('create_customer_payment_link', datosDeLiga)
+    for (const dice of ['donativo', '$100.00 MXN', '2030-01-01']) expect(liga.message).toContain(dice)
+    // hz:37752219:D8: en dólares ni siquiera hay vista previa, y la razón le llega al dueño.
+    const enDolares = await asistente('create_customer_payment_link', { ...datosDeLiga, currency: 'USD' })
+    expect(enDolares).toMatchObject({ ok: false, lanzado: expect.stringContaining('pesos mexicanos (MXN)') })
     const { name } = await prisma.discount.create({ data: { venueId, name: unico('Cupón'), type: 'PERCENTAGE', value: 10 } })
     const cupon = await asistente('create_coupon', { venueId, discountName: name, code: unico('C'), minPurchase: 300 })
     expect(cupon.message).toContain('compra mínima de $300.00')

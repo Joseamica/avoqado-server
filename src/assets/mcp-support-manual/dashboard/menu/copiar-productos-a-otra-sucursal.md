@@ -9,7 +9,7 @@ requiredPermissions:
   - menu:import
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
+sourceRef: fa96d501dc06d99995d844cb358ecd7d56ce6d80
 keywords:
   - copiar productos de una tienda a otra
   - pasar mi menú a otra sucursal
@@ -43,11 +43,11 @@ No hay un botón que los copie; los pasas con un archivo que descargas en una su
 
 ## Qué se copia y qué no
 
-- Se copian: nombre, SKU, precio, costo, categoría, descripción, tipo, etiquetas, alérgenos, marca, extras (modificadores) y la duración de citas y clases.
+- Se copian: nombre, SKU, precio, costo, categoría, descripción, tipo, etiquetas, alérgenos, marca, extras (modificadores) con los minutos que suman a la cita, y la duración de citas y clases.
 - No se copian: fotos, recetas, existencias, código de barras (*GTIN*) ni horarios de los menús. Ponlos ahí.
 - El IVA tampoco: los productos nuevos entran con 16 %. Si alguno es 0 % o exento, cámbialo antes de vender.
 - Lo que vendes por peso llega como pieza: ponle *Se vende por peso* antes de venderlo. Lo que tenías oculto llega disponible.
-- De citas, clases y eventos no viajan el cupo, el anticipo, la fecha del evento ni si sólo se reservan con paquete. Tampoco los minutos que suma cada extra: si no los pones otra vez, la cita se agenda más corta.
+- De citas, clases y eventos no viajan el cupo, el anticipo, la fecha del evento ni si sólo se reservan con paquete.
 - Un producto con tallas o colores llega como productos sueltos. Para juntarlos, en *Productos* usa *Variantes* › *Elegir productos para agrupar*.
 
 ## Si un SKU del archivo ya existe en la otra sucursal
@@ -56,7 +56,7 @@ No hay un botón que los copie; los pasas con un archivo que descargas en una su
 - Costo, descripción, etiquetas, alérgenos, marca, duración y extras sólo cambian si el archivo los trae: con la celda vacía o sin la columna, se quedan como estaban. Su IVA, su receta y sus existencias no se tocan.
 - Si lo habían borrado, vuelve a la venta (una talla, no siempre).
 - Si ahí es una talla o color de otro producto, cambia su precio, pero no su nombre, descripción, tipo, categoría ni extras.
-- Un extra que ya existía ahí, con el mismo nombre y grupo, toma el precio del archivo en todos los productos que lo usan. Avoqado te enseña cada cambio antes de guardar (paso 6).
+- Un extra que ya existía ahí, con el mismo nombre y grupo, toma el precio del archivo en todos los productos que lo usan. Avoqado te enseña cada cambio antes de guardar (paso 6). Si no tenía minutos, también toma los del archivo, en todos los productos que lo usan.
 
 Revisa esos productos y sus extras antes de vender.
 

@@ -62,7 +62,7 @@ it('si el permiso no se puede leer, se tapa; y conserva el código de la respues
   expect(r.body.product.cost).toBeNull()
 })
 
-it.each(['/venues/v/accounting/income-statement', '/organizations/o/master-catalog/items'])(
+it.each(['/venues/v/accounting/income-statement', '/venues/v/work-orders/w1', '/organizations/o/master-catalog/items'])(
   '%s se ve con su propio permiso: ni se pregunta',
   async ruta => {
     expect(await pedir(ruta)).toContain('13.5791')
@@ -71,7 +71,12 @@ it.each(['/venues/v/accounting/income-statement', '/organizations/o/master-catal
 )
 
 it('un nombre parecido, o en la búsqueda, no la exenta', async () => {
-  for (const ruta of ['/venues/v/products?x=/accounting/', '/venues/v/accounting-old', '/venues/v/master-catalog/changes'])
+  for (const ruta of [
+    '/venues/v/products?x=/accounting/',
+    '/venues/v/accounting-old',
+    '/venues/v/work-orders-old',
+    '/venues/v/master-catalog/changes',
+  ])
     expect(await pedir(ruta)).not.toContain('13.5791')
 })
 

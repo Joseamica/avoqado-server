@@ -22,6 +22,7 @@ const AJENAS: Record<string, string[]> = {
     ...['avoqadoShareOfProviderMargin', 'avoqadoShareOfAggregatorMargin', 'avoqadoFromProviderMargin', 'avoqadoFromAggregatorMargin'],
     ...['pendientesDeCosto', 'costoSinCalcular', 'costoPendiente', 'skipNegativeCostObligation'],
   ],
+  'lo que cuesta UN encargo: lo tapa su propia vista, con `work-orders:view-costs`': ['costLines', 'costsVisible', 'verCostos'],
   'cuenta, bandera, fecha o modo: no dice cuánto': [
     ...[
       'costingMethod',

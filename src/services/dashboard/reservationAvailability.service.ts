@@ -18,6 +18,7 @@ import {
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
+import { cupoConMapa } from '@/services/reservation/classBooking.service'
 import {
   alMaximo,
   esDeMesa,
@@ -739,6 +740,7 @@ export async function getClassSessionSlots(
       startsAt: { gte: dayStart, lte: dayEnd },
     },
     include: {
+      product: { select: { layoutConfig: true } },
       assignedStaff: {
         select: { firstName: true, lastName: true },
       },
@@ -752,7 +754,7 @@ export async function getClassSessionSlots(
 
   return sessions.map(session => {
     const enrolled = session.reservations.reduce((sum, r) => sum + r.partySize, 0)
-    const effectiveCapacity = Math.floor((session.capacity * onlineCapacityPercent) / 100)
+    const effectiveCapacity = Math.floor((cupoConMapa(session.capacity, session.product.layoutConfig) * onlineCapacityPercent) / 100)
     const remaining = Math.max(0, effectiveCapacity - enrolled)
 
     // Collect all taken spot IDs across active reservations

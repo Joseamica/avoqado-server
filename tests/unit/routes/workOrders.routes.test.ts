@@ -1,0 +1,505 @@
+/**
+ * Encargos, rutas del panel: escondida no existe (salvo `GET /settings`, que lo dice) y cada ruta pide SU permiso, después de
+ * validar. Cada ruta nueva del router agrega su renglón a `TABLA`.
+ */
+import fs from 'fs'
+import path from 'path'
+import express from 'express'
+import request from 'supertest'
+
+const mockPermisos: string[] = []
+let mockSinPermiso = false
+jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkPermission.middleware'),
+  checkPermission: (permiso: string) =>
+    Object.assign(
+      (_req: any, res: any, next: any) => {
+        mockPermisos.push(permiso)
+        if (mockSinPermiso) return res.status(403).json({ message: 'Sin permiso' })
+        next()
+      },
+      { requiredPermission: permiso },
+    ),
+}))
+const mockTienePermiso = jest.fn()
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({
+  ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
+  permisosEnElVenue: async (_req: unknown, venueId: string, permisos: string[]) =>
+    Object.fromEntries(await Promise.all(permisos.map(async p => [p, await mockTienePermiso(venueId, p)]))),
+}))
+const mockLeer = jest.fn()
+const mockGuardar = jest.fn()
+jest.mock('@/services/workOrders/ajustes.service', () => ({
+  leerAjustes: (...args: unknown[]) => mockLeer(...args),
+  guardarAjustes: (...args: unknown[]) => mockGuardar(...args),
+}))
+
+const mockCrear = jest.fn()
+const mockGuardarBorrador = jest.fn()
+const mockQuitar = jest.fn()
+jest.mock('@/services/workOrders/borrador.service', () => ({
+  crearEncargo: (...args: unknown[]) => mockCrear(...args),
+  guardarBorrador: (...args: unknown[]) => mockGuardarBorrador(...args),
+  quitarCambio: (...args: unknown[]) => mockQuitar(...args),
+}))
+const mockMandar = jest.fn()
+const mockAprobar = jest.fn()
+const mockMover = jest.fn()
+const mockOtraLiga = jest.fn()
+const mockCancelar = jest.fn()
+jest.mock('@/services/workOrders/cotizacion.service', () => ({
+  mandar: (...args: unknown[]) => mockMandar(...args),
+  aprobarPorPersonal: (...args: unknown[]) => mockAprobar(...args),
+  moverFecha: (...args: unknown[]) => mockMover(...args),
+  otraLiga: (...args: unknown[]) => mockOtraLiga(...args),
+  cancelar: (...args: unknown[]) => mockCancelar(...args),
+}))
+const mockSubirFoto = jest.fn()
+const mockBorrarFoto = jest.fn()
+jest.mock('@/services/workOrders/fotos.service', () => ({
+  subirFoto: (...args: unknown[]) => mockSubirFoto(...args),
+  borrarFoto: (...args: unknown[]) => mockBorrarFoto(...args),
+}))
+const mockLista = jest.fn()
+jest.mock('@/services/workOrders/lista.service', () => ({ listarEncargos: (...args: unknown[]) => mockLista(...args) }))
+const mockTablero = jest.fn()
+const mockColumna = jest.fn()
+const mockMoverPieza = jest.fn()
+jest.mock('@/services/workOrders/tablero.service', () => ({
+  leerTablero: (...args: unknown[]) => mockTablero(...args),
+  leerColumna: (...args: unknown[]) => mockColumna(...args),
+  moverPieza: (...args: unknown[]) => mockMoverPieza(...args),
+}))
+const mockHistorial = jest.fn()
+jest.mock('@/services/workOrders/historial.service', () => ({ historialDe: (...args: unknown[]) => mockHistorial(...args) }))
+const mockFicha = jest.fn()
+jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
+
+import router from '@/routes/dashboard/workOrders.routes'
+
+const TABLA: Array<[string, string, string]> = [
+  ['get', '/settings', 'work-orders:read'],
+  ['put', '/settings', 'work-orders:configure'],
+  ['get', '/', 'work-orders:read'],
+  ['post', '/', 'work-orders:manage'],
+  ['get', '/board', 'work-orders:read'],
+  ['get', '/board/:column', 'work-orders:read'],
+  ['get', '/:id', 'work-orders:read'],
+  ['get', '/:id/history', 'work-orders:read'],
+  ['put', '/:id/draft', 'work-orders:manage'],
+  ['post', '/:id/discard-change', 'work-orders:manage'],
+  ['post', '/:id/send', 'work-orders:manage'],
+  ['post', '/:id/approve', 'work-orders:manage'],
+  ['put', '/:id/promised', 'work-orders:manage'],
+  ['post', '/:id/new-link', 'work-orders:manage'],
+  ['post', '/:id/cancel', 'work-orders:manage'],
+  ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
+  ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
+  ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
+]
+
+const app = express()
+app.use(express.json())
+app.use((req: any, _res, next) => {
+  req.authContext = { userId: 'persona-1', venueId: 'v1' }
+  next()
+})
+app.use('/venues/:venueId/work-orders', router)
+app.use((e: any, _req: express.Request, res: express.Response, _next: express.NextFunction) =>
+  res.status(e.statusCode ?? 500).json({ message: e.message, code: e.code }),
+)
+const B = '/venues/v1/work-orders'
+
+const AJUSTES = {
+  enabled: true,
+  preset: 'general',
+  itemNoun: 'pieza',
+  depositPercent: 50,
+  validityDays: 7,
+  ivaTratamiento: 'IVA_16',
+  terms: null,
+  howToPay: null,
+  contactPhone: null,
+  satProductKey: null,
+  satUnitKey: null,
+  fields: [{ label: 'Medidas', visibleToCustomer: false }],
+  stages: [{ name: 'Por empezar' }],
+  expectedVersion: 0,
+}
+
+const BORRADOR = {
+  ivaTratamiento: 'IVA_16',
+  pieces: [{ title: 'Pieza', fields: [], lines: [{ concept: 'Trabajo', quantity: 1, unitPrice: 100 }] }],
+  depositAmount: 0,
+  validUntil: '2026-12-31',
+  promisedOn: null,
+  promisedTime: null,
+  terms: null,
+}
+const ALTA = { altaKey: '11111111-1111-4111-8111-111111111111', customerId: 'c1', draft: BORRADOR }
+
+const rutas = () =>
+  (router as any).stack
+    .filter((capa: any) => capa.route)
+    .flatMap((capa: any) =>
+      Object.keys(capa.route.methods).map(metodo => ({
+        metodo,
+        ruta: capa.route.path as string,
+        permisos: capa.route.stack.map((s: any) => s.handle.requiredPermission).filter(Boolean) as string[],
+      })),
+    ) as Array<{ metodo: string; ruta: string; permisos: string[] }>
+
+const antes = process.env.WORK_ORDERS_AVAILABLE
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockPermisos.length = 0
+  mockSinPermiso = false
+  process.env.WORK_ORDERS_AVAILABLE = 'true'
+})
+afterAll(() => {
+  if (antes === undefined) delete process.env.WORK_ORDERS_AVAILABLE
+  else process.env.WORK_ORDERS_AVAILABLE = antes
+})
+
+describe('Encargos: rutas del panel', () => {
+  it('escondida: GET /settings contesta { available: false } y toda otra ruta del panel, 404 WORK_ORDERS_NOT_AVAILABLE', async () => {
+    delete process.env.WORK_ORDERS_AVAILABLE
+    const ajustes = await request(app).get(`${B}/settings`)
+    expect(ajustes.status).toBe(200)
+    expect(ajustes.body).toEqual({ available: false })
+    expect(mockPermisos).toEqual(['work-orders:read'])
+
+    const otras: Array<[string, string]> = [
+      ...TABLA.filter(([metodo, ruta]) => !(metodo === 'get' && ruta === '/settings')).map(([m, r]): [string, string] => [m, r]),
+      ['get', '/no-existe'],
+      ['delete', '/settings'],
+    ]
+    for (const [metodo, ruta] of otras) {
+      const r = await (request(app) as any)[metodo](`${B}${ruta.replace(/:\w+/g, 'x1')}`).send(metodo === 'get' ? undefined : AJUSTES)
+      expect([metodo, ruta, r.status, r.body.code]).toEqual([metodo, ruta, 404, 'WORK_ORDERS_NOT_AVAILABLE'])
+    }
+    expect(mockLeer).not.toHaveBeenCalled()
+    expect(mockGuardar).not.toHaveBeenCalled()
+  })
+
+  it.each(TABLA)('%s %s pide %s', (metodo, ruta, permiso) => {
+    expect(rutas().find(r => r.metodo === metodo && r.ruta === ruta)?.permisos).toEqual([permiso])
+  })
+
+  it('ninguna ruta se queda sin su renglón en la tabla', () => {
+    expect(rutas().map(r => `${r.metodo} ${r.ruta}`)).toEqual(TABLA.map(([metodo, ruta]) => `${metodo} ${ruta}`))
+  })
+
+  it('va con sesión en el router del panel', () => {
+    const fuente = fs.readFileSync(path.join(__dirname, '../../../src/routes/dashboard.routes.ts'), 'utf8')
+    expect(fuente).toMatch(/router\.use\('\/venues\/:venueId\/work-orders', authenticateTokenMiddleware, workOrdersRoutes\)/)
+  })
+
+  it('prendida: lee y guarda los ajustes con lo que esta persona puede ver', async () => {
+    mockTienePermiso.mockResolvedValue(false)
+    mockLeer.mockResolvedValue({ version: 3 })
+    const leida = await request(app).get(`${B}/settings`)
+    expect(leida.body).toEqual({ available: true, version: 3 })
+    expect(mockTienePermiso).toHaveBeenCalledWith('v1', 'work-orders:view-costs')
+    expect(mockLeer).toHaveBeenCalledWith('v1', { verCostos: false, verLiga: false })
+
+    mockTienePermiso.mockResolvedValue(true)
+    mockGuardar.mockResolvedValue({ version: 4 })
+    const guardada = await request(app).put(`${B}/settings`).send(AJUSTES)
+    expect(guardada.body).toEqual({ available: true, version: 4 })
+    expect(mockGuardar).toHaveBeenCalledWith('v1', AJUSTES, { staffId: 'persona-1', verCostos: true, verLiga: true })
+  })
+
+  it('prendida: crea (201), abre, guarda y quita con lo que esta persona puede ver', async () => {
+    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+    mockTienePermiso.mockResolvedValue(false)
+    mockCrear.mockResolvedValue({ id: 'e1' })
+    const creada = await request(app).post(B).send(ALTA)
+    expect([creada.status, creada.body]).toEqual([201, { id: 'e1' }])
+    expect(mockCrear).toHaveBeenCalledWith('v1', ALTA, actor)
+
+    mockFicha.mockResolvedValue({ id: 'e1', version: 1 })
+    const abierta = await request(app).get(`${B}/e1`)
+    expect([abierta.status, abierta.body]).toEqual([200, { id: 'e1', version: 1 }])
+    expect(mockFicha).toHaveBeenCalledWith('v1', 'e1', { verCostos: false, verLiga: false })
+
+    mockGuardarBorrador.mockResolvedValue({ version: 2 })
+    const guardada = await request(app).put(`${B}/e1/draft`).send({ expectedVersion: 1, draft: BORRADOR })
+    expect([guardada.status, guardada.body]).toEqual([200, { version: 2 }])
+    expect(mockGuardarBorrador).toHaveBeenCalledWith('v1', 'e1', { expectedVersion: 1, draft: BORRADOR }, actor)
+
+    mockQuitar.mockResolvedValue({ version: 3 })
+    const quitada = await request(app).post(`${B}/e1/discard-change`).send({ expectedVersion: 2 })
+    expect([quitada.status, quitada.body]).toEqual([200, { version: 3 }])
+    expect(mockQuitar).toHaveBeenCalledWith('v1', 'e1', 2, actor)
+    expect(mockTienePermiso.mock.calls).toEqual(
+      Array(4)
+        .fill([
+          ['v1', 'work-orders:view-costs'],
+          ['v1', 'work-orders:manage'],
+        ])
+        .flat(),
+    )
+  })
+
+  it('la liga la ve quien administra encargos y los costos quien puede ver costos: cada cosa por su permiso', async () => {
+    mockFicha.mockResolvedValue({ id: 'e1' })
+    for (const [permiso, ve] of [
+      ['work-orders:read', { verCostos: false, verLiga: false }],
+      ['work-orders:view-costs', { verCostos: true, verLiga: false }],
+      ['work-orders:manage', { verCostos: false, verLiga: true }],
+    ] as const) {
+      mockTienePermiso.mockImplementation(async (_venueId: string, pedido: string) => pedido === permiso)
+      await request(app).get(`${B}/e1`)
+      expect(mockFicha).toHaveBeenLastCalledWith('v1', 'e1', ve)
+    }
+  })
+
+  it.each<['post' | 'put', string, jest.Mock, Record<string, unknown>, unknown, Record<string, unknown>]>([
+    ['post', 'send', mockMandar, { expectedVersion: 2 }, 2, {}],
+    ['post', 'new-link', mockOtraLiga, { expectedVersion: 2 }, 2, {}],
+    [
+      'post',
+      'approve',
+      mockAprobar,
+      { expectedVersion: 2, quoteNumber: 1 },
+      { expectedVersion: 2, quoteNumber: 1 },
+      { expectedVersion: 2 },
+    ],
+    [
+      'put',
+      'promised',
+      mockMover,
+      { expectedVersion: 2, promisedOn: '2027-02-20', promisedTime: '' },
+      { expectedVersion: 2, promisedOn: '2027-02-20', promisedTime: null },
+      { expectedVersion: 2, promisedOn: '2027-02-30', promisedTime: null },
+    ],
+    [
+      'post',
+      'cancel',
+      mockCancelar,
+      { expectedVersion: 2, reason: ' Ya no ' },
+      { expectedVersion: 2, reason: 'Ya no' },
+      { expectedVersion: 2, reason: ' ' },
+    ],
+  ])(
+    'prendida: %s /:id/%s llega a su servicio, y mal formada → 400 antes de revisar el permiso',
+    async (metodo, ruta, servicio, cuerpo, llega, mal) => {
+      const pedir = (body: object) => (request(app) as any)[metodo](`${B}/e1/${ruta}`).send(body)
+      mockTienePermiso.mockResolvedValue(true)
+      servicio.mockResolvedValue({ version: 3 })
+      const bien = await pedir(cuerpo)
+      expect([bien.status, bien.body]).toEqual([200, { version: 3 }])
+      expect(servicio.mock.calls).toEqual([['v1', 'e1', llega, { staffId: 'persona-1', verCostos: true, verLiga: true }]])
+
+      mockPermisos.length = 0
+      expect([(await pedir(mal)).status, (await pedir({ ...cuerpo, token: 'x' })).status]).toEqual([400, 400])
+      expect(mockPermisos).toEqual([])
+      expect(servicio).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  describe('lista, tablero, historial y mover', () => {
+    const lectores = [mockLista, mockTablero, mockColumna, mockHistorial, mockFicha]
+    beforeEach(() => lectores.forEach((m, i) => m.mockResolvedValue({ contesta: i })))
+
+    it.each<[string, number, unknown[]]>([
+      ['', 0, ['v1', { view: 'active', page: 1, pageSize: 50, sinContacto: false }]],
+      [
+        '?view=overdue&stageId=s1&q=%20Jos%C3%A9%20&page=2&pageSize=20',
+        0,
+        ['v1', { view: 'overdue', stageId: 's1', q: 'José', page: 2, pageSize: 20, sinContacto: false }],
+      ],
+      ['/board', 1, ['v1']],
+      ['/board/quoted', 2, ['v1', 'quoted', 1, 20]],
+      ['/board/s1?page=3&pageSize=5', 2, ['v1', 's1', 3, 5]],
+      ['/e1/history', 3, ['v1', 'e1', 1, 50]],
+      ['/e1/history?page=2&pageSize=20', 3, ['v1', 'e1', 2, 20]],
+      ['/e1', 4, ['v1', 'e1', expect.anything()]],
+    ])('GET %s llega sólo a su servicio', async (ruta, cual, llega) => {
+      const r = await request(app).get(`${B}${ruta}`)
+      expect([r.status, r.body]).toEqual([200, { contesta: cual }])
+      expect(lectores.map(m => m.mock.calls)).toEqual(lectores.map((_, i) => (i === cual ? [llega] : [])))
+      expect(mockPermisos).toEqual(['work-orders:read'])
+    })
+
+    it('una consulta mal formada → 400 antes de revisar el permiso', async () => {
+      for (const ruta of [
+        '?view=otra',
+        '?page=0',
+        '?page=1.5',
+        '?page=x',
+        '?page=1&page=2',
+        '?page=100001',
+        '?pageSize=0',
+        '?pageSize=-5',
+        '?q=%00',
+        `?q=${'x'.repeat(101)}`,
+        '?q=a&q=b',
+        '?stageId=',
+        '?limit=5',
+        '/board/quoted?page=0',
+        '/board/quoted?view=all',
+        '/board/%00',
+        '/e1/history?pageSize=x',
+      ]) {
+        const r = await request(app).get(`${B}${ruta}`)
+        expect([ruta, r.status]).toEqual([ruta, 400])
+        // En español y sin los textos de Zod.
+        expect(r.body.message).not.toMatch(/invalid|expected|must|required|unrecognized/i)
+      }
+      expect(mockPermisos).toEqual([])
+      expect(lectores.flatMap(m => m.mock.calls)).toEqual([])
+    })
+
+    it('mover una pieza llega a su servicio, y mal formada → 400 antes de revisar el permiso', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      mockMoverPieza.mockResolvedValue({ version: 3 })
+      const mover = (cuerpo: object) => request(app).post(`${B}/e1/items/p1/move`).send(cuerpo)
+      const bien = await mover({ to: 'ready' })
+      expect([bien.status, bien.body]).toEqual([200, { version: 3 }])
+      expect(mockMoverPieza.mock.calls).toEqual([['v1', 'e1', 'p1', 'ready', { staffId: 'persona-1', verCostos: false, verLiga: false }]])
+
+      mockPermisos.length = 0
+      for (const cuerpo of [{}, { to: '' }, { to: null }, { to: ' \0' }, { to: 'ready', expectedVersion: 1 }])
+        expect((await mover(cuerpo)).status).toBe(400)
+      expect(mockPermisos).toEqual([])
+      expect(mockMoverPieza).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('un borrador mal formado → 400 antes de revisar el permiso', async () => {
+    const draft = { ...BORRADOR, validUntil: '2026-02-30' }
+    const intentos = [
+      await request(app)
+        .post(B)
+        .send({ ...ALTA, draft }),
+      await request(app).put(`${B}/e1/draft`).send({ expectedVersion: 1, draft }),
+      await request(app).post(`${B}/e1/discard-change`).send({}),
+    ]
+    expect(intentos.map(r => r.status)).toEqual([400, 400, 400])
+    expect(intentos[0].body.message).toContain('La vigencia no es una fecha válida')
+    expect(mockPermisos).toEqual([])
+    expect([mockCrear, mockGuardarBorrador, mockQuitar].flatMap(m => m.mock.calls)).toEqual([])
+  })
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['un campo de más', { presets: [] }, 'Hay un campo que no se esperaba'],
+    ['un anticipo mayor a 100', { depositPercent: 101 }, 'El anticipo va de 0 a 100'],
+    ['un anticipo con tres decimales', { depositPercent: 33.333 }, 'El anticipo lleva hasta 2 decimales'],
+    ['una etapa sin nombre', { stages: [{ name: '  ' }] }, 'Escribe el nombre de cada etapa'],
+    ['una clave del SAT incompleta', { satProductKey: '123' }, 'La clave de producto SAT debe tener 8 dígitos'],
+  ])('%s → 400 antes de revisar el permiso', async (_que, cambio, mensaje) => {
+    const r = await request(app)
+      .put(`${B}/settings`)
+      .send({ ...AJUSTES, ...cambio })
+    expect(r.status).toBe(400)
+    expect(r.body.message).toContain(mensaje)
+    expect(mockPermisos).toEqual([])
+    expect(mockGuardar).not.toHaveBeenCalled()
+  })
+
+  describe('fotos de una pieza', () => {
+    const LLAVE = '22222222-2222-4222-8222-222222222222'
+    const TOPE = 8 * 1024 * 1024
+    const ruta = `${B}/e1/items/p1/photos`
+    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+    const subir = (foto: Buffer, campos: Record<string, string> = { clientKey: LLAVE }, campo = 'photo') => {
+      const peticion = request(app).post(ruta)
+      for (const [nombre, valor] of Object.entries(campos)) peticion.field(nombre, valor)
+      return peticion.attach(campo, foto, 'foto.jpg')
+    }
+    beforeEach(() => {
+      mockTienePermiso.mockResolvedValue(false)
+      mockSubirFoto.mockResolvedValue({ photoId: 'f1' })
+    })
+
+    it('sube: 200 con su photoId', async () => {
+      const r = await subir(Buffer.from('foto'))
+      expect([r.status, r.body]).toEqual([200, { photoId: 'f1' }])
+      expect(mockSubirFoto.mock.calls).toEqual([['v1', 'e1', 'p1', { clientKey: LLAVE, buffer: Buffer.from('foto') }, actor]])
+    })
+
+    it('8 MB exactos pasan; un byte más → 400', async () => {
+      const justa = await subir(Buffer.alloc(TOPE))
+      expect(justa.status).toBe(200)
+      expect(mockSubirFoto.mock.calls[0][3].buffer).toHaveLength(TOPE)
+      const pesada = await subir(Buffer.alloc(TOPE + 1))
+      expect([pesada.status, pesada.body.message]).toEqual([400, 'La foto pesa más de 8 MB.'])
+      expect(mockSubirFoto).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin permiso → 403 antes de leer el archivo', async () => {
+      mockSinPermiso = true
+      // Ese campo no se espera: si el archivo se hubiera leído, contestaría 400.
+      const r = await subir(Buffer.from('foto'), {}, 'otra')
+      expect(r.status).toBe(403)
+      expect(mockPermisos).toEqual(['work-orders:manage'])
+      expect(mockSubirFoto).not.toHaveBeenCalled()
+    })
+
+    it('sin archivo llega vacía al servicio, que contesta que falta la foto', async () => {
+      await request(app).post(ruta).field('clientKey', LLAVE)
+      await request(app).post(ruta).send({ clientKey: LLAVE })
+      expect(mockSubirFoto.mock.calls.map(c => c[3])).toEqual(Array(2).fill({ clientKey: LLAVE, buffer: Buffer.alloc(0) }))
+    })
+
+    it('dos archivos, otro campo, un dato de más o el envío cortado → 400, nunca 500', async () => {
+      const cortado = request(app)
+        .post(ruta)
+        .set('Content-Type', 'multipart/form-data; boundary=X')
+        .send('--X\r\nContent-Disposition: form-data; name="photo"; filename="a.jpg"\r\n\r\nabc')
+      const intentos = [
+        await subir(Buffer.from('a')).attach('photo', Buffer.from('b'), 'b.jpg'),
+        await subir(Buffer.from('a'), { clientKey: LLAVE }, 'otra'),
+        await subir(Buffer.from('a'), { clientKey: LLAVE, itemId: 'otra' }),
+        await subir(Buffer.from('a'), { clientKey: 'x'.repeat(2000) }),
+        await cortado,
+      ]
+      expect(intentos.map(r => [r.status, r.body.message])).toEqual(Array(5).fill([400, 'No se pudo leer la foto. Vuelve a subirla.']))
+      expect(mockSubirFoto).not.toHaveBeenCalled()
+    })
+
+    it.each([{}, { clientKey: 'no-es-uuid' }, { itemId: 'otra' }])('llave mal formada (%j) → 400', async campos => {
+      const r = await subir(Buffer.from('foto'), campos as Record<string, string>)
+      expect(r.status).toBe(400)
+      expect(r.body.message).toContain('Error de validación')
+      expect(mockSubirFoto).not.toHaveBeenCalled()
+    })
+
+    it('borrar llega a su servicio con la versión como número, y mal formada → 400 antes de revisar el permiso', async () => {
+      mockBorrarFoto.mockResolvedValue({ version: 4 })
+      const bien = await request(app).delete(`${B}/e1/photos/f1?expectedVersion=3`)
+      expect([bien.status, bien.body]).toEqual([200, { version: 4 }])
+      expect(mockBorrarFoto.mock.calls).toEqual([['v1', 'e1', 'f1', 3, actor]])
+
+      mockPermisos.length = 0
+      for (const query of [
+        '',
+        '?expectedVersion=',
+        '?expectedVersion=-1',
+        '?expectedVersion=1.5',
+        '?expectedVersion=3&expectedVersion=4',
+      ]) {
+        const r = await request(app).delete(`${B}/e1/photos/f1${query}`)
+        expect([query, r.status]).toEqual([query, 400])
+      }
+      expect(mockPermisos).toEqual([])
+      expect(mockBorrarFoto).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('lo que se deja en blanco se guarda vacío', async () => {
+    mockGuardar.mockResolvedValue({})
+    await request(app)
+      .put(`${B}/settings`)
+      .send({ ...AJUSTES, terms: '  ', howToPay: '', contactPhone: ' ', satProductKey: '', satUnitKey: ' ' })
+    expect(mockGuardar.mock.calls[0][1]).toMatchObject({
+      terms: null,
+      howToPay: null,
+      contactPhone: null,
+      satProductKey: null,
+      satUnitKey: null,
+    })
+  })
+})

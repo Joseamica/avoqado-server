@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
+sourceRef: 581ac9e7400c23894458b4a4e4680985ecaaf443
 keywords:
   - quién llegó a la clase
   - quién vino hoy a yoga
@@ -39,6 +39,7 @@ Necesitas permiso para ver las reservaciones, que vienen en el plan Pro.
 ## Problemas frecuentes
 
 - Para abrir la reservación de alguien, toca su nombre: se abre en otra pestaña.
+- Si la clase tiene mapa, junto a cada persona sale su lugar (*Lugar 9*) y, con permiso para editar reservaciones, *Cambiar lugar*.
 - *Sin pago registrado* no quiere decir que deba: su reserva no tiene un paquete ni un cobro ligado. Si le descontaste la clase a mano desde su paquete, aquí no se ve; revísalo en su paquete.
 - *cubre 1 de 2 lugares*: apartó para dos y su paquete sólo pagó uno. Antes de cobrar el otro, revisa en su reservación si ya se pagó.
 - *Pago devuelto*: se le regresó lo que había pagado de esa clase.
