@@ -7,7 +7,8 @@
  * de cuenta de antes del reparto por renglón) ni cuando un renglón por peso se redondeó al cobrar (2 × 0.333 kg a $199.99 cobró $133.20 y
  * los renglones dicen $133.19). Square reparte igual los descuentos de la cuenta.
  *
- * - Un renglón que quitó la app de reparto no vendió piezas, pero conserva su peso: el subtotal todavía lo trae y su devolución lo resta.
+ * - Un renglón que quitó la app de reparto no vendió piezas, pero aquí conserva su peso: el corte parte del cobro original, que sí lo trae,
+ *   y su devolución lo resta. El correo parte de la cuenta, que baja con el ajuste: por eso lo saca él, con `renglones`.
  * - Una cortesía pesa 0 (Codex r2 #1: una parte de combo regalada decía $101 en la fórmula del renglón).
  * - Si los renglones no ganaron nada entre todos pero la cuenta sí cobró, se reparte por su valor de lista (Codex r2 #2). Una cuenta
  *   toda de cortesía, o sin renglones, no se puede repartir: su importe no sale aquí y quien llama lo pone en su propio renglón.

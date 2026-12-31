@@ -546,9 +546,18 @@ export async function getCategoryBreakdown(
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
   const categories = await repartirPorCategoria(prisma, {
     nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled AND the order did go down. `removedAt`
+    // alone comes earlier (and stays if the adjustment waits for a person), and NO_DELTA is also an order the app closed with the
+    // product inside: there the order still charges it, and its money would land on the other categories.
+    renglones: Prisma.sql`(oi."removedAt" IS NULL OR NOT (
+      cu.subtotal < (SELECT SUM(x.total) FROM "OrderItem" x WHERE x."orderId" = oi."orderId")
+      AND EXISTS (SELECT 1 FROM "DeliveryLineAction" a
+        WHERE a."orderId" = oi."orderId" AND a."orderItemId" = oi.id AND a.settlement IN ('REFUNDED', 'NO_DELTA'))
+    ))`,
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
+        o.subtotal,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
