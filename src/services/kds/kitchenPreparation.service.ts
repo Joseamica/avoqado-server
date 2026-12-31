@@ -695,7 +695,15 @@ export async function finishPreparationTicket(
     if (rows.length > 5000) throw new ConflictError('Divide esta comanda antes de terminarla.', 'PREPARATION_TICKET_TOO_LARGE')
     const visto = new Map(vistas.map(v => [v.id, v.preparationRevision]))
     // hz:0555ee15:D28 «Enterado»: a la cocina no le queda nada porque la caja lo canceló. Va antes que la cuenta, que puede estar cancelada.
-    const avances = rows.map(r => parsePreparation(r.preparation, r.quantity))
+    const avances = rows.map(r => {
+      try {
+        return parsePreparation(r.preparation, r.quantity)
+      } catch (error) {
+        // Uno ya cancelado con el avance ilegible no frena la comanda: la anulación también lo tolera.
+        if (r.removedAt == null) throw error
+        return { HELD: 0, PENDING: 0, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: r.quantity }
+      }
+    })
     if (rows.length > 0 && !avances.some(c => c.HELD + c.PENDING + c.PREPARING > 0)) {
       const vioTodo = rows.every(r => visto.get(r.id) === r.preparationRevision)
       if (ticket.cancelNoticeAt) {

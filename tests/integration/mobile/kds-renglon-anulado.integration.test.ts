@@ -388,6 +388,20 @@ describe('«Enterado»: la comanda que se quedó sin nada por una cancelación (
     expect(await prisma.activityLog.count({ where: { venueId, action: 'KITCHEN_CANCEL_ACK', entityId: k.id } })).toBe(1)
   })
 
+  it('un renglón ya cancelado con el avance ilegible no impide terminar lo demás', async () => {
+    const c = await cuenta([
+      [taco, 'Taco'],
+      [agua, 'Agua'],
+    ])
+    const k = await comandaV1(c.id, [
+      { orderItemId: c.idDe(taco), productName: 'Taco', preparation: { ...cuenta0, PENDING: 1 } },
+      { orderItemId: c.idDe(agua), productName: 'Agua', preparation: { ...cuenta0, PENDING: 1 } },
+    ])
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    await prisma.kdsOrderItem.updateMany({ where: { kdsOrderId: k.id, removedAt: { not: null } }, data: { preparation: { roto: true } } })
+    expect(await finishPreparationTicket(venueId, k.id, staffId, await vistasDe(k.id))).toMatchObject({ terminada: true })
+  })
+
   it('«Cancelar preparación» de lo único pendiente, desde la caja, también avisa', async () => {
     const { c, k } = await conUnicoPendiente()
     const [fila] = await vistasDe(k.id)

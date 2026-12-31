@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "113d52d959fc7fec1016501074ca46086e2b30a1c2b33f89b643d20291679543",
+      "sha256": "8ba0301db0c214c9cce7b7924aacc2b181e2f510a672b642b1c83b3fda8c4e2a",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -549,7 +549,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "390e47ab3046b3b309a1e782b61600dc1ddebc581e58d813ce16e6850273f905",
+      "sha256": "3e1cfcc7c7ca9d8eb856fb8c93a1fa1cdee73eb97518c0a2bbd78dc8be3ce3a7",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2689,7 +2689,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "2aaa53ceed72d2d311f802e5638945b3390410386e03322d3ef9266fb2c176c8",
+      "sha256": "b2dcac21e7e4549dd8ea58b1cd804fff7ec4d5e52efd6c7570146971257891a3",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2997,7 +2997,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "fc390e83741dd26da2531e60c63ce1b2198a70691db3fcfde118aa70583015f5",
+      "sha256": "45e80f15fbd074a3526b9f19875007ab50c7e4960b52bee783b13a124b52f5d2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
