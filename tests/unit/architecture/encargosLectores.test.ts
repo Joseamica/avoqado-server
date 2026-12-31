@@ -175,7 +175,7 @@ const CUENTAS: Lista = {
     sqlCobroDeCuentaSinCobrar: 'NO-VENTA: qué cobros no son de una venta; los adelantados de un encargo, nunca',
   },
   'services/dashboard/shared-query.service.ts': {
-    getSalesForPeriod: 'NO-VENTA: cuántas ventas hubo; el importe suma cobros',
+    getSalesForPeriod: 'NO-VENTA: cuántas ventas hubo y cuánto; las de encargos las suma encargosDelPeriodo',
     getSalesTimeSeries: 'NO-VENTA: la gráfica de ventas del asistente; las de encargos las suma encargosPorCubeta',
     getProductSalesByName: 'NO-VENTA: cuánto se vendió de un producto',
     compareProductSales: 'NO-VENTA: compara las ventas de dos productos',

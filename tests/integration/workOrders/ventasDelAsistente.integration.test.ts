@@ -158,9 +158,15 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
     'asistente del panel, ganancia de hoy': async venueId => ({
       ventas: (await SharedQueryService.getProfitAnalysis(venueId, 'today')).totalRevenue,
     }),
-    'L15 · asistente del panel, ticket promedio': async venueId => {
-      const { averageTicket, orderCount } = await SharedQueryService.getSalesForPeriod(venueId, 'today')
-      return { numero: orderCount, promedio: averageTicket }
+    'L15 · asistente del panel, cuánto vendí': async venueId => {
+      const r = await SharedQueryService.getSalesForPeriod(venueId, 'today')
+      return {
+        ventas: r.totalRevenue,
+        cobros: r.paymentCount,
+        numero: r.orderCount,
+        promedio: r.averageTicket,
+        abonos: r.workOrderAdvances,
+      }
     },
     'L07 · Inicio, «Órdenes»': async (venueId, zona, dia) => {
       const { orderStats } = await getIndicadoresDelTablero(venueId, ...delDia(zona, dia), { conReservas: false })
@@ -327,6 +333,30 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
       current: { gross: 900, transactions: 2, workOrderAdvances: 300 },
       previous: { gross: 0, transactions: 0 },
     })
+  })
+
+  it('«¿Cuánto vendí?» y su gráfica dan lo mismo en cada periodo', async () => {
+    reloj(a(SABADO, '20:00').toISOString())
+    try {
+      const semana = { from: inicioDelDiaDeNegocio(LUNES, MEXICO), to: finDelDiaDeNegocio(SABADO, MEXICO) }
+      for (const venueId of [v, w, z])
+        for (const periodo of ['today', 'yesterday', 'last7days', 'last30days', semana] as const) {
+          const cuanto = await SharedQueryService.getSalesForPeriod(venueId, periodo)
+          const grafica = await SharedQueryService.getSalesTimeSeries(venueId, periodo)
+          expect([centavos(cuanto.totalRevenue), cuanto.workOrderAdvances]).toEqual([
+            centavos(grafica.totalRevenue),
+            grafica.workOrderAdvances,
+          ])
+        }
+      expect(await SharedQueryService.getSalesForPeriod(v, semana)).toMatchObject({
+        totalRevenue: 900,
+        orderCount: 1,
+        workOrderAdvances: 300,
+      })
+      expect(await SharedQueryService.getSalesForPeriod(z, semana)).not.toHaveProperty('workOrderAdvances')
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('la gráfica del día va en el orden de la noche del negocio', async () => {

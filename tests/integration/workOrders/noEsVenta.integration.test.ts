@@ -348,9 +348,9 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     },
     'L15 · asistente del panel, cuánto vendí': {
       lee: r => SharedQueryService.getSalesForPeriod(v, r),
-      dice: ({ orderCount, averageTicket }) => [orderCount, vendido(averageTicket, orderCount)],
-      sube: [1, 100],
-      enSuDia: DE_COBROS,
+      dice: ({ orderCount, totalRevenue, averageTicket }) => [orderCount, totalRevenue, vendido(averageTicket, orderCount)],
+      sube: [1, 100, 100],
+      enSuDia: ['workOrderAdvances'],
     },
     'L16 · asistente del panel, un producto': {
       lee: r => SharedQueryService.getProductSalesByName(v, 'Anillo', r),
@@ -540,16 +540,17 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     if (!sinPeriodo) expect(liquidado[nombre].pasado).toEqual(conEncargos[nombre].pasado)
   })
 
-  it('el dinero de la organización y del asistente del panel sí suma cada abono el día en que entró', () => {
+  it('el dinero de la organización sí suma cada abono el día en que entró; el asistente del panel lo dice aparte', () => {
     const dinero = (fotos: Record<string, Foto>) =>
       (['pasado', 'este'] as const).map(mes => [
         fotos['L13 · organización'][mes].totalRevenue,
         fotos['L14 · organización, tendencia'][mes].currentPeriod.totals.revenue,
-        fotos['L15 · asistente del panel, cuánto vendí'][mes].totalRevenue,
       ])
-    expect(dinero(antes)).toEqual([Array(3).fill(30), Array(3).fill(70)])
-    expect(dinero(conEncargos)).toEqual([Array(3).fill(70), Array(3).fill(870)])
-    expect(dinero(liquidado)).toEqual([Array(3).fill(70), Array(3).fill(930)])
+    expect(dinero(antes)).toEqual([Array(2).fill(30), Array(2).fill(70)])
+    expect(dinero(conEncargos)).toEqual([Array(2).fill(70), Array(2).fill(870)])
+    expect(dinero(liquidado)).toEqual([Array(2).fill(70), Array(2).fill(930)])
+    const { pasado, este } = conEncargos['L15 · asistente del panel, cuánto vendí']
+    expect([pasado.workOrderAdvances, este.workOrderAdvances]).toEqual([40, 800])
   })
 
   it('L25 · el aviso de cuentas dañadas del correo diario no nombra la de un encargo en curso', async () => {

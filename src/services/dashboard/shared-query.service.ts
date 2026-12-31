@@ -102,6 +102,8 @@ export interface SalesSummary {
     from: Date
     to: Date
   }
+  /** Abonos de encargos que todavía no eran venta: no van en `totalRevenue`. Sólo si hubo. */
+  workOrderAdvances?: number
 }
 
 /**
@@ -886,11 +888,13 @@ export class SharedQueryService {
       encargosDelPeriodo([venueId], venueTimezone, from, to),
     ])
 
-    const totalRevenue = paymentsAgg._sum.amount?.toNumber() || 0
-    const paymentCount = paymentsAgg._count || 0
+    // De ventas, como su gráfica: un encargo cuenta cuando queda pagado, no por sus abonos.
+    const deEncargos = encargos.get(venueId)!
+    const ajuste = ajusteDeEncargos(deEncargos)
+    const totalRevenue = (paymentsAgg._sum.amount?.toNumber() || 0) + ajuste.importe
+    const paymentCount = (paymentsAgg._count || 0) + ajuste.cobros
     const orderCount = ordersAgg._count || 0
-    // De VENTAS: `totalRevenue` es lo cobrado, con abonos de encargos que todavía no lo son.
-    const averageTicket = orderCount > 0 ? (totalRevenue + ajusteDeEncargos(encargos.get(venueId)!).importe) / orderCount : 0
+    const averageTicket = orderCount > 0 ? totalRevenue / orderCount : 0
 
     return {
       totalRevenue,
@@ -900,6 +904,7 @@ export class SharedQueryService {
       currency: venue.currency,
       period: periodName,
       dateRange: { from, to },
+      ...abonosDeEncargos(deEncargos),
     }
   }
 
