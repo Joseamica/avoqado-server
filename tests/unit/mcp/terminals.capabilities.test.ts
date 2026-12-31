@@ -465,6 +465,12 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
       expect(completo).not.toMatch(/ya tiene abierta|Reembolso parcial/)
     })
 
+    it('🔴 si la terminal no contestó, dice con qué importe se puede confirmar: una vieja pudo abrir con todo', async () => {
+      requestRefundOnTerminal.mockResolvedValue({ status: 'timeout', requestId: 'r', errorMessage: 'La terminal no respondió.' })
+      expect((await pedir({ confirm: true })).message).toContain('Si ahí está abierta, que la confirmen sólo si dice $50.00.')
+      expect((await pedir({ amount: undefined, confirm: true })).message).not.toContain('sólo si dice')
+    })
+
     it.each([
       ['más de lo que queda', { amount: 200 }, 'PAX', 'le quedan $135.00'],
       ['una parte en una terminal que sólo devuelve completo', {}, 'NEXGO', 'sólo reembolsa el cobro completo'],

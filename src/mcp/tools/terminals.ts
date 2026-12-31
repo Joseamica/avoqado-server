@@ -1288,7 +1288,10 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
                 ]
                   .filter(Boolean)
                   .join(' ')
-              : `No se confirmó que la devolución se abriera en la terminal ${laTerminal}. Míralo en el aparato antes de pedirla otra vez.`,
+              : `No se confirmó que la devolución se abriera en la terminal ${laTerminal}. Míralo en el aparato antes de pedirla otra vez.${
+                  // Una versión anterior pudo abrir con todo lo que queda, y nadie lo dijo (hz:15ec4b14:D7).
+                  amount !== undefined ? ` Si ahí está abierta, que la confirmen sólo si dice ${formatoPesos(amount)}.` : ''
+                }`,
         })
       } catch (error) {
         // A2 del cierre (r1): el rechazo de negocio (la regla de tarjetas de regalo) llega con su `code`, como en la ruta del POS.

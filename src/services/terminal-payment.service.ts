@@ -6901,11 +6901,14 @@ class TerminalPaymentService {
     return { payment: payment!, orderId: payment?.orderId ?? null, remainingRefundableCents: target.remainingRefundableCents }
   }
 
-  /** hz:15ec4b14:D7: lo que eligió la caja, contra lo que queda (también de venta y de propina) y contra lo que esa terminal sabe devolver. */
+  /**
+   * hz:15ec4b14:D7: lo que eligió la caja, contra lo que queda (también de venta y de propina) y contra lo que esa terminal sabe devolver.
+   * Contesta la propina que se le dice a la terminal: 0 si ya no queda, para que no anuncie que el reembolso la incluye.
+   */
   private async exigirQueRespeteElImporte(
     { amountCents, tipRefundCents, terminalId, venueId, paymentId }: TerminalRefundRequest,
     { payment, remainingRefundableCents: quedanCents }: Awaited<ReturnType<typeof this.exigirDevolvibleEnTerminal>>,
-  ) {
+  ): Promise<number | undefined> {
     const yaDevolvioUnaParte = Number((payment.processorData as { refundedAmount?: number | string } | null)?.refundedAmount ?? 0) > 0
     if (amountCents === undefined && !yaDevolvioUnaParte) return
     const terminal = await prisma.terminal.findFirst({
@@ -6913,7 +6916,7 @@ class TerminalPaymentService {
       select: { brand: true },
     })
     exigirImporteQueRespete({ amountCents, quedanCents, yaDevolvioUnaParte }, terminal?.brand)
-    if (amountCents === undefined || tipRefundCents === undefined) return
+    if (amountCents === undefined) return
     // Con otro reembolso de por medio, el registro ajustaría en silencio la propina que la caja eligió (`refund.tpv.service.ts`). Ahí ya no
     // se puede rechazar, porque el banco ya devolvió; aquí todavía sí.
     const filas = await prisma.payment.findMany({
@@ -6926,12 +6929,14 @@ class TerminalPaymentService {
       filas,
       yaDevueltoCents: centavosYaDevueltos({ processorData: payment.processorData, filas }),
       refundCents: amountCents,
-      requestedTipCents: tipRefundCents,
+      // Sin elegirla se pregunta por toda la que cupiera: 0 = ya no queda.
+      requestedTipCents: tipRefundCents ?? amountCents,
     })
-    if (quedaria !== tipRefundCents)
+    if (tipRefundCents !== undefined && quedaria !== tipRefundCents)
       throw new BadRequestError(
         'De este cobro ya se devolvió otra parte y lo que elegiste ya no cabe igual. Vuelve a abrir la venta y elígelo otra vez.',
       )
+    return quedaria === 0 ? 0 : tipRefundCents
   }
 
   private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
@@ -6992,6 +6997,7 @@ class TerminalPaymentService {
     // pasa el cobro a saldo lee la marca con esa misma venta bloqueada: o la ve y no escribe, o ya escribió y aquí se nota.
     marcarDevolucionEnTerminal(paymentId, terminalId, requestId, false)
     let maxRefundableCents: number
+    let tipRefundCents: number | undefined
     try {
       const alFinal = await withDeadlockRetry(
         async tx => {
@@ -7002,7 +7008,7 @@ class TerminalPaymentService {
       )
       if (alFinal.orderId !== orderId) throw new BadRequestError('Este cobro acaba de cambiar de cuenta. Ábrelo otra vez.')
       maxRefundableCents = alFinal.remainingRefundableCents
-      await this.exigirQueRespeteElImporte(request, alFinal)
+      tipRefundCents = await this.exigirQueRespeteElImporte(request, alFinal)
     } catch (error) {
       olvidarAperturaRechazada(requestId)
       throw error
@@ -7045,7 +7051,7 @@ class TerminalPaymentService {
         // es el servicio de reembolsos, no este número.
         maxRefundableCents,
         // Todo lo que queda es el reembolso completo de siempre: sin importe, así sirve en cualquier terminal.
-        ...(esParcial && { amountCents: request.amountCents, tipRefundCents: request.tipRefundCents }),
+        ...(esParcial && { amountCents: request.amountCents, tipRefundCents }),
         reason: request.reason,
         requestedBy: request.requestedBy,
         timestamp: new Date().toISOString(),

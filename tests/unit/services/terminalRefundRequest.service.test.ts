@@ -314,6 +314,14 @@ describe('requestRefundOnTerminal — el importe que se eligió en la caja', () 
     it('lo que sí cabe como se eligió, se abre', async () => {
       expect(await abrir({ paymentId: 'pay-reparto', amountCents: 2000, tipRefundCents: 0 })).toMatchObject({ openedAmountCents: 2000 })
       expect(await abrir({ paymentId: 'pay-reparto', amountCents: 3000 })).toMatchObject({ openedAmountCents: 3000 })
+      // Sin elegir la propina, y todavía queda: la reparte el registro, y la terminal dice que la incluye.
+      expect(emit.mock.calls[1][1].tipRefundCents).toBeUndefined()
+    })
+
+    it('🔴 si ya no queda propina, la terminal lo sabe y no dice que el reembolso la incluye', async () => {
+      prismaMock.payment.findMany.mockResolvedValue([{ amount: -60, tipAmount: -20, status: 'COMPLETED' }])
+      await abrir({ paymentId: 'pay-reparto', amountCents: 3000 })
+      expect(emit.mock.calls[0][1]).toMatchObject({ amountCents: 3000, tipRefundCents: 0 })
     })
   })
 
