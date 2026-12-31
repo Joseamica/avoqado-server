@@ -16542,7 +16542,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -17020,7 +17020,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/checadaAgregada.service.ts": [
@@ -18846,7 +18846,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -18964,7 +18964,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/HybridBillingPanel.tsx": [
@@ -19056,7 +19056,7 @@
     "avoqado-web-dashboard:src/components/settlement/SettlementWeekStrip.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/components/ui/sidebar.tsx": [
@@ -19236,7 +19236,7 @@
     "avoqado-web-dashboard:src/lib/kyc-utils.ts": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/lib/queryClient.ts": [
@@ -19276,7 +19276,7 @@
     "avoqado-web-dashboard:src/locales/es/availableBalance.json": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/billing.json": [
@@ -19310,7 +19310,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
@@ -19920,7 +19920,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -20380,7 +20380,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -20578,25 +20578,25 @@
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/NextDepositHero.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/SettlementReportDialog.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/pages/Bancos/BancosEmptyState.tsx": [
@@ -22586,7 +22586,7 @@
     "avoqado-web-dashboard:src/routes/KYCProtectedRoute.tsx": [
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       }
     ],
     "avoqado-web-dashboard:src/routes/PermissionProtectedRoute.tsx": [
@@ -22872,7 +22872,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-desde-el-celular",
