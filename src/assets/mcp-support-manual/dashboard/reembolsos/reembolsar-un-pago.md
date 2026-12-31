@@ -49,8 +49,8 @@ Necesitas permiso para reembolsar. Una liga de pago cobrada con tu Stripe sí re
 ## Problemas frecuentes
 
 - *Si pagó en efectivo*, el panel sólo lo anota: dale tú el dinero de la caja. Si está abierta, la salida se anota sola en *Retiros* (no la repitas); si no, en *Efectivo sin corte*.
-- El importe del producto ya trae su parte del cobro por servicio en porcentaje. El de monto fijo va por importe; si ya regresaste servicio por importe, lo demás también.
-- Si se pagó en varios cobros, dice cuánto sale de cada uno; si uno fue con tarjeta en la terminal, usa el POS.
+- El importe del producto ya trae su cobro por servicio en porcentaje. El de monto fijo va por importe; si ya regresaste servicio por importe, lo demás también.
+- Si se pagó en varios cobros, dice cuánto sale de cada uno; si uno fue con tarjeta en terminal, usa el POS.
 - Si no ves *Emitir reembolso*, pídele al dueño el permiso «Realizar reembolsos» (de la máquina de efectivo, el de reembolsar en efectivo). Sale apagado si ya se reembolsó todo, el cobro falló o sale «No pudimos cargar esta información…».
 - El botón se prende al elegir el motivo. Por importe, el máximo sale junto a él.
 - Si sale «Mientras capturabas se registró otra devolución…», el tuyo no se hizo: toca *Ver la cuenta* y, si aún falta, repítelo.
