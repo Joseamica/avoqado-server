@@ -8,7 +8,7 @@ import type { Request, Response } from 'express'
 import { requestRefundOnTerminal } from '@/controllers/mobile/terminal-payment.mobile.controller'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
-import AppError, { BadRequestError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
 
 jest.mock('@/services/terminal-payment.service', () => ({ terminalPaymentService: { requestRefundOnTerminal: jest.fn() } }))
 jest.mock('@/communication/sockets/terminal-registry', () => ({ terminalRegistry: { getTerminal: jest.fn() } }))
@@ -86,5 +86,33 @@ describe('POST /terminals/:terminalId/refund-request — «Sólo saldo a favor»
     const res = await llamar()
     expect(res.statusCode).toBe(422)
     expect(res.payload).toEqual({ success: false, code: 'STORE_CREDIT_ONLY', message: texto })
+  })
+})
+
+/** hz:15ec4b14:D7 — el importe que se eligió en la caja. */
+describe('POST /terminals/:terminalId/refund-request — con importe', () => {
+  it('pasa el importe y la propina al servicio, y contesta con cuánto abrió la terminal', async () => {
+    abrir.mockResolvedValue({ requestId: 'r1', status: 'opened', maxRefundableCents: 12000, openedAmountCents: 5000 })
+    const res = await llamar({ paymentId: 'pay-1', amountCents: 5000, tipRefundCents: 0 })
+    expect(abrir).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000, tipRefundCents: 0 }))
+    expect(res.payload).toMatchObject({ success: true, openedAmountCents: 5000 })
+  })
+
+  it('un número que ya abrió otro importe ⇒ 409 con su texto (no un 500, que la caja lee como «quizá abrió»)', async () => {
+    abrir.mockRejectedValue(new ConflictError('Ese número ya abrió el reembolso de otro cobro.', 'REFUND_REQUEST_ID_REUSED'))
+    const res = await llamar()
+    expect(res.statusCode).toBe(409)
+    expect(res.payload).toMatchObject({ success: false, code: 'REFUND_REQUEST_ID_REUSED' })
+  })
+
+  it('🔴 una terminal que sólo reembolsa completo ⇒ 422 con su code y su texto (no un 500)', async () => {
+    abrir.mockRejectedValue(new AppError('Esta terminal sólo reembolsa el cobro completo.', 422, true, 'TERMINAL_FULL_REFUND_ONLY'))
+    const res = await llamar({ paymentId: 'pay-1', amountCents: 5000 })
+    expect(res.statusCode).toBe(422)
+    expect(res.payload).toEqual({
+      success: false,
+      code: 'TERMINAL_FULL_REFUND_ONLY',
+      message: 'Esta terminal sólo reembolsa el cobro completo.',
+    })
   })
 })

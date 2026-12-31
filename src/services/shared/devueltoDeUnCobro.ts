@@ -217,6 +217,33 @@ export function ajustarRepartoAComponentesRestantes(input: AjustarRepartoInput):
 }
 
 /**
+ * El reparto venta/propina con que QUEDA un reembolso pedido: el mismo cálculo para quien lo registra (`refund.tpv.service.ts`) y para quien
+ * abre la terminal, que así sabe antes de mandar nada si se va a mover (hz:15ec4b14:D7). Si falta historia clasificable (el acumulado pasa de
+ * las filas), los ceros sólo validan que el reparto de ESTE reembolso cabe en los componentes originales; no asignan el delta histórico.
+ */
+export function repartoDelReembolso(input: {
+  cobro: { amount: unknown; tipAmount: unknown }
+  filas: readonly FilaDeReembolso[]
+  yaDevueltoCents: number
+  refundCents: number
+  requestedTipCents: number
+}) {
+  const { salesCents, tipCents } = centavosDevueltosPorComponente(input.filas)
+  const sinClasificarCents = Math.max(0, input.yaDevueltoCents - salesCents - tipCents)
+  return {
+    sinClasificarCents,
+    ...ajustarRepartoAComponentesRestantes({
+      originalSalesCents: aCentavos(input.cobro.amount),
+      originalTipsCents: aCentavos(input.cobro.tipAmount),
+      refundedSalesCents: sinClasificarCents > 0 ? 0 : salesCents,
+      refundedTipsCents: sinClasificarCents > 0 ? 0 : tipCents,
+      refundCents: input.refundCents,
+      requestedTipCents: input.requestedTipCents,
+    }),
+  }
+}
+
+/**
  * Lo devuelto según el ACUMULADO persistido en el `processorData` del cobro, en centavos.
  *
  * Prefiere `refundedAmountCents` —entero, exacto— y cae a `refundedAmount` en pesos para las
