@@ -63,6 +63,7 @@ const cambiarCalendario = async (de: boolean, a: boolean) => {
       ok: true,
       changed: ['calendarInPos'],
       settings: { ...(await getReservationSettings(venueId)), calendarInPos: a },
+      specialDates: [],
     },
   }
 }
