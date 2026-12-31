@@ -2483,15 +2483,20 @@ export async function updateReservation(
     // Si esta reserva empieza antes que otra, su buffer también debe impedir el
     // solapamiento; comparar sólo `newEndsAt` hacía depender el resultado del
     // orden en que se creaban las dos citas.
-    // Mandar otra vez la misma hora no la cambia: la cita conserva la preparación con la que se hizo (hz:99f43982:D3).
+    // Con otro servicio o a otra hora es un lugar nuevo: lleva la preparación de hoy, como la página que ofrece los horarios. Si no, conserva la
+    // suya, también al alargarla, acortarla o corregir su duración (hz:99f43982:D3).
+    const llevaLaDeHoy = productIdentity.changed || reservation.startsAt.getTime() !== newStartsAt.getTime()
+    const suPreparacion = ((reservation.blockedEndsAt ?? reservation.endsAt).getTime() - reservation.endsAt.getTime()) / 60_000
     const newBlockedEndsAt =
       windowChanged || productIdentity.changed
         ? applyBufferToEndsAt(
             newEndsAt,
-            await resolveBufferAfterMin(tx, {
-              venueId,
-              productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
-            }),
+            llevaLaDeHoy
+              ? await resolveBufferAfterMin(tx, {
+                  venueId,
+                  productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
+                })
+              : suPreparacion,
           )
         : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt

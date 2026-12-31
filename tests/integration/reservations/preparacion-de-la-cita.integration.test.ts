@@ -468,16 +468,16 @@ describe('agenda por profesionista', () => {
         data: { googleConnectionId: conexion.id, ...deQuien, externalCalendarId: 'c', externalEventId: `${RUN}-${n}`, ...enPunto(hora) },
       })
     }
-    const clase = async (assignedStaffId: string) => {
+    const clase = async (assignedStaffId: string, hora = '11:00') => {
       const { id: productId } = await prisma.product.create({
         data: { venueId: venueId!, categoryId, name: `C${++n}`, sku: `C-${n}-${RUN}`, price: 100, type: 'CLASS', maxParticipants: 5 },
       })
       await prisma.classSession.create({
-        data: { venueId: venueId!, productId, ...enPunto('11:00'), duration: 60, capacity: 5, assignedStaffId },
+        data: { venueId: venueId!, productId, ...enPunto(hora), duration: 60, capacity: 5, assignedStaffId },
       })
     }
     const OCUPADA_A_LAS_11: [string, (staffId: string) => Promise<unknown>][] = [
-      ['su clase', clase],
+      ['su clase', staffId => clase(staffId)],
       ['un evento de su calendario', staffId => evento({ staffId })],
       ['un evento del calendario del negocio', () => evento({ venueId: venueId! })],
     ]
@@ -562,14 +562,30 @@ describe('agenda por profesionista', () => {
       expect(await agenda()).toEqual(['10:00 10:50 11:05'])
     })
 
-    it('🔴 ni corregir la nota si después el DUEÑO le subió la preparación al servicio: la cita conserva la suya', async () => {
+    it('🔴 si después el DUEÑO le sube la preparación al servicio, la cita conserva la suya mientras no se mueva a otra hora', async () => {
       const id = await servicio(15)
       const staffId = await alta(id)
       const cita = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId })
+      const { startsAt, endsAt } = enPunto('10:00')
+      // El alta admite un minuto de diferencia entre la duración y el rango.
+      await prisma.reservation.update({ where: { id: cita.id }, data: { duration: 59 } })
       await prisma.product.update({ where: { id }, data: { bufferAfterMin: 30 } })
+      await clase(staffId, '11:15')
       await evento({ staffId }, '11:15')
-      expect(await editar(cita.id, { ...enPunto('10:00'), internalNotes: 'Trae a su hija' })).toBe('entra')
-      expect(await agenda()).toEqual(['10:00 11:00 11:15'])
+      const hasta = (min: number) => ({ startsAt, endsAt: new Date(startsAt.getTime() + min * 60_000) })
+      for (const [cambio, queda] of [
+        [{ startsAt, endsAt, internalNotes: 'Trae a su hija' }, '10:00 11:00 11:15'], // reenvía las horas: dura 60, no 59
+        [{ duration: 61 }, '10:00 11:00 11:15'],
+        [hasta(50), '10:00 10:50 11:05'],
+        [hasta(60), '10:00 11:00 11:15'],
+      ] as const) {
+        expect([cambio, await editar(cita.id, cambio)]).toEqual([cambio, 'entra'])
+        expect(await agenda()).toEqual([queda])
+      }
+      expect(await editar(cita.id, hasta(61))).toBe(409) // alargarla sí pide un rato que no tenía
+      expect(await editar(cita.id, enPunto('10:15'))).toBe(409)
+      expect(await editar(cita.id, enPunto('09:30'))).toBe('entra') // a otra hora, como una nueva: con la de hoy
+      expect(await agenda()).toEqual(['09:30 10:30 11:00'])
     })
 
     it.each(OCUPADA_A_LAS_11)('🔴 con %s, tampoco cabe cambiarle sólo el servicio por uno con preparación', async (_que, ocupar) => {
