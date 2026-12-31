@@ -37,6 +37,7 @@ import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
+import { telefonoTapado } from '../../observability/contactosTapados'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing, maximoALaVez } from './reservationAvailability.service'
@@ -2054,6 +2055,8 @@ interface UpdateReservationOptions {
   requireAppointment?: boolean
   enforceLegacyAppointmentPacing?: boolean
   horarioVisto?: HorarioVisto
+  /** hz:15ec4b14:D14: la hora, la persona y los servicios que veía quien la asigna. */
+  citaVista?: { expectedStartsAt?: Date; expectedStaffId?: string | null; expectedProductIds?: string[] }
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
   /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
@@ -2224,6 +2227,17 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
+    // Quien asigna puede llevar un rato con la lista abierta: si otra persona ya la movió o le puso a alguien, no se pisa. Con la misma persona
+    // sí pasa: es repetir el guardado cuya respuesta se perdió.
+    const { expectedStartsAt, expectedStaffId, expectedProductIds } = options.citaVista ?? {}
+    const susServicios = reservation.productIds.length > 0 ? reservation.productIds : [reservation.productId]
+    if (
+      (expectedProductIds && expectedProductIds.join() !== susServicios.join()) ||
+      (expectedStartsAt && expectedStartsAt.getTime() !== reservation.startsAt.getTime()) ||
+      (expectedStaffId !== undefined && ![expectedStaffId, data.assignedStaffId].includes(reservation.assignedStaffId))
+    ) {
+      throw new ConflictError('Alguien acaba de cambiar esta cita. Revisa cómo quedó y vuelve a intentarlo.', 'APPOINTMENT_CHANGED')
+    }
     options.alTomarla?.(reservation)
 
     // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
@@ -2593,7 +2607,7 @@ export async function updateReservation(
         FOR UPDATE NOWAIT
       `
       if (staffConflicts.length > 0) {
-        throw new ConflictError(`Staff tiene conflicto con reservación ${staffConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Esa persona ya tiene otra cita a esa hora: ${staffConflicts[0].confirmationCode}`)
       }
       // hz:ea4f509b:D7: mover una cita (con su preparación) sobre el apartado de una cita por pagar se rechaza como contra una cita.
       if (
@@ -2922,7 +2936,7 @@ export async function rescheduleReservation(
             message: [fin.nota, data.customMessage?.trim()].filter(Boolean).join(' ') || undefined,
           })
           notificationSentVia = 'whatsapp'
-          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${phone}`)
+          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${telefonoTapado(phone)}`)
           break
         } catch (err) {
           logger.error(`❌ [RESERVATION] WhatsApp reschedule failed for ${rescheduled.confirmationCode}: ${(err as Error).message}`)

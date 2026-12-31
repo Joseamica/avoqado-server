@@ -58,6 +58,12 @@ beforeAll(async () => {
   // Punto de venta: venta de $100, se devuelven $10 el mismo día → $90.
   const tpv = await sembrarCobro({ venueId, staffId, saleCents: 10000 })
   await issueRefund({ venueId, paymentId: tpv.pago.id, amount: 1000, reason: 'OTHER', staffId })
+  // hz:2949dded:D2: otros $20 cuyo reembolso se anuló (queda FAILED con su importe): el dinero no salió y no resta.
+  const antesDelAnulado = new Set(
+    (await prisma.payment.findMany({ where: { venueId, type: 'REFUND' }, select: { id: true } })).map(p => p.id),
+  )
+  await issueRefund({ venueId, paymentId: tpv.pago.id, amount: 2000, reason: 'OTHER', staffId })
+  await prisma.payment.updateMany({ where: { venueId, type: 'REFUND', id: { notIn: [...antesDelAnulado] } }, data: { status: 'FAILED' } })
 
   // QR: venta de $50 devuelta COMPLETA → $0 (la cuenta sigue PAID: el panel no la marca REFUNDED).
   const qr = await sembrarCobro({ venueId, staffId, saleCents: 5000 })

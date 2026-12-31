@@ -15,6 +15,7 @@ import crypto from 'crypto'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
 import { getPublicReceipt } from '../controllers/public/receipt.public.controller'
+import { descargarCobrosParaGoogleAds } from '../controllers/public/googleAdsFeed.public.controller'
 import { descargarAppDeCampo } from '../controllers/public/descargaDeCampo.controller'
 import {
   autofacturaController,
@@ -246,11 +247,14 @@ const cancelLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisi
 // así que aquí sólo va un techo por IP, el mismo de `/contact`.
 const checkInLimit = rateLimit({ windowMs: 60_000, max: 120, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // Entrar con código (founder, 16-nov, «A: subir a 30»): alumnas SIN sesión llegan juntas por el WiFi del estudio, o sea por
-// UNA IP. Pedir el código iba en `writeLimit` (5 por minuto por IP) y verificarlo + crear la ficha en `authLimit` (10, compartido
+// UNA IP. Pedir el código iba en `writeLimit` (5 por minuto por IP) y verificarlo + crear la ficha en `authLimit` (10, entonces compartido
 // con Google): la sexta del minuto se frenaba. Topes propios por IP: 30 códigos por minuto, y 60 para verificar y crear la ficha
 // (dos pasos por persona). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
 const otpRequestLimit = rateLimit({ windowMs: 60_000, max: 30, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
+// Entrar con Google (hz:fdfb76ce:D1): con los 10 de `authLimit`, la clienta 11 del WiFi no entraba a comprar. Cupo propio, para no quitarle
+// lugar a quien entra con código.
+const googleLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
 // mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
 // no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
@@ -268,13 +272,32 @@ const reservaLimit = rateLimit({
   },
 })
 // Pagar en línea, con una liga o en la página de cobro del negocio (hz:37752219:D5). En el WiFi de un local todos comparten IP, y con
-// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. Los tres topes que siguen sólo paran una avalancha: llevan el
-// doble de lo que hacen 25 personas en un minuto.
+// `writeLimit` (5 por IP) la segunda o tercera persona del minuto no podía pagar. `pagoReadLimit`, `pagoLimit` y `estadoDelPagoLimit` sólo paran
+// una avalancha: llevan el doble de lo que hacen 25 personas en un minuto.
 const muchoMovimiento = {
   success: false,
   code: 'RATE_LIMIT_EXCEEDED',
   message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
 }
+// Mover la cita (hz:fdfb76ce:D1): apartar la hora nueva y confirmar. Cupo propio, con holgura para 25 personas que cambian de opinión: en el
+// de reservar, quien ya había apartado se podía quedar sin confirmar. Lo que lee la página para reservar o mover (horarios, cotización y la
+// reserva; unas 5 lecturas por persona, y una más por cada fecha que mira) sale de su propio cupo, como `portalReadLimit`.
+const cambioLimit = rateLimit({
+  windowMs: 60_000,
+  max: 120,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
+const reservaReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: muchoMovimiento,
+})
 // Abrir la liga.
 const pagoReadLimit = rateLimit({
   windowMs: 60_000,
@@ -285,6 +308,7 @@ const pagoReadLimit = rateLimit({
   message: muchoMovimiento,
 })
 // Preparar el pago (la página lo repite con cada dígito del importe y de la propina: hasta 12 por persona), pagar y pedir el recibo.
+// También comprar un paquete de clases (hz:fdfb76ce:D1): sólo abre la página de Stripe, y la tarjeta va directo con ellos.
 const pagoLimit = rateLimit({
   windowMs: 60_000,
   max: 600,
@@ -339,6 +363,9 @@ const posAppVersionLimit = rateLimit({
 // muchísimas visitas comparten pocas IPs de salida. Con `readLimit` (60/min) el destino del
 // CTA pagado se apagaría solo en cuanto el anuncio funcionara — el peor momento posible.
 const offerReadLimit = rateLimit({ windowMs: 60_000, max: 600, standardHeaders: true, legacyHeaders: false })
+
+// Google Ads recoge aquí cada día los primeros cobros (hz:9401be1e:D1). Con usuario y contraseña; el límite frena quien adivine.
+router.get('/conversiones/google-ads.csv', readLimit, descargarCobrosParaGoogleAds)
 
 router.get('/feature-catalog', offerReadLimit, validateRequest(z.object({ query: featureCatalogQuery })), getFeatureCatalog)
 router.get('/pos-app-version', posAppVersionLimit, validateRequest(publicPosAppVersionQuerySchema), getPosAppVersion)
@@ -422,7 +449,7 @@ router.get(
 
 router.get(
   '/venues/:venueSlug/availability',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, query: getAvailabilityQuerySchema })),
   reservationPublicController.getAvailability,
@@ -445,7 +472,7 @@ router.post(
 // hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, calculado por el SERVIDOR (la página sólo lo enseña). Sólo lee.
 router.post(
   '/venues/:venueSlug/reservations/quote',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: publicQuoteAppointmentBodySchema })),
   reservationPublicController.quoteAppointment,
@@ -481,7 +508,7 @@ router.delete(
 
 router.get(
   '/venues/:venueSlug/reservations/:cancelSecret',
-  readLimit,
+  reservaReadLimit,
   validateRequest(z.object({ params: publicReservationParamsSchema })),
   reservationPublicController.getReservation,
 )
@@ -506,14 +533,14 @@ router.post(
 // but kept together for readability.
 router.get(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule/availability',
-  readLimit,
+  reservaReadLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicReservationParamsSchema, query: rescheduleAvailabilityQuerySchema })),
   reservationPublicController.getRescheduleAvailability,
 )
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule/hold',
-  writeLimit,
+  cambioLimit,
   requireReservationsPlan,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: rescheduleHoldBodySchema })),
   reservationPublicController.createRescheduleHold,
@@ -522,7 +549,7 @@ router.post(
 // rechazar un Authorization presente pero inválido/ajeno (nunca degradar a invitado en silencio).
 router.post(
   '/venues/:venueSlug/reservations/:cancelSecret/reschedule',
-  cancelLimit, // same rate envelope — destructive-ish public mutation
+  cambioLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -558,7 +585,7 @@ router.get(
 // Sin header sigue siendo checkout de invitado.
 router.post(
   '/venues/:venueSlug/credit-packs/:packId/checkout',
-  writeLimit,
+  pagoLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -730,7 +757,7 @@ router.post(
 )
 router.post(
   '/venues/:venueSlug/auth/google',
-  authLimit,
+  googleLimit,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: googleSessionSchema })),
   otpAuthController.entrarConGoogle,
 )

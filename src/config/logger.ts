@@ -1,6 +1,7 @@
 import winston from 'winston'
 import path from 'path'
 import { inspect } from 'util'
+import { sinContactos } from '../observability/contactosTapados'
 import { sinLlaves } from '../observability/errorDeRed'
 import { capturarContextoAlLlamar, contextFormat } from '../observability/logContext'
 
@@ -65,19 +66,22 @@ const consoleFormat = printf(info => {
   return msg
 })
 
+// `sinContactos()` va al final de CADA salida: tapa teléfonos y correos en la línea ya armada (hz:aadb4841:D3).
 const transports: winston.transport[] = []
 
 if (process.env.NODE_ENV !== 'production') {
   transports.push(
     new winston.transports.Console({
       level: LOG_LEVEL === 'debug' ? 'debug' : 'info', // Permite 'debug' en desarrollo si LOG_LEVEL lo indica
-      format: SIMPLE_LOGGING ? combine(colorize(), simpleFormat) : combine(colorize(), baseFormat, consoleFormat),
+      format: SIMPLE_LOGGING
+        ? combine(colorize(), simpleFormat, sinContactos())
+        : combine(colorize(), baseFormat, consoleFormat, sinContactos()),
     }),
     // Log de desarrollo a archivo
     new winston.transports.File({
       level: LOG_LEVEL, // O 'debug' si quieres todo en el archivo de desarrollo
       filename: path.join(LOG_DIR, 'development.log'),
-      format: combine(baseFormat, consoleFormat), // Formato legible para desarrollo
+      format: combine(baseFormat, consoleFormat, sinContactos()), // Formato legible para desarrollo
       maxsize: 5242880, // 5MB
       maxFiles: 3,
     }),
@@ -87,7 +91,7 @@ if (process.env.NODE_ENV !== 'production') {
   transports.push(
     new winston.transports.Console({
       level: LOG_LEVEL,
-      format: combine(baseFormat, json()), // JSON para producción en consola
+      format: combine(baseFormat, json(), sinContactos()), // JSON para producción en consola
     }),
   )
   // Logs de errores en un archivo separado
@@ -95,7 +99,7 @@ if (process.env.NODE_ENV !== 'production') {
     new winston.transports.File({
       level: 'error',
       filename: path.join(LOG_DIR, 'error.log'),
-      format: combine(baseFormat, json()),
+      format: combine(baseFormat, json(), sinContactos()),
       maxsize: 5242880, // 5MB
       maxFiles: 5,
     }),
@@ -104,7 +108,7 @@ if (process.env.NODE_ENV !== 'production') {
   transports.push(
     new winston.transports.File({
       filename: path.join(LOG_DIR, 'combined.log'),
-      format: combine(baseFormat, json()),
+      format: combine(baseFormat, json(), sinContactos()),
       maxsize: 5242880, // 5MB
       maxFiles: 5,
     }),
