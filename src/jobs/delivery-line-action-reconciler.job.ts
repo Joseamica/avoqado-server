@@ -435,8 +435,8 @@ export class DeliveryLineActionReconcilerJob {
         outcome = 'THREW'
         logger.warn('[Delivery line-actions] reintento de «listo» falló', { orderId: f.id, error: String(error) })
       }
-      // Reserva en curso o ya acreditado: no se habló con el proveedor.
-      if (outcome === 'OP_IN_PROGRESS' || outcome === 'LINE_ACTION_IN_PROGRESS' || outcome === 'ALREADY_DONE') continue
+      // Reserva en curso, ya acreditado o con algo por preparar: no se habló con el proveedor.
+      if (['OP_IN_PROGRESS', 'LINE_ACTION_IN_PROGRESS', 'ALREADY_DONE', 'KITCHEN_NOT_DONE'].includes(outcome)) continue
       // Sin canal, sin «listo» en el proveedor, o el proveedor ya no lo admite (NO_REINTENTAR: tope de llamadas, transición
       // inválida): nada que reintentar en toda la ventana, y no cuenta como llamada. Tras un reinicio el «no» lo vuelve a
       // decir el adaptador, sin salir a la red (el tope vive en la base).

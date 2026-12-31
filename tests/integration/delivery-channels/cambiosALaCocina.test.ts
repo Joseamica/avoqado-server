@@ -9,6 +9,7 @@ import { DeliveryLineActionReconcilerJob } from '@/jobs/delivery-line-action-rec
 import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryOrderIngestion.service'
 import { reconcileDeliveryOrderFromProvider } from '@/services/delivery-channels/core/deliveryReconciliation.service'
 import { applyLineRemoval } from '@/services/delivery-channels/core/lineRemoval.service'
+import * as respuestas from '@/services/delivery-channels/core/respondToDeliveryOrder.service'
 import type { NormalizedDeliveryItem, NormalizedDeliveryOrder } from '@/services/delivery-channels/core/types'
 import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
 import { processUberEvent } from '@/services/delivery-channels/providers/uber-eats/uber.eventProcessor'
@@ -217,14 +218,29 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     uberDice(pedido(externalId, [{ ...TACOS, cantidad: 4 }, REFRESCO]))
     await reconciliar(order.id)
 
-    const [original, menos, mas, otroMas, ...sobran] = await comandas(order.id)
+    // Quien falta es UNA pieza: «No tengo este producto» quita la línea ENTERA en Uber, así que ese renglón no lo ofrece.
+    uberDice(pedido(externalId, [{ ...TACOS, cantidad: 2 }, REFRESCO]))
+    await reconciliar(order.id)
+
+    const [original, menos, mas, otroMas, otroMenos, ...sobran] = await comandas(order.id)
     expect(sobran).toHaveLength(0)
     expect(menos.items).toMatchObject([{ productName: 'CAMBIÓ · Tacos (eran 2)', quantity: 1, externalLineId: 'a' }])
     // 1 → 3: «3x» junto a lo ya pedido se leería como más tacos de los que son.
     expect(mas.items).toMatchObject([{ productName: 'AGREGADO · Tacos (ahora son 3)', quantity: 2 }])
     expect(otroMas.items).toMatchObject([{ productName: 'AGREGADO · Tacos (ahora son 4)', quantity: 1 }])
     // Ligado al renglón de la venta: si después lo quitan, se marca en todas las comandas.
-    expect(menos.items[0].orderItemId).toBe(original.items.find(i => i.externalLineId === 'a')!.orderItemId)
+    const renglonDeLaVenta = original.items.find(i => i.externalLineId === 'a')!.orderItemId
+    expect(renglonDeLaVenta).toEqual(expect.any(String))
+    expect(menos.items[0].orderItemId).toBe(renglonDeLaVenta)
+    expect([mas, otroMas].map(k => k.items[0].orderItemId)).toEqual([null, null])
+    expect(otroMenos.items).toMatchObject([{ productName: 'CAMBIÓ · Tacos (eran 4)', quantity: 2, orderItemId: renglonDeLaVenta }])
+
+    // Y si Uber quita los tacos, se tachan en TODAS, también donde sólo iba la diferencia.
+    uberDice(pedido(externalId, [REFRESCO]))
+    await reconciliar(order.id)
+    const tacos = (await comandas(order.id)).flatMap(k => k.items).filter(i => i.externalLineId === 'a')
+    expect(tacos).toHaveLength(5)
+    expect(tacos.every(i => i.removedAt && i.productName.match(/RETIRADO/g)?.length === 1)).toBe(true)
   })
 
   it('lo agregado que luego quitan sale RETIRADO y no vuelve como nuevo', async () => {
@@ -295,6 +311,27 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     expect((await prisma.kdsOrder.findMany({ where: { orderId: order.id } })).every(k => k.status === KdsOrderStatus.COMPLETED)).toBe(true)
   })
 
+  it('«Listo» mientras se está leyendo el cambio: no sale antes que la comanda nueva', async () => {
+    const { order, externalId } = await sembrar([TACOS])
+    const listo = jest.spyOn(uberAdapter, 'markOrderReady').mockResolvedValue({ ok: true, status: 200, raw: '' })
+    uberDice(pedido(externalId, [TACOS, AGUA]))
+    jest.spyOn(uberAdapter, 'fetchOrder').mockImplementation(async () => {
+      await new Promise(r => setTimeout(r, 600))
+      return pedido(externalId, [TACOS, AGUA])
+    })
+
+    const leyendo = reconciliar(order.id)
+    await new Promise(r => setTimeout(r, 200))
+    await bumpKdsOrder(venueId, (await comandas(order.id))[0].id)
+    await leyendo
+    await new Promise(r => setTimeout(r, 500))
+
+    expect(await comandas(order.id)).toHaveLength(2)
+    expect(listo.mock.calls.filter(c => c[0] === externalId)).toHaveLength(0)
+    // Y la reserva quedó suelta: al terminar la segunda, sale.
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).deliveryOpInFlight).toBeNull()
+  })
+
   it('si quitan lo agregado, esa comanda ya no frena el «listo»: ni al marcar la primera ni si ya estaba marcada', async () => {
     const listo = jest.spyOn(uberAdapter, 'markOrderReady').mockResolvedValue({ ok: true, status: 200, raw: '' })
     const barrido = new DeliveryLineActionReconcilerJob() as unknown as { reintentarListos(): Promise<number> }
@@ -312,10 +349,12 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     expect(avisos(antes.externalId)).toBe(1)
 
     // La cocina marcó la primera, y DESPUÉS quitan lo agregado: nadie vuelve a tocar «Listo»; lo manda el barrido.
+    const aviso = jest.spyOn(respuestas, 'markDeliveryOrderReady')
     const despues = await sembrar([TACOS])
     uberDice(pedido(despues.externalId, [TACOS, AGUA]))
     await reconciliar(despues.order.id)
     await bumpKdsOrder(venueId, (await comandas(despues.order.id))[0].id)
+    expect((await aviso.mock.results[0].value).outcome).toBe('KITCHEN_NOT_DONE')
     uberDice(pedido(despues.externalId, [TACOS]))
     await reconciliar(despues.order.id)
     expect(avisos(despues.externalId)).toBe(0)
@@ -357,5 +396,22 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
 
     const nombres = (await comandas(order.id)).map(k => k.items.map(i => i.productName).sort())
     expect(nombres).toEqual([['RETIRADO · Refresco', 'Tacos'], ['AGREGADO · Agua mineral']])
+  })
+
+  it('programado que cambió y Uber no contesta al liberarlo: el aviso queda por reintentar y el reintento avisa a la cocina', async () => {
+    const { order, externalId } = await sembrar([TACOS], { scheduledFor: new Date(Date.now() + 5 * 3_600_000) })
+    uberDice(pedido(externalId, [TACOS, AGUA]))
+    await processUberEvent(await evento('orders.customer_order_edit', externalId))
+    const release = await evento('orders.release', externalId)
+    jest.spyOn(uberAdapter, 'fetchOrder').mockRejectedValue(new Error('Uber no contesta'))
+
+    expect((await processUberEvent(release)).outcome).toBe('FAILED')
+    // La cocina ya tiene lo que se sabía: el reintento sólo falta por lo agregado.
+    expect(await comandas(order.id)).toHaveLength(1)
+    expect((await prisma.deliveryOrderEvent.findUniqueOrThrow({ where: { id: release } })).status).toBe('FAILED')
+
+    uberDice(pedido(externalId, [TACOS, AGUA]))
+    expect((await processUberEvent(release)).outcome).toBe('RELEASED')
+    expect((await comandas(order.id)).map(k => k.items.map(i => i.productName))).toEqual([['Tacos'], ['AGREGADO · Agua mineral']])
   })
 })

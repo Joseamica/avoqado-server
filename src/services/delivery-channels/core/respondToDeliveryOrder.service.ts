@@ -46,6 +46,8 @@ export interface RespuestaPedido {
     | 'OP_IN_PROGRESS'
     // Hay un retiro de renglón PENDING|UNCERTAIN: un cambio a la vez por pedido.
     | 'LINE_ACTION_IN_PROGRESS'
+    // hz:0a8a6dbd:D6: queda otra comanda del pedido por preparar; el «listo» sale con la última.
+    | 'KITCHEN_NOT_DONE'
     // 🔴 El proveedor ya no admite la acción (`ActionResult.terminal`): se dejó de intentar. NUNCA significa «hecho».
     | 'NO_REINTENTAR'
     // 🔴 F2: pedido YA ACEPTADO de un proveedor sin cancelación por API. NO se canceló en ningún lado: `mensaje` dice qué hacer.
@@ -245,7 +247,13 @@ export async function markDeliveryOrderReady(venueId: string, orderId: string): 
     // Entre la lectura de arriba y la reserva el 2xx del bump pudo acreditarse, o el pedido cancelarse: no se manda otro /ready.
     async () => {
       const o = await prisma.order.findUnique({ where: { id: orderId }, select: { readyReportedAt: true, status: true } })
-      return o?.readyReportedAt || o?.status === OrderStatus.CANCELLED ? { outcome: 'ALREADY_DONE' } : null
+      if (o?.readyReportedAt || o?.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
+      // hz:0a8a6dbd:D6: lo que la app agregó va en OTRA comanda. Se cuenta aquí, con la reserva en mano, porque tomarla esperó a la
+      // lectura del proveedor que la pudo estar creando. Una con todo RETIRADO no tiene nada por preparar y no cuenta.
+      const porPreparar = await prisma.kdsOrder.count({
+        where: { orderId, venueId, archivedAt: null, status: { in: ['NEW', 'PREPARING'] }, items: { some: { removedAt: null } } },
+      })
+      return porPreparar > 0 ? { outcome: 'KITCHEN_NOT_DONE' } : null
     },
   )
   // Reserva tomada: el aviso se omite y `readyReportedAt` queda nulo para que el job lo reintente.

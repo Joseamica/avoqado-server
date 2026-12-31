@@ -57,7 +57,8 @@ export async function avisarCambiosALaCocina(
   const sabe = new Map<string, { cuantos: number; renglon: (typeof enCocina)[number] }>()
   for (const i of enCocina.filter(x => !x.removedAt)) {
     const antes = i.productName.startsWith(PREFIJO_CAMBIO) ? 0 : (sabe.get(i.externalLineId!)?.cuantos ?? 0)
-    sabe.set(i.externalLineId!, { cuantos: antes + i.quantity, renglon: i })
+    // El renglón es el PRIMERO que hubo: el que está ligado a la venta (los de sólo la diferencia no lo están).
+    sabe.set(i.externalLineId!, { cuantos: antes + i.quantity, renglon: sabe.get(i.externalLineId!)?.renglon ?? i })
   }
   // Un renglón de la venta ya retirado puede seguir un rato en la foto (la cocina lo pidió y el proveedor aún no lo refleja).
   const retiradas = new Set(enCocina.filter(i => i.removedAt && i.orderItemId).map(i => i.externalLineId!))
@@ -94,7 +95,9 @@ export async function avisarCambiosALaCocina(
           modifiers: item.modifiers?.length ? JSON.stringify(toKdsModifierLabels(item.modifiers)) : null,
           notes: item.notes ?? null,
           externalLineId: item.lineId,
-          orderItemId: previa?.orderItemId ?? null,
+          // Sin liga cuando sólo trae la diferencia: con ella ofrecería «No tengo este producto», que en la app quita la línea ENTERA
+          // (las 3, no la que falta). Un retiro la tacha igual, por `externalLineId`.
+          orderItemId: antes !== null && item.quantity < antes ? (previa?.orderItemId ?? null) : null,
           // Los ids que la mandan a SU estación. `null` = no está en el catálogo: sale en «Sin estación», nunca se calla.
           productId: previa ? previa.productId : (productos(item)?.id ?? null),
           categoryId: previa ? previa.categoryId : (productos(item)?.categoryId ?? null),

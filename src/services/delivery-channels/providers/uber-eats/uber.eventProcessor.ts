@@ -68,23 +68,25 @@ async function avanceDelAviso(orderId: string, eventId: string): Promise<{ cambi
 
 /**
  * Un programado que cambió ANTES de su hora no tenía comanda a la cual avisarle (y su aviso caduca a las 3 h): la comanda nace de la
- * venta, sin lo que se agregó. Con la comanda ya creada se vuelve a leer a Uber, sólo si hubo un aviso de cambio.
+ * venta, sin lo que se agregó. Con la comanda ya creada se vuelve a leer a Uber, sólo si hubo un aviso de cambio. `false` = no se pudo leer.
  */
-async function alcanzarCambiosDelProgramado(orderId: string): Promise<void> {
+async function alcanzarCambiosDelProgramado(orderId: string): Promise<boolean> {
   try {
     const aviso = await prisma.deliveryOrderEvent.findFirst({
       where: { orderId, eventType: { in: UBER_AVISOS_DE_CAMBIO } },
       orderBy: { receivedAt: 'desc' },
       select: { id: true },
     })
-    if (!aviso) return
+    if (!aviso) return true
     const r = await reconcileDeliveryOrderFromProvider(orderId, { trigger: 'WEBHOOK', eventId: aviso.id })
     if (r.outcome === 'READ_FAILED') throw new Error('READ_FAILED')
+    return true
   } catch (error) {
     logger.error('🚨 [Uber] un programado que había cambiado fue a la cocina y no se pudo releer: puede faltarle lo que se agregó', {
       orderId,
       error: String(error),
     })
+    return false
   }
 }
 
@@ -198,15 +200,15 @@ export async function processUberEvent(eventRowId: string, deps: UberProcessDeps
     }
     // Si la orden no existe todavía (el release se adelantó a la notificación), queda FAILED
     // para que la reconciliación lo reintente: enterrarlo dejaría el pedido sin comanda.
-    const ok = r.outcome !== 'ORDER_NOT_FOUND'
-    await markEventResult(
-      eventRowId,
-      ok ? DeliveryOrderEventStatus.PROCESSED : DeliveryOrderEventStatus.FAILED,
-      r.orderId,
-      ok ? undefined : 'ORDEN_NO_EXISTE',
-    )
-    if (r.outcome === 'RELEASED' && r.orderId) await alcanzarCambiosDelProgramado(r.orderId)
-    return ok ? { outcome: 'RELEASED', orderId: r.orderId } : { outcome: 'FAILED', error: 'ORDEN_NO_EXISTE' }
+    // Igual si ya está en cocina pero no se pudo leer lo que el cliente le agregó antes: el reintento sólo relee.
+    const error =
+      r.outcome === 'ORDER_NOT_FOUND'
+        ? 'ORDEN_NO_EXISTE'
+        : r.orderId && !(await alcanzarCambiosDelProgramado(r.orderId))
+          ? 'CAMBIO_SIN_LEER'
+          : undefined
+    await markEventResult(eventRowId, error ? DeliveryOrderEventStatus.FAILED : DeliveryOrderEventStatus.PROCESSED, r.orderId, error)
+    return error ? { outcome: 'FAILED', error, orderId: r.orderId } : { outcome: 'RELEASED', orderId: r.orderId }
   }
 
   // La tienda cambió de estado del lado de Uber. `deprovisioned` es el que más duele: nos
