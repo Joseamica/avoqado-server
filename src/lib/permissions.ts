@@ -1,5 +1,17 @@
 import { StaffRole } from '@prisma/client'
 
+/** Lo que conserva un puesto que nadie personalizó cuando algo que ya tenía se separa en su propia casilla: UNA lista por marca (hz:e255fb63:D1). */
+export const CON_CONTACTO: readonly string[] = ['customers:view-contact', 'panel:access']
+export const CON_COSTOS: readonly string[] = ['inventory:view-costs']
+
+/**
+ * Los permisos que todavía no se prenden (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
+ * traiga (publicación a medias, regreso de versión), pero no son casillas ni los da la fábrica.
+ *
+ * 🔴 Van escritos aquí: `npm run check:permissions` del DASHBOARD lee SÓLO este archivo, así que no puede importar otro del servidor.
+ */
+export const PERMISOS_SIN_PRENDER: readonly string[] = ['inventory:view-costs']
+
 /**
  * Default permissions matrix by role
  *
@@ -101,6 +113,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'payments:read',
     'products:read',
     'self-service:check-in',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
   ],
 
   /**
@@ -310,6 +325,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'shifts:close',
     'shifts:create',
     'tables:update',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
   ],
 
   /**
@@ -525,6 +543,10 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-settings:update',
     'tpv-shifts:close',
     'tpv-shifts:create',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
   ],
 
   /**
@@ -712,6 +734,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv:read',
     'venues:manage',
     'venues:read',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
+    'work-orders:configure',
   ],
 
   /**
@@ -907,6 +934,11 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv:read',
     'venues:manage',
     'venues:read',
+    // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
+    'work-orders:read',
+    'work-orders:manage',
+    'work-orders:view-costs',
+    'work-orders:configure',
   ],
 
   /**
@@ -1163,8 +1195,17 @@ export function getRoleHierarchyLevel(role: StaffRole): number {
  * Sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026): nada ejecuta las reglas de comandos programados ni de
  * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
  * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
+ *
+ * Los de Encargos sí vienen de fábrica, pero la función está escondida (`seOfrecenEncargos`): su casilla nace cuando se prenda.
  */
-export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = [
+  'tpv:command:schedule',
+  'tpv:command:geofence',
+  'work-orders:read',
+  'work-orders:manage',
+  'work-orders:view-costs',
+  'work-orders:configure',
+] as const
 
 /**
  * Get all valid permissions in the system
@@ -1201,6 +1242,9 @@ export function getAllValidPermissions(): string[] {
 export function isValidPermission(permission: string): boolean {
   // Wildcard is always valid
   if (permission === '*:*') return true
+  // Etapa A de hz:e255fb63:D1: sólo se ACEPTA en una lista que ya lo traiga (si se regresa de la etapa C a ésta). No es conocido todavía: si
+  // lo fuera, abrir un comodín lo guardaría en el puesto y cambiaría la versión del editor con todo apagado.
+  if (PERMISOS_SIN_PRENDER.includes(permission)) return true
 
   // Check if it's a resource:* or *:action wildcard
   if (permission.includes('*')) {

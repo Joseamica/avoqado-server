@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: cc5f92cd79f32172c4f96de03f8d5c2b6bffa2f2
+sourceRef: 30e3156f46876a261c710cfde28d38742ba94a99
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -18,6 +18,7 @@ keywords:
   - turno de caja
   - corte de caja
   - corte parcial
+  - no me deja cerrar la caja
   - arqueo
   - fondo de caja
   - dejar fondo para mañana
@@ -38,6 +39,7 @@ keywords:
   - cargando la caja
   - dice que no hay caja abierta
   - por sincronizar en caja
+  - retiro falta sincronizarlo
   - caja abierta sin conexión
 ---
 
@@ -62,7 +64,9 @@ Antes de la versión 2.25.88, con internet lento podía decir «No hay caja abie
 
 ## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
 
-Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso. No la cobres otra vez: si tu puesto tiene «Ventas», búscala en *Ventas*; si no, pídele a tu gerente que la revise.
+Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Si tu cobro no sale ahí, no lo cobres otra vez: si tu puesto tiene «Ventas», búscalo en *Ventas*; si no, pídele a tu gerente que lo revise.
+
+Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso.
 
 Desde la versión 2.25.88, la venta cobrada sin internet conserva la hora en que se cobró (y el día, si subió otro: «27 dic, 23:54»); antes, al volver la red, cambiaba a la hora en que subió.
 
@@ -103,6 +107,8 @@ Al cerrar, el corte dice qué hacer: «Retira $… del cajón y guárdalo. Queda
 Si al abrir la caja dice *Por sincronizar* junto a quién la abrió, la caja quedó abierta en el aparato y se envía sola: puedes cobrar y no hay que abrirla otra vez. Se quita cuando llega al servidor. Una versión anterior decía «Caja abierta sin conexión: se sincronizará al recuperar la red», a veces aunque sí hubiera internet.
 
 Si arriba dice «Falta terminar de sincronizar la caja: los cobros que esperan se envían solos» (antes, «La apertura de caja aún no llega al servidor»), sigue cobrando y revisa el internet: no se pierde nada, y se quita sola.
+
+Si al hacer un retiro dice «Retiro registrado. Falta sincronizarlo: se envía solo, no lo repitas.» (antes, «Se subirá al servidor cuando vuelva la conexión.», a veces aunque sí hubiera internet), el retiro ya quedó. No lo hagas otra vez: se restaría dos veces.
 
 Si cierras sin conexión, el corte dice «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»: el cierre se envía solo cuando vuelve la conexión.
 

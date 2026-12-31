@@ -166,7 +166,11 @@
     "venue-fiscal-profile:manage",
     "venues:*",
     "venues:manage",
-    "venues:read"
+    "venues:read",
+    "work-orders:configure",
+    "work-orders:manage",
+    "work-orders:read",
+    "work-orders:view-costs"
   ],
   "ADMIN": [
     "accounting:manage",
@@ -324,7 +328,11 @@
     "upsells:*",
     "venues:*",
     "venues:manage",
-    "venues:read"
+    "venues:read",
+    "work-orders:configure",
+    "work-orders:manage",
+    "work-orders:read",
+    "work-orders:view-costs"
   ],
   "MANAGER": [
     "accounting:read",
@@ -498,7 +506,10 @@
     "tpv:delete",
     "tpv:read",
     "tpv:update",
-    "upsells:*"
+    "upsells:*",
+    "work-orders:manage",
+    "work-orders:read",
+    "work-orders:view-costs"
   ],
   "CASHIER": [
     "analytics:read",
@@ -562,7 +573,9 @@
     "tpv-sim-custody:reject",
     "tpv-tables:assign",
     "tpv-time-entries:write",
-    "upsells:read"
+    "upsells:read",
+    "work-orders:manage",
+    "work-orders:read"
   ],
   "WAITER": [
     "analytics:read",
@@ -660,7 +673,9 @@
     "self-service:check-in",
     "tables:read",
     "tables:update",
-    "teams:read"
+    "teams:read",
+    "work-orders:manage",
+    "work-orders:read"
   ],
   "VIEWER": [
     "analytics:read",

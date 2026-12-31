@@ -5,7 +5,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { efectivosDeFila, filaConcede, LO_QUE_YA_TENIAN, permisosConocidos, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { efectivosDeFila, filaConcede, permisosConocidos, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import { permissionListGrants } from '@/lib/permissions'
 import prisma from '@/utils/prismaClient'
 
@@ -93,10 +93,10 @@ it('🔴 las listas guardadas y los conjuntos ganan las dos y no pierden nada; l
   for (const [role, antes] of listas) {
     const f = (await fila(role))!
     const ahora = efectivosDeFila(role, f)
-    for (const p of LO_QUE_YA_TENIAN) expect([role, p, filaConcede(role, f, p)]).toEqual([role, p, true])
+    for (const p of CON_CONTACTO) expect([role, p, filaConcede(role, f, p)]).toEqual([role, p, true])
     const gana = permisosConocidos().filter(p => permissionListGrants(ahora, p) && !permissionListGrants(antes, p))
     const pierde = permisosConocidos().filter(p => !permissionListGrants(ahora, p) && permissionListGrants(antes, p))
-    expect([role, pierde, gana.filter(p => !LO_QUE_YA_TENIAN.includes(p))]).toEqual([role, [], []])
+    expect([role, pierde, gana.filter(p => !CON_CONTACTO.includes(p))]).toEqual([role, [], []])
     expect(f.fabricaConContacto).toBe(false)
   }
   expect((await fila(MANAGER))!.exactPermissions).toEqual(['customers:*', 'panel:access'])
@@ -105,8 +105,8 @@ it('🔴 las listas guardadas y los conjuntos ganan las dos y no pierden nada; l
   expect((await fila(CASHIER))!.updatedAt.getTime()).toBeGreaterThan(VIEJA.getTime())
   const sets = await prisma.permissionSet.findMany({ where: { venueId }, orderBy: { name: 'asc' } })
   expect(sets.map(s => s.permissions)).toEqual([
-    [...LO_QUE_YA_TENIAN],
-    ['menu:read', ...LO_QUE_YA_TENIAN],
+    [...CON_CONTACTO],
+    ['menu:read', ...CON_CONTACTO],
     ['customers:*', 'panel:access'],
     ['*:*'],
   ])
@@ -117,7 +117,7 @@ it('🔴 mesero y cocina sin lista: su fila de fábrica con las dos, a nombre de
     const f = (await fila(role))!
     expect(f).toMatchObject({ fabricaConContacto: true, modifiedBy: duena })
     expect(f.id).toMatch(/^c[a-z0-9]{24}$/)
-    expect(efectivosDeFila(role, f)).toEqual([...efectivosDeFila(role, null), ...LO_QUE_YA_TENIAN])
+    expect(efectivosDeFila(role, f)).toEqual([...efectivosDeFila(role, null), ...CON_CONTACTO])
     // Un SERVIDOR de antes de la marca lee esta lista: debe decir lo mismo.
     expect([...f.exactPermissions].sort()).toEqual([...new Set(efectivosDeFila(role, f))].sort())
   }

@@ -11,6 +11,7 @@ import { rearmCustomerReturnPostingsInTx } from '../inventory/inventoryPosting.s
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoGuardadoError,
   costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
@@ -39,6 +40,8 @@ import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variant
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { revisarLugaresReservados } from '../reservation/lugaresReservados'
+import { lugaresDelMapa } from '../reservation/classBooking.service'
+import { actualizarLoPublicadoEnLosPases } from '../aggregators/passSessionSync'
 import { exigirTipoFijo } from '../reservation/tipoFijo'
 
 export interface CreateProductDto {
@@ -945,6 +948,8 @@ export async function updateProduct(
   expectedState?: Pick<Product, 'name' | 'price' | 'active'> & { ivaTratamiento?: IvaTratamiento },
   opts: {
     origen?: OrigenIva
+    /** `false`: quien guarda no ve costos y no vacía uno sin enterarse (hz:e255fb63:D1). */
+    veCostos?: boolean
     // Lo que se guarda JUNTO con el producto (existencias y receta: `editProductWithInventory`). `antes`: candados que van antes que el
     // negocio y el producto. `despues`: con el producto ya escrito y su fila tomada; si algo falla, tampoco queda el producto.
     enTx?: {
@@ -1056,6 +1061,7 @@ export async function updateProduct(
   let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   let pediaPaquete = false // hz:2790c379:D3: ídem, lo lee `laApartaronGratis`
   let sinLugar = 0 // hz:3558a552:D6: ídem, reservas que se quedaron sin su lugar del mapa
+  let cambioElCupo = false // hz:02940462:D2: el mapa tiene otra cantidad de lugares
   const product = await prisma.$transaction(async tx => {
     await opts.enTx?.antes(tx)
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
@@ -1133,6 +1139,7 @@ export async function updateProduct(
         despues: productFields.layoutConfig,
         vistos: lugaresReservadosVistos,
       })
+      cambioElCupo = lugaresDelMapa(actual.layoutConfig).size !== lugaresDelMapa(productFields.layoutConfig).size
     }
     // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
     if (productFields.brand !== undefined) {
@@ -1182,6 +1189,7 @@ export async function updateProduct(
     if (cambiaPrecioOTipo && Number(updated.price) === 0 && !aceptaPrecioCero(updated.type)) throw new AppError(PRECIO_MAYOR_A_CERO, 400)
     // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
     costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
+    if (costoVaciadoDe != null && opts.veCostos === false) throw costoGuardadoError()
     if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
     // P1-2 (Shopify): pasar a kilo, a receta o sin control de existencias suspende la pareja; volver a pieza pide el
     // cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
@@ -1201,6 +1209,7 @@ export async function updateProduct(
     await opts.enTx?.despues(tx)
     return updated
   }, opcionesTx)
+  if (cambioElCupo) await actualizarLoPublicadoEnLosPases(venueId, productId)
 
   // 🔌 REAL-TIME: Broadcast product update via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()

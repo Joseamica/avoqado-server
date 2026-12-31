@@ -134,20 +134,20 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/1-ronda-enviada.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/2-motivo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/3-anulando.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/4-producto-anulado.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/5-unico-producto-en-gris.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/6-sin-red-no-supimos.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/7-pin-de-gerente.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/8-autorizado.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/mesas/anular-producto-enviado/9-cocina-anulado-tachado.png"
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/mesas/anular-producto-enviado/2-producto-enviado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/mesas/anular-producto-enviado/4-cancelado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/mesas/anular-producto-enviado/problema-con-pagos-registrados.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/mesas/anular-producto-enviado/problema-unico-producto.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/mesas/anular-producto-enviado/problema-volver-a-imprimir-comanda.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrido hecho el 2026-11-20 en el POS de WINDOWS del Alien (2.25.53-escritorio compilado en WSL de 0b11e3c9 = D7 + develop 8448fc66; y 2.25.54-escritorio de integra/cocina-conjunta abed24f3 como caja y pantalla de cocina): anular con motivo, único producto en gris, sin red «Sin conexión: no supimos si el producto se anuló…», mesero con PIN de gerente y «ANULADO» tachado en la pantalla de cocina. Queda NO PROBADO porque no se guardó el sha256 del paquete de WINDOWS que se instaló (la carpeta de salida se sobrescribió con la compilación siguiente); falta repetirlo con el paquete 2.25.55 y anotar su sha256."
+    "nota": "Cancelar un producto enviado, los dos botones en gris y *Esc*. La cortesía, el PIN y «Sin internet» se vieron en ANDROID, con el mismo código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 11,

@@ -12,9 +12,10 @@ import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
 import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/panelDelNegocio'
+import { CON_CONTACTO, CON_COSTOS, PERMISOS_SIN_PRENDER } from '@/lib/permissions'
 import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
-import { efectivosDeFila, filaConcede, listaTrasCambios, LO_QUE_YA_TENIAN, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
+import { efectivosDeFila, filaConcede, listaTrasCambios, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
 import {
   deleteRolePermissions,
   getAllRolePermissions,
@@ -62,7 +63,7 @@ const guardar = (cambios: { marcar: string[]; desmarcar: string[] }, extra = {})
 
 describe('las dos casillas prendidas', () => {
   it('de fábrica: gerente, recepción y lector; mesero, cajera y cocina no; dueño y administrador, siempre', () => {
-    for (const permiso of LO_QUE_YA_TENIAN) {
+    for (const permiso of CON_CONTACTO) {
       const conEl = Object.values(StaffRole).filter(r => filaConcede(r, null, permiso))
       expect([permiso, [...conEl].sort()]).toEqual([permiso, ['ADMIN', 'HOST', 'MANAGER', 'OWNER', 'SUPERADMIN', 'VIEWER']])
       expect(getAllIndividualPermissions()).toContain(permiso)
@@ -74,9 +75,9 @@ describe('las dos casillas prendidas', () => {
     prismaMock.permissionSet.findFirst.mockResolvedValue(conjunto as any)
     prismaMock.permissionSet.update.mockImplementation(async (a: any) => ({ ...conjunto, ...a.data }) as any)
     prismaMock.staffVenue.findMany.mockResolvedValue([] as any)
-    const nueva = ['customers:read', ...LO_QUE_YA_TENIAN]
+    const nueva = ['customers:read', ...CON_CONTACTO]
     const r = await guardarConjunto(VENUE_ID, 'ps-1', { permissions: nueva, basePermissions: conjunto.permissions }, StaffRole.MANAGER)
-    expect(r.permissions).toEqual(expect.arrayContaining([...LO_QUE_YA_TENIAN]))
+    expect(r.permissions).toEqual(expect.arrayContaining([...CON_CONTACTO]))
   })
 })
 
@@ -84,7 +85,7 @@ describe('la fila `fabricaConContacto`', () => {
   it('concede la fábrica de HOY más el permiso; no lee la lista guardada', () => {
     expect(SELECT_FILA_DE_ROL).toMatchObject({ fabricaConContacto: true })
     for (const role of [WAITER, CASHIER, StaffRole.KITCHEN]) {
-      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...LO_QUE_YA_TENIAN])
+      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...CON_CONTACTO])
       expect(filaConcede(role, deFabrica(), PERMISO_VER_CONTACTO)).toBe(true)
       expect(filaConcede(role, null, PERMISO_VER_CONTACTO)).toBe(false)
     }
@@ -152,6 +153,7 @@ it('abrir `customers:*` para quitar una casilla conserva «Ver teléfono y corre
   expect(sinEliminar).toEqual({ lista: expect.arrayContaining([PERMISO_VER_CONTACTO]) })
 })
 
-it('lo que ya tenían son justo esos dos permisos', () => {
-  expect(LO_QUE_YA_TENIAN).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
+it('cada marca tiene su lista, y sólo falta prender costos', () => {
+  expect(CON_CONTACTO).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
+  expect(PERMISOS_SIN_PRENDER).toEqual([...CON_COSTOS])
 })

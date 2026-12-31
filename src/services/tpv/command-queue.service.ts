@@ -623,10 +623,15 @@ export class TpvCommandQueueService {
         // Con la discrepancia leída no se entrega ni se autoriza ESTA vez, se haya podido retirar o no (seguro).
         if (r.discrepanciaLeida) return null
       }
+      const intent = (command.payload as { _migrationIntent?: QueueCommandInput['migrationIntent'] } | null)?._migrationIntent
       if (newStatus === 'EXECUTING' && executionSessionId) {
         if (command.terminal.commandSessionId !== executionSessionId) return null
         if (command.status === 'EXECUTING') {
-          return (command.resultPayload as { executionSessionId?: string } | null)?.executionSessionId === executionSessionId
+          const mismaSesion = (command.resultPayload as { executionSessionId?: string } | null)?.executionSessionId === executionSessionId
+          // hz:f41aa8e2:D2: el permiso de un traslado ya movió la terminal. Si su respuesta se perdió y la app se reinició, se le repite: sólo lo
+          // vuelve a pedir la que no empezó a borrarse, y negárselo dejaba la orden EXECUTING para siempre, sin aceptar otra. Sólo a la versión
+          // que lo pide (`resumeMigration`): el borrado de las anteriores no espera las ventas que faltan subir.
+          return mismaSesion || (resultPayload?.resumeMigration && intent && command.terminal.venueId === intent.toVenueId)
             ? { command, terminal: null, replayed: true }
             : null
         }
@@ -647,7 +652,6 @@ export class TpvCommandQueueService {
         },
       })
       if (updated.count !== 1) return null
-      const intent = (command.payload as { _migrationIntent?: QueueCommandInput['migrationIntent'] } | null)?._migrationIntent
       let terminalMudada = false
       let sucursalesDeLaMudanza: string[] = []
       if (newStatus === 'EXECUTING' && intent) {

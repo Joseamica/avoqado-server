@@ -1,0 +1,117 @@
+{
+  "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
+  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 219,
+      "cita": "text = \"Venta nueva\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 493,
+      "cita": "title = if (cuentaMixta == null) \"Enviar por WhatsApp\" else \"Enviar último pago por WhatsApp\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 479,
+      "cita": "title = if (cuentaMixta == null) \"Enviar por correo\" else \"Enviar último pago por correo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 514,
+      "cita": "title = if (cuentaMixta == null) \"Enviar ticket por WhatsApp\" else \"Enviar ticket del último pago\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 688,
+      "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8635,
+      "cita": "onSuccess = { \"Ticket enviado por WhatsApp\" },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8668,
+      "cita": "onSuccess = { \"Ticket enviado por correo\" },"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43,
+      "cita": "label = \"Ventas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 50,
+      "cita": "const val MAS_OPCIONES = \"Más opciones\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
+      "linea": 49,
+      "cita": "const val RECIBO_NUEVO = \"Ticket nuevo\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
+      "linea": 499,
+      "cita": "text = \"WhatsApp\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
+      "linea": 489,
+      "cita": "text = \"Correo\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
+      "linea": 588,
+      "cita": "message = \"¡Ticket enviado!\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3791
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Panel › ajuste «Ofrecer ticket» del aparato",
+      "archivo": "avoqado-web-dashboard/src/locales/es/customerDisplay.json",
+      "linea": 175
+    },
+    {
+      "ruta": "POST /api/v1/mobile/venues/:venueId/receipts/send-whatsapp",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3791
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

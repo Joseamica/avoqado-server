@@ -116,6 +116,19 @@ describe('promotion.dashboard.service', () => {
     })
   })
 
+  it('🔴 publicar y editar una publicada nombran el producto; el de otra sucursal no dice su nombre (hz:15ec4b14:D17)', async () => {
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', venueId: 'venue-1', active: false, name: 'Hamburguesa' }])
+    await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow('El producto «Hamburguesa» está desactivado.')
+    prismaMock.promotion.findFirst.mockResolvedValue(filaPromo({ status: 'PUBLISHED' }))
+    await expect(updatePromotion('venue-1', 'promo-1', { name: 'Otro' } as any)).rejects.toThrow('«Hamburguesa» está desactivado')
+
+    prismaMock.promotion.findFirst.mockResolvedValue(filaPromo())
+    prismaMock.product.findMany.mockResolvedValue([{ id: 'p1', venueId: 'ajeno', active: true, name: 'Secreto' }])
+    const e = await publishPromotion('venue-1', 'promo-1').catch(e => e)
+    expect(e.message).toMatch(/no pertenece a esta sucursal/)
+    expect(e.message).not.toMatch(/Secreto/)
+  })
+
   describe('updatePromotion', () => {
     it('si vienen groups, REEMPLAZA la estructura completa en una transacción', async () => {
       await updatePromotion('venue-1', 'promo-1', crearBody() as any, 'staff-1')
@@ -173,13 +186,30 @@ describe('promotion.dashboard.service', () => {
     })
   })
 
+  // hz:15ec4b14:D17 (Codex r1 y r2)
+  it('🔴 si cambió desde que la abrió, o mientras se guardaba, no se guarda nada', async () => {
+    const visto = (fecha: Date) => updatePromotion('venue-1', 'promo-1', { ...crearBody(), seenUpdatedAt: fecha } as any)
+    await expect(visto(new Date('2026-08-13T00:00:00Z'))).rejects.toThrow(/cambió desde que la abriste/)
+    prismaMock.promotion.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(visto(filaPromo().updatedAt)).rejects.toThrow(/cambió desde que la abriste/)
+    expect(prismaMock.promotionGroup.deleteMany).not.toHaveBeenCalled()
+    expect(prismaMock.promotion.update).not.toHaveBeenCalled()
+
+    await visto(filaPromo().updatedAt)
+    expect(prismaMock.promotion.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'promo-1', venueId: 'venue-1', updatedAt: filaPromo().updatedAt },
+      data: { updatedAt: expect.any(Date) },
+    })
+    expect(prismaMock.promotion.update).toHaveBeenCalledTimes(1)
+  })
+
   describe('publishPromotion', () => {
     it('🔴 publica con CAS de estado SÓLO si validatePromotionForPublish pasa', async () => {
       await publishPromotion('venue-1', 'promo-1', 'staff-1')
 
       expect(prismaMock.product.findMany).toHaveBeenCalled()
       expect(prismaMock.promotion.updateMany).toHaveBeenCalledWith({
-        where: { id: 'promo-1', venueId: 'venue-1', status: 'DRAFT' },
+        where: { id: 'promo-1', venueId: 'venue-1', status: 'DRAFT', updatedAt: filaPromo().updatedAt },
         data: { status: 'PUBLISHED' },
       })
     })
@@ -207,7 +237,7 @@ describe('promotion.dashboard.service', () => {
     it('🔴 si el estado cambió entre validar y publicar (CAS count 0), truena claro', async () => {
       prismaMock.promotion.updateMany.mockResolvedValue({ count: 0 })
 
-      await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow(/cambió de estado/i)
+      await expect(publishPromotion('venue-1', 'promo-1')).rejects.toThrow(/Otra persona cambió la promoción/)
     })
 
     it('una ARCHIVED no se publica directo: primero se desarchiva (regla de estados)', async () => {

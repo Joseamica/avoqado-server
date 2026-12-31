@@ -54,7 +54,10 @@ let venueId: string
 const staffIds: string[] = []
 const ids: Record<string, string> = {}
 
+const antesEncargos = process.env.WORK_ORDERS_AVAILABLE
+
 beforeAll(async () => {
+  process.env.WORK_ORDERS_AVAILABLE = 'true' // escondida, sus rutas dan 404 y aquí no se mirarían
   server = app.listen(0, '127.0.0.1')
   await new Promise<void>(listo => server.once('listening', () => listo()))
 
@@ -171,6 +174,19 @@ beforeAll(async () => {
       createdByName: 'x',
     },
   })
+  const encargo = await prisma.workOrder.create({
+    data: {
+      venueId,
+      number: 1,
+      altaKey: randomUUID(),
+      publicToken: randomUUID(),
+      customerId: dany.id,
+      customerName: TEL,
+      customerPhone: TEL,
+      ivaTratamiento: 'IVA_16',
+      quotes: { create: { number: 1, ivaTratamiento: 'IVA_16', total: 100, depositAmount: 0, validUntil: new Date() } },
+    },
+  })
   const tarjeta = await prisma.giftCard.create({
     data: {
       venueId,
@@ -269,6 +285,8 @@ beforeAll(async () => {
     accessKey: recibo.accessKey,
     reviewId: resena.id,
     estimateId: presupuesto.id,
+    workOrderId: encargo.id,
+    column: 'quoted', // del tablero de Encargos
     giftCardId: tarjeta.id,
     cardId: tarjeta.id,
     packId: paquete.id,
@@ -288,6 +306,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  if (antesEncargos === undefined) delete process.env.WORK_ORDERS_AVAILABLE
+  else process.env.WORK_ORDERS_AVAILABLE = antesEncargos
   await new Promise<void>(listo => server.close(() => listo()))
 })
 
@@ -299,6 +319,7 @@ const POR_TRAMO: Record<string, string> = {
   payments: 'paymentId',
   reviews: 'reviewId',
   estimates: 'estimateId',
+  'work-orders': 'workOrderId',
   'gift-cards': 'giftCardId',
   'payment-links': 'linkId',
   shifts: 'shiftId',
@@ -378,6 +399,10 @@ const ENSENAN: [string, ...string[]][] = [
   ['dashboard/venues/:venueId/referrals/', 'teléfono'],
   ['dashboard/venues/:venueId/referrals/customers/:customerId/referrals', 'teléfono'],
   ['dashboard/venues/:venueId/reviews', 'correo'],
+  ['dashboard/venues/:venueId/work-orders/', 'teléfono'],
+  ['dashboard/venues/:venueId/work-orders/:id', 'teléfono'],
+  ['dashboard/venues/:venueId/work-orders/board', 'teléfono'],
+  ['dashboard/venues/:venueId/work-orders/board/:column', 'teléfono'],
   ['mobile/venues/:venueId/customers', 'teléfono', 'correo'],
   ['mobile/venues/:venueId/customers/:customerId/credit-balance', 'teléfono', 'correo'],
   ['mobile/venues/:venueId/estimates', 'teléfono', 'correo'],

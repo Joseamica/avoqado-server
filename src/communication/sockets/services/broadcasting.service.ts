@@ -3,6 +3,7 @@ import { Server } from 'socket.io'
 import { v4 as uuidv4 } from 'uuid'
 import logger from '../../../config/logger'
 import { taparContacto } from '@/lib/contactoDelCliente'
+import { costosSePuedenOcultar, taparCostos } from '@/lib/costosOcultos'
 import {
   BroadcastOptions,
   CardReaderStatusPayload,
@@ -1036,7 +1037,9 @@ export class BroadcastingService {
     }
 
     // Un aviso le llega igual a todo el cuarto: nunca lleva el contacto de un cliente. Quien sí lo ve lo lee por su ruta (hz:e255fb63:D1).
-    return taparContacto(enriched)
+    // Ni lo que cuesta algo.
+    const sinContacto = taparContacto(enriched)
+    return costosSePuedenOcultar() ? taparCostos(sinContacto, '') : sinContacto
   }
 
   private sanitizeOptions(options: BroadcastOptions): any {

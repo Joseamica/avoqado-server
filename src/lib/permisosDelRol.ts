@@ -1,6 +1,8 @@
 import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
+  CON_CONTACTO,
+  CON_COSTOS,
   DEFAULT_PERMISSIONS,
   SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   expandWildcards,
@@ -23,19 +25,22 @@ export { SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION }
  * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`.
  * `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si alguien lee la tabla por fuera.
  */
-export const SELECT_FILA_DE_ROL = { exactPermissions: true, fabricaConContacto: true } as const
-
-/**
- * Lo que un puesto de fábrica de un negocio de antes conserva aunque la fábrica de hoy ya no se lo dé: nadie lo perdió al separarse en
- * su propia casilla (hz:e255fb63:D1; founder, 29-dic).
- */
-export const LO_QUE_YA_TENIAN: readonly string[] = ['customers:view-contact', 'panel:access']
+export const SELECT_FILA_DE_ROL = { exactPermissions: true, fabricaConContacto: true, fabricaConCostos: true } as const
 
 export interface FilaDeRol {
   exactPermissions: string[]
-  /** La fábrica de hoy más `LO_QUE_YA_TENIAN`: nadie personalizó el puesto (hz:e255fb63:D1). */
+  /** La fábrica de hoy más `CON_CONTACTO`: nadie personalizó el puesto (hz:e255fb63:D1). */
   fabricaConContacto?: boolean
+  /** La fábrica de hoy más «Ver costos y márgenes»: igual, para lo que se separó después. Las dos marcas se suman. */
+  fabricaConCostos?: boolean
 }
+
+/** ¿La fila es otra lista de FÁBRICA y no la que alguien marcó? */
+export const esDeFabrica = (fila: Pick<FilaDeRol, 'fabricaConContacto' | 'fabricaConCostos'> | null | undefined): boolean =>
+  !!fila && (!!fila.fabricaConContacto || !!fila.fabricaConCostos)
+
+/** Lo que escribe quien guarda o restablece un puesto: desde ahí manda la lista. */
+export const YA_NO_ES_DE_FABRICA = { fabricaConContacto: false, fabricaConCostos: false } as const
 
 /**
  * ¿Se puede guardar desde el editor? Sí desde que la migración de la fase 3c puso `PlatformSettings.listasExactasDesde` (marca de
@@ -127,7 +132,14 @@ export function esPermisoConocido(p: string): boolean {
 /** Lo que el rol puede hacer con esta fila (o sin fila). La ÚNICA manera de evaluar una fila de la tabla. */
 export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefined): string[] {
   if (role === StaffRole.SUPERADMIN || !fila) return permisosDeFabrica(role)
-  if (fila.fabricaConContacto) return [...new Set([...permisosDeFabrica(role), ...LO_QUE_YA_TENIAN])]
+  if (esDeFabrica(fila))
+    return [
+      ...new Set([
+        ...permisosDeFabrica(role),
+        ...(fila.fabricaConContacto ? CON_CONTACTO : []),
+        ...(fila.fabricaConCostos ? CON_COSTOS : []),
+      ]),
+    ]
   if (fila.exactPermissions.includes('*:*')) return ['*:*'] // «Todos los permisos»: también lo que nazca después, a propósito
   return fila.exactPermissions.length > 0 ? [...fila.exactPermissions] : [SIN_PERMISOS]
 }

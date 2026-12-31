@@ -1,73 +1,73 @@
 {
   "pagina": "dashboard/reservaciones/lista-de-una-clase",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028",
+  "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443",
   "version": "develop + rama feat/hz0e9fdf20-d1c-anticipo-panel (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 1652,
+      "linea": 1665,
       "cita": "<EditClassSessionDialog open={!!editSessionId}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 434,
+      "linea": 510,
       "cita": "\"attendees\": \"Asistentes\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 573,
+      "linea": 614,
       "cita": "<ReservationStatusBadge status={a.status}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 574,
+      "linea": 615,
       "cita": "{formatTime(a.arrivedAt)}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1032,
+      "linea": 1125,
       "cita": "\"rosterTitle\": \"No se presentó\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 440,
+      "linea": 516,
       "cita": "\"PAID_ORDER\": \"Clase pagada\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 441,
+      "linea": 517,
       "cita": "\"PARTIAL_ORDER\": \"Con abono, falta el resto\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 443,
+      "linea": 519,
       "cita": "\"NO_CHARGE\": \"Cortesía o descuento: $0\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 444,
+      "linea": 520,
       "cita": "\"FREE\": \"Clase gratis\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 445,
+      "linea": 521,
       "cita": "\"REFUNDED\": \"Pago devuelto\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 446,
+      "linea": 522,
       "cita": "\"NONE\": \"Sin pago registrado\""
     },
     {
@@ -79,13 +79,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 435,
+      "linea": 511,
       "cita": "\"downloadList\": \"Descargar lista\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 310,
+      "linea": 340,
       "cita": "await descargarLista(t, session, [...attendees, ...noShows]"
     }
   ],
@@ -93,7 +93,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 663
+      "linea": 667
     },
     {
       "permiso": "reservations:read",
@@ -105,7 +105,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 1290
+      "linea": 1303
     }
   ],
   "sinInternet": [],
@@ -113,22 +113,27 @@
     {
       "ruta": "Problema: Sin pago registrado, con su explicación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 437
+      "linea": 513
     },
     {
       "ruta": "Problema: el paquete cubre 1 de 2 lugares",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 439
+      "linea": 515
     },
     {
       "ruta": "Problema: Llegó sin hora",
       "archivo": "src/services/classSession.service.ts",
-      "linea": 73
+      "linea": 82
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el nombre abre su reservación en otra pestaña",
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
-      "linea": 321
+      "linea": 351
+    },
+    {
+      "ruta": "Problema (hz:02940462:D1): el lugar de cada persona y «Cambiar lugar»",
+      "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
+      "linea": 593
     }
   ],
   "aparato": {
@@ -147,7 +152,9 @@
       "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/4-celular-lista.png",
       "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/9-recepcion.png"
     ],
-    "filasCreadas": ["2 clases y 17 reservas de prueba, en la base de prueba"],
+    "filasCreadas": [
+      "2 clases y 17 reservas de prueba, en la base de prueba"
+    ],
     "nota": "Se siguieron los pasos tal cual: abrir la clase desde el calendario, leer estado y con qué entró de 16 personas, y abrir el Excel descargado, que trae a las mismas. También con 3 s de demora, a 375 px en oscuro, con el SERVIDOR anterior y como recepción."
   },
   "codex": {

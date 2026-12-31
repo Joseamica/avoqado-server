@@ -7,7 +7,7 @@
  */
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type WorkOrderStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 
 import { eliminarCliente, revisarEliminacion } from '@/services/customers/eliminarCliente'
@@ -71,6 +71,7 @@ afterAll(async () => {
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.giftCard.deleteMany({ where: { venueId } })
   await prisma.consentEvent.deleteMany({ where: { venueId } })
+  await prisma.workOrder.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
@@ -277,6 +278,38 @@ describe('eliminar un cliente (Postgres real)', () => {
         data: { creditPackPurchaseId: compra.id, productId: prod.id, originalQuantity: 5, remainingQuantity: 3 },
       })
       await frena(c.id, 'PAQUETE')
+    })
+
+    it('un encargo sin terminar frena y dice cuántos; entregado o cancelado ya no', async () => {
+      const c = await ficha()
+      const encargo = (number: number, status: WorkOrderStatus) =>
+        prisma.workOrder.create({
+          data: {
+            venueId: venueId!,
+            number,
+            customerId: c.id,
+            customerName: c.firstName!,
+            status,
+            publicToken: randomUUID(),
+            altaKey: randomUUID(),
+            ivaTratamiento: 'IVA_16',
+          },
+        })
+      const frenos = async () => (await revisarEliminacion(prisma, venueId!, c.id)).frenos
+
+      await encargo(1, 'DELIVERED')
+      await encargo(2, 'CANCELLED')
+      expect(await frenos()).toEqual([])
+
+      await encargo(3, 'QUOTED')
+      await frena(c.id, 'ENCARGO')
+      expect(await frenos()).toEqual([{ tipo: 'ENCARGO', texto: 'Tiene 1 encargo sin terminar.' }])
+
+      await encargo(4, 'ACCEPTED')
+      expect(await frenos()).toEqual([{ tipo: 'ENCARGO', texto: 'Tiene 2 encargos sin terminar.' }])
+
+      await prisma.workOrder.updateMany({ where: { venueId, customerId: c.id }, data: { status: 'CANCELLED' } })
+      expect(await eliminarCliente(venueId!, c.id, null)).toMatchObject({ success: true, yaEstaba: false })
     })
   })
 

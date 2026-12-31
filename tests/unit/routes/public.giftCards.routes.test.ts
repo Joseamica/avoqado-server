@@ -42,7 +42,7 @@ jest.mock('@/services/giftCards/giftCardPublic.service', () => ({
 }))
 
 import logger from '@/config/logger'
-import routes, { ORIGENES_DE_LA_PAGINA_DEL_REGALO } from '@/routes/public.routes'
+import routes, { ORIGENES_DE_LA_PAGINA_DE_COBRO } from '@/routes/public.routes'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 
 const TOKEN = 'Xk3pQ9vLmN2rT8wYz5aB7cD1eF4gH6jK0sU'
@@ -74,9 +74,9 @@ beforeEach(() => {
   for (const m of ['info', 'warn', 'error', 'debug', 'log'] as const) (logger as unknown as Record<string, jest.Mock>)[m]?.mockClear?.()
 })
 
-it('el módulo public.routes.ts carga sin error y exporta los orígenes de la página del regalo', () => {
+it('el módulo public.routes.ts carga sin error y exporta los orígenes de las páginas de cobro, regalo y encargo', () => {
   expect(routes).toBeDefined()
-  expect(ORIGENES_DE_LA_PAGINA_DEL_REGALO).toEqual([
+  expect(ORIGENES_DE_LA_PAGINA_DE_COBRO).toEqual([
     'https://pay.avoqado.io',
     /^https:\/\/[a-z0-9-]+\.avoqado-checkout\.pages\.dev$/,
     /^https:\/\/[a-z0-9-]+\.avoqado-checkout-staging\.pages\.dev$/,

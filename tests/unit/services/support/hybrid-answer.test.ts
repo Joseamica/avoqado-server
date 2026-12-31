@@ -1776,7 +1776,7 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
           text: 'Abre el producto en *Productos*, dentro del menú de tu catálogo, y entra a la pestaña *Inventario*.',
           guideId: 'dashboard/inventario/por-que-una-receta-no-descuenta',
           quote:
-            'Abre el producto en *Productos*, dentro del menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), y entra a la pestaña *Inventario*.',
+            'Abre el producto en *Productos*, dentro del menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), y entra a la pestaña *Inventario*.',
         },
         {
           text: 'En *Seguimiento de Inventario*, elige *Rastrear por receta* y toca *Guardar*.',
@@ -1825,7 +1825,7 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
           text: 'En la barra lateral, abre el menú de tu catálogo, entra a *Productos* y toca *Nuevo producto*.',
           guideId: 'dashboard/menu/crear-producto',
           quote:
-            'En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.',
+            'En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú*, *Catálogo* o *Productos/Servicios*), entra a *Productos* y toca *Nuevo producto*.',
         },
         {
           text: 'Elige el tipo de producto y toca *Siguiente*.',
@@ -1839,10 +1839,10 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
         },
         { text: 'Toca *Finalizar*.', guideId: 'dashboard/menu/crear-producto', quote: 'Toca *Finalizar*.' },
         {
-          text: 'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
+          text: 'Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario.',
           guideId: 'dashboard/menu/crear-producto',
           quote:
-            'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
+            'Para guardar un producto nuevo necesitas permiso para crear productos y, si le cuentas piezas o lleva receta, también para editar el inventario.',
         },
       ],
     },

@@ -5,7 +5,8 @@
 
 import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
-import { renderLabelsPdf, type LabelItem, type LabelConfig } from '../labels/labelPdfRenderer'
+import { productGroupInclude, soloLaVariante } from '../product-variants/variantPayload'
+import { renderLabelsPdf, unidadDelPrecio, type LabelItem, type LabelConfig } from '../labels/labelPdfRenderer'
 
 interface ProductLabelRequest extends LabelConfig {
   items: Array<{
@@ -32,6 +33,8 @@ export async function generateProductLabels(
       gtin: true,
       price: true,
       unit: true,
+      soldByWeight: true,
+      variantValues: productGroupInclude.variantValues,
     },
   })
 
@@ -49,7 +52,8 @@ export async function generateProductLabels(
       sku: product.sku,
       gtin: product.gtin,
       price: product.price?.toString() ?? null,
-      unit: product.unit,
+      unit: unidadDelPrecio(product),
+      variantName: soloLaVariante(product),
       labelQuantity: configItem.quantity,
     })
   }

@@ -360,7 +360,7 @@
       "nombre": "Separar en otra cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2437",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa, cuando se puede separar (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2438); confirma con «Separar (N)» (:3536).",
-      "paginas": ["windows/mesas/separar-en-otra-cuenta"]
+      "paginas": ["windows/mesas/separar-en-otra-cuenta", "windows/mesas/pasar-un-producto-a-otra-mesa"]
     },
     {
       "id": "accion:nav:\"table-order\"/fusionar-cuentas",
@@ -384,7 +384,7 @@
       "nombre": "Imprimir cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2468",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa, cuando hay qué imprimir (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2469); también el ícono de impresora junto a «Pagar» (:1690). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": []
+      "paginas": ["windows/mesas/imprimir-la-cuenta"]
     },
     {
       "id": "accion:nav:\"table-order\"/volver-a-imprimir-pedido",
@@ -456,7 +456,7 @@
       "nombre": "Importe personalizado",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2572",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa; agrega con «Agregar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2679).",
-      "paginas": []
+      "paginas": ["windows/cobro/cobrar-un-importe-suelto"]
     },
     {
       "id": "accion:nav:\"table-order\"/marcar-entrada-salida",
@@ -780,7 +780,7 @@
       "nombre": "Pagar después",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:1295",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) con artículos en el carrito (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:309); pide «Seleccionar cliente» (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:1337).",
-      "paginas": []
+      "paginas": ["windows/cobro/pagar-despues"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/guardar-carrito",
@@ -820,7 +820,7 @@
       "nombre": "Agregar importe personalizado",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:1140",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56); sin gate propio.",
-      "paginas": []
+      "paginas": ["windows/cobro/cobrar-un-importe-suelto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/agregar-nota-al-importe",
@@ -828,7 +828,7 @@
       "nombre": "Agregar nota",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:2365",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56); se guarda con «Guardar» y se quita con «Quitar nota» (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:2387).",
-      "paginas": []
+      "paginas": ["windows/cobro/cobrar-un-importe-suelto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cambiar-cantidad-de-articulo",
@@ -892,7 +892,11 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) cuando el cliente elegido tiene un premio de sellos listo (el botón dice «Aplicar <premio>»); se quita con «Quitar premio» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:1048).",
-      "paginas": ["windows/lealtad/aplicar-premio-de-sellos", "windows/lealtad/premio-dice-agrega-producto", "windows/lealtad/premio-de-sellos-sin-escanear"]
+      "paginas": [
+        "windows/lealtad/aplicar-premio-de-sellos",
+        "windows/lealtad/premio-dice-agrega-producto",
+        "windows/lealtad/premio-de-sellos-sin-escanear"
+      ]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/canjear-membresia",
@@ -908,7 +912,7 @@
       "nombre": "{nombre del paquete}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt:350",
       "quienLaVe": "Quien ve Cobrar y tiene el permiso creditPacks:read (RoleManager.canReadCreditPacks, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:390; app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:789): los paquetes salen como mosaicos con su nombre en «Productos» (app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductGridView.kt:347). Un paquete exige cliente antes de cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:652).",
-      "paginas": []
+      "paginas": ["windows/clientes/vender-un-paquete-de-clases"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/capturar-codigo-de-referido",
@@ -996,7 +1000,12 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) con artículos en el carrito; el botón dice «Cobrar $total». En Windows también con F12 (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:673).",
-      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado", "windows/cobro/caja-cerrada-al-cobrar"]
+      "paginas": [
+        "windows/cobro/cobrar-en-efectivo",
+        "windows/cobro/cobrar-con-terminal",
+        "windows/cobro/cobrar-con-el-teclado",
+        "windows/cobro/caja-cerrada-al-cobrar"
+      ]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -1017,7 +1026,11 @@
       "nombre": "Cobrar con terminal",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:309",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) con una terminal conectada; si no hay, «No hay terminales conectadas · Reintentar» (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:321). En Windows también con F4 (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:130). Elige la terminal en «Seleccionar terminal» (app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt:96).",
-      "paginas": ["windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado"]
+      "paginas": [
+        "windows/cobro/cobrar-con-terminal",
+        "windows/cobro/cobrar-con-el-teclado",
+        "windows/cobro/el-cobro-no-llega-a-la-terminal"
+      ]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/registrar-pago-de-otra-forma",
@@ -1065,7 +1078,7 @@
       "nombre": "Imprimir recibo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:383",
       "quienLaVe": "Quien ve Cobrar (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56) y cobró; sin impresora de recibos sale «Sin impresora · Configurar» (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:384). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/recibos/imprimir-y-reimprimir-recibo"]
+      "paginas": ["windows/recibos/imprimir-y-reimprimir-recibo", "windows/recibos/no-imprime-el-ticket"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/enviar-recibo-por-correo",
@@ -1073,7 +1086,7 @@
       "nombre": "Enviar por correo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:406",
       "quienLaVe": "Quien ve Cobrar (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56) y cobró, si el negocio tiene «Ofrecer recibo» encendido (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:403) y hay red (:407).",
-      "paginas": []
+      "paginas": ["windows/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/enviar-recibo-por-whatsapp",
@@ -1081,7 +1094,7 @@
       "nombre": "Enviar por WhatsApp",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:420",
       "quienLaVe": "Quien ve Cobrar (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56) y cobró, si el negocio tiene «Ofrecer recibo» encendido (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt:403) y hay red (:421).",
-      "paginas": []
+      "paginas": ["windows/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/emitir-vale",
@@ -1169,7 +1182,7 @@
       "nombre": "Teclado",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:114",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); el importe tecleado entra como «Otro importe» (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:747-755).",
-      "paginas": []
+      "paginas": ["windows/cobro/cobrar-un-importe-suelto"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/configurar-pantalla-de-cobro",
@@ -1274,9 +1287,7 @@
       "nombre": "Crear transferencia",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt:140",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583); se guarda con «Crear transferencia» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt:261).",
-      "paginas": [
-        "windows/inventario/transferencias"
-      ]
+      "paginas": ["windows/inventario/transferencias"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-transferencia",
@@ -1284,9 +1295,7 @@
       "nombre": "Enviar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:219",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia»; ahí también «Completar» y «Cancelar» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231, :210).",
-      "paginas": [
-        "windows/inventario/transferencias"
-      ]
+      "paginas": ["windows/inventario/transferencias"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/completar-transferencia",
@@ -1294,9 +1303,7 @@
       "nombre": "Completar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": [
-        "windows/inventario/transferencias"
-      ]
+      "paginas": ["windows/inventario/transferencias"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-transferencia",
@@ -1304,9 +1311,7 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:210",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": [
-        "windows/inventario/transferencias"
-      ]
+      "paginas": ["windows/inventario/transferencias"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/solicitar-traslado-entre-sucursales",
@@ -1314,9 +1319,7 @@
       "nombre": "Nueva solicitud",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:123",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Traslados» (entre sucursales); leerlos pide inventory-transfers:read, respaldo MANAGER+ (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:405).",
-      "paginas": [
-        "windows/inventario/pedir-traslado"
-      ]
+      "paginas": ["windows/inventario/pedir-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/imprimir-lista-de-inventario",
@@ -1340,7 +1343,7 @@
       "nombre": "Usar este peso",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt:640",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y plan con featureCode SCALE_INTEGRATION (si falta dice «Báscula · Incluido en …», app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountingView.kt:588; app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt:130). En Windows la báscula va por un puerto COM (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/bascula/PuertosDeBascula.kt).",
-      "paginas": []
+      "paginas": ["windows/inventario/conectar-una-bascula"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/revisar-conteo",
@@ -1372,9 +1375,7 @@
       "nombre": "Aprobar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:359",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (respaldo MANAGER+, RoleManager.canDecideInventoryTransfers, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:409-410; app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": [
-        "windows/inventario/despachar-traslado"
-      ]
+      "paginas": ["windows/inventario/despachar-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/rechazar-traslado",
@@ -1390,9 +1391,7 @@
       "nombre": "Despachar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:362",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": [
-        "windows/inventario/despachar-traslado"
-      ]
+      "paginas": ["windows/inventario/despachar-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-traslado",
@@ -1408,9 +1407,7 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:349",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273); confirma con «Cancelar traslado» (:374).",
-      "paginas": [
-        "windows/inventario/despachar-traslado"
-      ]
+      "paginas": ["windows/inventario/despachar-traslado"]
     },
     {
       "id": "nav:MainTab.MORE.route",
@@ -1467,9 +1464,7 @@
       "nombre": "Bloqueo de pantalla",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2060",
       "quienLaVe": "Todos los que entran a Más › Ajustes, en «Este aparato», si el SERVIDOR ya lo manda (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2057); sólo ADMIN para arriba lo cambia (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:296), los demás lo ven en gris. Tapada, cualquiera entra con su PIN (app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt:95). En WINDOWS la caja tapada es una ventana propia que ignora el teclado físico (desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt:70). Rama feat/bloqueo-con-pin (1b72812d).",
-      "paginas": [
-        "windows/personal/bloqueo-de-pantalla"
-      ]
+      "paginas": ["windows/personal/bloqueo-de-pantalla"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-cierre-del-dia",
@@ -1477,9 +1472,7 @@
       "nombre": "Cierre del día",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:706",
       "quienLaVe": "Cajero, gerente, administrador y dueño (canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Caja (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695).",
-      "paginas": [
-        "windows/reportes/dia-de-negocio"
-      ]
+      "paginas": ["windows/reportes/dia-de-negocio"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-informes",
@@ -1487,9 +1480,7 @@
       "nombre": "Informes",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
       "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
-      "paginas": [
-        "windows/reportes/dia-de-negocio"
-      ]
+      "paginas": ["windows/reportes/dia-de-negocio"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reimprimir-comanda",
@@ -1505,7 +1496,7 @@
       "nombre": "Cobrar {monto}",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:293",
       "quienLaVe": "En «Pedidos», en una cuenta de tarjetas de regalo con saldo pendiente: el botón dice «Cobrar $…» (app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:133); pide el permiso payments:create (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:51) y red.",
-      "paginas": []
+      "paginas": ["windows/cobro/pagar-despues"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cancelar-cuenta-abierta",
@@ -1761,7 +1752,7 @@
       "nombre": "Vender paquete",
       "origen": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:74",
       "quienLaVe": "En la ficha de un cliente, sección «Membresías», con rol MANAGER, ADMIN, OWNER o SUPERADMIN (canManageCustomers, app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:32; app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:73); los paquetes se leen con creditPacks:read (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103). Confirma «Cobrar $… y vender» (:285).",
-      "paginas": []
+      "paginas": ["windows/clientes/vender-un-paquete-de-clases", "windows/clientes/clases-que-le-quedan-a-un-cliente"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/canjear-credito",
@@ -1817,7 +1808,7 @@
       "nombre": "Egreso",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1034",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto; confirma con «Confirmar» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt:126); si saca más de lo que hay, «Sacar de todos modos» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:306).",
-      "paginas": []
+      "paginas": ["windows/caja/retirar-efectivo"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte-parcial",
@@ -1833,7 +1824,12 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:173",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1080); pide «Conteo real ($)» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:134).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
+      "paginas": [
+        "windows/caja/abrir-y-cerrar-caja",
+        "windows/caja/faltante-o-sobrante-del-corte",
+        "windows/caja/llego-despues-del-corte",
+        "windows/caja/ventas-por-categoria-del-corte"
+      ]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -1841,7 +1837,12 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:135). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
+      "paginas": [
+        "windows/caja/abrir-y-cerrar-caja",
+        "windows/caja/faltante-o-sobrante-del-corte",
+        "windows/caja/llego-despues-del-corte",
+        "windows/caja/ventas-por-categoria-del-corte"
+      ]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",
@@ -1905,7 +1906,7 @@
       "nombre": "Listo",
       "origen": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt:210",
       "quienLaVe": "En «Pantalla de cocina» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:766): orders:update, respaldo piso + cocina (RoleManager.canAccessKDS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:337; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:762) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270); con plan KITCHEN_DISPLAY (Pro) (app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt:269). Con varias listas: «Marcar N listas» (app/src/main/java/com/avoqado/pos/kds/presentation/KDSScreen.kt:277).",
-      "paginas": []
+      "paginas": ["windows/cocina/marcar-comanda-lista"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/prender-pantalla-de-cocina",
@@ -2129,7 +2130,7 @@
       "nombre": "Aceptar",
       "origen": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt:202",
       "quienLaVe": "«Pantalla de cocina» en Más con `orders:update` (respaldo piso + KITCHEN, RoleManager.canAccessKDS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:337-338; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:762) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); comandas de delivery que falta aceptar («No puedo» las rechaza, app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt:193).",
-      "paginas": []
+      "paginas": ["windows/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cambiar-estacion-de-cocina",
@@ -2291,7 +2292,7 @@
       "nombre": "Imprimir cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:878",
       "quienLaVe": "Quien ve Mesas con una cuenta abierta. En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": []
+      "paginas": ["windows/mesas/imprimir-la-cuenta"]
     },
     {
       "id": "accion:nav:MainTab.TABLES.route/anular-cuenta",
@@ -2315,7 +2316,11 @@
       "nombre": "Mover",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:604",
       "quienLaVe": "Quien ve Mesas, con exactamente una cuenta seleccionada (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:604); elige una mesa libre en «Mover cuenta — Mesa N» (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:426). Si el negocio activó la propiedad de mesa, la cuenta de otro mesero queda «solo lectura» salvo con tables:manage-all (app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt:138; app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:304).",
-      "paginas": ["windows/mesas/mover-o-unir-cuentas"]
+      "paginas": [
+        "windows/mesas/mover-o-unir-cuentas",
+        "windows/mesas/pasar-un-producto-a-otra-mesa",
+        "windows/mesas/mesa-pagada-que-sigue-abierta"
+      ]
     },
     {
       "id": "accion:nav:MainTab.TABLES.route/asignar-mesero",
@@ -2388,7 +2393,7 @@
       "nombre": "Imprimir",
       "origen": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:393",
       "quienLaVe": "Quien ve Ventas (rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:125), desde «Más opciones» del detalle de la venta (app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:390). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/recibos/imprimir-y-reimprimir-recibo"]
+      "paginas": ["windows/recibos/imprimir-y-reimprimir-recibo", "windows/recibos/no-imprime-el-ticket"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/enviar-recibo-nuevo",
@@ -2396,7 +2401,7 @@
       "nombre": "Recibo nuevo",
       "origen": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:395",
       "quienLaVe": "Quien ve Ventas (rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:125), desde «Más opciones»: «Enviar recibo» por «Correo» o «WhatsApp» (app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:476-491).",
-      "paginas": []
+      "paginas": ["windows/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/agregar-cliente-a-la-venta",
@@ -2468,7 +2473,7 @@
       "nombre": "Incluir propina en el reembolso",
       "origen": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt:1750",
       "quienLaVe": "quien entra a Ventas (rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessTransactions, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:124-125) y permiso `payments:refund` (respaldo MANAGER+, RoleManager.canIssueRefund, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:226-227); sin él, con «PIN de gerente» prendido sale con candado y pide el PIN (RoleManager.visibilityOf, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:422-426; app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:368), al reembolsar artículos con seguimiento de inventario. Sólo si el cobro tuvo propina; por importe arranca marcada (app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt:345) y por artículos se marca sola al devolver toda la venta que queda (:365).",
-      "paginas": ["windows/reembolsos/reembolsar-venta"]
+      "paginas": ["windows/reembolsos/reembolsar-venta", "windows/cobro/corregir-la-propina"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/revisar-cortesia",
@@ -2911,7 +2916,7 @@
       "nombre": "Tarjetas de regalo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:182",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-51; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504). Si no es venta de tarjetas el título es «Cuenta abierta» (:182).",
-      "paginas": []
+      "paginas": ["windows/cobro/pagar-despues"]
     },
     {
       "id": "accion:extra:cuenta-con-saldo-por-cobrar/cobrar-saldo-de-la-cuenta",
@@ -2919,7 +2924,7 @@
       "nombre": "Cobrar {importe}",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:190",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-51; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504); permiso `payments:create` (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:51), si no «No tienes permiso para cobrar. Pídeselo a tu gerente.» (:194); con red (app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:133).",
-      "paginas": []
+      "paginas": ["windows/cobro/pagar-despues"]
     },
     {
       "id": "accion:extra:cuenta-con-saldo-por-cobrar/cancelar-cuenta",
@@ -2999,9 +3004,7 @@
       "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
       "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:118",
       "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista, en la tarjeta con «Pagado» (AlLlegar.kt:80); pide sólo `orders:update` (avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:97) y no trae *Cancelar pedido* (:123). Las líneas son del commit 38e4eb1ee de ANDROID, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
-      "paginas": [
-        "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
-      ]
+      "paginas": ["windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reanudar-pedidos-en-linea",
@@ -3153,9 +3156,7 @@
       "nombre": "+ Abrir cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt:46",
       "quienLaVe": "Quien entra a Mesas con el permiso de abrir mesa (tables:update, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:184) y el plan con TABLE_SERVICE (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:150).",
-      "paginas": [
-        "windows/mesas/abrir-cuenta-sin-mesa"
-      ]
+      "paginas": ["windows/mesas/abrir-cuenta-sin-mesa"]
     },
     {
       "id": "accion:nav:MainTab.TABLES.route/colores-por-tiempo",
@@ -3171,9 +3172,7 @@
       "nombre": "Lector de huellas",
       "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:165",
       "quienLaVe": "Sólo en WINDOWS, todos los que entran a Más › Ajustes, en «Hardware y aparatos» (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:164-170); dice si el lector está «Conectado» y deja elegirlo (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:141). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
-      "paginas": [
-        "windows/personal/registrar-huellas"
-      ]
+      "paginas": ["windows/personal/registrar-huellas"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/activar-lector-de-huellas",
@@ -3181,9 +3180,7 @@
       "nombre": "Activar en esta caja",
       "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:132",
       "quienLaVe": "En «Lector de huellas» con la caja sin activar; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:346-353). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
-      "paginas": [
-        "windows/personal/registrar-huellas"
-      ]
+      "paginas": ["windows/personal/registrar-huellas"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-huella",
@@ -3191,9 +3188,7 @@
       "nombre": "Registrar huella",
       "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:124",
       "quienLaVe": "En «Lector de huellas» con la caja activada y el lector «Conectado» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:126); con internet y teams:update o la autorización de un encargado al «Aceptar» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:478-486). La persona acepta el aviso con su PIN. Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
-      "paginas": [
-        "windows/personal/registrar-huellas"
-      ]
+      "paginas": ["windows/personal/registrar-huellas"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/quitar-huella",
@@ -3201,9 +3196,7 @@
       "nombre": "Quitar (huella)",
       "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:119",
       "quienLaVe": "En «Lector de huellas», junto a cada persona de «Con huella en esta sucursal»; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:377-385). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
-      "paginas": [
-        "windows/personal/registrar-huellas"
-      ]
+      "paginas": ["windows/personal/registrar-huellas"]
     },
     {
       "id": "extra:dedo-en-el-teclado-de-pin",
@@ -3264,9 +3257,7 @@
       "nombre": "Preparar ya (Salen solos a su hora)",
       "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:200",
       "quienLaVe": "En *Más › Pedidos en línea*, abajo de «Por entregar», grupo «Salen solos a su hora» (app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:426): los ya pagados que esperan la salida de su clase. Con `orders:update` o con el PIN de gerente prendido (OnlineOrdersViewModel.kt:323) y con red.",
-      "paginas": [
-        "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
-      ]
+      "paginas": ["windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"]
     }
   ]
 }

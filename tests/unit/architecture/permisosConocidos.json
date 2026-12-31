@@ -315,5 +315,9 @@
   "venues:edit-info",
   "venues:manage",
   "venues:read",
-  "venues:update"
+  "venues:update",
+  "work-orders:configure",
+  "work-orders:manage",
+  "work-orders:read",
+  "work-orders:view-costs"
 ]

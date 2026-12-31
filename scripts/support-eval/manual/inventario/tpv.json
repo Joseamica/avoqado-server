@@ -88,7 +88,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:295",
       "quienLaVe": "Todos en el cobro con más de una cuenta de cobro (AngelPayPaymentScreen.kt:631)",
       "equipos": ["NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/meses-sin-intereses"]
     },
     {
       "id": "accion:nav:AngelPayPayment/cobrar-con-cripto",
@@ -160,7 +160,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt:623",
       "quienLaVe": "Al aprobarse el cobro; diálogo «Enviar recibo» (AngelPaySuccessContent.kt:816)",
       "equipos": ["NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:AngelPayPayment/enviar-recibo-por-whatsapp",
@@ -169,7 +169,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt:659",
       "quienLaVe": "Al aprobarse el cobro",
       "equipos": ["NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:AngelPayPayment/imprimir-recibo",
@@ -466,7 +466,12 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:850",
       "quienLaVe": "tpvSettings.showQuickPayment (WelcomeScreen.kt:840); se apaga sin caja abierta (si el negocio usa turnos de caja) o sin entrada registrada (si el negocio la exige) (WelcomeScreen.kt:671-679); no aparece en el modo simplificado de inventario serializado (WelcomeScreen.kt:685, WelcomeScreen.kt:831). Abre «Cantidad personalizada» (AmountInputBottomSheet.kt:153) y lleva al cobro",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/cobrar-en-efectivo", "tpv/cobro/sin-permiso-de-cobrar"]
+      "paginas": [
+        "tpv/cobro/cobrar-con-tarjeta-pax",
+        "tpv/cobro/cobrar-con-tarjeta-nexgo",
+        "tpv/cobro/cobrar-en-efectivo",
+        "tpv/cobro/sin-permiso-de-cobrar"
+      ]
     },
     {
       "id": "accion:nav:Home/declarar-no-se-cobro",
@@ -529,7 +534,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt:294",
       "quienLaVe": "Todos, en el aviso de la terminal cuando hay cobros sin enviar o falta conexión; reintenta la cola de cobros (AppNavigation.kt:878-909)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-sin-internet"]
+      "paginas": ["tpv/cobro/cobrar-sin-internet", "tpv/ayuda/sin-internet-en-la-terminal"]
     },
     {
       "id": "nav:KioskCart",
@@ -956,7 +961,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:295",
       "quienLaVe": "Todos en el cobro, cuando el negocio tiene más de una cuenta de cobro",
       "equipos": ["PAX"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/meses-sin-intereses"]
     },
     {
       "id": "accion:nav:Payment/cancelar-cobro",
@@ -965,7 +970,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:1380",
       "quienLaVe": "Todos, mientras la terminal espera la tarjeta",
       "equipos": ["PAX"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/terminal-ocupada"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/terminal-ocupada", "tpv/cobro/no-llega-el-cobro-del-punto-de-venta"]
     },
     {
       "id": "accion:nav:Payment/reintentar",
@@ -1037,7 +1042,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:2312",
       "quienLaVe": "Al aprobarse el cobro, cuando ya se sincronizó (PaymentScreen.kt:2362); diálogo «Enviar recibo» (PaymentScreen.kt:2889)",
       "equipos": ["PAX"],
-      "paginas": []
+      "paginas": ["tpv/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:Payment/enviar-recibo-por-whatsapp",
@@ -1046,7 +1051,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:2348",
       "quienLaVe": "Al aprobarse el cobro, cuando ya se sincronizó (PaymentScreen.kt:2362); diálogo «Enviar recibo por WhatsApp» (WhatsAppReceiptDialog.kt:192)",
       "equipos": ["PAX"],
-      "paginas": []
+      "paginas": ["tpv/recibos/enviar-recibo-por-whatsapp-o-correo"]
     },
     {
       "id": "accion:nav:Payment/imprimir-comanda",
@@ -1738,7 +1743,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt:410",
       "quienLaVe": "Todos en el cobro de la mesa; en Nexgo la tarjeta sólo cobra el total (TableCheckoutScreen.kt:790, «División no disponible en este equipo» TableCheckoutScreen.kt:794) y el efectivo no divide por producto (TableCheckoutScreen.kt:800)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/mesas/cobrar-cuenta-de-mesa"]
+      "paginas": ["tpv/mesas/cobrar-cuenta-de-mesa", "tpv/mesas/imprimir-la-cuenta"]
     },
     {
       "id": "accion:nav:TableCheckout/quitar-descuento-o-cargo",
@@ -2029,10 +2034,7 @@
       "nombre": "Abrir y cobrar (Pagados en línea · ábrelo para cobrar)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:383",
       "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio, app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:913-917, o *Ver* en la banda «Pedido pagado en línea · ábrelo para cobrar», core/presentation/navigation/AppNavigation.kt:316), sección «Pagados en línea · ábrelo para cobrar» (PorPagarScreen.kt:247), sólo con `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:401 y 894-900; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:23). Las líneas son del commit f659760ee224d71b54f4abf3d2ede18d73f7cc91 (D661, rama feat/d661-tarjeta-en-nadie, 21-nov-2026), posterior a la ref de este inventario: no existe en las versiones vivas de la cabecera y su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
-      "equipos": [
-        "PAX",
-        "NEXGO"
-      ],
+      "equipos": ["PAX", "NEXGO"],
       "paginas": ["tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea"]
     },
     {
@@ -2041,13 +2043,8 @@
       "nombre": "Ya llegó (Se prepara al llegar)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:435",
       "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
-      "equipos": [
-        "PAX",
-        "NEXGO"
-      ],
-      "paginas": [
-        "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
-      ]
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
       "id": "extra:al-llegar-ya-llego-pagado",
@@ -2055,13 +2052,8 @@
       "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:479",
       "quienLaVe": "En «Pedidos por pagar», sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:304), en el renglón con «Pagado» (:469); pide sólo `orders:update` (avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:68) y no trae *Cancelar pedido*. Las líneas son del commit ec1568491 de la TPV, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
-      "equipos": [
-        "PAX",
-        "NEXGO"
-      ],
-      "paginas": [
-        "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
-      ]
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
       "id": "extra:preparar-ya-la-salida",
@@ -2069,13 +2061,8 @@
       "nombre": "Preparar ya (Salen solos a su hora)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:671",
       "quienLaVe": "En «Pedidos por pagar», abajo de «Por entregar», grupo «Salen solos a su hora» (PorPagarScreen.kt:339): los ya pagados que esperan la salida de su clase. Con red se ve siempre; sin `orders:update`, pide el PIN de un gerente.",
-      "equipos": [
-        "PAX",
-        "NEXGO"
-      ],
-      "paginas": [
-        "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
-      ]
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"]
     },
     {
       "id": "pantalla:cuentas-por-cobrar",
@@ -2083,13 +2070,8 @@
       "nombre": "Cuentas por cobrar",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt:68",
       "quienLaVe": "En el inicio, junto a «Cobrar» y con su misma condición (app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:930); la lista pide `orders:read` y «Cobrar», `payments:create`. Las líneas son del commit 27dfdeef3121fd300c3b4e699297fe3d6f8984ea (hz:0e9fdf20:D11), posterior a la ref de este inventario: su página lleva versionMin.",
-      "equipos": [
-        "PAX",
-        "NEXGO"
-      ],
-      "paginas": [
-        "tpv/cobro/cuentas-por-cobrar"
-      ]
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/cobro/cuentas-por-cobrar"]
     }
   ]
 }

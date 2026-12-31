@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d",
-  "version": "main",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1275,
+      "linea": 1305,
       "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 999,
+      "linea": 1029,
       "cita": "title: t('sidebar:facturacionMenu.settings'),"
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 263,
+      "linea": 280,
       "cita": "\"title\": \"Emisores\","
     },
     {
@@ -49,56 +49,74 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 267,
+      "linea": 284,
       "cita": "\"edit\": \"Editar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 375,
+      "cita": "\"tierTag\": \"Incluido en {{tier}}\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 371,
+      "linea": 373,
       "cita": "<FormLabel>{t('emisorForm.autofacturaSinComercio')}</FormLabel>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 313,
+      "linea": 330,
       "cita": "\"autofacturaSinComercio\": \"Que el cliente se facture solo con el QR del ticket (ventas cobradas sin terminal)\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 336,
+      "linea": 338,
       "cita": "<FormLabel>{t('emisorForm.invoiceCashSales')}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 302,
+      "linea": 319,
       "cita": "\"invoiceCashSales\": \"Facturar ventas en efectivo\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 166,
+      "linea": 167,
       "cita": "{t('emisorForm.save')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 300,
+      "linea": 317,
       "cita": "\"save\": \"Guardar emisor\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 418,
+      "cita": "\"title\": \"La factura global de Avoqado está apagada para este RFC\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Payment/AutofacturaPanel.tsx",
-      "linea": 476,
+      "linea": 490,
       "cita": "{t('autofactura.cta.button')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 214,
+      "linea": 226,
       "cita": "\"button\": \"Facturar mi cuenta\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 260,
+      "cita": "\"title\": \"Esta cuenta no se puede facturar en línea\","
     }
   ],
   "permisos": [
@@ -324,10 +342,38 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/1-configuracion-vacia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/1b-nuevo-emisor.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/1c-emisor-sin-conectar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/2-interruptor-prendido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/3-efectivo-prendido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5a-sin-csd-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5a-sin-csd-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5b-con-csd-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5b-con-csd-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5c-con-efectivo-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5c-con-efectivo-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5d-datos-fiscales.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5e-generar-sin-pac.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5f-abierta-en-noviembre-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5f-abierta-en-noviembre-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5g-csd-vencido-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5g-csd-vencido-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5h-fecha-pasada-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/5h-fecha-pasada-transferencia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/6a-gris-comercio-ligado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/6b-gris-varios-rfc.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/7-plan-gratis.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/7-plan-pro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/8-facturas-tras-el-intento.png"
+    ],
     "filasCreadas": [],
-    "nota": "hz:b0c28cec:D3 (3-dic): escrita con el código de la rama; falta recorrerla en el navegador contra un servidor local con la migración aplicada. Hasta entonces queda fuera de la biblioteca (página de dinero sin browserTested)."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: conectar al PAC, subir el CSD y timbrar de verdad (no se llamó al PAC; el CSD activo se puso a mano en la base de prueba), y el depósito pagado en línea. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
   },
   "codex": {
     "lote": 3,

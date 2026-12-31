@@ -20,6 +20,7 @@ import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
 import { comisionesPorCalcular } from '../payments/comisionPorCalcular'
+import { METODO } from '../dashboard/salesSummaryExportLabels'
 
 /**
  * Motor de POSTEO AUTOMÁTICO de pólizas (Capa B, slice 2). Genera asientos de doble partida
@@ -164,6 +165,9 @@ export function buildRefundLines(
   p: PaymentRow,
   acct: (m: string) => string,
   processorData?: unknown,
+  // hz:42319dbd:D2: la devolución de un centavo que completa un cobro de Mercado Pago regresa más comisión que lo devuelto: el banco recibe
+  // la diferencia. En los demás sigue siendo una anomalía: su venta (comisión > cobro) tampoco se asienta.
+  bancoRecibe = false,
 ): { lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] } | null {
   const rG = Math.abs(toCents(p.amount))
   const rT = Math.abs(toCents(p.tipAmount))
@@ -175,14 +179,18 @@ export function buildRefundLines(
   const { netCents, taxCents } = ivaDeDevolucion(p.id, rG, processorData, mezclaDesdeTasas(grossByRateFromOrder(p.order)))
   const isCash = p.method === PaymentMethod.CASH
   const refundCents = rG + rT - rF
-  if (refundCents < 0) return null
+  if (refundCents < 0 && !bancoRecibe) return null
 
   const lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[] = []
   if (netCents > 0) lines.push({ ledgerAccountId: acct('SALES_RETURN'), debitCents: netCents, creditCents: 0 })
   if (taxCents > 0) lines.push({ ledgerAccountId: acct('IVA_OUTPUT'), debitCents: taxCents, creditCents: 0 })
   if (rT > 0) lines.push({ ledgerAccountId: acct('TIPS_PAYABLE'), debitCents: rT, creditCents: 0 })
-  if (refundCents > 0)
-    lines.push({ ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'), debitCents: 0, creditCents: refundCents })
+  if (refundCents !== 0)
+    lines.push({
+      ledgerAccountId: acct(isCash ? 'CASH_RECEIPT' : 'BANK_RECEIPT'),
+      debitCents: Math.max(0, -refundCents),
+      creditCents: Math.max(0, refundCents),
+    })
   if (rF > 0) lines.push({ ledgerAccountId: acct('PROCESSOR_FEE'), debitCents: 0, creditCents: rF })
   return lines.length >= 2 ? { lines } : null
 }
@@ -241,6 +249,70 @@ export function esPendienteDeRevisionContable(p: {
   if (esDevolucionASaldoAFavor(p)) return true
   return (p.order?.items ?? []).some(it => !!it.giftCardId)
 }
+
+/** El interruptor «En contabilidad» del comercio que trae la fila; sin comercio o sin configurar, `undefined`. */
+const incluirDe = (p?: Pick<PaymentRow, 'merchantAccount' | 'ecommerceMerchant'>) =>
+  p?.merchantAccount?.fiscalConfig?.includeInAccounting ?? p?.ecommerceMerchant?.fiscalConfig?.includeInAccounting
+
+/**
+ * De cada devolución: su cobro, si fue por Mercado Pago (hz:42319dbd:D2), y su venta —la raíz de la cadena o el cobro devuelto, como en
+ * `sqlDeLasDevoluciones`— con el interruptor de su comercio (hz:42319dbd:D4: la fila de una liga devuelta no dice de qué comercio es).
+ */
+async function ventasDeLasDevoluciones(
+  venueId: string,
+  processorDataDe: Map<string, unknown>,
+): Promise<Map<string, { cobroMp?: string; venta: string; incluir?: boolean }>> {
+  const refs = [...processorDataDe].flatMap(([id, pd]) => {
+    const { originalPaymentId: cobro, rootPaymentId: raiz } = (pd ?? {}) as { originalPaymentId?: unknown; rootPaymentId?: unknown }
+    return typeof cobro === 'string' ? [{ id, cobro, venta: typeof raiz === 'string' ? raiz : cobro }] : []
+  })
+  if (refs.length === 0) return new Map()
+  const ids = [...new Set(refs.flatMap(r => [r.cobro, r.venta]))]
+  const cobros = await prisma.payment.findMany({
+    where: { venueId, id: { in: ids } },
+    select: {
+      id: true,
+      processor: true,
+      merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+      ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+    },
+    take: ids.length,
+    orderBy: { id: 'asc' },
+  })
+  const porId = new Map(cobros.map(c => [c.id, c]))
+  return new Map(
+    refs.map(({ id, cobro, venta }) => [
+      id,
+      { cobroMp: porId.get(cobro)?.processor === 'mercadopago' ? cobro : undefined, venta, incluir: incluirDe(porId.get(venta)) },
+    ]),
+  )
+}
+
+type ScopeDelLibro = { organizationId: string; rfc: string }
+
+/** ¿La póliza de este cobro está en el libro del contribuyente (y cumple `y`)? */
+async function laVentaEstaEnElLibro(
+  { organizationId, rfc }: ScopeDelLibro,
+  cobroId: string,
+  y: Prisma.JournalEntryWhereInput = {},
+): Promise<boolean> {
+  const polizas = await prisma.journalEntry.count({
+    where: { ...y, organizationId, rfc, status: 'POSTED', idempotencyKey: `pay:${cobroId}:v1` },
+  })
+  return polizas > 0
+}
+
+/**
+ * hz:42319dbd:D2: ¿el libro cargó la comisión de este cobro en la cuenta donde hoy se revertiría, y esa cuenta todavía admite movimientos?
+ * Se mira la línea y no sólo la póliza: si la cuenta asignada cambió, es de otro RFC, está inactiva o ya tiene subcuentas, revertirla ahí
+ * inventaría utilidad o detendría la corrida (Codex r5 y r6). Se pregunta al momento de escribir: la venta pudo asentarla esta corrida u otra.
+ */
+const elLibroCargoLaComision = (scope: ScopeDelLibro, cobroId: string, cuentaDeComisiones: string): Promise<boolean> =>
+  laVentaEstaEnElLibro(scope, cobroId, {
+    lines: {
+      some: { ledgerAccountId: cuentaDeComisiones, debitCents: { gt: 0 }, ledgerAccount: { isActive: true, isPostable: true } },
+    },
+  })
 
 /**
  * Genera (o completa) las pólizas automáticas de los pagos COMPLETED de un local, y anula con su espejo las ya escritas
@@ -377,7 +449,9 @@ export async function generatePoliciesForVenue(
       eligible.filter(p => (toCents(p.amount) < 0 || p.type === PaymentType.REFUND) && !existing.has(`refund:${p.id}:v1`)).map(p => p.id),
     )
 
-    const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string }> = []
+    const ventas = await ventasDeLasDevoluciones(venueId, processorDataDeAjustes)
+
+    const porPostear: Array<{ p: PaymentRow; isRefund: boolean; key: string; siEstaSuVenta?: string }> = []
     for (const p of eligible) {
       // Tarjetas de regalo (spec §7, fase 1): ni la venta de una tarjeta ni lo pagado con saldo se postean; el motor los trataría como
       // venta con entrada a banco. Se cuentan y el contador los ve en «pendientes de revisión contable».
@@ -394,13 +468,18 @@ export async function generatePoliciesForVenue(
       }
       // Alcance fiscal configurable: merchant excluido o efectivo sin opt-in → no se postea a los libros
       // (el gerencial lo sigue mostrando). Mismo predicado que el read-model de ingresos.
-      const merchantFlag = p.merchantAccount?.fiscalConfig?.includeInAccounting ?? p.ecommerceMerchant?.fiscalConfig?.includeInAccounting
       // Una devolución es type=REFUND O cualquier pago con monto NEGATIVO (voids/ajustes legacy que el
       // read-model de ingresos también resta). Enrutar por SIGNO evita contar un negativo como venta positiva.
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
       // Una devolución sigue el alcance de su VENTA (`originalMethod`), no el medio con que salió el dinero.
       const metodoAlcance = isRefund ? metodoParaAlcanceFiscal(p.method, processorDataDeAjustes.get(p.id)) : p.method
-      if (!paymentInFiscalScope(metodoAlcance, merchantFlag, includeCashInAccounting)) {
+      const propio = incluirDe(p)
+      const venta = ventas.get(p.id)
+      const enAlcance = paymentInFiscalScope(metodoAlcance, propio ?? venta?.incluir, includeCashInAccounting)
+      // hz:42319dbd:D4: la devolución que no dice de qué comercio es entraba siempre. Si el de su venta está excluido, ahora sólo entra a
+      // anular una venta que ya está en el libro. La que sí dice su comercio (terminal) sigue como estaba: excluida, no entra.
+      const siEstaSuVenta = !enAlcance && propio === undefined && metodoAlcance !== PaymentMethod.CASH ? venta?.venta : undefined
+      if (!enAlcance && !siEstaSuVenta) {
         base.skipped++
         continue
       }
@@ -409,7 +488,7 @@ export async function generatePoliciesForVenue(
         base.alreadyPosted++
         continue
       }
-      porPostear.push({ p, isRefund, key })
+      porPostear.push({ p, isRefund, key, siEstaSuVenta })
     }
 
     // D24: la comisión de un cobro o devolución con tarjeta puede seguir calculándose (costo diferido, costo negativo del reembolso).
@@ -418,14 +497,30 @@ export async function generatePoliciesForVenue(
       venueId,
       porPostear.map(({ p }) => p),
     )
-    for (const { p, isRefund, key } of porPostear) {
+    for (const { p, isRefund, key, siEstaSuVenta } of porPostear) {
+      // Se mira al escribir y no antes: la venta pudo asentarla esta misma corrida.
+      if (siEstaSuVenta && !(await laVentaEstaEnElLibro(scope, siEstaSuVenta))) {
+        base.skipped++
+        continue
+      }
       const comision = comisiones.get(p.id)
       if (comision) {
         base.pendientesDeCosto++
         if (comision === 'SIN_CALCULAR') base.costoSinCalcular++
         continue
       }
-      const built = isRefund ? buildRefundLines(p, acct, processorDataDeAjustes.get(p.id)) : buildSaleLines(p, acct)
+      // hz:42319dbd:D2: la comisión que regresó Mercado Pago sólo se revierte donde el libro la había cargado con la venta. Si no está ahí
+      // (comercio excluido, mes cerrado sin la venta, otra cuenta asignada), la póliza de la devolución sale sin comisión, como antes de D2.
+      const cobroMp = ventas.get(p.id)?.cobroMp
+      const sinComision = cobroMp !== undefined && !(await elLibroCargoLaComision(scope, cobroMp, acct('PROCESSOR_FEE')))
+      const built = isRefund
+        ? buildRefundLines(
+            sinComision ? { ...p, feeAmount: new Prisma.Decimal(0) } : p,
+            acct,
+            processorDataDeAjustes.get(p.id),
+            cobroMp !== undefined,
+          )
+        : buildSaleLines(p, acct)
       if (!built) {
         base.skipped++ // anomalía no balanceable (ej. comisión > cobro)
         continue
@@ -440,7 +535,7 @@ export async function generatePoliciesForVenue(
           source: isRefund ? JournalEntrySource.REFUND : JournalEntrySource.PAYMENT,
           sourceId: p.id,
           idempotencyKey: key,
-          concept: `${isRefund ? 'Devolución' : 'Venta'} ${num}· ${p.method}`,
+          concept: `${isRefund ? 'Devolución' : 'Venta'} ${num}· ${METODO[p.method] ?? p.method}`,
           venueId,
           lines: built.lines,
         },

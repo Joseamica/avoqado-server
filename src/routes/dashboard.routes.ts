@@ -18,6 +18,7 @@ import {
 import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
+import { altaSinCosto, edicionSinCosto, importarSinCosto } from '../middlewares/costoQueNoSeVe.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
 import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
@@ -487,6 +488,7 @@ import storesAnalysisRoutes from './dashboard/storesAnalysis.routes'
 import creditPackRoutes from './dashboard/creditPack.routes'
 import creditPackFolioRoutes from './dashboard/creditPackFolio.routes'
 import giftCardsRoutes from './dashboard/giftCards.routes'
+import workOrdersRoutes from './dashboard/workOrders.routes'
 // Campañas de correo a clientes (Fase 1C-A, Task 6)
 import marketingCampaignRoutes from './dashboard/marketingCampaign.routes'
 import birthdayAutomationRoutes from './dashboard/birthdayAutomation.routes'
@@ -5018,6 +5020,9 @@ router.use('/venues/:venueId/orders/:orderId/credit-packs', authenticateTokenMid
 // para el contador y exportación de saldos vivos. Permisos `giftCards:*` dentro del sub-router; el plan sólo al prender (R9).
 router.use('/venues/:venueId/gift-cards', authenticateTokenMiddleware, giftCardsRoutes)
 
+// Encargos (trabajo a la medida): escondida mientras `seOfrecenEncargos()` diga que no; permisos `work-orders:*` dentro del sub-router.
+router.use('/venues/:venueId/work-orders', authenticateTokenMiddleware, workOrdersRoutes)
+
 // @temporary - Serialized Inventory Demo routes (delete after final implementation)
 // For PlayTelecom SIM sales visualization demo
 router.use('/venues/:venueId/serialized-inventory', authenticateTokenMiddleware, serializedInventoryRoutes)
@@ -7398,6 +7403,7 @@ router.post(
   '/venues/:venueId/menu/import',
   authenticateTokenMiddleware,
   checkPermission('menu:import'),
+  importarSinCosto,
   validateRequest(ImportMenuSchema),
   menuController.importMenuHandler,
 )
@@ -8136,6 +8142,7 @@ router.post(
   '/venues/:venueId/products',
   authenticateTokenMiddleware,
   checkPermission('menu:create'),
+  altaSinCosto(),
   validateRequest(CreateProductSchema),
   productController.createProductHandler,
 )
@@ -8243,6 +8250,7 @@ router.put(
   '/venues/:venueId/products/:productId',
   authenticateTokenMiddleware,
   checkPermission('menu:update'),
+  edicionSinCosto(),
   validateRequest(UpdateProductSchema),
   productController.updateProductHandler,
 )

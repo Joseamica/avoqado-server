@@ -1539,8 +1539,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       // D6 (Codex r1 #2): lo que una devolución de un ABONO volvió a deber (D19). No devuelve mercancía: la cuenta sigue abierta y
       // lo debe en «Sin cobrar». En la vista de ventas no se resta (antes: $100 abonados $40 y devueltos ⇒ −$40 de venta neta).
       reopenedAmount: true,
-      // Codex r2 #4: y la propina de ese abono, que también vuelve a deberse.
-      reopenedTipAmount: true,
     },
     _count: true,
   })
@@ -1707,26 +1705,24 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   const serviceCosts = grossSalesResult ? grossSalesResult.serviceCosts : null
 
   // Payment-derived metrics — always computed (filter or not).
-  // Refund amounts are stored negative on Payment.amount/tipAmount. Sum both so
-  // the total includes the tip portion (tip split fix 2026-04-19), take abs so
-  // downstream consumers treat "refunds" as a positive magnitude.
+  // Refund amounts are stored negative on Payment.amount/tipAmount; abs so downstream consumers treat "refunds" as a positive magnitude.
+  // hz:nube0000:naa0573a (30-dic-2026): en la vista de ventas, sólo la VENTA devuelta. La propina devuelta ya baja `tips` (los REFUND van
+  // en negativo ahí) y nunca estuvo en las ventas brutas: sumarla aquí la restaba dos veces de `totalCollected` y una de `netSales`.
+  // En la vista de movimientos sí va: `chargedAmount` trae propina y Cobrado − Reembolsos − comisiones = Neto cobrado.
   // D6 (Codex r1 #2): en la vista de ventas, la parte de una devolución que sólo regresó un ABONO (y volvió a deberse) no es
   // devolución de venta. En la vista de movimientos sí: ese dinero salió.
-  const abonosDevueltos = vistaDeMovimientos
-    ? 0
-    : Number(refundsResult._sum.reopenedAmount || 0) + Number(refundsResult._sum.reopenedTipAmount || 0)
-  const refunds = Math.max(
-    0,
-    Math.abs(Number(refundsResult._sum.amount || 0) + Number(refundsResult._sum.tipAmount || 0)) - abonosDevueltos,
-  )
-  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono (su importe tampoco cuenta).
-  const devolucionesDeAbono = vistaDeMovimientos
+  const refunds = vistaDeMovimientos
+    ? Math.abs(Number(refundsResult._sum.amount || 0) + Number(refundsResult._sum.tipAmount || 0))
+    : Math.max(0, Math.abs(Number(refundsResult._sum.amount || 0)) - Number(refundsResult._sum.reopenedAmount || 0))
+  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono ni las de sólo propina (`amount` 0):
+  // su importe tampoco cuenta.
+  const devolucionesSinVenta = vistaDeMovimientos
     ? 0
     : await prisma.payment.count({
         where: enElRango({
           venueId,
           type: 'REFUND' as const,
-          reopenedAmount: { gt: 0 },
+          OR: [{ reopenedAmount: { gt: 0 } }, { amount: 0 }],
           // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
           AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
           order: {
@@ -1735,7 +1731,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           },
         }),
       })
-  const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesDeAbono || 0))
+  const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesSinVenta || 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
   // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
   // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
@@ -3043,15 +3039,13 @@ async function calculateTimePeriodMetrics(
   // Query refunds grouped by period — REFUND Payments have negative amount and
   // (since 2026-04-19) negative tipAmount. Use ABS so "refunds" is a positive
   // magnitude matching the consumer contract of the non-raw aggregate above.
-  // D6 (Codex r1 #2, r2 #4): in the sales view, the part of a refund that only returned a down payment and its tip
-  // (`reopenedAmount`/`reopenedTipAmount`, owed again in «Sin cobrar») is not a sales refund — same rule as the headline. In the
-  // movement view every refund that went out counts, a gift-card cancellation too (Codex r2 #7).
+  // D6 (Codex r1 #2): in the sales view, the part of a refund that only returned a down payment (`reopenedAmount`, owed again in
+  // «Sin cobrar») is not a sales refund, and the refunded tip only lowers `tips` (hz:nube0000:naa0573a) — same rule as the headline.
+  // In the movement view every refund that went out counts, tip included, a gift-card cancellation too (Codex r2 #7).
   const refundsQuery = `
     SELECT
       ${groupByExpression} as period,
-      COALESCE(SUM(ABS(amount) + ABS("tipAmount")${
-        isFiltered ? '' : ' - COALESCE("reopenedAmount", 0) - COALESCE("reopenedTipAmount", 0)'
-      }), 0) as refunds
+      COALESCE(SUM(${isFiltered ? 'ABS(amount) + ABS("tipAmount")' : 'ABS(amount) - COALESCE("reopenedAmount", 0)'}), 0) as refunds
     FROM "Payment"
     WHERE "venueId" = $1
       AND ${rangoHoraReal}

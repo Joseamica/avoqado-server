@@ -6,6 +6,7 @@ import * as costRecalculationService from '../../../services/dashboard/costRecal
 import * as recipeRecalculationService from '../../../services/dashboard/recipeRecalculation.service'
 import logger from '@/config/logger'
 import { requestIsSuperAdmin } from '@/middlewares/checkFeatureAccess.middleware'
+import { veLosCostos } from '@/middlewares/ocultarCostos.middleware'
 import { canAccessFeature, hasPermission, type UserAccess } from '@/services/access/access.service'
 import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
 
@@ -183,7 +184,7 @@ export async function editProductWithInventory(req: Request, res: Response, next
   try {
     const { venueId, productId } = req.params
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
-    const data = await productWizardService.editProductWithInventory(venueId, productId, req.body, actor)
+    const data = await productWizardService.editProductWithInventory(venueId, productId, req.body, actor, await veLosCostos(req))
     res.json({ success: true, message: 'Producto guardado', data })
   } catch (error) {
     next(await sinNombresDeReservas(req, error))
@@ -391,7 +392,7 @@ export async function switchInventoryMethod(req: Request, res: Response, next: N
       })
     }
 
-    const result = await productWizardService.switchInventoryMethod(venueId, productId, inventoryMethod)
+    const result = await productWizardService.switchInventoryMethod(venueId, productId, inventoryMethod, undefined, await veLosCostos(req))
 
     res.json({
       success: true,
