@@ -34,7 +34,7 @@ describe('AutoClockOutJob.clockOutEntry: no pisa la salida', () => {
     prismaMock.timeEntryBreak.updateMany.mockResolvedValue({ count: 1 })
     // Como están en la base: el abierto primero, y al leer todos ya quedó cerrado.
     prismaMock.timeEntryBreak.findMany.mockImplementation(async ({ where }: any) =>
-      where.endTime === null ? [entry.breaks[1]] : [entry.breaks[0], { ...entry.breaks[1], endTime: cerradoEn() }],
+      where.OR ? [entry.breaks[1]] : [entry.breaks[0], { ...entry.breaks[1], endTime: cerradoEn() }],
     )
     const cerradoEn = () => (prismaMock.timeEntryBreak.updateMany.mock.calls[0][0] as any).data.endTime
 

@@ -161,10 +161,7 @@ describe('New financial boundary crash regressions', () => {
 
   it('concurrent receipt recovery after process death reuses one stable public access key', async () => {
     const payment = await commitThenStop(10000)
-    const receipts = await Promise.all([
-      ensureDigitalReceiptResponse(payment.id, undefined),
-      ensureDigitalReceiptResponse(payment.id, undefined),
-    ])
+    const receipts = await Promise.all([ensureDigitalReceiptResponse(payment, undefined), ensureDigitalReceiptResponse(payment, undefined)])
     expect(receipts[0]).not.toBeNull()
     expect(receipts[1]).not.toBeNull()
     expect(receipts[0]?.accessKey).toBe(receipts[1]?.accessKey)

@@ -6,7 +6,7 @@ category: sesion
 task: pin-incorrecto
 requiredPermissions: []
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: a45cb5f80e104b362639b24576dba91992e7fd8a
 keywords:
   - pin incorrecto
   - no me deja entrar
@@ -30,3 +30,4 @@ Si aparece «Pin Incorrecto», puede ser que el PIN no sea el de esta sucursal, 
 ## Problemas frecuentes
 
 - «Esta terminal está inactiva y nadie puede entrar en ella. Para volver a usarla, escribe a soporte de Avoqado.»: no es tu PIN. La terminal quedó marcada como inactiva y no se reactiva sola, ni reiniciándola: volver a activarla lo hace el equipo de Avoqado. Mientras tanto, usa otra terminal.
+- «Sin internet sólo entra quien ya entró antes en esta terminal con su PIN.»: la terminal no tiene internet. Entra quien ya la usó en los últimos 30 días; si es alguien nuevo o la app se acaba de actualizar, conéctala primero. También sale si el PIN está mal tecleado.

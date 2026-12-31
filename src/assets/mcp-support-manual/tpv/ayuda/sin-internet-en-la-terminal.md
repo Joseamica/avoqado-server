@@ -7,7 +7,7 @@ task: sin-internet-en-la-terminal
 requiredPermissions: []
 versionMin: 2.12.1
 sourceRepo: avoqado-tpv
-sourceRef: d0943783a043af0ca61327d84cdd90e7bb384b41
+sourceRef: a45cb5f80e104b362639b24576dba91992e7fd8a
 keywords:
   - la terminal no se conecta al internet
   - la terminal no agarra el wifi
@@ -24,7 +24,7 @@ keywords:
 
 ## Antes de empezar
 
-La red de la terminal (el Wi-Fi o el chip, si trae) se cambia en los ajustes del propio aparato: Avoqado no trae un botón para eso. Mientras no hay internet puedes cobrar en efectivo; con tarjeta no. No cambies de usuario ni cierres sesión: para entrar con el PIN hace falta internet.
+La red de la terminal (el Wi-Fi o el chip, si trae) se cambia en los ajustes del propio aparato: Avoqado no trae un botón para eso. Mientras no hay internet puedes cobrar en efectivo; con tarjeta no. Para cambiar de usuario sin internet, la otra persona tiene que haber entrado con su PIN en esa terminal en los últimos 30 días. En la 2.25.1 y anteriores entrar con el PIN sí pide internet: ahí no cambies de usuario ni cierres sesión.
 
 ## Pasos
 
@@ -38,7 +38,7 @@ La red de la terminal (el Wi-Fi o el chip, si trae) se cambia en los ajustes del
 ## Problemas frecuentes
 
 - *Tarjeta* sale apagada con «Necesita internet. Cobra en efectivo; la venta se guarda en la terminal.»: es normal sin conexión. Lo cobrado en efectivo se envía solo cuando vuelve.
-- Al entrar con el PIN sale «Error de conexión. Verifica tu internet e intenta nuevamente.»: tu PIN no está mal, falta internet.
+- Al entrar con el PIN sale «Sin internet sólo entra quien ya entró antes en esta terminal con su PIN.»: revisa el PIN; si es el correcto, esa persona necesita internet esta vez, o que siga alguien que sí la usa. En la 2.25.1 y anteriores sale «Error de conexión. Verifica tu internet e intenta nuevamente.»: tu PIN no está mal, falta internet.
 - Después de *Reintentar* dice «No se pudo conectar»: la red sigue sin funcionar; vuelve al paso 1.
 - «Internet lento», «Señal WiFi débil» o «Señal celular débil»: sí puedes cobrar, pero los cobros pueden tardar más.
 - En la PAX, «Preparando sistema de pagos...» con «Esto está tomando más de lo normal. Verifica tu conexión a internet.»: revisa la red.

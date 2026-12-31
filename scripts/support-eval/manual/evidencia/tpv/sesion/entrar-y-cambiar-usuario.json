@@ -1,37 +1,37 @@
 {
   "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 115,
+      "linea": 116,
       "cita": "text = \"Ingresa tu PIN\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 184,
+      "linea": 185,
       "cita": "text = \"Ir\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 81,
+      "linea": 82,
       "cita": "val isPinComplete = pin.length >= 4"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1034,
+      "linea": 1077,
       "cita": "onSettingsClick = { showSettingsModal = true }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/AvoqadoTopBar.kt",
-      "linea": 152,
+      "linea": 164,
       "cita": "imageVector = Icons.Default.Settings"
     },
     {
@@ -43,23 +43,54 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1388,
+      "linea": 1396,
       "cita": "navController.navigate(NavRoute.Login.route) {"
     }
   ],
   "permisos": [],
   "plan": [],
-  "sinInternet": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Entra quien ya entró con su PIN en esa terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 197
+    },
+    {
+      "afirmacion": "Hasta 30 días después de su última entrada con internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/local/PersonasRecordadas.kt",
+      "linea": 161
+    },
+    {
+      "afirmacion": "Con los permisos de la última vez que hubo internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 231
+    }
+  ],
   "rutas": [
     {
       "ruta": "Problema: cuenta inactiva",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginViewModel.kt",
-      "linea": 114
+      "linea": 117
     },
     {
       "ruta": "Problema: terminal desactivada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 215
+      "linea": 216
+    },
+    {
+      "ruta": "Problema: «Sin internet sólo entra quien ya entró antes…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: «Espera 30 segundos…», tras 3 PIN equivocados",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/local/PersonasRecordadas.kt",
+      "linea": 162
+    },
+    {
+      "ruta": "Una baja o un PIN nuevo se sabe en unos 15 minutos con internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 408
     }
   ],
   "aparato": {

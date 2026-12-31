@@ -13418,7 +13418,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/models/Result.kt": [
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/AmountInputBottomSheet.kt": [
@@ -13450,7 +13450,7 @@
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/CustomKeyboard.kt": [
@@ -13488,7 +13488,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt": [
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -13534,19 +13534,19 @@
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/ShiftStatusBanner.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TipInputBottomSheet.kt": [
@@ -13558,7 +13558,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/ayuda/actualizar-la-app-pax",
@@ -13566,7 +13566,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13630,7 +13630,7 @@
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/NavRoute.kt": [
@@ -13654,7 +13654,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
@@ -13676,7 +13676,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/ayuda/reiniciar-la-app",
@@ -13688,7 +13688,7 @@
       },
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/ayuda/ver-version-de-la-app",
@@ -13696,7 +13696,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13816,7 +13816,7 @@
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -13826,11 +13826,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
@@ -13844,7 +13844,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -13947,18 +13947,28 @@
         "sourceRef": "2d2ee4b9ad3f9de01b643bb1ebfe1e3b21088cee"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/local/PersonasRecordadas.kt": [
+      {
+        "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
+      },
+      {
+        "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
@@ -13972,21 +13982,21 @@
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginViewModel.kt": [
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/calificacion/CalificacionYaPagadaContent.kt": [
@@ -14362,7 +14372,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt": [
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       },
       {
         "pagina": "tpv/cobro/cobrar-con-tarjeta-pax",
@@ -14894,7 +14904,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14912,13 +14922,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14928,13 +14938,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14944,7 +14954,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14958,7 +14968,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15364,19 +15374,19 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt": [
@@ -15480,7 +15490,7 @@
     "avoqado-tpv:avoqado-server/src/routes/dashboard.routes.ts": [
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
@@ -15492,7 +15502,7 @@
     "avoqado-tpv:avoqado-server/src/routes/dashboard/organizationConfig.routes.ts": [
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
@@ -15504,7 +15514,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "37e242a51c6aa5dece16406c16aa46b05f2bf2ab"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15660,7 +15670,7 @@
     "avoqado-tpv:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/mobile/order.mobile.service.ts": [
@@ -15864,7 +15874,7 @@
     "avoqado-tpv:avoqado-server/src/services/support/router.service.ts": [
       {
         "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -15880,7 +15890,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/auth.tpv.service.ts": [
       {
         "pagina": "tpv/sesion/pin-incorrecto",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/cuentasPorCobrar.service.ts": [

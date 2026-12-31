@@ -18,12 +18,15 @@ import {
   aceptarCustodiaSchema,
   entradaDeCampoBodySchema,
   evidenciaDeCampoLlaveSchema,
+  finDeComidaBodySchema,
+  inicioDeComidaBodySchema,
   rechazarCustodiaSchema,
   salidaDeCampoBodySchema,
   TIPOS_DE_ENVIO,
   ventaDeCampoBodySchema,
 } from '@/schemas/tpv/campo.schema'
 import { registrarEntradaDeCampo, registrarSalidaDeCampo } from '@/services/tpv/campo/checadaDeCampo.service'
+import { comidaGuardada, registrarFinDeComida, registrarInicioDeComida } from '@/services/tpv/campo/comidaDeCampo.service'
 import { aceptarCustodiaDeCampo, FilaDeCustodia, rechazarCustodiaDeCampo } from '@/services/tpv/campo/custodiaDeCampo.service'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { createOrUpdateProofOfSale, reviewProofOfSale, TerminalCapture } from '@/services/tpv/sale-verification.service'
@@ -46,6 +49,8 @@ const PERMISOS: Record<TipoDeEnvio, string[]> = {
   VENTA: ['serialized-inventory:sell', 'payments:create'],
   ENTRADA: [],
   SALIDA: [],
+  COMIDA_INICIO: [],
+  COMIDA_FIN: [],
   CUSTODIA_ACEPTAR: ['tpv-sim-custody:accept'],
   CUSTODIA_RECHAZAR: ['tpv-sim-custody:reject'],
   EVIDENCIA: ['payments:create'],
@@ -110,6 +115,8 @@ const ESQUEMAS: Record<Exclude<TipoDeEnvio, 'EVIDENCIA'>, ZodTypeAny> = {
   VENTA: ventaDeCampoBodySchema,
   ENTRADA: entradaDeCampoBodySchema,
   SALIDA: salidaDeCampoBodySchema,
+  COMIDA_INICIO: inicioDeComidaBodySchema,
+  COMIDA_FIN: finDeComidaBodySchema,
   CUSTODIA_ACEPTAR: aceptarCustodiaSchema.shape.body,
   CUSTODIA_RECHAZAR: rechazarCustodiaSchema.shape.body,
 }
@@ -195,6 +202,13 @@ export async function aplicarEnvio(
         const b = validar<any>(ESQUEMAS.SALIDA, cuerpo)
         if (!b) return cuerpoInvalido()
         return aplicado(200, await registrarSalidaDeCampo({ venueId, staffId }, b))
+      }
+      case 'COMIDA_INICIO':
+      case 'COMIDA_FIN': {
+        const b = validar<any>(ESQUEMAS[tipo], cuerpo)
+        if (!b) return cuerpoInvalido()
+        const r = await (tipo === 'COMIDA_INICIO' ? registrarInicioDeComida : registrarFinDeComida)({ venueId, staffId }, b)
+        return aplicado(r.repetida ? 200 : 201, r)
       }
       case 'CUSTODIA_ACEPTAR':
       case 'CUSTODIA_RECHAZAR': {
@@ -292,6 +306,12 @@ export async function efectoYaHecho(
       // la llave de salida de la entrada A con un cuerpo que nombra la B es LLAVE_REUSADA, no la salida de B.
       const esLaNombrada = tipo === 'ENTRADA' || (b.timeEntryId ? t.id === b.timeEntryId : t.llaveEntrada === b.llaveEntrada)
       return esLaNombrada ? { hecho: true, resultado: { timeEntryId: t.id, recuperado: true } } : NO_HECHO
+    }
+    case 'COMIDA_INICIO':
+    case 'COMIDA_FIN': {
+      const b = validar<{ llave: string; llaveInicio?: string }>(ESQUEMAS[tipo], cuerpo)
+      const ya = b && (await comidaGuardada(db, { venueId: ctx.venueId, staffId: ctx.staffId }, b))
+      return ya ? { hecho: true, resultado: { timeEntryId: ya.timeEntryId, recuperado: true } } : NO_HECHO
     }
     case 'CUSTODIA_ACEPTAR':
     case 'CUSTODIA_RECHAZAR':

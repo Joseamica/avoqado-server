@@ -7,7 +7,7 @@ task: registrar-entrada-y-salida
 requiredPermissions: []
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: ad9563f67da06652762c120b7c2a7af59586caae
+sourceRef: a45cb5f80e104b362639b24576dba91992e7fd8a
 keywords:
   - checar entrada
   - checar salida
@@ -48,4 +48,4 @@ La tarjeta de asistencia sale arriba del inicio cuando el negocio pide registrar
 
 ## Sin internet
 
-Funciona: la entrada o la salida se guarda en la terminal con su hora y se manda sola al volver el internet. Si la tarjeta no dice lo correcto porque registraste en otro aparato, toca *Marcar entrada* o *Marcar salida*. Entrar con tu PIN sí necesita internet: si no estabas adentro, registra cuando vuelva o avísale a tu gerente.
+Funciona: la entrada o la salida se guarda en la terminal con su hora y se manda sola al volver el internet. Si la tarjeta no dice lo correcto porque registraste en otro aparato, toca *Marcar entrada* o *Marcar salida*. Entrar con tu PIN también funciona si ya entraste en esa terminal en los últimos 30 días; si no, registra cuando vuelva o avísale a tu gerente.
