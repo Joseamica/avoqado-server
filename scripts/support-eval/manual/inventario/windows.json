@@ -408,7 +408,7 @@
       "nombre": "Nombre y notas",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2503",
       "quienLaVe": "Quien abre la mesa; guarda con «Guardar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2872). Si el negocio activó la propiedad de mesa, la cuenta de otro mesero queda «solo lectura» salvo con tables:manage-all (app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt:138; app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:304).",
-      "paginas": []
+      "paginas": ["windows/mesas/notas-y-alergias-de-la-mesa"]
     },
     {
       "id": "accion:nav:\"table-order\"/cambiar-conteo-de-clientes",

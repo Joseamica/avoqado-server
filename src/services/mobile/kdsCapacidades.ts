@@ -114,11 +114,21 @@ export type VentaDeComanda = PedidoVivo & {
   tableNumber: string | null
   /** Aditivo: la mesa como se muestra (la ficha de barra, el nombre de la cuenta). */
   etiqueta: string | null
+  /** hz:15ec4b14:D25: la nota de la cuenta HOY («alérgico a la nuez»), en un solo renglón. `null` = sin nota. */
+  nota: string | null
+  /** La nota de la cuenta donde vive HOY cada renglón del lote, por `OrderItem.id`: al separar, el renglón se va y su comanda se queda. */
+  notasDeRenglones: Map<string, string>
   /** El tiempo («Aperitivos») de cada renglón, por `OrderItem.id`. Sólo los que tienen. */
   cursos: Map<string, string>
   /** Dónde se imprime este reparto de proveedor (la elección de su canal). `null` si no es reparto de proveedor. */
   impresionReparto: ImpresionReparto | null
 }
+
+/** Al cancelar o juntar, ese campo guarda «Cancelada: …» o «Fusionada en …»: no es una nota para la cocina. */
+const notaDe = (cuenta?: { status: string; specialRequests: string | null }): string | null =>
+  !cuenta || cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED'
+    ? null
+    : cuenta.specialRequests?.trim().replace(/\s+/g, ' ') || null
 
 type ComandaCruda = { orderId: string | null; items?: Array<{ orderItemId?: string | null }> }
 
@@ -142,6 +152,7 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
           deliveryOpInFlight: true,
           deliveryOpInFlightAt: true,
           customerName: true,
+          specialRequests: true,
           table: { select: { number: true, isTabSlot: true } },
         },
         take: orderIds.length,
@@ -193,8 +204,14 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
       : [],
     cursoIds.length
       ? db.orderItem.findMany({
-          where: { id: { in: cursoIds }, orderId: { in: [...conVenta] } },
-          select: { id: true, orderId: true, course: true, serviceCourse: true },
+          where: { id: { in: cursoIds }, order: { venueId } },
+          select: {
+            id: true,
+            orderId: true,
+            course: true,
+            serviceCourse: true,
+            order: { select: { status: true, specialRequests: true } },
+          },
           take: cursoIds.length,
         })
       : [],
@@ -215,9 +232,15 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
   const accionesDe = agrupar(acciones)
   const renglonesDe = agrupar(renglones)
   const cursosDe = agrupar(cursos)
+  const notasDeRenglones = new Map(
+    cursos.flatMap(r => {
+      const nota = notaDe(r.order)
+      return nota ? [[r.id, nota] as [string, string]] : []
+    }),
+  )
 
   const porId = new Map<string, VentaDeComanda>()
-  for (const { table, customerName, ...v } of ventas) {
+  for (const { table, customerName, specialRequests, ...v } of ventas) {
     const origen = v.type === OrderType.DELIVERY ? proveedorDelPedido(v.externalId) : null
     const link = v.deliveryChannelLinkId ? linkPorId.get(v.deliveryChannelLinkId) : undefined
     const propias = accionesDe.get(v.id) ?? []
@@ -234,6 +257,8 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
       renglones: new Map((renglonesDe.get(v.id) ?? []).map(r => [r.id, r])),
       tableNumber: table?.number ?? null,
       etiqueta: etiquetaDeFicha({ table, customerName }),
+      nota: notaDe({ status: v.status, specialRequests }),
+      notasDeRenglones,
       // El link sólo vale si es del proveedor del pedido (misma regla que `conLink`); si no, el default (como el salón).
       impresionReparto: origen
         ? resolverImpresionReparto(
@@ -259,15 +284,18 @@ export async function ventasDeComandas(db: Prisma.TransactionClient, venueId: st
 }
 
 /**
- * La mesa y el tiempo de cada platillo (3.6): una comanda de mesa decía «En tienda» sin decir cuál. Van en TODA comanda
+ * La mesa, la nota de la cuenta y el tiempo de cada platillo (3.6): una comanda de mesa decía «En tienda» sin decir cuál. Van en TODA comanda
  * con venta, `null` cuando no hay; las apps viejas ignoran los campos nuevos.
  */
 export function anexarMesaYTiempos<B extends { items: Array<{ id: string }> }>(base: B, k: ComandaConRenglones, v: VentaDeComanda) {
   const renglonDe = new Map((k.items ?? []).map(item => [item.id, item.orderItemId ?? null]))
+  // La de su cuenta y la de las cuentas a las que se fue algo de esta comanda al separar. De una alergia, mejor leer de más que de menos.
+  const notas = new Set([v.nota, ...[...renglonDe.values()].map(id => id && v.notasDeRenglones.get(id))].filter(Boolean))
   return {
     ...base,
     tableNumber: v.tableNumber,
     etiqueta: v.etiqueta,
+    specialRequests: [...notas].join(' · ') || null,
     items: base.items.map(item => {
       const renglon = renglonDe.get(item.id)
       return { ...item, course: (renglon && v.cursos.get(renglon)) ?? null }
