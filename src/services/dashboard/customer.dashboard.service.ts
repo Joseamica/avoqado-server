@@ -527,7 +527,7 @@ export async function createCustomer(
     throw contactoRepetido(error, data.email, phone)
   })
 
-  logger.info(`Customer created: ${customer.id} (${customer.email || customer.phone})`, {
+  logger.info(`Customer created: ${customer.id}`, {
     venueId,
     customerId: customer.id,
   })

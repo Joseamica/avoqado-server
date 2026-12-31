@@ -76,6 +76,8 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/refund.tpv.service.ts': APARTE,
   'services/reservation/anticipoDelPersonal.service.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
+  'services/reservation/loYaPagadoDeLaReserva.ts':
+    'NO-SUMA: sólo mira si la cuenta de $0 de una cita pagada con paquete tiene algún cobro; con uno (también «Pagado en línea») es una cuenta como cualquiera',
   'services/reservation/createOrderFromReservation.ts':
     'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
@@ -120,7 +122,6 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/reservationSettings.service.ts': 'NO-SUMA: no lee cobros: es un bloque de la configuración de reservas',
   'services/dashboard/testing.dashboard.service.ts': 'NO-SUMA: lista pagos de prueba y borra uno por id',
   'services/dashboard/venue.dashboard.service.ts': 'NO-SUMA: junta ids de cobros para borrar el negocio en cascada',
-  'services/dashboard/venueCheckout.service.ts': 'NO-SUMA: busca el cobro de la sesión por su referencia para el recibo',
   'services/dashboard/badReviewNotification.service.ts': 'NO-SUMA: mesero y negocio de UN cobro por id para el aviso de mala reseña',
   'services/delivery-channels/core/deliveryOrderIngestion.service.ts':
     'NO-SUMA: conteo de idempotencia antes de crear el cobro de la plataforma',
@@ -131,6 +132,7 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeTx.ts': 'NO-SUMA: escritor del Cambio: lecturas por id y candados',
   'services/fiscal/cogs.service.ts': 'NO-SUMA: liga insumos que regresaron con el reembolso; no suma su importe',
   'services/fiscal/deliveryFiscalDelta.ts': 'NO-SUMA: datos de devoluciones por id',
+  'services/fiscal/fiscalConfig.service.ts': 'NO-SUMA: con qué cuentas y canales cobró la sucursal, para poder elegirlos; no suma importes',
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
@@ -185,6 +187,8 @@ const LECTORES: Record<string, Decision> = {
   'services/terminal-payment.service.ts': 'NO-SUMA: cobros por id, llave o solicitud a la terminal',
   'services/tpv/avisoDeCobroSinPermiso.ts': 'NO-SUMA: cobro con tarjeta por id',
   'services/tpv/campo/ventaDeCampo.service.ts': 'NO-SUMA: conteo y búsqueda por llave de la venta de campo',
+  'services/tpv/clienteDelCobro.service.ts':
+    'NO-SUMA: de quién es UN cobro, por id; con otro cobro (también el anticipo) no propone a nadie',
   'services/tpv/digitalReceipt.tpv.service.ts': 'NO-SUMA: recibo de un cobro por id',
   'services/tpv/no-instrument-resolution.service.ts': 'NO-SUMA: ¿existe cobro del intento?',
   'services/tpv/reembolsoRechazadoConCaso.ts': 'NO-SUMA: el cobro original de UNA devolución rechazada, por id, para abrir su caso',
@@ -216,6 +220,8 @@ const LECTORES: Record<string, Decision> = {
     'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts':
+    'IGUAL: ¿la cuenta se cobró de más?; el anticipo es pago de la cuenta y su reverso lo quita completo',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
   'services/dashboard/manualPayment.service.ts': 'IGUAL: cobros de la cuenta para su saldo; llaves de idempotencia',
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',
@@ -267,6 +273,8 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
+  'services/moneyCases/ventaCobradaDosVeces.ts':
+    'IGUAL: sólo el cobro de la caja que dijo de qué tarjeta dudaba y el de esa tarjeta, por id',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
   'services/online-ordering/salida/ventaDevuelta.ts':

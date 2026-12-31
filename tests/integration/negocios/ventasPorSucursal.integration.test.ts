@@ -80,6 +80,8 @@ type Pago = {
   medio?: Medio
   reopenedAmount?: number
   reopenedTipAmount?: number
+  /** Lo escribió la reconciliación de la app de reparto, que en la misma operación baja la cuenta. */
+  ajusteDeLaApp?: true
   at?: Date
   clientAt?: Date
 }
@@ -131,6 +133,7 @@ async function cuenta(v: Sucursal, c: Cuenta): Promise<string> {
         type: p.type === undefined ? 'REGULAR' : p.type,
         reopenedAmount: p.reopenedAmount,
         reopenedTipAmount: p.reopenedTipAmount,
+        processorData: p.ajusteDeLaApp && { provenance: 'PROVIDER_ADJUSTMENT' },
         feePercentage: 0,
         feeAmount: 0,
         netAmount: p.amount,
@@ -302,10 +305,79 @@ const CASOS: Caso[] = [
         ],
       })
     },
-    esperado: { grossSales: 200, refunds: 73, transactions: 2, charged: 200 },
+    // Sin la propina devuelta: 50 + (40 − 25). La propina no es venta (hz:nube0000:naa0573a).
+    esperado: { grossSales: 200, refunds: 65, transactions: 2, charged: 200 },
   },
   {
-    nombre: 'reembolsos PENDING y FAILED (restan igual) y cobros que no terminaron (no cuentan)',
+    nombre: 'devolución de sólo la propina: no baja las ventas',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 100, tip: 10 },
+          { amount: 0, tip: -10, type: 'REFUND' },
+        ],
+      }),
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
+  },
+  {
+    nombre: 'la app de reparto retiró un producto de $20: la cuenta ya bajó a $80 y su reembolso no se resta otra vez; el de la gerente sí',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 80,
+        pagos: [{ amount: 100 }, { amount: -20, type: 'REFUND', ajusteDeLaApp: true }, { amount: -5, type: 'REFUND' }],
+      }),
+    esperado: { grossSales: 80, refunds: 5, transactions: 1, charged: 100 },
+  },
+  {
+    // hz:89d0c1e8:D2
+    nombre: 'cobrada dos veces: devolver un cobro no baja la venta, y devolver $30 más sí baja esos $30',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 100 },
+          { amount: 100 },
+          { amount: -100, type: 'REFUND', at: v.a(7) },
+          { amount: -30, type: 'REFUND', at: v.a(8) },
+        ],
+      }),
+    esperado: { grossSales: 100, refunds: 30, transactions: 2, salesCount: 1, charged: 200 },
+  },
+  {
+    nombre: 'cobrada dos veces con cargo e IVA aparte, y devueltos los dos cobros: $0',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 120,
+        discount: 20,
+        serviceCharge: 10,
+        tax: 16,
+        contrato: 'IVA_APARTE',
+        pagos: [
+          { amount: 126 },
+          { amount: 126 },
+          { amount: -126, type: 'REFUND', at: v.a(7) },
+          { amount: -126, type: 'REFUND', at: v.a(8) },
+        ],
+      }),
+    esperado: { grossSales: 146, discounts: 20, refunds: 126, transactions: 2, salesCount: 1, charged: 252 },
+  },
+  {
+    nombre: 'anticipo de una reserva que cubre parte, el resto cobrado dos veces y devuelto uno: sigue la venta',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 40, medio: 'RESERVATION_PREPAYMENT' },
+          { amount: 60 },
+          { amount: 60 },
+          { amount: -60, type: 'REFUND', at: v.a(7) },
+        ],
+      }),
+    esperado: { grossSales: 100, transactions: 2, salesCount: 1, charged: 120 },
+  },
+  {
+    nombre: 'ni los reembolsos ni los cobros que no terminaron cuentan (PENDING y FAILED)',
     siembra: v =>
       cuenta(v, {
         subtotal: 100,
@@ -317,7 +389,7 @@ const CASOS: Caso[] = [
           { amount: -30, type: 'REFUND', status: 'FAILED' },
         ],
       }),
-    esperado: { grossSales: 100, refunds: 50, transactions: 1, charged: 100 },
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   { nombre: 'venta de una tarjeta de regalo', siembra: v => ventaDeTarjeta(v, [{ amount: 500 }]), esperado: {} },
   {

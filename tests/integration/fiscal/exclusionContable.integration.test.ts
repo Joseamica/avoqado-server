@@ -13,6 +13,7 @@ import { JournalEntrySource, Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 
 import { ConflictError } from '@/errors/AppError'
+import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { closePeriod } from '@/services/fiscal/accountingPeriodLock.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
@@ -62,7 +63,7 @@ async function dosComercios(x: Negocio) {
       data: { providerId: proveedor.id, externalMerchantId: `${x.rfc}-${includeInAccounting}`, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: cuentaDeComercio.id, fiscalEmisorId: emisor.id, includeInAccounting },
+      data: { venueId: x.venueId, merchantAccountId: cuentaDeComercio.id, fiscalEmisorId: emisor.id, includeInAccounting },
     })
     return cuentaDeComercio.id
   }
@@ -221,6 +222,30 @@ describe('lo que la pausa NO cambia', () => {
       take: 5,
     })
     expect(claves).toEqual([{ idempotencyKey: `pay:${pagoIncluido.id}:v1` }])
+  })
+
+  // hz:9d7aece9:D2: antes cabía UNA fila por cuenta, así que lo que sacaba una sucursal salía también de los libros de las demás.
+  it('🔴 tres sucursales cobran con la MISMA cuenta: que una la saque de su contabilidad no toca las pólizas ni el estado de resultados de las otras', async () => {
+    const [saca, conserva, nuncaAgrego] = [await nuevoNegocio(), await nuevoNegocio(), await nuevoNegocio()]
+    const { excluido: cuenta } = await dosComercios(saca)
+    const emisor = await prisma.fiscalEmisor.create({
+      data: { venueId: conserva.venueId, rfc: conserva.rfc, legalName: 'Otra sucursal', regimenFiscal: '601', lugarExpedicion: '01000' },
+    })
+    await prisma.merchantFiscalConfig.create({
+      data: { venueId: conserva.venueId, merchantAccountId: cuenta, fiscalEmisorId: emisor.id, includeInAccounting: true },
+    })
+    const hoy = (dias: number) => formatInTimeZone(new Date(Date.now() + dias * 864e5), 'America/Mexico_City', 'yyyy-MM-dd')
+    for (const [x, posted] of [
+      [saca, 0],
+      [conserva, 1],
+      [nuncaAgrego, 1],
+    ] as const) {
+      await cobroConTarjeta(x, cuenta)
+      const { fiscalRevenue } = await getIncomeStatement(x.venueId, { from: hoy(-1), to: hoy(1) })
+      expect(fiscalRevenue.grossSalesCents).toBe(posted * 116_00)
+      await expect(generatePoliciesForVenue(x.venueId)).resolves.toMatchObject({ posted, skipped: 1 - posted })
+      expect(await polizas(x.organizationId)).toBe(posted)
+    }
   })
 
   it('con marca, la corrida sale 409 aunque TODOS los pagos sean del comercio excluido (Review Focus 4)', async () => {

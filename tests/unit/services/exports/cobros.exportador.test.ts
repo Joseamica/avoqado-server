@@ -106,6 +106,10 @@ describe('exportador cobros', () => {
     expect(v('status', {})).toBe('Completado')
     expect(v('status', { type: 'REFUND' })).toBe('Reembolsado') // la pestaña donde sale
     expect(v('status', { status: 'FAILED' })).toBe('Fallido')
+    // hz:2949dded:D4: un reembolso que falló o sigue en proceso no devolvió nada, aunque salga en la pestaña «Reembolsadas».
+    expect(v('status', { type: 'REFUND', status: 'FAILED' })).toBe('Fallido')
+    expect(v('status', { type: 'REFUND', status: 'PROCESSING' })).toBe('En proceso')
+    expect(v('status', { status: 'REFUNDED' })).toBe('Reembolsado') // el histórico
     expect(v('totalAmount', { amount: '325.48', tipAmount: '65.10' })).toBe(390.58)
   })
   it('parsearFiltros acepta CSV (del DASHBOARD) y arreglos, y su propia salida; no exige fechas (como hoy)', () => {

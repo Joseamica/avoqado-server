@@ -23,7 +23,7 @@ const SECCION: Record<SalesSummaryExportRow['section'], string> = {
 }
 
 /** Los nombres de la pantalla («Métodos de pago», «Filtrar por»). */
-const METODO: Record<string, string> = {
+export const METODO: Record<string, string> = {
   CASH: 'Efectivo',
   CARD: 'Tarjeta',
   CREDIT_CARD: 'Tarjeta de crédito',

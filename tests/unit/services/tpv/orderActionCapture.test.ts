@@ -219,7 +219,7 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
    * puntos; la membresía ACTIVA de quien firma la devolución sale de `staffVenue.findFirst` (A = sesión ⇒ sv-A, B = vendedor ⇒
    * sv-B; hz:87f4b879:D4: una dada de baja no firma).
    */
-  function conCanjeDePuntosEnItem1() {
+  function conCanjeDePuntosEnItem1({ porCortesia = false } = {}) {
     const canje = {
       id: 'canje',
       name: 'Puntos',
@@ -230,11 +230,13 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
       loyaltyTransactionId: 'lt-1',
       appliedToItemIds: ['item-1'],
       reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { 'item-1': 1000 } },
-      createdAt: null,
+      createdAt: new Date(0),
     }
     mockPrisma.order.findUnique.mockResolvedValue(makeOrder({ total: new Decimal(90), discountAmount: new Decimal(10) }))
     // Lecturas de filas: conservar (Σ 10 = cabecera 10, nada que congelar) y el recorte la ven; después ya no hay filas.
     mockPrisma.orderDiscount.findMany.mockResolvedValueOnce([canje]).mockResolvedValueOnce([canje])
+    // hz:2eb4740a:D16: una cortesía las lee dos veces más, para guardarlas como estaban.
+    if (porCortesia) mockPrisma.orderDiscount.findMany.mockResolvedValueOnce([canje]).mockResolvedValueOnce([canje])
     mockPrisma.orderItem.findMany.mockResolvedValueOnce([
       { id: 'item-1', appliedDiscountId: null, isCortesia: false, discountAmount: new Decimal(10) },
     ])
@@ -351,7 +353,7 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
 
     // hz:87f4b879:D1: regalar el renglón retira su canje de puntos; la devolución la firmaba el vendedor elegido (B).
     it('🔴 D1: regalar un renglón con canje de puntos ⇒ los puntos vuelven a nombre de la sesión (A), no del vendedor (B)', async () => {
-      conCanjeDePuntosEnItem1()
+      conCanjeDePuntosEnItem1({ porCortesia: true })
 
       await compItems(VENUE_ID, ORDER_ID, { itemIds: ['item-1'], reason: 'Frío', staffId: 'staff-B', performedBy: 'user-A' })
 
@@ -523,7 +525,7 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
         loyaltyTransactionId: null,
         appliedToItemIds: [],
         reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { 'item-1': 0 } },
-        createdAt: null,
+        createdAt: new Date(0),
       }
       mockPrisma.order.findUnique.mockResolvedValue(
         makeOrder({
@@ -536,7 +538,11 @@ describe('ActivityLog dual-write in order.tpv.service', () => {
         }),
       )
       // Lecturas de filas: conservar (Σ 10 = cabecera 10, nada que congelar) y el recorte la ven; después ya no hay filas.
-      mockPrisma.orderDiscount.findMany.mockResolvedValueOnce([dirigida]).mockResolvedValueOnce([dirigida])
+      mockPrisma.orderDiscount.findMany
+        .mockResolvedValueOnce([dirigida])
+        .mockResolvedValueOnce([dirigida])
+        .mockResolvedValueOnce([dirigida])
+        .mockResolvedValueOnce([dirigida])
       mockPrisma.orderItem.findMany.mockResolvedValueOnce([
         { id: 'item-1', appliedDiscountId: null, isCortesia: false, discountAmount: new Decimal(0) },
       ])

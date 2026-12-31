@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: f575f3cbecc0947f9796628b161e5b7a809cf8d3
+sourceRef: 5d9fcc4490995ea3a536ae2f040cac938e4ddbe6
 keywords:
   - no salen horarios
   - no pueden agendar en línea
@@ -39,7 +39,7 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 ## Pasos
 
 1. En *Reservaciones* › *Ajustes* › *General*, revisa que *Habilitar reservaciones online* esté prendido. Si cambias algo, toca *Guardar Cambios*.
-2. En *Reservaciones* › *Calendario*, toca el botón del reloj (*Editar disponibilidad*): el día tiene que estar marcado y con horario. Toca *Listo* para guardarlo.
+2. En *Reservaciones* › *Calendario*, toca el botón del reloj (*Editar disponibilidad*) › *Calendario recurrente*: el día tiene que estar marcado y con horario. Toca *Listo* para guardarlo.
 3. El *Aviso mínimo*, en *Ajustes* › *General*, quita los horarios de cita que empiezan antes de ese tiempo. Y un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
 4. En la pestaña *Citas*: con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista*, un horario de cita sale sólo si alguien del personal está libre para ese servicio.
 5. En un restaurante, bar o café, una hora sale sólo si queda libre una mesa donde quepa el grupo. En *Configuración* › *Mesas y plano*, cada mesa debe decir para cuántas *Personas* es: con *Sin dato* no cuenta.
@@ -59,4 +59,4 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 - Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora, o a un día le falta una hora («Jueves: falta una hora»). Pon la hora que falta o quita ese horario.
 - «Este horario ya no está disponible»: otra persona ganó esa hora o la última mesa, o cambiaste tu horario mientras ella reservaba. Que elija otra de la lista, que ya sale corregida.
 - Si su página dice «Algunos servicios o complementos cambiaron. Revisa tu cita.» o «La duración cambió», cambiaste cuánto dura ese servicio mientras ella reservaba. Que elija otra vez la hora: la lista ya sale con la duración nueva y sus servicios siguen puestos.
-- El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».
+- Un solo día no sale, o sale con otras horas: míralo en *Editar disponibilidad* › *Cambio único*, en *Días con su propio horario*. *Quitar* lo regresa a tu horario de la semana.

@@ -464,6 +464,8 @@ describe('Encargos: lo recibido antes de la venta', () => {
           ],
           pagadaEn: a(MIERCOLES),
         })
+        // El primer intento falló: no salió nada.
+        await mover(cuenta, -1000, a(VIERNES), { status: 'FAILED' })
         await mover(cuenta, -1000, a(SABADO))
       },
       dias: {
@@ -472,12 +474,56 @@ describe('Encargos: lo recibido antes de la venta', () => {
         [SABADO]: { ventas: -1000, reembolsos: 1000, numeroDeReembolsos: 1, neto: -1000 },
       },
     },
+    'una venta que se devuelve completa con sus propinas: el reembolso es la venta y la propina baja una vez': {
+      arma: async v => {
+        const cuenta = await encargo(v, {
+          total: 1000,
+          abonos: [
+            { importe: 300, propina: 20, cuando: a(LUNES) },
+            { importe: 700, propina: 30, cuando: a(MIERCOLES) },
+          ],
+          pagadaEn: a(MIERCOLES),
+        })
+        await mover(cuenta, -1000, a(SABADO), { tipAmount: -50 })
+      },
+      dias: {
+        [LUNES]: { abonos: 320, abonosNumero: 1 },
+        [MIERCOLES]: { ventas: 1000, propinas: 30, yaRecibido: 300, neto: 730, numeroDeVentas: 1, cobros: 1 },
+        [SABADO]: { ventas: -1000, reembolsos: 1000, numeroDeReembolsos: 1, propinas: -50, neto: -1050 },
+      },
+    },
   }
 
   it.each(Object.keys(CASOS))('%s', async nombre => {
     const v = await sucursal()
     await CASOS[nombre].arma(v)
     await comprobar(v, CASOS[nombre].dias)
+  })
+
+  it('el saldo cobrado dos veces y devuelto una: no es reembolso, y la semana cuadra', async () => {
+    const v = await sucursal()
+    const cuenta = await encargo(v, {
+      total: 1000,
+      abonos: [
+        { importe: 300, cuando: a(LUNES) },
+        { importe: 700, cuando: a(VIERNES) },
+      ],
+      pagadaEn: a(VIERNES),
+    })
+    await mover(cuenta, 700, a(VIERNES, '12:01:00.000'))
+    await mover(cuenta, -700, a(SABADO))
+
+    // Por día no: lo que sobra no es venta (hz:89d0c1e8:D2), así que ni sale en el neto del viernes ni se resta el sábado.
+    expect(await cuadra(v, MEXICO, [LUNES, SEMANA[6]])).toEqual({
+      ...EN_CERO,
+      abonos: 300,
+      abonosNumero: 1,
+      ventas: 1000,
+      yaRecibido: 300,
+      neto: 700,
+      numeroDeVentas: 1,
+      cobros: 2,
+    })
   })
 
   it('un cobro sin aprobar que sí costó: su comisión se queda con la venta', async () => {
@@ -520,8 +566,8 @@ describe('Encargos: lo recibido antes de la venta', () => {
 
     await comprobar(v, {
       [LUNES]: { abonos: 300, abonosNumero: 1 },
-      // 8.125 + 17.625 + 2
-      [VIERNES]: { ventas: 1000, comisiones: 27.75, yaRecibido: 300, neto: 672.25, numeroDeVentas: 1, cobros: 1 },
+      // 8.13 + 17.63 + 2: cada cobro al centavo, como se liquida (hz:1764cda1:D2)
+      [VIERNES]: { ventas: 1000, comisiones: 27.76, yaRecibido: 300, neto: 672.24, numeroDeVentas: 1, cobros: 1 },
     })
   })
 

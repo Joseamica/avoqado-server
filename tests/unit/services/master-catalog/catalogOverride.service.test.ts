@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
+import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import { writeCatalogAudit } from '@/services/master-catalog/catalogAudit.service'
 import {
   confirmCatalogOverrideRequest,
@@ -174,7 +175,7 @@ describe('catalog venue override requests', () => {
     await expect(makePreview()).rejects.toMatchObject({ statusCode: 403, code: 'CATALOG_VENUE_PERMISSION_DENIED' })
     expect(prisma.venueRolePermission.findUnique).toHaveBeenCalledWith({
       where: { venueId_role: { venueId: 'venue-1', role: 'OWNER' } },
-      select: { exactPermissions: true, fabricaConContacto: true },
+      select: SELECT_FILA_DE_ROL,
     })
   })
 

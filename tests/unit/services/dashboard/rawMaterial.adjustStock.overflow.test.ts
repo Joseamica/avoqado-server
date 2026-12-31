@@ -95,12 +95,12 @@ describe('adjustStock — costImpact overflow guard', () => {
     expect(prisma.rawMaterialMovement.create).not.toHaveBeenCalled()
   })
 
-  it('el mensaje del 400 está en español y menciona el impacto de costo', async () => {
+  it('el mensaje del 400 está en español y menciona el impacto de costo, sin decir cuánto: también lo lee quien no ve costos', async () => {
     ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(mockHielo())
 
     await expect(
       adjustStock(VENUE_ID, RM_ID, { quantity: 100_000_000, type: RawMaterialMovementType.ADJUSTMENT } as any, STAFF_ID),
-    ).rejects.toThrow(/impacto de costo/i)
+    ).rejects.toThrow(/\(100000000\) genera un impacto de costo que excede/)
   })
 
   it('rechaza exactamente en el límite (costImpact = 1,000,000 = tope de Decimal(10,4))', async () => {
@@ -162,7 +162,11 @@ describe('adjustStock — adición válida es atómica', () => {
     )
     // El ajuste sí se anota en su transacción: «¿Es otro?» compara contra ese renglón (`esOtroAjuste.ts`).
     expect(prisma.activityLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ action: 'STOCK_ADJUSTED', entityId: RM_ID, data: expect.objectContaining({ manualAdjustment: true }) }),
+      data: expect.objectContaining({
+        action: 'STOCK_ADJUSTED',
+        entityId: RM_ID,
+        data: expect.objectContaining({ manualAdjustment: true }),
+      }),
     })
   })
 })

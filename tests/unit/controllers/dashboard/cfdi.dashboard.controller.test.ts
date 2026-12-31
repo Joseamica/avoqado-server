@@ -110,10 +110,12 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
 const mockGetFiscalConfig = jest.fn()
 const mockUpsertEmisor = jest.fn()
 const mockUpsertMerchantFiscalConfig = jest.fn()
+const mockQuitarComercio = jest.fn()
 jest.mock('../../../../src/services/fiscal/fiscalConfig.service', () => ({
   getFiscalConfig: (...a: any[]) => mockGetFiscalConfig(...a),
   upsertEmisor: (...a: any[]) => mockUpsertEmisor(...a),
   upsertMerchantFiscalConfig: (...a: any[]) => mockUpsertMerchantFiscalConfig(...a),
+  quitarComercio: (...a: any[]) => mockQuitarComercio(...a),
 }))
 
 const mockProvisionEmisor = jest.fn()
@@ -152,6 +154,7 @@ import {
   getFiscalConfigController,
   upsertEmisorController,
   upsertMerchantFiscalConfigController,
+  quitarComercioController,
   provisionEmisorController,
   uploadEmisorCsdController,
   triggerGlobalCfdiController,
@@ -337,12 +340,12 @@ describe('issueCfdiForOrderController', () => {
 
     it('facturación apagada ⇒ 403 de siempre, con el texto del motivo', async () => {
       mockIssue.mockRejectedValue(
-        new NoFacturableError('Facturación no habilitada para este comercio', motivo('SIN_COMERCIO_ENCENDIDO', 'TEXTO-A')),
+        new NoFacturableError('Facturación no habilitada para este comercio', motivo('FACTURACION_APAGADA', 'TEXTO-A')),
       )
       const res = mockRes()
       await issueCfdiForOrderController(mockReq(), res)
       expect(res.status).toHaveBeenCalledWith(403)
-      expect(res.json.mock.calls[0][0]).toEqual({ error: 'TEXTO-A', motivo: 'SIN_COMERCIO_ENCENDIDO' })
+      expect(res.json.mock.calls[0][0]).toEqual({ error: 'TEXTO-A', motivo: 'FACTURACION_APAGADA' })
     })
 
     it('la venta no existe ⇒ 404 ORDER_NOT_FOUND', async () => {
@@ -1352,25 +1355,30 @@ describe('upsertEmisorController', () => {
     expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ includeOffTerminalSalesInGlobal: true }) })
   })
 
-  // hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket» de un RFC sin comercios.
-  it('🔴 D3: pasa `autofacturaSinComercio` al servicio, lo deja en el ActivityLog y devuelve el emisor con el campo', async () => {
+  // «Que el cliente se facture solo con el QR del ticket»: el interruptor del negocio (hz:9d7aece9:D2). `autofacturaSinComercio` lo mandan
+  // los paneles de antes; con comercios el servicio lo ignora, y la bitácora guarda lo que QUEDÓ, no lo que se mandó.
+  it.each([
+    ['autofacturaDelNegocio', true],
+    ['autofacturaSinComercio', false],
+  ])('🔴 pasa `%s` al servicio, deja en el ActivityLog lo que quedó y devuelve el emisor', async (campo, mandado) => {
     mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', autofacturaSinComercio: true })
     const res = mockRes()
-    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, autofacturaSinComercio: true } }), res)
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, [campo]: mandado } }), res)
 
-    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ autofacturaSinComercio: true }))
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ [campo]: mandado }))
     expect(mockLogAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'FISCAL_EMISOR_UPSERTED',
-        data: expect.objectContaining({ autofacturaSinComercio: true }),
+        data: expect.objectContaining({ autofacturaDelNegocio: true }),
       }),
     )
     expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ autofacturaSinComercio: true }) })
   })
 
-  it('control — D3: si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
+  it('control — si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
     mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
     await upsertEmisorController(emisorReq(), mockRes())
+    expect(mockUpsertEmisor.mock.calls[0][0].autofacturaDelNegocio).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
   })
 })
@@ -1438,6 +1446,24 @@ describe('upsertMerchantFiscalConfigController', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringMatching(/merchant/i) }))
   })
 
+  // Otra persona ya lo agregó distinto, o ya lo regresó a «Igual que tu negocio»: el panel enseña ese texto.
+  it('🔴 409 con su texto cuando otra persona ya lo cambió', async () => {
+    mockUpsertMerchantFiscalConfig.mockRejectedValue(new ConflictError('Texto para la dueña'))
+    const res = mockRes()
+    await upsertMerchantFiscalConfigController(merchantConfigReq({ body: { ...merchantConfigReq().body, configId: 'mc1' } }), res)
+    expect(mockUpsertMerchantFiscalConfig).toHaveBeenCalledWith(expect.objectContaining({ configId: 'mc1' }))
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Texto para la dueña' })
+    expect(mockLogAction).not.toHaveBeenCalled()
+  })
+
+  it('la bitácora guarda la autofactura que quedó, también si el panel no la mandó', async () => {
+    mockUpsertMerchantFiscalConfig.mockResolvedValue({ id: 'mc1', autofacturaEnabled: true })
+    const body = { ...merchantConfigReq().body, autofacturaEnabled: undefined }
+    await upsertMerchantFiscalConfigController(merchantConfigReq({ body }), mockRes())
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ autofacturaEnabled: true }) }))
+  })
+
   it('returns 404 when the service throws merchant not found (tenant mismatch)', async () => {
     mockUpsertMerchantFiscalConfig.mockRejectedValue(new Error('Merchant not found'))
 
@@ -1466,6 +1492,46 @@ describe('upsertMerchantFiscalConfigController', () => {
 
     expect(res.status).toHaveBeenCalledWith(500)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Error interno al guardar la configuración de facturación' }))
+  })
+})
+
+// hz:9d7aece9:D2: el comercio vuelve a «Igual que tu negocio».
+describe('quitarComercioController', () => {
+  const req = () => ({ params: { venueId: 'v1', configId: 'mc1' }, authContext: { venueId: 'v1', userId: 's1' } }) as any
+  beforeEach(() => jest.clearAllMocks())
+
+  it('200, y la bitácora guarda qué tenía', async () => {
+    mockQuitarComercio.mockResolvedValue({ id: 'mc1', merchantAccountId: 'ma1', ecommerceMerchantId: null, autofacturaEnabled: false })
+    const res = mockRes()
+    await quitarComercioController(req(), res, jest.fn())
+    expect(mockQuitarComercio).toHaveBeenCalledWith({ venueId: 'v1', configId: 'mc1' })
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith({ ok: true })
+    expect(mockLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 's1',
+        venueId: 'v1',
+        action: 'MERCHANT_FISCAL_CONFIG_REMOVED',
+        entityId: 'mc1',
+        data: expect.objectContaining({ merchantAccountId: 'ma1', autofacturaEnabled: false }),
+      }),
+    )
+  })
+
+  it('🔴 otra vez (respuesta perdida, doble toque) ⇒ 200 igual, sin otro renglón en la bitácora', async () => {
+    mockQuitarComercio.mockResolvedValue(null)
+    const res = mockRes()
+    await quitarComercioController(req(), res, jest.fn())
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(mockLogAction).not.toHaveBeenCalled()
+  })
+
+  it('un rechazo (varios RFC) pasa con su texto al manejador de errores', async () => {
+    const err = new BadRequestError('Texto para la dueña')
+    mockQuitarComercio.mockRejectedValue(err)
+    const next = jest.fn()
+    await quitarComercioController(req(), mockRes(), next)
+    expect(next).toHaveBeenCalledWith(err)
   })
 })
 

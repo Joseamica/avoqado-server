@@ -20,11 +20,14 @@ import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import {
   SQL_COMISION_DEL_COBRO,
   sqlAdelantado,
+  sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
   sqlLateralDelAbono,
   sqlLateralDeLaCuenta,
+  sqlNoEsAjusteDeLaApp,
 } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -225,7 +228,8 @@ export function repartirCentavos(crudos: number[], totalEnCentavos: number, llav
     .sort((a, b) => b.resto - a.resto || (llaves[a.i] < llaves[b.i] ? -1 : llaves[a.i] > llaves[b.i] ? 1 : 0))
   const out = [...pisos]
   // Normalmente 0 ≤ faltan < renglones (sólo redondeo). Más que eso lo detiene `cerrar` antes de llegar aquí.
-  for (let k = 0; faltan !== 0 && orden.length > 0; k = (k + 1) % orden.length) {
+  // `Math.abs(…) > 0` y no `!== 0`: con un total que no es número, `!== 0` giraba para siempre (hz:89d0c1e8:D2).
+  for (let k = 0; Math.abs(faltan) > 0 && orden.length > 0; k = (k + 1) % orden.length) {
     const paso = faltan > 0 ? 1 : -1
     out[orden[k].i] += paso
     faltan -= paso
@@ -309,8 +313,9 @@ type FilaDeCobros = Marcas & {
   terceros: string
   devuelto: string
   reabierto: string
+  de_mas: string
   devoluciones: number
-  devoluciones_de_abono: number
+  devoluciones_sin_venta: number
 }
 
 /**
@@ -350,7 +355,7 @@ export async function computeSalesByChannel(
     db.$queryRawUnsafe<FilaDeCuentas[]>(
       `
       SELECT ${COLUMNAS_DE_MARCA('"Order"')},
-             COALESCE(SUM("Order".subtotal + ${sqlImpuestoQueSeCobraAparte()} + "Order"."serviceChargeAmount"), 0)::text AS bruto,
+             COALESCE(SUM("Order".subtotal + ${sqlImpuestoQueSeCobraAparte()} + ${sqlCargosDeLaCuenta('"Order"')}), 0)::text AS bruto,
              COALESCE(SUM(LEAST("Order"."discountAmount", "Order".subtotal)), 0)::text AS descuentos,
              COALESCE(SUM(promo.discount_cents), 0)::text AS promo_centavos,
              COALESCE(SUM(comp.given_away), 0)::text AS cortesias,
@@ -398,23 +403,30 @@ export async function computeSalesByChannel(
                 AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}), 0)::text AS comision,
              COALESCE(SUM(${sqlComisionDeTerceros('p', false, zona)}) FILTER (WHERE p.status = 'COMPLETED'
                 AND p."tenderCommissionAmount" IS NOT NULL), 0)::text AS terceros,
-             COALESCE(SUM(p.amount + p."tipAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
-             COALESCE(SUM(COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)) FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
+             -- hz:nube0000:naa0573a: sólo la venta devuelta, como la cabecera; la propina devuelta ya baja la columna propinas.
+             COALESCE(SUM(p.amount) FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
+             COALESCE(SUM(p."reopenedAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
+             COALESCE(SUM(sobrante.de_mas), 0)::text AS de_mas,
              (COUNT(*) FILTER (WHERE devolucion.cuenta))::int AS devoluciones,
-             (COUNT(*) FILTER (WHERE devolucion.cuenta AND p."reopenedAmount" > 0))::int AS devoluciones_de_abono
+             (COUNT(*) FILTER (WHERE devolucion.cuenta AND (p."reopenedAmount" > 0 OR ABS(p.amount) = sobrante.de_mas)))::int AS devoluciones_sin_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       ${marcasDe('o')}
       LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
-        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND NOT ${sqlAdelantado('p', 'o', zona)}) AS cuenta
+        -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
+        -- hz:2949dded:D1: sin el ajuste de la app de reparto, que ya bajó la cuenta.
+        SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}
+          AND NOT ${sqlAdelantado('p', 'o', zona)}) AS cuenta
       ) devolucion
+      -- hz:89d0c1e8:D2: lo que sólo regresó lo cobrado de más; la misma regla que la cabecera.
+      CROSS JOIN LATERAL (SELECT (CASE WHEN devolucion.cuenta THEN ${sqlDevueltoDeLoCobradoDeMas('p')} ELSE 0 END) AS de_mas OFFSET 0) sobrante
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
         -- Sólo los cobros que alguna métrica cuenta (Codex r2 #12): así las marcas no se calculan para intentos que no aportan nada.
-        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL OR p.type = 'REFUND')
+        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL)
       ${AGRUPAR('o')}
       `,
       venueId,
@@ -458,8 +470,9 @@ export async function computeSalesByChannel(
     acc.platformFees += Number(f.comision)
     acc.tenderCommissions += Number(f.terceros)
     // La cabecera: |Σ devoluciones| menos lo que sólo regresó un abono (vuelve a deberse en «Sin cobrar»).
-    acc.refunds += -Number(f.devuelto) - Number(f.reabierto)
-    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_de_abono)
+    // hz:89d0c1e8:D2: y menos lo que sólo regresó lo cobrado de más.
+    acc.refunds += -Number(f.devuelto) - Number(f.reabierto) - Number(f.de_mas)
+    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_sin_venta)
   }
 
   const legacy = opts.legacy

@@ -52,7 +52,8 @@ jest.mock('@/utils/prismaClient', () => ({
     // — un fallo de FIXTURE que se leía como fallo de comportamiento.
     $queryRaw: jest.fn(),
     order: { findUnique: jest.fn() },
-    payment: { findMany: jest.fn() },
+    // `aggregate` = lo cobrado de la venta: $100 de mercancía, una sola vez (hz:15ec4b14:D9).
+    payment: { findMany: jest.fn(), aggregate: jest.fn(async () => ({ _sum: { amount: 100 } })) },
     referral: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     customer: { update: jest.fn() },
     referralProgramConfig: { findUnique: jest.fn() },

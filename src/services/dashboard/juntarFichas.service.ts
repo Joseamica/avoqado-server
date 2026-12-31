@@ -13,6 +13,7 @@ import { Prisma, type Customer } from '@prisma/client'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { phonesMatch } from '@/utils/phone'
+import { NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { NO_ESTA_EN_CURSO } from '@/services/shared/cuentaDeEncargo'
 import { pasarSellosAOtraFichaEnTx } from '@/services/wallet/stampLedger.service'
 import { encolarAvisoDeTarjetaEnTx } from '@/services/wallet/walletPassOutbox.service'
@@ -196,7 +197,12 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
       // La de un encargo en curso no frena: tardaría semanas, y pasa con él a la ficha que queda.
       const deLaFicha = { OR: [{ customerId: f.id }, { orderCustomers: { some: { customerId: f.id } } }] }
       const abiertas = await tx.order.count({
-        where: { venueId: g.venueId, status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] }, ...deLaFicha, AND: [NO_ESTA_EN_CURSO] },
+        where: {
+          venueId: g.venueId,
+          status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] },
+          ...deLaFicha,
+          AND: [NO_ES_CITA_YA_PAGADA, NO_ESTA_EN_CURSO],
+        },
       })
       const devoluciones = await tx.paymentEffect.count({
         where: { venueId: g.venueId, kind: 'LOYALTY_POINTS_REVERSAL', status: { not: 'DONE' }, order: deLaFicha },

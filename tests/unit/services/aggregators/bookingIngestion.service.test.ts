@@ -59,7 +59,7 @@ beforeEach(() => {
   ])
     fn.mockReset()
   // Las pruebas asumen la clase ligada a un plan del proveedor (el caso que no, va aparte).
-  prismaMock.aggregatorProductLink.findFirst.mockResolvedValue({ id: 'l1' } as any)
+  prismaMock.aggregatorProductLink.findFirst.mockResolvedValue({ product: { layoutConfig: null } } as any)
 })
 afterAll(() => {
   lockSpy.mockRestore()

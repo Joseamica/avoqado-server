@@ -109,6 +109,10 @@ const CUENTAS: Lista = {
     settleCustomerBalance: 'NO-APLICA: «Liquidar todo» pide cuentas sin encargo',
   },
   'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'NO-VENTA: los descuentos dados en ventas' },
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts': {
+    sqlDevueltoDeLoCobradoDeMas:
+      'POR-ID: la cuenta de UNA devolución. La de un abono antes de su venta la apartan sus seis lecturas, con sqlAdelantado',
+  },
   'services/dashboard/discount.dashboard.service.ts': {
     getDiscountById: 'NO-VENTA: en cuántas ventas se usó',
     getDiscountStats: 'NO-VENTA: cuánto se descontó en ventas',
@@ -240,6 +244,9 @@ const CUENTAS: Lista = {
     abrirCasosDeDoblesDevolucionesEn: 'NO-APLICA: parte de dos devoluciones del mismo cobro; la cuenta sólo da su folio',
   },
   'services/moneyCases/pagadosSinLlegada.ts': EN_LINEA,
+  'services/moneyCases/ventaCobradaDosVeces.ts': {
+    buscar: 'NO-APLICA: parte de los dos cobros de una venta de la caja; la cuenta sólo da su folio',
+  },
   'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
   'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'NO-VENTA: lo más vendido del panel de negocios' },
   'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T10 · L48' },

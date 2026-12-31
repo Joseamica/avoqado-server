@@ -11,6 +11,7 @@ import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
 import { redactDirectoryResult } from './directory/redact'
 import { directoryInputSchema } from './directory/input'
 import { sinContactoDeClientes } from './contactoOculto'
+import { costoNegado, loGuardadoDiceCostos, sinCostos } from './costosOcultos'
 
 /** Explicit effects, never guessed from a name or permission suffix. New tools must declare one. */
 export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
@@ -99,6 +100,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   configure_service_courses: 'write',
   configure_referral: 'write',
   configure_reservations: 'write',
+  reservation_special_dates: 'read', // hz:nube0000:na2e9b25: sólo modo libre
+  set_reservation_special_dates: 'write',
   configure_wallet_card: 'write',
   confirm_catalog_import: 'write',
   confirm_catalog_publication: 'write',
@@ -525,6 +528,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   change_credit_pack_expiration: 'write',
   set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
+  change_reservation_seat: 'write',
   stamp_card_status: 'read',
   stock_batches: 'read',
   stock_counts: 'read',
@@ -683,15 +687,20 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
     // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
-    // Y en los dos perfiles, sin teléfono ni correo de clientes para quien no los ve (hz:e255fb63:D1): aquí, y no a la salida, porque los
+    // Y en los dos perfiles, sin teléfono ni correo de clientes ni costos para quien no los ve (hz:e255fb63:D1): aquí, y no a la salida, porque los
     // `confirmationArguments` que se agregan después son lo que la persona mandó y tienen que volver iguales.
     const filtrarCon =
       (args: unknown) =>
       <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) => {
-        const visible = sinContactoDeClientes(scope, name, args, r)
+        const visible = sinCostos(scope, name, args, sinContactoDeClientes(scope, name, args, r))
         return profile === 'directory' ? redactDirectoryResult(visible, name) : visible
       }
-    const ejecutar = async (...a: any[]) => filtrarCon(a[0])(await callback(...a))
+    const filtrarLoGuardado = (args: unknown) => (r: Parameters<typeof redactDirectoryResult>[0]) =>
+      loGuardadoDiceCostos(scope, name, args, r) ? null : filtrarCon(args)(r)
+    const ejecutar = async (...a: any[]) => {
+      const negado = costoNegado(scope, name, a[0])
+      return negado ? text({ ok: false, error: negado }) : filtrarCon(a[0])(await callback(...a))
+    }
     const run: (...a: any[]) => Promise<any> = creaSinConfirmar
       ? ({ lastSeenCreationId, ...pedido }: Record<string, any>, ...resto: any[]) =>
           pedido.confirm === true
@@ -703,7 +712,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
                   args: pedido,
                   otroIgual: lastSeenCreationId,
                   ofreceOtro: profile === 'manual',
-                  filtrar: filtrarCon(pedido),
+                  filtrar: filtrarLoGuardado(pedido),
                 },
                 async () => structureToolResult(await ejecutar(pedido, ...resto)),
               )
@@ -758,7 +767,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
           const unaVez = await aplicarUnaVez(
-            { token: confirmationToken, scope, tool: name, vigente, filtrar: filtrarCon(input) },
+            { token: confirmationToken, scope, tool: name, vigente, filtrar: filtrarLoGuardado(input) },
             async () =>
               structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
           )

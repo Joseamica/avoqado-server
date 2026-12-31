@@ -55,6 +55,10 @@ describe('repartirCentavos', () => {
     expect(out.reduce((s, v) => s + v, 0)).toBe(2063)
   })
 
+  it('🔴 hz:89d0c1e8:D2 · un total que no es número termina: antes giraba para siempre', () => {
+    expect(repartirCentavos([1, 2], NaN)).toEqual([100, 200])
+  })
+
   it('importes de dos decimales quedan tal cual, también los negativos', () => {
     expect(repartirCentavos([180, -30, 0.1], 15010)).toEqual([18000, -3000, 10])
   })
@@ -128,7 +132,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '-20',
         reabierto: '0',
         devoluciones: 1,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       },
       {
         source: null,
@@ -142,7 +147,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '-20',
         reabierto: '0',
         devoluciones: 1,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
@@ -181,7 +187,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       })
     const cuentas = dosConjuntos({
       source: 'TPV',
@@ -264,7 +271,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       },
       {
         source: 'TPV',
@@ -278,7 +286,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
@@ -306,7 +315,8 @@ describe('computeSalesByChannel', () => {
         devuelto: '0',
         reabierto: '0',
         devoluciones: 0,
-        devoluciones_de_abono: 0,
+        de_mas: '0',
+        devoluciones_sin_venta: 0,
       },
     ]
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(cobros) }
@@ -344,7 +354,8 @@ describe('computeSalesByChannel', () => {
       devuelto: '0',
       reabierto: '0',
       devoluciones: 0,
-      devoluciones_de_abono: 0,
+      de_mas: '0',
+      devoluciones_sin_venta: 0,
     })
     const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
     ;(logger.error as jest.Mock).mockClear()

@@ -362,6 +362,7 @@ describe('mintRescheduleAppointmentHold', () => {
       staffId: 'staff-1',
       startsAt: requestedStartsAt,
       endsAt: new Date(requestedStartsAt.getTime() + 60 * 60_000),
+      blockedEndsAt: new Date('2026-09-02T16:15:00.000Z'), // sus 15 min de preparación también apartan su agenda
       checkedAt: new Date('2026-08-01T10:00:00.000Z'),
       excludeReservationId: 'reservation-1',
     })

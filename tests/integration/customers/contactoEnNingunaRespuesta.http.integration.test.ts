@@ -452,7 +452,8 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(con.ensenan).toEqual(apagado.ensenan)
   const deHoy = new Set(con.ensenan.map(r => r.replace(/\?\S*/, '')))
   expect(ENSENAN.flatMap(([ruta, ...datos]) => datos.map(d => `/api/v1/${ruta} ${d}`)).filter(r => !deHoy.has(r))).toEqual([])
-}, 300_000)
+  // Recorre más de 500 rutas tres veces: ~158 s normales; en una máquina lenta de GitHub pasó de 300 (30-dic).
+}, 600_000)
 
 describe('el recorrido de una cajera sin la casilla', () => {
   beforeAll(() => ponerPermisos(false))

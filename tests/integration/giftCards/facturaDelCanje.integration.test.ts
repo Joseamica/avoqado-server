@@ -157,7 +157,10 @@ describe('B3 r1 (fix 2) · el canje sólo con saldo en la global: SQL = función
   const emisor = () => prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: emisorId } })
   /** Encender o apagar la global de Avoqado para el RFC: su ÚNICO comercio entra o no a la global. */
   const globalDeAvoqado = (encendida: boolean) =>
-    prisma.merchantFiscalConfig.update({ where: { merchantAccountId: comercio }, data: { includeInGlobal: encendida } })
+    prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: comercio } },
+      data: { includeInGlobal: encendida },
+    })
 
   /** Las clases cuyo `where` encuentra la venta (debe ser exactamente una). */
   async function clasesEnSql(orderId: string) {
@@ -173,15 +176,15 @@ describe('B3 r1 (fix 2) · el canje sólo con saldo en la global: SQL = función
   }
   /** La función pura con los cobros REALES de la venta y el estado real de la global del RFC. */
   async function claseEnLaFuncion(orderId: string) {
-    const cfg = { select: { fiscalEmisorId: true, facturacionEnabled: true, includeInGlobal: true } }
+    const cfg = { where: { venueId }, select: { fiscalEmisorId: true, facturacionEnabled: true, includeInGlobal: true } }
     const pagos = await prisma.payment.findMany({
       where: { orderId, status: 'COMPLETED' },
       select: {
         method: true,
         merchantAccountId: true,
         ecommerceMerchantId: true,
-        merchantAccount: { select: { fiscalConfig: cfg } },
-        ecommerceMerchant: { select: { fiscalConfig: cfg } },
+        merchantAccount: { select: { fiscalConfigs: cfg } },
+        ecommerceMerchant: { select: { fiscalConfigs: cfg } },
         tenderType: { select: { systemKind: true } },
       },
       take: 20,
@@ -194,7 +197,7 @@ describe('B3 r1 (fix 2) · el canje sólo con saldo en la global: SQL = función
       pagos.map(p => ({
         method: p.method,
         conComercio: p.merchantAccountId !== null || p.ecommerceMerchantId !== null,
-        config: p.merchantAccount?.fiscalConfig ?? p.ecommerceMerchant?.fiscalConfig ?? null,
+        config: p.merchantAccount?.fiscalConfigs[0] ?? p.ecommerceMerchant?.fiscalConfigs[0] ?? null,
         saldoDeRegalo: p.tenderType?.systemKind === 'GIFT_CARD',
       })),
       { ...(await emisor()), comercioEnLaGlobal },
@@ -213,6 +216,7 @@ describe('B3 r1 (fix 2) · el canje sólo con saldo en la global: SQL = función
     })
     await prisma.merchantFiscalConfig.create({
       data: {
+        venueId,
         merchantAccountId: comercio,
         fiscalEmisorId: emisorId,
         facturacionEnabled: true,

@@ -16,7 +16,7 @@ import {
  *   (onboarding demo data, imported SoftRestaurant history) adds it back (`sqlImpuestoQueSeCobraAparte`, D16), so every sale is
  *   what the customer paid for the goods. Tips are never sales.
  * - items: Sum of Order.subtotal + IVA charged on top (item prices as paid, without tips)
- * - serviceCosts: Service fees, delivery fees (future)
+ * - serviceCosts: Service charges and the store's own charges on a delivery-app order (bag, delivery) (`sqlCargosDeLaCuenta`)
  * - discounts: Total discounts applied
  * - refunds: Total refunded payments
  * - netSales: grossSales - discounts - refunds
@@ -77,11 +77,13 @@ import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import {
   SQL_COMISION_DEL_COBRO,
   sqlAdelantado,
+  sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
-  sqlEnLineaDeAvoqado,
   sqlLateralDelAbono,
   sqlLateralDeLaCuenta,
+  sqlNoEsAjusteDeLaApp,
+  WHERE_NO_ES_AJUSTE_DE_LA_APP,
 } from '@/services/dashboard/salesSummaryPoblacion'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraReal, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import {
@@ -90,6 +92,7 @@ import {
   type SalesChannel,
   type SalesOrderType,
 } from '@/services/dashboard/salesSummaryCanales'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { computePrepaidOutsideSales, encargosDelPeriodo } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { conZona } from '@/services/exports/horaDelNegocio'
 import { relojDelNegocio } from '@/utils/datetime'
@@ -491,6 +494,9 @@ export type ReportType = 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'ho
 
 export type PaymentMethodFilter = 'CASH' | 'CARD' | 'QR_LEGACY' | 'OTHER'
 
+/** «En línea de Avoqado» del cobro con alias `alias`: siempre true o false (nunca NULL), así se puede agrupar y negar. */
+const sqlEnLineaDeAvoqado = (alias: 'p' | 'orig') =>
+  `(COALESCE(${alias}."fundsFlow" = 'AVOQADO_PROCESSED', false) OR ${alias}."ecommerceMerchantId" IS NOT NULL)`
 /**
  * La moneda de un cobro (carril C2, D17). `Payment` no guarda moneda: la tiene su sesión de pago (`CheckoutSession.currency`),
  * y una liga (por API o por la MCP) acepta cualquier `currency`. Se juntan primero las sesiones PAGADAS (`COMPLETED`) del negocio
@@ -1459,7 +1465,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         >(
           `
       SELECT SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta) AS subtotal,
-             SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta) AS service,
+             SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta) AS service,
              SUM("taxAmount") FILTER (WHERE cuenta.es_venta) AS tax,
              SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta) AS discounts,
              SUM(promo."discount_cents") FILTER (WHERE cuenta.es_venta) AS promo_discount_cents,
@@ -1523,16 +1529,15 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // a negative amount) and missed every real refund since the 2026-04 refund
   // sprint, which creates Payments with type=REFUND, status=COMPLETED, negative
   // amount and negative tipAmount (post-2026-04-19 tip split fix).
-  // Los de un encargo salen de `encargosDelPeriodo`: lo devuelto de un abono, antes de que su cuenta sea venta, se resta en «Abonos de encargos».
-  const deEncargos = vistaDeMovimientos
-    ? null
-    : (await encargosDelPeriodo([venueId], timezone, parsedStartDate, parsedEndDate)).get(venueId)!
   const refundsResult = await prisma.payment.aggregate({
     where: enElRango({
       venueId,
       type: 'REFUND' as const,
+      // hz:2949dded:D2: sólo lo que de verdad salió, en las dos vistas. Un reembolso anulado conserva su importe y queda FAILED.
+      status: 'COMPLETED' as const,
       // hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero; si la cuenta se reabre, no es devolución.
-      AND: [...filtrosDePago, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
+      // hz:2949dded:D1: en la vista de ventas, sin el ajuste de la app de reparto, que ya bajó la cuenta.
+      AND: [...filtrosDePago, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT, ...(vistaDeMovimientos ? [] : [WHERE_NO_ES_AJUSTE_DE_LA_APP])],
       // Tarjetas de regalo: la cancelación de una venta de tarjetas no es devolución de mercancía (resta de «tarjetas cargadas»).
       // El REFUND de un cobro con saldo SÍ se queda: devuelve mercancía.
       // Codex r3 #1 (pedidos en línea): la devolución de una cuenta que NO cuenta como venta (cancelada o borrada) tampoco se
@@ -1541,15 +1546,12 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       // (ventas netas nulas, cobrado = suma con signo) y la devolución que sí salió se ve.
       // Codex r2 #7: en la vista de movimientos (método o comercio) TODA devolución que salió, también la cancelación de una venta de
       // tarjetas de regalo: «Total cobrado» ahí ya la resta (suma con signo) y sin esto «Devoluciones» no la explicaba.
-      // D16.2 (carril F, Codex r5 #1): en la vista de movimientos sólo lo que de verdad salió (`COMPLETED`), como el neto, que sale
-      // de los pagos `COMPLETED`: un reembolso anulado (FAILED) no es dinero devuelto. La vista de ventas no cambia aquí.
       ...(vistaDeMovimientos
-        ? { status: 'COMPLETED' as const }
+        ? {}
         : {
             order: {
               ...WHERE_ORDEN_SIN_TARJETAS,
               status: { notIn: ['CANCELLED', 'DELETED'] as Array<'CANCELLED' | 'DELETED'> },
-              workOrderId: null,
             },
           }),
     }),
@@ -1559,8 +1561,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       // D6 (Codex r1 #2): lo que una devolución de un ABONO volvió a deber (D19). No devuelve mercancía: la cuenta sigue abierta y
       // lo debe en «Sin cobrar». En la vista de ventas no se resta (antes: $100 abonados $40 y devueltos ⇒ −$40 de venta neta).
       reopenedAmount: true,
-      // Codex r2 #4: y la propina de ese abono, que también vuelve a deberse.
-      reopenedTipAmount: true,
     },
     _count: true,
   })
@@ -1723,40 +1723,51 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   const deferredSales = openAccountsResult ? openAccountsResult.deferred : null
   const unpaidSales = openAccountsResult ? round2(openAccountsResult.unpaid) : null
   const unpaidOrders = openAccountsResult ? openAccountsResult.cuentas : null
-  // D2: los cargos por servicio de las mismas cuentas (`Order.serviceChargeAmount`). Ya están dentro de `grossSales`.
+  // D2: los cargos de las mismas cuentas (`sqlCargosDeLaCuenta`: por servicio y los de un pedido de app). Ya están dentro de `grossSales`.
   const serviceCosts = grossSalesResult ? grossSalesResult.serviceCosts : null
 
   // Payment-derived metrics — always computed (filter or not).
-  // Refund amounts are stored negative on Payment.amount/tipAmount. Sum both so
-  // the total includes the tip portion (tip split fix 2026-04-19), take abs so
-  // downstream consumers treat "refunds" as a positive magnitude.
+  // Refund amounts are stored negative on Payment.amount/tipAmount; abs so downstream consumers treat "refunds" as a positive magnitude.
+  // hz:nube0000:naa0573a (30-dic-2026): en la vista de ventas, sólo la VENTA devuelta. La propina devuelta ya baja `tips` (los REFUND van
+  // en negativo ahí) y nunca estuvo en las ventas brutas: sumarla aquí la restaba dos veces de `totalCollected` y una de `netSales`.
+  // En la vista de movimientos sí va: `chargedAmount` trae propina y Cobrado − Reembolsos − comisiones = Neto cobrado.
   // D6 (Codex r1 #2): en la vista de ventas, la parte de una devolución que sólo regresó un ABONO (y volvió a deberse) no es
   // devolución de venta. En la vista de movimientos sí: ese dinero salió.
-  const abonosDevueltos = vistaDeMovimientos
-    ? 0
-    : Number(refundsResult._sum.reopenedAmount || 0) + Number(refundsResult._sum.reopenedTipAmount || 0)
-  const refunds =
-    Math.max(0, Math.abs(Number(refundsResult._sum.amount || 0) + Number(refundsResult._sum.tipAmount || 0)) - abonosDevueltos) +
-    (deEncargos?.devueltoDeVentas ?? 0)
-  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono (su importe tampoco cuenta).
-  const devolucionesDeAbono = vistaDeMovimientos
-    ? 0
-    : await prisma.payment.count({
-        where: enElRango({
-          venueId,
-          type: 'REFUND' as const,
-          reopenedAmount: { gt: 0 },
-          // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
-          AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
-          order: {
-            ...WHERE_ORDEN_SIN_TARJETAS,
-            status: { notIn: ['CANCELLED', 'DELETED'] as Array<'CANCELLED' | 'DELETED'> },
-            workOrderId: null,
-          },
-        }),
-      })
-  const refundCount =
-    Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesDeAbono || 0)) + (deEncargos?.devolucionesDeVentas ?? 0)
+  // hz:89d0c1e8:D2: ni la que sólo regresó lo cobrado de más (`sqlDevueltoDeLoCobradoDeMas`): la venta buena se queda.
+  // Codex r4 #2: en la vista de ventas no cuentan las devoluciones que sólo regresaron un abono, las de sólo propina (`amount` 0) ni
+  // las de lo cobrado de más: su importe tampoco cuenta. La misma población que `refundsResult`: sin el reverso de «Deshacer llegada»
+  // (hz:fa9494ad:D14, Codex c4 #1) y sin el ajuste de la app (hz:2949dded:D1), que no están ahí y no hay que restar.
+  // Encargos: ni lo devuelto de un abono antes de su venta, completo: ése se resta en «Abonos de encargos».
+  const [sinVenta] = vistaDeMovimientos
+    ? []
+    : await prisma.$queryRawUnsafe<Array<{ de_mas: Prisma.Decimal | null; devoluciones: number | null }>>(
+        `
+    SELECT SUM(d.de_mas) AS de_mas,
+           (COUNT(*) FILTER (WHERE p."reopenedAmount" > 0 OR ABS(p.amount) = d.de_mas))::int AS devoluciones
+    FROM "Payment" p
+    JOIN "Order" o ON o.id = p."orderId"
+    CROSS JOIN LATERAL (SELECT (CASE WHEN ${sqlAdelantado('p', 'o', timezone)} THEN ABS(p.amount) - COALESCE(p."reopenedAmount", 0)
+      ELSE ${sqlDevueltoDeLoCobradoDeMas('p')} END) AS de_mas OFFSET 0) d
+    WHERE p."venueId" = $1
+      AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
+      AND p.type = 'REFUND'
+      AND p.status = 'COMPLETED'
+      AND o.status NOT IN ('CANCELLED', 'DELETED')
+      AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
+      AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
+      AND ${sqlNoEsAjusteDeLaApp('p').sql}
+  `,
+        venueId,
+        parsedStartDate,
+        parsedEndDate,
+      )
+  const refunds = vistaDeMovimientos
+    ? Math.abs(Number(refundsResult._sum.amount || 0) + Number(refundsResult._sum.tipAmount || 0))
+    : Math.max(
+        0,
+        Math.abs(Number(refundsResult._sum.amount || 0)) - Number(refundsResult._sum.reopenedAmount || 0) - Number(sinVenta?.de_mas ?? 0),
+      )
+  const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(sinVenta?.devoluciones ?? 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
   // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
   // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
@@ -1886,10 +1897,11 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // Carril G · D5: paquetes en línea y depósitos de reservas, aparte de las ventas (no crean cuenta ni cobro). Como las tarjetas
   // cargadas, sólo en la vista de ventas: en la de movimientos la cabecera son cobros de un método o comercio, y éstos no lo son.
   if (filters.includePrepaid && !vistaDeMovimientos) {
+    const deEncargos = (await encargosDelPeriodo([venueId], timezone, parsedStartDate, parsedEndDate)).get(venueId)!
     Object.assign(summary, await computePrepaidOutsideSales(venueId, parsedStartDate, parsedEndDate), {
-      workOrderPayments: deEncargos!.abonos,
-      workOrderPaymentsCount: deEncargos!.abonosNumero,
-      workOrderPaymentsRefunded: deEncargos!.abonosDevueltos,
+      workOrderPayments: deEncargos.abonos,
+      workOrderPaymentsCount: deEncargos.abonosNumero,
+      workOrderPaymentsRefunded: deEncargos.abonosDevueltos,
     })
   }
 
@@ -2083,7 +2095,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             amount: string
             tips: string
             fees: string
-            feesCents: string
             chargedAmount: string
             chargedCount: number
             refundAmount: string
@@ -2107,7 +2118,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
                COALESCE(SUM(p."amount"), 0)::text AS "amount",
                COALESCE(SUM(p."tipAmount"), 0)::text AS "tips",
                COALESCE(SUM(${Prisma.raw(SQL_COMISION_DEL_COBRO)}), 0)::text AS "fees",
-               COALESCE(SUM(ROUND((${Prisma.raw(SQL_COMISION_DEL_COBRO)})::numeric, 2)), 0)::text AS "feesCents",
                COALESCE(SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" IS DISTINCT FROM 'REFUND'), 0)::text AS "chargedAmount",
                (COUNT(*) FILTER (WHERE p."type" IS DISTINCT FROM 'REFUND' AND NOT (p."amount" = 0 AND p."tipAmount" = 0)))::int AS "chargedCount",
                (COUNT(*) FILTER (WHERE p."amount" = 0 AND p."tipAmount" = 0))::int AS "cortesias",
@@ -2142,6 +2152,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         WHERE p."venueId" = ${venueId}
           AND ${sqlRangoHoraRealSql('p', parsedStartDate, parsedEndDate)}
           AND p."type" = 'REFUND'
+          AND p."status" = 'COMPLETED'
           ${merchantSql}
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
@@ -2218,12 +2229,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       if (s) {
         s.chargedAmount += charged
         s.chargedCount += chargedCount
-        s.platformFeesCents += Number(row.feesCents)
+        s.platformFeesCents += fee
       }
 
-      // El estado de cuenta usa la comisión redondeada POR COBRO, como la liquidación (`proyectarComisionYNeto`): así banco, «Por
-      // comercio» y el calendario no se separan un centavo (Codex r3 #4). `platformFees` del cajón sigue siendo la suma cruda.
-      const feeCents = Number(row.feesCents)
       const destino = destinationOf({
         ...row,
         hasTender: row.tenderTypeId != null,
@@ -2233,7 +2241,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       const d = destinos[destino]
       d.collected += amt + tip
       if (destino === 'drawer') redondeoDelCajon += Number(row.cashRounding ?? 0)
-      d.platformFee += feeCents
+      d.platformFee += fee
       d.refunds += refunded
       // Un cobro de $0 (una cuenta cubierta por cortesía o descuento, en la TPV o en el POS) no es dinero: no cuenta como transacción.
       const cobros = count - Number(row.cortesias)
@@ -2241,7 +2249,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       d.transactionCount += cobros
       // «Por comercio» con los mismos conteos que su destino: un cobro de $0 no es un movimiento (Codex r5 del carril C2), pero su
       // comisión fija sí es dinero y queda en los dos (r6). Sólo un $0 sin comisión no abre un comercio.
-      if (destino === 'terminal' && row.merchantAccountId && (cobros > 0 || Math.abs(feeCents) >= 0.005)) {
+      if (destino === 'terminal' && row.merchantAccountId && (cobros > 0 || Math.abs(fee) >= 0.005)) {
         const m = porComercio.get(row.merchantAccountId) ?? {
           merchantAccountId: row.merchantAccountId,
           collected: 0,
@@ -2251,7 +2259,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           refundCount: 0,
         }
         m.collected += amt + tip
-        m.fee += feeCents
+        m.fee += fee
         m.txns += cobros
         m.refunds += refunded
         m.refundCount += count - chargedCount - Number(row.cortesias)
@@ -2269,7 +2277,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           tenderCommissions: 0,
         }
         t.collected += amt + tip
-        t.platformFee += feeCents
+        t.platformFee += fee
         t.refunds += refunded
         t.refundCount += count - chargedCount - Number(row.cortesias)
         t.transactionCount += cobros
@@ -3001,7 +3009,7 @@ async function calculateTimePeriodMetrics(
       ${groupByExpression} as period,
       COALESCE(SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta), 0) as gross_sales,
       -- D2: the service charges of the same accounts (grossSales = items + serviceCosts).
-      COALESCE(SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta), 0) as service_costs,
+      COALESCE(SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta), 0) as service_costs,
       COALESCE(SUM("taxAmount") FILTER (WHERE cuenta.es_venta), 0) as taxes,
       -- EFFECTIVE discount per order (header can exceed the subtotal since B2/B2c); same rule as the summary cards.
       COALESCE(SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta), 0) as discounts,
@@ -3073,26 +3081,28 @@ async function calculateTimePeriodMetrics(
   // Query refunds grouped by period — REFUND Payments have negative amount and
   // (since 2026-04-19) negative tipAmount. Use ABS so "refunds" is a positive
   // magnitude matching the consumer contract of the non-raw aggregate above.
-  // D6 (Codex r1 #2, r2 #4): in the sales view, the part of a refund that only returned a down payment and its tip
-  // (`reopenedAmount`/`reopenedTipAmount`, owed again in «Sin cobrar») is not a sales refund — same rule as the headline. In the
-  // movement view every refund that went out counts, a gift-card cancellation too (Codex r2 #7).
+  // D6 (Codex r1 #2): in the sales view, the part of a refund that only returned a down payment (`reopenedAmount`, owed again in
+  // «Sin cobrar») is not a sales refund, and the refunded tip only lowers `tips` (hz:nube0000:naa0573a) — same rule as the headline.
+  // hz:89d0c1e8:D2: nor is the part that only returned money charged twice; same rule as the headline.
+  // In the movement view every refund that went out counts, tip included, a gift-card cancellation too (Codex r2 #7).
   const refundsQuery = `
     SELECT
       ${groupByExpression} as period,
-      COALESCE(SUM(ABS(amount) + ABS("tipAmount")${
-        isFiltered ? '' : ' - COALESCE("reopenedAmount", 0) - COALESCE("reopenedTipAmount", 0)'
-      }), 0) as refunds
+      COALESCE(SUM(${isFiltered ? 'ABS(amount) + ABS("tipAmount")' : `ABS(amount) - COALESCE("reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('"Payment"')}`}), 0) as refunds
     FROM "Payment"
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       AND type = 'REFUND'
+      -- hz:2949dded:D2: sólo lo que de verdad salió, como la cabecera.
+      AND status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
       AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}
       ${
         isFiltered
-          ? // D16.2 (carril F, Codex r6): en la vista de movimientos sólo lo que de verdad salió, como la cabecera.
-            `AND status = 'COMPLETED'`
+          ? ''
           : `AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')}
+      -- hz:2949dded:D1: el ajuste de la app de reparto ya bajó la cuenta, como en la cabecera.
+      AND ${sqlNoEsAjusteDeLaApp('"Payment"').sql}
       -- Codex r3 #1: igual que el resumen, la devolución de una cuenta cancelada o borrada no se resta (r4 H5: sin filtro).
       AND NOT EXISTS (SELECT 1 FROM "Order" o WHERE o.id = "Payment"."orderId" AND o.status IN ('CANCELLED', 'DELETED'))
       -- Ni la de un abono de encargo antes de su venta: ésa se resta en «Abonos de encargos».

@@ -206,7 +206,7 @@ describe('estado de resultados con el cargador de libros real', () => {
 
   it('venta 500 − devolución a saldo 200 + venta del canje 200 = ingreso e IVA de 500 una sola vez', async () => {
     movimientos = [
-      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfig: { includeInAccounting: true } } }),
+      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfigs: [{ includeInAccounting: true }] } }),
       devolucionASaldo('CREDIT_CARD', true),
       // El canje: la venta nueva pagada con el saldo (medio de tarjetas), en otra orden.
       mov({ id: 'p2', orderId: 'o2', createdAt: despues(10), amount: 200, method: 'OTHER', tenderType: { systemKind: 'GIFT_CARD' } }),
@@ -227,7 +227,7 @@ describe('estado de resultados con el cargador de libros real', () => {
 
   it('comercio con includeInAccounting=false: su venta devuelta a saldo no resta', async () => {
     movimientos = [
-      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfig: { includeInAccounting: false } } }),
+      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] } }),
       // La fila no lleva comercio (los lectores de banco creerían que el banco devolvió): el alcance sale del cobro original.
       devolucionASaldo('CREDIT_CARD', false),
     ]
@@ -248,9 +248,9 @@ describe('estado de resultados con el cargador de libros real', () => {
     const sql = (tx.$queryRaw.mock.calls.map(c => c[0] as Prisma.Sql).find(s => s.sql.includes('WITH ORDINALITY')) as Prisma.Sql).sql
     expect(sql).toContain(`COALESCE(p."processorData" ->> 'rootPaymentId', p."processorData" ->> 'originalPaymentId')`)
     expect(sql).toContain('"MerchantFiscalConfig"')
-    // Minor 13 (S10): la subconsulta correlacionada sólo se calcula para las devoluciones a saldo a favor (CASE por el medio).
-    expect(sql).toMatch(
-      /CASE WHEN NOT EXISTS \(SELECT 1 FROM "VenueTenderType" sc_t [^)]*'STORE_CREDIT'\) THEN NULL ELSE \(SELECT coalesce\(mfc\."includeInAccounting"/,
+    // Minor 13 (S10) y hz:42319dbd:D4: la subconsulta sólo se calcula para la devolución cuya fila no dice de qué comercio es.
+    expect(sql).toContain(
+      `CASE WHEN p."merchantAccountId" IS NULL AND p."ecommerceMerchantId" IS NULL THEN (SELECT coalesce(mfc."includeInAccounting"`,
     )
     // Las demás devoluciones siguen con el interruptor de su propia fila.
     expect(vistos.find(m => m.id === 'p1')).not.toHaveProperty('incluirOrigen')

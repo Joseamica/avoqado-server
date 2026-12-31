@@ -44,6 +44,7 @@ const datasourceUrl = buildDatasourceUrl()
 // prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
+  timeEntry: { clockOutAparato: true },
   // Llaves de Google Business Profile (hz:b82ca1b7:D1): nunca salen en una respuesta; sólo googleBusinessProfile.service las pide con select.
   // Ligas del KYC y posConfig (hz:9ec1f8a5:D2): tampoco salen; el KYC las pide con omit: CON_DOCUMENTOS_KYC (utils/documentosKyc).
   venue: {

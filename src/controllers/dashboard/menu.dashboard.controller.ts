@@ -639,7 +639,12 @@ export async function importMenuHandler(
       resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating)),
     )
     const { filasDeFamiliaRechazadas } = result.stats
-    res.status(200).json({ ...result, stats: { ...result.stats, filasDeFamiliaRechazadas: recortarRechazadas(filasDeFamiliaRechazadas) } })
+    res.status(200).json({
+      ...result,
+      // La columna de costos venía y quien importó no los ve: el resto sí entró (hz:e255fb63:D1).
+      ...(res.locals?.costosSinUsar ? { costosSinUsar: true } : {}),
+      stats: { ...result.stats, filasDeFamiliaRechazadas: recortarRechazadas(filasDeFamiliaRechazadas) },
+    })
   } catch (error) {
     // El 400 de «reemplazar» con filas de familia malas lleva la misma lista: también se recorta por HTTP.
     const details = (error as { details?: { filasDeFamiliaRechazadas?: RechazadasDelImport } })?.details

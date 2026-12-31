@@ -76,6 +76,8 @@ function cobroBloqueado(original: Partial<CobroBloqueado['original']> = {}): Cob
       merchantAccountId: MERCHANT,
       processorData: {},
       processorId: null,
+      processor: null,
+      feeAmount: new Decimal(0),
       fundsFlow: 'AVOQADO_PROCESSED',
       externalSource: null,
       tenderTypeId: null,
@@ -216,6 +218,18 @@ describe('writeRefundInTx — semántica de dinero explícita y marca del cambio
     prismaMock.payment.create.mockResolvedValue({ id: REFUND } as never)
     await writeRefundInTx(tx as unknown as TxConReintento, entrada())
     expect(asegurarObligacionDeCostoNegativo).toHaveBeenCalledWith(tx, ORIGINAL, REFUND)
+  })
+
+  it('hz:42319dbd:D2: de un cobro de Mercado Pago, el crédito de cambio no regresa comisión; por el mismo medio, su proporción', async () => {
+    const mercadoPago = cobroBloqueado({ processor: 'mercadopago', merchantAccountId: null, feeAmount: new Decimal(2.32) })
+    const comision = () => String((prismaMock.payment.create.mock.calls.at(-1)?.[0] as any).data.feeAmount)
+    await writeRefundInTx(
+      tx as unknown as TxConReintento,
+      entrada({ moneyAs: creditoDeCambio, exchangeMark: { exchangeId: EXCHANGE, role: 'CREDIT' } }, mercadoPago),
+    )
+    expect(comision()).toBe('0')
+    await writeRefundInTx(tx as unknown as TxConReintento, entrada({}, mercadoPago))
+    expect(comision()).toBe('-1.39') // 2.32 × 120 ÷ 200
   })
 
   it('throws when moneyAs and devolverCon come together', async () => {

@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
 import * as reservationService from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import { exigirClaseAbierta } from '@/services/reservation/fechasEspeciales.service'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { getProvider } from '@/services/payments/provider-registry'
@@ -668,6 +669,7 @@ async function createClassReservationForConsumer(
       if (session.status !== 'SCHEDULED') {
         throw new BadRequestError('Esta sesion de clase ya no acepta reservaciones')
       }
+      await exigirClaseAbierta(tx, venueId, session)
 
       const product = await tx.product.findFirst({
         where: { id: session.productId, venueId },

@@ -495,6 +495,18 @@ describe('updateProduct — cambiar pieza ↔ peso sin costo nuevo vacía el cos
     expect(bitacora().data.costCleared).toEqual({ from: 40, reason: 'SOLD_BY_WEIGHT_CHANGED' })
   })
 
+  it('🔴 quien no ve costos no lo vacía, aunque el dueño lo haya guardado un instante antes (hz:e255fb63:D1)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue(makeMockProduct({ ...porCantidad, soldByWeight: false, cost: null }))
+    prismaMock.product.findFirstOrThrow.mockResolvedValueOnce(leido())
+    prismaMock.product.update.mockImplementation((args: any) =>
+      Promise.resolve(makeMockProduct({ ...porCantidad, cost: new Decimal(40), ...args.data })),
+    )
+    await expect(
+      productService.updateProduct('venue-xyz', 'product-abc', { soldByWeight: true } as any, humanActor, undefined, { veCostos: false }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'COSTO_GUARDADO' })
+    expect(escrituras()).not.toContainEqual({ cost: null })
+  })
+
   it('de peso a pieza sin costo nuevo: también lo vacía', async () => {
     const producto = await guardar({ soldByWeight: false }, leido({ soldByWeight: true, cost: new Decimal(120) }), {
       ...porCantidad,

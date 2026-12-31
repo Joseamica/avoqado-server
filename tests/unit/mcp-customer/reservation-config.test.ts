@@ -38,6 +38,8 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   markNoShow: jest.fn(),
   updateReservation: jest.fn(),
 }))
+const mockCalendario = jest.fn()
+jest.mock('@/services/reservation/calendarioEnLaCaja', () => ({ calendarioEnLaCaja: (...a: unknown[]) => mockCalendario(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlanGate(...(a as [])) }))
 const mockCanCharge = jest.fn()
@@ -76,6 +78,7 @@ const entradas = new Map<string, z.ZodTypeAny>()
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 const fakeConfig = {
+  operatingHours: {},
   scheduling: { slotIntervalMin: 30, capacityMode: 'per_staff' },
   deposits: { mode: 'none' },
   waitlist: { enabled: true },
@@ -106,8 +109,13 @@ beforeEach(() => {
 describe('reservation_settings (read)', () => {
   it('returns the full config when entitled', async () => {
     const out = parse(await call('reservation_settings', { venueId: 'v1' }))
-    expect(out.settings).toEqual(fakeConfig)
+    expect(out.settings).toEqual({ ...fakeConfig, calendarInPos: false })
     expect(mockGet).toHaveBeenCalledWith('v1')
+  })
+
+  it('dice si el Calendario sale en la caja, también cuando nadie lo decidió (hz:d3f49dab:D1)', async () => {
+    mockCalendario.mockResolvedValue(true)
+    expect(parse(await call('reservation_settings', { venueId: 'v1' })).settings.calendarInPos).toBe(true)
   })
 
   it('PRO-gated: not entitled → planRequired, no read', async () => {
@@ -173,6 +181,17 @@ describe('configure_reservations (write)', () => {
     // changes is now an array of {field, label, from, to} so the operator can catch a misread
     expect(out.changes).toEqual([{ field: 'slotIntervalMin', label: 'Intervalo de slots (min)', from: 30, to: 15 }])
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('«Calendario en la caja»: el aviso dice lo que hoy ven las cajas y al confirmar sólo escribe eso (hz:d3f49dab:D1)', async () => {
+    mockCalendario.mockResolvedValue(true)
+    const aviso = parse(await call('configure_reservations', { venueId: 'v1', calendarInPos: false }))
+    expect(aviso.changes).toEqual([
+      { field: 'calendarInPos', label: 'Calendario en la caja (todas las de la sucursal)', from: true, to: false },
+    ])
+    const hecho = parse(await call('configure_reservations', { venueId: 'v1', calendarInPos: false, confirm: true }))
+    expect(mockUpdate).toHaveBeenCalledWith('v1', { calendarInPos: false })
+    expect(hecho.settings.calendarInPos).toBe(false)
   })
 
   it('confirm:true forwards ONLY the set fields (undefined omitted, null kept) + audits', async () => {

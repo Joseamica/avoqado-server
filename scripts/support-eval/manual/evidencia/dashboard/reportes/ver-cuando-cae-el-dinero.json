@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "f40f157b4e8665ca85f3cac996e3b8e850918677",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1290,
+      "linea": 1305,
       "cita": "title: t('sidebar:reportsMenu.title', { defaultValue: 'Reportes' }),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 112,
+      "linea": 114,
       "cita": "\"title\": \"Reportes\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 870,
+      "linea": 933,
       "cita": "title: t('sidebar:availableBalance'),"
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 554,
-      "cita": "pendingAmount={filteredSummary.pendingSettlement}"
+      "linea": 540,
+      "cita": "pendingAmount={summary.pendingSettlement}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 562,
+      "linea": 548,
       "cita": "{activeTab !== 'cash' && venueId && <SettlementWeekStrip venueId={venueId} venueTimezone={venueTimezone} />}"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 871,
+      "linea": 953,
       "cita": "\"title\": \"Cuándo cae (semana)\","
     },
     {
@@ -85,25 +85,25 @@
     {
       "paso": 2,
       "archivo": "src/components/settlement/SettlementWeekStrip.tsx",
-      "linea": 131,
+      "linea": 132,
       "cita": "onClick={() => day && setOpenDate(prev => (prev === dateKey ? null : dateKey))}"
     },
     {
       "paso": 2,
       "archivo": "src/components/settlement/SettlementWeekStrip.tsx",
-      "linea": 158,
+      "linea": 159,
       "cita": "{t('salesSummary.settlementWeek.merchantLine', { commission: Currency(m.commission), net: Currency(m.net) })}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 875,
+      "linea": 957,
       "cita": "\"merchantLine\": \"comisión {{commission}} · recibes {{net}}\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 579,
+      "linea": 566,
       "cita": "title={t('breakdown.title')}"
     },
     {
@@ -115,85 +115,91 @@
     {
       "paso": 3,
       "archivo": "src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx",
-      "linea": 134,
-      "cita": "<th className=\"py-2 pl-2 text-right font-medium\">Liquidación</th>"
+      "linea": 142,
+      "cita": "<th className=\"hidden py-2 pl-2 text-right font-medium sm:table-cell\">Liquidación</th>"
     },
     {
       "paso": 3,
       "archivo": "src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx",
-      "linea": 166,
-      "cita": "? 'Inmediato'"
+      "linea": 185,
+      "cita": "{isCash ? 'Inmediato' : plazo || '—'}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx",
-      "linea": 168,
-      "cita": "? `${card.settlementDays} ${card.settlementDays === 1 ? 'día háb.' : 'días háb.'}`"
+      "linea": 149,
+      "cita": "const plazo = card.settlementDays !== null && `${card.settlementDays} ${card.settlementDays === 1 ? 'día háb.' : 'días háb.'}`"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx",
+      "linea": 162,
+      "cita": "{isCash ? 'Inmediato' : plazo && `Llega en ${plazo}`}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 409,
+      "linea": 394,
       "cita": "{t('simulate.button')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 126,
+      "linea": 128,
       "cita": "\"button\": \"Simular Transacción\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 130,
+      "linea": 132,
       "cita": "\"amount\": \"Monto de Transacción\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 132,
+      "linea": 134,
       "cita": "\"cardType\": \"Tipo de Tarjeta\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 134,
+      "linea": 136,
       "cita": "\"transactionDate\": \"Fecha de Transacción\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 793,
+      "linea": 785,
       "cita": "{simulationLoading ? t('simulate.form.submit') + '...' : t('simulate.form.submit')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 137,
+      "linea": 139,
       "cita": "\"submit\": \"Calcular Liquidación\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 732,
+      "linea": 724,
       "cita": "<p className=\"text-xs text-muted-foreground\">{t('simulate.result.settlementDate')}</p>"
     },
     {
       "paso": 5,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 403,
+      "linea": 388,
       "cita": "<Button variant=\"outline\" onClick={() => setShowReportDialog(true)} className=\"gap-2\" data-tour=\"settlement-report-btn\">"
     },
     {
       "paso": 5,
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 405,
+      "linea": 390,
       "cita": "{t('settlementReport.button')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 177,
+      "linea": 179,
       "cita": "\"button\": \"Descargar reporte\","
     },
     {
@@ -205,7 +211,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 183,
+      "linea": 185,
       "cita": "\"transactions\": \"Transacciones\","
     },
     {
@@ -217,13 +223,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 185,
+      "linea": 187,
       "cita": "\"deposits\": \"Dispersiones\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 186,
+      "linea": 188,
       "cita": "\"depositsHint\": \"Un renglón por día de depósito\""
     },
     {
@@ -247,7 +253,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 271,
+      "linea": 273,
       "cita": "\"download\": \"Descargar\","
     }
   ],
@@ -255,12 +261,12 @@
     {
       "permiso": "settlements:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 479
+      "linea": 518
     },
     {
       "permiso": "settlements:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 873
+      "linea": 936
     },
     {
       "permiso": "settlements:read",
@@ -277,7 +283,7 @@
     {
       "featureCode": "ADVANCED_REPORTS",
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 819
+      "linea": 811
     },
     {
       "featureCode": "ADVANCED_REPORTS",
@@ -290,7 +296,7 @@
     {
       "ruta": "Antes: se abre sólo con la verificación aprobada (o negocio demo)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 482
+      "linea": 521
     },
     {
       "ruta": "Antes: sin verificación manda a la pantalla de verificación",
@@ -305,12 +311,12 @@
     {
       "ruta": "Antes: sin el plan, contenido borroso y cartel",
       "archivo": "src/components/billing/FeatureGate.tsx",
-      "linea": 60
+      "linea": 56
     },
     {
       "ruta": "Antes: texto del cartel",
       "archivo": "src/locales/es/billing.json",
-      "linea": 320
+      "linea": 373
     },
     {
       "ruta": "Antes: todo es estimado (insignia del próximo depósito)",
@@ -320,7 +326,7 @@
     {
       "ruta": "Antes: nada es un depósito confirmado",
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 116
+      "linea": 118
     },
     {
       "ruta": "Antes: comentario, todo es una estimación por fecha",
@@ -330,72 +336,92 @@
     {
       "ruta": "Paso 2: la semana es por fecha de liquidación y estimada",
       "archivo": "src/locales/es/reports.json",
-      "linea": 877
+      "linea": 959
     },
     {
       "ruta": "Paso 3: el desglose sólo fuera de la pestaña Efectivo y con datos",
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 565
+      "linea": 551
     },
     {
       "ruta": "Problema: el efectivo no sale en la semana (pestaña Efectivo)",
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 451
+      "linea": 436
     },
     {
       "ruta": "Problema: texto de la pestaña Efectivo",
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 80
+      "linea": 82
     },
     {
       "ruta": "Problema: sólo lo procesado por Avoqado",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 178
+      "linea": 236
     },
     {
       "ruta": "Problema: filtro de lo procesado por Avoqado",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 248
+      "linea": 302
+    },
+    {
+      "ruta": "Problema: la nota de lo que el desglose no incluye",
+      "archivo": "src/locales/es/availableBalance.json",
+      "linea": 63
+    },
+    {
+      "ruta": "Problema: la nota sale sólo si el servidor cuenta cobros así",
+      "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
+      "linea": 570
     },
     {
       "ruta": "Problema: comisiones del simulador son porcentajes fijos",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 783
+      "linea": 845
     },
     {
       "ruta": "Problema: texto Comisiones Estimadas",
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 145
+      "linea": 147
     },
     {
       "ruta": "Problema: columna Comisiones (sólo pantalla ancha)",
       "archivo": "src/pages/AvailableBalance/CardTypeBreakdownStrip.tsx",
-      "linea": 130
+      "linea": 138
     },
     {
       "ruta": "Problema: la comisión del desglose sale de los costos de cada cobro",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 435
+      "linea": 494
     },
     {
       "ruta": "Problema: sin configuración devuelve fecha nula",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 759
+      "linea": 829
     },
     {
       "ruta": "Problema: sin configuración del negocio, 404",
       "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
-      "linea": 750
+      "linea": 813
     },
     {
       "ruta": "Problema: el 404 sale como resultado sin configuración",
       "archivo": "src/pages/AvailableBalance/AvailableBalance.tsx",
-      "linea": 274
+      "linea": 259
     },
     {
       "ruta": "Problema: texto sin configuración",
       "archivo": "src/locales/es/availableBalance.json",
-      "linea": 155
+      "linea": 157
+    },
+    {
+      "ruta": "Problema: un pago en línea cuenta «En camino» 7 días",
+      "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
+      "linea": 76
+    },
+    {
+      "ruta": "Problema: pasados los 7 días sale de «En camino»",
+      "archivo": "avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts",
+      "linea": 371
     }
   ],
   "aparato": {

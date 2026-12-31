@@ -3302,7 +3302,7 @@
       "id": "accion:ruta:venue/asistencia/corregir-descanso",
       "tipo": "accion",
       "nombre": "Corregir descanso",
-      "origen": "src/pages/Attendance/Descansos.tsx:52",
+      "origen": "src/pages/Attendance/Descansos.tsx:61",
       "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:322); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/equipo/corregir-descanso"]
     },
@@ -6920,6 +6920,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/reservations/calendar/cambiar-lugar-en-una-clase",
+      "tipo": "accion",
+      "nombre": "Cambiar lugar (al abrir una clase con mapa)",
+      "origen": "src/pages/Reservations/components/EditClassSessionDialog.tsx:593",
+      "quienLaVe": "Quien tiene reservations:update, si la clase tiene mapa de lugares.",
+      "paginas": ["dashboard/reservaciones/cambiar-lugar-en-una-clase"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/calendar/descargar-lista-de-una-clase",
       "tipo": "accion",
       "nombre": "Descargar lista (al abrir una clase)",
@@ -6933,7 +6941,7 @@
       "nombre": "Editar disponibilidad",
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:1278",
       "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
-      "paginas": ["dashboard/reservaciones/por-que-no-salen-horarios-en-linea"]
+      "paginas": ["dashboard/reservaciones/por-que-no-salen-horarios-en-linea", "dashboard/reservaciones/cerrar-un-dia-por-vacaciones"]
     },
     {
       "id": "accion:ruta:venue/reservations/calendar/mover-cita",

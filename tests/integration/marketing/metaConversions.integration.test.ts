@@ -8,10 +8,13 @@
  *   ./scripts/avq-verify.sh avoqado-server npx jest --selectProjects=integration --runInBand --testPathPattern "metaConversions" --ci
  */
 import { createHash } from 'crypto'
+import request from 'supertest'
 import { Prisma, VenueStatus } from '@prisma/client'
+import app from '@/app'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { runMetaConversions, MAX_ATTEMPTS } from '@/services/marketing/metaConversions.service'
+import { archivoDeGoogleAds } from '@/services/marketing/googleAdsFeed.service'
 
 const suffix = `meta${Date.now()}`
 const HORA = 3_600_000
@@ -503,5 +506,84 @@ describe('si Meta falla', () => {
     expect(await runMetaConversions({ now: NOW, env: {}, fetchImpl: meta.fetchImpl })).toEqual({ mandados: 0 })
     expect(meta.enviados).toEqual([])
     expect(await prisma.metaConversion.count({ where: { organizationId: orgId } })).toBe(0)
+  })
+})
+
+// Vive en este archivo para usar las mismas altas, avisos de Stripe y «Por cobrar»: es la MISMA definición de «primer pago».
+describe('el archivo de primeros cobros para Google Ads', () => {
+  const o: Record<string, string> = {}
+  let filas: string[][] = []
+  const de = (orgId: string) => filas.filter(f => f[7] === orgId)
+
+  beforeAll(async () => {
+    const paga = async (utm: Record<string, string>, pagos: number[], createdAt = hace(40 * DIA)) => {
+      const org = await alta({ createdAt, utm })
+      const cus = `cus_${suffix}_g${++n}`
+      await sucursal(org, { stripeCustomerId: cus })
+      for (const antiguedad of pagos) await avisoStripe({ customer: cus, amountPaid: 115884, createdAt: hace(antiguedad) })
+      return org
+    }
+    o.conGclid = await paga({ gclid: 'Cj0-uno' }, [2 * DIA, HORA])
+    o.conWbraid = await paga({ wbraid: 'W-dos' }, [30 * DIA])
+    o.sinMarca = await paga({ utm_source: 'google' }, [DIA])
+    o.sinPago = await paga({ gclid: 'Cj0-tres' }, [])
+    o.pagoViejo = await paga({ gclid: 'Cj0-cuatro' }, [100 * DIA], hace(120 * DIA))
+    // Renueva dentro de la ventana, pero su primer pago es de antes: no vuelve a salir como «primero».
+    o.renovacion = await paga({ gclid: 'Cj0-cinco' }, [100 * DIA, DIA], hace(120 * DIA))
+    // Pagó más de 90 días después de registrarse: su clic ya caducó para Google.
+    o.clicCaducado = await paga({ gclid: 'Cj0-siete' }, [DIA], hace(100 * DIA))
+    o.porCobrar = await alta({ createdAt: hace(40 * DIA), utm: { gclid: 'Cj0-seis' } })
+    await porCobrarPagado(o.porCobrar, 34800, hace(3 * DIA))
+
+    filas = (await archivoDeGoogleAds(NOW))
+      .trim()
+      .split('\n')
+      .slice(1)
+      .map(l => l.split(','))
+  })
+
+  it('sale el primer pago de quien llegó con marca de Google, una vez, con su hora e importe', () => {
+    expect(de(o.conGclid)).toEqual([
+      [
+        'Cj0-uno',
+        '',
+        '',
+        'Primer cobro',
+        hace(2 * DIA)
+          .toISOString()
+          .replace('.000Z', 'Z'),
+        '1158.84',
+        'MXN',
+        o.conGclid,
+      ],
+    ])
+    expect(de(o.conWbraid)).toHaveLength(1)
+    expect(de(o.porCobrar)[0]?.slice(5, 7)).toEqual(['348.00', 'MXN'])
+  })
+
+  it('no salen: sin marca, sin pago, con el primer pago de hace más de 90 días (aunque renueve)', () => {
+    for (const k of ['sinMarca', 'sinPago', 'pagoViejo', 'renovacion', 'clicCaducado']) expect(de(o[k])).toEqual([])
+  })
+
+  it('leerlo otra vez da el mismo archivo: Google descarta el repetido por Order ID', async () => {
+    expect(await archivoDeGoogleAds(NOW)).toBe(await archivoDeGoogleAds(NOW))
+  })
+
+  it('por la ruta de verdad: apagada 404, sin contraseña 401, con ella el CSV', async () => {
+    const ruta = '/api/v1/public/conversiones/google-ads.csv'
+    const antes = { ...process.env }
+    try {
+      delete process.env.GOOGLE_ADS_FEED_USER
+      expect((await request(app).get(ruta)).status).toBe(404)
+      process.env.GOOGLE_ADS_FEED_USER = 'google'
+      process.env.GOOGLE_ADS_FEED_PASSWORD = 'clave-de-prueba'
+      expect((await request(app).get(ruta)).status).toBe(401)
+      const r = await request(app).get(ruta).auth('google', 'clave-de-prueba')
+      expect(r.status).toBe(200)
+      expect(r.headers['cache-control']).toBe('no-store')
+      expect(r.text.startsWith('Google Click ID,')).toBe(true)
+    } finally {
+      process.env = antes
+    }
   })
 })

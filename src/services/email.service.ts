@@ -3759,7 +3759,7 @@ Avoqado Dashboard
         Ciudad de México, México
       </p>
       <p style="margin: 0 0 8px 0; font-size: 12px; color: #666;">
-        <sup>1</sup>No incluye transferencias, pagos o reembolsos parciales, incompletos o pendientes, ni ventas que se hayan tramitado sin conexión a Internet
+        <sup>1</sup>Cuentas ya cobradas. No incluye las que todavía deben algo. Los reembolsos van sin la propina: ésa se resta en «Propinas».
       </p>
       <p style="margin: 0 0 24px 0; font-size: 12px; color: #666;">
         <sup>2</sup>Incluye tarifas de procesamiento de Avoqado y tarifas de cualquier tercero (p.ej. tarifas de envío)
@@ -3883,7 +3883,8 @@ Servicios Tecnologicos Avo S.A. de C.V.
       pending?: {
         count: number
         url: string
-        orders: Array<{ url: string; orderNumber: string; total: string; overdue: boolean; items: string[]; moreItems: number }>
+        /** `total` null: quien lo recibe no ve costos. */
+        orders: Array<{ url: string; orderNumber: string; total: string | null; overdue: boolean; items: string[]; moreItems: number }>
       }
       dashboardUrl: string
       preferencesUrl: string
@@ -3922,7 +3923,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
       order.orderNumber,
       ...order.items,
       ...(order.moreItems ? [`y ${order.moreItems} más`] : []),
-      `$${order.total} MXN con IVA`,
+      ...(order.total === null ? [] : [`$${order.total} MXN con IVA`]),
     ]
     const pendingHtml = pendingSections
       .map(

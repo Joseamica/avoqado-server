@@ -36,6 +36,7 @@ export async function clientesQueCoinciden(guard: Guard, venueId: string, texto:
 /** Reservas, clases y pedidos en línea: hay que poder llamarle a quien reservó o pidió. Las mismas exentas del panel. */
 export const HAY_QUE_PODER_LLAMAR = new Set([
   ...['create_reservation', 'reservations', 'reserved_tables', 'reschedule_reservation', 'change_reservation_class', 'cancel_reservation'],
+  ...['change_reservation_seat', 'reservation_special_dates', 'set_reservation_special_dates'],
   ...['set_reservation_status', 'undo_check_in', 'undo_no_show', 'reservation_detail', 'update_reservation', 'reservation_settings'],
   ...['my_class_now', 'configure_reservations', 'staff_schedule', 'set_staff_schedule', 'service_staff', 'set_service_staff'],
   ...['list_class_sessions', 'class_session_access', 'class_session_detail', 'class_attendance_report', 'list_waitlist', 'add_to_waitlist'],
@@ -59,7 +60,7 @@ const NOMBRES_SUELTOS = new Set([
 ])
 
 /** Lo de un negocio donde sí ve el contacto: `taparContacto` sólo entra a objetos planos y al escribirlo vuelve a ser lo que era. */
-class Visible {
+export class Visible {
   constructor(private readonly valor: unknown) {}
   toJSON() {
     return this.valor
@@ -70,7 +71,7 @@ const esPlano = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Visible)
 
 /** Cambia cada texto con `f(texto, llave)`; una lista conserva la llave de quien la trae. */
-function conTextos(v: unknown, f: (texto: string, llave: string) => string, llave = ''): unknown {
+export function conTextos(v: unknown, f: (texto: string, llave: string) => string, llave = ''): unknown {
   if (typeof v === 'string') return f(v, llave)
   if (Array.isArray(v)) return v.map(x => conTextos(x, f, llave))
   return esPlano(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, conTextos(x, f, k)])) : v

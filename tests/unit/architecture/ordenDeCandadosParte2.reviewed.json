@@ -738,6 +738,11 @@
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
     },
+    "src/services/reservation/cambiarLugar.service.ts#cambiarLugarEnLaClase": {
+      "etiqueta": "cambiarLugarEnLaClase",
+      "cantidad": 1,
+      "serializable": true
+    },
     "src/services/reservation/checkIn.service.ts#deshacerLlegada": {
       "etiqueta": "undoCheckIn",
       "cantidad": 1,

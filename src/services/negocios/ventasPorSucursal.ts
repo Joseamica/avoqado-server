@@ -7,8 +7,9 @@
  */
 import { Prisma } from '@prisma/client'
 import { foldGiveawaysIntoSummary } from '@/services/dashboard/salesGiveaways'
-import { sqlAdelantado, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlAdelantado, sqlCargosDeLaCuenta, sqlLateralDeLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
 import { sqlPaymentIsNotExchangeCredit } from '@/services/exchanges/exchangeMarks'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { MARGEN_DE_LECTURA_ANTES_MS, MARGEN_DE_LECTURA_MS, sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
@@ -74,7 +75,7 @@ export async function ventasPorSucursal(
     prisma.$queryRawUnsafe<Array<Llave & { ventas: Suma; descuentos: Suma; promos_centavos: Suma; cortesias: Suma; sin_cobrar: Suma }>>(
       `
       SELECT o."venueId", ${sqlCubeta(cubeta, tz, 'o')} AS cubeta,
-             SUM(o.subtotal + ${sqlImpuestoQueSeCobraAparte('o')} + o."serviceChargeAmount") FILTER (WHERE cuenta.es_venta) AS ventas,
+             SUM(o.subtotal + ${sqlImpuestoQueSeCobraAparte('o')} + ${sqlCargosDeLaCuenta('o')}) FILTER (WHERE cuenta.es_venta) AS ventas,
              SUM(LEAST(o."discountAmount", o.subtotal)) FILTER (WHERE cuenta.es_venta) AS descuentos,
              SUM(promo.centavos) FILTER (WHERE cuenta.es_venta) AS promos_centavos,
              SUM(comp.regalado) FILTER (WHERE cuenta.es_venta) AS cortesias,
@@ -95,23 +96,25 @@ export async function ventasPorSucursal(
       desde,
       hasta,
     ),
-    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: cualquier estado del pago); los compara
+    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: sólo lo que de verdad salió, sin la propina devuelta); los compara
     // `ventasPorSucursal.integration.test.ts`. Lo que volvió a deberse se resta en cada fila, como en su «Por periodo», para que las
     // barras sumen el total. Una excepción: un REFUND guardado en positivo aquí suma como los demás, y en la cabecera del Resumen, que
     // suma con signo, les resta. Medido en producción (26-dic-2026): 0 de 79.
     prisma.$queryRawUnsafe<Array<Llave & { reembolsos: Suma }>>(
       `
       SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta,
-             SUM(ABS(p.amount + p."tipAmount") - COALESCE(p."reopenedAmount", 0) - COALESCE(p."reopenedTipAmount", 0)) AS reembolsos
+             SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')}) AS reembolsos
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       WHERE p."venueId" = ANY($1::text[])
         AND ${rango('p')}
         AND p.type = 'REFUND'
+        AND p.status = 'COMPLETED'
         AND NOT ${sqlAdelantado('p', 'o', tz)}
         AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
+        AND ${sqlNoEsAjusteDeLaApp('p').sql}
       GROUP BY 1, 2
     `,
       venueIds,

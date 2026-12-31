@@ -43,6 +43,7 @@ import {
   tomarReservaDeHoy,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
+import { citasYaPagadas, NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import type { AutomaticServiceChargeCapture } from './service-charge.mobile.service'
 /**
@@ -61,6 +62,7 @@ import type { ContratoDePrecio, OrderStatus, OriginSystem, PaymentStatus, Paymen
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
+import { taparLoEscrito } from '@/observability/contactosTapados'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import {
@@ -131,6 +133,7 @@ import {
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
 import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
+import { tarjetaPorConfirmarParaGuardar } from '../moneyCases/ventaCobradaDosVeces'
 import { cargosDeAppVigentes, NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
@@ -188,6 +191,7 @@ import {
   tomarDescuentoEnTx,
   tomarFilas,
 } from '../shared/usoDelDescuento'
+import { laMesaSinLoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import {
   anotarCortesiaEnTx,
   anotarEnvioEnTx,
@@ -216,6 +220,7 @@ import {
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
+  guardarLaMesaEnTx,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -498,6 +503,8 @@ export interface CreateOrderItemInput {
     promotionId: string
     promotionInstanceId: string
     selections: PromotionSelection[]
+    /** hz:afea9bc6:D8: cuándo se agregó a la venta (ISO, reloj del aparato). Si entonces valía, conserva su precio. Basura ⇒ se ignora. */
+    addedAt?: string
   }
 }
 
@@ -811,7 +818,14 @@ export interface OrderSummaryResponse {
   total: number
   itemCount: number
   staffName: string | null
+  /** El nombre escrito en la cuenta o el de su cliente. */
   customerName: string | null
+  /** hz:15ec4b14:D20 (aditivo): la hora de la cita que abrió la cuenta; null si no es de una cita. */
+  citaAt?: Date | null
+  /** Aditivo: esa hora es la de una clase (la caja le dice «reserva», no «cita»). */
+  citaDeClase?: true
+  /** hz:15ec4b14:D22 (aditivo): la cita que su paquete ya pagó. No hay nada que cobrar ni que cerrar. */
+  pagadaConPaquete?: true
   createdAt: Date
   /**
    * ADITIVO — el carril del reembolso (founder, 2026-08-18). Una venta devuelta
@@ -1040,6 +1054,8 @@ export interface OrderDetailResponse {
    * cuenta abierta que nació al llegar a una cita: la venta de una caja puede tener su resto en el carrito de otra (Q67).
    */
   aceptaProductos?: boolean
+  /** hz:15ec4b14:D22 (aditivo): el mismo de la lista. */
+  pagadaConPaquete?: true
   /**
    * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
    * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
@@ -1094,7 +1110,7 @@ function saldoPorCobrarCents(orden: any, completados: any[]): number {
  * @returns Paginated list of order summaries
  */
 export async function listOrders(venueId: string, input: ListOrdersInput) {
-  logger.info(`📱 [ORDER.MOBILE] Listing orders | venue=${venueId} | page=${input.page} | search=${input.search || 'none'}`)
+  logger.info(`📱 [ORDER.MOBILE] Listing orders | venue=${venueId} | page=${input.page} | search=${taparLoEscrito(input.search || 'none')}`)
 
   const skip = (input.page - 1) * input.pageSize
   const take = input.pageSize
@@ -1122,6 +1138,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
   if (input.status) {
     const statuses = input.status.split(',').map(s => s.trim())
     where.status = { in: statuses }
+    // hz:15ec4b14:D22: «Abiertas» y «Pendientes» son lo que falta cobrar. Buscándola por su folio, o en «Todos», sí sale.
+    if (!statuses.includes('COMPLETED') && !input.search) where.AND.push(NO_ES_CITA_YA_PAGADA)
   }
 
   // Filter by payment status if provided
@@ -1151,6 +1169,14 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
         _count: {
           select: { items: true },
         },
+        // hz:15ec4b14:D20: de quién es la cuenta, como en «Cuentas por cobrar» de la terminal. Sólo el nombre.
+        customer: { select: { firstName: true, lastName: true } },
+        orderCustomers: {
+          select: { customer: { select: { firstName: true, lastName: true } } },
+          orderBy: { isPrimary: 'desc' },
+          take: 1,
+        },
+        reservation: { select: { startsAt: true, classSessionId: true } },
         // ADITIVO (reembolso): sólo los COMPLETED y pocas columnas; el array NO sale en la respuesta.
         payments: {
           where: { status: 'COMPLETED' },
@@ -1179,6 +1205,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
     prisma.order.count({ where }),
   ])
   const marca = await marcasDeRetenida(prisma, venueId, orders, new Date())
+  const yaPagadas = await citasYaPagadas(prisma, venueId, orders)
 
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
@@ -1198,7 +1225,11 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       total: Number(order.total),
       itemCount: order._count.items,
       staffName: order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}`.trim() : null,
-      customerName: order.customerName,
+      customerName:
+        order.customerName?.trim() || nombreDeLaClienta(order.customer) || nombreDeLaClienta(order.orderCustomers?.[0]?.customer),
+      citaAt: order.reservation?.startsAt ?? null,
+      ...(order.reservation?.classSessionId ? { citaDeClase: true as const } : {}),
+      ...(yaPagadas.has(order.id) ? { pagadaConPaquete: true as const } : {}),
       createdAt: order.createdAt,
       refundState: refunds.refundState,
       refundedAmount: Number(refunds.refundedAmount),
@@ -3521,6 +3552,7 @@ export async function crearVentaDeMostradorEnTx(
         // precio de lista y la venta quedaba debiendo lo que nadie debe.
         soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
         deLaCola: enLaCola,
+        addedAt: ref.addedAt,
       },
       tx,
       ...opcionesDePreparacion(ref),
@@ -4482,6 +4514,12 @@ export async function getOrder(
     esCuentaDeUnaLlegada(flattenedOrder) &&
     !esVentaCerrada(flattenedOrder.paymentStatus) &&
     !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status)
+  const pagadaConPaquete = (await citasYaPagadas(prisma, venueId, [order])).has(order.id)
+  // La marca se lee después que el saldo: si en medio otra caja le agregó algo, «$0.00 sin marca» no fue verdad ni antes ni después (la
+  // caja ofrecería cerrarla en cero). Se lee de nuevo.
+  if (!pagadaConPaquete && order.reservationId && Number(order.total) === 0) {
+    if ((await prisma.order.count({ where: { id: orderId, venueId, total: 0 } })) === 0) return getOrder(venueId, orderId, caja)
+  }
 
   return {
     id: flattenedOrder.id,
@@ -4643,6 +4681,7 @@ export async function getOrder(
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
     aceptaProductos,
+    ...(pagadaConPaquete ? { pagadaConPaquete: true as const } : {}),
     externalId: flattenedOrder.externalId ?? null,
   }
 }
@@ -5556,6 +5595,9 @@ export async function removeOrderDiscountInTransaction(
   if (!row) throw new NotFoundError('Descuento no aplicado a esta orden')
   // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (la anulación sólo regresa canjes).
   if (!opciones.porAnulacion) rechazarSiQuitaUnDescuentoDeVale(row)
+  // hz:2eb4740a:D16: el descuento que una cortesía tapó vuelve con «Quitar»; todas sus promociones se toman aquí, en orden
+  // y de una vez, también la de esta fila (dos cuentas con las mismas no se cruzan).
+  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId)
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
@@ -5576,6 +5618,7 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
+  const { regresaron } = await reponerLoTapadoEnTx(tx, { venueId, orderId, quitada: row, ...deLaMesa, quien: staffId })
   // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
   // alta puede anotar antes de cobrar). Se lee siempre: un cobro ya guardado puede tener la cabecera todavía en PENDING (vales, Codex
   // r3 #1); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
@@ -5586,7 +5629,7 @@ export async function removeOrderDiscountInTransaction(
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
   const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada, puerta)
-  return { row, refund: refunded, stampRefund: stamp, totals: t }
+  return { row, refund: refunded, stampRefund: stamp, totals: t, regresaron }
 }
 
 /**
@@ -5608,6 +5651,9 @@ export async function quitarDescuentosDeOtraClientaEnTx(
 ): Promise<Array<{ orderDiscountId: string; discountId: string | null; name: string }>> {
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
+  // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
+  if (clienteAnterior && clienteAnterior !== clienteNuevo)
+    await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 
@@ -5703,7 +5749,7 @@ export function registrarDescuentosQuitadosPorCambioDeClienta(
 }
 
 export async function removeOrderDiscount(venueId: string, orderId: string, orderDiscountId: string, staffId?: string) {
-  const { row, refund, stampRefund, totals } = await withDeadlockRetry(
+  const { row, refund, stampRefund, totals, regresaron } = await withDeadlockRetry(
     tx => removeOrderDiscountInTransaction(tx, venueId, orderId, orderDiscountId, staffId),
     { etiqueta: 'removeOrderDiscount', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -5721,6 +5767,7 @@ export async function removeOrderDiscount(venueId: string, orderId: string, orde
       pointsRefunded: refund?.pointsRefunded ?? 0,
       stampRewardReturned: stampRefund?.rewardId ?? null,
       taxReturned: Number(row.taxReduction ?? 0),
+      ...(regresaron.length ? { descuentosQueRegresan: regresaron } : {}),
     },
   })
 
@@ -7123,6 +7170,8 @@ export interface CashPaymentInput {
   terminalSerialNumber?: string | null
   /** D1: la copia de los renglones que imprimió el cobro (sin validar; ver `copiaQueCuadra`). */
   lineasDelTicket?: unknown
+  /** hz:15ec4b14:D11: la tarjeta de esta misma venta que la caja no supo si pasó (sin validar; `tarjetaPorConfirmarParaGuardar`). */
+  tarjetaPorConfirmar?: unknown
   /**
    * D5 · bloque P: lo que la tablet creía que debía la cuenta ANTES de este cobro sin red (`expectedBalanceBeforeCents` del
    * `PAY_CASH`, ya validado por el reducer) y el aparato del lote. Sólo deja rastro (`COBRO_SIN_RED_CON_DIFERENCIA`) si el saldo
@@ -7517,6 +7566,8 @@ export interface AbonoEnTxEntrada {
   createdAt?: Date
   /** D1: la copia de los renglones que imprimió el cobro, sin validar. Se guarda en `processorData` sólo si cuadra con lo aplicado. */
   lineasDelTicket?: unknown
+  /** hz:15ec4b14:D11: ver `CashPaymentInput.tarjetaPorConfirmar`. */
+  tarjetaPorConfirmar?: unknown
   /** El cambio espera al último abono: la tolerancia de un centavo no puede cerrar antes. */
   cierreDiferido?: boolean
   /** Lo SOLICITADO, en centavos enteros (la frontera de `payCashOrder`). */
@@ -8170,6 +8221,10 @@ export async function registrarAbonoEnTx(
   // hz:a029cb6b:D28: el único cobro de la venta y al centavo: el comprobante enseña sus productos y descuentos, no «Pago parcial».
   const cobraLaCuentaCompleta = saldaAqui && previousPayments.length === 0 && balance.total.eq(balance.paidAmount)
   const guardarCopia = copiaDelTicket && !(cobraLaCuentaCompleta && copiaSinProductos(copiaDelTicket))
+  const datosDelCobro = {
+    ...(guardarCopia ? { lineasDelTicket: copiaDelTicket } : {}),
+    ...tarjetaPorConfirmarParaGuardar(entrada.tarjetaPorConfirmar),
+  }
 
   const horaDelAparatoDelCobro = entrada.createdAt
     ? null
@@ -8199,7 +8254,7 @@ export async function registrarAbonoEnTx(
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
       clientCreatedAt: horaDelAparatoDelCobro,
-      processorData: guardarCopia ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
+      processorData: Object.keys(datosDelCobro).length > 0 ? (datosDelCobro as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
       // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (que queda exacta).
@@ -8856,6 +8911,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalSerial: input.terminalSerialNumber ?? null,
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
+              tarjetaPorConfirmar: input.tarjetaPorConfirmar,
               expectedRemainingCents: input.expectedRemainingCents,
               reviewRating: input.reviewRating,
               trasCandadoDeOrden:

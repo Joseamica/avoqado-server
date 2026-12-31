@@ -21,8 +21,8 @@ describe('Reporte de reembolsos · el reverso del anticipo pagado en línea', ()
 
     const where = prismaMock.payment.findMany.mock.calls[0][0].where
     expect(where.AND).toEqual(expect.arrayContaining([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT]))
-    // Regresión: lo demás del filtro sigue igual.
-    expect(where).toMatchObject({ venueId: 'venue-1', type: 'REFUND', status: { not: 'PENDING' } })
+    // Y sólo los completados: uno que falló no devolvió nada, y la pantalla no enseña el estado de la fila (hz:2949dded:D3).
+    expect(where).toMatchObject({ venueId: 'venue-1', type: 'REFUND', status: 'COMPLETED' })
   })
 
   it('sigue sumando un reembolso normal', async () => {

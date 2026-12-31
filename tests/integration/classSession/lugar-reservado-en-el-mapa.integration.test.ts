@@ -179,6 +179,15 @@ describe('quitar del mapa un lugar ya reservado', () => {
     expect((await guardado()).spots).toHaveLength(4)
   })
 
+  it('🔴 y para esos lugares: si recepción le cambió el lugar a la misma persona mientras lo leía, vuelve a preguntar (hz:02940462:D1)', async () => {
+    const ana = await reserva(['r0c3'])
+    const { huella } = await aviso({ layoutConfig: mapa(2) })
+    await prisma.reservation.update({ where: { id: ana.id }, data: { spotIds: ['r0c2'] } })
+    await expect(guardar({ layoutConfig: mapa(2), lugaresReservadosVistos: huella })).rejects.toMatchObject({
+      details: { total: 1, reservas: [{ id: ana.id, lugares: ['3'] }] },
+    })
+  })
+
   describe('la clienta reserva mientras la dueña guarda', () => {
     /** Lo que hace el alta pública: su foto, el candado de la clase, el mapa y la reserva, en una transacción serializable. */
     const alta = (sesionId: string, foto: () => Promise<unknown>, conCandado: () => Promise<unknown>) =>

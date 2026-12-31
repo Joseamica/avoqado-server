@@ -11,7 +11,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     payment: { findMany: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
-    journalEntry: { findMany: jest.fn() },
+    // hz:42319dbd:D4: ¿la venta de esta devolución ya está en el libro? (de fábrica, no).
+    journalEntry: { findMany: jest.fn(), count: jest.fn(async () => 0) },
     // Plan 4: aviso temprano de la pausa por IVA mixto (lectura sin candado de la marca).
     organization: { findUnique: jest.fn() },
     // D15: pólizas de pedidos cancelados por anular (de fábrica, ninguna).
@@ -45,7 +46,7 @@ const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   payment: { findMany: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
-  journalEntry: { findMany: jest.Mock }
+  journalEntry: { findMany: jest.Mock; count: jest.Mock }
   organization: { findUnique: jest.Mock }
   $queryRaw: jest.Mock
 }
@@ -309,6 +310,18 @@ describe('IVA por cobro: importes persistidos, B2, cargos y sellos', () => {
     expect(query.select.order.select.serviceCharges).toMatchObject({ orderBy: { id: 'asc' }, select: { amount: true, taxable: true } })
   })
 
+  it('el concepto dice la forma de pago en español, nunca su código (hz:f2a5395e:D1)', async () => {
+    p.payment.findMany.mockResolvedValue([
+      pay({ id: 'p1', amount: 116, method: PaymentMethod.CREDIT_CARD }),
+      pay({ id: 'p2', amount: 116, method: PaymentMethod.CASH }),
+    ])
+    await generatePoliciesForVenue('v1')
+    expect(mockPost.mock.calls.map(c => c[1].concept)).toEqual([
+      expect.stringMatching(/^Venta .*· Tarjeta de crédito$/),
+      expect.stringMatching(/^Venta .*· Efectivo$/),
+    ])
+  })
+
   it('recorre todos los cobros por páginas sin truncar las pólizas', async () => {
     p.payment.findMany
       .mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => pay({ id: `p${i}`, amount: 116 })))
@@ -469,13 +482,63 @@ describe('alcance fiscal configurable', () => {
         id: 'out',
         amount: 100,
         method: PaymentMethod.CREDIT_CARD,
-        merchantAccount: { fiscalConfig: { includeInAccounting: false } },
+        merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] },
       }),
     ])
     const r = await generatePoliciesForVenue('v1')
     expect(r.posted).toBe(1) // solo 'in'
     expect(r.skipped).toBe(1) // 'out' excluido del libro
     expect(lastEntry().idempotencyKey).toBe('pay:in:v1')
+  })
+
+  describe('la devolución sigue a su venta (hz:42319dbd:D4)', () => {
+    const excluido = { fiscalConfigs: [{ includeInAccounting: false }] }
+    /** Una devolución `r` de $100 y los cobros de donde pudo salir. `enElLibro`: los que ya tienen póliza. */
+    const generar = async (
+      fila: Record<string, unknown>,
+      processorData: Record<string, unknown>,
+      cobros: Array<Record<string, unknown>>,
+      enElLibro: string[] = [],
+    ) => {
+      p.payment.findMany
+        .mockResolvedValueOnce([pay({ id: 'r', amount: -100, type: PaymentType.REFUND, method: PaymentMethod.CREDIT_CARD, ...fila })])
+        .mockResolvedValueOnce([{ id: 'r', processorData }])
+        .mockResolvedValueOnce(cobros.map(c => ({ processor: null, merchantAccount: null, ecommerceMerchant: null, ...c })))
+      // Sólo cuenta la póliza vigente y del mismo contribuyente: si la consulta olvidara uno de estos datos, no la encuentra.
+      const suPoliza = (id: string) => ({ organizationId: 'o1', rfc: 'RFC', status: 'POSTED', idempotencyKey: `pay:${id}:v1` })
+      p.journalEntry.count.mockImplementation(async (a: { where: unknown }) =>
+        enElLibro.some(id => JSON.stringify(a.where) === JSON.stringify(suPoliza(id))) ? 1 : 0,
+      )
+      const { posted, skipped } = await generatePoliciesForVenue('v1')
+      return { posted, skipped }
+    }
+
+    it.each([
+      ['🔴 LIGA, su venta no está en el libro', {}, { ecommerceMerchant: excluido }, [], 0],
+      ['LIGA, su venta ya está en el libro', {}, { ecommerceMerchant: excluido }, ['v'], 1],
+      // Defensa: hoy una venta de terminal sólo pierde el comercio al devolverse a saldo a favor, que no hace póliza.
+      ['TERMINAL, fila sin comercio y su venta no está', { method: 'BANK_TRANSFER' }, { merchantAccount: excluido }, [], 0],
+      ['TERMINAL a la misma tarjeta: no entra, como siempre', { merchantAccount: excluido }, { merchantAccount: excluido }, ['v'], 0],
+    ])('comercio excluido · %s', async (_, fila, cobro, enElLibro, posted) => {
+      const r = await generar(fila, { originalPaymentId: 'v', originalMethod: 'CREDIT_CARD' }, [{ id: 'v', ...cobro }], enElLibro)
+      expect(r).toEqual({ posted, skipped: 1 - posted })
+    })
+
+    it('🔴 de una cadena de cambios manda la raíz, no el crédito devuelto', async () => {
+      const cobros = [{ id: 'credito' }, { id: 'raiz', merchantAccount: excluido }]
+      const processorData = { originalPaymentId: 'credito', rootPaymentId: 'raiz', originalMethod: 'CREDIT_CARD' }
+      expect(await generar({ method: PaymentMethod.OTHER }, processorData, cobros, ['credito'])).toEqual({ posted: 0, skipped: 1 })
+      expect(await generar({ method: PaymentMethod.OTHER }, processorData, cobros, ['raiz'])).toEqual({ posted: 1, skipped: 0 })
+    })
+
+    it('el efectivo sigue con su propio interruptor: encendido entra y apagado no, sin buscar su venta', async () => {
+      const processorData = { originalPaymentId: 'v', originalMethod: 'CASH' }
+      const cobro = [{ id: 'v', merchantAccount: excluido }]
+      expect(await generar({ method: PaymentMethod.CASH }, processorData, cobro)).toEqual({ posted: 1, skipped: 0 })
+      p.fiscalEmisor.findFirst.mockResolvedValue({ includeCashInAccounting: false })
+      expect(await generar({ method: PaymentMethod.CASH }, processorData, cobro, ['v'])).toEqual({ posted: 0, skipped: 1 })
+      expect(p.journalEntry.count).not.toHaveBeenCalled()
+    })
   })
 })
 
@@ -522,6 +585,22 @@ describe('R9 · reparto por tasa (aritmética movida de las pruebas de integraci
     lines.reduce((s, l) => s + l.debitCents, 0) === lines.reduce((s, l) => s + l.creditCents, 0)
   const ivaNeto = (lines: { ledgerAccountId: string; debitCents: number; creditCents: number }[]) =>
     (linea(lines, 'IVA_OUTPUT')?.creditCents ?? 0) - (linea(lines, 'IVA_OUTPUT')?.debitCents ?? 0)
+
+  it('🔴 comisión mayor que el importe (hz:42319dbd:D2, Codex r3 #1): ni la venta ni su devolución; sólo Mercado Pago recibe la diferencia', () => {
+    const items = [renglon(10, 0.16)]
+    const venta = fila({
+      id: 'v',
+      amount: new Prisma.Decimal(10),
+      feeAmount: new Prisma.Decimal(12.3),
+      order: { status: OrderStatus.COMPLETED, orderNumber: '1', items },
+    })
+    const vuelta = { ...devolucion('rv', 10, items), feeAmount: new Prisma.Decimal(-12.3) }
+    expect(buildSaleLines(venta, acct)).toBeNull()
+    expect(buildRefundLines(vuelta, acct)).toBeNull()
+    const { lines } = buildRefundLines(vuelta, acct, undefined, true)!
+    expect(cuadra(lines)).toBe(true)
+    expect(linea(lines, 'BANK_RECEIPT')).toMatchObject({ debitCents: 230, creditCents: 0 })
+  })
 
   it('REFUND con fiscalByRateCents: la póliza lleva ESE reparto (1379), no la mezcla de la orden (690)', () => {
     const fiscal = { '0.16': 1379 } // forma VIEJA, como la escribía el servidor antes del plan 4b

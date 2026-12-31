@@ -12,7 +12,7 @@ requiredPermissions:
 money: true
 deviceTested: 2026-12-30
 sourceRepo: avoqado-android
-sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
+sourceRef: 8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a
 keywords:
   - vender un paquete de clases
   - venderle un paquete a una alumna
@@ -51,10 +51,12 @@ Ese botón no cobra: sólo entrega las clases. Dice «Este botón no cobra: cobr
 - «Asigna un cliente»: falta elegir a quién se le entrega. Toca *Entendido* y agrega al cliente.
 - «Membresía en el carrito»: no se puede dividir el pago. Cobra el paquete por separado.
 - No ves los paquetes, o sale «Sin permiso para vender membresías»: tu puesto necesita ver y vender membresías, ver clientes y cobrar. Pídeselo a un gerente, y que revise que el paquete esté activo.
-- Sale «No hay productos» aunque el paquete ya existe y tienes permiso: pasa si ese aparato no muestra ningún otro producto. Escribe *persona* en este chat. No entregues las clases con *Vender paquete* en lugar de cobrar.
+- Sale «No hay productos» aunque el paquete ya existe y tienes permiso: pasaba antes de la versión 2.25.88 si ese aparato no muestra ningún otro producto. Actualiza la app. No entregues las clases con *Vender paquete* en lugar de cobrar.
 - «Ya compró el máximo»: el dueño puso un límite de compras por cliente.
 - «El cobro sí se hizo, pero el servidor no aceptó entregar el paquete. …»: no lo cobres otra vez. Queda en *Operaciones por revisar*; avísale a un encargado.
 
 ## Sin internet
 
-«Sin conexión con Avoqado: el cobro ya quedó y el paquete se entrega solo al volver.» No lo cobres ni lo vendas otra vez: espera a que regrese la red y revisa *Membresías*.
+Si abres la app sin internet y tu negocio sólo vende paquetes, *Todos los productos* dice «No se pudieron cargar los productos. Toca «Reintentar» cuando vuelva la conexión.» No se borró nada: al volver el internet los paquetes salen solos.
+
+Si se va mientras cobras: «Sin conexión con Avoqado: el cobro ya quedó y el paquete se entrega solo al volver.» No lo cobres ni lo vendas otra vez: espera a que regrese la red y revisa *Membresías*.

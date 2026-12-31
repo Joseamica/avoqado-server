@@ -63,11 +63,12 @@ async function assertProductsBelongToVenue(venueId: string, productIds: string[]
   const unicos = [...new Set(productIds)]
   const encontrados = await prisma.product.findMany({ where: { id: { in: unicos }, venueId }, select: { id: true } })
   if (encontrados.length !== unicos.length) {
-    const halladas = new Set(encontrados.map(p => p.id))
-    const faltante = unicos.find(id => !halladas.has(id))
-    throw new BadRequestError(`El producto ${faltante} no existe o no pertenece a esta sucursal.`)
+    throw new BadRequestError('Uno de los productos ya no existe o no pertenece a esta sucursal. Elige otro.')
   }
 }
+
+/** El nombre para el motivo del rechazo; el de un producto de otra sucursal no se dice. */
+const nombrePropio = (p: { venueId: string; name: string } | undefined, venueId: string) => (p?.venueId === venueId ? p.name : undefined)
 
 function gruposCreate(groups: NonNullable<CreatePromotionRequest['groups']>) {
   return groups.map((g, gi) => ({
@@ -155,8 +156,12 @@ export async function createPromotion(venueId: string, data: CreatePromotionRequ
   return toDto(created)
 }
 
-export async function updatePromotion(venueId: string, promotionId: string, data: UpdatePromotionRequest, staffId?: string) {
+export async function updatePromotion(venueId: string, promotionId: string, body: UpdatePromotionRequest, staffId?: string) {
+  const { seenUpdatedAt, ...data } = body
   const row = await findOwnedOrThrow(venueId, promotionId)
+  const cambio = () =>
+    new BadRequestError('Esta promoción cambió desde que la abriste. No se guardó nada: ciérrala y ábrela otra vez para ver cómo quedó.')
+  if (seenUpdatedAt && seenUpdatedAt.getTime() !== row.updatedAt.getTime()) throw cambio()
 
   if (data.groups) {
     await assertProductsBelongToVenue(
@@ -216,7 +221,7 @@ export async function updatePromotion(venueId: string, promotionId: string, data
     const productIds = resultingGroups.flatMap(g => g.options.map(o => o.productId))
     const productos = await prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, venueId: true, active: true },
+      select: { id: true, venueId: true, active: true, name: true },
     })
     const porId = new Map(productos.map(p => [p.id, p]))
 
@@ -231,6 +236,7 @@ export async function updatePromotion(venueId: string, promotionId: string, data
         maxSelect: g.maxSelect,
         options: g.options.map(o => ({
           productId: o.productId,
+          productName: nombrePropio(porId.get(o.productId), venueId),
           productVenueId: porId.get(o.productId)?.venueId ?? 'desconocido',
           productActive: porId.get(o.productId)?.active ?? false,
           quantity: o.quantity,
@@ -252,6 +258,13 @@ export async function updatePromotion(venueId: string, promotionId: string, data
   // siempre manda todo; parchar grupo por grupo invita a estados imposibles).
   // Lo ya vendido no se toca: OrderPromotion guarda snapshot. Lo cobrado sin internet que todavía no sube, tampoco: `guardarVersionEnTx`.
   const updated = await prisma.$transaction(async tx => {
+    // Sólo si sigue como se leyó y se validó: así ni dos personas a la vez ni una ventana vieja dejan en la caja algo sin revisar
+    // (hz:15ec4b14:D17, Codex r1 y r2). También la aparta para lo que sigue.
+    const apartada = await tx.promotion.updateMany({
+      where: { id: promotionId, venueId, updatedAt: row.updatedAt },
+      data: { updatedAt: new Date() },
+    })
+    if (apartada.count === 0) throw cambio()
     await guardarVersionEnTx(tx, venueId, promotionId)
     if (data.groups) {
       await tx.promotionGroup.deleteMany({ where: { promotionId } })
@@ -288,7 +301,7 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
   const productIds = row.groups.flatMap(g => g.options.map(o => o.productId))
   const productos = await prisma.product.findMany({
     where: { id: { in: productIds } },
-    select: { id: true, venueId: true, active: true },
+    select: { id: true, venueId: true, active: true, name: true },
   })
   const porId = new Map(productos.map(p => [p.id, p]))
 
@@ -303,6 +316,7 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
       maxSelect: g.maxSelect,
       options: g.options.map(o => ({
         productId: o.productId,
+        productName: nombrePropio(porId.get(o.productId), venueId),
         productVenueId: porId.get(o.productId)?.venueId ?? 'desconocido',
         productActive: porId.get(o.productId)?.active ?? false,
         quantity: o.quantity,
@@ -322,11 +336,11 @@ export async function publishPromotion(venueId: string, promotionId: string, sta
   // 🔴 CAS sobre el estado (audit 2026-08-14): entre validar y publicar, otra
   // sesión pudo archivarla — el where condicionado evita publicar una archivada.
   const updated = await prisma.promotion.updateMany({
-    where: { id: promotionId, venueId, status: 'DRAFT' },
+    where: { id: promotionId, venueId, status: 'DRAFT', updatedAt: row.updatedAt }, // y que nadie la haya editado: se validó otra cosa
     data: { status: 'PUBLISHED' },
   })
   if (updated.count === 0) {
-    throw new BadRequestError('La promoción cambió de estado mientras se validaba. Recarga e intenta de nuevo.')
+    throw new BadRequestError('Otra persona cambió la promoción mientras la publicabas. Recarga la página y revísala antes de publicarla.')
   }
   void logAction({ staffId, venueId, action: 'PROMOTION_PUBLISHED', entity: 'Promotion', entityId: promotionId, data: { name: row.name } })
   return getPromotionById(venueId, promotionId)

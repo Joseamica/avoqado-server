@@ -122,6 +122,8 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { altaSinCosto, edicionSinCosto, ordenEnviadaConCostos } from '../middlewares/costoQueNoSeVe.middleware'
+import { exigirVerCostos } from '../middlewares/ocultarCostos.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
 import { llaveDeAbrirCuenta } from '../lib/llavesDeMesa'
@@ -162,7 +164,7 @@ import {
 } from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
-import { checadaDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
+import { checadaDelPosSchema, checadasDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
@@ -1828,6 +1830,14 @@ router.delete(
  *                       format: date-time
  *                     isOnBreak:
  *                       type: boolean
+ *                     vigenteHasta:
+ *                       type: string
+ *                       format: date-time
+ *                       nullable: true
+ *                       description: Cuándo lo cerrará el sistema si nadie marca la salida; null si el negocio apagó la salida olvidada
+ *                 leidoEn:
+ *                   type: number
+ *                   description: Cuándo se leyó (microsegundos, reloj de la base); se compara con el `ahora` de `registrar`
  *       401:
  *         description: Invalid PIN
  */
@@ -1841,7 +1851,11 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
- *       es la misma checada (200 con `repetida: true`). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *       es la misma checada (200 con `repetida: true`). `yaTerminada: true` si es una entrada cuyo turno ya acabó, sea la primera vez o no.
+ *       Toda respuesta trae cómo quedó la persona en `ahora` (en un rechazo, `details.ahora`): `turno` (null si no está adentro; con `timeEntryId`, `clockInTime`, `llaveEntrada`,
+ *       `descanso` y `vigenteHasta`) y `leidoEn`. De dos respuestas, también la de `identify`, vale la de `leidoEn` mayor.
+ *       Un rechazo dice además a qué hora se tocó, con el reloj de aquí (`details.hora`).
+ *       La hora es la del toque; si no se puede saber, 422 y no se guarda.
  *     parameters:
  *       - name: venueId
  *         in: path
@@ -1855,14 +1869,16 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *             type: object
  *             required: [tipo, llave, firma, ocurrioAt]
  *             properties:
- *               tipo: { type: string, enum: [ENTRADA, SALIDA, FIN_DESCANSO] }
+ *               tipo: { type: string, enum: [ENTRADA, SALIDA, INICIO_DESCANSO, FIN_DESCANSO] }
  *               llave: { type: string, format: uuid }
  *               firma: { type: string }
  *               ocurrioAt: { type: string, format: date-time }
  *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
- *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
+ *               entradaDeAntes: { type: string, format: uuid, description: "En una SALIDA con `timeEntryId`: la llave de la entrada que tocó ahí justo antes. La salida es del último de los dos que empezó" }
+ *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave con que lo inició" }
+ *               sinEsperar: { type: boolean, description: "La app acepta `guardado: true` sin `timeEntryId`: el toque de descanso espera en el servidor a que suba su entrada" }
  *               nota: { type: string }
  *               checkInPhoto: { type: string, description: "JPEG en base64" }
  *     responses:
@@ -1870,11 +1886,44 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *       200: { description: Ya estaba registrada }
  *       403: { description: ATTENDANCE_DISABLED }
  *       404: { description: "ENTRADA_NO_ENCONTRADA o DESCANSO_NO_ENCONTRADO" }
- *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
+ *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA (`details.timeEntryId` dice de qué turno), SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
  *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO o SALIDA_ANTES_DE_ENTRADA" }
  */
 // Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.
 router.post('/venues/:venueId/time-clock/registrar', validateRequest(checadaDelPosSchema), timeEntryMobileController.registrar)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/time-clock/registrar-juntas:
+ *   post:
+ *     tags: [Mobile - Time Clock]
+ *     summary: Registra, en orden, lo que la caja tiene por subir de una persona
+ *     description: |
+ *       Cada una es el cuerpo de `registrar`, con su firma, y se guarda igual. La respuesta trae, en el mismo orden, `llave`, `status` y `cuerpo` como los
+ *       habría contestado `registrar`; el `ahora` de la última cuenta todo lo anterior. Si de una no se sabe cómo quedó, la lista termina antes de
+ *       ella: ésa y las que siguen se mandan otra vez.
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [checadas]
+ *             properties:
+ *               checadas: { type: array, minItems: 1, maxItems: 50, items: { type: object } }
+ *     responses:
+ *       200: { description: Qué pasó con cada una }
+ */
+router.post(
+  '/venues/:venueId/time-clock/registrar-juntas',
+  validateRequest(checadasDelPosSchema),
+  timeEntryMobileController.registrarJuntas,
+)
 
 /**
  * @openapi
@@ -2701,6 +2750,7 @@ router.post(
   // hz:310453f8:D14: antes del permiso, para que repetir un alta cuya respuesta se perdió no cree otra ni pida otro PIN.
   conClave,
   checkPermission('tpv-products:write'),
+  altaSinCosto(),
   productMobileController.createProduct,
 )
 
@@ -2712,6 +2762,7 @@ router.put(
   '/venues/:venueId/products/:productId',
   authenticateTokenMiddleware,
   checkPermission('menu:update'),
+  edicionSinCosto(),
   productMobileController.updateProduct,
 )
 
@@ -4512,6 +4563,7 @@ router.post(
   authenticateTokenMiddleware,
   checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
+  exigirVerCostos,
   purchaseOrderMobileController.createPurchaseOrder,
 )
 
@@ -4523,6 +4575,7 @@ router.get(
   '/venues/:venueId/purchase-orders/costos-sugeridos',
   authenticateTokenMiddleware,
   checkPermission('inventory:read'),
+  exigirVerCostos,
   purchaseOrderMobileController.getCostosSugeridos,
 )
 
@@ -4562,6 +4615,7 @@ router.put(
   checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
+  ordenEnviadaConCostos,
   purchaseOrderMobileController.updateStatus,
 )
 
@@ -4574,6 +4628,7 @@ router.post(
   authenticateTokenMiddleware,
   checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
+  exigirVerCostos,
   purchaseOrderMobileController.mandarPorCorreo,
 )
 

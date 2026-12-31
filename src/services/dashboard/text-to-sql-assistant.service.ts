@@ -23,7 +23,9 @@ import { SecurityResponseService, SecurityViolationType } from './security-respo
 import { tokenBudgetService, TokenQueryType } from './token-budget.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '@/services/access/access.service'
 import { esContacto } from '@/lib/contactoDelCliente'
+import { taparCostos } from '@/lib/costosOcultos'
 import { personaVeElContacto } from '@/services/customers/contactoOculto'
+import { NO_VE_COSTOS, personaVeLosCostos } from '@/services/inventory/verCostos'
 import { CreateProductSchema } from '@/schemas/dashboard/menu.schema'
 import * as productService from './product.dashboard.service'
 import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
@@ -1346,6 +1348,13 @@ The user wants to see a chart visualization. To generate meaningful charts:
         throw new Error('Tu puesto no puede ver el teléfono ni el correo de los clientes')
       }
 
+      // Lo mismo con «Ver costos y márgenes»: ni se piden, ni se filtra ni se ordena por ellos. Una orden de compra es puro precio de compra.
+      const sinCostos = !(await personaVeLosCostos(userId, venueId))
+      const sinTextos = sqlQuery.replace(/'(?:[^']|'')*'/g, "''") // «costillas» entre comillas es un producto, no una columna
+      if (sinCostos && /cost|profit|margin|markup|remainingValue|PurchaseOrder|SupplierPricing|PricingPolicy/i.test(sinTextos)) {
+        throw new Error(NO_VE_COSTOS)
+      }
+
       const uuidRegex = /'([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})'/gi
       let uuidMatch: RegExpExecArray | null
       const normalizedVenueId = venueId.toLowerCase()
@@ -1494,6 +1503,8 @@ The user wants to see a chart visualization. To generate meaningful charts:
           Object.fromEntries(Object.entries(fila).map(([k, v]) => [k, typeof v === 'string' && esContacto(v) ? '(oculto)' : v])),
         )
       }
+
+      if (sinCostos) result = taparCostos(result, '') // `SELECT *` los trae sin nombrarlos
 
       // Layer 3: Semantic Validation (WARNINGS ONLY - not blocking)
       let semanticWarnings: string[] = []
@@ -2860,6 +2871,10 @@ Ejemplos de respuestas CORRECTAS:
             }
 
             case 'profitAnalysis': {
+              if (!(await personaVeLosCostos(query.userId, query.venueId))) {
+                naturalResponse = NO_VE_COSTOS
+                break
+              }
               // Requires date range for period comparison
               const profitData = await SharedQueryService.getProfitAnalysis(query.venueId, intentClassification.dateRange!, 5)
               const formattedRevenue = new Intl.NumberFormat('es-MX', {

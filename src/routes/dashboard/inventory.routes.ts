@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkTodosLosPermisos } from '../../middlewares/permissionFlag.middleware'
+import { exigirVerCostos } from '../../middlewares/ocultarCostos.middleware'
+import { altaConPiezasSinCosto, edicionSinCosto, entradaConCosto, insumoSinCosto } from '../../middlewares/costoQueNoSeVe.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
 import { venueHasFeatureAccess } from '../../services/access/basePlan.service'
 import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
@@ -125,6 +127,53 @@ import { MandarCorreoDeLaOrdenSchema } from '../../schemas/mobile/purchaseOrder.
 const router = Router({ mergeParams: true })
 
 // ===========================================
+// «VER COSTOS Y MÁRGENES» (hz:e255fb63:D1): lo que sin esa casilla contesta 403
+// ===========================================
+// Mover cantidades (recibir una orden, contar, merma, producir, traspasar) no la pide. Lo demás del inventario contesta sin los importes: los
+// tapa la salida (`ocultarCostos`), y un costo escrito a mano lo detiene `costoQueNoSeVe`.
+/** Sólo es dinero: sin los importes no queda nada que enseñar. */
+const SOLO_DINERO = [
+  '/pricing-analysis',
+  '/profitability',
+  '/products/:productId/calculate-price',
+  '/products/:productId/apply-suggested-price',
+  '/products/:productId/market-benchmark',
+  '/market-benchmark/bulk',
+  '/raw-materials/:rawMaterialId/supplier-pricing',
+  '/raw-materials/:rawMaterialId/supplier-recommendations',
+  '/raw-materials/:rawMaterialId/preview-cost-change',
+  '/raw-materials/:rawMaterialId/trigger-cost-recalculation',
+  '/suppliers/:supplierId/performance',
+  '/suppliers/:supplierId/pricing',
+  '/supplier-invoices',
+  '/purchase-invoices',
+  '/purchase-orders/:purchaseOrderId/invoices',
+  '/purchase-orders/:purchaseOrderId/fees',
+  '/purchase-orders/:purchaseOrderId/pdf', // el pedido con sus precios, como se le manda al proveedor
+  '/reports/profitability',
+  '/reports/cost-variance',
+  '/reports/valuation',
+  '/stale-recipes',
+  '/recalculate-stale-recipes',
+  '/recalculate-all-recipes',
+  '/recipe-cost-variances',
+  '/auto-reorder',
+]
+/** Pone un precio de compra, o se lo manda al proveedor. */
+const PONE_UN_PRECIO = [
+  '/raw-materials',
+  '/purchase-orders',
+  '/purchase-orders/:purchaseOrderId/approve',
+  '/purchase-orders/:purchaseOrderId/email',
+  '/purchase-orders/:purchaseOrderId/confirm-auto-reorder',
+  '/purchase-orders/:purchaseOrderId/resend-auto-reorder-email',
+  '/products/:productId/pricing-policy',
+  '/products/:productId/wizard/step3-simple',
+]
+router.use(SOLO_DINERO, exigirVerCostos)
+router.post(PONE_UN_PRECIO, exigirVerCostos)
+
+// ===========================================
 // ALTA DE PRODUCTO POR EL ASISTENTE — antes del candado general, a propósito (D8, 16-nov-2026)
 // ===========================================
 // «Nuevo producto» y «Crear servicio» del DASHBOARD guardan SIEMPRE por aquí, también sin inventario. Con el candado
@@ -149,12 +198,15 @@ const permisoEfectivoSiLlevaInventario: RequestHandler = (req, res, next) =>
 // Codex r5 #1 de na1d52b5: donde el alta por el asistente era 403 (negocio SIN inventario Premium), ahora pasa; ahí pide también el
 // permiso del alta normal (`menu:create`), para no ampliar lo que puede un rol personalizado con sólo `inventory:update`. Con inventario
 // Premium (o exento, demo o superadmin) queda como siempre, con `inventory:update`: Recetas da de alta así (Codex r3 #4).
+// Quien entró sin `inventory:update` (abajo) entró por `menu:create`: a esa persona se le pide siempre, con el filtro de marca blanca.
 const permisoDelAltaSinPremium: RequestHandler = async (req, res, next) => {
   try {
     const conPremium =
       (await requestIsSuperAdmin((req as any).authContext)) || (await venueHasFeatureAccess(req.params.venueId, 'INVENTORY_TRACKING'))
     // Con el filtro de marca blanca: Menú apagado no da de alta, aunque el rol tenga `menu:create` (Codex r11 #1).
-    return conPremium ? next() : verifyAccess({ permission: 'menu:create', featureCode: 'AVOQADO_MENU' })(req, res, next)
+    return conPremium && !(req as any).altaSinPermisoDeInventario
+      ? next()
+      : verifyAccess({ permission: 'menu:create', featureCode: 'AVOQADO_MENU' })(req, res, next)
   } catch (error) {
     next(error)
   }
@@ -170,7 +222,16 @@ const permisoDelAltaSinPremium: RequestHandler = async (req, res, next) => {
 router.post(
   '/wizard/complete',
   // El permiso de siempre (`inventory:update`) y, sin inventario Premium, también el del alta normal (`menu:create`, Codex r5 #1).
-  checkPermission('inventory:update'),
+  // Si falta `inventory:update` y el alta NO lleva inventario (un producto suelto, un servicio o una clase con su cupo), basta
+  // `menu:create`, que es dar de alta (hz:nube0000:na678329). Lee el cuerpo sin validar: `permisoEfectivoSiLlevaInventario` lo vuelve a
+  // mirar ya validado.
+  checkPermission('inventory:update', {
+    otroPermiso: {
+      permiso: 'menu:create',
+      basta: async req => ((req as any).altaSinPermisoDeInventario = !productoLlevaInventario(req.body?.inventory)),
+    },
+  }),
+  altaConPiezasSinCosto,
   validateRequest(CreateProductWithInventorySchema),
   candadoSiPidePremium,
   permisoDelAltaSinPremium,
@@ -248,6 +309,7 @@ router.post(
   '/products/:productId/adjust-stock',
   candadoDelAjusteDePiezas,
   checkPermission('inventory:adjust'), // same reasoning as the raw-material route below
+  entradaConCosto,
   validateRequest(AdjustProductInventoryStockSchema),
   conClave,
   productInventoryController.adjustInventoryStockHandler,
@@ -408,6 +470,7 @@ router.post(
 router.put(
   '/raw-materials/:rawMaterialId',
   checkPermission('inventory:update'),
+  insumoSinCosto,
   validateRequest(UpdateRawMaterialSchema),
   rawMaterialController.updateRawMaterial,
 )
@@ -806,6 +869,7 @@ router.post(
  */
 router.put(
   '/products/:productId/pricing-policy',
+  exigirVerCostos,
   checkPermission('inventory:update'),
   validateRequest(UpdatePricingPolicySchema),
   pricingController.updatePricingPolicy,
@@ -1089,6 +1153,7 @@ router.post(
  */
 router.put(
   '/purchase-orders/:purchaseOrderId',
+  exigirVerCostos,
   checkPermission('inventory:update'),
   validateRequest(UpdatePurchaseOrderSchema),
   purchaseOrderController.updatePurchaseOrder,
@@ -1682,6 +1747,7 @@ router.put(
     ['menu:update', 'inventory:update'],
     'Tu puesto no puede cambiar este producto con su inventario. Pídeselo a un administrador.',
   ),
+  edicionSinCosto(body => ({ campos: body?.product, metodo: body?.inventory?.method })),
   validateRequest(EditProductWithInventorySchema),
   productWizardController.editProductWithInventory,
 )
@@ -1732,6 +1798,7 @@ router.get('/products/:productId/inventory-method', checkPermission('inventory:r
 router.put(
   '/products/:productId/inventory-method',
   checkPermission('inventory:update'),
+  edicionSinCosto(),
   validateRequest(SetProductInventoryMethodSchema),
   productWizardController.setProductInventoryMethod,
 )
@@ -1747,6 +1814,7 @@ router.put(
 router.post(
   '/products/:productId/switch-inventory-method',
   checkPermission('inventory:update'),
+  edicionSinCosto(),
   validateRequest(SetProductInventoryMethodSchema), // Requires inventoryMethod in body (QUANTITY or RECIPE)
   productWizardController.switchInventoryMethod,
 )

@@ -15,11 +15,10 @@
 import { OrderStatus, PaymentType, Prisma, TransactionStatus, type PaymentMethod } from '@prisma/client'
 import { ValidationError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
+import { interruptorDeLibros, selectInterruptorDeLibros } from './fiscalScope'
 import { abrirLibro, type Libro, type MovimientoDelLibro, type ParteDelLibro } from './libroDeLaOrden'
 import { mezclaDeLaOrden, type CuentaDeMezcla, type RenglonDeMezcla } from './mezclaDeOrden'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
-import { esDevolucionASaldoAFavor } from './fiscalScope'
-import { sqlNoEsDelMedioSaldoAFavor } from '../storeCredit/saldoAFavorEnLectores'
 
 export const PAGINA_DE_LIBROS = 1000
 /** Fallo del controlador (ronda 6): lo más que puede tener un periodo; con una de más, REPORT_TOO_LARGE («elige un rango más corto»). */
@@ -169,15 +168,15 @@ export const sqlDelConteo = (venueId: string, orderIds: string[], hasta: Date) =
  * `amount` y `serviceChargeCents` (números), en su orden. Un campo de otro tipo llega como null, que el libro trata igual que hoy.
  * Saldo a favor (spec 2026-10-30 §5.3): `incluirOrigen` es el interruptor `includeInAccounting` del comercio del cobro de ORIGEN (la
  * raíz de la cadena o el cobro devuelto, `sqlOrigenEconomico`); la devolución a saldo no lleva comercio y su alcance es el de ese cobro.
- * No viaja en el processorData: el cargador lo usa sólo para esas devoluciones, así que sólo para ellas se calcula (minor 13 de S10: un
- * CASE por el medio de la fila, el mismo predicado de las vistas de dinero; las demás reciben NULL sin la subconsulta).
+ * Desde hz:42319dbd:D4, igual con cualquier devolución cuya fila no dice de qué comercio es (la de una liga de pago). No viaja en el
+ * processorData y sólo se calcula para ésas (minor 13 de S10; las demás reciben NULL sin la subconsulta).
  */
 export const sqlDeLasDevoluciones = (venueId: string, ids: string[]) => Prisma.sql`
   SELECT p.id,
-    CASE WHEN ${sqlNoEsDelMedioSaldoAFavor('p')} THEN NULL ELSE (SELECT coalesce(mfc."includeInAccounting", efc."includeInAccounting")
+    CASE WHEN p."merchantAccountId" IS NULL AND p."ecommerceMerchantId" IS NULL THEN (SELECT coalesce(mfc."includeInAccounting", efc."includeInAccounting")
       FROM "Payment" origen
-      LEFT JOIN "MerchantFiscalConfig" mfc ON mfc."merchantAccountId" = origen."merchantAccountId"
-      LEFT JOIN "MerchantFiscalConfig" efc ON efc."ecommerceMerchantId" = origen."ecommerceMerchantId"
+      LEFT JOIN "MerchantFiscalConfig" mfc ON mfc."venueId" = origen."venueId" AND mfc."merchantAccountId" = origen."merchantAccountId"
+      LEFT JOIN "MerchantFiscalConfig" efc ON efc."venueId" = origen."venueId" AND efc."ecommerceMerchantId" = origen."ecommerceMerchantId"
       WHERE origen.id = COALESCE(p."processorData" ->> 'rootPaymentId', p."processorData" ->> 'originalPaymentId')
         AND origen."venueId" = p."venueId") END AS "incluirOrigen",
     CASE WHEN jsonb_typeof(p."processorData" -> 'provenance') = 'string' THEN left(p."processorData" ->> 'provenance', 64) END AS provenance,
@@ -308,8 +307,7 @@ async function recorrerMovimientos(
         method: true,
         tenderType: { select: { systemKind: true } },
         // Toggle por-merchant: excluir un merchant de los libros fiscales (no del gerencial).
-        merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-        ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+        ...selectInterruptorDeLibros(p.venueId),
       },
     })
     lectura.consultas += 1
@@ -325,8 +323,6 @@ async function recorrerMovimientos(
     const incluirOrigenDe = new Map(campos.map(c => [c.id, c.incluirOrigen as boolean | null | undefined]))
     for (const m of pagina) {
       if (m.type === PaymentType.TEST) continue // los cobros de prueba no son dinero
-      // Saldo a favor: la fila no lleva comercio; su alcance es el del cobro de origen (el original o la raíz de la cadena).
-      const aSaldo = esDevolucionASaldoAFavor({ type: m.type, tenderSystemKind: m.tenderType?.systemKind })
       const mov: MovimientoLeido = {
         id: m.id,
         orderId: m.orderId,
@@ -337,9 +333,8 @@ async function recorrerMovimientos(
         method: m.method,
         ...(m.tenderType?.systemKind ? { tenderSystemKind: m.tenderType.systemKind } : {}),
         processorData: processorDataDe.get(m.id),
-        incluirEnContabilidad: aSaldo
-          ? incluirOrigenDe.get(m.id)
-          : (m.merchantAccount?.fiscalConfig?.includeInAccounting ?? m.ecommerceMerchant?.fiscalConfig?.includeInAccounting),
+        // Una devolución sin comercio (a saldo a favor, de una liga de pago) sigue a su venta: el cobro original o la raíz de la cadena.
+        incluirEnContabilidad: interruptorDeLibros(m) ?? incluirOrigenDe.get(m.id),
       }
       alMovimiento(mov, libros.get(m.orderId)!.registrar(mov))
     }

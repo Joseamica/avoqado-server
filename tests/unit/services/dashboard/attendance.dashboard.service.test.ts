@@ -60,10 +60,10 @@ describe('getVenueTimeEntries — foto de entrada para ver', () => {
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
     ;(prismaMock.$transaction as jest.Mock).mockResolvedValue([
       [
-        { id: 'te-1', checkInPhotoUrl: `private/dev/attendance/${VENUE_ID}/s1/1_entrada.jpg` },
-        { id: 'te-2', checkInPhotoUrl: 'https://firebasestorage.googleapis.com/a.jpg' },
-        { id: 'te-3', checkInPhotoUrl: null },
-        { id: 'te-4', checkInPhotoUrl: 'private/dev/staff/venue-otro/s9/ine.jpg' },
+        { id: 'te-1', breaks: [], checkInPhotoUrl: `private/dev/attendance/${VENUE_ID}/s1/1_entrada.jpg` },
+        { id: 'te-2', breaks: [], checkInPhotoUrl: 'https://firebasestorage.googleapis.com/a.jpg' },
+        { id: 'te-3', breaks: [], checkInPhotoUrl: null },
+        { id: 'te-4', breaks: [], checkInPhotoUrl: 'private/dev/staff/venue-otro/s9/ine.jpg' },
       ],
       4,
     ])

@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
-import { generateAccessToken, generateRefreshToken, firmarAutorTpv, verifyToken, StaffRole } from '../../security'
+import { generateAccessToken, generateRefreshToken, firmarAutorTpv, firmarChecador, verifyToken, StaffRole } from '../../security'
 import { v4 as uuidv4 } from 'uuid'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import { logAction } from '../dashboard/activity-log.service'
@@ -219,6 +219,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     tokenType: 'Bearer',
     // hz:14c40593:D7: la terminal la guarda en cada operación de Mesas sin red; dice quién la hizo aunque la suba otra persona.
     firmaDeAutor: firmarAutorTpv({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, terminalSerialNumber: serialNumber }),
+    // hz:47a60776:D2: con ella sube lo que la persona checó en esta terminal, con o sin internet (`time-clock/registrar`), sin volver a pedir su PIN.
+    firmaChecador: firmarChecador({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, deviceUid: serialNumber, origen: 'PAX' }),
 
     // Metadata
     correlationId,

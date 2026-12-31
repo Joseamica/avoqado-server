@@ -12,7 +12,7 @@ import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
 import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/permisosSinPrender'
-import { PERMISOS_SIN_PRENDER } from '@/lib/permissions'
+import { CON_CONTACTO, CON_COSTOS, PERMISOS_SIN_PRENDER } from '@/lib/permissions'
 import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
 import { efectivosDeFila, filaConcede, listaTrasCambios, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
@@ -97,7 +97,7 @@ describe('la fila `fabricaConContacto`', () => {
   it('concede la fábrica de HOY más el permiso; no lee la lista guardada', () => {
     expect(SELECT_FILA_DE_ROL).toMatchObject({ fabricaConContacto: true })
     for (const role of [WAITER, CASHIER, StaffRole.KITCHEN]) {
-      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...PERMISOS_SIN_PRENDER])
+      expect(efectivosDeFila(role, deFabrica())).toEqual([...permisosDeFabrica(role), ...CON_CONTACTO])
       expect(filaConcede(role, deFabrica(), PERMISO_VER_CONTACTO)).toBe(true)
       expect(filaConcede(role, null, PERMISO_VER_CONTACTO)).toBe(false)
     }
@@ -169,6 +169,7 @@ it('🔴 apagada no es un permiso conocido: abrir `customers:*` no lo guarda y e
   expect(deC).toEqual({ lista: ['customers:read', PERMISO_VER_CONTACTO] })
 })
 
-it('la lista escrita en permissions.ts son justo esos dos permisos', () => {
-  expect(PERMISOS_SIN_PRENDER).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
+it('la lista de permissions.ts son esos dos y el de costos, cada uno con su marca', () => {
+  expect(CON_CONTACTO).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
+  expect(PERMISOS_SIN_PRENDER).toEqual([...CON_CONTACTO, ...CON_COSTOS])
 })

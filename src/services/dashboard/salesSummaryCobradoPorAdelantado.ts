@@ -19,7 +19,10 @@
  *
  * El tercero sí tiene cuenta y cobros: los abonos de un encargo antes de su venta (`encargosDelPeriodo`).
  */
-import { sqlAdelantado, sqlCuentaQueEsVenta, sqlLoQueCobraLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
+import { sqlAdelantado, sqlCuentaQueEsVenta, sqlLoQueCobraLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
+import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
 import { utcTs, utcTsParam } from '@/utils/sqlDates'
@@ -127,24 +130,27 @@ export async function encargosDelPeriodo(
     SELECT f."venueId",
            SUM(f.venta) AS ventas,
            COUNT(f.venta) AS numero,
-           SUM(-f.movido - f.reabierto - f."propinaReabierta") FILTER (WHERE f.que = 'REEMBOLSO') AS "devueltoDeVentas",
-           COUNT(*) FILTER (WHERE f.que = 'REEMBOLSO' AND f.reabierto <= 0) AS "devolucionesDeVentas",
+           SUM(f.devuelto) FILTER (WHERE f.que = 'REEMBOLSO') AS "devueltoDeVentas",
+           COUNT(*) FILTER (WHERE f.que = 'REEMBOLSO' AND f.reabierto <= 0 AND f.devuelto > 0) AS "devolucionesDeVentas",
            SUM(f.movido) FILTER (WHERE f.que IN ('ABONO', 'ABONO DEVUELTO')) AS abonos,
            COUNT(*) FILTER (WHERE f.que = 'ABONO') AS "abonosNumero",
            SUM(-f.movido) FILTER (WHERE f.que = 'ABONO DEVUELTO') AS "abonosDevueltos"
     FROM (
-      SELECT o."venueId", ${sqlLoQueCobraLaCuenta('o')} AS venta, NULL AS que, NULL::numeric AS movido, NULL::numeric AS reabierto,
-             NULL::numeric AS "propinaReabierta"
+      SELECT o."venueId", ${sqlLoQueCobraLaCuenta('o')} AS venta, NULL AS que, NULL::numeric AS movido, NULL::numeric AS devuelto,
+             NULL::numeric AS reabierto
       FROM "Order" o
       WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('o')} AND ${sqlCuentaQueEsVenta('o')}
       UNION ALL
       SELECT o."venueId", NULL,
-             CASE WHEN NOT ${sqlAdelantado('p', 'o', zona)} THEN (CASE WHEN p.type = 'REFUND' THEN 'REEMBOLSO' END)
-                  WHEN p.status = 'COMPLETED' THEN (CASE WHEN p.type = 'REFUND' THEN 'ABONO DEVUELTO' ELSE 'ABONO' END) END,
-             p.amount + p."tipAmount", COALESCE(p."reopenedAmount", 0), COALESCE(p."reopenedTipAmount", 0)
+             CASE WHEN ${sqlAdelantado('p', 'o', zona)} THEN (CASE WHEN p.type = 'REFUND' THEN 'ABONO DEVUELTO' ELSE 'ABONO' END)
+                  WHEN p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+                    AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql} THEN 'REEMBOLSO' END,
+             p.amount + p."tipAmount",
+             ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')},
+             COALESCE(p."reopenedAmount", 0)
       FROM "Order" o
       JOIN "Payment" p ON p."orderId" = o.id
-      WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('p')}
+      WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('p')} AND p.status = 'COMPLETED'
     ) f
     GROUP BY 1
   `,

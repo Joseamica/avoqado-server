@@ -33,7 +33,7 @@ const payment = (amount: number, kind: string | null, method = 'OTHER', origin =
 })
 beforeEach(() => {
   jest.clearAllMocks()
-  db.fiscalEmisor.findMany.mockResolvedValue([{ ...emisor, merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }] }])
+  db.fiscalEmisor.findMany.mockResolvedValue([{ ...emisor, autofacturaSinComercio: true, merchantConfigs: [{ id: 'c1' }] }])
   db.order.findUnique.mockResolvedValue({
     venueId: emisor.venueId,
     venue: { slug: 'ropa', type: 'CLOTHING' },
@@ -80,7 +80,9 @@ describe('issuer through the credit root', () => {
     db.merchantFiscalConfig.findUnique.mockResolvedValue({ fiscalEmisor: emisor, facturacionEnabled: true, autofacturaEnabled: true })
     expect((await loadOrderForCfdiFromDb('ccccccccccccccccccccccccc'))?.emisor.id).toBe(emisor.id)
     expect(db.merchantFiscalConfig.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { merchantAccountId: 'cdddddddddddddddddddddddd' } }),
+      expect.objectContaining({
+        where: { venueId_merchantAccountId: { venueId: o.venueId, merchantAccountId: 'cdddddddddddddddddddddddd' } },
+      }),
     )
   })
 })

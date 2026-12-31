@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.17.1
 sourceRepo: avoqado-android
-sourceRef: ce46af89031a7110f370ab77d40221d180e017e4
+sourceRef: 8ec11cc7cf0b9a1be80feb3034c6b059c5838b2e
 keywords:
   - crear cupón en la tablet
   - crear descuento en la tablet
@@ -21,6 +21,7 @@ keywords:
   - no me sale eliminar descuento
   - no aparece el botón más en descuentos
   - no me deja elegir artículo en el descuento
+  - no me deja guardar un descuento de todos los productos
   - no puedo elegir el descuento del cupón
   - no veo la lista de descuentos
   - que el descuento se ponga solo en la caja
@@ -44,6 +45,7 @@ keywords:
 
 - El descuento de un cupón no se cambia: para usar otro, crea un cupón nuevo.
 - Si sale «No se pudo guardar», lee el aviso, toca *Entendido* y corrige el dato.
+- Si *Guardar* no se deja tocar al cambiar un descuento de todos los productos, actualiza a la 2.25.88 o más. No le elijas uno para poder guardar: quedaría sólo en ése.
 - Que un descuento se ponga solo en la caja se prende en el panel, no aquí: *Promociones* › *Descuentos*, casilla *Caja*. Si al guardarlo, o al hacerle un cupón, el aviso dice «Quita «Caja»…», apaga antes esa casilla en el panel.
 - Si no ves *+*, *Editar* o *Eliminar*, o no ves la sección *Descuentos* o *Cupones*, tu puesto no tiene ese permiso: lo da quien administra el negocio en *Roles y permisos* del panel (desde la 2.25.67; en versiones anteriores los botones salen y al guardar aparece un aviso de permiso).
 - Desde la 2.25.68, si tu puesto no puede ver el menú, en un descuento *Producto* y *Categoría* salen apagados con «Tu puesto no puede ver el menú: este descuento sólo puede ser para toda la cuenta.». Elige *Cuenta* (en versiones anteriores, *Orden*; si *Crear* sigue apagado, falta elegirla) o pide el permiso de ver el menú en *Roles y permisos*. Al editar uno de productos o categorías se quedan los que tiene aunque no los puedas cambiar; si sólo cambias el nombre, se queda el alcance que le puso el dueño.

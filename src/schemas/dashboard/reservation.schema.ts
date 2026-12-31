@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
 import { pesosPositivos } from '../common/giftCard.common.schema'
 import { rejectBodyCustomerId } from '../common/publicIdentity.schema'
+import { nocheEncimada } from '@/services/reservation/ratoAbierto'
 import { esFechaHoraValida, esHoraSinZona, fechaHoraDelNegocio } from '@/utils/fechaHoraDelNegocio'
 
 // ==========================================
@@ -73,18 +74,12 @@ export const weeklyScheduleSchema = z
   .superRefine((semana, ctx) => {
     DIAS_DE_LA_SEMANA.forEach(([dia, nombre], i) => {
       const [siguiente, nombreSiguiente] = DIAS_DE_LA_SEMANA[(i + 1) % 7]
-      if (!semana[dia].enabled) return
-      semana[dia].ranges.forEach((noche, n) => {
-        if (noche.close >= noche.open) return
-        const delMismoDia = semana[dia].ranges.find((otro, j) => j !== n && (otro.close > noche.open || otro.close < otro.open))
-        const delSiguiente = semana[siguiente].enabled ? semana[siguiente].ranges.find(otro => otro.open < noche.close) : undefined
-        const encimado = delMismoDia ?? delSiguiente
-        if (!encimado) return
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [dia, 'ranges', n],
-          message: `El horario del ${nombre} cierra a las ${noche.close} del ${nombreSiguiente} y se encima con el turno del ${delMismoDia ? nombre : nombreSiguiente} de las ${encimado.open}`,
-        })
+      const encimada = nocheEncimada(semana[dia], semana[siguiente])
+      if (!encimada) return
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [dia, 'ranges', encimada.n],
+        message: `El horario del ${nombre} cierra a las ${encimada.cierra} del ${nombreSiguiente} y se encima con el turno del ${encimada.delMismoDia ? nombre : nombreSiguiente} de las ${encimada.abre}`,
       })
     })
   })
@@ -99,6 +94,19 @@ export const localDateStringSchema = z
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
   }, 'Fecha inválida')
+
+// hz:nube0000:na2e9b25: el horario de una sola fecha, o de `from` a `to`.
+const deFechaAFecha = z.object({ from: localDateStringSchema, to: localDateStringSchema.optional() })
+/** La `outside.version` que vio quien confirma: si ya cambió, 409 `OUTSIDE_CHANGED` y no se guarda. */
+const loQueVio = { version: z.string().max(64).optional() }
+export const removeSpecialDatesQuerySchema = deFechaAFecha.extend(loQueVio)
+export const specialDatesBodySchema = deFechaAFecha.extend(dayScheduleSchema.shape).extend(loQueVio)
+/** Con `remove`, lo que pasaría al quitarlas: ese día vuelve a su horario de la semana. */
+export const specialDatesPreviewBodySchema = deFechaAFecha.extend({
+  remove: z.boolean().optional(),
+  enabled: dayScheduleSchema.shape.enabled.default(false),
+  ranges: dayScheduleSchema.shape.ranges.default([]),
+})
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -165,7 +173,12 @@ export const replaceProductStaffBodySchema = z.object(
         required_error: 'Los profesionistas son requeridos',
         invalid_type_error: 'Los profesionistas deben ser una lista',
       })
-      .max(100, 'Máximo 100 profesionistas'),
+      .max(500, 'Máximo 500 profesionistas'),
+    /** La lista que se veía al guardar: si ya cambió, no se pisa. Opcional: los paneles de antes no la mandan. */
+    expectedStaffVenueIds: z
+      .array(staffVenueIdSchema, { invalid_type_error: 'Los profesionistas deben ser una lista' })
+      .max(500, 'Máximo 500 profesionistas')
+      .optional(),
   },
   {
     required_error: 'La configuración de profesionistas es requerida',
@@ -405,6 +418,10 @@ export const updateReservationBodySchema = z
     tableId: z.string().optional().nullable(),
     productId: z.string().optional().nullable(),
     assignedStaffId: z.string().optional().nullable(),
+    // hz:15ec4b14:D14: la hora, la persona y los servicios que enseñaba la pantalla de quien asigna. Opcionales: las apps no los mandan.
+    expectedStartsAt: z.coerce.date().optional(),
+    expectedStaffId: z.string().optional().nullable(),
+    expectedProductIds: z.array(z.string()).max(20).optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
     specialRequests: z.string().max(2000).optional().nullable(),
     internalNotes: z.string().max(2000).optional().nullable(),
@@ -467,6 +484,11 @@ export const rescheduleClassBodySchema = z.object({
   expectedStartsAt: horaDeLaClaseVista,
   changeKey: llaveDelCambio,
 })
+
+const lugares = z.array(z.string().min(1)).max(100)
+
+// hz:02940462:D1: otro lugar en la MISMA clase. `previousSpotIds`: los que enseñaba la pantalla; si alguien ya los cambió, 409 y no se guarda.
+export const changeSpotsBodySchema = z.object({ spotIds: lugares.min(1, 'Elige el lugar nuevo'), previousSpotIds: lugares })
 
 export const rescheduleBodySchema = z
   .object({
@@ -641,6 +663,7 @@ export const updateReservationSettingsBodySchema = z
     waitlistMaxSize: z.number().int().min(1).max(5000).optional(),
     waitlistPriorityMode: waitlistPriorityModeSchema.optional(),
     waitlistNotifyWindow: z.number().int().min(1).max(1440).optional(),
+    calendarInPos: z.boolean({ invalid_type_error: '«Calendario en la caja» debe ser true o false' }).optional(),
     publicBookingEnabled: z.boolean().optional(),
     showStaffPicker: z.boolean().optional(),
     requirePhone: z.boolean().optional(),

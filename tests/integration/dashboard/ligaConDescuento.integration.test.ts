@@ -9,6 +9,8 @@
  *   --runTestsByPath tests/integration/dashboard/ligaConDescuento.integration.test.ts --ci
  */
 import { Prisma } from '@prisma/client'
+import { subMonths } from 'date-fns'
+import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
 import {
@@ -20,7 +22,13 @@ import {
 } from '@/services/dashboard/paymentLink.service'
 import { ticketTotalsDelSnapshot } from '@/services/shared/ticketTotals'
 import { loadDepositCandidates } from '@/services/dashboard/bankReconciliation.service'
-import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { issueRefund, type AbonarSaldoAFavor } from '@/services/dashboard/refund.dashboard.service'
+import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
+import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
+import { seedDefaultMappings } from '@/services/fiscal/accountMapping.service'
+import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
+import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
+import { seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import logger from '@/config/logger'
@@ -83,7 +91,13 @@ beforeEach(async () => {
     data: { venueId: m.venueId, rfc: 'EKU9003173C9', legalName: 'ESCUELA KEMPER URGATE', regimenFiscal: '601', lugarExpedicion: '06000' },
   })
   await prisma.merchantFiscalConfig.create({
-    data: { ecommerceMerchantId: canal.id, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
+    data: {
+      venueId: m.venueId,
+      ecommerceMerchantId: canal.id,
+      fiscalEmisorId: emisor.id,
+      facturacionEnabled: true,
+      autofacturaEnabled: true,
+    },
   })
   const emailCliente = `${m.key}-cliente@example.test`
   const cliente = await prisma.customer.create({ data: { venueId: m.venueId, email: emailCliente, firstName: 'Clienta', active: true } })
@@ -100,8 +114,17 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   if (m?.venueId) {
+    await prisma.journalEntry.deleteMany({ where: { venueId: m.venueId } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId: m.orgId } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId: m.orgId } })
     await prisma.merchantFiscalConfig.deleteMany({ where: { fiscalEmisor: { venueId: m.venueId } } })
     await prisma.fiscalEmisor.deleteMany({ where: { venueId: m.venueId } })
+    // El sobre del saldo a favor: su libreta sólo se escribe.
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+      await tx.giftCardActivity.deleteMany({ where: { venueId: m.venueId } })
+      await tx.giftCard.deleteMany({ where: { venueId: m.venueId } })
+    })
   }
   await borrarMundoComisiones(m)
 })
@@ -470,5 +493,201 @@ describe('el neto del cobro de una liga lleva la propina', () => {
     const comisionCents = camino === 'blumon' ? 0 : 1160
     const { orden } = await ligaPagada(camino, { productos: false, descuento: false, propina: 0, comisionCents })
     expect(orden.payments.map(p => txt(p.netAmount))).toEqual([txt(new Prisma.Decimal(100000 - comisionCents).div(100))])
+  })
+})
+
+/** hz:42319dbd:D2: Mercado Pago le regresa al negocio la comisión de Avoqado en proporción a lo que se devuelve; se anota con la devolución. */
+describe('anotar la devolución de un cobro de Mercado Pago lleva la comisión que regresa', () => {
+  const pagada = async (camino: Camino, comisionCents = 1218) =>
+    (await ligaPagada(camino, { productos: false, descuento: false, comisionCents })).orden.payments[0]
+  const devolver = (paymentId: string, amount: number, extra: Partial<Parameters<typeof issueRefund>[0]> = {}) =>
+    issueRefund({ venueId: m.venueId, paymentId, amount, reason: 'CANCELLED_ORDER', staffId: m.owner, ...extra })
+  const fila = async (id: string) => {
+    const p = await prisma.payment.findUniqueOrThrow({ where: { id } })
+    return [txt(p.amount), txt(p.tipAmount), txt(p.feeAmount), txt(p.netAmount)]
+  }
+
+  it('🔴 todo: regresa la comisión completa y cobro + devolución suman 0', async () => {
+    const cobro = await pagada('mercadopago')
+    const r = await devolver(cobro.id, 105000)
+    expect(await fila(r.refundId)).toEqual(['-1000.00', '-50.00', '-12.18', '-1037.82'])
+    const suma = await prisma.payment.aggregate({ where: { orderId: cobro.orderId }, _sum: { feeAmount: true, netAmount: true } })
+    expect([txt(suma._sum.feeAmount), txt(suma._sum.netAmount)]).toEqual(['0.00', '0.00'])
+  })
+
+  it('🔴 en partes: cada una su proporción, y la que completa el cobro se lleva el centavo que sobra', async () => {
+    const cobro = await pagada('mercadopago', 1000)
+    const comisiones: Array<string | null> = []
+    for (let i = 0; i < 3; i++) comisiones.push((await fila((await devolver(cobro.id, 35000)).refundId))[2])
+    expect(comisiones).toEqual(['-3.33', '-3.33', '-3.34'])
+  })
+
+  it('🔴 en partes que terminan en un centavo: al devolver todo, cobro y devoluciones suman 0 (Codex r1 #2)', async () => {
+    const cobro = await pagada('mercadopago')
+    for (const cents of [24000, 24000, 24000, 24000, 8999, 1]) await devolver(cobro.id, cents)
+    const suma = await prisma.payment.aggregate({ where: { orderId: cobro.orderId }, _sum: { feeAmount: true, netAmount: true } })
+    expect([txt(suma._sum.feeAmount), txt(suma._sum.netAmount)]).toEqual(['0.00', '0.00'])
+  })
+
+  it('🔴 la misma llave otra vez contesta la misma devolución, sin sumar comisión', async () => {
+    const cobro = await pagada('mercadopago')
+    const idempotencyKey = `d2-${m.key}`.slice(0, 64)
+    const primera = await devolver(cobro.id, 52500, { idempotencyKey })
+    const segunda = await devolver(cobro.id, 52500, { idempotencyKey })
+    expect(segunda.refundId).toBe(primera.refundId)
+    expect((await fila(primera.refundId))[2]).toBe('-6.09')
+    expect(await prisma.payment.count({ where: { orderId: cobro.orderId, type: 'REFUND' } })).toBe(1)
+  })
+
+  it('🔴 una parte a saldo a favor: con ésa no regresa nada, y el resto por Mercado Pago lleva sólo su proporción', async () => {
+    const cobro = await pagada('mercadopago')
+    await prisma.customer.update({ where: { id: w.cliente }, data: { phone: '+525512345678' } })
+    await prepararMediosDeSaldoAFavor(m.venueId)
+    const abonar: AbonarSaldoAFavor = (tx, refundPaymentId, preparado, abono) =>
+      abonarSaldoAFavorEnTx(tx, {
+        preparado,
+        monto: new Prisma.Decimal(abono.montoCents).div(100),
+        staffId: m.owner,
+        origen: { orderId: abono.orderId, refundPaymentId },
+        folio: refundPaymentId.slice(-6),
+        tipo: 'REEMBOLSO',
+      })
+    const aSaldo = await devolver(cobro.id, 52500, { aSaldoAFavor: { customerId: w.cliente, abonar } })
+    const alMedio = await devolver(cobro.id, 52500)
+    expect([(await fila(aSaldo.refundId))[2], (await fila(alMedio.refundId))[2]]).toEqual(['0.00', '-6.09'])
+  })
+
+  describe('en la contabilidad', () => {
+    const periodo = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM')
+    /** Genera las pólizas del mes y contesta lo que dejaron por cuenta (cargos − abonos, en centavos), sin las cuentas en 0. */
+    const saldosDelLibro = async () => {
+      await seedBaseChart(m.venueId, {})
+      await seedDefaultMappings(m.venueId, {})
+      await generatePoliciesForVenue(m.venueId, { period: periodo })
+      const lineas = await prisma.journalLine.findMany({
+        where: { journalEntry: { venueId: m.venueId } },
+        select: { debitCents: true, creditCents: true, ledgerAccount: { select: { name: true } } },
+        take: 200,
+      })
+      const saldos: Record<string, number> = {}
+      for (const l of lineas) saldos[l.ledgerAccount.name] = (saldos[l.ledgerAccount.name] ?? 0) + l.debitCents - l.creditCents
+      return { movimientos: lineas.length, saldos: Object.fromEntries(Object.entries(saldos).filter(([, c]) => c !== 0)) }
+    }
+
+    it('🔴 todo devuelto en partes que acaban en un centavo: no queda nada en bancos, comisiones ni propinas (Codex r2 #2)', async () => {
+      const cobro = await pagada('mercadopago')
+      for (const cents of [23400, 23400, 23400, 23400, 11399, 1]) await devolver(cobro.id, cents)
+      const { movimientos, saldos } = await saldosDelLibro()
+      expect(movimientos).toBeGreaterThan(0)
+      // Ventas y sus devoluciones son dos cuentas: se cancelan entre sí.
+      expect(Object.keys(saldos)).toHaveLength(2)
+      expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
+    })
+
+    const incluir = (includeInAccounting: boolean) =>
+      prisma.merchantFiscalConfig.updateMany({ where: { ecommerceMerchantId: w.canal }, data: { includeInAccounting } })
+
+    it('🔴 la venta no está en el libro (comercio excluido, luego incluido con el mes cerrado): devolver no inventa comisión (Codex r2 #1, r4 #1)', async () => {
+      await incluir(false)
+      const cobro = await pagada('mercadopago')
+      await devolver(cobro.id, 5000, { tipRefundCents: 5000 })
+      expect((await saldosDelLibro()).movimientos).toBe(0) // su venta no está en el libro (hz:42319dbd:D4)
+
+      await prisma.payment.update({ where: { id: cobro.id }, data: { createdAt: subMonths(new Date(), 1) } })
+      // Al volver a incluirlo entran las dos devoluciones sin su venta: límite aceptado en hz:42319dbd:D4.
+      await incluir(true)
+      await devolver(cobro.id, 11600, { tipRefundCents: 0 })
+      const { saldos } = await saldosDelLibro()
+      expect(saldos).not.toHaveProperty('Comisiones bancarias')
+      expect(saldos['Bancos nacionales']).toBe(-16600)
+    })
+
+    const cuentaDe = async (movementType: 'PROCESSOR_FEE' | 'BANK_RECEIPT') => {
+      const { id, ledgerAccountId } = await prisma.accountMapping.findFirstOrThrow({ where: { organizationId: m.orgId, movementType } })
+      return { id, ledgerAccountId: ledgerAccountId! }
+    }
+
+    it.each([
+      ['se desactiva', { isActive: false }],
+      ['recibe una subcuenta', { isPostable: false }],
+    ])(
+      '🔴 la cuenta de comisiones %s después de la venta: la devolución entra sin comisión y no detiene la corrida (Codex r5 #1, r6 #1)',
+      async (_, data) => {
+        const cobro = await pagada('mercadopago')
+        await saldosDelLibro()
+        const { ledgerAccountId } = await cuentaDe('PROCESSOR_FEE')
+        await prisma.ledgerAccount.update({ where: { id: ledgerAccountId }, data })
+        await devolver(cobro.id, 105000)
+        // Lo de antes de D2: la comisión se queda como gasto.
+        expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218, 'Bancos nacionales': -1218 })
+      },
+    )
+
+    it.each([
+      ['se corrige después de la venta (Codex r5 #3)', false],
+      ['se corrige mientras otra corrida asienta la venta (Codex r6 #2)', true],
+    ])('🔴 la comisión estaba asignada al banco y %s: devolver todo no inventa utilidad', async (_, aLaVez) => {
+      const cobro = await pagada('mercadopago')
+      await seedBaseChart(m.venueId, {})
+      await seedDefaultMappings(m.venueId, {})
+      const comisiones = await cuentaDe('PROCESSOR_FEE')
+      const asignar = (ledgerAccountId: string) => prisma.accountMapping.update({ where: { id: comisiones.id }, data: { ledgerAccountId } })
+      await asignar((await cuentaDe('BANK_RECEIPT')).ledgerAccountId)
+      expect((await saldosDelLibro()).saldos).toMatchObject({ 'Bancos nacionales': 105000 })
+      await asignar(comisiones.ledgerAccountId)
+      await devolver(cobro.id, 105000)
+      // La otra corrida: ésta leyó «falta la póliza de la venta» y al escribirla recibe la que ya existía.
+      if (aLaVez) jest.spyOn(prisma.journalEntry, 'findMany').mockResolvedValueOnce([])
+      const { saldos } = await saldosDelLibro()
+      expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
+      expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
+    })
+
+    it.each(CAMINOS)(
+      '🔴 hz:42319dbd:D4 · comercio excluido (%s): ni la venta ni su devolución entran a las pólizas ni al reporte',
+      async camino => {
+        await incluir(false)
+        const cobro = await pagada(camino)
+        await devolver(cobro.id, 52500)
+        expect((await saldosDelLibro()).movimientos).toBe(0)
+        const hoy = formatInTimeZone(new Date(), 'America/Mexico_City', 'yyyy-MM-dd')
+        const r = await getIncomeStatement(m.venueId, { from: hoy, to: hoy })
+        expect(r.fiscalRevenue).toMatchObject({ grossSalesCents: 0, refundsCents: 0, netRevenueCents: 0, ivaCents: 0 })
+        // «¿Cuánto gané?» lo sigue viendo todo.
+        expect(r.revenue).toMatchObject({ grossSalesCents: 100000, refundsCents: 50000 })
+      },
+    )
+
+    it('🔴 hz:42319dbd:D4 · lo excluye mientras se generan: entran las dos o ninguna, nunca la venta sola', async () => {
+      const cobro = await pagada('stripe')
+      await devolver(cobro.id, 105000)
+      const leer = prisma.payment.findMany.bind(prisma.payment)
+      const espia = jest.spyOn(prisma.payment, 'findMany').mockImplementationOnce((async (a: Prisma.PaymentFindManyArgs) => {
+        const cobros = await leer(a)
+        await incluir(false)
+        return cobros
+      }) as never)
+      const { movimientos, saldos } = await saldosDelLibro()
+      espia.mockRestore()
+      expect(movimientos).toBeGreaterThan(0)
+      // La comisión de Stripe no regresó: se queda como gasto. Lo demás se cancela.
+      expect(saldos).toMatchObject({ 'Comisiones bancarias': 1218, 'Bancos nacionales': -1218 })
+      expect(saldos).not.toHaveProperty('Otros acreedores diversos a corto plazo')
+    })
+
+    it('🔴 el dueño excluye el comercio con la venta ya en el libro: su devolución entra y la anula (Codex r3 #2)', async () => {
+      const cobro = await pagada('mercadopago')
+      expect((await saldosDelLibro()).saldos).toMatchObject({ 'Comisiones bancarias': 1218 })
+      await incluir(false)
+      await devolver(cobro.id, 105000)
+      const { saldos } = await saldosDelLibro()
+      expect(Object.keys(saldos)).toHaveLength(2) // ventas y sus devoluciones
+      expect(Object.values(saldos).reduce((a, b) => a + b, 0)).toBe(0)
+    })
+  })
+
+  it('por Stripe no se calcula: ahí se lee, y sin leerla sigue en 0', async () => {
+    const cobro = await pagada('stripe')
+    expect((await fila((await devolver(cobro.id, 105000)).refundId)).slice(2)).toEqual(['0.00', '-1050.00'])
   })
 })

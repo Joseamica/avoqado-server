@@ -50,6 +50,7 @@ import { reverseStampForOrder } from '../wallet/stampLedger.service'
 import { devueltoDeLasPiezas } from '../shared/parteDeUnidades'
 import { NO_SE_PUEDE_POR_ARTICULOS, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
+import { comisionQueRegresaCents } from '../mercado-pago/comisionQueRegresa'
 import { computeTenderCommission } from './tenderType.dashboard.service'
 import {
   ORDER_LOCK_WAIT_BUDGET,
@@ -195,7 +196,8 @@ export interface IssueRefundInput {
   viaOnlineOrders?: true
   /**
    * Pedidos en línea fase 2 (T10): la comisión de Avoqado que Stripe devolvió con ESTA devolución, en centavos (leída de Stripe).
-   * El REFUND y su `VenueTransaction` nacen con `feeAmount = −comisión` y `netAmount = −(monto − comisión)`. Ausente = fee 0.
+   * El REFUND y su `VenueTransaction` nacen con `feeAmount = −comisión` y `netAmount = −(monto − comisión)`. Ausente = fee 0, salvo un
+   * cobro de Mercado Pago devuelto por el mismo medio: ahí se calcula (`comisionQueRegresaCents`, hz:42319dbd:D2).
    */
   platformFeeRefundCents?: number
   /**
@@ -265,6 +267,9 @@ interface LockedPaymentRow {
   processorData: Prisma.JsonValue | null
   /** T10 fix r1: el PaymentIntent de Stripe (u otra referencia del procesador); con él se ven las devoluciones a tarjeta en curso. */
   processorId: string | null
+  /** hz:42319dbd:D2: con `mercadopago`, la devolución lleva la parte de `feeAmount` que Mercado Pago regresa. */
+  processor: string | null
+  feeAmount: unknown
   /** D2: la marca de la tarjeta (AMEX, Visa…); la devolución por el mismo medio la hereda para que el reporte la ponga en su renglón. */
   cardBrand: string | null
   // Proyección de `tenderSemantics`: la ÚNICA autoridad sobre "¿este dinero estaba
@@ -300,6 +305,9 @@ interface RefundPaymentRow {
    * al no encontrar la llave, que es lo que impide que vuelva a pasar en silencio.
    */
   tipAmount: unknown
+  /** hz:42319dbd:D2: por dónde salió el dinero y qué comisión regresó (en negativo). Sólo los pide `bloquearCobroParaReembolso`. */
+  fundsFlow?: string | null
+  feeAmount?: unknown
   processorData: Prisma.JsonValue | null
   createdAt: Date
   status: string
@@ -658,6 +666,8 @@ export async function bloquearCobroParaReembolso(
       "merchantAccountId",
       "processorData",
       "processorId",
+      processor,
+      "feeAmount",
       "cardBrand",
       "fundsFlow",
       "externalSource",
@@ -694,7 +704,7 @@ export async function bloquearCobroParaReembolso(
   }
 
   const existingRefunds = await tx.$queryRaw<RefundPaymentRow[]>(Prisma.sql`
-    SELECT id, amount, "tipAmount", "processorData", "createdAt", status, "reopenedAmount"
+    SELECT id, amount, "tipAmount", "fundsFlow", "feeAmount", "processorData", "createdAt", status, "reopenedAmount"
     FROM "Payment"
     WHERE
       "venueId" = ${input.venueId}
@@ -1082,7 +1092,7 @@ export async function writeRefundInTx(
   // El saldo a favor ya ES la respuesta a «¿con qué salió el dinero?».
   if (input.aSaldoAFavor && (input.moneyAs || input.devolverCon)) throw destinoEnConflicto()
   const refundCents = input.salesRefundCents + input.tipRefundCents
-  const feeRefundCents = input.platformFeeRefundCents ?? 0
+  let feeRefundCents = input.platformFeeRefundCents ?? 0
   if (!esCantidadNoNegativaEnCentavos(feeRefundCents) || feeRefundCents > refundCents) {
     throw new BadRequestError('La comisión devuelta debe ser un entero de centavos entre cero y el monto devuelto')
   }
@@ -1258,6 +1268,17 @@ export async function writeRefundInTx(
 
   const originalProcessorData = asRecord(original.processorData)
   const mismoMedio = !dada && !devolverCon
+  // hz:42319dbd:D2: Mercado Pago regresa la comisión en proporción. Sólo si el dinero salió por ahí: a saldo a favor no regresa nada.
+  if (mismoMedio && original.processor === 'mercadopago' && input.platformFeeRefundCents === undefined) {
+    const antes = cobro.existingRefunds.filter(r => r.status === TransactionStatus.COMPLETED && r.fundsFlow === original.fundsFlow)
+    feeRefundCents = comisionQueRegresaCents({
+      comisionCents: toCents(original.feeAmount),
+      cobradoCents: toCents(original.amount) + toCents(original.tipAmount),
+      devueltoCents: refundCents,
+      devueltoAntesCents: antes.reduce((suma, r) => suma - toCents(r.amount) - toCents(r.tipAmount), 0),
+      regresadoAntesCents: antes.reduce((suma, r) => suma - toCents(r.feeAmount), 0),
+    })
+  }
   // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato (el panel), de la del cobro original.
   const caja = await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
   // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
@@ -1492,7 +1513,7 @@ export async function writeRefundInTx(
   })
 
   // Venue transaction for financial tracking — sólo si el cobro original tiene la suya (Codex r3 #2 de pedidos fase 2). Un cobro
-  // sin VenueTransaction (Stripe de pedidos en línea, ligas de pago) vive en «Pendiente» del saldo; una devolución SETTLED restaba de
+  // sin VenueTransaction (Stripe de pedidos en línea, ligas de pago) vive en «Pendiente» del saldo 7 días y luego en «Disponible»; una devolución SETTLED restaba de
   // «Disponible» lo que nunca entró ahí y dejaba el cobro en «Pendiente» para siempre. Sin fila, la devolución cae en el mismo lado
   // que su cobro y se anulan. El costo diferido no la extraña: un cobro con costo siempre tiene VenueTransaction (R6 i).
   // El crédito de un cambio sí la lleva siempre: no revierte al original, se netea con el cobro de crédito de la venta nueva.

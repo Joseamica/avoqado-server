@@ -344,7 +344,7 @@ describe('autofacturaController (POST /receipt/:accessKey/cfdi)', () => {
 
   it('🔴 D11 (Codex r4): un motivo del COMERCIO que menciona «RFC» no viaja al cliente, aunque la segunda lectura ya no lo repita', async () => {
     const motivos = [
-      'El comercio «Caja 2» no tiene la facturación configurada. En Facturación › Configuración, elige con qué RFC factura ese comercio y enciende su facturación.',
+      'El comercio «Caja 2» no tiene la facturación configurada. En Facturación › Configuración, elige con qué RFC factura ese comercio y enciende su facturación. Si no te deja, escríbenos a soporte.',
       'La cuenta se cobró con comercios de RFC distinto; factúrala por separado.',
       'El comercio con el que se cobró esta venta factura con el RFC de otra sucursal, así que no se puede facturar desde este negocio. Escríbenos a soporte para revisarlo.',
     ]

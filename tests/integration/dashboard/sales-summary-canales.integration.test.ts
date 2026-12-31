@@ -61,6 +61,7 @@ type Pago = {
   tenderCommission?: number
   fundsFlow?: 'EXTERNAL_RECORDED' | 'CASH_DRAWER' | 'AVOQADO_PROCESSED'
   reopenedAmount?: number
+  status?: 'COMPLETED' | 'FAILED'
   at?: Date
   clientAt?: Date
 }
@@ -114,7 +115,7 @@ async function cuenta(c: Cuenta) {
         amount: p.amount,
         tipAmount: p.tip ?? 0,
         method: p.method ?? 'CASH',
-        status: 'COMPLETED',
+        status: p.status ?? 'COMPLETED',
         type: p.type === undefined ? 'REGULAR' : p.type,
         merchantAccountId: p.fee !== undefined ? comercio : undefined,
         fundsFlow: p.fundsFlow,
@@ -321,6 +322,21 @@ beforeAll(async () => {
       { amount: -30, method: 'CREDIT_CARD', type: 'REFUND', at: INSIDE },
     ],
   })
+  // hz:2949dded:D2: tres reembolsos de hoy que FALLARON (uno normal, uno de abono y uno de sólo propina): no salió dinero. Ninguna cifra
+  // ni ningún conteo de abajo los ve.
+  await cuenta({
+    venueId: tienda,
+    source: 'TPV',
+    subtotal: 45,
+    at: AYER,
+    pagos: [
+      { amount: 45, tip: 5, at: AYER },
+      // Con su fila de costo: así pasa el filtro de cobros y la tiene que sacar la regla de «devolucion» (Codex c-r1 #1).
+      { amount: -45, type: 'REFUND', status: 'FAILED', fee: 0, at: INSIDE },
+      { amount: -20, type: 'REFUND', status: 'FAILED', reopenedAmount: 20, at: INSIDE },
+      { amount: 0, tip: -5, type: 'REFUND', status: 'FAILED', at: INSIDE },
+    ],
+  })
   // Abono de una cuenta de mesa todavía abierta: no cuenta en nada (ni propina, ni comisión, ni transacción).
   await cuenta({
     venueId: tienda,
@@ -509,6 +525,8 @@ describe('D4 · ventas por canal y por tipo de pedido', () => {
     expect(cents(s.grossSales)).toBe(164100)
     expect(cents(s.netSales)).toBe(153100)
     expect(s.transactionCount).toBe(15)
+    // La de Rappi y la de ayer del mostrador; las que fallaron no.
+    expect(s.refundCount).toBe(2)
     // 5.1234 + 2.0049 + 0.0051 + 4.5 + 1.4 + 2.1 + 9 = 24.1334 (el abono de la mesa abierta, $1.25, no entra).
     expect(cents(s.platformFees)).toBe(2413)
   })

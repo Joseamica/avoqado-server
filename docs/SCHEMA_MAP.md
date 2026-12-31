@@ -140,6 +140,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `StaffWorkScheduleException`
 - `TimeEntry`
 - `TimeEntryBreak`
+- `ToqueDeDescanso`
 - `user_sessions`
 - `VentaDeCampo`
 - `VenueRoleConfig`
@@ -544,6 +545,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `ProductStaff`
 - `Reservation`
 - `ReservationCheckout`
+- `ReservationDateOverride`
 - `ReservationGoogleEventMapping`
 - `ReservationModifier`
 - `ReservationNoShowCorrection`

@@ -315,7 +315,12 @@ describe('la devolución a saldo a favor · Postgres real', () => {
       },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: s.payments[0].merchantAccountId!, fiscalEmisorId: emisor.id, includeInAccounting: false },
+      data: {
+        venueId: s.venueId,
+        merchantAccountId: s.payments[0].merchantAccountId!,
+        fiscalEmisorId: emisor.id,
+        includeInAccounting: false,
+      },
     })
     await aSaldo(s, s.payments[0].id, 20000)
 

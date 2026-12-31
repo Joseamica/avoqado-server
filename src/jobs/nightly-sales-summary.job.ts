@@ -19,12 +19,14 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlAdelantado, sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlAdelantado, sqlCargosDeLaCuenta, sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
+import { sqlDevueltoDeLoCobradoDeMas } from '../services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlYaEsVenta } from '../services/shared/cuentaDeEncargo'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
+import { NOMBRE_DEL_CANAL } from '../services/dashboard/salesSummaryCanales'
 import { repartirPorCategoria } from '../services/shared/ventasPorCategoria'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
@@ -547,9 +549,27 @@ export async function getCategoryBreakdown(
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
   const categories = await repartirPorCategoria(prisma, {
     nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled, which is when the order went down.
+    // `removedAt` alone comes earlier, and stays if the adjustment waits for a person: the order still charges the line and its money
+    // would land on the other categories. NO_DELTA is also a removal that never happened (the app closed the order with the product
+    // inside): the reconciliation leaves those ids in its ActivityLog row.
+    renglones: Prisma.sql`(oi."removedAt" IS NULL OR NOT EXISTS (
+      SELECT 1 FROM "DeliveryLineAction" a
+      WHERE a."orderId" = oi."orderId" AND a."orderItemId" = oi.id AND (a.settlement = 'REFUNDED' OR (
+        a.settlement = 'NO_DELTA' AND NOT EXISTS (
+          SELECT 1 FROM "ActivityLog" l
+          WHERE l.entity = 'Order' AND l."entityId" = a."orderId" AND l.action = 'DELIVERY_LINE_ACTIONS_CLOSED_BY_PROVIDER'
+            AND l.data->'sinDelta' @> to_jsonb(a.id)
+        )
+      ))
+    ))`,
+    // The app can swap the product for one we have no line for. The order then says more than the lines that stayed: that part is nobody's
+    // category here, and the breakdown shows it as «Ventas sin producto».
+    vendido: Prisma.sql`cu.vendido`,
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
+        CASE WHEN EXISTS (SELECT 1 FROM "OrderItem" r WHERE r."orderId" = o.id AND r."removedAt" IS NOT NULL) THEN o.subtotal ELSE 0 END AS vendido,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
@@ -669,7 +689,8 @@ export async function getOrderSourcesBreakdown(
       -- added outside the clamp like computeStoredOrderTotal does.
       + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))}
       -- D2 (21-nov-2026): the service charge is a sale in the headline too (taxable, it adds to the account total).
-      + o."serviceChargeAmount"), 0) as net_sales
+      -- hz:0a8a6dbd:D1: and so are the store's own charges on a delivery-app order (bag, delivery).
+      + ${Prisma.raw(sqlCargosDeLaCuenta('o'))}), 0) as net_sales
     FROM "Order" o
     WHERE o."venueId" = ${venueId}
       AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D93: la hora real, la misma del resumen de arriba
@@ -684,22 +705,27 @@ export async function getOrderSourcesBreakdown(
   // subtracted refunds: $10 returned from a $100 sale read $90 above and $100 in its channel. Each channel
   // now subtracts the refunds made in the window on ITS orders, with the SAME population as the Sales
   // Summary's refund aggregate (getSalesSummary, «3. Refunds»): REFUND payments by their own createdAt
-  // (a refund today of yesterday's sale counts today, like the headline), sale + tip portion, on an order
+  // (a refund today of yesterday's sale counts today, like the headline), the sale portion only (the refunded
+  // tip never was a sale: hz:nube0000:naa0573a), on an order
   // that is neither cancelled/deleted nor a gift-card sale. Σ channels = headline netSales, to the cent.
   // A refund whose order was sold before the window still lands in its channel, even with 0 orders today.
   const refundsBySource = await prisma.$queryRaw<Array<{ source: string; refunds: unknown }>>`
     SELECT
       COALESCE(o.source::text, 'TPV') as source,
-      -- Refund rows are negative (amount and tipAmount); −SUM keeps Σ groups = |Σ all| like the summary.
-      -- D6 (Codex r1 #2, r3 #4): minus what only returned a down payment and its tip, owed again (reopenedAmount and
-      -- reopenedTipAmount), like the headline.
-      COALESCE(-SUM(p.amount + p."tipAmount" + COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)), 0) as refunds
+      -- Refund rows are negative; −SUM keeps Σ groups = |Σ all| like the summary.
+      -- D6 (Codex r1 #2): minus what only returned a down payment, owed again (reopenedAmount), like the headline.
+      -- hz:89d0c1e8:D2: and minus what only returned money charged twice, like the headline.
+      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0) + ${Prisma.raw(sqlDevueltoDeLoCobradoDeMas('p'))}), 0) as refunds
     FROM "Payment" p
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
       AND p.type = 'REFUND'
+      -- hz:2949dded:D2: only refunds that really went out (a voided one stays FAILED with its amount), like the headline.
+      AND p.status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
       AND ${sqlPaymentIsNotReservationPrepayment('p')}
+      -- hz:2949dded:D1: the delivery app's own adjustment already lowered the order, like the headline.
+      AND ${sqlNoEsAjusteDeLaApp('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       -- Encargos: a down payment returned before its account is a sale is not a sales refund, like the headline.
@@ -736,16 +762,26 @@ export async function getOrderSourcesBreakdown(
 }
 
 /**
- * Format order source for display
+ * Format order source for display. Every `OrderSource` needs its name here (a test checks it): one without it reads as its system
+ * key («UBER_EATS»). Same names as «Ventas por canal»; the ones that report does not have, as «Origen» in the dashboard's order.
  */
 function formatOrderSource(source: string | null): string {
   const sources: Record<string, string> = {
     TPV: 'Punto de venta',
     POS: 'Punto de venta',
     QR: 'Avoqado QR',
-    ONLINE: 'Online',
+    WEB: 'Web',
     KIOSK: 'Kiosco',
     APP: 'App',
+    AVOQADO_IOS: 'Avoqado iOS',
+    AVOQADO_ANDROID: 'Avoqado Android',
+    PHONE: NOMBRE_DEL_CANAL.PHONE,
+    PAYMENT_LINK: NOMBRE_DEL_CANAL.PAYMENT_LINK,
+    DASHBOARD_MANUAL: NOMBRE_DEL_CANAL.DASHBOARD,
+    UBER_EATS: NOMBRE_DEL_CANAL.UBER_EATS,
+    RAPPI: NOMBRE_DEL_CANAL.RAPPI,
+    DIDI_FOOD: NOMBRE_DEL_CANAL.DIDI_FOOD,
+    DELIVERY_PLATFORM: NOMBRE_DEL_CANAL.OTHER_DELIVERY,
   }
   return sources[source?.toUpperCase() || 'TPV'] || source || 'Punto de venta'
 }

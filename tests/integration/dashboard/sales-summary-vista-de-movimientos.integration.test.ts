@@ -148,12 +148,17 @@ describe('D16.2 · lo cobrado con el método elegido (vista de movimientos)', ()
     expect(cents(r.summary.totalCollected)).toBe(6300)
   })
 
-  // Regresión: la vista de ventas no cambia y no lo manda.
-  it('control · sin filtro no se manda y las cifras de siempre siguen', async () => {
+  // hz:2949dded:D2: la vista de ventas tampoco resta la que falló; en la cabecera y por días.
+  it('🔴 sin filtro: un reembolso que falló no baja las ventas ni cuenta como devolución', async () => {
     const r = await resumen()
     expect(r.filtered).toBe(false)
     expect(r.summary.chargedAmount).toBeUndefined()
-    // La vista de ventas no cambia aquí: resta la devolución de ayer con su propina y (deuda anotada) también la que falló.
-    expect(cents(r.summary.netSales)).toBe(24000 - 3300 - 2000)
+    // La vista de ventas: resta la venta devuelta de ayer, sin su propina (hz:nube0000:naa0573a).
+    expect(cents(r.summary.refunds)).toBe(3000)
+    expect(r.summary.refundCount).toBe(1)
+    expect(cents(r.summary.netSales)).toBe(24000 - 3000)
+
+    const porDias = await resumen({ reportType: 'days' })
+    expect((porDias.byPeriod ?? []).reduce((s, p) => s + Math.round(p.metrics.refunds * 100), 0)).toBe(3000)
   })
 })

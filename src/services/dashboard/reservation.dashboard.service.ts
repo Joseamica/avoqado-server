@@ -23,11 +23,13 @@ import {
 import { cuentaPrevista, topeDelAnticipo } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { CITA_YA_ATENDIDA, pasarCuentaAQuienAtendio, personaFijaDeLaCita } from '@/services/reservation/quienAtendio'
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaSinCobrarDeLaReserva,
   cuentaUnidaDeLaLlegada,
 } from '@/services/reservation/createOrderFromReservation'
+import { laPagoSuPaquete } from '@/services/reservation/loYaPagadoDeLaReserva'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -37,6 +39,7 @@ import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
+import { telefonoTapado } from '../../observability/contactosTapados'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing, maximoALaVez } from './reservationAvailability.service'
@@ -80,6 +83,7 @@ import {
   shouldAutoAssign,
 } from './appointmentStaffAssignment.service'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { exigirClaseAbierta } from '@/services/reservation/fechasEspeciales.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
   exigirHorarioDelNegocio,
@@ -108,7 +112,16 @@ import {
   salonAlCambiar,
   sinMesa,
 } from '@/services/reservation/salonDeMesas'
-import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
+import {
+  cupoConMapa,
+  exigirLugaresDistintos,
+  exigirLugaresLibres,
+  huellaDelCambio,
+  lockClassSession,
+  lugaresDelMapa,
+  lugaresNoDisponibles,
+  sumOccupiedSeats,
+} from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
@@ -116,6 +129,8 @@ import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { phonesMatch } from '@/utils/phone'
 import { lockOrdersOfReservation } from '@/services/shared/tableOrderLock'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
+import { publishOrderWaiterAssignment } from '@/services/tpv/table.tpv.service'
 
 export { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 // creditPack.public.service is imported lazily inside cancelReservation/markNoShow.
@@ -700,11 +715,6 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
-      if (deLaPagina && !nacePagada && !context.appointmentHoldId) {
-        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
-      }
-
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
@@ -718,7 +728,14 @@ export async function createReservation(
         esDelCliente && !noSeTopa
           ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
           : null
-      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+      const deMesa = !!negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta. Desde
+      // hz:nube0000:na2e9b25 también la app y la liga vieja: sin servicio, el fin que mandaron. La mesa tiene su propia cuenta, abajo.
+      if ((negocio || (deLaPagina && !nacePagada)) && !deMesa && !context.appointmentHoldId) {
+        const endsAt = bookedProductIds.length === 0 ? data.endsAt : finalEndsAt
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt, settings })
+      }
+      if (negocio && deMesa) {
         await lockAppointmentVenue(tx, venueId)
         if (!(await mesaEnLinea(tx, negocio, settings))) {
           throw new BadRequestError(
@@ -797,7 +814,8 @@ export async function createReservation(
         }
 
         if (bloque) {
-          // A5: la profesionista del bloque se valida tal cual (hace el servicio aceptado y está libre); no se reasigna.
+          // A5: la profesionista del bloque se valida tal cual (hace el servicio aceptado y está libre); no se reasigna. Ya está pagada:
+          // sólo su servicio tiene que caber. Una clase o un evento que entró en su preparación mientras pagaba no se la cancela.
           if (effectiveAssignedStaffId && (staffAware || (lockedHold?.staffId ?? null) !== null)) {
             await assertStaffEligibleForPersistedProducts(tx, {
               venueId,
@@ -830,6 +848,7 @@ export async function createReservation(
             productIds: bookedProductIds,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             settings,
             excludeHoldId: lockedHold.id,
@@ -840,6 +859,7 @@ export async function createReservation(
             productIds: bookedProductIds,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             settings,
             requestedStaffId: effectiveAssignedStaffId ?? undefined,
@@ -852,6 +872,7 @@ export async function createReservation(
             staffId: effectiveAssignedStaffId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            blockedEndsAt,
             checkedAt,
             excludeHoldId: context.numeroDeApartado,
           })
@@ -898,6 +919,7 @@ export async function createReservation(
           staffId: effectiveAssignedStaffId,
           startsAt: data.startsAt,
           endsAt: finalEndsAt,
+          blockedEndsAt,
           checkedAt,
         })
       }
@@ -933,7 +955,7 @@ export async function createReservation(
         venueId,
         staffId: effectiveAssignedStaffId,
         startsAt: data.startsAt,
-        endsAt: finalEndsAt,
+        endsAt: bloque ? finalEndsAt : blockedEndsAt, // la ya pagada, como arriba
       })
       if (externalBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -1304,11 +1326,16 @@ export async function getReservationById(venueId: string, reservationId: string)
   const conServicios = await conNombresEnElHistorial(await attachServices(reservation))
   // hz:0e9fdf20:D8: cada servicio con el precio que le va a cobrar la llegada, no el de hoy.
   const precios = (await cuentaPrevista(prisma, { venueId, reservationId }))?.precios
+  // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
+  const unpaidOrder = await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId })
   const withServices = {
     ...conServicios,
     services: conServicios.services.map(s => ({ ...s, price: precios?.get(s.id) ?? s.price })),
-    // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
-    unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
+    unpaidOrder,
+    // hz:15ec4b14:D22 (aditivo): su paquete ya pagó la cuenta que se abrió al llegar. Si arriba debía, no se dicen las dos cosas a la vez.
+    paidWithPack: !unpaidOrder && (await laPagoSuPaquete(prisma, venueId, reservationId)),
+    // hz:db4e970e:D1: ya llegó, ¿todavía se corrige quién la atendió?
+    staffLocked: CITA_YA_ATENDIDA.includes(reservation.status) ? await personaFijaDeLaCita(prisma, { venueId, reservationId }) : null,
     ...(await anticipoEnLaFicha(reservation)),
   }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }
@@ -2045,6 +2072,8 @@ interface UpdateReservationOptions {
   requireAppointment?: boolean
   enforceLegacyAppointmentPacing?: boolean
   horarioVisto?: HorarioVisto
+  /** hz:15ec4b14:D14: la hora, la persona y los servicios que veía quien la asigna. */
+  citaVista?: { expectedStartsAt?: Date; expectedStaffId?: string | null; expectedProductIds?: string[] }
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
   /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
@@ -2191,6 +2220,36 @@ async function cambiaDePersona(
   return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId
 }
 
+/** hz:db4e970e:D1: la clienta de una cita ya llegó y lo ÚNICO que cambia es quién la atendió. Una clase la atiende quien da la clase. */
+function personaQueLaAtendio(cita: { status: string; classSessionId: string | null }, data: UpdateReservationInput): string | null {
+  const soloLaPersona = Object.entries(data).every(([campo, valor]) => campo === 'assignedStaffId' || valor === undefined)
+  return CITA_YA_ATENDIDA.includes(cita.status) && !cita.classSessionId && soloLaPersona ? data.assignedStaffId || null : null
+}
+
+/**
+ * ---- Google Calendar push outbox (Phase 2) ----
+ * Re-resolve targets against the NEW state. If `assignedStaffId` changed, the new staff's calendar receives the UPDATE (which the worker
+ * promotes to CREATE if no mapping exists for that connection). Skip pushing for reservations attached to a ClassSession — the class
+ * itself is the pushed event; per-attendee row edits don't change the class event.
+ * TODO Phase 3: when assignedStaffId moves A → B, the event remains in staff A's calendar (stale mapping). Add a cleanup-orphan-mapping
+ * pass that emits CANCEL against the previous target.
+ */
+async function encolarCitaEnGoogle(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  cita: { id: string; classSessionId: string | null; assignedStaffId: string | null },
+): Promise<string[]> {
+  if (cita.classSessionId) return []
+  const targets = await resolveReservationPushTargets(tx, { venueId, assignedStaffId: cita.assignedStaffId ?? null })
+  if (targets.length === 0) return []
+  return enqueuePush(tx, {
+    source: { kind: 'reservation', reservationId: cita.id },
+    venueId,
+    operation: 'UPDATE',
+    targetConnectionIds: targets.map(t => t.id),
+  })
+}
+
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
 
@@ -2211,11 +2270,61 @@ export async function updateReservation(
     const reservation = await lockReservationForReschedule(tx, { venueId, reservationId })
 
     // Only allow updates on PENDING or CONFIRMED reservations
-    if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
+    const laAtendio = personaQueLaAtendio(reservation, data)
+    if (!['PENDING', 'CONFIRMED'].includes(reservation.status) && !laAtendio) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
+    // Quien asigna puede llevar un rato con la lista abierta: si otra persona ya la movió o le puso a alguien, no se pisa. Con la misma persona
+    // sí pasa: es repetir el guardado cuya respuesta se perdió.
+    const { expectedStartsAt, expectedStaffId, expectedProductIds } = options.citaVista ?? {}
+    const susServicios = reservation.productIds.length > 0 ? reservation.productIds : [reservation.productId]
+    if (
+      (expectedProductIds && expectedProductIds.join() !== susServicios.join()) ||
+      (expectedStartsAt && expectedStartsAt.getTime() !== reservation.startsAt.getTime()) ||
+      (expectedStaffId !== undefined && ![expectedStaffId, data.assignedStaffId].includes(reservation.assignedStaffId))
+    ) {
+      throw new ConflictError('Alguien más la acaba de cambiar. Revisa cómo quedó y vuelve a intentarlo.', 'APPOINTMENT_CHANGED')
+    }
     options.alTomarla?.(reservation)
+
+    // Ya la atendieron: no se revisa si esa persona hace el servicio.
+    if (laAtendio) {
+      await validateLegacyStaffMembership(tx, venueId, laAtendio)
+      const repetido = reservation.assignedStaffId === laAtendio
+      // La base no deja a nadie con dos citas que se cruzan si las dos siguen abiertas (`reservation_staff_no_overlap`); completada ya no cuenta.
+      const encimada =
+        reservation.status === 'CHECKED_IN' &&
+        !repetido &&
+        (await tx.reservation.findFirst({
+          where: {
+            venueId,
+            assignedStaffId: laAtendio,
+            id: { not: reservationId },
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            startsAt: { lt: reservation.endsAt },
+            endsAt: { gt: reservation.startsAt },
+          },
+          select: { confirmationCode: true },
+        }))
+      if (encimada) {
+        throw new ConflictError(
+          `Esa persona ya tiene otra a esa hora: ${encimada.confirmationCode}. Toca «Completar» en ésta y vuelve a cambiarla.`,
+          'RESERVATION_STAFF_BUSY_COMPLETE_FIRST',
+        )
+      }
+      const cuenta = await pasarCuentaAQuienAtendio(tx, { venueId, reservationId, staffId: laAtendio, repetido })
+      const updated = await tx.reservation.update({
+        where: { id: reservationId },
+        data: { assignedStaffId: laAtendio },
+        include: RESERVATION_INCLUDE,
+      })
+      const atendio = {
+        cuenta,
+        bitacora: { staff: { from: reservation.assignedStaffId, to: laAtendio }, orderId: cuenta?.order.id ?? null },
+      }
+      return { updated, pushRowIds: await encolarCitaEnGoogle(tx, venueId, updated), overCapacity: false, atendio }
+    }
 
     // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
@@ -2271,6 +2380,14 @@ export async function updateReservation(
       throw new BadRequestError(
         'Esta reserva es de una clase: su servicio es el de la clase. Para otra clase, cancélala y reserva de nuevo.',
         'CLASS_RESERVATION_PRODUCT_FIXED',
+      )
+    }
+
+    // Ni de persona: a sus inscritas las atiende quien da la clase. Con otra, mover la clase la encimaba en su agenda (hz:99f43982:D3).
+    if (reservation.classSessionId && data.assignedStaffId && data.assignedStaffId !== reservation.assignedStaffId) {
+      throw new BadRequestError(
+        'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.',
+        'CLASS_RESERVATION_STAFF_BY_SESSION',
       )
     }
 
@@ -2465,22 +2582,33 @@ export async function updateReservation(
     // Si esta reserva empieza antes que otra, su buffer también debe impedir el
     // solapamiento; comparar sólo `newEndsAt` hacía depender el resultado del
     // orden en que se creaban las dos citas.
-    const windowMoved = data.startsAt !== undefined || data.endsAt !== undefined || useLockedDuration || data.productId !== undefined
-    const newBlockedEndsAt = windowMoved
-      ? applyBufferToEndsAt(
-          newEndsAt,
-          await resolveBufferAfterMin(tx, {
-            venueId,
-            productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
-          }),
-        )
-      : undefined
+    // Con otro servicio o a otra hora es un lugar nuevo: lleva la preparación de hoy, como la página que ofrece los horarios. Si no, conserva la
+    // suya, también al alargarla, acortarla o corregir su duración (hz:99f43982:D3).
+    const llevaLaDeHoy = productIdentity.changed || reservation.startsAt.getTime() !== newStartsAt.getTime()
+    const suPreparacion = ((reservation.blockedEndsAt ?? reservation.endsAt).getTime() - reservation.endsAt.getTime()) / 60_000
+    const newBlockedEndsAt =
+      windowChanged || productIdentity.changed
+        ? applyBufferToEndsAt(
+            newEndsAt,
+            llevaLaDeHoy
+              ? await resolveBufferAfterMin(tx, {
+                  venueId,
+                  productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
+                })
+              : suPreparacion,
+          )
+        : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt
     const staffChanged = reservation.assignedStaffId !== newStaffId
+    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
+    // Con otra hora, servicio o persona, o si se alarga, tiene que caber completa. Una nota, o acortarla, se guarda aunque su preparación ya esté
+    // ocupada: es la misma cita (hz:99f43982:D3).
+    const pideLugar = llevaLaDeHoy || staffChanged || pideOtroRato
+    const ocupaHasta = pideLugar ? effectiveBlockedEndsAt : newEndsAt
     const checkedAt = new Date()
     let overCapacity = false
 
-    if (isAppointmentReservation && staffAware && (windowChanged || staffChanged)) {
+    if (isAppointmentReservation && staffAware && (windowChanged || pideLugar)) {
       if (!newStaffId) {
         throw new ConflictError('La cita necesita un profesionista disponible para ese horario')
       }
@@ -2490,19 +2618,19 @@ export async function updateReservation(
         productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
         startsAt: newStartsAt,
         endsAt: newEndsAt,
-        blockedEndsAt: effectiveBlockedEndsAt,
+        blockedEndsAt: ocupaHasta,
         checkedAt,
         settings,
         excludeReservationId: reservation.id,
       })
-    } else if (newStaffId && (windowChanged || staffChanged)) {
+    } else if (newStaffId && (windowChanged || pideLugar)) {
       const membership = await validateLegacyStaffMembership(tx, venueId, newStaffId)
       await assertOrganizationStaffAvailability(tx, {
         organizationId: membership.organizationId,
         staffId: newStaffId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
-        blockedEndsAt: effectiveBlockedEndsAt,
+        blockedEndsAt: ocupaHasta,
         checkedAt,
         excludeReservationId: reservation.id,
       })
@@ -2550,7 +2678,7 @@ export async function updateReservation(
       venueId,
       staffId: newStaffId,
       startsAt: newStartsAt,
-      endsAt: newEndsAt,
+      endsAt: ocupaHasta,
     })
     if (externalBlock) {
       throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -2584,7 +2712,7 @@ export async function updateReservation(
         FOR UPDATE NOWAIT
       `
       if (staffConflicts.length > 0) {
-        throw new ConflictError(`Staff tiene conflicto con reservación ${staffConflicts[0].confirmationCode}`)
+        throw new ConflictError(`Esa persona ya tiene otra cita a esa hora: ${staffConflicts[0].confirmationCode}`)
       }
       // hz:ea4f509b:D7: mover una cita (con su preparación) sobre el apartado de una cita por pagar se rechaza como contra una cita.
       if (
@@ -2600,8 +2728,6 @@ export async function updateReservation(
       }
     }
 
-    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno.
-    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
     if (pideOtroRato || productIdentity.changed || newPartySize > reservation.partySize) {
       await exigirCupoDeEventos(tx, {
         venueId,
@@ -2670,32 +2796,8 @@ export async function updateReservation(
       await recalcularVigenciaDeReservas(tx, { id: reservationId, venueId })
     }
 
-    // ---- Google Calendar push outbox (Phase 2) ----
-    // Re-resolve targets against the NEW state. If `assignedStaffId` changed,
-    // the new staff's calendar receives the UPDATE (which the worker promotes
-    // to CREATE if no mapping exists for that connection). Skip pushing for
-    // reservations attached to a ClassSession — the class itself is the
-    // pushed event; per-attendee row edits don't change the class event.
-    // TODO Phase 3: when assignedStaffId moves A → B, the event remains in
-    // staff A's calendar (stale mapping). Add a cleanup-orphan-mapping
-    // pass that emits CANCEL against the previous target.
-    let pushRowIds: string[] = []
-    if (!updated.classSessionId) {
-      const targets = await resolveReservationPushTargets(tx, {
-        venueId,
-        assignedStaffId: updated.assignedStaffId ?? null,
-      })
-      if (targets.length > 0) {
-        pushRowIds = await enqueuePush(tx, {
-          source: { kind: 'reservation', reservationId: updated.id },
-          venueId,
-          operation: 'UPDATE',
-          targetConnectionIds: targets.map(t => t.id),
-        })
-      }
-    }
-
-    return { updated, pushRowIds, overCapacity }
+    const pushRowIds = await encolarCitaEnGoogle(tx, venueId, updated)
+    return { updated, pushRowIds, overCapacity, atendio: null }
   }, SI_SE_TRABA_SE_REPITE)
 
   logger.info(`✅ [RESERVATION] Updated ${updated.updated.confirmationCode} by=${updatedById} origin=${context.writeOrigin}`)
@@ -2716,8 +2818,12 @@ export async function updateReservation(
     action: 'RESERVATION_UPDATED',
     entity: 'Reservation',
     entityId: updated.updated.id,
-    data: { confirmationCode: updated.updated.confirmationCode },
+    data: { confirmationCode: updated.updated.confirmationCode, ...updated.atendio?.bitacora },
   })
+  if (updated.atendio?.cuenta) {
+    await publishOrderWaiterAssignment(venueId, updated.atendio.cuenta)
+    avisarQueCambioLaCuenta(venueId, updated.atendio.cuenta.order.id)
+  }
 
   return updated.overCapacity ? { ...updated.updated, overCapacity: true as const } : updated.updated
 }
@@ -2913,7 +3019,7 @@ export async function rescheduleReservation(
             message: [fin.nota, data.customMessage?.trim()].filter(Boolean).join(' ') || undefined,
           })
           notificationSentVia = 'whatsapp'
-          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${phone}`)
+          logger.info(`✅ [RESERVATION] WhatsApp reschedule sent for ${rescheduled.confirmationCode} → ${telefonoTapado(phone)}`)
           break
         } catch (err) {
           logger.error(`❌ [RESERVATION] WhatsApp reschedule failed for ${rescheduled.confirmationCode}: ${(err as Error).message}`)
@@ -3081,16 +3187,15 @@ async function rescheduleAppointmentWithHold(args: {
         venueId,
         staffId: null,
         startsAt: newStartsAt,
-        endsAt: lockedHold.endsAt,
+        endsAt: rescheduledBlockedEndsAt,
       })
       if (externalBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
       }
     }
 
-    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. La revisión de
-    // arriba mide los apartados sólo hasta el fin del servicio: la preparación invadía la cita que otra clienta está pagando. El
-    // apartado propio es de reagendar, no de pago: no se excluye nada.
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. El apartado propio es de
+    // reagendar, no de pago: no se excluye nada.
     if (
       reservation.assignedStaffId &&
       (await choqueConApartadoDePago(tx, {
@@ -3562,6 +3667,11 @@ export async function rescheduleClassReservation(args: {
         throw new BadRequestError('Solo puedes cambiar a otra clase del mismo servicio. Para otro servicio, cancela y reserva de nuevo.')
       }
 
+      const servicio = await tx.product.findFirst({ where: { id: newSession.productId, venueId }, select: { layoutConfig: true } })
+      // Mapa prendido = el servicio tiene al menos un lugar prendido.
+      const mapa = lugaresDelMapa(servicio?.layoutConfig)
+      const conMapa = mapa.size > 0
+
       // Cupo: la clienta, como al reservar en línea (anticipación y cupo en línea del negocio); recepción, el cupo completo.
       let capacidad = newSession.capacity
       if (esClienta) {
@@ -3574,9 +3684,12 @@ export async function rescheduleClassReservation(args: {
           endsAt: newSession.endsAt,
         })
         if (bloqueo) throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
+        await exigirClaseAbierta(tx, venueId, newSession)
         const settings = await getReservationSettings(venueId, tx)
         enforceBookingWindow(newSession.startsAt, settings.scheduling)
-        capacidad = Math.floor((newSession.capacity * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100)
+        capacidad = Math.floor(
+          (cupoConMapa(newSession.capacity, servicio?.layoutConfig) * (settings.scheduling.onlineCapacityPercent ?? 100)) / 100,
+        )
       }
       const ocupados = await sumOccupiedSeats(tx, newClassSessionId)
       if (ocupados + reservation.partySize > capacidad) {
@@ -3588,30 +3701,9 @@ export async function rescheduleClassReservation(args: {
         )
       }
 
-      // Lugares. Mapa prendido = el servicio tiene al menos un lugar prendido; con el mapa apagado no hay lugares y lo que llegue de
-      // una pantalla vieja no se guarda (Codex r1 #4).
-      const enabledSpotIds = await lugaresPrendidos(tx, venueId, reservation.productId)
-      const conMapa = enabledSpotIds.size > 0
-      const tomadosEnLaNueva = async (ids: string[]) =>
-        (
-          await tx.reservation.findMany({
-            where: { classSessionId: newClassSessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }, spotIds: { hasSome: ids } },
-            select: { spotIds: true },
-            take: ids.length, // cada lugar lo tiene a lo más una reserva
-          })
-        )
-          .flatMap(r => r.spotIds)
-          .filter(id => ids.includes(id))
+      // Lugares. Con el mapa apagado no hay lugares y lo que llegue de una pantalla vieja no se guarda (Codex r1 #4).
       if (requestedSpotIds.length > 0 && conMapa) {
-        for (const spotId of requestedSpotIds) {
-          if (!enabledSpotIds.has(spotId)) throw new BadRequestError(`Lugar "${spotId}" no es válido`)
-        }
-        const tomados = await tomadosEnLaNueva(requestedSpotIds)
-        if (tomados.length > 0) {
-          throw new ConflictError(`Los lugares ${[...new Set(tomados)].join(', ')} ya están reservados`, 'SPOTS_TAKEN', {
-            takenSpotIds: [...new Set(tomados)],
-          })
-        }
+        await exigirLugaresLibres(tx, { classSessionId: newClassSessionId, mapa, spotIds: requestedSpotIds })
       }
 
       // D679 (C4): con un Ilimitado, la clase nueva cumple las reglas del pase (1 lugar, vigente, sin otro lugar suyo ahí). Va antes de
@@ -3637,9 +3729,7 @@ export async function rescheduleClassReservation(args: {
       }
 
       // hz:cf6cbc51:D2 (Codex r1 #2): las personas SON los lugares elegidos, sin repetir.
-      if (new Set(requestedSpotIds).size !== requestedSpotIds.length) {
-        throw new BadRequestError('Elegiste el mismo lugar dos veces: elige un lugar distinto por persona.', 'SPOT_REPEATED')
-      }
+      exigirLugaresDistintos(requestedSpotIds)
       if (requestedSpotIds.length > 0 && requestedSpotIds.length !== reservation.partySize) {
         const n = reservation.partySize
         throw new BadRequestError(
@@ -3653,9 +3743,8 @@ export async function rescheduleClassReservation(args: {
       let spotIds: string[] = conMapa ? requestedSpotIds : []
       if (requestedSpotIds.length === 0 && conMapa) {
         const kept = reservation.spotIds
-        const usable =
-          kept.length === reservation.partySize && new Set(kept).size === kept.length && kept.every(id => enabledSpotIds.has(id))
-        if (!usable || (await tomadosEnLaNueva(kept)).length > 0) {
+        const usable = kept.length === reservation.partySize && new Set(kept).size === kept.length
+        if (!usable || (await lugaresNoDisponibles(tx, { classSessionId: newClassSessionId, mapa, spotIds: kept })).length > 0) {
           const n = reservation.partySize
           throw new BadRequestError(`Elige ${n} ${n === 1 ? 'lugar' : 'lugares'} en la nueva clase.`, 'SPOT_SELECTION_REQUIRED')
         }
@@ -3870,14 +3959,6 @@ async function llaveQueChoco(err: unknown, venueId: string, reservationId: strin
     return { nueva: duena, vieja: vista, repetido: true }
   }
   throw llaveUsada()
-}
-
-/** Los lugares que el mapa del servicio ofrece hoy (vacío = mapa apagado). */
-async function lugaresPrendidos(tx: Prisma.TransactionClient, venueId: string, productId: string | null): Promise<Set<string>> {
-  if (!productId) return new Set()
-  const product = await tx.product.findFirst({ where: { id: productId, venueId }, select: { layoutConfig: true } })
-  const layout = product?.layoutConfig as { spots?: { id: string; enabled: boolean }[] } | null
-  return new Set((layout?.spots ?? []).filter(s => s.enabled).map(s => s.id))
 }
 
 /**

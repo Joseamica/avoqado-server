@@ -103,7 +103,7 @@ describe('La factura global no incluye una venta devuelta completa', () => {
     })
     await prisma.merchantAccount.create({ data: { id: m1, providerId: fixture, externalMerchantId: m1, credentialsEncrypted: {} } })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: { venueId, merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
     })
     const reg = { tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never
     registerCfdiTools(reg, { staffId: 's1', activeOrg: fixture, allowedVenueIds: [venueId], perVenueAccess: new Map() } as McpScope)

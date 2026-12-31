@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason } from '@prisma/client'
 import type { McpScope } from '../scope'
+import { costoVisible, type DiceCosto } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
 import { ensayar, soloSiEs } from '@/utils/ensayar'
@@ -70,11 +71,12 @@ const loQueSeCierra = (
   insumo: (itemId: string) => { nombre: string; unit: string },
   termina: boolean,
   ya: boolean,
+  costo: DiceCosto,
 ) => [
   ...diferencias.map(d => {
     const { nombre, unit } = insumo(d.itemId)
-    const costo = d.reason === 'NOT_DISPATCHED' ? '' : ` y cuesta ${formatoPesos(d.costo)}`
-    return `Se ${ya ? 'cerró' : 'cierra'} la diferencia de ${di(d.cantidad, unit)} de «${nombre}» ${POR_QUE_FALTO[d.reason]}${costo}${d.pendiente > 0 ? `; ${ya ? verbo(d.pendiente, 'queda', 'quedan') : verbo(d.pendiente, 'quedaría', 'quedarían')} ${di(d.pendiente, unit)} por recibir o cerrar` : ''}.`
+    const yCuesta = d.reason === 'NOT_DISPATCHED' ? '' : ` y cuesta ${costo(formatoPesos(d.costo))}`
+    return `Se ${ya ? 'cerró' : 'cierra'} la diferencia de ${di(d.cantidad, unit)} de «${nombre}» ${POR_QUE_FALTO[d.reason]}${yCuesta}${d.pendiente > 0 ? `; ${ya ? verbo(d.pendiente, 'queda', 'quedan') : verbo(d.pendiente, 'quedaría', 'quedarían')} ${di(d.pendiente, unit)} por recibir o cerrar` : ''}.`
   }),
   `No ${ya ? 'cambiaron' : 'cambian'} las existencias de ninguna sucursal.`,
   termina ? `Con eso el traslado ${ya ? 'quedó' : 'queda'} terminado, con diferencias.` : `El traslado sigue abierto.`,
@@ -295,7 +297,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
             message: [
               `Se despacha el traslado ${number} de «${sourceVenue.name}» a «${destinationVenue.name}».`,
               ...loQueSale(va, false),
-              `Lo que sale cuesta ${formatoPesos(loQueCuesta(va))}.`,
+              `Lo que sale cuesta ${costoVisible(guard, venueId)(formatoPesos(loQueCuesta(va)))}.`,
               'Queda en camino hasta que lo reciban, y ya no se puede cancelar.',
             ].join(' '),
           })
@@ -434,7 +436,13 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
         const otro = va && cayoEnOtro(va)
         if (otro) return otro
         const frases = (ya: boolean) =>
-          loQueSeCierra(va!.diferencias, insumo, va!.status === InterVenueTransferStatus.COMPLETED_WITH_VARIANCE, ya)
+          loQueSeCierra(
+            va!.diferencias,
+            insumo,
+            va!.status === InterVenueTransferStatus.COMPLETED_WITH_VARIANCE,
+            ya,
+            costoVisible(guard, venueId),
+          )
         if (!confirm && va) {
           // Lo que queda pendiente lo mueve este mismo cierre: con eso adentro, pedirlo otra vez no se reconocería.
           siSeRepite({ en: transferId })

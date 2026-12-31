@@ -179,7 +179,8 @@ const DETALLE_INCLUDE = {
     ...SESSION_INCLUDE.reservations,
     select: { ...SESSION_INCLUDE.reservations.select, ...PARA_SABER_CON_QUE_ENTRO },
   },
-  product: { select: { ...SESSION_INCLUDE.product.select, requireCreditForBooking: true } },
+  // `layoutConfig`: el panel dice en qué lugar está cada persona y se lo cambia (hz:02940462:D1).
+  product: { select: { ...SESSION_INCLUDE.product.select, requireCreditForBooking: true, layoutConfig: true } },
 }
 /** Tope de cada lista aparte (faltas, completadas): el total exacto va junto. */
 const TOPE_APARTE = 500

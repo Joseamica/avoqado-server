@@ -12,6 +12,7 @@ import { PaymentType, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
+import { sqlCargosDeLaCuenta } from '../dashboard/salesSummaryPoblacion'
 import { enUnaFoto } from '../dashboard/staffPay/foto'
 import { SQL_ES_EFECTIVO } from '../shared/cashDrawerPosting'
 import { leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
@@ -99,7 +100,7 @@ export async function getCategoriasDelCorte(venueId: string, sesionId: string, p
 
       // Lo cobrado se parte entre mercancía y cargo por servicio, que no es de ninguna categoría.
       const mercancia = `GREATEST(o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${sqlImpuestoQueSeCobraAparte('o')}, 0)`
-      const cargo = `GREATEST(o."serviceChargeAmount", 0)`
+      const cargo = `GREATEST(${sqlCargosDeLaCuenta('o')}, 0)`
       const parteDelCargo = Prisma.raw(`(CASE WHEN ${cargo} > 0 THEN ${cargo} / (${mercancia} + ${cargo}) ELSE 0 END)`)
       const delCorte = Prisma.sql`
         (

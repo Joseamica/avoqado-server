@@ -131,8 +131,8 @@ const rawOrderDiscountSql = (alias: string): string =>
 
 /**
  * What the line earned as CHARGED, even if the delivery provider removed it later. Only for sharing an order's net out by
- * line (the nightly email's categories, D21): the order's subtotal keeps a removed line and its refund takes it back out,
- * so its share must stay on its own category instead of landing on its neighbours.
+ * line (`repartirPorCategoria`): while the amount being shared still carries the removed line, its share must stay on its own
+ * category instead of landing on its neighbours. Who shares an amount that no longer carries it leaves the line out.
  */
 export const lineRevenueAsChargedSql = (alias = 'oi'): string =>
   `(${rawGrossSql(alias)} - ${alias}."discountAmount" - ${rawOrderDiscountSql(alias)})`

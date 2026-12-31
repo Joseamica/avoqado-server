@@ -22,6 +22,7 @@ import { faltaDeLaPromocion } from '../../services/promotions/validatePromotion'
 import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
 import { enteroQueVio } from '../../services/mobile/separarCuenta/juntarLoQueNoVio'
 import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
+import { revisarSiSeCobroDosVeces } from '../../services/moneyCases/ventaCobradaDosVeces'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
@@ -870,6 +871,8 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
+      // hz:15ec4b14:D11: la tarjeta de esta misma venta que la caja no supo si pasó (opcional; lo que no se entiende se ignora).
+      tarjetaPorConfirmar: req.body.tarjetaPorConfirmar,
       expectedRemainingCents: faltabaEnLaCaja,
       reviewRating: calificacionDelCobro(req.body.reviewRating),
       // S11: lo que tenía en pantalla el aparato que ya cobró (opcionales; las apps publicadas no los mandan) y cuál es.
@@ -882,6 +885,9 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
             }
           : undefined,
     })
+
+    // Si esa tarjeta también pasó, la venta se cobró dos veces. La caja no espera esta revisión.
+    if (req.body.tarjetaPorConfirmar != null) revisarSiSeCobroDosVeces(result.paymentId)
 
     res.status(200).json({
       success: true,
@@ -1520,6 +1526,7 @@ export const removeOrderDiscount = async (req: Request, res: Response, next: Nex
         pointsRefunded: r.refund?.pointsRefunded ?? 0,
         stampRewardReturned: r.stampRefund?.rewardId ?? null,
         taxReturned: Number(r.row.taxReduction ?? 0),
+        ...(r.regresaron.length > 0 ? { descuentosQueRegresan: r.regresaron } : {}),
       }
       return {
         audit: auditData,

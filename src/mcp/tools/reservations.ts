@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import crypto from 'crypto'
 import { z } from 'zod'
+import { calendarioEnLaCaja } from '@/services/reservation/calendarioEnLaCaja'
 import { cuentaPrevista } from '@/services/reservation/cuentaDeLaLlegada'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
@@ -45,6 +46,7 @@ import {
   prendeCobroEnLinea,
   updateReservationSettings,
   exigirCuentaParaAprobar,
+  type ReservationConfig,
 } from '@/services/dashboard/reservationSettings.service'
 import {
   abrirCuentaDelAnticipo,
@@ -85,9 +87,17 @@ import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/staffSchedule.service'
 import { getProductStaff, replaceProductStaff, profesionistasActivos } from '@/services/dashboard/productStaff.service'
-import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
+import {
+  dayScheduleSchema,
+  localDateStringSchema,
+  staffScheduleExceptionSchema,
+  weeklyScheduleSchema,
+} from '@/schemas/dashboard/reservation.schema'
+import { avisoDeFuera, fechasDe, ponerFechasEspeciales, verFechasEspeciales } from '@/services/reservation/fechasEspeciales.service'
+import { enLetra, soloLaSemana } from '@/services/reservation/ratoAbierto'
 import AppError, { NotFoundError } from '@/errors/AppError'
-import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
+import { cambiarLugarEnLaClase } from '@/services/reservation/cambiarLugar.service'
+import { huellaDelCambio, horaDeLaHuella, lugaresDelMapa } from '@/services/reservation/classBooking.service'
 
 export const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -164,6 +174,12 @@ export function describeNoShowUndo(plan: UndoNoShowPlan, done = false, detalle?:
   return lines
 }
 
+/** Lo que se enseña de los ajustes: la semana como siempre, y aparte las fechas con su propio horario. */
+const paraEnsenar = (settings: ReservationConfig) => ({
+  settings: { ...settings, operatingHours: soloLaSemana(settings.operatingHours) },
+  specialDates: fechasDe(settings.operatingHours),
+})
+
 // Human labels for the configure_reservations preview, so the operator can verify
 // each change (current → new) in plain Spanish BEFORE confirming — and catch a
 // misread command at the gate instead of after the write.
@@ -199,6 +215,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
   waitlistNotifyWindow: 'Ventana de notificación (min; hoy no se usa)',
+  calendarInPos: 'Calendario en la caja (todas las de la sucursal)',
   publicBookingEnabled: 'Reservaciones online habilitadas',
   requirePhone: 'Requerir teléfono',
   requireEmail: 'Requerir email',
@@ -975,6 +992,95 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // hz:02940462:D1: otro lugar en la MISMA clase (como «Cambiar lugar» del panel). Un paso: no avisa a nadie, no mueve dinero y se deshace igual.
+  server.tool(
+    'change_reservation_seat',
+    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person, plus version. Call it first without version: NOTHING changes and you get currentSeats, freeSeats and version. If the reservation changed since that version, NOTHING changes and you get RESERVATION_CHANGED: tell the operator before trying again. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    {
+      venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
+      confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
+      seats: z.array(z.string().trim().min(1).max(64)).min(1).max(100).describe('New seat names as shown on the map, one per person'),
+      version: z
+        .string()
+        .max(64)
+        .optional()
+        .describe('The version this tool gave you when it read the reservation. Omit it to read it first'),
+    },
+    async ({ venueId, confirmationCode, seats, version }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('reservations:update', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: {
+          id: true,
+          venueId: true,
+          classSessionId: true,
+          spotIds: true,
+          updatedAt: true,
+          product: { select: { layoutConfig: true } },
+        },
+      })
+      if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      if (!reservation.classSessionId) return text({ ok: false, error: 'Esta es una cita, no una clase: no tiene lugar en un mapa.' })
+      const mapa = [...lugaresDelMapa(reservation.product?.layoutConfig)]
+      const nombres = (ids: string[]) => ids.map(id => mapa.find(([suyo]) => suyo === id)?.[1] ?? id)
+      const libres = async () => {
+        const otras = await prisma.reservation.findMany({
+          where: { classSessionId: reservation.classSessionId, status: { in: OCCUPYING_STATUSES } },
+          select: { spotIds: true },
+          take: 500,
+        })
+        const ocupados = new Set(otras.flatMap(r => r.spotIds))
+        return mapa.filter(([id]) => !ocupados.has(id)).map(([, nombre]) => nombre)
+      }
+      if (mapa.length === 0) return text({ ok: false, code: 'CLASS_WITHOUT_MAP', error: 'Esa clase no tiene mapa de lugares.' })
+      // Dos lugares con el mismo nombre no se adivinan.
+      const elegidos = seats.map(nombre => mapa.filter(([, suyo]) => suyo.toLowerCase() === nombre.toLowerCase()))
+      const mal = seats.filter((_, i) => elegidos[i].length !== 1)
+      if (mal.length > 0) {
+        return text({
+          ok: false,
+          code: 'SEAT_NOT_FOUND',
+          error: `No hay un solo lugar con ese nombre en el mapa: ${mal.join(', ')}.`,
+          freeSeats: await libres(),
+        })
+      }
+      const spotIds = elegidos.map(([[id]]) => id)
+      // El asistente repite la llamada si se le pierde la respuesta: sin la versión que leyó, desharía lo que otra persona corrigió después,
+      // aunque la haya regresado al lugar de antes (Codex r1 #2, r2 #1). Si ya está en los lugares pedidos, el servicio contesta «listo».
+      const deAhora = reservation.updatedAt.toISOString()
+      if ([...reservation.spotIds].sort().join('|') !== [...spotIds].sort().join('|') && version !== deAhora) {
+        return text({
+          ok: false,
+          code: version ? 'RESERVATION_CHANGED' : 'VERSION_REQUIRED',
+          error: version
+            ? 'La reserva cambió desde que la leíste. No se cambió nada: revisa el lugar de ahora.'
+            : 'No se cambió nada: vuelve a llamar con version.',
+          currentSeats: nombres(reservation.spotIds),
+          version: deAhora,
+          freeSeats: await libres(),
+        })
+      }
+      try {
+        const hecho = await cambiarLugarEnLaClase({
+          venueId: reservation.venueId,
+          reservationId: reservation.id,
+          spotIds,
+          previousSpotIds: reservation.spotIds,
+          staffId: scope.staffId,
+          procedencia: await mcpProvenance(scope),
+        })
+        return text({ ok: true, confirmationCode, previousSeats: nombres(hecho.previousSpotIds), seats: nombres(hecho.spotIds) })
+      } catch (err) {
+        const deSiempre = reservationToolError(err)
+        return text((err as { code?: string }).code === 'SPOTS_TAKEN' ? { ...deSiempre, freeSeats: await libres() } : deSiempre)
+      }
+    },
+  )
+
   server.tool(
     'cancel_reservation',
     'Cancel a reservation in a venue you can access. Identify it by confirmationCode (e.g. RES-PK6JHD); optionally pass a reason. If the customer already paid a deposit online, the preview says in plain words what happens to that money. When a person has to decide it, it answers needsDepositAnswer with the options that apply and cancels NOTHING: ask the operator which one is true, never guess it, and call again with deposit. If the booking was already cancelled and nobody has decided that money yet, it asks the same and deposit only decides the money: nothing is cancelled again. This WRITES — it cancels the booking (the service handles status transition + notifications); requires reservations:cancel.',
@@ -1567,7 +1673,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_reservation',
-    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
+    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. Once the client has arrived (CHECKED_IN or COMPLETED), only the assigned professional can change, sent alone (staffId and nothing else), to record who really attended: while its check is unpaid, the check moves to that person too, so a commission paid to whoever attended will be theirs when it is charged; the commission of what was already paid does not change. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -1577,14 +1683,28 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guestEmail: z.string().optional().describe('Guest email'),
       specialRequests: z.string().optional().describe('Special requests / notes for staff'),
       internalNotes: z.string().optional().describe('Internal notes'),
+      staffId: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          'Exact staff id (as returned by list_staff) of the professional who will attend it (or who attended it, once the client arrived); rejected if busy at that time. Not for class reservations',
+        ),
     },
-    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes }) => {
+    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const reservation = await prisma.reservation.findFirst({ where: { ...where, confirmationCode }, select: { id: true, venueId: true } })
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true },
+      })
       if (!reservation) return text({ ok: false, error: `No encontré una reserva con código "${confirmationCode}" en este local.` })
+      if (staffId !== undefined && reservation.classSessionId) {
+        return text({ ok: false, error: 'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.' })
+      }
 
       const data: UpdateReservationInput = {}
       if (partySize !== undefined) data.partySize = partySize
@@ -1593,6 +1713,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (guestEmail !== undefined) data.guestEmail = guestEmail
       if (specialRequests !== undefined) data.specialRequests = specialRequests
       if (internalNotes !== undefined) data.internalNotes = internalNotes
+      if (staffId !== undefined) data.assignedStaffId = staffId
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para actualizar.' })
 
       try {
@@ -1622,8 +1743,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('reservations:read', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const settings = await getReservationSettings(venueId)
-      return text({ venueId, settings })
+      const settings = { ...(await getReservationSettings(venueId)), calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false }
+      return text({ venueId, ...paraEnsenar(settings) })
     },
   )
 
@@ -1781,6 +1902,10 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .positive()
         .optional()
         .describe('Stored but NOT used today: Avoqado does not notify the waitlist when a spot opens; the staff contacts them'),
+      calendarInPos: z
+        .boolean()
+        .optional()
+        .describe('Show the Calendar tab in every POS device (tablet or PC) of this branch. It does not change online booking'),
       // Public online booking
       publicBookingEnabled: z.boolean().optional().describe('Enable online (public) booking'),
       requirePhone: z.boolean().optional().describe('Require phone for online booking'),
@@ -1852,10 +1977,12 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // Show each change as label + CURRENT → NEW so the operator can catch a
         // misread instruction before anything is written. Read the current row flat
         // (same column names as the update keys); null/absent → '(predeterminado)'.
+        const calendarInPos: Record<string, unknown> =
+          'calendarInPos' in update ? { calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } : {}
         const changes = Object.entries(update).map(([field, to]) => ({
           field,
           label: RESERVATION_FIELD_LABELS[field] ?? field,
-          from: current ? (displayValue(current[field]) ?? null) : null,
+          from: displayValue({ ...current, ...calendarInPos }[field]) ?? null,
           to,
         }))
         return text({
@@ -1878,7 +2005,84 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           data: { fields: Object.keys(update) },
         })
         const settings = await getReservationSettings(venueId) // return the fresh, full config
-        return text({ ok: true, changed: Object.keys(update), settings })
+        const calendarInPos = 'calendarInPos' in update ? { calendarInPos: update.calendarInPos } : {}
+        return text({ ok: true, changed: Object.keys(update), ...paraEnsenar({ ...settings, ...calendarInPos }) })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
+    'reservation_special_dates',
+    'Read the dates that have their own booking hours in a venue you can access (closed for a holiday, a Sunday that opens, an early closing), from today on. They override the weekly operatingHours of reservation_settings for that date only. A closing time earlier than the opening ends the next day. Requires reservations:read and the RESERVATIONS feature.',
+    { venueId: z.string().describe('Venue whose special dates to read (must be in your scope)') },
+    async ({ venueId }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('reservations:read', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      return text({ venueId, ...(await verFechasEspeciales(venueId)) })
+    },
+  )
+
+  server.tool(
+    'set_reservation_special_dates',
+    'Close one date (or a range of dates) for online bookings, give it its own hours, or remove that and go back to the weekly schedule. Use it for holidays, vacations or a one-off change; for a permanent change use configure_reservations. It never cancels or moves existing bookings: it returns how many are left outside the new hours so the operator can contact them. By DEFAULT this only PREVIEWS; call again with confirm:true to save. This WRITES — requires reservations:configure and the RESERVATIONS feature.',
+    {
+      venueId: z.string().describe('Venue to configure (must be in your scope)'),
+      from: localDateStringSchema.describe('First date, YYYY-MM-DD, venue-local; today or later'),
+      to: localDateStringSchema.optional().describe('Last date (inclusive). Omit for a single date. Max 92 days per call'),
+      action: z
+        .enum(['CLOSE', 'HOURS', 'REMOVE'])
+        .describe('CLOSE = closed on those dates; HOURS = open with the given ranges; REMOVE = back to the weekly schedule'),
+      ranges: dayScheduleSchema.shape.ranges
+        .optional()
+        .describe('Only for HOURS: up to 3 {open, close} in HH:MM. A close earlier than its open ends the next day'),
+      confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
+    },
+    async ({ venueId, from, to, action, ranges, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('reservations:configure', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      if (action !== 'HOURS' && ranges?.length) return text({ ok: false, error: 'Los horarios sólo van con la acción HOURS.' })
+
+      const horario = action === 'REMOVE' ? null : { enabled: action === 'HOURS', ranges: ranges ?? [] }
+      const pedido = { venueId, from, to, horario, staffId: scope.staffId }
+      try {
+        if (!confirm) {
+          const { outside } = await ponerFechasEspeciales({ ...pedido, soloVer: true })
+          const cuando = to && to !== from ? `Del ${enLetra(from)} al ${enLetra(to)}` : `El ${enLetra(from)}`
+          const que =
+            action === 'CLOSE'
+              ? 'cierras: nadie puede reservar en línea'
+              : action === 'REMOVE'
+                ? 'vuelves a tu horario de la semana'
+                : `recibes reservas en línea de ${horario!.ranges.map(r => `${r.open} a ${r.close}`).join(' y de ')}`
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            reservationsOutside: outside.total,
+            message: [
+              `${cuando} ${que}.`,
+              avisoDeFuera(outside.total, from, to),
+              'Confirma con el operador; luego vuelve a llamar con confirm:true.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          })
+        }
+        const { specialDates, outside } = await ponerFechasEspeciales(pedido)
+        await auditMcpWrite(scope, {
+          action: horario ? 'RESERVATION_SPECIAL_DATES_SET' : 'RESERVATION_SPECIAL_DATES_REMOVED',
+          entity: 'ReservationDateOverride',
+          entityId: venueId,
+          venueId,
+          data: { from, to: to ?? from, action, ranges },
+        })
+        // El total es el exacto; por nombre, las primeras 50 (las demás se leen con `reservations`).
+        return text({ ok: true, specialDates, outside: { total: outside.total, reservations: outside.reservations.slice(0, 50) } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
@@ -1980,7 +2184,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'service_staff',
-    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. Requires menu:read and the RESERVATIONS feature.',
+    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. requiresStaff:false means the service is off or archived, so an appointment already booked with it can go to anyone. Requires menu:read and the RESERVATIONS feature.',
     {
       venueId: z.string().describe('Venue that owns the service (must be in your scope)'),
       productId: z.string().min(1).describe('Appointment Product.id'),
@@ -2008,7 +2212,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       productId: z.string().min(1).describe('Appointment Product.id'),
       staffVenueIds: z
         .array(z.string().min(1))
-        .max(100)
+        .max(500)
         .describe('Complete replacement list of active membership ids (staffVenueId from list_staff)'),
       confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
     },

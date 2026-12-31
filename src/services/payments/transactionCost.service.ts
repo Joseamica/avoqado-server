@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { PaymentMethod, CardBrand, TransactionCardType, OriginSystem, Prisma } from '@prisma/client'
-import { proyectarComisionYNeto } from './proyeccionMonetaria'
+import { acotarMargen, esDevolucionTotal, proyectarComisionYNeto } from './proyeccionMonetaria'
 
 // Codex R3 (P2): la proyección monetaria común vive en su módulo (la liquidación también la usa); se re-exporta por compatibilidad.
 export { proyectarComisionYNeto } from './proyeccionMonetaria'
@@ -836,7 +836,7 @@ export async function createTransactionCost(
 
   // Calculate profit
   const grossProfit = totalVenueCharge - totalProviderCost
-  const profitMargin = totalVenueCharge > 0 ? grossProfit / totalVenueCharge : 0
+  const profitMargin = totalVenueCharge > 0 ? acotarMargen(grossProfit / totalVenueCharge) : 0
 
   logger.info('Transaction cost calculated', {
     paymentId,
@@ -1019,18 +1019,20 @@ export async function createRefundTransactionCost(
   // revertía la comisión entera ni devolvía el fijo.
   const refundAmount =
     Math.abs(parseFloat(refundPayment.amount.toString())) + Math.abs(parseFloat(refundPayment.tipAmount?.toString() || '0'))
-  const refundRatio = originalAmount > 0 ? refundAmount / originalAmount : 1
+  const esTotal = !(originalAmount > 0) || esDevolucionTotal(refundAmount, originalAmount)
+  const refundRatio = esTotal ? 1 : refundAmount / originalAmount
 
   // Create negative TransactionCost mirroring the original (scaled by refund ratio for partial refunds)
   const providerCostAmount = -(parseFloat(originalTransactionCost.providerCostAmount.toString()) * refundRatio)
-  const providerFixedFee = refundRatio === 1 ? -parseFloat(originalTransactionCost.providerFixedFee.toString()) : 0
+  const providerFixedFee = esTotal ? -parseFloat(originalTransactionCost.providerFixedFee.toString()) : 0
   const venueChargeAmount = -(parseFloat(originalTransactionCost.venueChargeAmount.toString()) * refundRatio)
-  const venueFixedFee = refundRatio === 1 ? -parseFloat(originalTransactionCost.venueFixedFee.toString()) : 0
+  const venueFixedFee = esTotal ? -parseFloat(originalTransactionCost.venueFixedFee.toString()) : 0
   // Codex R3 (P2): el margen revertido sale de los COMPONENTES efectivamente revertidos — en un reembolso parcial los
   // fijos no se devuelven, así que `grossProfit × ratio` sobreestimaba lo que Avoqado deja de ganar.
   const grossProfit = venueChargeAmount + venueFixedFee - (providerCostAmount + providerFixedFee)
   const totalVenueCharge = venueChargeAmount + venueFixedFee
-  const profitMargin = totalVenueCharge !== 0 ? grossProfit / totalVenueCharge : parseFloat(originalTransactionCost.profitMargin.toString())
+  const profitMargin =
+    totalVenueCharge !== 0 ? acotarMargen(grossProfit / totalVenueCharge) : parseFloat(originalTransactionCost.profitMargin.toString())
   const refundTransactionCost = await db.transactionCost.create({
     data: {
       paymentId: refundPaymentId,

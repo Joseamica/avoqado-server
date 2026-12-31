@@ -4,9 +4,11 @@ import { logAction } from './activity-log.service'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
+import { PIDE_PROFESIONISTA, PROFESIONISTA_ACTIVO } from './productStaff.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
 import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
+import { exigirNochesSinEncimar, otroDia } from '@/services/reservation/ratoAbierto'
 
 export { isStaffAware } from '@/services/reservation/reservationStaffMode'
 
@@ -28,6 +30,11 @@ export interface OperatingHours {
   friday: DaySchedule
   saturday: DaySchedule
   sunday: DaySchedule
+  /**
+   * hz:nube0000:na2e9b25: el horario de UNA fecha («2027-01-01»), que le gana al de su día. Lo cuelga `getReservationSettings` desde
+   * `ReservationDateOverride`; nunca se guarda en `ReservationSettings.operatingHours` ni sale a las apps (`soloLaSemana`).
+   */
+  fechas?: Record<string, DaySchedule>
 }
 
 export function getDefaultOperatingHours(): OperatingHours {
@@ -169,6 +176,8 @@ type ReservationSettingsUpdateInput = Partial<{
   waitlistMaxSize: number
   waitlistPriorityMode: string
   waitlistNotifyWindow: number
+  /// ¿Sale el Calendario en las cajas de la sucursal? `calendarioEnLaCaja`.
+  calendarInPos: boolean
   publicBookingEnabled: boolean
   requirePhone: boolean
   requireEmail: boolean
@@ -220,6 +229,23 @@ const cancelacionDe = (settings: ReservationSettings): ReservationConfig['cancel
   allowCustomerReschedule: settings.allowCustomerReschedule,
 })
 
+/** Las fechas con horario propio que todavía cuentan. Desde dos días antes en UTC: en cualquier zona, eso incluye la noche de ayer. */
+async function fechasConHorario(
+  venueId: string,
+  client: Prisma.TransactionClient | typeof prisma,
+): Promise<Pick<OperatingHours, 'fechas'>> {
+  const filas = await client.reservationDateOverride.findMany({
+    where: { venueId, date: { gte: otroDia(new Date().toISOString().slice(0, 10), -2) } },
+    select: { date: true, enabled: true, ranges: true },
+    orderBy: { date: 'asc' },
+    take: 400, // más que las 366 futuras que se dejan guardar: nunca corta una
+  })
+  if (filas.length === 0) return {}
+  return {
+    fechas: Object.fromEntries(filas.map(({ date, enabled, ranges }) => [date, { enabled, ranges: ranges as DaySchedule['ranges'] }])),
+  }
+}
+
 /**
  * Get reservation settings for a venue, creating defaults if not found.
  * Returns a config object compatible with the previous moduleConfig shape.
@@ -238,10 +264,16 @@ export async function getReservationSettings(
   const settings = await client.reservationSettings.findUnique({
     where: { venueId },
   })
+  const fechas = await fechasConHorario(venueId, client)
 
   if (!settings) {
     // Return defaults (same as DB defaults in the model)
-    return { ...(conHistorial && { politicasAnteriores: null }), ...getDefaultConfig() }
+    const deFabrica = getDefaultConfig()
+    return {
+      ...(conHistorial && { politicasAnteriores: null }),
+      ...deFabrica,
+      operatingHours: { ...deFabrica.operatingHours, ...fechas },
+    }
   }
 
   return {
@@ -305,7 +337,10 @@ export async function getReservationSettings(
       removeCancelled: settings.googleCalendarRemoveCancelled,
       classRosterInDescription: settings.googleCalendarClassRosterInDescription,
     },
-    operatingHours: settings.operatingHours ? (settings.operatingHours as unknown as OperatingHours) : getDefaultOperatingHours(),
+    operatingHours: {
+      ...(settings.operatingHours ? (settings.operatingHours as unknown as OperatingHours) : getDefaultOperatingHours()),
+      ...fechas,
+    },
   }
 }
 
@@ -387,6 +422,22 @@ export function exigirCuentaParaAprobar(
   }
 }
 
+/** hz:15ec4b14:D14: los servicios de cita que nadie activo tiene asignados. Agendando por profesionista no ofrecen ninguna hora en línea. */
+export function serviciosSinNadie(
+  db: Prisma.TransactionClient | typeof prisma,
+  venueId: string,
+): Promise<Array<{ id: string; name: string }>> {
+  return db.product.findMany({
+    where: {
+      venueId,
+      ...PIDE_PROFESIONISTA,
+      productStaff: { none: { venueId, ...PROFESIONISTA_ACTIVO } },
+    },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  })
+}
+
 /**
  * Update reservation settings for a venue.
  */
@@ -433,39 +484,57 @@ export async function updateReservationSettings(venueId: string, data: Reservati
     const activatesStaffAware = !wasStaffAware && (nextCapacityMode === 'per_staff' || nextShowStaffPicker)
 
     if (activatesStaffAware) {
-      const unmappedServices = await tx.product.findMany({
-        where: {
-          venueId,
-          type: 'APPOINTMENTS_SERVICE',
-          active: true,
-          deletedAt: null,
-          productStaff: { none: { venueId } },
-        },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      })
-      if (unmappedServices.length > 0) {
-        const serviceIds = unmappedServices.map(service => service.id).sort()
-        throw new BadRequestError(`Los siguientes servicios de cita no tienen profesionistas asignados: ${serviceIds.join(', ')}`)
+      const services = await serviciosSinNadie(tx, venueId)
+      if (services.length > 0) {
+        const nombres = services.slice(0, 5).map(service => service.name)
+        const lista = services.length > 5 ? `${nombres.join(', ')} y ${services.length - 5} más` : nombres.join(', ')
+        throw new BadRequestError(
+          `Falta decir quién atiende: ${lista}. Elígelo en «Profesionistas por servicio» y vuelve a guardar.`,
+          'SERVICES_WITHOUT_STAFF',
+          { services },
+        )
       }
 
       await lockAppointmentVenue(tx, venueId)
       const checkedAt = new Date()
+      const sinNadie: Prisma.ReservationWhereInput = {
+        venueId,
+        assignedStaffId: null,
+        classSessionId: null,
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        endsAt: { gt: checkedAt },
+        product: { type: 'APPOINTMENTS_SERVICE' },
+      }
+      // hz:15ec4b14:D14: van las primeras 50 con lo que hace falta para reconocerlas y asignarlas en la misma pantalla.
       const unstaffedReservations = await tx.reservation.findMany({
-        where: {
-          venueId,
-          assignedStaffId: null,
-          classSessionId: null,
-          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-          endsAt: { gt: checkedAt },
-          product: { type: 'APPOINTMENTS_SERVICE' },
+        where: sinNadie,
+        select: {
+          id: true,
+          confirmationCode: true,
+          status: true,
+          startsAt: true,
+          guestName: true,
+          productId: true,
+          product: { select: { name: true } },
+          customer: { select: { firstName: true, lastName: true } },
         },
-        select: { confirmationCode: true },
-        orderBy: { confirmationCode: 'asc' },
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+        take: 50,
       })
       if (unstaffedReservations.length > 0) {
-        throw new ConflictError('Hay citas futuras sin profesionista asignado.', undefined, {
+        const total = await tx.reservation.count({ where: sinNadie })
+        const cuantas =
+          total === 1
+            ? 'Hay 1 cita próxima sin nadie asignado. Pon quién la atiende'
+            : `Hay ${total} citas próximas sin nadie asignado. Pon quién atiende cada una`
+        throw new ConflictError(`${cuantas} y vuelve a guardar.`, 'APPOINTMENTS_WITHOUT_STAFF', {
           confirmationCodes: unstaffedReservations.map(reservation => reservation.confirmationCode).sort(),
+          total,
+          reservations: unstaffedReservations.map(({ product, customer, guestName, ...reservation }) => ({
+            ...reservation,
+            serviceName: product?.name ?? null,
+            customerName: [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || guestName || null, // como lo dice la ficha de la cita
+          })),
         })
       }
 
@@ -485,6 +554,16 @@ export async function updateReservationSettings(venueId: string, data: Reservati
       })
       if (nullStaffHolds.some(hold => isLiveSlotHold(hold, checkedAt))) {
         throw new ConflictError('Hay clientes reservando en este momento; intenta de nuevo en unos minutos.')
+      }
+    }
+
+    // Una semana nueva no se puede encimar con la noche de una fecha que ya tiene su horario (ni al revés: `fechasEspeciales`).
+    if (data.operatingHours) {
+      const { fechas } = await fechasConHorario(venueId, tx)
+      const semana = data.operatingHours === Prisma.DbNull ? getDefaultOperatingHours() : (data.operatingHours as unknown as OperatingHours)
+      if (fechas) {
+        const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+        exigirNochesSinEncimar({ ...semana, fechas }, Object.keys(fechas), timezone)
       }
     }
 
@@ -550,6 +629,7 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
   if (data.waitlistMaxSize !== undefined) normalized.waitlistMaxSize = data.waitlistMaxSize
   if (data.waitlistPriorityMode !== undefined) normalized.waitlistPriorityMode = data.waitlistPriorityMode
   if (data.waitlistNotifyWindow !== undefined) normalized.waitlistNotifyWindow = data.waitlistNotifyWindow
+  if (data.calendarInPos !== undefined) normalized.calendarInPos = data.calendarInPos
   if (data.publicBookingEnabled !== undefined) normalized.publicBookingEnabled = data.publicBookingEnabled
   if (data.requirePhone !== undefined) normalized.requirePhone = data.requirePhone
   if (data.requireEmail !== undefined) normalized.requireEmail = data.requireEmail
