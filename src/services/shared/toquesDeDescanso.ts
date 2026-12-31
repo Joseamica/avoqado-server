@@ -207,7 +207,7 @@ async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuar
   for (let cursor: string | undefined; ; ) {
     const pagina = await tx.toqueDeDescanso.findMany({
       where: { ...q, hora: { gte: desde } },
-      orderBy: [{ hora: 'asc' }, { llave: 'asc' }],
+      orderBy: [{ hora: 'asc' }, { llave: 'asc' }, { id: 'asc' }],
       take: POR_PAGINA,
       ...(cursor ? { cursor: { llave: cursor }, skip: 1 } : {}),
       select: DEL_TOQUE,
