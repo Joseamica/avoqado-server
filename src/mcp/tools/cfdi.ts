@@ -22,6 +22,7 @@ import {
   fueraDeTerminalPedida,
   emitirGlobalComplementaria,
   issueGlobalForEmisor,
+  type FormaPorTimbrar,
   listarExcluidasDeLaGlobal,
   vistaPreviaComplementaria,
   vistaPreviaPrincipal,
@@ -32,6 +33,7 @@ import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
+import { auditoriaDeLaForma, desenlacePorForma, motivoDeLaForma, nombreDeLaForma, salioPorForma } from '@/services/fiscal/desenlacePorForma'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
@@ -739,7 +741,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           ? {
               app: app.app,
               formaDePago: app.clave,
-              nombre: { '04': 'Tarjeta de crédito', '28': 'Tarjeta de débito', '31': 'Intermediario de pagos' }[app.clave] ?? app.clave,
+              nombre: nombreDeLaForma(app.clave),
               ...(factura?.formaPago && factura.formaPago !== app.clave
                 ? {
                     aviso: `La factura vigente salió con ${factura.formaPago}. Para que diga ${app.clave} hay que sustituirla en Facturas.`,
@@ -816,6 +818,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           orderNumber: f.orderNumber,
           saleDate: fecha(f.saleDate),
           type: f.type === 'EGRESO' ? 'nota_de_credito' : f.isGlobal ? 'global' : 'factura',
+          ...(f.globalDeLaForma ? { formaDePago: nombreDeLaForma(f.globalDeLaForma) } : {}),
           status: f.status,
           cancelacion: f.estadoCancelacion,
           folio: [f.serie, f.folio].filter(Boolean).join('-') || null,
@@ -1046,7 +1049,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   // ─── Emitir la factura GLOBAL a mano: la principal de un periodo reciente, o la complementaria de una principal (C1, Tarea 11) ─────────
   server.tool(
     'emit_global_invoice',
-    'Emite una factura global (CFDI a público en general). PRINCIPAL: la de un periodo cerrado RECIENTE (desde = su inicio). COMPLEMENTARIA: la de las ventas que ninguna global vigente de su periodo documenta, por el id de su global principal. Pide confirmación en dos pasos.',
+    'Emite una factura global (CFDI a público en general). PRINCIPAL: la de un periodo cerrado RECIENTE (desde = su inicio). COMPLEMENTARIA: la de las ventas que ninguna global vigente de su periodo documenta, por el id de su global principal. Si el negocio eligió «Una por forma de pago» (o ese periodo ya salió así), se timbra una factura por cada forma: crédito, débito, efectivo… Pide confirmación en dos pasos.',
     {
       venueId: z.string().describe('El local (debe estar en tu alcance)'),
       emisorId: z.string().optional().describe('El RFC emisor; sin él, el único del local'),
@@ -1105,7 +1108,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         /** COMPLEMENTARIA: cuál toca (null = ya no caben más) y de cuál global. */
         llave?: string | null
         principal?: string | null
+        /** hz:eebc2dd4:D2: el periodo sale por forma de pago: las facturas que se timbrarían. */
+        facturas?: FormaPorTimbrar[]
       }
+      /** De cuál forma es la complementaria (las demás de `facturas` todavía no tienen factura). */
+      let formaDeLaPrincipal: string | null = null
       try {
         if (tipo === 'COMPLEMENTARIA') {
           const v = await vistaPreviaComplementaria({ venueId, emisorId: emisor.id, principalId: principalCfdiId!, now, revisar })
@@ -1118,10 +1125,23 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             llave: v.siguienteLlave,
             principal: v.folioPrincipal,
           }
+          if (v.forma) {
+            formaDeLaPrincipal = v.forma
+            const suya: FormaPorTimbrar[] =
+              v.hoy && (v.hoy.ventas || v.hoy.intento) ? [{ ...v.hoy, forma: v.forma, estado: v.estadoPrincipal, cfdiId: null }] : []
+            vista.facturas = [...suya, ...(v.formasSinFactura ?? [])]
+          }
         } else {
           const v = await vistaPreviaPrincipal({ venueId, emisorId: emisor.id, desde: desde!, now, revisar })
           // Ronda 1 de la T11 (I3): el periodo ya tiene su principal (timbrada o cancelada): emitirla otra vez no timbra nada (o se queda
           // «procesando»); lo que falta va en una COMPLEMENTARIA. Ni vista previa ni emisión.
+          if (v.porForma && (v.estado === 'TIMBRADA' || v.estado === 'CANCELADA'))
+            return text({
+              ok: false,
+              error:
+                'Ese periodo ya tiene su factura global de cada forma de pago; para las ventas que no entraron usa tipo COMPLEMENTARIA con el principalCfdiId de su forma de pago.',
+              principales: v.porForma.map(f => ({ formaDePago: nombreDeLaForma(f.forma), principalCfdiId: f.cfdiId })),
+            })
           if (v.estado === 'TIMBRADA' || v.estado === 'CANCELADA')
             return text({
               ok: false,
@@ -1129,13 +1149,21 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
                 'Ese periodo ya tiene su factura global principal; para las ventas que no entraron usa tipo COMPLEMENTARIA con principalCfdiId.',
               principalCfdiId: v.cfdiId,
             })
-          vista = { periodo: v.periodo, estado: v.estado, ventas: v.ventas, motivo: v.motivo, hoy: v.hoy }
+          vista = {
+            periodo: v.periodo,
+            estado: v.estado,
+            ventas: v.ventas,
+            motivo: v.motivo,
+            hoy: v.hoy,
+            facturas: v.porForma?.filter(f => f.estado === 'SIN_TIMBRAR' || f.estado === 'SIN_GLOBAL'),
+          }
         }
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
       if (vista.motivo) return text({ ok: false, error: vista.motivo })
-      if (vista.llave === null)
+      const { facturas } = vista
+      if (vista.llave === null && !facturas?.length)
         return text({ ok: false, error: 'Este periodo ya tiene 20 facturas globales complementarias; pide ayuda a soporte.' })
       if (emisor.csdStatus !== 'ACTIVE')
         return text({
@@ -1143,12 +1171,23 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           error: `Tu RFC ${emisor.rfc} no tiene activo su certificado de sello digital: sin él no se puede timbrar.`,
         })
       const { hoy } = vista
-      const otra = cayoEnOtro([emisor.id, emisor.rfc, vista.periodo, vista.estado, vista.llave ?? null, hoy?.intento ?? null])
+      const otra = cayoEnOtro([
+        emisor.id,
+        emisor.rfc,
+        vista.periodo,
+        vista.estado,
+        vista.llave ?? null,
+        hoy?.intento ?? null,
+        ...(facturas ? [facturas.map(f => [f.forma, f.estado, f.intento])] : []),
+      ])
       if (otra) return otra
       if (!confirm) {
-        if (hoy?.motivo) return text({ ok: false, error: hoy.motivo })
-        const ninguna = vista.ventas.completo && vista.ventas.n === 0
-        if (ninguna && !hoy?.intento) return text({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+        const salen = facturas?.filter(f => !f.motivo)
+        const noSalen = facturas?.filter(f => f.motivo).map(f => `${nombreDeLaForma(f.forma)}: ${f.motivo}`) ?? []
+        if (noSalen.length && !salen?.length) return text({ ok: false, error: noSalen.join(' ') })
+        if (!facturas && hoy?.motivo) return text({ ok: false, error: hoy.motivo })
+        const ninguna = facturas ? !facturas.length : vista.ventas.completo && vista.ventas.n === 0
+        if (ninguna && (facturas || !hoy?.intento)) return text({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
         const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: hoy?.zona ?? DEFAULT_TIMEZONE })
         const [primero, ultimo] = [new Date(vista.periodo.desde), new Date(Date.parse(vista.periodo.hasta) - 1)].map(d => dia.format(d))
         const lasFechas = primero === ultimo ? `del ${primero}` : `del ${primero} al ${ultimo}`
@@ -1168,6 +1207,50 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             ? ' Ojo: ese periodo cerró antes de que prendieras tu factura global, cambiaras qué ventas entran o renovaras tu sello. Si tu contador ya facturó esas ventas, no la timbres.'
             : ''
         }`
+        if (salen) {
+          const importes = (f: { ventas: number; totalCents: number; taxCents: number }) =>
+            `${ventasDichas(f.ventas)} por ${formatoPesos(f.totalCents / 100)}, con ${formatoPesos(f.taxCents / 100)} de IVA`
+          const cada = salen.map(f => {
+            const deLaPrincipal =
+              f.forma === formaDeLaPrincipal ? ` (complementaria de la ${vista.principal ?? 'principal'}${cancelada})` : ''
+            const antes =
+              f.intento === 'ENVIADA'
+                ? ' (ya se había mandado y no se supo si quedó timbrada: se pregunta, y si todavía no se sabe no se manda otra)'
+                : f.intento === 'POR_PREGUNTAR'
+                  ? ' (es otro intento: primero se pregunta por el anterior, y si sí quedó se termina ése)'
+                  : ''
+            return `${nombreDeLaForma(f.forma)}${deLaPrincipal}, ${importes(f)}${antes}`
+          })
+          const total = salen.reduce(
+            (t, f) => ({ ventas: t.ventas + f.ventas, totalCents: t.totalCents + f.totalCents, taxCents: t.taxCents + f.taxCents }),
+            { ventas: 0, totalCents: 0, taxCents: 0 },
+          )
+          return text({
+            ok: true,
+            requiresConfirmation: true,
+            tipo,
+            periodo: vista.periodo,
+            estado: vista.estado,
+            ventas: { n: total.ventas, completo: true },
+            totalMxn: total.totalCents / 100,
+            ivaMxn: total.taxCents / 100,
+            porForma: salen.map(f => ({
+              formaDePago: nombreDeLaForma(f.forma),
+              ventas: f.ventas,
+              totalMxn: f.totalCents / 100,
+              ivaMxn: f.taxCents / 100,
+            })),
+            confirmationArgs: argsDeConfirmacion(args),
+            message: [
+              salen.length === 1
+                ? `Se timbra ante el SAT 1 factura global de una forma de pago (ventas ${lasFechas}) ${deQuien}: ${cada[0]}.`
+                : `Se timbran ante el SAT ${salen.length} facturas globales, una por forma de pago (ventas ${lasFechas}), ${deQuien}: ${cada.join('; ')}. En total, ${importes(total)}.`,
+              ...(noSalen.length ? [`Hoy no se podría timbrar ${noSalen.join(' ')}`] : []),
+              'Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
+              irreversible,
+            ].join(' '),
+          })
+        }
         const seToman = ninguna
           ? 'Hoy no hay ventas por facturar en ese periodo.'
           : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.`
@@ -1216,6 +1299,49 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: (err as Error).message })
       }
       const excluidas = r.excluidas ?? {}
+      // hz:eebc2dd4:D2: una factura por forma de pago: cuáles salieron y cuáles no. Una auditoría por cada una nueva.
+      if (salioPorForma(r)) {
+        const { salieron, reasons } = desenlacePorForma(r)
+        for (const f of salieron) await auditMcpWrite(scope, { ...auditoriaDeLaForma(r, f, emisor.id), venueId })
+        const dichas = salieron.map(f => {
+          const folio = `${f.cfdi.serie ?? ''}${f.cfdi.folio ?? ''}`
+          return `${nombreDeLaForma(f.forma)}${folio ? ` ${folio}` : ''}${f.candidateCount ? ` con ${ventasDichas(f.candidateCount)}` : ''} por ${formatoPesos((f.cfdi.totalCents ?? 0) / 100)}, con ${formatoPesos((f.cfdi.taxCents ?? 0) / 100)} de IVA`
+        })
+        const fuera = Object.values(excluidas).reduce((t, n) => t + n, 0)
+        const ok = salieron.length > 0 || !reasons.length
+        const enDuda = r.porForma.some(f => timbreEnDuda(f.cfdi))
+        return text({
+          ok,
+          status: salieron.length ? 'STAMPED' : r.status,
+          ...(ok && !salieron.length ? { yaTimbrada: true } : {}),
+          ...(enDuda ? { enDuda: true } : {}),
+          porForma: r.porForma.map(f => ({
+            formaDePago: nombreDeLaForma(f.forma),
+            timbrada: f.status === 'STAMPED',
+            ...(f.yaTimbrada ? { yaTimbrada: true } : {}),
+            ...(f.status === 'STAMPED'
+              ? {
+                  folio: `${f.cfdi.serie ?? ''}${f.cfdi.folio ?? ''}` || null,
+                  uuid: f.cfdi.uuid,
+                  totalMxn: (f.cfdi.totalCents ?? 0) / 100,
+                  ivaMxn: (f.cfdi.taxCents ?? 0) / 100,
+                }
+              : { motivo: motivoDeLaForma(f) }),
+          })),
+          ...(ok ? {} : { motivo: reasons.join(' ') }),
+          message: [
+            dichas.length
+              ? `${dichas.length === 1 ? 'Se timbró 1 factura global' : `Se timbraron ${dichas.length} facturas globales`}: ${dichas.join('; ')}.`
+              : ok
+                ? 'Las facturas globales de este periodo ya estaban timbradas; no se emitió otra.'
+                : 'No se timbró ninguna factura global.',
+            ...(reasons.length ? [`${dichas.length ? 'Faltó' : 'Motivo:'} ${reasons.join(' ')}`] : []),
+            ...(fuera ? [`${fuera === 1 ? 'Quedó' : 'Quedaron'} fuera ${ventasDichas(fuera)}; te puedo decir cuáles y por qué.`] : []),
+          ].join(' '),
+          excluidas,
+          ...(r.complementariaDe ? { complementariaDe: r.complementariaDe } : {}),
+        })
+      }
       // Ronda 1 (m4): ya estaba timbrada (otra solicitud llegó antes): no se audita ni se reporta como emisión nueva.
       if (r.status === 'STAMPED' && r.yaTimbrada)
         return text({
