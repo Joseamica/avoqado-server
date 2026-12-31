@@ -23,6 +23,8 @@ keywords:
   - esta liga de pago ya fue utilizada
   - liga de un solo uso
   - hay un pago en proceso para esta liga
+  - mercado pago no aceptó
+  - no sabemos todavía si tu pago entró
 ---
 
 ## Antes de empezar
@@ -37,9 +39,9 @@ Necesitas permiso para ver, crear y editar ligas de pago. Una liga pausada o arc
 
 ## Problemas frecuentes
 
-- *Pausar* sólo sale en una liga activa y *Reanudar* sólo en una pausada.
-- Al terminar sale «Liga de pago pausada», «Liga de pago reanudada» o «Liga de pago archivada». Si sale «Error», debajo dice por qué.
 - Si la liga dice *Canal desactivado*, el canal con el que cobra está apagado y tus clientes no pueden pagarla. Para volver a cobrar, un administrador abre *Configuración* › *Integraciones* › *Pagos online* y toca el botón de encendido de ese canal: sale «Canal reactivado».
 - Si a tu cliente le sale «Este intento de pago se canceló y no se cobró nada», no se le cobró: la liga se pausó o se archivó, o es de un solo uso y otra persona la abrió después. Si la liga sigue activa, toca *Regresar* y lo intenta otra vez.
 - «Esta liga de pago ya fue utilizada» sale en una liga de un solo uso que alguien ya pagó. Para cobrar otra vez, crea otra liga.
-- «Hay un pago en proceso para esta liga…» sale en una liga de un solo uso mientras se confirma el pago de otra persona. Si a los 15 minutos no se sabe si entró, Avoqado lo revisa y nadie más puede pagarla, para no cobrar dos veces. Si tienes prisa, crea otra liga.
+- «Hay un pago en proceso para esta liga…» sale en una liga de un solo uso mientras se confirma otro pago, que todavía puede entrar: no crees otra liga ni cobres lo mismo de otra forma. Si a los 15 minutos no se sabe, Avoqado lo revisa y nadie más puede pagarla. ¿Urge? Escribe *persona*.
+- «Mercado Pago no aceptó tu correo»: no se le cobró; que lo corrija ahí mismo.
+- «No sabemos todavía si tu pago entró»: que toque *Reintentar el mismo envío*; no cobra dos veces.

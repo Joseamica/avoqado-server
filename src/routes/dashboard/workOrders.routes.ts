@@ -1,0 +1,69 @@
+/**
+ * Encargos: panel (`/venues/:venueId/work-orders`). `dashboard.routes.ts` ya puso `authenticateTokenMiddleware` arriba.
+ *
+ * Validación → permiso → controller. Las rutas literales van ANTES de `/:id`.
+ */
+import { Router, type RequestHandler } from 'express'
+import multer from 'multer'
+import * as ctrl from '@/controllers/dashboard/workOrder.dashboard.controller'
+import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { validateRequest } from '@/middlewares/validation'
+import { preserveContext } from '@/observability/preserveContext'
+import { soloVenueSchema } from '@/schemas/common/giftCard.common.schema'
+import * as forma from '@/schemas/dashboard/workOrder.schema'
+import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
+
+/** Escondida, para el panel estas rutas no existen. Se revisa en cada petición. */
+const soloSiSeOfrecen: RequestHandler = (_req, _res, next) =>
+  next(seOfrecenEncargos() ? undefined : new NotFoundError('Encargos no está disponible.', 'WORK_ORDERS_NOT_AVAILABLE'))
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  // `+ 1`: busboy corta el archivo que LLEGA al límite; con el número pelón, 8 MB exactos no pasarían.
+  limits: { fileSize: 8 * 1024 * 1024 + 1, files: 1, fields: 1, fieldSize: 1024 },
+})
+const leerFoto = preserveContext(photoUpload.single('photo'))
+/** Aquí nada depende del servidor: lo que falle al leer (pesada, dos archivos, envío cortado) es de lo que mandaron, 400. */
+const conFoto: RequestHandler = (req, res, next) =>
+  leerFoto(req, res, (error?: unknown) => {
+    if (!error) return next()
+    const pesada = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
+    return next(new BadRequestError(pesada ? 'La foto pesa más de 8 MB.' : 'No se pudo leer la foto. Vuelve a subirla.'))
+  })
+
+const router = Router({ mergeParams: true })
+
+// La única que contesta escondida: `{ available: false }`.
+router.get('/settings', validateRequest(soloVenueSchema), checkPermission('work-orders:read'), ctrl.getSettings)
+
+router.use(soloSiSeOfrecen)
+
+router.put('/settings', validateRequest(forma.guardarAjustesSchema), checkPermission('work-orders:configure'), ctrl.updateSettings)
+
+router.get('/', validateRequest(forma.listarSchema), checkPermission('work-orders:read'), ctrl.list)
+router.post('/', validateRequest(forma.crearEncargoSchema), checkPermission('work-orders:manage'), ctrl.create)
+router.get('/board', validateRequest(soloVenueSchema), checkPermission('work-orders:read'), ctrl.board)
+router.get('/board/:column', validateRequest(forma.columnaSchema), checkPermission('work-orders:read'), ctrl.boardColumn)
+router.get('/:id', validateRequest(forma.encargoSchema), checkPermission('work-orders:read'), ctrl.getOne)
+router.get('/:id/history', validateRequest(forma.historialSchema), checkPermission('work-orders:read'), ctrl.history)
+router.put('/:id/draft', validateRequest(forma.guardarBorradorSchema), checkPermission('work-orders:manage'), ctrl.saveDraft)
+router.post('/:id/discard-change', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.discardChange)
+router.post('/:id/send', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.send)
+router.post('/:id/approve', validateRequest(forma.aprobarSchema), checkPermission('work-orders:manage'), ctrl.approve)
+router.put('/:id/promised', validateRequest(forma.moverFechaSchema), checkPermission('work-orders:manage'), ctrl.movePromised)
+router.post('/:id/new-link', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.newLink)
+router.post('/:id/cancel', validateRequest(forma.cancelarSchema), checkPermission('work-orders:manage'), ctrl.cancel)
+router.post('/:id/items/:itemId/move', validateRequest(forma.moverPiezaSchema), checkPermission('work-orders:manage'), ctrl.moveItem)
+// El permiso va antes de la foto: a quien no puede, no se le leen 8 MB a memoria.
+router.post(
+  '/:id/items/:itemId/photos',
+  validateRequest(forma.piezaSchema),
+  checkPermission('work-orders:manage'),
+  conFoto,
+  validateRequest(forma.subirFotoSchema),
+  ctrl.uploadPhoto,
+)
+router.delete('/:id/photos/:photoId', validateRequest(forma.borrarFotoSchema), checkPermission('work-orders:manage'), ctrl.deletePhoto)
+
+export default router

@@ -299,7 +299,7 @@ type FilaDeCobros = Marcas & {
   devuelto: string
   reabierto: string
   devoluciones: number
-  devoluciones_de_abono: number
+  devoluciones_sin_venta: number
 }
 
 /** La comisión de UN cobro: la misma `SQL_COMISION_DEL_COBRO` de la cabecera (costo 1:1, o la del cobro en línea de Avoqado). */
@@ -384,10 +384,11 @@ export async function computeSalesByChannel(
                 AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS comision,
              COALESCE(SUM(${sqlComisionDeTerceros('p', false)}) FILTER (WHERE p.status = 'COMPLETED'
                 AND p."tenderCommissionAmount" IS NOT NULL), 0)::text AS terceros,
-             COALESCE(SUM(p.amount + p."tipAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
-             COALESCE(SUM(COALESCE(p."reopenedAmount", 0) + COALESCE(p."reopenedTipAmount", 0)) FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
+             -- hz:nube0000:naa0573a: sólo la venta devuelta, como la cabecera; la propina devuelta ya baja la columna propinas.
+             COALESCE(SUM(p.amount) FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
+             COALESCE(SUM(p."reopenedAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
              (COUNT(*) FILTER (WHERE devolucion.cuenta))::int AS devoluciones,
-             (COUNT(*) FILTER (WHERE devolucion.cuenta AND p."reopenedAmount" > 0))::int AS devoluciones_de_abono
+             (COUNT(*) FILTER (WHERE devolucion.cuenta AND (p."reopenedAmount" > 0 OR p.amount = 0)))::int AS devoluciones_sin_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       ${marcasDe('o')}
@@ -443,7 +444,7 @@ export async function computeSalesByChannel(
     acc.tenderCommissions += Number(f.terceros)
     // La cabecera: |Σ devoluciones| menos lo que sólo regresó un abono (vuelve a deberse en «Sin cobrar»).
     acc.refunds += -Number(f.devuelto) - Number(f.reabierto)
-    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_de_abono)
+    acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_sin_venta)
   }
 
   const legacy = opts.legacy

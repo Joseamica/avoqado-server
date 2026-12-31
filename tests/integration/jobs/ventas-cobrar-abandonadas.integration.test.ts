@@ -1,9 +1,9 @@
 /**
  * hz:e82938e1:D36 · la limpieza de ventas de Cobrar abandonadas contra Postgres REAL (decisión del founder «A con ensayo»).
  *
- * Una venta de Cobrar que cumple TODO (TPV, para llevar, sin mesa, pendiente, con productos, sin cliente, sin cobros ni solicitudes
- * del POS, quieta hace más de 24 h) se ANULA con su bitácora; con cliente, con un pago, con una solicitud del POS, de menos de 24 h
- * o en ENSAYO, se queda como está.
+ * Una venta de Cobrar que cumple TODO (TPV, para llevar, sin mesa, pendiente, con productos, sin cliente o con la marca «se cobra
+ * ahora», sin cobros ni solicitudes del POS, quieta hace más de 24 h) se ANULA con su bitácora; con cliente y sin esa marca, con un
+ * pago, con una solicitud del POS, de menos de 24 h o en ENSAYO, se queda como está.
  *
  * Correr (base desechable; nunca av-db-25):
  *   TEST_DATABASE_URL='postgresql://…/avoqado_d36_test_20261120' \
@@ -203,11 +203,31 @@ describe('limpieza de ventas de Cobrar abandonadas (D36)', () => {
     expect(bitacora[0].data).toMatchObject({ camino: CAMINO_LIMPIEZA_COBRAR })
   })
 
-  it('🔴 una con cliente NO se toca (puede ser un «Pagar después»)', async () => {
+  // hz:b2fe21f7:D1: la TPV dice si la venta «se cobra ahora» (`payLater` false). Con cliente, sólo ésa es una venta a medias.
+  it('🔴 con cliente: se anula sólo la que dice «se cobra ahora»; un «Pagar después» y la de una TPV vieja (sin marca) se quedan', async () => {
     const cliente = await prisma.customer.create({ data: { venueId } })
-    const id = await venta('cliente', { customerId: cliente.id })
+    const conCliente = async (clave: string, payLater: boolean | null) => {
+      const enLaVenta = await venta(`${clave}-venta`, { payLater, customerId: cliente.id })
+      // La TPV guarda al cliente también en su tabla; una fila puede traer sólo ese vínculo.
+      const enSuTabla = await venta(`${clave}-tabla`, { payLater })
+      await prisma.orderCustomer.create({ data: { orderId: enSuTabla, customerId: cliente.id, isPrimary: true } })
+      return [enLaVenta, enSuTabla]
+    }
+    const paraCobrar = [
+      ...(await conCliente('cobrar', false)),
+      await venta('cobrar-local', { payLater: false, type: 'DINE_IN', customerId: cliente.id }),
+    ]
+    const fiadas = [...(await conCliente('fiado', true)), ...(await conCliente('tpv-vieja', null))]
+    // Sin red: la cuenta subió (`/mobile`, CONFIRMED) y su efectivo viene atrás.
+    const deLaCola = await venta('cola', { payLater: false, customerId: cliente.id, status: 'CONFIRMED' })
+
+    const ensayo = await new VentasCobrarAbandonadasJob({ modo: 'ENSAYO' }).correrAhora()
+    expect(ensayo.negocios.find(n => n.venueId === venueId)?.cuantas).toBeGreaterThanOrEqual(paraCobrar.length)
     await activo().correrAhora()
-    expect(await estado(id)).toBe('PENDING')
+
+    for (const id of paraCobrar) expect(await estado(id)).toBe('CANCELLED')
+    for (const id of fiadas) expect(await estado(id)).toBe('PENDING')
+    expect(await estado(deLaCola)).toBe('CONFIRMED')
   })
 
   it('🔴 una con un pago (de cualquier estado) NO se toca', async () => {
@@ -421,6 +441,33 @@ describe('limpieza de ventas de Cobrar abandonadas (D36)', () => {
     // Uno solo, en el lugar de siempre, con lo que el cierre guardó bajo el candado (founder «B»).
     expect(avisosDeLaVenta.map(([, , datos]: any[]) => [datos.status, datos.paymentStatus])).toEqual([['COMPLETED', 'PAID']])
     avisos.mockRestore()
+  })
+
+  it('🔴 hz:b2fe21f7:D1: el efectivo tardío de una con cliente también la reabre: pagada, sin saldo y con su cliente', async () => {
+    const cliente = await prisma.customer.create({ data: { venueId } })
+    const id = await venta('cobro-tardio-cliente', { payLater: false, customerId: cliente.id })
+    await prisma.orderCustomer.create({ data: { orderId: id, customerId: cliente.id, isPrimary: true } })
+    await otraVezVieja(id)
+    await activo().correrAhora()
+    expect(await estado(id)).toBe('CANCELLED')
+
+    await recordOrderPayment(venueId, id, efectivoDeLaCola(), staffId)
+
+    const cobrada = await prisma.order.findUniqueOrThrow({
+      where: { id },
+      select: {
+        status: true,
+        paymentStatus: true,
+        remainingBalance: true,
+        customerId: true,
+        orderCustomers: { select: { customerId: true } },
+      },
+    })
+    expect(cobrada).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID', customerId: cliente.id })
+    expect(cobrada.remainingBalance.toNumber()).toBe(0)
+    expect(cobrada.orderCustomers).toEqual([{ customerId: cliente.id }])
+    expect(await prisma.payment.count({ where: { orderId: id } })).toBe(1)
+    expect(await prisma.activityLog.count({ where: { entityId: id, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } })).toBe(1)
   })
 
   it('🔴 founder «B»: un ABONO tardío sobre la venta anulada la reabre debiendo, y el acuse y el aviso dicen PENDING/PARTIAL con su saldo', async () => {

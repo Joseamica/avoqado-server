@@ -33,6 +33,20 @@ const MENSAJES = {
   shiftIds: 'El turno elegido no es de este negocio.',
 } as const
 
+/**
+ * «Sólo unas categorías» sin ninguna elegida se calculaba como regla general: comisión de TODO (hz:15ec4b14:D10). Mira lo que QUEDA y lo
+ * explica; la que manda es la base (`CommissionConfig_filtro_con_categorias`), también con dos ediciones a la vez.
+ */
+export function exigirCategorias(
+  datos: { filterByCategories?: boolean | null; categoryIds?: string[] | null },
+  existente?: { filterByCategories: boolean; categoryIds: string[] },
+): void {
+  if (datos.filterByCategories === undefined && datos.categoryIds === undefined) return
+  const filtra = datos.filterByCategories ?? existente?.filterByCategories
+  const lista = datos.categoryIds === undefined ? existente?.categoryIds : datos.categoryIds
+  if (filtra && !lista?.some(Boolean)) throw new BadRequestError('Elige al menos una categoría, o aplica el esquema a todas.')
+}
+
 const unicos = (ids: Array<string | null | undefined> | undefined): string[] => [
   ...new Set((ids ?? []).filter((x): x is string => typeof x === 'string' && x.length > 0)),
 ]

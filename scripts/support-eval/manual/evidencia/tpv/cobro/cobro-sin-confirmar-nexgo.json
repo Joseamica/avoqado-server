@@ -117,7 +117,7 @@
     "fecha": "2026-11-18",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "No se provocó a propósito, por riesgo: hace falta que AngelPay cobre y que la TPV no sepa el resultado (por ejemplo, cortar la red o el SERVIDOR a media venta). Eso deja un cobro real del QA sin registrar y no se puede limpiar con seguridad. En la segunda vuelta con la tarjeta, el cobro, el rechazo y el reembolso se confirmaron al momento."
+    "nota": "No se provocó a propósito, por riesgo: hace falta que AngelPay cobre y que la TPV no sepa el resultado (por ejemplo, cortar la red o el SERVIDOR a media venta). Eso deja un cobro real del QA sin registrar y no se puede limpiar con seguridad. En la segunda vuelta con la tarjeta, el cobro, el rechazo y el reembolso se confirmaron al momento. 30-dic: tampoco se pudo; sus avisos sólo salen después de abrir el lector para cobrar con tarjeta y en el laboratorio no hay quien la acerque. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 1,

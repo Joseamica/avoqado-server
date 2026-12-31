@@ -27,8 +27,10 @@ import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaS
  *    llave), cripto (sin llave), una reserva, `local_…` (la libreta legacy de «Órdenes»), `giftcard:`, `exchange:`, `pay-later:`
  *    (Codex r3 #2 y r4 #1; la pasada por los 29 creadores de ventas está en el anexo de la promesa);
  *  - `PENDING` / `PENDING`, con productos;
- *  - SIN cliente (ni `customerId` ni `OrderCustomer`) y sin `payLater = true`: un «Pagar después» de la TPV siempre lleva cliente
- *    (`CheckoutViewModel.createPayLaterOrder` lo exige), así que una con cliente puede ser una cuenta abierta A PROPÓSITO;
+ *  - con la marca «se cobra ahora» (`payLater = false`) o, sin marca (`null`, apps viejas), SIN cliente (ni `customerId` ni
+ *    `OrderCustomer`): un «Pagar después» siempre lleva cliente (`CheckoutViewModel.createPayLaterOrder` lo exige), así que una con
+ *    cliente y sin marca puede ser una cuenta abierta A PROPÓSITO y se queda. La TPV manda la marca desde el 20-nov; antes de
+ *    hz:b2fe21f7:D1 (30-dic) ninguna de la TPV con cliente se anulaba, y la que nadie cobró se quedaba en «Sin cobrar» para siempre;
  *  - ningún `Payment` de ningún estado, ninguna asignación de pago y NINGUNA `TerminalPaymentRequest`, ni siquiera una rechazada
  *    (el POS intentó cobrarla: igual que el retiro de la TPV, se queda; Codex r3 #4);
  *  - SIN DESCUENTO QUE DEVOLVER y sin REFERIDO: que anularla no devuelva nada que un cobro tardío deje a medias o cuente dos veces
@@ -76,7 +78,7 @@ import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaS
 
 export type ModoDeLaLimpieza = 'ENSAYO' | 'ACTIVO' | 'APAGADO'
 export const CAMINO_LIMPIEZA_COBRAR = 'LIMPIEZA_VENTA_COBRAR_ABANDONADA'
-/** Vale para las dos: la de la TPV va sin cliente; la del POS puede llevarlo (Codex r2). */
+/** Vale para las dos, con o sin cliente (Codex r2). */
 export const MOTIVO_LIMPIEZA_COBRAR = 'Venta de Cobrar que nadie cobró: sin pagos y sin movimiento en 24 h (limpieza automática)'
 export const VARIABLE_DEL_MODO = 'LIMPIEZA_VENTAS_COBRAR'
 
@@ -121,28 +123,25 @@ const SIN_NADA_QUE_DEVOLVER = Prisma.sql`
  * edición entre la elección y el candado (nombre, nota, otro estado) mueve `updatedAt` o `status` y la venta se queda (Codex r3 #3).
  *
  * Dos orígenes, y lo demás es común:
- *  - TPV (D36): sin cliente y SIN NINGUNA solicitud del POS (con una, la cuenta la estaba cobrando el POS; Codex r3 #4).
+ *  - TPV (D36): SIN NINGUNA solicitud del POS (con una, la cuenta la estaba cobrando el POS; Codex r3 #4).
  *  - POS (hz:1c778b64:D1, founder «a», 10-dic): la venta que el POS crea al tocar «Cobrar» (ANDROID, WINDOWS, iOS) con AL MENOS una
  *    solicitud a la terminal y TODAS terminadas en «no se cobró» acreditado (FAILED/CANCELLED fuera de `unresolvedFinancialOutcomeSql`,
  *    la misma lista blanca que la guarda de cancelar), ninguna MOVIDA en las últimas 24 h (`updatedAt`: un rechazo del banco que llega
  *    hoy a un intento viejo lo mueve; Codex r1 #3) y ninguna con la afirmación de cobro de la terminal (`claimedSuccess`, que se guarda
  *    antes que el estado; Codex r1 #1). La cajera la dejó tras «Terminal ocupada», un
  *    rechazo o un cancel, y se quedaba para siempre en «Cuentas por cobrar». Medido en producción (10-dic, 180 días): de 702 ventas del
- *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Con cliente sólo si dice «se cobra ahora» (`payLater = false`):
- *    ANDROID antes de la 2.25.15 y WINDOWS 2.22.4 guardaban el «Pagar después» con llave UUID y sin `paymentMethod`
- *    (`payLater` null), y con cliente eso es un fiado que el panel cuenta en «Cuentas por cobrar» (`NO_ES_COBRO_DEL_MOMENTO`);
- *    nunca se anula. Sin cliente y sin marca, no es deuda de nadie (revisión de apps viejas de Codex, 11-dic). Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se distingue
- *    del efectivo cobrado sin red).
+ *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se
+ *    distingue del efectivo cobrado sin red).
+ * De los dos, con cliente sólo si dice «se cobra ahora» (`payLater = false`): las TPV anteriores al 20-nov, ANDROID antes de la
+ * 2.25.15 y WINDOWS 2.22.4 guardaban el «Pagar después» con llave UUID y sin marca (`payLater` null), y con cliente eso es un fiado
+ * que el panel cuenta en «Cuentas por cobrar» (`NO_ES_COBRO_DEL_MOMENTO`); nunca se anula. Sin cliente y sin marca, no es deuda de
+ * nadie (revisión de apps viejas de Codex, 11-dic).
  * `sinDesenlace` es `unresolvedFinancialOutcomeSql('r')`; se pasa de afuera porque su módulo arrastra los sockets de la terminal.
  */
 const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelBanco: Prisma.Sql): Prisma.Sql => Prisma.sql`
   ((${SQL_ES_VENTA_DE_COBRAR} AND o.status = 'PENDING'
-    AND o."customerId" IS NULL
-    AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id))
    OR (o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS') AND o.status IN ('PENDING', 'CONFIRMED')
-    AND (o."payLater" = false OR (o."payLater" IS NULL AND o."customerId" IS NULL
-      AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)))
     AND EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id
       AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."updatedAt" >= ${utcTs(umbral)}
@@ -150,7 +149,8 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelB
   AND o."tableId" IS NULL AND o."reservationId" IS NULL
   AND o."externalId" ~* ${LLAVE_DE_COBRAR}
   AND o."paymentStatus" = 'PENDING'
-  AND o."payLater" IS DISTINCT FROM true
+  AND (o."payLater" = false OR (o."payLater" IS NULL AND o."customerId" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)))
   AND NOT EXISTS (SELECT 1 FROM "OnlineOrder" oo WHERE oo."orderId" = o.id)
   AND EXISTS (SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id)

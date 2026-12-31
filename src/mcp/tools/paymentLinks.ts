@@ -14,7 +14,7 @@ import {
   exigirLigaEditable,
   updatePaymentLink,
 } from '@/services/dashboard/paymentLink.service'
-import { paymentLinkDiscountInput } from '@/schemas/dashboard/paymentLink.schema'
+import { monedaDeLiga, paymentLinkDiscountInput } from '@/schemas/dashboard/paymentLink.schema'
 import {
   BASE_LIGA_ABIERTA,
   cargarRegla,
@@ -202,7 +202,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         .describe('Garment name for a per-garment link (the buyer picks the size); ambiguous names return candidates'),
       productGroupId: z.string().min(1).optional().describe('Exact garment id for a per-garment link (instead of garment)'),
       description: z.string().optional().describe('Description shown to the payer'),
-      currency: z.string().optional().describe('Currency (default the venue currency, usually MXN)'),
+      currency: monedaDeLiga.optional().describe('Always MXN: payment links are charged in Mexican pesos only'),
       expiresAt: z.string().optional().describe('Expiry, ISO 8601 (e.g. 2026-07-01T00:00:00.000Z)'),
       discount: paymentLinkDiscountInput.describe(
         'Optional discount: {mode:"MANUAL",type:"PERCENTAGE"|"FIXED_AMOUNT",value,name?} or {mode:"CATALOG",discountId}. Not valid for donations.',
@@ -365,7 +365,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         .describe('Amount in PESOS; omit for open amount'),
       purpose: z.enum(['payment', 'donation']).optional(),
       description: z.string().max(400).optional(),
-      currency: z.string().optional(),
+      currency: monedaDeLiga.optional().describe('Always MXN: payment links are charged in Mexican pesos only'),
       expiresAt: z.string().datetime().optional(),
       isReusable: z.boolean().optional(),
       discount: paymentLinkDiscountInput,

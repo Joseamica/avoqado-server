@@ -2643,6 +2643,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
                 instanceId: ref.promotionInstanceId,
                 selections: ref.selections,
                 soldAt: ahora,
+                addedAt: ref.addedAt,
               },
               tx,
               ...opcionesDePreparacion(ref),

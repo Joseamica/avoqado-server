@@ -70,6 +70,17 @@ describe.each(casos)('layoutConfig.spots — %s', (_nombre, validar) => {
     expect(motivosDeZod(r.error.issues)).toContain('El mapa necesita al menos un lugar activo')
   })
 
+  // hz:02940462:D2: no se dibujan, así que nadie las puede elegir, pero darían cupo.
+  it.each([
+    ['fuera de la cuadrícula', { row: 3 }],
+    ['encimada en otra', { row: 1, col: 1 }],
+  ])('rechaza una casilla %s', (_cual, donde) => {
+    const r = validar(mapaDado(s => (s.id === '0-0' ? { ...s, ...donde } : s)))
+    expect(r.success).toBe(false)
+    if (r.success) return
+    expect(motivosDeZod(r.error.issues)).toBe('El mapa tiene lugares encimados o fuera de la cuadrícula')
+  })
+
   it('acepta el mapa «dado» con las casillas apagadas sin etiqueta', () => {
     const r = validar(mapaDado())
     expect(r.success ? '' : motivosDeZod(r.error.issues)).toBe('')

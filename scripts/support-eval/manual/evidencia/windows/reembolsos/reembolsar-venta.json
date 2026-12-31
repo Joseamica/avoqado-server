@@ -158,12 +158,17 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4579
+      "linea": 4624
     },
     {
       "permiso": "payments:refund-to-cash",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4580
+      "linea": 4625
+    },
+    {
+      "permiso": "payments:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 114
     }
   ],
   "plan": [],
@@ -211,21 +216,6 @@
       "linea": 649
     },
     {
-      "ruta": "Problema: qué falta, arriba del botón",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1159
-    },
-    {
-      "ruta": "Problema: qué falta (importe)",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1161
-    },
-    {
-      "ruta": "Problema: qué falta (motivo)",
-      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1169
-    },
-    {
       "ruta": "Problema: «Esto sólo lo registra…» (por el mismo medio, sin terminal y no es efectivo)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
       "linea": 299
@@ -263,12 +253,12 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): pedido de una app de reparto que la app ya ajustó, rechazo del SERVIDOR por importe",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 785
+      "linea": 856
     },
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1709
+      "linea": 1592
     },
     {
       "ruta": "Problema: transferencia «Tú le haces la transferencia; aquí sólo queda registrado.»",
@@ -304,6 +294,36 @@
       "ruta": "Problema: «El reembolso no se hizo»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 167
+    },
+    {
+      "ruta": "Problema: Monto nace con todo lo que se puede reembolsar; el interruptor no lo borra",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Problema: Sólo desde la terminal que cobró",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 779
+    },
+    {
+      "ruta": "Problema: Nexgo: antes del corte de las 11 de la noche; después, soporte de AngelPay",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25
+    },
+    {
+      "ruta": "Problema: PAX, Reembolso parcial",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 272
+    },
+    {
+      "ruta": "Problema: PAX, el botón dice la cantidad",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
+      "linea": 529
+    },
+    {
+      "ruta": "Problema: en la terminal, sin el permiso de reembolsar",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
+      "linea": 338
     }
   ],
   "aparato": {
@@ -327,7 +347,7 @@
     "filasCreadas": [
       "Refund de $5.00 en efectivo, motivo Cargo accidental, de la Order cmwmknoqo00y7wayd47uwmffw (Avoqado Empty); CashDrawerEvent PAY_OUT cmwml74qj012fwayd20vpr7yh «Reembolso: Cobro por error»"
     ],
-    "nota": "Ventas → venta de $12.00 → Emitir reembolso → «Emitir reembolso» con Reembolsar artículos (apagado: la venta era de teclado, sin artículos) y Reembolsos por importe; Devolver con: Efectivo de la caja («Sale de la caja: el corte lo descuenta solo»), Transferencia («Tú le haces la transferencia; aquí sólo queda registrado.») y Saldo a favor apagado («Pide a Avoqado que active el saldo a favor»). Importe 500 → «El importe supera lo disponible ($12.00).»; 5 → «Elige el motivo del reembolso.» arriba del botón apagado → Motivo del reembolso: Cargo accidental → Reembolsar $5.00 → la venta muestra Reembolsos «Cargo accidental −$5.00» y «Disponible para reembolsar: $7.00». No se recorrieron (no salen en una venta de teclado en efectivo): Reembolsar artículos con Menos/Más, Reabastecer existencias, Incluir propina ni «Este cobro fue con tarjeta / Abrir en la terminal». Hallazgo menor del SERVIDOR: el movimiento de caja dice «Reembolso: Cobro por error» aunque el motivo elegido fue «Cargo accidental»."
+    "nota": "Ventas → venta de $12.00 → Emitir reembolso → «Emitir reembolso» con Reembolsar artículos (apagado: la venta era de teclado, sin artículos) y Reembolsos por importe; Devolver con: Efectivo de la caja («Sale de la caja: el corte lo descuenta solo»), Transferencia («Tú le haces la transferencia; aquí sólo queda registrado.») y Saldo a favor apagado («Pide a Avoqado que active el saldo a favor»). Importe 500 → «El importe supera lo disponible ($12.00).»; 5 → «Elige el motivo del reembolso.» arriba del botón apagado → Motivo del reembolso: Cargo accidental → Reembolsar $5.00 → la venta muestra Reembolsos «Cargo accidental −$5.00» y «Disponible para reembolsar: $7.00». No se recorrieron (no salen en una venta de teclado en efectivo): Reembolsar artículos con Menos/Más, Reabastecer existencias, Incluir propina ni «Este cobro fue con tarjeta / Abrir en la terminal». Hallazgo menor del SERVIDOR: el movimiento de caja dice «Reembolso: Cobro por error» aunque el motivo elegido fue «Cargo accidental». 30-dic, 2.25.87 con la PAX: «Este cobro fue con tarjeta», *Abrir en la terminal* y el botón con sólo la parte que se devuelve. La PAX de pruebas rechazó la devolución, así que no se vio que la venta se actualice sola. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Segunda vuelta · WINDOWS (30-dic)»."
   },
   "codex": {
     "lote": 2,

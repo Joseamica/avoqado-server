@@ -57,6 +57,7 @@ export const SE_MUEVEN: ReadonlyArray<{ modelo: Prisma.ModelName; campo: string 
   // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
   // La beneficiaria de un descuento separado: su uso del tope por clienta sigue a su ficha, como sus ventas.
   { modelo: 'OrderDiscount', campo: 'beneficiarioCustomerId' },
+  { modelo: 'WorkOrder', campo: 'customerId' },
 ]
 
 /** Lo que NO tiene llave foránea a la ficha pero guarda su id: si hay algo, el grupo no se toca (medido en 0 el 18-dic-2026). */

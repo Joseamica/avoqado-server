@@ -115,8 +115,9 @@ async function condicionDeBusqueda(venueId: string, search = ''): Promise<Prisma
     OR: [
       { staffId: { in: personas.map(p => p.id) } },
       ...(importe ? await conSubtotal(venueId, importe) : []),
-      // Desde 4 caracteres: con menos, casi cualquier texto está dentro de algún ID.
-      ...(/^[a-z0-9]{4,}$/i.test(texto) ? [{ id: { contains: texto.toLowerCase() } }] : []),
+      // Desde 4 caracteres: con menos, casi cualquier texto está dentro de algún ID. Y «1500» es un importe, no un pedazo de ID: sólo
+      // números cuenta como ID desde los 8 que enseña la lista.
+      ...(/^(?!\d{1,7}$)[a-z0-9]{4,}$/i.test(texto) ? [{ id: { contains: texto.toLowerCase() } }] : []),
     ],
   }
 }

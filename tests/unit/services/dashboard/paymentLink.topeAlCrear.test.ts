@@ -6,6 +6,8 @@ jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSa
 jest.mock('nanoid', () => ({ nanoid: jest.fn(() => 'abc12345') }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ __esModule: true, logAction: jest.fn() }))
 
+import { registerPaymentLinkTools } from '../../../../src/mcp/tools/paymentLinks'
+import { createPaymentLinkBodySchema, updatePaymentLinkBodySchema } from '../../../../src/schemas/dashboard/paymentLink.schema'
 import { createPaymentLink, updatePaymentLink } from '../../../../src/services/dashboard/paymentLink.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -74,5 +76,26 @@ describe('tope por liga al editar', () => {
     prismaMock.paymentLink.findUnique.mockResolvedValue(existente as any)
     await expect(updatePaymentLink(VENUE, 'pl-1', { amount: 150000 } as any, STAFF)).rejects.toMatchObject({ statusCode: 400 })
     expect(prismaMock.paymentLink.update).not.toHaveBeenCalled()
+  })
+})
+
+// hz:37752219:D8: crear y editar, desde el panel, la API o el asistente, pasan por la misma pieza.
+describe('la moneda de una liga', () => {
+  const soloPesos = { success: false, error: { issues: [{ path: ['currency'], message: expect.stringContaining('pesos mexicanos') }] } }
+
+  it('sólo pesos: en dólares no se crea ni se edita, y sin decir moneda queda en pesos', () => {
+    expect(createPaymentLinkBodySchema.safeParse({ ...liga(100), currency: 'USD' })).toMatchObject(soloPesos)
+    expect(updatePaymentLinkBodySchema.safeParse({ currency: 'USD' })).toMatchObject(soloPesos)
+    expect(createPaymentLinkBodySchema.parse(liga(100)).currency).toBe('MXN')
+    expect(updatePaymentLinkBodySchema.parse({ currency: 'MXN' })).toEqual({ currency: 'MXN' })
+  })
+
+  it.each(['create_payment_link', 'create_customer_payment_link'])('%s: el asistente lo sabe antes de proponerla', nombre => {
+    const campos = new Map<string, any>()
+    const tool = (n: string, _d: string, forma: unknown) => campos.set(n, forma)
+    registerPaymentLinkTools({ tool } as never, { staffId: STAFF, allowedVenueIds: [VENUE], perVenueAccess: new Map() } as never)
+    expect(campos.get(nombre).currency.safeParse('USD').success).toBe(false)
+    expect(campos.get(nombre).currency.safeParse('MXN').success).toBe(true)
+    expect(campos.get(nombre).currency.safeParse(undefined).success).toBe(true)
   })
 })

@@ -371,6 +371,7 @@ async function resetDatabase() {
     ['VenueTransactions', () => prisma.venueTransaction.deleteMany()],
     ['Payments', () => prisma.payment.deleteMany()],
     ['Orders', () => prisma.order.deleteMany()],
+    ['WorkOrders', () => prisma.workOrder.deleteMany()], // antes de clientes y etapas: los referencian con RESTRICT
     ['Shifts', () => prisma.shift.deleteMany()],
     ['Inventories', () => prisma.inventory.deleteMany()],
     ['Modifiers', () => prisma.modifier.deleteMany()],

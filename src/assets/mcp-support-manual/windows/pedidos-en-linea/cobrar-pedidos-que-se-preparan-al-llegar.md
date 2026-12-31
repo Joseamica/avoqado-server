@@ -8,7 +8,9 @@ requiredPermissions:
   - payments:create
   - orders:update
 money: true
+deviceTested: 2026-12-30
 versionMin: 2.25.72
+versionMax: 2.25.87
 sourceRepo: avoqado-android
 sourceRef: 2f041deef165b915f75f75fa4f81a1aff4b0bf9f
 keywords:
@@ -51,7 +53,7 @@ Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · 
 ## Pasos
 
 1. En *Más*, toca *Pedidos en línea*.
-2. Al final de la lista, en «Se prepara al llegar · N», busca el pedido por su folio o el nombre de la clienta.
+2. En «Se prepara al llegar · N», busca el pedido por su folio o el nombre de la clienta.
 3. Cuando la clienta llegue, toca *Ya llegó* (sin los permisos, un gerente pone su código). El botón dice «Abriendo…» y se abre el cobro de siempre: efectivo, tarjeta u otro método.
 4. Cobra como cualquier pedido por pagar. Al cobrarse, va a cocina y se entrega desde «Por entregar». El que dice «Para la salida de…» no sale al cobrarlo: espera su hora en «Salen solos a su hora».
 5. Si la clienta no va a venir, toca *Cancelar pedido* y confirma «¿Cancelar el pedido … de …? No se le cobra nada.» (sin el permiso, un gerente pone su código). Toca *No cancelar* para dejarlo.

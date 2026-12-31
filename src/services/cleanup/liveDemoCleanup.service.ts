@@ -539,6 +539,7 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.commissionClawback.deleteMany({ where: { OR: [{ calculation: { venueId } }, { summary: { venueId } }] } }))
   await borrar(tx.commissionPayout.deleteMany({ where: { venueId } })) // → CommissionSummary
   await borrar(tx.commissionCalculation.deleteMany({ where: { venueId } })) // → CommissionConfig
+  await borrar(tx.workOrder.deleteMany({ where: { venueId } })) // → Customer; sus piezas → WorkOrderStage
 
   // 11.6 🔴 Lo que referencia al VENUE directo con RESTRICT y un negocio demo SÍ alcanza (Codex r7 de los negocios demo).
   // La guardia de arriba sólo miraba parejas que mueren con el cascade; éstas no mueren con él y frenaban el borrado del
