@@ -15,6 +15,7 @@
 import { OrderStatus, PaymentType, Prisma, TransactionStatus, type PaymentMethod } from '@prisma/client'
 import { ValidationError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
+import { interruptorDeLibros, selectInterruptorDeLibros } from './fiscalScope'
 import { abrirLibro, type Libro, type MovimientoDelLibro, type ParteDelLibro } from './libroDeLaOrden'
 import { mezclaDeLaOrden, type CuentaDeMezcla, type RenglonDeMezcla } from './mezclaDeOrden'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
@@ -175,8 +176,8 @@ export const sqlDeLasDevoluciones = (venueId: string, ids: string[]) => Prisma.s
   SELECT p.id,
     CASE WHEN ${sqlNoEsDelMedioSaldoAFavor('p')} THEN NULL ELSE (SELECT coalesce(mfc."includeInAccounting", efc."includeInAccounting")
       FROM "Payment" origen
-      LEFT JOIN "MerchantFiscalConfig" mfc ON mfc."merchantAccountId" = origen."merchantAccountId"
-      LEFT JOIN "MerchantFiscalConfig" efc ON efc."ecommerceMerchantId" = origen."ecommerceMerchantId"
+      LEFT JOIN "MerchantFiscalConfig" mfc ON mfc."venueId" = origen."venueId" AND mfc."merchantAccountId" = origen."merchantAccountId"
+      LEFT JOIN "MerchantFiscalConfig" efc ON efc."venueId" = origen."venueId" AND efc."ecommerceMerchantId" = origen."ecommerceMerchantId"
       WHERE origen.id = COALESCE(p."processorData" ->> 'rootPaymentId', p."processorData" ->> 'originalPaymentId')
         AND origen."venueId" = p."venueId") END AS "incluirOrigen",
     CASE WHEN jsonb_typeof(p."processorData" -> 'provenance') = 'string' THEN left(p."processorData" ->> 'provenance', 64) END AS provenance,
@@ -307,8 +308,7 @@ async function recorrerMovimientos(
         method: true,
         tenderType: { select: { systemKind: true } },
         // Toggle por-merchant: excluir un merchant de los libros fiscales (no del gerencial).
-        merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-        ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+        ...selectInterruptorDeLibros(p.venueId),
       },
     })
     lectura.consultas += 1
@@ -336,9 +336,7 @@ async function recorrerMovimientos(
         method: m.method,
         ...(m.tenderType?.systemKind ? { tenderSystemKind: m.tenderType.systemKind } : {}),
         processorData: processorDataDe.get(m.id),
-        incluirEnContabilidad: aSaldo
-          ? incluirOrigenDe.get(m.id)
-          : (m.merchantAccount?.fiscalConfig?.includeInAccounting ?? m.ecommerceMerchant?.fiscalConfig?.includeInAccounting),
+        incluirEnContabilidad: aSaldo ? incluirOrigenDe.get(m.id) : interruptorDeLibros(m),
       }
       alMovimiento(mov, libros.get(m.orderId)!.registrar(mov))
     }

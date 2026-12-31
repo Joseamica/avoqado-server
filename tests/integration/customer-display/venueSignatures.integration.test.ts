@@ -197,7 +197,10 @@ describe('readVenueSignatures', () => {
     const a = await emisor('AAA020202AAA')
     const b = await emisor('BBB020202BBB')
     const sin = await firma()
-    const config = await prisma.merchantFiscalConfig.create({ data: { fiscalEmisorId: a.id, merchantAccountId: m1 }, select: { id: true } })
+    const config = await prisma.merchantFiscalConfig.create({
+      data: { venueId, fiscalEmisorId: a.id, merchantAccountId: m1 },
+      select: { id: true },
+    })
     const con = await firma()
     expect(con.asociaciones).not.toBe(sin.asociaciones)
     expect(con.emisores).toBe(sin.emisores) // los emisores no cambiaron

@@ -1116,7 +1116,7 @@ export function ungrantablePermissions(callerRole: StaffRole, requested: string[
   const niveles = NIVELES_DE_PARTIDA.filter(nivel => canModifyRole(callerRole, nivel))
   const callerPerms = [callerRole, ...niveles].flatMap(rol => DEFAULT_PERMISSIONS[rol] ?? [])
   if (callerPerms.includes('*:*')) return [] // full-wildcard caller can grant anything
-  return requested.filter(perm => !callerCanGrant(callerPerms, perm))
+  return requested.filter(perm => !DE_LA_VERSION_NUEVA.includes(perm) && !callerCanGrant(callerPerms, perm))
 }
 
 /**
@@ -1173,6 +1173,20 @@ export function getAllValidPermissions(): string[] {
 }
 
 /**
+ * VERSIÓN DE REGRESO (31-dic): nombres que la versión nueva y sus migraciones dejan guardados en puestos y conjuntos. Aquí no abren nada
+ * (ninguna ruta los pide), pero la lista se guarda y se asigna completa: sin esto, cambiar cualquier casilla de un conjunto daba 400, y
+ * asignárselo a alguien, 403. Sólo se ACEPTAN; no son casillas ni los da la fábrica, así que el catálogo del editor no cambia.
+ */
+const DE_LA_VERSION_NUEVA: readonly string[] = [
+  'cash-drawer:open-no-sale',
+  'reservations:configure',
+  'work-orders:read',
+  'work-orders:manage',
+  'work-orders:view-costs',
+  'work-orders:configure',
+]
+
+/**
  * Check if a permission string is valid (exists in the system)
  *
  * @param permission Permission string to validate
@@ -1181,6 +1195,7 @@ export function getAllValidPermissions(): string[] {
 export function isValidPermission(permission: string): boolean {
   // Wildcard is always valid
   if (permission === '*:*') return true
+  if (DE_LA_VERSION_NUEVA.includes(permission)) return true
 
   // Check if it's a resource:* or *:action wildcard
   if (permission.includes('*')) {

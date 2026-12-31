@@ -469,7 +469,7 @@ describe('alcance fiscal configurable', () => {
         id: 'out',
         amount: 100,
         method: PaymentMethod.CREDIT_CARD,
-        merchantAccount: { fiscalConfig: { includeInAccounting: false } },
+        merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] },
       }),
     ])
     const r = await generatePoliciesForVenue('v1')

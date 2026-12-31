@@ -142,7 +142,14 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
       data: { id: fixture, providerId: fixture, externalMerchantId: fixture, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: {
+        venueId,
+        merchantAccountId: fixture,
+        fiscalEmisorId,
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        includeInGlobal: true,
+      },
     })
   })
 

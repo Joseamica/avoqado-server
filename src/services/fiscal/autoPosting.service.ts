@@ -10,7 +10,14 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { postJournalEntry } from './journalEntry.service'
 import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, type OrdenParaIva, type RenglonParaIva } from './ivaDeOrden'
-import { esDevolucionASaldoAFavor, paymentInFiscalScope, metodoParaAlcanceFiscal } from './fiscalScope'
+import {
+  type ConInterruptorDeLibros,
+  esDevolucionASaldoAFavor,
+  interruptorDeLibros,
+  metodoParaAlcanceFiscal,
+  paymentInFiscalScope,
+  selectInterruptorDeLibros,
+} from './fiscalScope'
 import { generateCogsPolicyForVenue } from './cogs.service'
 import { ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
 import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } from './exclusionContable'
@@ -95,7 +102,7 @@ export interface GenerateResult {
 
 export type OrderItemRow = RenglonParaIva
 
-interface PaymentRow {
+interface PaymentRow extends ConInterruptorDeLibros {
   id: string
   amount: Prisma.Decimal
   tipAmount: Prisma.Decimal
@@ -106,8 +113,6 @@ interface PaymentRow {
   method: PaymentMethod
   type: PaymentType | null
   createdAt: Date
-  merchantAccount: { fiscalConfig: { includeInAccounting: boolean } | null } | null
-  ecommerceMerchant: { fiscalConfig: { includeInAccounting: boolean } | null } | null
   /** Tarjetas de regalo: la marca del tender de sistema (un REFUND la hereda del cobro). */
   tenderType?: { systemKind: string | null } | null
   order:
@@ -338,8 +343,7 @@ export async function generatePoliciesForVenue(
         type: true,
         createdAt: true,
         // Toggle por-merchant: excluir un merchant de los libros fiscales (no del gerencial).
-        merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-        ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+        ...selectInterruptorDeLibros(venueId),
         // Tarjetas de regalo: la marca del tender de sistema.
         tenderType: { select: { systemKind: true } },
         order: {
@@ -394,7 +398,7 @@ export async function generatePoliciesForVenue(
       }
       // Alcance fiscal configurable: merchant excluido o efectivo sin opt-in → no se postea a los libros
       // (el gerencial lo sigue mostrando). Mismo predicado que el read-model de ingresos.
-      const merchantFlag = p.merchantAccount?.fiscalConfig?.includeInAccounting ?? p.ecommerceMerchant?.fiscalConfig?.includeInAccounting
+      const merchantFlag = interruptorDeLibros(p)
       // Una devolución es type=REFUND O cualquier pago con monto NEGATIVO (voids/ajustes legacy que el
       // read-model de ingresos también resta). Enrutar por SIGNO evita contar un negativo como venta positiva.
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND

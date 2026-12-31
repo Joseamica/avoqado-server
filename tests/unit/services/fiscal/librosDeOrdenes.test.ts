@@ -338,7 +338,7 @@ it('🔴 Codex r4 R4-4, r5 R5-5 · el conteo de cada orden suma movimientos y ar
 it('el movimiento sale con todo lo que el estado de resultados suma, de la misma lectura; los de prueba no salen; la lectura se mide', async () => {
   tx.payment.findMany.mockResolvedValueOnce([
     cobro('t1', 99, { type: 'TEST' }),
-    cobro('p1', 216, { tipAmount: 10, method: 'CASH', merchantAccount: { fiscalConfig: { includeInAccounting: false } } }),
+    cobro('p1', 216, { tipAmount: 10, method: 'CASH', merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] } }),
   ])
   const v = vistos()
   const leido = await pedir(['o1'], v.alMovimiento)

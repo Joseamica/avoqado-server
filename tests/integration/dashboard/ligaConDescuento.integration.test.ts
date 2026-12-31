@@ -81,7 +81,13 @@ beforeEach(async () => {
     data: { venueId: m.venueId, rfc: 'EKU9003173C9', legalName: 'ESCUELA KEMPER URGATE', regimenFiscal: '601', lugarExpedicion: '06000' },
   })
   await prisma.merchantFiscalConfig.create({
-    data: { ecommerceMerchantId: canal.id, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
+    data: {
+      venueId: m.venueId,
+      ecommerceMerchantId: canal.id,
+      fiscalEmisorId: emisor.id,
+      facturacionEnabled: true,
+      autofacturaEnabled: true,
+    },
   })
   const emailCliente = `${m.key}-cliente@example.test`
   const cliente = await prisma.customer.create({ data: { venueId: m.venueId, email: emailCliente, firstName: 'Clienta', active: true } })

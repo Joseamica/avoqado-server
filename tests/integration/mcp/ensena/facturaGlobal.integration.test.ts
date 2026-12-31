@@ -85,7 +85,14 @@ beforeEach(async () => {
     })
   ).id
   await prisma.merchantFiscalConfig.create({
-    data: { merchantAccountId, fiscalEmisorId: emisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+    data: {
+      venueId: mundo.m.venueId,
+      merchantAccountId,
+      fiscalEmisorId: emisorId,
+      facturacionEnabled: true,
+      autofacturaEnabled: true,
+      includeInGlobal: true,
+    },
   })
   for (const f of Object.values(pac)) if (typeof f === 'function') f.mockReset()
   jest.mocked(resolveFiscalProvider).mockReturnValue(pac as any)

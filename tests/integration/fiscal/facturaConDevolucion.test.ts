@@ -147,7 +147,14 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       data: { id: fixture, providerId: fixture, externalMerchantId: fixture, credentialsEncrypted: {} },
     })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: fixture, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: {
+        venueId,
+        merchantAccountId: fixture,
+        fiscalEmisorId,
+        facturacionEnabled: true,
+        autofacturaEnabled: true,
+        includeInGlobal: true,
+      },
     })
     s1 = (await prisma.staff.create({ data: { email: `${fixture}-s1@staff.test`, firstName: 'Factura', lastName: 'Devuelta' } })).id
   })

@@ -134,7 +134,7 @@ describe('C2 · Tarea 8 — la nota de un ticket que entró en la factura global
     })
     await prisma.merchantAccount.create({ data: { id: m1, providerId: fixture, externalMerchantId: m1, credentialsEncrypted: {} } })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: { venueId, merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
     })
   })
 
@@ -150,7 +150,10 @@ describe('C2 · Tarea 8 — la nota de un ticket que entró en la factura global
   }
   beforeEach(async () => {
     await limpiarVentas()
-    await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: true } })
+    await prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+      data: { includeInGlobal: true },
+    })
     await prisma.fiscalEmisor.update({ where: { id: fiscalEmisorId }, data: { lugarExpedicion: '01000' } })
     olvidarGlobalesEvaluadas()
     jest.clearAllMocks()
@@ -256,7 +259,10 @@ describe('C2 · Tarea 8 — la nota de un ticket que entró en la factura global
     const global = await laGlobal()
     expect((global.entrada as any).ordenes.map((o: any) => o.orderId).sort()).toEqual([todo16.id, mezclado.id].sort())
     // d-1: el dueño apaga «incluir en la global» DESPUÉS; la devolución de un ticket que ya está en una global viva merece su nota igual.
-    await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { includeInGlobal: false } })
+    await prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+      data: { includeInGlobal: false },
+    })
     const pan = mezclado.items.find(i => i.productId === p16)!
     const r1 = await reembolso(mezclado.id, 5800, [[pan.id, 5800]])
     const logAction = jest.fn()

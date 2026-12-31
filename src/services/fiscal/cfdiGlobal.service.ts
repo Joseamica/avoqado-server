@@ -1831,12 +1831,6 @@ export const MAX_REVISAR_TOTALES = 500
  */
 export const MOTIVO_LISTADO_HEREDADA =
   'Esta factura global es de antes del registro de sus ventas: no se puede saber cuáles entraron. Pide a soporte la lista de las que quedaron fuera.'
-/**
- * Ajuste del controlador (M6 de la T5): con un solo RFC en el negocio, una venta cobrada con un comercio configurado al RFC de OTRO negocio
- * (`AJENA`) no entra a ninguna global ni a ningún listado. Se lista aquí como `COMERCIO_FUERA` con este detalle.
- */
-export const DETALLE_OTRA_SUCURSAL =
-  'Se cobró con un comercio configurado al RFC de otra sucursal, así que no entra a la factura global de este RFC ni a la de esa sucursal. Revisa la configuración fiscal del comercio.'
 /** Una venta del periodo que no entra a la global de este emisor, con su motivo. */
 export interface VentaExcluidaDeLaGlobal {
   orderId: string
@@ -1892,13 +1886,13 @@ async function motivosDeContenido(ctx: ContextoDelListado, ordenes: OrdenDelList
 
 /**
  * El motivo de cada venta de una página de ids (ya dentro de la ventana del listado), con el predicado ÚNICO del listado: configuración
- * (`MOTIVOS_DE_CONFIGURACION`; con un solo RFC, `AJENA` = otra sucursal) → `YA_EXTRAIDO` → contenido. Una venta, una clase.
+ * (`MOTIVOS_DE_CONFIGURACION`) → `YA_EXTRAIDO` → contenido. Una venta, una clase.
  */
 async function motivosDeUnaPagina(ctx: ContextoDelListado, ids: string[]): Promise<Map<string, MotivoDeLaVenta>> {
   const motivos = new Map<string, MotivoDeLaVenta>()
   const deLaPagina = async (w: Prisma.OrderWhereInput, cuales: string[]) =>
     (await prisma.order.findMany({ where: { AND: [{ id: { in: cuales } }, w] }, select: { id: true }, take: cuales.length })).map(o => o.id)
-  // Las clases de configuración (con un solo RFC, también la otra sucursal): la MISMA lista que cuentan los totales y la captura.
+  // Las clases de configuración: la MISMA lista que cuentan los totales y la captura.
   for (const c of clasesDeConfiguracion(ctx.emisor, ctx.unSoloEmisor))
     for (const id of await deLaPagina(c.where, ids)) motivos.set(id, { motivo: c.motivo, detalle: c.detalle })
   // C3-15 / C1-45: una venta extraída (viva o cancelada) es YA_EXTRAIDO y su contenido no se revisa.
@@ -1920,7 +1914,7 @@ async function motivosDeUnaPagina(ctx: ContextoDelListado, ids: string[]): Promi
 }
 
 /**
- * Los totales del listado (sólo la primera página), con el MISMO predicado que las filas: configuración exacta (`count`), otra sucursal y
+ * Los totales del listado (sólo la primera página), con el MISMO predicado que las filas: configuración exacta (`count`) y
  * `YA_EXTRAIDO` (`count`), y lo de contenido + `CORREGIDA_DESPUES` recorriendo `candidateWhere` (los filtros de la captura) hasta
  * `MAX_REVISAR_TOTALES`. Cada venta cae en UNA clase; la estadística de la captura NUNCA se suma aquí (C1-18).
  */
@@ -1928,7 +1922,7 @@ async function totalesDelListado(
   ctx: ContextoDelListado,
   ventana: Prisma.OrderWhereInput,
 ): Promise<NonNullable<ListadoDeExcluidas['totales']>> {
-  // Configuración, con la otra sucursal incluida (`clasesDeConfiguracion`, ola final m2/m3 de la T12): el mismo conteo que congela la captura.
+  // Configuración (`clasesDeConfiguracion`, ola final m2/m3 de la T12): el mismo conteo que congela la captura.
   const porMotivo: ExcluidasPorMotivo = {
     ...(await contarExcluidasPorConfiguracion(ctx.emisor, ctx.period, ctx.unSoloEmisor, ctx.self)),
   }
@@ -1965,7 +1959,7 @@ async function totalesDelListado(
 
 /**
  * C1 (§4.3, Codex C1-9/C1-18): las ventas de un periodo que no entran a la global de este emisor. Filas y totales con el MISMO predicado:
- * en la ventana fiscal (sin global viva ni factura individual viva), no `AJENA` (salvo, con un solo RFC, la de otra sucursal), y con motivo
+ * en la ventana fiscal (sin global viva ni factura individual viva), no `AJENA` (de otro RFC del negocio), y con motivo
  * —de configuración; si no, `YA_EXTRAIDO`; si no, de contenido; si no, `CORREGIDA_DESPUES` donde la principal admite complementaria—. Sin
  * motivo (entrará a la principal cuando se emita) no aparece.
  * El periodo: el GUARDADO de una global que ya existe (`principalId`, en cualquier estado: C1-32, C1-41); si no, uno RECIENTE (`desde`,
@@ -2469,7 +2463,7 @@ export const fueraDeTerminalPedida = (emisor: Pick<GlobalEmisor, 'includeOffTerm
 
 /** C1 (Codex C1-8): `pertenenciaAlEmisor` en SQL, clase por clase. La prueba de integración compara las dos con datos reales. */
 export function dondePertenece(
-  emisor: { id: string; invoiceCashSales: boolean; includeOffTerminalSalesInGlobal: boolean },
+  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
   unSoloEmisor: boolean,
   p: Pertenencia,
 ): Prisma.OrderWhereInput {
@@ -2494,11 +2488,11 @@ export function dondePertenece(
   }
   const deConfig = (cfg: Prisma.MerchantFiscalConfigWhereInput): Prisma.PaymentWhereInput =>
     porOrigen({
-      OR: [{ merchantAccount: { fiscalConfig: cfg } }, { ecommerceMerchant: { fiscalConfig: cfg } }],
+      OR: [{ merchantAccount: { fiscalConfigs: { some: cfg } } }, { ecommerceMerchant: { fiscalConfigs: { some: cfg } } }],
     })
   const nuestro = deConfig({ fiscalEmisorId: emisor.id })
   const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
-  const ajeno = deConfig({ fiscalEmisorId: { not: emisor.id } })
+  const ajeno = deConfig({ venueId: emisor.venueId, fiscalEmisorId: { not: emisor.id } }) // de OTRO RFC de esta misma sucursal
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
   const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
   const conEfectivo = emisor.invoiceCashSales ? NUNCA : algun(efectivo)
@@ -2549,30 +2543,23 @@ export function dondePertenece(
 
 /**
  * Ola final (m2 y m3 de la revisión de la T12): las clases de CONFIGURACIÓN que se cuentan y se listan, en UN solo sitio: las de
- * `MOTIVOS_DE_CONFIGURACION` y, con un solo RFC, `AJENA` (M6 de la T5: un comercio configurado al RFC de OTRA sucursal, que no entra a ninguna
- * global) como `COMERCIO_FUERA` con `DETALLE_OTRA_SUCURSAL`. Con varios RFC, `AJENA` es del otro RFC y no se cuenta ni se lista aquí
- * (pertenencia única). La usan la estadística de la captura (`contarExcluidasPorConfiguracion`), los totales del listado y sus filas.
+ * `MOTIVOS_DE_CONFIGURACION`. `AJENA` (de otro RFC del negocio) no se cuenta ni se lista aquí: es de ese otro (pertenencia única). La usan la estadística de la captura (`contarExcluidasPorConfiguracion`), los totales del listado y sus filas.
  */
 function clasesDeConfiguracion(
-  emisor: Pick<GlobalEmisor, 'id' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
+  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
   unSoloEmisor: boolean,
 ): Array<{ where: Prisma.OrderWhereInput; motivo: MotivoExclusionGlobal; detalle: string }> {
-  return [
-    ...MOTIVOS_DE_CONFIGURACION.map(m => ({
-      where: dondePertenece(emisor, unSoloEmisor, m),
-      motivo: m,
-      detalle: TEXTO_EXCLUSION_GLOBAL[m],
-    })),
-    ...(unSoloEmisor
-      ? [{ where: dondePertenece(emisor, true, 'AJENA'), motivo: 'COMERCIO_FUERA' as const, detalle: DETALLE_OTRA_SUCURSAL }]
-      : []),
-  ]
+  return MOTIVOS_DE_CONFIGURACION.map(m => ({
+    where: dondePertenece(emisor, unSoloEmisor, m),
+    motivo: m,
+    detalle: TEXTO_EXCLUSION_GLOBAL[m],
+  }))
 }
 
 /**
  * C1 (§4.3, Codex C1-8; Tarea 10): lo que NO es candidato por configuración, contado con `count` y con la MISMA regla que los candidatos
- * (`ventanaFiscal` + `dondePertenece`), clase por clase de `clasesDeConfiguracion` (ola final: con un solo RFC, la otra sucursal cuenta como
- * `COMERCIO_FUERA`; con varios, `AJENA` no se cuenta: es de otro emisor). `self` = la global que se está recapturando.
+ * (`ventanaFiscal` + `dondePertenece`), clase por clase de `clasesDeConfiguracion` (`AJENA` no se cuenta: es de otro
+ * emisor del negocio). `self` = la global que se está recapturando.
  */
 export async function contarExcluidasPorConfiguracion(
   emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
