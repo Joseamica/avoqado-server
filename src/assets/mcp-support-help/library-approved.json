@@ -1866,7 +1866,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/clientes/no-veo-el-telefono-del-cliente": {
-      "sha256": "40adc88bce3297122bb7380fd8ae2869643638c76e8309f95fc1a969866e3b99",
+      "sha256": "14e86874fe7bdac5f3ee1bac406841edcd7d3d26aca474507d8c107720f8a94f",
       "requiredPermissions": []
     },
     "tpv/cobro/agregar-propina": {

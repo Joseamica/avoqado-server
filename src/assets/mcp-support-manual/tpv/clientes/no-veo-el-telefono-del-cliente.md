@@ -25,7 +25,7 @@ keywords:
 ## Pasos
 
 1. Para encontrar al cliente, escribe su nombre, su teléfono completo, sus últimos 4 dígitos o su correo completo.
-2. Para mandarle su ticket en una PAX, elige al cliente y mándalo sin escribir nada: dice «Se manda al correo de …» o «Se manda al teléfono de …». En una Nexgo, pídele el dato y escríbelo.
+2. Para mandarle su ticket, elige al cliente y mándalo sin escribir nada: dice «Se manda al correo de …» o «Se manda al teléfono de …». Si tu terminal no lo dice, pídele el dato y escríbelo.
 3. Si necesitas verlo, pídele al dueño o al administrador que marque *Ver teléfono y correo del cliente* en *Configuración › Roles y permisos* del panel: en tu conjunto de permisos si tienes uno; si no, en tu puesto.
 
 ## Problemas frecuentes
