@@ -1216,7 +1216,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
-      "sha256": "185fe26570573d7c99ddd532d8b1b06f9778d1ed68bbecd1b9c49ce94519cda0",
+      "sha256": "d0d995f2cad41fc628593152256c0f7ad42eb8e34bf26d0b6e011d68a29f265f",
       "requiredPermissions": [
         "cfdi:view",
         "orders:read"

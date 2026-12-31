@@ -2415,6 +2415,7 @@ export async function loadOrderForCfdiFromDb(
     where: { id: orderId },
     select: {
       venueId: true,
+      orderNumber: true,
       createdAt: true,
       subtotal: true,
       taxAmount: true,
@@ -2868,6 +2869,7 @@ export async function loadOrderForCfdiFromDb(
     ...(rfcSinComercio ? { rfcSinComercio } : {}),
     order: {
       venueType: order.venue.type,
+      orderNumber: order.orderNumber,
       tipAmount: order.tipAmount,
       items: items as any,
       pricesIncludeIva,

@@ -62,6 +62,8 @@ export interface AvoqadoSaleInput {
   serie?: string
   idempotencyKey: string
   items: AvoqadoSaleItemInput[]
+  /** Folio de la venta, para que el PDF diga de qué ticket es (hz:d3f83370:D1). */
+  orderNumber?: string | null
 }
 
 function resolveItem(it: AvoqadoSaleItemInput, venueType: VenueType): CfdiItemInput {
@@ -102,6 +104,8 @@ export function buildCreateInvoiceParams(input: AvoqadoSaleInput): CreateInvoice
     metodoPago: input.metodoPago,
     serie: input.serie,
     idempotencyKey: input.idempotencyKey,
+    // Las últimas 6: la misma regla que la lista y el Excel de Facturas del panel.
+    ...(input.orderNumber ? { ticket: input.orderNumber.slice(-6) } : {}),
   }
 }
 
