@@ -102,7 +102,7 @@ type DestinoDeLaUnion = { orderNumber: string; status: OrderStatus; paymentStatu
  * (para no abrir otra: cobro doble) y «Deshacer llegada» (para negarse).
  */
 export async function cuentaUnidaDeLaLlegada(
-  tx: Prisma.TransactionClient,
+  tx: Pick<Prisma.TransactionClient, 'order'>,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<{ destino: ({ id: string } & DestinoDeLaUnion) | null } | null> {
   // Manda la MARCA de la unión, no el estado (Astra): si dinero tardío le cambia el estado a la cuenta unida, su servicio sigue allá.

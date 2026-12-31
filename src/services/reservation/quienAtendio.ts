@@ -7,8 +7,8 @@
 import { OrderStatus, PaymentStatus, type Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 import { assignOrderWaiterInTransaction } from '@/services/tpv/table.tpv.service'
-import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
-import { marcasDeLaLlegada } from './reservationPrepaymentPredicates'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
+import { etiquetaDeSuLlegadaDeshecha, marcasDeLaLlegada } from './reservationPrepaymentPredicates'
 
 /** Los estados en que la cita ya pasó: la persona se corrige, no se agenda. */
 export const CITA_YA_ATENDIDA = ['CHECKED_IN', 'COMPLETED']
@@ -20,21 +20,26 @@ export interface PersonaFija {
 }
 
 const TEXTO: Record<PersonaFija['code'], (cuenta: string) => string> = {
-  ORDER_CLOSED: cuenta => `La cuenta ${cuenta} de esta cita ya se cerró: su venta y su comisión se quedan con quien la atendía.`,
+  ORDER_CLOSED: cuenta => `La cuenta ${cuenta} de esta cita ya se cerró: por eso ya no se cambia quién la atendió.`,
   ORDER_SHARED: cuenta => `Lo de esta cita se separó o se juntó en la cuenta ${cuenta}: por eso ya no se cambia quién la atendió.`,
 }
 
 type Cita = { venueId: string; reservationId: string }
 
 async function cuentaDeLaCita(db: Pick<Prisma.TransactionClient, 'order'>, { venueId, reservationId }: Cita) {
+  const compartidaCon = (orderNumber: string) => ({ fija: { code: 'ORDER_SHARED', orderNumber } satisfies PersonaFija, cuenta: null })
+  const unida = await cuentaUnidaDeLaLlegada(db, { venueId, reservationId })
+  if (unida?.destino) return compartidaCon(unida.destino.orderNumber)
+
   const suyas = marcasDeLaLlegada(reservationId)
   const viva = { venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }
   const compartida = await db.order.findFirst({
     where: {
       ...viva,
       OR: [
-        // Lo suyo, en otra cuenta.
+        // Lo suyo, en otra cuenta. La que soltó «Deshacer llegada» es historia: la llegada de ahora tiene la suya.
         {
+          NOT: { tags: { has: etiquetaDeSuLlegadaDeshecha(reservationId) } },
           OR: [{ reservationId: null }, { reservationId: { not: reservationId } }],
           items: { some: { externalId: { in: suyas }, removedAt: null } },
         },
@@ -44,7 +49,7 @@ async function cuentaDeLaCita(db: Pick<Prisma.TransactionClient, 'order'>, { ven
     },
     select: { orderNumber: true },
   })
-  if (compartida) return { fija: { code: 'ORDER_SHARED', orderNumber: compartida.orderNumber } satisfies PersonaFija, cuenta: null }
+  if (compartida) return compartidaCon(compartida.orderNumber)
 
   const cuenta = await db.order.findFirst({
     where: { ...viva, reservationId },
@@ -55,6 +60,9 @@ async function cuentaDeLaCita(db: Pick<Prisma.TransactionClient, 'order'>, { ven
     cuenta?.paymentStatus === PaymentStatus.PAID ||
     cuenta?.paymentStatus === PaymentStatus.REFUNDED
   if (cuenta && cerrada) return { fija: { code: 'ORDER_CLOSED', orderNumber: cuenta.orderNumber } satisfies PersonaFija, cuenta: null }
+  // Le juntaron una venta que no es de ninguna cita: sus renglones no traen marca.
+  if (cuenta && (await db.order.findFirst({ where: { venueId, mergedIntoOrderId: cuenta.id }, select: { id: true } })))
+    return compartidaCon(cuenta.orderNumber)
   return { fija: null, cuenta }
 }
 

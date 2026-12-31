@@ -14,6 +14,8 @@ import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.s
 import { getReservationById, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { deshacerLlegada } from '@/services/reservation/checkIn.service'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import {
   asegurarBaseDePrueba,
@@ -178,7 +180,7 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
     await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({
       statusCode: 400,
       code: 'RESERVATION_STAFF_ORDER_CLOSED',
-      message: `La cuenta ${orderNumber} de esta cita ya se cerró: su venta y su comisión se quedan con quien la atendía.`,
+      message: `La cuenta ${orderNumber} de esta cita ya se cerró: por eso ya no se cambia quién la atendió.`,
     })
     expect(await quien(r.id, orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
     expect(await comisiones(orderId)).toEqual([['Ana', '100.00']])
@@ -251,6 +253,67 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
       await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject(porCompartida(orderNumber))
       expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: { code: 'ORDER_SHARED', orderNumber } })
       expect(await quien(r.id, otra.orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
+    }
+  })
+
+  it('🔴 una cuenta que «Deshacer llegada» ya soltó es historia: en la llegada de ahora sí se cambia', async () => {
+    const { r, orderId } = await llega()
+    await cobrar(orderId, 1000)
+    const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId } })
+    await issueRefund({ venueId: m.venueId, paymentId, amount: 100000, reason: 'RETURNED_GOODS', staffId: m.owner } as any)
+    const actor = { type: 'HUMAN' as const, staffId: m.owner }
+    await deshacerLlegada({ reservationId: r.id, venueId: m.venueId, actor, source: 'DASHBOARD', now: new Date() })
+    const otraVez = await checkInReservationAndOpenOrder({
+      reservationId: r.id,
+      venueId: m.venueId,
+      actor,
+      source: 'DASHBOARD',
+      now: new Date(),
+    })
+    expect(otraVez.orderId).not.toBe(orderId)
+    expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: null })
+    await cambiar(r.id, { assignedStaffId: m.bea })
+    expect(await quien(r.id, otraVez.orderId!)).toEqual({ cita: m.bea, cuenta: m.bea })
+  })
+
+  it('🔴 se juntó con una venta que no es de ninguna cita, en cualquier sentido: tampoco se cambia a medias', async () => {
+    const suelta = () =>
+      prisma.order.create({
+        data: {
+          venueId: m.venueId,
+          orderNumber: `SUELTA-${randomUUID().slice(0, 8)}`,
+          subtotal: pesos(500),
+          total: pesos(500),
+          remainingBalance: pesos(500),
+          taxAmount: pesos(0),
+          servedById: m.ana,
+          createdById: m.ana,
+          items: {
+            create: {
+              productId: tinteId,
+              productName: 'Tinte',
+              quantity: 1,
+              unitPrice: pesos(500),
+              total: pesos(500),
+              taxAmount: pesos(0),
+            },
+          },
+        },
+      })
+    const [recibe, seVa, a, b] = [await llega(), await llega({ productIds: [corteId, tinteId] }), await suelta(), await suelta()]
+    // La de la cita recibe lo de otra venta.
+    await mergeOrders(m.venueId, recibe.orderId, a.id, m.owner)
+    // La de la cita se va a otra, cuando ya no le quedaba ningún renglón de los suyos.
+    await prisma.orderItem.updateMany({ where: { orderId: seVa.orderId }, data: { externalId: null } })
+    await mergeOrders(m.venueId, b.id, seVa.orderId, m.owner)
+    for (const [{ r }, orderId] of [
+      [recibe, recibe.orderId],
+      [seVa, b.id],
+    ] as const) {
+      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: { code: 'ORDER_SHARED', orderNumber } })
+      await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({ code: 'RESERVATION_STAFF_ORDER_SHARED' })
+      expect(await quien(r.id, orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
     }
   })
 
