@@ -302,10 +302,23 @@ const CASOS: Caso[] = [
         ],
       })
     },
-    esperado: { grossSales: 200, refunds: 73, transactions: 2, charged: 200 },
+    // Sin la propina devuelta: 50 + (40 − 25). La propina no es venta (hz:nube0000:naa0573a).
+    esperado: { grossSales: 200, refunds: 65, transactions: 2, charged: 200 },
   },
   {
-    nombre: 'reembolsos PENDING y FAILED (restan igual) y cobros que no terminaron (no cuentan)',
+    nombre: 'devolución de sólo la propina: no baja las ventas',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 100, tip: 10 },
+          { amount: 0, tip: -10, type: 'REFUND' },
+        ],
+      }),
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
+  },
+  {
+    nombre: 'ni los reembolsos ni los cobros que no terminaron cuentan (PENDING y FAILED)',
     siembra: v =>
       cuenta(v, {
         subtotal: 100,
@@ -317,7 +330,7 @@ const CASOS: Caso[] = [
           { amount: -30, type: 'REFUND', status: 'FAILED' },
         ],
       }),
-    esperado: { grossSales: 100, refunds: 50, transactions: 1, charged: 100 },
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   { nombre: 'venta de una tarjeta de regalo', siembra: v => ventaDeTarjeta(v, [{ amount: 500 }]), esperado: {} },
   {

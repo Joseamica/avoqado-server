@@ -16,6 +16,7 @@ import {
 } from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
+import { ClassLayoutConfigSchema } from '../../schemas/dashboard/menu.schema'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
 import { assertNoGroupOwnedChanges } from '../../services/product-variants/groupOwnedFields'
@@ -262,6 +263,12 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       return res.status(400).json({ success: false, message: NON_INVENTORIABLE_MESSAGE })
     }
 
+    // Mismo mapa que valida el dashboard: de sus lugares sale el cupo en línea (hz:02940462:D2).
+    const mapa = ClassLayoutConfigSchema.nullish().safeParse(layoutConfig)
+    if (!mapa.success) {
+      return res.status(400).json({ success: false, message: mapa.error.issues[0].message })
+    }
+
     // Un precio que no cabe en la base contestaba 500, y la caja lo leería como «no sé si se guardó».
     if (price && !(Math.abs(parseFloat(price)) < 100_000_000)) {
       return res.status(400).json({ success: false, message: 'El precio no es válido: el máximo es $99,999,999.99' })
@@ -321,7 +328,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
             duration: duration ?? null,
             durationMinutes: durationMinutes || null,
             maxParticipants: maxParticipants ?? null,
-            layoutConfig: layoutConfig ?? undefined,
+            layoutConfig: mapa.data ?? undefined,
             // Optional measurement unit (validated against the Prisma Unit enum;
             // invalid values are ignored, not fatal — additive field, older
             // clients that don't send it are unaffected).

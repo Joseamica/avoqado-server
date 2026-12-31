@@ -14,6 +14,7 @@ import {
 } from '../../services/reservation/anticipoDelPersonal.service'
 import { formatEvent } from '../../services/mobile/cash-drawer.mobile.service'
 import { comoQuedoEsteToque, DEVUELTO, RECIBIDO } from '../../services/reservation/anticipoEnLaCaja'
+import { cambiarLugarEnLaClase } from '../../services/reservation/cambiarLugar.service'
 import { recibirAnticipo } from '../../services/reservation/recibirAnticipo.service'
 import {
   abrirCuentaDelAnticipo,
@@ -24,7 +25,12 @@ import {
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
+import {
+  getReservationSettings,
+  isStaffAware,
+  serviciosSinNadie,
+  updateReservationSettings,
+} from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
@@ -279,7 +285,7 @@ export async function updateReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const { allowOverCapacity, ...data } = req.body
+    const { allowOverCapacity, expectedStartsAt, expectedStaffId, expectedProductIds, ...data } = req.body
 
     const reservation = await reservationService.updateReservation(
       venueId,
@@ -287,8 +293,8 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
-      // Sólo las apps llegan aquí: el panel no edita reservas (medido el 28-dic-2026).
-      { desdeLaApp: true },
+      // De aquí el panel sólo manda a la persona (hz:15ec4b14:D14): el nombre lo mandan nada más las apps.
+      { desdeLaApp: true, citaVista: { expectedStartsAt, expectedStaffId, expectedProductIds } },
     )
     res.json(reservation)
   } catch (error) {
@@ -712,6 +718,28 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
 }
 
 /**
+ * POST /venues/:venueId/reservations/:id/spots — cambia de lugar en la MISMA clase: sigue siendo la misma reserva, con su código, su pago y
+ * su clase del paquete (hz:02940462:D1). Mismo permiso que «Reagendar».
+ */
+export async function changeReservationSpots(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = (req as any).authContext
+    const { spotIds, previousSpotIds } = req.body
+    res.json(
+      await cambiarLugarEnLaClase({
+        venueId: resolveVenueId(req),
+        reservationId: req.params.id,
+        spotIds,
+        previousSpotIds,
+        staffId: userId,
+      }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * POST /venues/:venueId/reservations/:id/reschedule
  *
  * hz:4088e050:D6: `expectedStartsAt` y `expectedEndsAt` (ISO, opcionales): el horario que enseñaba la pantalla de la que se partió. Si alguien
@@ -765,7 +793,9 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const mesasEnLinea = recibeMesas(venue?.type) ? await resumenDeMesas(prisma, venueId) : undefined
     // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
     const depositRequestsOffered = SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline
-    res.json({ ...settings, canChargeOnline, depositRequestsOffered, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
+    // hz:15ec4b14:D14: para que Ajustes diga cuáles faltan antes de que el guardado los rechace.
+    const servicesWithoutStaff = await serviciosSinNadie(prisma, venueId)
+    res.json({ ...settings, canChargeOnline, depositRequestsOffered, servicesWithoutStaff, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
   } catch (error) {
     next(error)
   }
@@ -839,7 +869,7 @@ export async function replaceStaffSchedule(req: Request, res: Response, next: Ne
 export async function getProductStaff(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const result = await productStaffService.getProductStaff(venueId, req.params.productId)
+    const result = await productStaffService.getProductStaff(venueId, req.params.productId, true)
     res.status(200).json(result)
   } catch (error) {
     next(error)
@@ -851,7 +881,14 @@ export async function replaceProductStaff(req: Request, res: Response, next: Nex
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const result = await productStaffService.replaceProductStaff(venueId, req.params.productId, req.body.staffVenueIds, userId)
+    const { staffVenueIds, expectedStaffVenueIds } = req.body
+    const result = await productStaffService.replaceProductStaff(
+      venueId,
+      req.params.productId,
+      staffVenueIds,
+      userId,
+      expectedStaffVenueIds,
+    )
     res.status(200).json(result)
   } catch (error) {
     next(error)

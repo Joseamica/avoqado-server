@@ -4,6 +4,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { canalesAlCrear, MENSAJE_TIPO_RESERVADO, TIPO_AVISOS_SIN_COBRO } from '../notifications/avisosSinCobro'
 import prisma from '../../utils/prismaClient'
 import logger from '@/config/logger'
+import { telefonoTapado } from '@/observability/contactosTapados'
 import * as pushService from '../mobile/push.mobile.service'
 import emailService from '../email.service'
 import * as whatsappService from '../whatsapp.service'
@@ -196,7 +197,7 @@ async function dispatchToChannels(
               venueName: (notification.metadata as any)?.venueName || 'Tu negocio',
               status: notification.message,
             })
-            logger.info(`WhatsApp sent for notification ${notification.id} to ${recipient.phone}`)
+            logger.info(`WhatsApp sent for notification ${notification.id} to ${telefonoTapado(recipient.phone)}`)
           } else {
             logger.warn(`No phone number for WhatsApp notification ${notification.id}`)
           }

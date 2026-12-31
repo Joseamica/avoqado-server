@@ -87,6 +87,14 @@ export type UpdateVenuePaymentLinkSettingsDto = z.infer<typeof updateVenuePaymen
 // BODY SCHEMAS
 // ═══════════════════════════════════════════════════════════════════════════
 
+/**
+ * hz:37752219:D8: Mercado Pago y Blumon cobran en pesos aunque la liga diga dólares; con Stripe sí se cobran dólares, pero la venta no guarda
+ * moneda y 100 dólares quedarían como $100 en los reportes y la factura. La usan el panel, la API y el asistente.
+ */
+export const monedaDeLiga = z.enum(['MXN'], {
+  errorMap: () => ({ message: 'Por ahora las ligas de pago sólo se cobran en pesos mexicanos (MXN)' }),
+})
+
 export const createPaymentLinkBodySchema = z
   .object({
     customerId: z.string().cuid('ID de cliente inválido').nullable().optional(),
@@ -98,7 +106,7 @@ export const createPaymentLinkBodySchema = z
       invalid_type_error: 'El tipo de monto debe ser FIXED u OPEN',
     }),
     amount: z.number().positive('El monto debe ser mayor a 0').optional(),
-    currency: z.string().default('MXN'),
+    currency: monedaDeLiga.default('MXN'),
     isReusable: z.boolean().default(false),
     expiresAt: z.string().datetime('Fecha de expiración inválida').optional(),
     redirectUrl: z.string().url('URL de redirección inválida').optional(),
@@ -174,7 +182,7 @@ export const updatePaymentLinkBodySchema = z.object({
   imageUrl: z.string().url('URL de imagen inválida').optional().nullable(),
   amountType: z.enum(['FIXED', 'OPEN']).optional(),
   amount: z.number().positive('El monto debe ser mayor a 0').optional().nullable(),
-  currency: z.string().optional(),
+  currency: monedaDeLiga.optional(),
   isReusable: z.boolean().optional(),
   expiresAt: z.string().datetime('Fecha de expiración inválida').optional().nullable(),
   redirectUrl: z.string().url('URL de redirección inválida').optional().nullable(),

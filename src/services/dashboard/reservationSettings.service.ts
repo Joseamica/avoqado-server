@@ -4,6 +4,7 @@ import { logAction } from './activity-log.service'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
+import { PIDE_PROFESIONISTA, PROFESIONISTA_ACTIVO } from './productStaff.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
 import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
@@ -387,6 +388,22 @@ export function exigirCuentaParaAprobar(
   }
 }
 
+/** hz:15ec4b14:D14: los servicios de cita que nadie activo tiene asignados. Agendando por profesionista no ofrecen ninguna hora en línea. */
+export function serviciosSinNadie(
+  db: Prisma.TransactionClient | typeof prisma,
+  venueId: string,
+): Promise<Array<{ id: string; name: string }>> {
+  return db.product.findMany({
+    where: {
+      venueId,
+      ...PIDE_PROFESIONISTA,
+      productStaff: { none: { venueId, ...PROFESIONISTA_ACTIVO } },
+    },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  })
+}
+
 /**
  * Update reservation settings for a venue.
  */
@@ -433,39 +450,57 @@ export async function updateReservationSettings(venueId: string, data: Reservati
     const activatesStaffAware = !wasStaffAware && (nextCapacityMode === 'per_staff' || nextShowStaffPicker)
 
     if (activatesStaffAware) {
-      const unmappedServices = await tx.product.findMany({
-        where: {
-          venueId,
-          type: 'APPOINTMENTS_SERVICE',
-          active: true,
-          deletedAt: null,
-          productStaff: { none: { venueId } },
-        },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      })
-      if (unmappedServices.length > 0) {
-        const serviceIds = unmappedServices.map(service => service.id).sort()
-        throw new BadRequestError(`Los siguientes servicios de cita no tienen profesionistas asignados: ${serviceIds.join(', ')}`)
+      const services = await serviciosSinNadie(tx, venueId)
+      if (services.length > 0) {
+        const nombres = services.slice(0, 5).map(service => service.name)
+        const lista = services.length > 5 ? `${nombres.join(', ')} y ${services.length - 5} más` : nombres.join(', ')
+        throw new BadRequestError(
+          `Falta decir quién atiende: ${lista}. Elígelo en «Profesionistas por servicio» y vuelve a guardar.`,
+          'SERVICES_WITHOUT_STAFF',
+          { services },
+        )
       }
 
       await lockAppointmentVenue(tx, venueId)
       const checkedAt = new Date()
+      const sinNadie: Prisma.ReservationWhereInput = {
+        venueId,
+        assignedStaffId: null,
+        classSessionId: null,
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        endsAt: { gt: checkedAt },
+        product: { type: 'APPOINTMENTS_SERVICE' },
+      }
+      // hz:15ec4b14:D14: van las primeras 50 con lo que hace falta para reconocerlas y asignarlas en la misma pantalla.
       const unstaffedReservations = await tx.reservation.findMany({
-        where: {
-          venueId,
-          assignedStaffId: null,
-          classSessionId: null,
-          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-          endsAt: { gt: checkedAt },
-          product: { type: 'APPOINTMENTS_SERVICE' },
+        where: sinNadie,
+        select: {
+          id: true,
+          confirmationCode: true,
+          status: true,
+          startsAt: true,
+          guestName: true,
+          productId: true,
+          product: { select: { name: true } },
+          customer: { select: { firstName: true, lastName: true } },
         },
-        select: { confirmationCode: true },
-        orderBy: { confirmationCode: 'asc' },
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+        take: 50,
       })
       if (unstaffedReservations.length > 0) {
-        throw new ConflictError('Hay citas futuras sin profesionista asignado.', undefined, {
+        const total = await tx.reservation.count({ where: sinNadie })
+        const cuantas =
+          total === 1
+            ? 'Hay 1 cita próxima sin nadie asignado. Pon quién la atiende'
+            : `Hay ${total} citas próximas sin nadie asignado. Pon quién atiende cada una`
+        throw new ConflictError(`${cuantas} y vuelve a guardar.`, 'APPOINTMENTS_WITHOUT_STAFF', {
           confirmationCodes: unstaffedReservations.map(reservation => reservation.confirmationCode).sort(),
+          total,
+          reservations: unstaffedReservations.map(({ product, customer, guestName, ...reservation }) => ({
+            ...reservation,
+            serviceName: product?.name ?? null,
+            customerName: [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') || guestName || null, // como lo dice la ficha de la cita
+          })),
         })
       }
 

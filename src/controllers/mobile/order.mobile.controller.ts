@@ -1526,6 +1526,7 @@ export const removeOrderDiscount = async (req: Request, res: Response, next: Nex
         pointsRefunded: r.refund?.pointsRefunded ?? 0,
         stampRewardReturned: r.stampRefund?.rewardId ?? null,
         taxReturned: Number(r.row.taxReduction ?? 0),
+        ...(r.regresaron.length > 0 ? { descuentosQueRegresan: r.regresaron } : {}),
       }
       return {
         audit: auditData,
