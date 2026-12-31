@@ -169,9 +169,21 @@ describe('T1 · el cuerpo no puede mover ni inyectar nada en un esquema de la or
     expect(await prisma.commissionConfig.count({ where: { orgId: m.orgId, name: 'Al revés' } })).toBe(0)
   })
 
-  it('una que ya quedó al revés se puede desactivar o corregir', async () => {
+  it('🔴 al crear sin fecha de inicio empieza hoy: una de fin ya pasada tampoco se guarda, ni en la sucursal ni en el negocio', async () => {
+    for (const ruta of ['/configs', '/org-configs']) {
+      const r = await post(ruta, { name: 'Nace vencida', defaultRate: 0.05, effectiveTo: '2026-01-10T00:00:00.000Z' })
+      expect({ ruta, status: r.status, message: r.body.message }).toEqual({
+        ruta,
+        status: 400,
+        message: 'La fecha de fin debe ser posterior a la de inicio.',
+      })
+    }
+  })
+
+  it('una que ya quedó al revés se puede desactivar o corregir, y no se reactiva así', async () => {
     const cfg = await esquemaDeOrg({ effectiveTo: new Date('2019-01-01T00:00:00Z') })
     expect((await put(`/org-configs/${cfg.id}`, { active: false })).status).toBe(200)
+    expect((await put(`/org-configs/${cfg.id}`, { active: true })).status).toBe(400)
     expect((await put(`/org-configs/${cfg.id}`, { active: true, effectiveTo: null })).status).toBe(200)
   })
 

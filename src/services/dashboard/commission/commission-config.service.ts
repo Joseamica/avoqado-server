@@ -30,16 +30,17 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 // Type Definitions
 // ============================================
 
-type Vigencia = { effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null }
+type Vigencia = { effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null; active?: boolean }
 
 /**
  * La vigencia que QUEDA no puede terminar antes de empezar: la comisión saldría «Activa» sin pagar nada. La usan crear y editar, la de la
- * sucursal y la del negocio (hz:db4e970e:D2). Si no se tocan las fechas no se revisan: una que ya quedó al revés se puede desactivar.
+ * sucursal y la del negocio (hz:db4e970e:D2). Sin fecha de inicio, una nueva empieza ahora. Si no se tocan las fechas no se revisan: una que
+ * ya quedó al revés se puede desactivar o renombrar, pero no reactivar así.
  */
-export function validarVigencia(data: Vigencia, existing?: Vigencia): void {
-  if (data.effectiveFrom === undefined && data.effectiveTo === undefined) return
-  const desde = data.effectiveFrom ?? existing?.effectiveFrom
-  const hasta = data.effectiveTo === undefined ? existing?.effectiveTo : data.effectiveTo
+export function validarVigencia(data: Vigencia, existing: Vigencia = { effectiveFrom: new Date() }): void {
+  if (data.effectiveFrom === undefined && data.effectiveTo === undefined && data.active !== true) return
+  const desde = data.effectiveFrom ?? existing.effectiveFrom
+  const hasta = data.effectiveTo === undefined ? existing.effectiveTo : data.effectiveTo
   if (desde && hasta && new Date(hasta) <= new Date(desde)) {
     throw new BadRequestError('La fecha de fin debe ser posterior a la de inicio.')
   }
