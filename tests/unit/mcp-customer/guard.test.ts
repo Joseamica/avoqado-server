@@ -86,6 +86,13 @@ describe('guard — mcp:write scope enforcement', () => {
     expect(() => g.requirePermission('loyalty:adjust', 'A')).not.toThrow()
   })
 
+  it.each(['sales:view-today', 'cash-drawer:view-expected'])(
+    '🔴 %s también es lectura: no pide autorizar escritura (hz:e255fb63:D1)',
+    permiso => {
+      expect(() => createGuard(withScope(['mcp:read'], [permiso])).requirePermission(permiso, 'A')).not.toThrow()
+      expect(() => createGuard(withScope(['mcp:read'], [])).requirePermission(permiso, 'A')).toThrow('Missing permission')
+    },
+  )
   it('ALLOWS reads (:read / :view / :list) even on a read-only connection', () => {
     const g = createGuard(withScope(['mcp:read'], ['loyalty:read', 'cfdi:view']))
     expect(() => g.requirePermission('loyalty:read', 'A')).not.toThrow()
