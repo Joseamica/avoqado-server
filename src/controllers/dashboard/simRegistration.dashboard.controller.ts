@@ -53,7 +53,16 @@ export async function listRequests(req: Request, res: Response, next: NextFuncti
     if (!(await tenantOk(req))) {
       return res.status(403).json({ error: 'TENANT_MISMATCH', message: 'Negocio no coincide' })
     }
-    const data = await simRegistrationService.listPending(req.params.orgId)
+    const { cursor, limit } = req.query as { cursor?: string; limit?: string }
+    // Sin `limit` ni `cursor` responde como siempre (la lista completa): es lo que manda un panel que aún no pagina.
+    const data =
+      cursor || limit
+        ? await simRegistrationService.listPendingPage(req.params.orgId, {
+            cursor,
+            limit: limit ? parseInt(limit, 10) || undefined : undefined,
+            withReviewed: true,
+          })
+        : await simRegistrationService.listPending(req.params.orgId)
     res.status(200).json({ success: true, data })
   } catch (err) {
     next(err)

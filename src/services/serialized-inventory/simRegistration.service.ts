@@ -209,15 +209,17 @@ export class SimRegistrationService {
   }
 
   /**
-   * One page of the pending queue for the assistant (MCP). Paginated by SIM, not by request: one request can carry hundreds,
-   * so this keeps the read bounded and every SIM reachable. `listPending` stays whole: the dashboard tab has no pagination yet.
+   * One page of the pending queue, for the assistant (MCP) and the dashboard tab. Paginated by SIM, not by request: one request
+   * can carry thousands, so this keeps the read bounded and every SIM reachable. `withReviewed` (the tab) also brings the
+   * already approved or rejected SIMs of a pending request; each request always says its `totalSims` and `pendingSims`.
+   * `listPending` stays whole for dashboards that don't ask for pages.
    */
-  async listPendingPage(organizationId: string, opts: { cursor?: string; limit?: number; search?: string } = {}) {
+  async listPendingPage(organizationId: string, opts: { cursor?: string; limit?: number; search?: string; withReviewed?: boolean } = {}) {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
     const search = opts.search?.trim().toUpperCase()
     const rows = await this.db.simRegistrationRequestItem.findMany({
       where: {
-        status: 'PENDING',
+        ...(opts.withReviewed ? {} : { status: 'PENDING' as const }),
         request: { organizationId, status: 'PENDING' },
         ...(search ? { serialNumber: { contains: search } } : {}),
         // Prisma ubica el cursor sólo por id: si alguien ya aprobó ese SIM, un `skip: 1` se comería el siguiente. Se excluye por id.
@@ -237,9 +239,30 @@ export class SimRegistrationService {
       },
     })
     const items = rows.slice(0, limit)
-    const requests = new Map<string, (typeof rows)[number]['request'] & { items: Omit<(typeof rows)[number], 'request'>[] }>()
+    // Sólo la pestaña pinta totales; el asistente los pide aparte.
+    const counts = opts.withReviewed
+      ? await this.db.simRegistrationRequestItem.groupBy({
+          by: ['requestId', 'status'],
+          where: { requestId: { in: [...new Set(items.map(i => i.requestId))] } },
+          _count: { _all: true },
+        })
+      : []
+    const totals = (requestId: string) => {
+      if (!opts.withReviewed) return {}
+      const own = counts.filter(c => c.requestId === requestId)
+      return {
+        totalSims: own.reduce((sum, c) => sum + c._count._all, 0),
+        pendingSims: own.find(c => c.status === 'PENDING')?._count._all ?? 0,
+      }
+    }
+    type Group = (typeof rows)[number]['request'] & {
+      items: Omit<(typeof rows)[number], 'request'>[]
+      totalSims?: number
+      pendingSims?: number
+    }
+    const requests = new Map<string, Group>()
     for (const { request, ...item } of items) {
-      const group = requests.get(request.id) ?? { ...request, items: [] }
+      const group = requests.get(request.id) ?? { ...request, ...totals(request.id), items: [] }
       group.items.push(item)
       requests.set(request.id, group)
     }
