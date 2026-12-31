@@ -231,6 +231,19 @@ describe('D6 · al reembolsar se quitan los puntos de esa venta', () => {
       expect((await reversas(orderId)).map(f => f.points)).toEqual([0, -100])
     })
 
+    it('la app quitó un producto de un pedido con dos cobros buenos: eso no es dinero que sobró', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      // Una parte la liquidó la app y otra se cobró en caja: $60 + $40 por $100.
+      await prisma.payment.update({ where: { id: pago.id }, data: { amount: 60 } })
+      await movimiento(orderId, 40)
+      const r1 = await reembolsar(pago.id, 3000)
+      await prisma.payment.update({ where: { id: r1.refundId }, data: { processorData: { provenance: 'PROVIDER_ADJUSTMENT' } } })
+      await prisma.order.update({ where: { id: orderId }, data: { total: 70 } }) // `reprecio`
+      await correrElEfecto(r1.refundId)
+      expect(await saldo(c)).toBe(70)
+    })
+
     it('las dos devoluciones a la vez: se quitan una sola vez', async () => {
       const c = await cliente()
       const { orderId, pago } = await ventaConPuntos(c, 10000)

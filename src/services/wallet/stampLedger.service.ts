@@ -1153,7 +1153,7 @@ async function cadenaDelCambioDevuelta(
  * devuelto salió de un Cambio o, en una cuenta con paquete, no quita lealtad. Sin devoluciones contesta `false`: nunca frena otra reversa.
  */
 async function ningunaDevolucionQuitaLealtad(
-  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem'>,
+  db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem' | 'order'>,
   venta: { venueId: string; orderId: string },
 ) {
   if (await ventaTieneReembolso(db, venta)) return false

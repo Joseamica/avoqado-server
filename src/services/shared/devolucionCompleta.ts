@@ -49,13 +49,17 @@ export async function cobradoDeMasEnCentavos(
   if (cobros._count < 2) return 0
   const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true } })
   if (!orden) return 0
-  // Un abono devuelto que se volvió a deber no pagó la venta: su cobro y el que lo repuso no son dinero de más.
-  const reabierto = await db.payment.aggregate({
-    where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
-    _sum: { reopenedAmount: true },
+  // Lo que una devolución ya le restó a la cuenta no sobró (la regla del vigilante, `restaDeUnaDevolucionSql`): un abono que se volvió a
+  // deber, o lo que quitó la app de reparto, que además bajó el total.
+  const devolucion = { venueId, orderId, type: 'REFUND', status: 'COMPLETED' } satisfies Prisma.PaymentWhereInput
+  const reabierto = await db.payment.aggregate({ where: devolucion, _sum: { reopenedAmount: true } })
+  const deLaApp = await db.payment.aggregate({
+    where: { ...devolucion, processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } },
+    _sum: { amount: true },
   })
+  const yaRestado = Number(reabierto._sum.reopenedAmount ?? 0) + Math.abs(Number(deLaApp._sum.amount ?? 0))
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
-  const deMas = diferenciaEnCentavos(Number(cobros._sum.amount ?? 0) - Number(reabierto._sum.reopenedAmount ?? 0), mercancia)
+  const deMas = diferenciaEnCentavos(Number(cobros._sum.amount ?? 0) - yaRestado, mercancia)
   return deMas > 1 ? deMas : 0 // un centavo de más es redondeo
 }
 
