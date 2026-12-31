@@ -1,3 +1,5 @@
+import { VARIANT_NAME_SEPARATOR } from './variantNaming'
+
 /**
  * Los 4 campos del contrato de variantes (spec 2026-10-14 §7). Opcionales: las apps viejas los ignoran y ven las variantes
  * como productos sueltos. 🔴 Nunca se llama `variants` (rompe Android e iOS instalados).
@@ -39,4 +41,13 @@ export function withVariantFields<T extends Record<string, any>>(product: T): Om
     productGroupImageUrl: productGroup?.imageUrl ?? null,
     variantOptions: opciones,
   }
+}
+
+/** «M · Azul», como va al final del nombre del producto; null si no tiene variantes. Se carga con `variantValues: productGroupInclude.variantValues`. */
+export function soloLaVariante(product: { variantValues?: unknown }): string | null {
+  return (
+    withVariantFields(product)
+      .variantOptions?.map(o => o.value)
+      .join(VARIANT_NAME_SEPARATOR) ?? null
+  )
 }

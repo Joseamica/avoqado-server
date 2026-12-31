@@ -6,12 +6,32 @@
  * D6 · base de caja (founder 15-sep-2026, «como Square»): una cuenta es VENTA cuando ya se cobró. Lo demás abierto es «Sin cobrar».
  * `o` es el alias de la fila de `Order`: `"Order"` (sin alias) u `o`. Texto de confianza (código propio), nunca entrada de usuario.
  */
+import { Prisma } from '@prisma/client'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlFilaEsperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { pagadoQueCubreSql } from '@/services/shared/pagadaPeroAbierta'
 
 export type AliasDeOrden = '"Order"' | 'o'
+
+/**
+ * hz:2949dded:D1 · ¿esta devolución baja las ventas de la cabecera? El ajuste de una app de reparto (Uber retiró un producto) no: la misma
+ * transacción que lo escribe ya bajó la cuenta (`reprecio`, `deliveryReconciliation.service.ts`), y restarlo otra vez contaba el producto
+ * dos veces. Una devolución hecha a mano y un contracargo de la app no bajan la cuenta: se restan. Sólo en la vista de ventas: con filtro
+ * de método o de comercio la vista es de movimientos y este dinero sí salió.
+ * NULL-safe las dos: el contracargo no trae `processorData` y las devoluciones viejas no traen `provenance` (un `NOT` a secas las perdía).
+ */
+export const WHERE_NO_ES_AJUSTE_DE_LA_APP = {
+  OR: [
+    { processorData: { path: ['provenance'], equals: Prisma.DbNull } },
+    { NOT: { processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } } },
+  ],
+} satisfies Prisma.PaymentWhereInput
+
+/** La gemela en SQL; `p` es el alias del cobro. Texto de confianza (código propio), nunca entrada de usuario. */
+export function sqlNoEsAjusteDeLaApp(p: 'p' | '"Payment"'): Prisma.Sql {
+  return Prisma.raw(`${p}."processorData"->>'provenance' IS DISTINCT FROM 'PROVIDER_ADJUSTMENT'`)
+}
 
 /** Lo que la cuenta cobra sin propina, en las unidades de las ventas brutas: mercancía (con tope en 0) + IVA aparte + cargos. */
 export function sqlLoQueCobraLaCuenta(o: AliasDeOrden): string {
@@ -112,3 +132,16 @@ export function sqlCobroDeCuentaSinCobrar(p: string): string {
   const a = p ? `${p}.` : `"Payment".`
   return `EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}"orderId" AND o.status NOT IN ('CANCELLED', 'DELETED') AND o."paymentStatus" IN ('PENDING', 'PARTIAL', 'PAID') AND NOT (CASE WHEN o."paymentStatus" = 'PAID' AND o.status <> 'PENDING' THEN TRUE ELSE ${sqlEsCuenta('o')} AND ${sqlCuentaCobrada('o')} END))`
 }
+
+/**
+ * La comisión de UN cobro (alias `p` para Payment y `tc` para su TransactionCost, 1:1): su costo (cargo + cuota fija) si lo tiene; si no,
+ * y sólo si es un cobro en línea de Avoqado, la que trae el propio `Payment` (Codex r4 H1): el de Stripe de pedidos en línea, las ligas,
+ * Checkout y Mercado Pago no tienen costo y su comisión vive en `feeAmount`. «En línea de Avoqado» = `fundsFlow = AVOQADO_PROCESSED` (lo
+ * nuevo, y la devolución que lo copia y trae la comisión devuelta en negativo) o un comercio en línea (`ecommerceMerchantId`: lo de antes
+ * de `fundsFlow`, Codex r6). El resto sin costo publica 0 como siempre: el importador de SoftRestaurant y el efectivo de los demos guardan
+ * un `feeAmount` que no se cobró (Codex r5). El de terminal sin costo todavía trae 0.
+ *
+ * Redondeada al centavo POR COBRO, como se descuenta en la liquidación (`proyectarComisionYNeto`): dos cobros de $25 al 3.5 % son $1.76, no
+ * $1.75. Así cabecera, periodos, formas de pago, canales, comercios y Saldo Disponible suman lo mismo (hz:1764cda1:D2).
+ */
+export const SQL_COMISION_DEL_COBRO = `ROUND((CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN p."fundsFlow" = 'AVOQADO_PROCESSED' OR p."ecommerceMerchantId" IS NOT NULL THEN COALESCE(p."feeAmount", 0) ELSE 0 END)::numeric, 2)`
