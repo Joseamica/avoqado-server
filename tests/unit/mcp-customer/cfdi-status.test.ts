@@ -347,6 +347,17 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     expect(out.autofacturaDelTicket.map((x: any) => x.clienteSeFacturaSolo)).toEqual([null, null])
   })
 
+  // hz:0e700fcf:D1 (Codex código r1 #8): con dos RFC, un comercio sin agregar no hereda: falta elegir el suyo.
+  it('🔴 dos RFC, los dos con comercios ligados ⇒ no promete que un comercio sin agregar use la del negocio', async () => {
+    const ligados = { _count: { merchantConfigs: 2 } }
+    rfcs([fila(ligados), fila(ligados)])
+    conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
+    for (const { texto } of (await leer()).autofacturaDelTicket) {
+      expect(texto).toMatch(/varios RFC y falta elegir el suyo/)
+      expect(texto).not.toMatch(/usa la del negocio/)
+    }
+  })
+
   // Codex r1 #4: la lista sale recortada a 50; «varios RFC» se cuenta en la base, por local.
   it('🔴 la lista trae UNO de los dos RFC del local (recorte) ⇒ igual dice «varios RFC», con el conteo de la base', async () => {
     rfcs([fila({ autofacturaSinComercio: true })])

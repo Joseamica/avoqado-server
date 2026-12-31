@@ -257,7 +257,7 @@ describe('upsertMerchantFiscalConfig', () => {
   // Codex r1 #1: ligar un comercio apaga la autofactura sin comercio del RFC en la MISMA transacción, para que no reviva sola si
   // después el comercio se borra o se mueve a otro RFC (antes de D3, quitar el último comercio dejaba la autofactura apagada).
   it('🔴 D3 · ligar un comercio apaga `autofacturaSinComercio` de ese RFC dentro de la misma transacción', async () => {
-    prismaMock.venuePaymentConfig.findUnique.mockResolvedValue({ primaryAccountId: 'ma1' })
+    prismaMock.venuePaymentConfig.findFirst.mockResolvedValue({ venueId: 'v1' })
     prismaMock.merchantFiscalConfig.findUnique.mockResolvedValue(null)
     prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
     prismaMock.merchantFiscalConfig.upsert.mockResolvedValue({ id: 'mc1' })
@@ -367,8 +367,14 @@ describe('getFiscalConfig', () => {
 
   // hz:0e700fcf:D1: el panel enseña los comercios que nadie ha agregado y qué usan hoy sus ventas (lo mismo que decide el cargador).
   describe('comerciosSinLigar', () => {
-    const nueva = { kind: 'merchantAccount' as const, id: 'ma-nueva', nombre: 'PAX barra' }
-    const rfc = (autofacturaSinComercio = false) => ({ id: 'e1', autofacturaSinComercio })
+    const nueva = { kind: 'merchantAccount' as const, id: 'ma-nueva', nombre: 'PAX barra', seAgrega: true }
+    const rfc = (autofacturaSinComercio = false, o = {}) => ({
+      id: 'e1',
+      autofacturaSinComercio,
+      csdStatus: 'ACTIVE',
+      csdExpiresAt: null,
+      ...o,
+    })
     const conQr = { facturacionEnabled: true, autofacturaEnabled: true }
 
     it.each([
@@ -383,6 +389,13 @@ describe('getFiscalConfig', () => {
         { autofactura: false, motivo: 'FACTURACION_APAGADA' },
       ],
       ['sin RFC', [], [], { autofactura: false, motivo: 'SIN_RFC' }],
+      [
+        '🔴 el sello del RFC ya venció',
+        [rfc(true, { csdExpiresAt: new Date('2020-01-01') })],
+        [],
+        { autofactura: false, motivo: 'SIN_CSD' },
+      ],
+      ['🔴 el RFC todavía sin sello', [rfc(true, { csdStatus: 'NONE' })], [conQr], { autofactura: false, motivo: 'SIN_CSD' }],
       ['varios RFC', [rfc(true), { ...rfc(true), id: 'e2' }], [conQr], { autofactura: false, motivo: 'VARIOS_RFC' }],
     ])('%s', async (_n, emisores, merchantConfigs, esperado) => {
       const d = deps({
@@ -395,32 +408,42 @@ describe('getFiscalConfig', () => {
       expect(r.comerciosSinLigar).toEqual({ comercios: [nueva], ...esperado })
     })
 
-    it('dependencias reales: sólo activos, sin configuración de este negocio, y nada secreto', async () => {
+    it('dependencias reales: lo que cobra el negocio (también lo asignado a una terminal), cuál se puede agregar, y nada secreto', async () => {
       prismaMock.fiscalEmisor.findMany.mockResolvedValue([])
-      const cuenta = (id: string, o = {}) => ({
-        id,
-        active: true,
-        displayName: null,
-        alias: null,
-        externalMerchantId: `ext-${id}`,
-        credentialsEncrypted: 'SECRETO',
-        costStructures: [],
-        ...o,
-      })
+      prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1' })
+      prismaMock.terminal.findMany.mockResolvedValue([{ assignedMerchantIds: ['de-la-terminal'] }])
       prismaMock.venuePaymentConfig.findUnique.mockResolvedValue({
-        primaryAccount: cuenta('ligada'),
-        secondaryAccount: cuenta('nueva', { displayName: 'PAX barra' }),
-        tertiaryAccount: cuenta('apagada', { active: false }),
+        primaryAccountId: 'ligada',
+        secondaryAccountId: 'nueva',
+        tertiaryAccountId: 'ajena',
       })
+      prismaMock.merchantAccount.findMany.mockResolvedValue(
+        ['ligada', 'nueva', 'ajena', 'de-la-terminal'].map(id => ({
+          id,
+          displayName: id,
+          credentialsEncrypted: 'SECRETO',
+          provider: { code: 'BLUMON' },
+        })),
+      )
       prismaMock.ecommerceMerchant.findMany.mockResolvedValue([{ id: 'web', channelName: 'Web Principal' }])
       prismaMock.merchantFiscalConfig.findMany.mockImplementation(async (q: any) =>
-        q.where.merchantAccountId ? [{ merchantAccountId: 'ligada' }] : [],
+        q.where.merchantAccountId
+          ? [
+              { merchantAccountId: 'ligada', fiscalEmisor: { venueId: 'v1' } },
+              { merchantAccountId: 'ajena', fiscalEmisor: { venueId: 'v2' } },
+            ]
+          : [],
       )
       const r = await getFiscalConfig({ venueId: 'v1' })
       expect(r.comerciosSinLigar.comercios).toEqual([
-        { kind: 'merchantAccount', id: 'nueva', nombre: 'PAX barra' },
-        { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal' },
+        { kind: 'merchantAccount', id: 'nueva', nombre: 'nueva', seAgrega: true },
+        { kind: 'merchantAccount', id: 'ajena', nombre: 'ajena', seAgrega: false },
+        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'de-la-terminal', seAgrega: false },
+        { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal', seAgrega: true },
       ])
+      expect(prismaMock.merchantAccount.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ active: true }) }),
+      )
       expect(JSON.stringify(r)).not.toContain('SECRETO')
       expect(prismaMock.ecommerceMerchant.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { venueId: 'v1', active: true, fiscalConfig: null } }),

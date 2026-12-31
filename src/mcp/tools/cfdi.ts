@@ -439,7 +439,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             rfc: e.rfc,
             clienteSeFacturaSolo,
             texto: conComercios
-              ? 'Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración). Un comercio que todavía no agregas ahí usa la del negocio: se ofrece si todos los que facturan la tienen prendida.'
+              ? `Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración). ${
+                  variosRfc
+                    ? 'Un comercio que todavía no agregas ahí no factura: el local tiene varios RFC y falta elegir el suyo.'
+                    : 'Un comercio que todavía no agregas ahí usa la del negocio: se ofrece si todos los que facturan la tienen prendida.'
+                }`
               : variosRfc
                 ? 'El local tiene varios RFC: las ventas cobradas sin terminal, o con un comercio al que no le has elegido RFC, no se facturan con el QR del ticket.'
                 : sinCsd

@@ -675,10 +675,10 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
         expect(bundle!.emisor.id).toBe('e1')
       })
 
-      it('m2 ligado con el QR apagado ⇒ la cuenta no ofrece el QR', async () => {
+      it('m1 con su QR prendido y m2 sin ligar, en un negocio con otro comercio sin QR ⇒ lo que hereda m2 lo apaga en toda la cuenta', async () => {
         orderMock.mockResolvedValue(cuenta())
-        solo('m2', sinQr)
-        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [sinQr] })])
+        solo('m1', conQr)
+        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr, sinQr] })])
         expect((await cargar()).bundle!.autofacturaEnabled).toBe(false)
       })
     })
