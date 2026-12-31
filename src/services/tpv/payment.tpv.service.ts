@@ -1063,15 +1063,17 @@ export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
  * llamada pasaba: el cobro repetido contestaba siempre que no, y la terminal imprimía «ticket digital» en vez de «ticket y factura».
  */
 export async function ensureDigitalReceiptResponse(
-  payment: { id: string; orderId: string | null },
+  payment: Pick<Payment, 'id' | 'orderId' | 'status'>,
   receipt: { accessKey: string } | null | undefined,
 ): Promise<{ accessKey: string; receiptUrl: string; autofacturaAvailable: boolean } | null> {
-  if (receipt) return mapDigitalReceiptResponse(receipt, await resolveAutofacturaAvailable(payment.orderId))
+  // Una evidencia sin confirmar (PENDING: segunda captura, referencia repetida) cuelga de la venta de OTRO cobro: no promete factura.
+  const seFactura = async () => payment.status === 'COMPLETED' && (await resolveAutofacturaAvailable(payment.orderId))
+  if (receipt) return mapDigitalReceiptResponse(receipt, await seFactura())
 
   try {
     const generated = await generateDigitalReceipt(payment.id)
     logger.info('🧾 [idempotent] Recibo digital faltante generado al vuelo', { paymentId: payment.id, receiptId: generated.id })
-    return mapDigitalReceiptResponse(generated, await resolveAutofacturaAvailable(payment.orderId))
+    return mapDigitalReceiptResponse(generated, await seFactura())
   } catch (error) {
     logger.error('🧾 [idempotent] No se pudo generar el recibo faltante — se responde sin recibo', {
       paymentId: payment.id,
