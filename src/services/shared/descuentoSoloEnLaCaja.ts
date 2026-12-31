@@ -122,7 +122,7 @@ export type Cantidad = { piezas: number; gramos?: number | null }
 export const esMonto = (r: Rebaja): r is { montoCents: number } => 'montoCents' in r
 
 /** Como se firma. El monto pasa a centavos UNA vez, desde el Decimal: $1.005 son 101, y con ése se decide y se cobra. */
-const loQueRebaja = (d: { type: DiscountType; value: Prisma.Decimal }): Rebaja =>
+export const loQueRebaja = (d: { type: DiscountType; value: Prisma.Decimal }): Rebaja =>
   d.type === 'FIXED_AMOUNT' ? { montoCents: aCentavos(d.value) } : { value: d.value.toDecimalPlaces(2).toNumber() }
 
 /** Sin `value`: lo que no conoce los grupos no encuentra cuánto rebaja y no la pone a todos (hz:2eb4740a:D14). */

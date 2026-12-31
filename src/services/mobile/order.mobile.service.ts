@@ -195,6 +195,7 @@ import {
   tomarDescuentoEnTx,
   tomarFilas,
 } from '../shared/usoDelDescuento'
+import { moverLoEnviadoAlClienteEnTx, type Movidos } from '../shared/automaticosDelGrupoTx'
 import { laMesaSinLoDeOtraClientaEnTx, reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import {
   anotarCortesiaEnTx,
@@ -4722,6 +4723,8 @@ export interface OpcionesDeDetalleDeCuenta {
    * el cliente (403). Sin decirlo, falla CERRADO.
    */
   puedeCambiarClienteEnVentaCobrada?: boolean
+  /** hz:2eb4740a:D14: lo reproduce la cola sin red. La cuenta pudo cobrarse con lo que veía la caja: lo enviado no se mueve. */
+  desdeLaCola?: true
 }
 
 /**
@@ -4816,13 +4819,19 @@ export async function updateOrderDetailsInTransaction(
     await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, charges)
   }
   // hz:1b1ff063:D1: la clienta nueva no se queda con lo que sólo era de la anterior.
-  const descuentosQuitados =
-    data.customerId !== undefined && data.customerId !== order.customerId
-      ? await quitarDescuentosDeOtraClientaEnTx(tx, venueId, orderId, order.customerId, updated.customerId)
-      : []
+  const cambioDeCliente = data.customerId !== undefined && data.customerId !== order.customerId
+  const descuentosQuitados = cambioDeCliente
+    ? await quitarDescuentosDeOtraClientaEnTx(tx, venueId, orderId, order.customerId, updated.customerId)
+    : []
+  const quien = opciones.customerAttribution?.staffId ?? null
+  const movidos =
+    cambioDeCliente && !opciones.desdeLaCola
+      ? await moverLoEnviadoAlClienteEnTx(tx, { venueId, orderId, cliente: updated.customerId, quien })
+      : null
 
   return {
     descuentosQuitados,
+    movidos,
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
@@ -4846,20 +4855,29 @@ export async function updateOrderDetails(
   })
   // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total). Sólo si cambió un cargo: el
   // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1). hz:1b1ff063:D1: o si se fue un descuento de la anterior.
-  if (result.affectedServiceChargeIds.length > 0 || result.descuentosQuitados.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
-  registrarDescuentosQuitadosPorCambioDeClienta(
-    venueId,
-    orderId,
-    result.descuentosQuitados,
-    opciones.customerAttribution?.staffId ?? undefined,
-  )
+  // hz:2eb4740a:D14: o si lo ya enviado cambió de descuento.
+  const { descuentosQuitados, movidos } = result
+  if (result.affectedServiceChargeIds.length > 0 || descuentosQuitados.length > 0 || movidos?.puestos.length || movidos?.quitados.length)
+    avisarQueCambioLaCuenta(venueId, orderId)
+  registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.customerAttribution?.staffId ?? undefined)
   // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional, sólo cuando
   // se quitó algo, y sólo en la ruta sin llave y el MCP: el recibo de la ruta con llave no cambia (un SERVIDOR anterior lo sigue leyendo
   // si se regresa la versión, Codex r8 #3) y la cola sin red no lo lleva (aviso sólo en línea).
-  return result.descuentosQuitados.length
-    ? { ...result.data, removedDiscounts: result.descuentosQuitados.map(d => ({ name: d.name })) }
-    : result.data
+  const removedDiscounts = [...descuentosQuitados.map(d => d.name), ...losQueSeFueron(movidos)].map(name => ({ name }))
+  return {
+    ...result.data,
+    ...(removedDiscounts.length > 0 ? { removedDiscounts } : {}),
+    // hz:2eb4740a:D14: había algo que mover y se quedó como estaba, para que la caja lo diga.
+    ...(movidos?.seQuedoIgual ? { sentItemsKept: POR_QUE_SE_QUEDO[movidos.seQuedoIgual] } : {}),
+  }
 }
+
+const POR_QUE_SE_QUEDO = { CON_PAGO: 'PAYMENT', COBRO_EN_LA_TERMINAL: 'TERMINAL_CHARGE' } as const
+
+/** Los que se fueron de un producto sin que otro tomara su lugar, cada nombre una vez. */
+const losQueSeFueron = (m: Movidos | null) => [
+  ...new Set(m?.quitados.filter(q => !m.puestos.some(p => p.itemId === q.itemId)).map(q => q.name)),
+]
 
 // MARK: - Table order discounts (check panel "Descuentos")
 
@@ -5664,8 +5682,10 @@ export async function quitarDescuentosDeOtraClientaEnTx(
   const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
   for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
   // hz:2eb4740a:D16: lo que era sólo de ella y una cortesía tenía escondido tampoco vuelve después.
-  if (clienteAnterior && clienteAnterior !== clienteNuevo)
-    await guardarLaMesaEnTx(tx, orderId, await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo))
+  // hz:2eb4740a:D14: ni el que la caja puso solo por un grupo que no es el de quien llega, aunque no hubiera nadie antes.
+  const mesa =
+    clienteAnterior !== clienteNuevo ? await laMesaSinLoDeOtraClientaEnTx(tx, venueId, orderId, clienteAnterior, clienteNuevo) : null
+  if (mesa) await guardarLaMesaEnTx(tx, orderId, mesa)
   return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
 }
 
@@ -11467,6 +11487,8 @@ export async function attachCustomerToOrder(
             paymentStatus: true,
           },
         })
+        if ((titularAnterior ?? null) !== clienteId)
+          await moverLoEnviadoAlClienteEnTx(tx, { venueId, orderId, cliente: clienteId, quien: staffId ?? null })
 
         // 🔴 Auditoría A #1: en la MISMA transacción que la liga se reabre el trabajo durable de lealtad de la venta
         // (`loyaltyProcessedAt = null`, …) si es elegible y ESTE cliente quedó como primario. Si el intento inmediato de abajo

@@ -93,6 +93,13 @@ describe('get_activity_log', () => {
     expect(description).toContain('HORA (outside its dates, days or hours)')
   })
 
+  it('explica lo que cambió de precio al elegir al cliente de una mesa (hz:2eb4740a:D14)', () => {
+    const description = descriptions.get('get_activity_log')
+
+    for (const dice of ['ORDER_GROUP_DISCOUNT_MOVED', 'data.puestos', 'data.quitados', 'data.customerId'])
+      expect(description).toContain(dice)
+  })
+
   it('returns logs scoped to the requested venue (caller has activity:read)', async () => {
     mockFindMany.mockResolvedValueOnce([
       {

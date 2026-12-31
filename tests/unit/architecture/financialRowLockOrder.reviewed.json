@@ -1541,6 +1541,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:801a9cf9:D2. El sobre de la clienta, DESPUÉS de la Order, de todos los cobros y de los sobres de regalo que recuperan saldo, y ANTES del primer turno; `writeRefundInTx` lo reentra."
+    },
+    "src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:2eb4740a:D14: la MISMA venta que ya tomó quien cambia al cliente (details, ligar, PUT del panel), nunca otra ni en bucle; después, sus Discount de una vez (tomarFilas). No toma Payments ni GiftCards."
     }
   }
 }

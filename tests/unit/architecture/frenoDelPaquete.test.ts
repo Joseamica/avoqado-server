@@ -89,6 +89,8 @@ const NO_LA_LLAMAN: Record<string, string> = {
   'services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges': 'el cobro por servicio que se pone solo',
   'services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption': 'anota el uso de un cupón; no escribe la cuenta',
   // Nunca es la cuenta de un pedido en línea, o la regresa como está.
+  'services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx':
+    'lo enviado sigue al cliente de la mesa: su lectura no trae los pedidos en línea, y un renglón de paquete no se toca',
   'services/tpv/table.tpv.service.ts#assignTable': 'abre una cuenta nueva, o regresa la que ya está en la mesa sin tocarla',
   'services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems':
     'un vale de área: se busca por su código, que un pedido en línea no tiene',

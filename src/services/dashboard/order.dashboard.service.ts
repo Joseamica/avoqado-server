@@ -19,6 +19,7 @@ import logger from '../../config/logger'
 import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
 import { conZona } from '../exports/horaDelNegocio'
+import { moverLoEnviadoAlClienteEnTx } from '../shared/automaticosDelGrupoTx'
 import { logAction } from './activity-log.service'
 import { amountWhere, palabrasDeBusqueda, type AmountFilter } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
@@ -955,9 +956,14 @@ export async function updateOrder(
             camposEditados.customerId ?? null,
           )
         : []
+    const cliente = camposEditados.customerId ?? null
+    const movidos =
+      cambioDeClienta && !cancelando && cliente !== currentOrder.customerId
+        ? await moverLoEnviadoAlClienteEnTx(client, { venueId, orderId, cliente, quien: opciones.staffId ?? null })
+        : null
     // Codex D1 r2 #4: si se quitó algo, la respuesta lleva el total ya recalculado, no el de antes del retiro.
     const respuesta =
-      descuentosQuitados.length > 0
+      descuentosQuitados.length > 0 || movidos?.puestos.length || movidos?.quitados.length
         ? await client.order.findFirstOrThrow({ where: { id: orderId, venueId }, include: INCLUIR_EN_LA_RESPUESTA })
         : updatedOrder
     return { updatedOrder: respuesta, cancelando, valesSoltados, descuentosQuitados }

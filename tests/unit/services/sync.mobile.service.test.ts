@@ -2185,6 +2185,8 @@ describe('sync.mobile.service processIntents', () => {
       'order-12',
       expect.objectContaining({ customerId: 'cust-K' }),
       {
+        // hz:2eb4740a:D14: la cuenta pudo cobrarse con lo que veía la caja; desde la cola no se mueve lo ya enviado.
+        desdeLaCola: true,
         puedeCambiarClienteEnVentaCobrada: receipt,
         customerAttribution: { staffId: STAFF, canAssignHistorical: historical, canAttachAtReceipt: receipt },
       },
