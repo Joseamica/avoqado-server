@@ -335,6 +335,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           productIds,
           startsAt: input.startsAt,
           endsAt: heldEndsAt,
+          blockedEndsAt,
           checkedAt,
           settings,
           requestedStaffId: input.staffId,
@@ -345,7 +346,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         venueId: input.venueId,
         staffId: effectiveStaffId,
         startsAt: input.startsAt,
-        endsAt: heldEndsAt,
+        endsAt: blockedEndsAt,
       })
       if (externalBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -420,6 +421,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     await rechazarCambioSiEmpezo(tx, { venueId: input.venueId, reservationId: reservation.id }, reservation.startsAt, checkedAt)
     const productIds = reservationBookedProductIds(reservation)
     const derivedEndsAt = fixedReservationEndsAt(reservation, input.requestedStartsAt)
+    const blockedEndsAt = applyBufferToEndsAt(derivedEndsAt, await resolveBufferAfterMin(tx, { venueId: input.venueId, productIds }))
     if (input.requestedEndsAt && Math.abs(input.requestedEndsAt.getTime() - derivedEndsAt.getTime()) > 60_000) {
       throw new BadRequestError('La duración del horario no coincide con el servicio.')
     }
@@ -452,6 +454,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
           productIds,
           startsAt: input.requestedStartsAt,
           endsAt: derivedEndsAt,
+          blockedEndsAt,
           checkedAt,
           settings,
           excludeReservationId: reservation.id,
@@ -462,6 +465,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
           staffId: reservation.assignedStaffId,
           startsAt: input.requestedStartsAt,
           endsAt: derivedEndsAt,
+          blockedEndsAt,
           checkedAt,
           excludeReservationId: reservation.id,
         })
@@ -471,7 +475,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
         venueId: input.venueId,
         staffId: null,
         startsAt: input.requestedStartsAt,
-        endsAt: derivedEndsAt,
+        endsAt: blockedEndsAt,
       })
       if (venueBlock) {
         throw new ConflictError('Este horario fue bloqueado por un evento de calendario externo')
@@ -495,7 +499,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
         endsAt: derivedEndsAt,
-        blockedEndsAt: applyBufferToEndsAt(derivedEndsAt, await resolveBufferAfterMin(tx, { venueId: input.venueId, productIds })),
+        blockedEndsAt,
         checkedAt,
         excludeReservationId: reservation.id,
       })
