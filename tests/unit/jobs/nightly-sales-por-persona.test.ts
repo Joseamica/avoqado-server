@@ -61,10 +61,13 @@ const sucursal = (n: number | string, organizationId = 'org-1'): SucursalDelPane
 })
 const persona = (staffId: string, sucursales: SucursalDelPanel[], esDuenoDeTodas = true): Destinatario => ({
   staffId,
-  email: `${staffId}@example.test`,
+  email: `${staffId}@correo-de-prueba.mx`,
   sucursales,
   esDuenoDeTodas,
 })
+
+/** Dueño de un negocio demo: su dirección es nuestra y no tiene buzón. */
+const DEMO: Destinatario = { ...persona('demo', [sucursal(9)]), email: 'dueno@demo.avoqado.io' }
 
 const cifras = (netSales: number): Cifras => ({
   netSales,
@@ -77,17 +80,22 @@ const cifras = (netSales: number): Cifras => ({
   averageSale: netSales,
   collected: netSales,
 })
-/** Lo que contesta el panel: todas vendieron lo mismo. */
-const panelDe = (sucursales: SucursalDelPanel[], venta: number) =>
+/** Lo que contesta el panel: todas vendieron lo mismo, y las de `incomplete` no se pudieron leer. */
+const panelDe = (sucursales: SucursalDelPanel[], venta: number, incomplete: string[] = []) =>
   ({
     period: { from: '2026-12-30', to: '2026-12-30' },
-    totals: [{ currency: 'MXN', current: cifras(venta * sucursales.length), compare: cifras(0) }],
-    venues: sucursales.map(s => ({ ...s, venueId: s.id, state: 'open', current: cifras(venta), compare: cifras(0) })),
+    totals: [{ currency: 'MXN', current: cifras(venta * (sucursales.length - incomplete.length)), compare: cifras(0) }],
+    venues: sucursales.map(s => {
+      const leida = !incomplete.includes(s.id)
+      return { ...s, venueId: s.id, state: 'open', current: leida ? cifras(venta) : null, compare: leida ? cifras(0) : null }
+    }),
     truncated: false,
+    incomplete,
   }) as unknown as PanelDeNegocios
 
-/** Corre con el reloj en `now`, sin esperar de verdad los 500 ms entre correos: `pausas` los cuenta. */
+/** Corre con el reloj en `now`, sin esperar de verdad. `pausas`: cuántas veces 500 ms (la que va entre correos) esperó en total. */
 let pausas: number
+const DIEZ_SEGUNDOS = 20
 async function conReloj<T>(now: Date, trabajo: () => Promise<T>): Promise<T> {
   jest.useFakeTimers({ now, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'performance', 'hrtime'] })
   const corrida = trabajo()
@@ -135,7 +143,7 @@ describe('un correo por persona', () => {
     expect(await correr([ANA])).toEqual({ venuesProcessed: 1, emailsSent: 1, errors: 0 })
 
     const [{ to, subject, html, text, headers }] = correos()
-    expect(to).toBe('ana@example.test')
+    expect(to).toBe('ana@correo-de-prueba.mx')
     expect(subject).toMatch(/^Miércoles.*30.*dic.* - Resumen de ventas - Sucursal 1$/)
     expect(text).toContain('Ventas netas: $100.00')
     const [, token] = text!.match(/Ya no quiero este correo: \S+\/api\/v1\/public\/unsubscribe\?token=(\S+)/)!
@@ -150,7 +158,7 @@ describe('un correo por persona', () => {
 
   it('dos dueños de la misma sucursal: se lee una vez y salen dos correos', async () => {
     expect(await correr([ANA, persona('eva', [sucursal(1)])])).toEqual({ venuesProcessed: 1, emailsSent: 2, errors: 0 })
-    expect(para()).toEqual(['ana@example.test', 'eva@example.test'])
+    expect(para()).toEqual(['ana@correo-de-prueba.mx', 'eva@correo-de-prueba.mx'])
     expect(leerResumen).toHaveBeenCalledTimes(3) // el día, el anterior y la semana pasada
     expect(pausas).toBe(2)
   })
@@ -214,19 +222,25 @@ describe('la falla de una persona no toca a las demás', () => {
   it('la lectura truena una vez: al final se repite y las dos reciben su correo normal', async () => {
     fallaLeer('sucursal-1', 1)
     expect(await correr([ANA, LUZ])).toEqual({ venuesProcessed: 2, emailsSent: 2, errors: 0 })
-    expect(para()).toEqual(['luz@example.test', 'ana@example.test'])
+    expect(para()).toEqual(['luz@correo-de-prueba.mx', 'ana@correo-de-prueba.mx'])
     expect(correos()[1].text).toContain('Ventas netas: $100.00')
   })
 
   it('truena dos veces: recibe el aviso, sin cifras, y cuenta como error', async () => {
     fallaLeer('sucursal-1', Infinity)
     expect(await correr([ANA, LUZ])).toEqual({ venuesProcessed: 1, emailsSent: 2, errors: 1 })
-    expect(para()).toEqual(['luz@example.test', 'ana@example.test'])
+    expect(para()).toEqual(['luz@correo-de-prueba.mx', 'ana@correo-de-prueba.mx'])
     const aviso = correos()[1]
     expect(aviso.subject).toBe('Miércoles, 30 dic - Ventas de Sucursal 1')
     expect(aviso.text).toContain(SIN_LECTURA)
     expect(aviso.text).not.toContain('$')
     expect(aviso.headers).toHaveProperty('List-Unsubscribe')
+  })
+
+  it.each([true, false])('con una sucursal, el botón del aviso lleva a esa sucursal (dueña: %s)', async esDuenoDeTodas => {
+    fallaLeer('sucursal-1', Infinity)
+    await correr([persona('ana', [sucursal(1)], esDuenoDeTodas)])
+    expect(correos()[0].text).toContain(`Ver mis negocios: ${FRONTEND_URL}/venues/sucursal-1\n`)
   })
 
   it('con varias sucursales, igual: se repite, y si no, el aviso', async () => {
@@ -240,6 +254,25 @@ describe('la falla de una persona no toca a las demás', () => {
     expect(correos()[1].text).toContain(SIN_LECTURA)
   })
 
+  it('la base tarda 9 segundos en volver: espera 10 una sola vez, y las dos reciben sus ventas', async () => {
+    leerResumen.mockImplementation(async () => {
+      if (Date.now() - LAS_7_02.getTime() < 9_000) throw new Error('conexión perdida')
+      return resumen(100)
+    })
+    expect(await correr([ANA, LUZ])).toEqual({ venuesProcessed: 2, emailsSent: 2, errors: 0 })
+    expect(pausas).toBe(DIEZ_SEGUNDOS + 2)
+  })
+
+  it.each([
+    ['una sucursal', ANA, () => leerResumen],
+    ['varias', persona('ana', [sucursal(3), sucursal(4)]), () => leerPanel],
+  ])('un corte de conexión se reintenta ahí mismo, sin mandarla al final: %s', async (_n, quien, lector) => {
+    lector().mockRejectedValueOnce(Object.assign(new Error('sin conexión'), { code: 'P1001' }))
+    expect(await correr([quien, LUZ])).toMatchObject({ emailsSent: 2, errors: 0 })
+    expect(para()).toEqual([quien.email, LUZ.email])
+    expect(pausas).toBeLessThan(DIEZ_SEGUNDOS)
+  })
+
   it('la que falló y al repetir resulta que no vendió: ni correo ni error', async () => {
     leerResumen.mockRejectedValueOnce(new Error('conexión perdida')).mockResolvedValue(resumen(0))
     expect(await correr([ANA])).toEqual({ venuesProcessed: 0, emailsSent: 0, errors: 0 })
@@ -249,21 +282,30 @@ describe('la falla de una persona no toca a las demás', () => {
     envio.mockResolvedValueOnce(false)
     ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([ANA, LUZ])
     await correrElCron()
-    expect(para()).toEqual(['ana@example.test', 'luz@example.test', 'ana@example.test'])
+    expect(para()).toEqual(['ana@correo-de-prueba.mx', 'luz@correo-de-prueba.mx', 'ana@correo-de-prueba.mx'])
     expect(correos()[2]).toEqual(correos()[0])
     expect(leerResumen).toHaveBeenCalledTimes(6)
     expect(pausas).toBe(3)
   })
 
   it('el envío falla las dos veces: cuenta como error y no como enviado', async () => {
-    envio.mockImplementation(async ({ to }) => to !== 'ana@example.test')
+    envio.mockImplementation(async ({ to }) => to !== 'ana@correo-de-prueba.mx')
     expect(await correr([ANA, LUZ])).toEqual({ venuesProcessed: 1, emailsSent: 1, errors: 1 })
-    expect(para()).toEqual(['ana@example.test', 'luz@example.test', 'ana@example.test'])
+    expect(para()).toEqual(['ana@correo-de-prueba.mx', 'luz@correo-de-prueba.mx', 'ana@correo-de-prueba.mx'])
     expect(
       correos()
         .map(c => c.text)
         .join(),
     ).not.toContain(SIN_LECTURA)
+  })
+
+  it('una dirección que nunca se puede entregar no es una falla: un intento, sin error y sin alarma', async () => {
+    const alarma = jest.spyOn(logger, 'error')
+    envio.mockImplementation(async ({ to }) => to !== DEMO.email)
+    expect(await correr([DEMO, LUZ])).toEqual({ venuesProcessed: 1, emailsSent: 1, errors: 0 })
+    expect(para()).toEqual([DEMO.email, LUZ.email])
+    expect(alarma).not.toHaveBeenCalled()
+    alarma.mockRestore()
   })
 
   it('si tampoco sale el aviso, es un solo error', async () => {
@@ -282,9 +324,47 @@ describe('la falla de una persona no toca a las demás', () => {
     lineas.forEach(l => l.mockRestore())
     expect(escrito).toContain('"staffId":"ana"')
     expect(escrito).toContain('"staffId":"luz"')
-    expect(escrito).not.toContain('@example.test')
+    expect(escrito).not.toContain('@correo-de-prueba.mx')
     // El transporte también registra al destinatario: con `logSeguro`, nunca completo.
     expect(correos().map(c => c.logSeguro)).toEqual([true, true, true])
+  })
+})
+
+describe('el correo de varias, leído a medias', () => {
+  const EVA = persona('eva', [sucursal(3), sucursal(4)])
+  const correrla = async (...lecturas: (string[] | Error)[]) => {
+    lecturas.forEach(l =>
+      l instanceof Error ? leerPanel.mockRejectedValueOnce(l) : leerPanel.mockResolvedValueOnce(panelDe(EVA.sucursales, 100, l)),
+    )
+    const resultado = await correr([EVA])
+    expect(correos()).toHaveLength(1)
+    expect(pausas).toBe(DIEZ_SEGUNDOS + 1)
+    return { resultado, texto: correos()[0].text }
+  }
+
+  it('se vuelve a leer, y si ya está completo sale completo', async () => {
+    const { resultado, texto } = await correrla(['sucursal-4'], [])
+    expect(resultado).toEqual({ venuesProcessed: 2, emailsSent: 1, errors: 0 })
+    expect(texto).toContain('Ventas netas: $200.00')
+    expect(texto).not.toContain('Sin leer')
+  })
+
+  it.each([
+    ['a la segunda sigue a medias', ['sucursal-4']],
+    ['a la segunda no se lee nada: sale lo de la primera, no el aviso', new Error('conexión perdida')],
+  ])('%s: sale así, y no es un error', async (_n, segunda) => {
+    const { resultado, texto } = await correrla(['sucursal-4'], segunda)
+    expect(resultado).toMatchObject({ emailsSent: 1, errors: 0 })
+    expect(texto).toContain('Ventas netas: $100.00')
+    expect(texto).toContain('- Sucursal 4: Sin leer')
+    expect(texto).not.toContain(SIN_LECTURA)
+  })
+
+  it('con su llave de siempre, una sola vez', async () => {
+    leerPanel.mockImplementation(async (sucursales: SucursalDelPanel[]) => panelDe(sucursales, 100, ['sucursal-4']))
+    ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([EVA])
+    await correrElCron()
+    expect(llaves()).toEqual(['resumen-ventas-eva-2026-12-30'])
   })
 })
 
@@ -308,7 +388,7 @@ describe('la llave de envío', () => {
 })
 
 it('sin baja ni llave, sendSalesSummaryEmail manda lo de siempre', async () => {
-  await emailService.sendSalesSummaryEmail('ana@example.test', {
+  await emailService.sendSalesSummaryEmail('ana@correo-de-prueba.mx', {
     venueId: 'sucursal-1',
     venueName: 'Sucursal 1',
     venueTimezone: 'America/Mexico_City',

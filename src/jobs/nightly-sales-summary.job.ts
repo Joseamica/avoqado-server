@@ -8,7 +8,7 @@
  *
  * - One venue: its full summary (`datosDelResumen`). Two or more: one table with the figures of «Todos mis negocios».
  * - Nothing sold or refunded that day: no email.
- * - Whoever failed gets one more try at the end; if their sales still can't be read, the email says so, never $0.
+ * - Whoever failed gets one more try at the end; if their sales (or some venue's) still can't be read, the email says so, never $0.
  *
  * Can also be triggered manually via runNow() for testing: with a venueId, only that venue and its people.
  */
@@ -35,6 +35,8 @@ import { BASE_URL, FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
 import { HORA_DE_CORTE, diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
 import { signUnsubscribeToken } from '../utils/unsubscribeToken'
+import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { isUndeliverableEmail } from '../utils/undeliverableEmail'
 import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
 
@@ -50,6 +52,9 @@ export type NightlyReportDay = 'today' | 'yesterday'
  * sirve con un envío al cierre del día; el de las 22:02 dejaba fuera lo que se vendía después.
  */
 const NIGHTLY_REPORT_DAY: NightlyReportDay = 'yesterday'
+
+/** Antes de volver a leer: cuando muchos trabajos arrancan juntos la base rechaza conexiones, y se recupera en menos de 10 s (`cron-jobs.md`). */
+const ESPERA_ANTES_DE_RELEER_MS = 10_000
 
 export interface ReportWindow {
   start: Date
@@ -125,7 +130,13 @@ interface JobResult {
 }
 
 /** Un correo ya armado: mandarlo otra vez manda el mismo. */
-type Envio = () => Promise<boolean>
+interface CorreoArmado {
+  enviar: () => Promise<boolean>
+  /** Es de varias sucursales y alguna no se pudo leer. */
+  aMedias?: boolean
+}
+
+const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // ============================================================
 // Job Class
@@ -213,17 +224,19 @@ export class NightlySalesSummaryJob {
         conLlave ? `resumen-ventas-${persona.staffId}-${diaReportado(persona.sucursales[0], now)}` : undefined
 
       /** `null`: ayer no vendió ni reembolsó. Truena si no se pudieron leer sus ventas. */
-      const armar = async (persona: Destinatario): Promise<Envio | null> => {
+      const armar = async (persona: Destinatario): Promise<CorreoArmado | null> => {
         const { email, sucursales } = persona
         const ligas = ligasDe(persona)
         const idempotencyKey = llaveDe(persona)
         if (sucursales.length === 1) {
           const { data, weeklyChange } = await datosDe(sucursales[0])
           if (data.metrics.grossSales === 0 && data.metrics.refunds === 0 && !data.legacyUnavailable) return null
-          return () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, { unsubscribeUrl: ligas.baja, idempotencyKey })
+          const opciones = { unsubscribeUrl: ligas.baja, idempotencyKey }
+          return { enviar: () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, opciones) }
         }
-        const correo = correoDeVariasSucursales(await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now), ligas)
-        return correo && (() => mandarCorreo(email, correo, ligas.baja, idempotencyKey))
+        const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now)
+        const correo = correoDeVariasSucursales(panel, ligas)
+        return correo && { enviar: () => mandarCorreo(email, correo, ligas.baja, idempotencyKey), aMedias: panel.incomplete.length > 0 }
       }
       const mandarAviso = async (persona: Destinatario): Promise<boolean> => {
         const ligas = ligasDe(persona)
@@ -232,48 +245,62 @@ export class NightlySalesSummaryJob {
       }
 
       // Ninguna de las dos truena: lo de una persona no detiene a las demás.
-      const leer = async (persona: Destinatario): Promise<Envio | null | undefined> => {
+      const leer = async (persona: Destinatario): Promise<CorreoArmado | null | undefined> => {
         try {
-          return await armar(persona)
+          // Sólo lee: un corte de conexión se reintenta aquí mismo.
+          return await retry(() => armar(persona), {
+            retries: 2,
+            initialDelay: 1500,
+            shouldRetry: shouldRetryDbConnectionError,
+            context: 'nightly-sales-summary.armar',
+          })
         } catch (error) {
           logger.error('📧 [RESUMEN] No se pudieron leer las ventas de una persona', { staffId: persona.staffId, error })
           return undefined
         }
       }
-      const mandar = async ({ staffId }: Destinatario, envio: Envio): Promise<boolean> => {
-        let salio = false
+      /** `null`: a esa dirección nunca se le puede entregar. No es una falla, y el transporte ya dejó su aviso. */
+      const mandar = async ({ staffId, email }: Destinatario, enviar: CorreoArmado['enviar']): Promise<boolean | null> => {
+        let salio: boolean | null = false
         let error: unknown
         try {
-          salio = await envio()
+          salio = (await enviar()) || (isUndeliverableEmail(email) ? null : false)
         } catch (e) {
           error = e
         }
         if (salio) emailsSent++
-        else logger.error('📧 [RESUMEN] No salió el correo de una persona', { staffId, error })
+        else if (salio === false) logger.error('📧 [RESUMEN] No salió el correo de una persona', { staffId, error })
         // Rate limit: 500ms between emails (Resend's 2/sec)
-        await new Promise(resolve => setTimeout(resolve, 500))
+        await esperar(500)
         return salio
       }
       const anotar = ({ sucursales }: Destinatario) => sucursales.forEach(s => enviadas.add(s.id))
 
-      const fallas: { persona: Destinatario; envio?: Envio }[] = []
+      const fallas: { persona: Destinatario; correo?: CorreoArmado }[] = []
       for (const persona of personas) {
-        const envio = await leer(persona)
-        if (envio === null) continue
-        if (envio && (await mandar(persona, envio))) anotar(persona)
-        else fallas.push({ persona, envio })
+        const correo = await leer(persona)
+        if (correo === null) continue
+        if (correo && !correo.aMedias) {
+          const salio = await mandar(persona, correo.enviar)
+          if (salio) anotar(persona)
+          if (salio !== false) continue
+        }
+        fallas.push({ persona, correo })
       }
 
+      const hayQueReleer = ({ correo }: (typeof fallas)[number]) => !correo || correo.aMedias
+      if (fallas.some(hayQueReleer)) await esperar(ESPERA_ANTES_DE_RELEER_MS)
+
       // Una vuelta más. Si lo que falló fue el envío, sale el mismo correo: con otro, su llave lo rechazaría.
-      for (const { persona, envio: armado } of fallas) {
-        const envio = armado ?? (await leer(persona))
-        if (envio === null) continue
-        if (envio && (await mandar(persona, envio))) {
-          anotar(persona)
-          continue
-        }
-        errors++
-        if (!envio) await mandar(persona, () => mandarAviso(persona))
+      for (const falla of fallas) {
+        const { persona } = falla
+        const releido = hayQueReleer(falla) ? await leer(persona) : falla.correo
+        if (releido === null) continue
+        // Si ahora no se pudo leer nada, sale lo que se leyó a medias. Va con sus ventas y dice cuáles faltan: no es un error.
+        const correo = releido ?? falla.correo
+        const salio = await mandar(persona, correo?.enviar ?? (() => mandarAviso(persona)))
+        if (correo && salio) anotar(persona)
+        else if (salio !== null) errors++
       }
 
       const duration = ((Date.now() - startTime) / 1000).toFixed(2)
@@ -440,7 +467,8 @@ function ligasDe({ staffId, sucursales, esDuenoDeTodas }: Destinatario) {
   const [{ id: venueId, slug, organizationId }] = sucursales
   const deUnNegocio = sucursales.every(s => s.organizationId === organizationId)
   // Los paneles de varios negocios sólo abren a su dueño; a los demás, «/» los lleva a su sucursal.
-  const panel = !esDuenoDeTodas ? '/' : deUnNegocio ? `/organizations/${organizationId}` : '/my-businesses'
+  const deVarias = !esDuenoDeTodas ? '/' : deUnNegocio ? `/organizations/${organizationId}` : '/my-businesses'
+  const panel = sucursales.length === 1 ? `/venues/${slug}` : deVarias
   const token = signUnsubscribeToken({ staffId, venueId, category: 'SALES' })
   return {
     panel: `${FRONTEND_URL}${panel}`,

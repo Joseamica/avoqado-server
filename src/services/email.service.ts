@@ -3530,6 +3530,12 @@ Avoqado Dashboard
         }
       : null
 
+    // Las dos cifras de arriba: juntas donde caben y una debajo de la otra en un teléfono. Gmail respeta esto, pero no `flex-wrap`. Van
+    // pegadas (`</div><div`): un espacio entre las dos ya no las deja caber juntas. Cada una trae su raya izquierda, y el recuadro no: así la
+    // raya de en medio se vuelve su orilla cuando se acomodan una debajo de la otra.
+    const bloque =
+      'display: inline-block; width: 50%; min-width: 270px; box-sizing: border-box; vertical-align: top; padding: 24px; border-left: 1px solid #e0e0e0;'
+
     const html = `
 <!DOCTYPE html>
 <html>
@@ -3577,21 +3583,16 @@ Avoqado Dashboard
     }
 
     <!-- Key Metrics Box -->
-    <div style="border: 1px solid #e0e0e0; border-radius: 8px; margin: 24px 0; overflow: hidden;">
-      <table cellpadding="0" cellspacing="0" style="width: 100%;">
-        <tr>
-          <td style="padding: 24px; border-right: 1px solid #e0e0e0; width: 50%; vertical-align: top;">
-            <div style="font-size: 14px; color: #666; margin-bottom: 8px;">Ventas netas</div>
-            <div style="font-size: 36px; font-weight: 400; color: #000; margin-bottom: 4px;">${formatCurrency(data.metrics.netSales)}</div>
-            <div style="font-size: 14px; color: ${weeklyColorFor(data.metrics.netSales, lw?.netSales)};">${weeklyChangeFor(data.metrics.netSales, lw?.netSales)} vs el mismo día de la semana pasada</div>
-          </td>
-          <td style="padding: 24px; width: 50%; vertical-align: top;">
-            <div style="font-size: 14px; color: #666; margin-bottom: 8px;">Pedido promedio</div>
-            <div style="font-size: 36px; font-weight: 400; color: #000; margin-bottom: 4px;">${formatCurrency(avgOrder)}</div>
-            <div style="font-size: 14px; color: ${weeklyColorFor(avgOrder, lastWeekAvgOrder)};">${weeklyChangeFor(avgOrder, lastWeekAvgOrder)} vs el mismo día de la semana pasada</div>
-          </td>
-        </tr>
-      </table>
+    <div style="border: 1px solid #e0e0e0; border-left: 0; border-radius: 8px; margin: 24px 0; overflow: hidden;">
+      <div style="${bloque}">
+        <div style="font-size: 14px; color: #666; margin-bottom: 8px;">Ventas netas</div>
+        <div style="font-size: 36px; font-weight: 400; color: #000; margin-bottom: 4px;">${formatCurrency(data.metrics.netSales)}</div>
+        <div style="font-size: 14px; color: ${weeklyColorFor(data.metrics.netSales, lw?.netSales)};">${weeklyChangeFor(data.metrics.netSales, lw?.netSales)} vs el mismo día de la semana pasada</div>
+      </div><div style="${bloque}">
+        <div style="font-size: 14px; color: #666; margin-bottom: 8px;">Pedido promedio</div>
+        <div style="font-size: 36px; font-weight: 400; color: #000; margin-bottom: 4px;">${formatCurrency(avgOrder)}</div>
+        <div style="font-size: 14px; color: ${weeklyColorFor(avgOrder, lastWeekAvgOrder)};">${weeklyChangeFor(avgOrder, lastWeekAvgOrder)} vs el mismo día de la semana pasada</div>
+      </div>
     </div>
 
     <!-- Sales Section -->
@@ -3609,52 +3610,52 @@ Avoqado Dashboard
         <tr style="border-bottom: 1px solid #e0e0e0;">
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Descripción</td>
           <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">Monto</td>
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">vs el mismo día de la semana pasada</td>
+          <td style="padding: 12px 0 12px 12px; font-size: 14px; font-weight: 600; color: #000; text-align: right;">vs el mismo día de la semana pasada</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; font-weight: 600; color: #000;">Ventas brutas</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.grossSales)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.grossSales, lw?.grossSales)}; text-align: right;">${weeklyChangeFor(data.metrics.grossSales, lw?.grossSales)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.grossSales, lw?.grossSales)}; text-align: right;">${weeklyChangeFor(data.metrics.grossSales, lw?.grossSales)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0 16px 24px; font-size: 15px; color: #000;">Ventas de productos</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.items)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.items, lw?.items)}; text-align: right;">${weeklyChangeFor(data.metrics.items, lw?.items)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.items, lw?.items)}; text-align: right;">${weeklyChangeFor(data.metrics.items, lw?.items)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0 16px 24px; font-size: 15px; color: #000;">Cobro por servicio</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.serviceCosts)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.serviceCosts, lw?.serviceCosts)}; text-align: right;">${weeklyChangeFor(data.metrics.serviceCosts, lw?.serviceCosts)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.serviceCosts, lw?.serviceCosts)}; text-align: right;">${weeklyChangeFor(data.metrics.serviceCosts, lw?.serviceCosts)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; color: #000;">Reembolsos</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.refunds)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.refunds, lw?.refunds)}; text-align: right;">${weeklyChangeFor(data.metrics.refunds, lw?.refunds)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.refunds, lw?.refunds)}; text-align: right;">${weeklyChangeFor(data.metrics.refunds, lw?.refunds)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; color: #000;">Descuentos y cortesías</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.discounts)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.discounts, lw?.discounts)}; text-align: right;">${weeklyChangeFor(data.metrics.discounts, lw?.discounts)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.discounts, lw?.discounts)}; text-align: right;">${weeklyChangeFor(data.metrics.discounts, lw?.discounts)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #e0e0e0;">
           <td style="padding: 16px 0; font-size: 15px; font-weight: 600; color: #000;">Ventas netas</td>
           <td style="padding: 16px 0; font-size: 15px; font-weight: 600; color: #000; text-align: right;">${formatCurrency(data.metrics.netSales)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.netSales, lw?.netSales)}; text-align: right;">${weeklyChangeFor(data.metrics.netSales, lw?.netSales)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.netSales, lw?.netSales)}; text-align: right;">${weeklyChangeFor(data.metrics.netSales, lw?.netSales)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; color: #000;">Impuestos</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.taxes)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.taxes, lw?.taxes)}; text-align: right;">${weeklyChangeFor(data.metrics.taxes, lw?.taxes)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.taxes, lw?.taxes)}; text-align: right;">${weeklyChangeFor(data.metrics.taxes, lw?.taxes)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; color: #000;">Propinas</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.tips)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.tips, lw?.tips)}; text-align: right;">${weeklyChangeFor(data.metrics.tips, lw?.tips)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.tips, lw?.tips)}; text-align: right;">${weeklyChangeFor(data.metrics.tips, lw?.tips)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #e0e0e0;">
           <td style="padding: 16px 0; font-size: 15px; font-weight: 600; color: #000;">Total en ventas</td>
           <td style="padding: 16px 0; font-size: 15px; font-weight: 600; color: #000; text-align: right;">${formatCurrency(data.metrics.totalCollected)}</td>
-          <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.totalCollected, lw?.totalCollected)}; text-align: right;">${weeklyChangeFor(data.metrics.totalCollected, lw?.totalCollected)}</td>
+          <td style="padding: 16px 0 16px 12px; font-size: 14px; color: ${weeklyColorFor(data.metrics.totalCollected, lw?.totalCollected)}; text-align: right;">${weeklyChangeFor(data.metrics.totalCollected, lw?.totalCollected)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
           <td style="padding: 16px 0; font-size: 15px; color: #000;">
