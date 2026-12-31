@@ -16122,7 +16122,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/cfdi.public.controller.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -16410,7 +16410,7 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -17456,13 +17456,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdi.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -17520,7 +17520,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/interruptoresDelNegocio.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/giftCards/giftCardReports.service.ts": [
@@ -17666,7 +17666,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/inventario/por-que-no-descuenta-un-producto",
@@ -18630,7 +18630,7 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -19274,7 +19274,7 @@
     "avoqado-web-dashboard:src/locales/es/billing.json": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -19314,7 +19314,7 @@
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -20212,7 +20212,7 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -20612,7 +20612,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
@@ -20648,13 +20648,13 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/ComerciosSinLigar.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/EmisorFormModal.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/FormaDePagoDeApp.tsx": [
@@ -21574,7 +21574,7 @@
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece"
+        "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",

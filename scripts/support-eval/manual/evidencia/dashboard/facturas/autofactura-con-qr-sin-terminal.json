@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ddf32821fa40a4bc5057cdc3112da1d43e0b8ece",
-  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en e1dc7dafcb",
+  "sourceRef": "f95966a4de4f3782686840be8fc5b0573d28fc8d",
+  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en a1600c4348",
   "pasos": [
     {
       "paso": 1,
@@ -343,7 +343,7 @@
     {
       "ruta": "Problema: etiqueta de una terminal nueva en Comercios",
       "archivo": "src/pages/Cfdi/components/ComerciosSinLigar.tsx",
-      "linea": 37
+      "linea": 38
     },
     {
       "ruta": "Problema: texto Igual que tu negocio (es)",
@@ -358,7 +358,7 @@
     {
       "ruta": "Problema: texto para cambiar algo, escríbenos a soporte (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 393
+      "linea": 394
     },
     {
       "ruta": "Problema: con una cuenta nueva y un solo RFC usa la configuración del negocio (es)",
