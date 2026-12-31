@@ -267,6 +267,8 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
+  'services/moneyCases/ventaCobradaDosVeces.ts':
+    'IGUAL: sólo el cobro de la caja que dijo de qué tarjeta dudaba y el de esa tarjeta, por id',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
   'services/online-ordering/salida/ventaDevuelta.ts':

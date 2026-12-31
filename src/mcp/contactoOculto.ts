@@ -60,7 +60,7 @@ const NOMBRES_SUELTOS = new Set([
 ])
 
 /** Lo de un negocio donde sí ve el contacto: `taparContacto` sólo entra a objetos planos y al escribirlo vuelve a ser lo que era. */
-class Visible {
+export class Visible {
   constructor(private readonly valor: unknown) {}
   toJSON() {
     return this.valor
@@ -71,7 +71,7 @@ const esPlano = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Visible)
 
 /** Cambia cada texto con `f(texto, llave)`; una lista conserva la llave de quien la trae. */
-function conTextos(v: unknown, f: (texto: string, llave: string) => string, llave = ''): unknown {
+export function conTextos(v: unknown, f: (texto: string, llave: string) => string, llave = ''): unknown {
   if (typeof v === 'string') return f(v, llave)
   if (Array.isArray(v)) return v.map(x => conTextos(x, f, llave))
   return esPlano(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, conTextos(x, f, k)])) : v

@@ -144,7 +144,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       order: { subtotal: 100, taxAmount: 16, total: 116 },
       venue: { name: 'Testarudo' },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 50, taxAmount: 0, tipAmount: 0, totalAmount: 50, leyendaIva: true, esDevolucion: false })
     expect(envio().discountAmount).toBeUndefined()
   })
@@ -155,7 +155,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       order: { subtotal: 100, taxAmount: 16, total: 116 },
       venue: { name: 'Testarudo' },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 50, tipAmount: 5, totalAmount: 55 })
     expect(prismaMock.payment.findUnique).not.toHaveBeenCalled()
     expect(prismaMock.payment.count).not.toHaveBeenCalled()
@@ -171,29 +171,29 @@ describe('sendReceiptByEmail · totales del correo', () => {
     ['sin folio', {}, undefined],
   ])('🔴 hz:828283a6:D4: el folio del correo es el corto del panel · recibo %s', async (_caso, order, folio) => {
     recibo({ payment: { amount: 50, tipAmount: 0, method: 'CASH' }, order, venue: { name: 'Un negocio' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio().orderNumber).toBe(folio)
   })
 
   it('🔴 hz:86fd7984:D1: el correo recibe el nombre que congeló el recibo; uno viejo, sin nombre', async () => {
     const pago = { amount: 50, tipAmount: 0, method: 'OTHER' }
     recibo({ payment: { ...pago, tenderLabel: 'Tarjeta de regalo' }, order: { total: 50 }, venue: { name: 'Un negocio' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ paymentMethod: 'OTHER', paymentMethodName: 'Tarjeta de regalo' })
     ;(emailService.sendReceiptEmail as jest.Mock).mockClear()
     recibo({ payment: pago, order: { total: 50 }, venue: { name: 'Un negocio' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio().paymentMethodName).toBeUndefined()
   })
 
   it('🔴 hz:4583764e:D3: el correo recibe el plazo que congeló el recibo; uno de contado, nada', async () => {
     const pago = { amount: 50, tipAmount: 0, method: 'CREDIT_CARD' }
     recibo({ payment: { ...pago, installments: 3 }, order: { total: 50 }, venue: { name: 'Un negocio' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ paymentMethod: 'CREDIT_CARD', installments: 3 })
     ;(emailService.sendReceiptEmail as jest.Mock).mockClear()
     recibo({ payment: pago, order: { total: 50 }, venue: { name: 'Un negocio' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio().installments).toBeUndefined()
   })
 
@@ -204,7 +204,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       venue: { name: 'Testarudo' },
       ticketTotals: { kind: 'COBRO', desglosado: true, subtotal: 100, serviceCharge: 25, addedTax: 16, tip: 10, total: 151 },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({
       subtotal: 100,
       serviceChargeAmount: 25,
@@ -223,7 +223,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       venue: { name: 'Un negocio' },
       ticketTotals: { kind: 'COBRO', desglosado: true, subtotal: 194, deliveryFee: 5, serviceCharge: 0, addedTax: 0, tip: 0, total: 199 },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 194, deliveryFeeAmount: 5, serviceChargeAmount: 0, totalAmount: 199 })
   })
 
@@ -234,7 +234,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       venue: { name: 'Testarudo' },
       ticketTotals: { kind: 'COBRO', desglosado: true, subtotal: 100, discount: 10, serviceCharge: 15, addedTax: 16, tip: 5, total: 126 },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({
       subtotal: 100,
       discountAmount: 10,
@@ -253,7 +253,7 @@ describe('sendReceiptByEmail · totales del correo', () => {
       order: { subtotal: 100, taxAmount: 16, total: 116 },
       venue: { name: 'Testarudo' },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 116, taxAmount: 0, tipAmount: 10, totalAmount: 126, esDevolucion: true })
   })
 
@@ -263,13 +263,13 @@ describe('sendReceiptByEmail · totales del correo', () => {
       order: { subtotal: 100, taxAmount: 0, total: 110 },
       venue: { name: 'Testarudo' },
     })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 0, tipAmount: 10, totalAmount: 10, esDevolucion: true })
   })
 
   it('🔴 un recibo cuyo snapshot no trae el cobro: el correo sale en $0 y deja un aviso en el log (revisión T3 m2)', async () => {
     recibo({ order: { subtotal: 100, taxAmount: 0, total: 100 }, venue: { name: 'Testarudo' } })
-    await sendReceiptByEmail('r1')
+    await sendReceiptByEmail('r1', 'cliente@correo.mx')
     expect(envio()).toMatchObject({ subtotal: 0, totalAmount: 0 })
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('$0'), expect.objectContaining({ receiptId: 'r1' }))
   })

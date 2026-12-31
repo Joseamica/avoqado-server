@@ -18,6 +18,7 @@ import {
 import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
+import { altaSinCosto, edicionSinCosto, importarSinCosto } from '../middlewares/costoQueNoSeVe.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
 import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
@@ -7410,6 +7411,7 @@ router.post(
   '/venues/:venueId/menu/import',
   authenticateTokenMiddleware,
   checkPermission('menu:import'),
+  importarSinCosto,
   validateRequest(ImportMenuSchema),
   menuController.importMenuHandler,
 )
@@ -8148,6 +8150,7 @@ router.post(
   '/venues/:venueId/products',
   authenticateTokenMiddleware,
   checkPermission('menu:create'),
+  altaSinCosto(),
   validateRequest(CreateProductSchema),
   productController.createProductHandler,
 )
@@ -8255,6 +8258,7 @@ router.put(
   '/venues/:venueId/products/:productId',
   authenticateTokenMiddleware,
   checkPermission('menu:update'),
+  edicionSinCosto(),
   validateRequest(UpdateProductSchema),
   productController.updateProductHandler,
 )

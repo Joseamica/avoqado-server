@@ -25,7 +25,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { avisarOrdenCancelada, findLiveTerminalCharge } from '../shared/orderCancelGuard'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { recordGiftCardAnomaly } from './giftCardAnomaly'
-import { GiftCardError } from './giftCardErrors'
+import { GiftCardError, ventaDeTarjetasSeDevuelveCompleta } from './giftCardErrors'
 import {
   desactivarSobresDeCuentaEnTx,
   desactivarSobresPendientesDeCuentaEnTx,
@@ -350,11 +350,7 @@ async function devolverVentaDeTarjetasEnTx(
     // YA salió (E1): no se rechaza, sigue abajo y la anomalía dice `parcial`.
     const enCancelacion = todosEnCancelacion(sobres, await bloqueosVigentes(tx, ids))
     if (enCancelacion && !p.devuelveTodoElCobro && !p.dineroYaDevuelto) {
-      throw new GiftCardError(
-        'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
-        'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.',
-        409,
-      )
+      throw ventaDeTarjetasSeDevuelveCompleta()
     }
     if (enCancelacion && p.devuelveTodoElCobro) {
       await desactivarSobresDeCuentaEnTx(tx, {

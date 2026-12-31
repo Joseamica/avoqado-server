@@ -122,6 +122,8 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { altaSinCosto, edicionSinCosto, ordenEnviadaConCostos } from '../middlewares/costoQueNoSeVe.middleware'
+import { exigirVerCostos } from '../middlewares/ocultarCostos.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
 import { llaveDeAbrirCuenta } from '../lib/llavesDeMesa'
@@ -2702,6 +2704,7 @@ router.post(
   // hz:310453f8:D14: antes del permiso, para que repetir un alta cuya respuesta se perdió no cree otra ni pida otro PIN.
   conClave,
   checkPermission('tpv-products:write'),
+  altaSinCosto(),
   productMobileController.createProduct,
 )
 
@@ -2713,6 +2716,7 @@ router.put(
   '/venues/:venueId/products/:productId',
   authenticateTokenMiddleware,
   checkPermission('menu:update'),
+  edicionSinCosto(),
   productMobileController.updateProduct,
 )
 
@@ -4513,6 +4517,7 @@ router.post(
   authenticateTokenMiddleware,
   checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
+  exigirVerCostos,
   purchaseOrderMobileController.createPurchaseOrder,
 )
 
@@ -4524,6 +4529,7 @@ router.get(
   '/venues/:venueId/purchase-orders/costos-sugeridos',
   authenticateTokenMiddleware,
   checkPermission('inventory:read'),
+  exigirVerCostos,
   purchaseOrderMobileController.getCostosSugeridos,
 )
 
@@ -4563,6 +4569,7 @@ router.put(
   checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
+  ordenEnviadaConCostos,
   purchaseOrderMobileController.updateStatus,
 )
 
@@ -4575,6 +4582,7 @@ router.post(
   authenticateTokenMiddleware,
   checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
+  exigirVerCostos,
   purchaseOrderMobileController.mandarPorCorreo,
 )
 

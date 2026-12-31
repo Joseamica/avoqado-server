@@ -39,6 +39,7 @@ import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
 import { refreshGrantExpiry } from './auth.mobile.service'
+import { marcaDeCostos } from '../../lib/costosOcultos'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayNamesForVenues } from '../dashboard/venueRoleConfig.dashboard.service'
@@ -239,6 +240,7 @@ const usuarioDeLaCaja = (staffVenue: QuienEntra, permissions: string[], roleDisp
       operationalRole: staffVenue.venue.operationalRole,
       salesEnabled: staffVenue.venue.salesEnabled,
       permissions,
+      ...marcaDeCostos(permissions),
       // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
       permisosVigentes: true,
     },

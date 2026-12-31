@@ -28,6 +28,7 @@ import { choqueConApartadoDePago, noEsDeUnaCitaPorPagar } from '@/services/reser
 import { invalidHold, mintNormalAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
 import { bloqueDeJson, solicitudAJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
+import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import { anticipoVencido, pedirLiga, type ComercioDeLaLiga } from '@/services/reservation/ligaDePago'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
@@ -314,7 +315,7 @@ async function ensayar(
 
 /**
  * A8: el tramo [desde, hasta) que la preparación agrega al apartado, contra CADA restricción que aplique, por separado: la
- * profesionista (sus citas vivas y los apartados de pago de otras citas por pagar) y el cupo global del negocio.
+ * profesionista (sus citas vivas, su clase y los apartados de pago de otras citas por pagar), los calendarios y el cupo del negocio.
  */
 async function assertTramoLibre(
   tx: Prisma.TransactionClient,
@@ -333,6 +334,17 @@ async function assertTramoLibre(
       select: { id: true },
     })
     if (cita) throw ocupado()
+    const clase = await tx.classSession.findFirst({
+      where: {
+        venue: { organization: { venues: { some: { id: t.venueId } } } },
+        assignedStaffId: t.staffId,
+        status: 'SCHEDULED',
+        startsAt: { lt: t.hasta },
+        endsAt: { gt: t.desde },
+      },
+      select: { id: true },
+    })
+    if (clase) throw ocupado()
     const conApartadoDePago = await choqueConApartadoDePago(tx, {
       venueId: t.venueId,
       staffId: t.staffId,
@@ -343,6 +355,7 @@ async function assertTramoLibre(
     })
     if (conApartadoDePago) throw ocupado()
   }
+  if (await checkExternalBusyBlock(tx, { venueId: t.venueId, staffId: t.staffId, startsAt: t.desde, endsAt: t.hasta })) throw ocupado()
   // El cupo global sólo si el negocio lo configuró (A8); con él, el mismo valor que aplica el alta pública.
   const settings = await getReservationSettings(t.venueId, tx)
   const configurado = settings.scheduling.pacingMaxPerSlot ?? null

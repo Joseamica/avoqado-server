@@ -174,6 +174,7 @@ describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', (
       await prisma.staffVenue.create({ data: { venueId: otra.id, staffId: staffId!, role: 'CASHIER', active: true } })
       await prisma.product.update({ where: { id: productId }, data: { bufferAfterMin: 30 } })
       const { id } = await cita('10:00', '11:00')
+      await prisma.reservation.update({ where: { id }, data: { blockedEndsAt: a('11:30') } }) // se agendó con su preparación
       const alla = await cita('11:45', '12:45')
       await prisma.reservation.update({ where: { id: alla.id }, data: { venueId: otra.id, productId: null, productIds: [] } })
       await expect(reagendar(id, '10:00', '11:30', 90)).rejects.toMatchObject({ statusCode: 409 })

@@ -172,6 +172,7 @@ describe('lector único de VenueRolePermission', () => {
     }
     // Preparado y apagado (hz:e255fb63:D1, etapa A): conocerlo ya lo guardaría en los puestos al abrir `customers:*`. Lo conoce la etapa C.
     for (const f of ['contactoDelCliente', 'permissions']) desconocidos.delete(`src/lib/${f}.ts: customers:view-contact`)
+    for (const f of ['costosOcultos', 'permissions']) desconocidos.delete(`src/lib/${f}.ts: inventory:view-costs`)
     expect([...desconocidos]).toEqual([])
   })
 

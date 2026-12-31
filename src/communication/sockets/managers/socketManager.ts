@@ -31,6 +31,7 @@ import { sameTerminalSerial } from '../../../utils/terminalSerial'
 import { terminalPaymentService } from '../../../services/terminal-payment.service'
 // Import TPV message service for handling message ack/responses from terminals
 import * as tpvMessageService from '../../../services/tpv/tpv-message.service'
+import { esCantidadPositivaEnCentavos } from '../../../services/shared/devueltoDeUnCobro'
 import { RoomController } from '../controllers/room.controller'
 import { BusinessEventController } from '../controllers/businessEvent.controller'
 import { ObservabilityController } from '../controllers/observability.controller'
@@ -547,7 +548,7 @@ export class SocketManager implements ISocketManager {
     // dinero se haya devuelto: eso lo registra la TPV por REST cuando ocurre.
     onWithContext(socket, 'terminal:refund_result', (payload, callback) => {
       try {
-        const { requestId, status, errorMessage } = payload
+        const { requestId, status, errorMessage, amountCents } = payload
         logger.info('↩️ Terminal refund ACK received', {
           requestId,
           status,
@@ -558,6 +559,8 @@ export class SocketManager implements ISocketManager {
           requestId,
           status,
           errorMessage,
+          // Sólo la repite la terminal que entiende el importe de la caja (hz:15ec4b14:D7).
+          amountCents: esCantidadPositivaEnCentavos(amountCents) ? amountCents : undefined,
         })
 
         if (callback) callback({ success: handled })
