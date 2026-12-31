@@ -23,6 +23,7 @@ import {
   mergeOrders,
   payCashOrder,
   removeOrderDiscount,
+  splitOrderBySeat,
   splitOrderItems,
 } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
@@ -30,7 +31,7 @@ import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder, createOrderWithItems, voidItems } from '@/services/tpv/order.tpv.service'
-import { assignTable } from '@/services/tpv/table.tpv.service'
+import { assignTable, moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -528,6 +529,77 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
       })
       expect(await motivos(orderId)).toEqual(dichos)
     }
+  })
+
+  // Lo que pasa después con la cuenta: el importe viaja entero con su renglón y la fila sigue diciendo 10 por pieza y 30 en total.
+  describe.each(PUERTAS)('%s: tres cafés de $50 y un pan de $20, y luego el dueño lo sube a $15', (_n, mandar) => {
+    const elPan = [20, 0, false, null]
+    const elCafe = () => [150, 30, false, descuento.id]
+    const suFila = () => ['FIXED_AMOUNT', 10, 30, descuento.id, true, false, 3000]
+    const soloElCafe = () => ({ cuenta: [150, 30, 120, 120], renglones: [elCafe()], filas: [suFila()] })
+    const soloElPan = { cuenta: [20, 0, 20, 20], renglones: [elPan], filas: [] }
+    /** El pan es del puesto 1, que al dividir se queda; los cafés, del 2. */
+    const laCuenta = async () => {
+      const [cafe, pan] = [await producto(50), await producto(20)]
+      const { id } = await mandar(await mesa(), [sin(pan.id, { seat: 1 })])
+      const cuenta = await mandar(id, [renglon(cafe.id, menos10(), { quantity: 3, seat: 2 })])
+      await prisma.discount.update({ where: { id: descuento.id }, data: { value: D(15), name: 'Otro' } })
+      expect(loGuardado(cuenta)).toEqual({ cuenta: [170, 30, 140, 140], renglones: [elPan, elCafe()], filas: [suFila()] })
+      const [elDelPan, elDelCafe] = cuenta.items.map(i => i.id)
+      return { cuenta, pan, elDelPan, elDelCafe }
+    }
+    const lasDos = async (una: string, otra: string) => [loGuardado(await guardada(una)), loGuardado(await guardada(otra))]
+
+    it('separar los cafés y deshacer: la cuenta de antes, con la misma fila y sin gastar otro uso', async () => {
+      const { cuenta, elDelCafe } = await laCuenta()
+      const nueva = (await splitOrderItems(venueId, cuenta.id, [elDelCafe], staffId)).created.id
+      expect(await lasDos(cuenta.id, nueva)).toEqual([soloElPan, soloElCafe()])
+      expect((await guardada(nueva)).orderDiscounts).toEqual([{ ...cuenta.orderDiscounts[0], orderId: nueva }])
+
+      await mergeOrders(venueId, cuenta.id, nueva, staffId, { porCuenta: true, deshacerSeparacion: true })
+      const deVuelta = await guardada(cuenta.id)
+      expect(loGuardado(deVuelta)).toEqual(loGuardado(cuenta))
+      expect(deVuelta.orderDiscounts).toEqual(cuenta.orderDiscounts)
+      expect([await usos(), await motivos(cuenta.id), await motivos(nueva)]).toEqual([1, [], []])
+    })
+
+    it('dividir por puesto, y otro pan en cada cuenta: cada quien paga lo suyo', async () => {
+      const { cuenta, pan } = await laCuenta()
+      const [{ id: delDos }] = (await splitOrderBySeat(venueId, cuenta.id, staffId)).created
+      expect(await lasDos(cuenta.id, delDos)).toEqual([soloElPan, soloElCafe()])
+      await mandar(cuenta.id, [sin(pan.id)])
+      await mandar(delDos, [sin(pan.id)])
+      expect(await lasDos(cuenta.id, delDos)).toEqual([
+        { cuenta: [40, 0, 40, 40], renglones: [elPan, elPan], filas: [] },
+        { cuenta: [170, 30, 140, 140], renglones: [elCafe(), elPan], filas: [suFila()] },
+      ])
+      expect(await usos()).toBe(1)
+    })
+
+    it('mover la cuenta a otra mesa, y otro pan ahí: los cafés siguen en $120', async () => {
+      const { cuenta, pan } = await laCuenta()
+      const { id: tableId } = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
+      await moveOrderToTable(venueId, cuenta.id, tableId)
+      const movida = await guardada(cuenta.id)
+      expect([movida.tableId, loGuardado(movida), movida.orderDiscounts]).toEqual([tableId, loGuardado(cuenta), cuenta.orderDiscounts])
+      expect(loGuardado(await mandar(cuenta.id, [sin(pan.id)]))).toEqual({
+        cuenta: [190, 30, 160, 160],
+        renglones: [elPan, elCafe(), elPan],
+        filas: [suFila()],
+      })
+      expect(await usos()).toBe(1)
+    })
+
+    it('anular el pan no toca los cafés; anular los cafés baja los $150 y sus $30, y devuelve su uso', async () => {
+      const una = await laCuenta()
+      await anular(una.cuenta, una.elDelPan)
+      expect([loGuardado(await guardada(una.cuenta.id)), await usos()]).toEqual([soloElCafe(), 1])
+
+      descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
+      const otra = await laCuenta()
+      await anular(otra.cuenta, otra.elDelCafe)
+      expect([loGuardado(await guardada(otra.cuenta.id)), await usos()]).toEqual([soloElPan, 0])
+    })
   })
 })
 

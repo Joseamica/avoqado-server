@@ -13,7 +13,8 @@ import request from 'supertest'
 import { generateAccessToken } from '@/jwt.service'
 import mobileRoutes from '@/routes/mobile.routes'
 import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
-import { deleteDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
+import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
+import { deleteDiscount, getDiscountStats, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { createExchange } from '@/services/exchanges/exchange.service'
@@ -24,6 +25,7 @@ import * as automatico from '@/services/shared/decidirAutomatico'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets', () => ({
@@ -79,6 +81,8 @@ const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId, vendida =
   ),
   addedAt: new Date(vendida).toISOString(),
 })
+/** «$10 menos» por pieza (hz:2eb4740a:D14). */
+const menos10 = (vendida?: number) => firmada({ value: undefined, montoCents: 1000 }, venueId, vendida)
 const crearDescuento = (cambio: object = {}) =>
   prisma.discount.create({
     data: { venueId, name: 'Tardes', type: 'PERCENTAGE', value: D(20), scope: 'ITEM', autoApplyInPos: true, ...cambio },
@@ -240,7 +244,6 @@ describe('🔴 la misma venta, en línea y desde la cola, aunque el dueño haya 
 })
 
 describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
-  const menos10 = (vendida?: number) => firmada({ value: undefined, montoCents: 1000 }, venueId, vendida)
   beforeEach(async () => {
     descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
   })
@@ -575,6 +578,8 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
     return venta
   }
   const conDescuento = (o: Venta) => o.items.find(i => i.appliedDiscountId)!
+  const ponerMonto = () => prisma.discount.update({ where: { id: descuento.id }, data: { type: 'FIXED_AMOUNT', value: D(10) } })
+  const subirloA15 = () => prisma.discount.update({ where: { id: descuento.id }, data: { value: D(15), name: 'Otro' } })
   const pagada = async (orderId: string) => {
     const o = await guardada(orderId)
     expect([o.paymentStatus, Number(o.total), Number(o.remainingBalance)]).toEqual(['PAID', 90, 0])
@@ -633,17 +638,29 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
     expect(Number((await prisma.giftCard.findUniqueOrThrow({ where: { id: giftCardIds[0] } })).balance)).toBe(410)
   })
 
+  /** Lo que se devuelve del renglón rebajado, y lo que todavía se puede devolver del cobro. */
+  const devolver = async (venta: Venta, quantity?: number) => {
+    const { id: paymentId } = await elCobro(venta.id)
+    const items = [{ orderItemId: conDescuento(venta).id, quantity }]
+    const r = await issueRefund({ venueId, paymentId, items, reason: 'RETURNED_GOODS', staffId })
+    return [r.amount, r.remainingRefundable]
+  }
+
   it('el reembolso por artículos del renglón rebajado devuelve $40, no $50', async () => {
     const venta = await deDos()
     await cobrar(venta)
-    const r = await issueRefund({
-      venueId,
-      paymentId: (await elCobro(venta.id)).id,
-      items: [{ orderItemId: conDescuento(venta).id }],
-      reason: 'RETURNED_GOODS',
-      staffId,
-    })
-    expect([r.amount, r.remainingRefundable]).toEqual([40, 50])
+    expect(await devolver(venta)).toEqual([40, 50])
+  })
+
+  it('🔴 hz:2eb4740a:D14 · tres cafés de $50 con «$10 menos» y el dueño ya lo subió a $15: devolver uno regresa $40.00, y los otros dos $80.00', async () => {
+    await ponerMonto()
+    const venta = await vender([renglon((await producto()).id, menos10(), { quantity: 3 })])
+    await subirloA15()
+    await cobrar(venta)
+    expect(await devolver(venta, 1)).toEqual([40, 80])
+    expect(await devolver(venta, 2)).toEqual([80, 0])
+    const { items, orderDiscounts } = await guardada(venta.id)
+    expect([items[0].discountAmount, orderDiscounts[0].value, orderDiscounts[0].amount].map(Number)).toEqual([30, 10, 30])
   })
 
   it('«Cambio» del renglón rebajado reconoce los $40 que pagó', async () => {
@@ -667,20 +684,21 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
     expect(exchange).toMatchObject({ status: 'COMPLETED', returnedCents: 4000, takenCents: 4000, differenceCents: 0 })
   })
 
-  it('el «Resumen de ventas», la factura y la comisión dicen lo mismo que con ese descuento escogido a mano', async () => {
-    const emisor = { rfc: 'AAA010101AAA', legalName: 'Fiscal de prueba', regimenFiscal: '601', lugarExpedicion: '01000' }
-    await prisma.fiscalEmisor.create({ data: { venueId, ...emisor } })
-    await prisma.commissionConfig.create({
-      data: {
-        ...{ venueId, name: 'Bebidas 10 %', createdById: staffId, recipient: 'PROCESSOR', defaultRate: D(0.1), includeTax: true },
-        ...{ filterByCategories: true, categoryIds: [bebidas], effectiveFrom: HACE_UNA_HORA },
-      },
+  describe('lo que leen después el dueño, el SAT y el vendedor', () => {
+    beforeAll(async () => {
+      const emisor = { rfc: 'AAA010101AAA', legalName: 'Fiscal de prueba', regimenFiscal: '601', lugarExpedicion: '01000' }
+      await prisma.fiscalEmisor.create({ data: { venueId, ...emisor } })
+      await prisma.commissionConfig.create({
+        data: {
+          ...{ venueId, name: 'Bebidas 10 %', createdById: staffId, recipient: 'PROCESSOR', defaultRate: D(0.1), includeTax: true },
+          ...{ filterByCategories: true, categoryIds: [bebidas], effectiveFrom: HACE_UNA_HORA },
+        },
+      })
     })
-    const p = await producto(33.33)
-    /** Tres cafés con el 20 % y uno sin nada, cobrados; y lo que leen después el dueño, el SAT y el vendedor. */
-    const loQueSale = async (autoDiscount: unknown, extra: object = {}) => {
+    /** Vende y cobra esos renglones, y lee lo que sale después. */
+    const loQueSale = async (lineas: object[]) => {
       const startDate = new Date().toISOString()
-      const venta = await vender([renglon(p.id, autoDiscount, { quantity: 3, ...extra }), renglon(p.id, null)])
+      const venta = await vender(lineas)
       await cobrar(venta)
       const { summary } = await getSalesSummary(venueId, { startDate, endDate: new Date().toISOString() })
       const factura = await loadOrderForCfdiFromDb(venta.id, { permitirEfectivo: true })
@@ -692,18 +710,56 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
           conceptos: factura!.order.items.map(i => [i.quantity, i.unitPrice, i.discountAmount].map(Number)).sort((a, b) => b[0] - a[0]),
           importes: [factura!.subtotalCents, factura!.totalCents, factura!.paidCents],
           no: factura!.unsupportedReasons,
+          clasificacion: factura!.order.clasificacion,
         },
         comisiones: comisiones.map(({ payload }) => [(payload as any).baseAmount, (payload as any).netCommission].map(Number)),
       }
     }
-    const sola = await loQueSale(firmada())
-    expect(sola).toEqual(await loQueSale(null, { discountId: descuento.id }))
-    expect(sola.resumen).toMatchObject({ grossSales: 133.32, discounts: 20, netSales: 113.32, totalCollected: 113.32 })
-    expect(sola.factura.conceptos).toEqual([
-      [3, 33.33, 20],
-      [1, 33.33, 0],
-    ])
-    expect([sola.factura.importes[2], sola.factura.no]).toEqual([11332, undefined])
-    expect(sola.comisiones).toEqual([[113.32, 11.33]])
+
+    it('el «Resumen de ventas», la factura y la comisión dicen lo mismo que con ese descuento escogido a mano', async () => {
+      const p = await producto(33.33)
+      /** Tres cafés con el 20 % y uno sin nada. */
+      const conEl = (autoDiscount: unknown, extra: object = {}) =>
+        loQueSale([renglon(p.id, autoDiscount, { quantity: 3, ...extra }), renglon(p.id, null)])
+      const sola = await conEl(firmada())
+      expect(sola).toEqual(await conEl(null, { discountId: descuento.id }))
+      expect(sola.resumen).toMatchObject({ grossSales: 133.32, discounts: 20, netSales: 113.32, totalCollected: 113.32 })
+      expect(sola.factura.conceptos).toEqual([
+        [3, 33.33, 20],
+        [1, 33.33, 0],
+      ])
+      expect([sola.factura.importes[2], sola.factura.no]).toEqual([11332, undefined])
+      expect(sola.comisiones).toEqual([[113.32, 11.33]])
+    })
+
+    // El pan de $8 queda en $0.00: no va en la factura y no cambia el total.
+    it.each([
+      ['solos', false, { bruto: 150, rebaja: 30, veces: 1, clase: 'TODO_16' }],
+      ['con un pan de $8 sin IVA que quedó en $0.00', true, { bruto: 158, rebaja: 38, veces: 2, clase: 'MIXTA' }],
+    ])('🔴 hz:2eb4740a:D14 · tres cafés de $50 con «$10 menos» que el dueño ya subió a $15, %s', async (_n, conPan, sale) => {
+      await ponerMonto()
+      const lineas = [renglon((await producto()).id, menos10(), { quantity: 3 })]
+      if (conPan) {
+        await encenderIvaPorProducto(venueId)
+        const pan = await producto(8, { name: 'Pan', taxRate: D(0), ivaTratamiento: 'IVA_0' })
+        lineas.push(renglon(pan.id, menos10()))
+      }
+      await subirloA15()
+      const losDescuentos = async () => {
+        const [{ totales }, { totalSaved }] = [await listarDescuentosAplicados(venueId), await getDiscountStats(venueId)]
+        return [totales.count, totales.amount, totalSaved]
+      }
+      const antes = await losDescuentos()
+      const { resumen, factura, comisiones } = await loQueSale(lineas)
+
+      expect(resumen).toMatchObject({ grossSales: sale.bruto, discounts: sale.rebaja, netSales: 120, totalCollected: 120 })
+      expect(factura).toMatchObject({ conceptos: [[3, 50, 30]], no: undefined, clasificacion: sale.clase })
+      expect(factura.importes.slice(1)).toEqual([12000, 12000])
+      expect(comisiones).toEqual([[120, 12]])
+      expect((await losDescuentos()).map((n, i) => Math.round((n - antes[i]) * 100) / 100)).toEqual([sale.veces, sale.rebaja, sale.rebaja])
+      expect((await listarDescuentosAplicados(venueId)).rows.slice(0, sale.veces).map(r => [r.name, r.type, r.isAutomatic])).toEqual(
+        Array(sale.veces).fill(['Tardes', 'FIXED_AMOUNT', true]),
+      )
+    })
   })
 })
