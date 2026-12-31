@@ -962,6 +962,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta) y su reverso no movieron dinero ese día:
       // fuera del resumen, dentro de la lista (marcados). En `AND`: `statusWhere` ya puede traer un `OR`.
       const whereDinero = { ...where, AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] }
+      // Fuera del `count({…})` y con su tipo: escrito adentro, TypeScript 5.8 (el del build) no lo acepta aunque el 7 sí.
+      const cobrosConCostoPendiente: Prisma.PaymentWhereInput = {
+        AND: [whereDinero, COBRO_COMPLETADO, { processorData: { path: ['costPending'], equals: true } }],
+      }
 
       const [groups, payments, costPendingCount, cargasDeTarjetas] = await Promise.all([
         prisma.payment.groupBy({
@@ -1008,7 +1012,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // PROVISIONALES y así se dice: se cuentan aparte para no publicarlos como definitivos. Los mismos cobros que `completed` y el MISMO
         // filtro del listado (AND, no un spread: con `status=failed` el resumen no trae cobros completados y éste tampoco).
         prisma.payment.count({
-          where: { AND: [whereDinero, COBRO_COMPLETADO, { processorData: { path: ['costPending'], equals: true } }] },
+          where: cobrosConCostoPendiente,
         }),
         // Lo que hay de venta de tarjetas de regalo en `completed.gross`: igual, los mismos cobros que ese renglón.
         prisma.payment.aggregate({
