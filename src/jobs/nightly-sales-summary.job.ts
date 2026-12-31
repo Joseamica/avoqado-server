@@ -1,41 +1,44 @@
 /**
  * Nightly Sales Summary Email Job
  *
- * Daily cron job that sends sales summary emails to venue admins and owners.
- * Runs at 07:02 Mexico City time and reports YESTERDAY's full BUSINESS day of each venue, in the venue's zone
+ * One sales summary email per PERSON and day, with all their venues in it (hz:fefe1a4f:D11). Who gets it and for which venues:
+ * `resumenDiario.ts`. Runs at 07:02 Mexico City time and reports YESTERDAY's full BUSINESS day of each venue, in the venue's zone
  * (D17, founder 16-nov-2026: in the morning with yesterday complete, like Square and Toast). The business day runs from 4:00 a. m.
  * to 1 ms before 4:00 a. m. of the next day (hz:117e7d39:D6, `diaDeNegocio.ts`): a 1:30 a. m. sale belongs to the day before.
  *
- * What it does:
- * 1. Finds all active venues
- * 2. For each venue, calculates the reported day's sales metrics (and the day before / same day last week)
- * 3. Gets all admins and owners for that venue
- * 4. Sends a formatted sales summary email (similar to Square's daily digest)
+ * - One venue: its full summary (`datosDelResumen`). Two or more: one table with the figures of «Todos mis negocios».
+ * - Nothing sold or refunded that day: no email.
+ * - Whoever failed gets one more try at the end; if their sales (or some venue's) still can't be read, the email says so, never $0.
  *
- * Can also be triggered manually via runNow() for testing.
+ * Can also be triggered manually via runNow() for testing: with a venueId, only that venue and its people.
  */
 
 import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
+import { armarPanel } from '../services/negocios/panelDeNegocios.service'
+import { avisoSinLectura, correoDeVariasSucursales } from '../services/negocios/correoDeVariasSucursales'
+import type { SucursalDelPanel } from '../services/negocios/sucursalesDelDueno'
+import { destinatariosDelResumen, type Destinatario } from '../services/notifications/resumenDiario'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
 import { sqlCargosDeLaCuenta, sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
-import emailService from '../services/email.service'
+import emailService, { encabezadosDeBaja } from '../services/email.service'
 import { sqlDevueltoDeLoCobradoDeMas } from '../services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
-import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
 import { NOMBRE_DEL_CANAL } from '../services/dashboard/salesSummaryCanales'
 import { repartirPorCategoria } from '../services/shared/ventasPorCategoria'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
-import { FRONTEND_URL } from '../config/env'
+import { BASE_URL, FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
-import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
+import { HORA_DE_CORTE, diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
+import { signUnsubscribeToken } from '../utils/unsubscribeToken'
+import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { isUndeliverableEmail } from '../utils/undeliverableEmail'
 import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
-import { retry, shouldRetryDbConnectionError } from '../utils/retry'
-import { SIN_ALMACENES } from '../services/venueSalesGuard'
 
 // ============================================================
 // Types
@@ -49,6 +52,9 @@ export type NightlyReportDay = 'today' | 'yesterday'
  * sirve con un envío al cierre del día; el de las 22:02 dejaba fuera lo que se vendía después.
  */
 const NIGHTLY_REPORT_DAY: NightlyReportDay = 'yesterday'
+
+/** Antes de volver a leer: cuando muchos trabajos arrancan juntos la base rechaza conexiones, y se recupera en menos de 10 s (`cron-jobs.md`). */
+const ESPERA_ANTES_DE_RELEER_MS = 10_000
 
 export interface ReportWindow {
   start: Date
@@ -116,10 +122,21 @@ interface VenueSalesSummaryData {
 }
 
 interface JobResult {
+  /** Sucursales cuyas ventas salieron en algún correo. */
   venuesProcessed: number
   emailsSent: number
+  /** Personas que se quedaron sin sus ventas, aunque les haya llegado el aviso. */
   errors: number
 }
+
+/** Un correo ya armado: mandarlo otra vez manda el mismo. */
+interface CorreoArmado {
+  enviar: () => Promise<boolean>
+  /** Es de varias sucursales y alguna no se pudo leer. */
+  aMedias?: boolean
+}
+
+const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // ============================================================
 // Job Class
@@ -137,7 +154,7 @@ export class NightlySalesSummaryJob {
       'nightly-sales-summary',
       '2 7 * * *', // At 07:02 every day
       async () => {
-        await this.sendSalesSummaries()
+        await this.sendSalesSummaries({ conLlave: true })
       },
       null,
       false, // Don't start automatically
@@ -167,16 +184,14 @@ export class NightlySalesSummaryJob {
 
   /**
    * Run manually (for testing or ad-hoc execution)
-   * @param venueId Optional - if provided, only sends to this venue
+   * @param venueId Optional - if provided, only sends this venue's summary
    */
   async runNow(venueId?: string): Promise<JobResult> {
-    return this.sendSalesSummaries(venueId)
+    return this.sendSalesSummaries({ venueId })
   }
 
-  /**
-   * Main logic - send sales summaries to all active venues
-   */
-  private async sendSalesSummaries(specificVenueId?: string): Promise<JobResult> {
+  /** `conLlave`: Resend deja salir un solo correo por persona y día reportado, aunque el trabajo corra dos veces. */
+  private async sendSalesSummaries({ venueId, conLlave = false }: { venueId?: string; conLlave?: boolean }): Promise<JobResult> {
     // Prevent concurrent runs
     if (this.isRunning) {
       logger.warn('Nightly sales summary already in progress, skipping')
@@ -185,223 +200,112 @@ export class NightlySalesSummaryJob {
 
     this.isRunning = true
     const startTime = Date.now()
-    let venuesProcessed = 0
+    const enviadas = new Set<string>()
     let emailsSent = 0
     let errors = 0
 
     try {
       logger.info('Starting nightly sales summary job...')
 
-      // Get all active venues (or specific venue for testing)
-      const venues = await retry(
-        () =>
-          prisma.venue.findMany({
-            where: {
-              ...(specificVenueId ? { id: specificVenueId } : {}),
-              // Sin LIVE_DEMO: los negocios demo no mandan correos a nadie (candado demo, capa 3).
-              status: {
-                in: [VenueStatus.ACTIVE, VenueStatus.TRIAL],
-              },
-              // hz:ddfcd1d0:D5: un almacén no vende; no se le escribe «hoy vendiste $0».
-              ...SIN_ALMACENES,
-            },
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              timezone: true,
-              currency: true,
-              email: true,
-              staff: {
-                where: {
-                  active: true,
-                  role: {
-                    in: [StaffRole.OWNER, StaffRole.ADMIN],
-                  },
-                },
-                select: {
-                  role: true,
-                  staff: {
-                    select: {
-                      id: true,
-                      email: true,
-                      firstName: true,
-                      lastName: true,
-                    },
-                  },
-                },
-              },
-            },
-          }),
-        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'nightly-sales-summary.findVenues' },
-      )
-
-      logger.info(`Found ${venues.length} active venues to process`)
-
       // One anchor for the whole run: every venue reports the same calendar day even if the run takes minutes.
       const now = new Date()
+      const personas = await destinatariosDelResumen(venueId)
+      logger.info(`Found ${personas.length} people to email`)
 
-      // Process each venue
-      for (const venue of venues) {
-        try {
-          // Opt-in: only send to staff who explicitly enabled daily sales summary
-          const optedInStaff = await prisma.notificationPreference.findMany({
-            where: {
-              venueId: venue.id,
-              type: NotificationType.DAILY_SALES_SUMMARY,
-              enabled: true,
-            },
-            select: { staffId: true },
-          })
-          const optedInIds = new Set(optedInStaff.map(p => p.staffId))
+      // Lo de una sucursal se calcula una vez, aunque sea de dos personas. Lo que tronó no se guarda: se vuelve a leer.
+      const leidos = new Map<string, DatosDelResumen>()
+      const datosDe = async (sucursal: SucursalDelPanel) => {
+        const datos = leidos.get(sucursal.id) ?? (await datosDelResumen(sucursal, now))
+        leidos.set(sucursal.id, datos)
+        return datos
+      }
 
-          // Get recipients (only owners/admins who explicitly opted in)
-          const recipients = venue.staff
-            .filter(sv => optedInIds.has(sv.staff.id))
-            .map(sv => sv.staff)
-            .filter(s => s.email)
-            .map(s => ({
-              email: s.email,
-              name: `${s.firstName} ${s.lastName}`.trim() || 'Usuario',
-            }))
+      const llaveDe = (persona: Destinatario) =>
+        conLlave ? `resumen-ventas-${persona.staffId}-${diaReportado(persona.sucursales[0], now)}` : undefined
 
-          // NOTE: Venue email is no longer auto-included.
-          // Only staff who explicitly opt-in via notification preferences receive the summary.
-
-          if (recipients.length === 0) {
-            logger.debug(`No recipients found for venue ${venue.name} (${venue.id}), skipping`)
-            continue
-          }
-
-          // D17: the reported day, the day before and the same day last week, as calendar days in the VENUE's zone
-          // (never the process's: production runs in UTC). An unknown or broken zone falls back to Mexico City.
-          const timezone = zonaValida(venue.timezone)
-          const { reportDay, previousDay, sameDayLastWeek, reportDate } = nightlyReportWindows(now, timezone, NIGHTLY_REPORT_DAY)
-
-          // Get sales summary for the reported day
-          const todaySummary = await getSalesSummary(venue.id, {
-            startDate: reportDay.start.toISOString(),
-            endDate: reportDay.end.toISOString(),
-            groupBy: 'paymentMethod',
-            timezone,
-          })
-
-          // Get the day before for comparison
-          const yesterdaySummary = await getSalesSummary(venue.id, {
-            startDate: previousDay.start.toISOString(),
-            endDate: previousDay.end.toISOString(),
-            timezone,
-          })
-
-          // Get last week's same day for comparison
-          const lastWeekSummary = await getSalesSummary(venue.id, {
-            startDate: sameDayLastWeek.start.toISOString(),
-            endDate: sameDayLastWeek.end.toISOString(),
-            timezone,
-          })
-
-          // Get category breakdown (D21: adds up to the headline net sales)
-          const categoryBreakdown = reconcileCategoryBreakdown(
-            await getCategoryBreakdown(venue.id, reportDay.start, reportDay.end),
-            todaySummary.summary.netSales ?? 0,
-            todaySummary.summary.refunds,
-            venue.id,
-            todaySummary.summary.serviceCosts ?? 0,
-          )
-
-          // Get order sources breakdown
-          const orderSources = await getOrderSourcesBreakdown(venue.id, reportDay.start, reportDay.end)
-
-          // Prepare email data
-          const lwSummary = lastWeekSummary.summary
-          const summaryData: VenueSalesSummaryData = {
-            venueId: venue.id,
-            venueName: venue.name,
-            venueTimezone: timezone,
-            venueCurrency: venue.currency || 'MXN',
-            reportDate,
-            // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m. del día siguiente» junto a la fecha, como la
-            // leyenda del panel (hz:117e7d39:D6).
-            businessHoursStart: horaDelReloj(HORA_DE_CORTE, '00'),
-            businessHoursEnd: `${horaDelReloj((HORA_DE_CORTE + 23) % 24, '59')} del día siguiente`,
-            dashboardUrl: `${FRONTEND_URL}/venues/${venue.slug}`,
-            // Nightly job never passes paymentMethod, so order-derived metrics
-            // (grossSales/items/etc.) are guaranteed non-null at runtime —
-            // coerce with `?? 0` to satisfy the email service's strict `number` shape.
-            metrics: {
-              ...todaySummary.summary,
-              grossSales: todaySummary.summary.grossSales ?? 0,
-              orderCount: todaySummary.summary.orderCount ?? undefined,
-              items: todaySummary.summary.items ?? 0,
-              serviceCosts: todaySummary.summary.serviceCosts ?? 0,
-              discounts: todaySummary.summary.discounts ?? 0,
-              netSales: todaySummary.summary.netSales ?? 0,
-              deferredSales: todaySummary.summary.deferredSales ?? 0,
-              taxes: todaySummary.summary.taxes ?? 0,
-              // D6 · «Sin cobrar» (aditivos): el correo los pinta sólo si hay cuentas abiertas.
-              unpaidSales: todaySummary.summary.unpaidSales ?? 0,
-              unpaidOrders: todaySummary.summary.unpaidOrders ?? 0,
-            },
-            previousPeriod: {
-              netSales: yesterdaySummary.summary.netSales ?? 0,
-              avgOrder: yesterdaySummary.summary.orderCount
-                ? (yesterdaySummary.summary.netSales ?? 0) / yesterdaySummary.summary.orderCount
-                : 0,
-              transactionCount: yesterdaySummary.summary.transactionCount,
-            },
-            lastWeekMetrics: {
-              grossSales: lwSummary.grossSales ?? 0,
-              items: lwSummary.items ?? 0,
-              serviceCosts: lwSummary.serviceCosts ?? 0,
-              discounts: lwSummary.discounts ?? 0,
-              refunds: lwSummary.refunds,
-              netSales: lwSummary.netSales ?? 0,
-              taxes: lwSummary.taxes ?? 0,
-              tips: lwSummary.tips,
-              totalCollected: lwSummary.totalCollected,
-              platformFees: lwSummary.platformFees,
-              transactionCount: lwSummary.transactionCount,
-              orderCount: lwSummary.orderCount,
-            },
-            categoryBreakdown,
-            orderSources,
-            ...(todaySummary.legacyUnavailable || yesterdaySummary.legacyUnavailable || lastWeekSummary.legacyUnavailable
-              ? { legacyUnavailable: true as const }
-              : {}),
-          }
-
-          // Calculate weekly comparison — coerce nullable netSales to 0 because
-          // the nightly job never filters (so these are always present at runtime).
-          const todayNetSales = todaySummary.summary.netSales ?? 0
-          const lastWeekNetSales = lastWeekSummary.summary.netSales ?? 0
-          const weeklyNetSalesChange = lastWeekNetSales > 0 ? ((todayNetSales - lastWeekNetSales) / lastWeekNetSales) * 100 : 0
-
-          // Send email to each recipient (with 500ms delay to respect Resend's 2/sec rate limit)
-          for (const recipient of recipients) {
-            try {
-              const sent = await emailService.sendSalesSummaryEmail(recipient.email, summaryData, weeklyNetSalesChange)
-              if (sent) {
-                emailsSent++
-                logger.debug(`Sales summary sent to ${recipient.email} for ${venue.name}`)
-              }
-
-              // Rate limit: 500ms between emails (same as marketing job)
-              await new Promise(resolve => setTimeout(resolve, 500))
-            } catch (emailError) {
-              errors++
-              logger.error(`Failed to send sales summary to ${recipient.email}`, { error: emailError, venueId: venue.id })
-            }
-          }
-
-          venuesProcessed++
-        } catch (venueError) {
-          errors++
-          logger.error(`Failed to process venue ${venue.name}`, { error: venueError, venueId: venue.id })
+      /** `null`: ayer no vendió ni reembolsó. Truena si no se pudieron leer sus ventas. */
+      const armar = async (persona: Destinatario): Promise<CorreoArmado | null> => {
+        const { email, sucursales } = persona
+        const ligas = ligasDe(persona)
+        const idempotencyKey = llaveDe(persona)
+        if (sucursales.length === 1) {
+          const { data, weeklyChange } = await datosDe(sucursales[0])
+          if (data.metrics.grossSales === 0 && data.metrics.refunds === 0 && !data.legacyUnavailable) return null
+          const opciones = { unsubscribeUrl: ligas.baja, idempotencyKey }
+          return { enviar: () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, opciones) }
         }
+        const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now)
+        const correo = correoDeVariasSucursales(panel, ligas)
+        return correo && { enviar: () => mandarCorreo(email, correo, ligas.baja, idempotencyKey), aMedias: panel.incomplete.length > 0 }
+      }
+      const mandarAviso = async (persona: Destinatario): Promise<boolean> => {
+        const ligas = ligasDe(persona)
+        const correo = avisoSinLectura(persona.sucursales, diaReportado(persona.sucursales[0], now), ligas)
+        return mandarCorreo(persona.email, correo, ligas.baja, llaveDe(persona))
+      }
+
+      // Ninguna de las dos truena: lo de una persona no detiene a las demás.
+      const leer = async (persona: Destinatario): Promise<CorreoArmado | null | undefined> => {
+        try {
+          // Sólo lee: un corte de conexión se reintenta aquí mismo.
+          return await retry(() => armar(persona), {
+            retries: 2,
+            initialDelay: 1500,
+            shouldRetry: shouldRetryDbConnectionError,
+            context: 'nightly-sales-summary.armar',
+          })
+        } catch (error) {
+          logger.error('📧 [RESUMEN] No se pudieron leer las ventas de una persona', { staffId: persona.staffId, error })
+          return undefined
+        }
+      }
+      /** `null`: a esa dirección nunca se le puede entregar. No es una falla, y el transporte ya dejó su aviso. */
+      const mandar = async ({ staffId, email }: Destinatario, enviar: CorreoArmado['enviar']): Promise<boolean | null> => {
+        let salio: boolean | null = false
+        let error: unknown
+        try {
+          salio = (await enviar()) || (isUndeliverableEmail(email) ? null : false)
+        } catch (e) {
+          error = e
+        }
+        if (salio) emailsSent++
+        else if (salio === false) logger.error('📧 [RESUMEN] No salió el correo de una persona', { staffId, error })
+        // Rate limit: 500ms between emails (Resend's 2/sec)
+        await esperar(500)
+        return salio
+      }
+      const anotar = ({ sucursales }: Destinatario) => sucursales.forEach(s => enviadas.add(s.id))
+
+      const fallas: { persona: Destinatario; correo?: CorreoArmado }[] = []
+      for (const persona of personas) {
+        const correo = await leer(persona)
+        if (correo === null) continue
+        if (correo && !correo.aMedias) {
+          const salio = await mandar(persona, correo.enviar)
+          if (salio) anotar(persona)
+          if (salio !== false) continue
+        }
+        fallas.push({ persona, correo })
+      }
+
+      const hayQueReleer = ({ correo }: (typeof fallas)[number]) => !correo || correo.aMedias
+      if (fallas.some(hayQueReleer)) await esperar(ESPERA_ANTES_DE_RELEER_MS)
+
+      // Una vuelta más. Si lo que falló fue el envío, sale el mismo correo: con otro, su llave lo rechazaría.
+      for (const falla of fallas) {
+        const { persona } = falla
+        const releido = hayQueReleer(falla) ? await leer(persona) : falla.correo
+        if (releido === null) continue
+        // Si ahora no se pudo leer nada, sale lo que se leyó a medias. Va con sus ventas y dice cuáles faltan: no es un error.
+        const correo = releido ?? falla.correo
+        const salio = await mandar(persona, correo?.enviar ?? (() => mandarAviso(persona)))
+        if (correo && salio) anotar(persona)
+        else if (salio !== null) errors++
       }
 
       const duration = ((Date.now() - startTime) / 1000).toFixed(2)
 
+      const venuesProcessed = enviadas.size
       logger.info('Nightly sales summary job completed', {
         venuesProcessed,
         emailsSent,
@@ -443,6 +347,138 @@ export class NightlySalesSummaryJob {
 // ============================================================
 // Helper Functions
 // ============================================================
+
+type DatosDelResumen = { data: VenueSalesSummaryData; weeklyChange: number }
+
+/** Las cifras del correo de UNA sucursal. */
+export async function datosDelResumen(venue: SucursalDelPanel, now: Date): Promise<DatosDelResumen> {
+  // D17: the reported day, the day before and the same day last week, as calendar days in the VENUE's zone
+  // (never the process's: production runs in UTC). An unknown or broken zone falls back to Mexico City.
+  const timezone = zonaValida(venue.timezone)
+  const { reportDay, previousDay, sameDayLastWeek, reportDate } = nightlyReportWindows(now, timezone, NIGHTLY_REPORT_DAY)
+
+  // Get sales summary for the reported day
+  const todaySummary = await getSalesSummary(venue.id, {
+    startDate: reportDay.start.toISOString(),
+    endDate: reportDay.end.toISOString(),
+    groupBy: 'paymentMethod',
+    timezone,
+  })
+
+  // Get the day before for comparison
+  const yesterdaySummary = await getSalesSummary(venue.id, {
+    startDate: previousDay.start.toISOString(),
+    endDate: previousDay.end.toISOString(),
+    timezone,
+  })
+
+  // Get last week's same day for comparison
+  const lastWeekSummary = await getSalesSummary(venue.id, {
+    startDate: sameDayLastWeek.start.toISOString(),
+    endDate: sameDayLastWeek.end.toISOString(),
+    timezone,
+  })
+
+  // Get category breakdown (D21: adds up to the headline net sales)
+  const categoryBreakdown = reconcileCategoryBreakdown(
+    await getCategoryBreakdown(venue.id, reportDay.start, reportDay.end),
+    todaySummary.summary.netSales ?? 0,
+    todaySummary.summary.refunds,
+    venue.id,
+    todaySummary.summary.serviceCosts ?? 0,
+  )
+
+  // Get order sources breakdown
+  const orderSources = await getOrderSourcesBreakdown(venue.id, reportDay.start, reportDay.end)
+
+  // Prepare email data
+  const lwSummary = lastWeekSummary.summary
+  const summaryData: VenueSalesSummaryData = {
+    venueId: venue.id,
+    venueName: venue.name,
+    venueTimezone: timezone,
+    venueCurrency: venue.currency || 'MXN',
+    reportDate,
+    // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m. del día siguiente» junto a la fecha, como la
+    // leyenda del panel (hz:117e7d39:D6).
+    businessHoursStart: horaDelReloj(HORA_DE_CORTE, '00'),
+    businessHoursEnd: `${horaDelReloj((HORA_DE_CORTE + 23) % 24, '59')} del día siguiente`,
+    dashboardUrl: `${FRONTEND_URL}/venues/${venue.slug}`,
+    // Nightly job never passes paymentMethod, so order-derived metrics
+    // (grossSales/items/etc.) are guaranteed non-null at runtime —
+    // coerce with `?? 0` to satisfy the email service's strict `number` shape.
+    metrics: {
+      ...todaySummary.summary,
+      grossSales: todaySummary.summary.grossSales ?? 0,
+      orderCount: todaySummary.summary.orderCount ?? undefined,
+      items: todaySummary.summary.items ?? 0,
+      serviceCosts: todaySummary.summary.serviceCosts ?? 0,
+      discounts: todaySummary.summary.discounts ?? 0,
+      netSales: todaySummary.summary.netSales ?? 0,
+      deferredSales: todaySummary.summary.deferredSales ?? 0,
+      taxes: todaySummary.summary.taxes ?? 0,
+      // D6 · «Sin cobrar» (aditivos): el correo los pinta sólo si hay cuentas abiertas.
+      unpaidSales: todaySummary.summary.unpaidSales ?? 0,
+      unpaidOrders: todaySummary.summary.unpaidOrders ?? 0,
+    },
+    previousPeriod: {
+      netSales: yesterdaySummary.summary.netSales ?? 0,
+      avgOrder: yesterdaySummary.summary.orderCount ? (yesterdaySummary.summary.netSales ?? 0) / yesterdaySummary.summary.orderCount : 0,
+      transactionCount: yesterdaySummary.summary.transactionCount,
+    },
+    lastWeekMetrics: {
+      grossSales: lwSummary.grossSales ?? 0,
+      items: lwSummary.items ?? 0,
+      serviceCosts: lwSummary.serviceCosts ?? 0,
+      discounts: lwSummary.discounts ?? 0,
+      refunds: lwSummary.refunds,
+      netSales: lwSummary.netSales ?? 0,
+      taxes: lwSummary.taxes ?? 0,
+      tips: lwSummary.tips,
+      totalCollected: lwSummary.totalCollected,
+      platformFees: lwSummary.platformFees,
+      transactionCount: lwSummary.transactionCount,
+      orderCount: lwSummary.orderCount,
+    },
+    categoryBreakdown,
+    orderSources,
+    ...(todaySummary.legacyUnavailable || yesterdaySummary.legacyUnavailable || lastWeekSummary.legacyUnavailable
+      ? { legacyUnavailable: true as const }
+      : {}),
+  }
+
+  // Calculate weekly comparison — coerce nullable netSales to 0 because
+  // the nightly job never filters (so these are always present at runtime).
+  const todayNetSales = todaySummary.summary.netSales ?? 0
+  const lastWeekNetSales = lastWeekSummary.summary.netSales ?? 0
+  const weeklyNetSalesChange = lastWeekNetSales > 0 ? ((todayNetSales - lastWeekNetSales) / lastWeekNetSales) * 100 : 0
+
+  return { data: summaryData, weeklyChange: weeklyNetSalesChange }
+}
+
+/** El día que se reporta, 'AAAA-MM-DD'. */
+function diaReportado({ timezone }: SucursalDelPanel, now: Date): string {
+  const zona = zonaValida(timezone)
+  return diaDeNegocioDe(nightlyReportWindows(now, zona, NIGHTLY_REPORT_DAY).reportDate, zona)
+}
+
+/** La baja y las preferencias van con su primera sucursal; la baja vale para todas. */
+function ligasDe({ staffId, sucursales, esDuenoDeTodas }: Destinatario) {
+  const [{ id: venueId, slug, organizationId }] = sucursales
+  const deUnNegocio = sucursales.every(s => s.organizationId === organizationId)
+  // Los paneles de varios negocios sólo abren a su dueño; a los demás, «/» los lleva a su sucursal.
+  const deVarias = !esDuenoDeTodas ? '/' : deUnNegocio ? `/organizations/${organizationId}` : '/my-businesses'
+  const panel = sucursales.length === 1 ? `/venues/${slug}` : deVarias
+  const token = signUnsubscribeToken({ staffId, venueId, category: 'SALES' })
+  return {
+    panel: `${FRONTEND_URL}${panel}`,
+    baja: `${BASE_URL || 'http://localhost:3000'}/api/v1/public/unsubscribe?token=${token}`,
+    preferencias: `${FRONTEND_URL}/venues/${slug}/notifications/preferences`,
+  }
+}
+
+const mandarCorreo = (to: string, correo: { subject: string; html: string; text: string }, baja: string, idempotencyKey?: string) =>
+  emailService.sendEmail({ to, ...correo, headers: encabezadosDeBaja({ url: baja }), idempotencyKey, logSeguro: true })
 
 /** «4:00 a. m.» de una hora 0-23 del reloj del negocio, como la escribe el correo. */
 const horaDelReloj = (hora: number, minutos: string) => `${hora % 12 || 12}:${minutos} ${hora < 12 ? 'a. m.' : 'p. m.'}`

@@ -67,3 +67,28 @@ it('🔴 «Pedido promedio» divide entre ventas, no entre cobros, también cont
   const recuadro = html.slice(html.indexOf('Pedido promedio'))
   expect(recuadro.slice(0, 900)).toContain('+25.0%')
 })
+
+it('en un teléfono las dos cifras de arriba no se cortan: bloques que caben uno debajo del otro, no celdas (hz:fefe1a4f:D11)', async () => {
+  sendSpy.mockClear()
+  await emailService.sendSalesSummaryEmail('duena@example.com', {
+    venueId: 'venue-full',
+    venueName: 'Avoqado Full',
+    venueTimezone: 'America/Mexico_City',
+    venueCurrency: 'MXN',
+    reportDate: new Date('2026-10-27T17:59:59.999Z'),
+    businessHoursStart: '',
+    businessHoursEnd: '',
+    dashboardUrl: 'https://dashboard.avoqado.io/venues/avoqado-full',
+    metrics: { ...METRICAS, netSales: 128345.5, orderCount: 1 },
+    categoryBreakdown: [],
+    orderSources: [],
+  })
+  const { html } = sendSpy.mock.calls[0][0] as { html: string }
+  const recuadro = html.slice(html.indexOf('Key Metrics Box'), html.indexOf('Sales Section'))
+  expect(recuadro.match(/\$128,345\.50/g)).toHaveLength(2)
+  expect(recuadro).not.toContain('<td')
+  // 270 px: lo que queda dentro del recuadro en una pantalla de 320.
+  expect(recuadro.match(/display: inline-block; width: 50%; min-width: 270px;/g)).toHaveLength(2)
+  // Un espacio entre los dos bloques los separaría también en la computadora.
+  expect(recuadro).toContain('</div><div style="display: inline-block')
+})

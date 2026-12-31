@@ -1718,6 +1718,10 @@
         "reports:read"
       ]
     },
+    "dashboard/reportes/correo-de-ventas-de-cada-manana": {
+      "sha256": "f5f7d211a4354af875e4a7666a68f0fd50d62c71c4a8c77b3e5010be576caf25",
+      "requiredPermissions": []
+    },
     "dashboard/reportes/dia-de-negocio": {
       "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
       "requiredPermissions": [

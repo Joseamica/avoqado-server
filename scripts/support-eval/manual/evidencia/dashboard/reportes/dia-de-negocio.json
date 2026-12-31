@@ -157,13 +157,13 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/jobs/nightly-sales-summary.job.ts",
-      "linea": 460,
+      "linea": 504,
       "cita": "const hoy = hoyDeNegocio(tz, now)"
     },
     {
       "paso": 5,
       "archivo": "avoqado-server/src/jobs/nightly-sales-summary.job.ts",
-      "linea": 272,
+      "linea": 358,
       "cita": "const { reportDay, previousDay, sameDayLastWeek, reportDate } = nightlyReportWindows(now, timezone, NIGHTLY_REPORT_DAY)"
     },
     {
