@@ -1,5 +1,5 @@
 import prisma from '../../utils/prismaClient'
-import { NotFoundError } from '../../errors/AppError'
+import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { generateDigitalReceipt } from '../tpv/digitalReceipt.tpv.service'
 import { mapDigitalReceiptResponse, resolveAutofacturaAvailable } from '../tpv/payment.tpv.service'
 
@@ -33,12 +33,15 @@ export interface ReceiptForPayment {
 export async function getReceiptForPayment(venueId: string, paymentId: string): Promise<ReceiptForPayment> {
   const payment = await prisma.payment.findFirst({
     where: { id: paymentId, venueId },
-    select: { id: true, orderId: true },
+    select: { id: true, orderId: true, status: true },
   })
 
   if (!payment) {
     throw new NotFoundError(`Payment con ID ${paymentId} no encontrado`)
   }
+  // Aquí y no en `generateDigitalReceipt`: ése también corre al registrar el cobro y en su efecto, que se quedaría reintentando
+  // (hz:2949dded:D4). La terminal reimprime sin QR.
+  if (payment.status === 'FAILED') throw new BadRequestError('Este pago no se completó, así que no tiene ticket.')
 
   // 🔴 Se DELEGA siempre, nunca se busca el recibo por cuenta propia: `generateDigitalReceipt`
   // serializa con `FOR UPDATE` y, cuando hay duplicados históricos, se queda con el MÁS ANTIGUO.

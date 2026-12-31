@@ -1505,7 +1505,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "faaafaeecc887b999e61f787a701a4a178a4dd2c570353ff050ff57e3d9f7a3a",
+      "sha256": "2787f36b6933f241d8c4a95428c6ba085d8fca6b6126fc5dc4057dd1ff3bdc0d",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1642,7 +1642,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "852fb03037f98f5dd38a9353482631bcc517eaee6cdcffd296d714c344e40c4d",
+      "sha256": "c4b606a5dcef0d14c70258f14c2e1a356173433553ede4d6d5759e4ed4dd5ba1",
       "requiredPermissions": [
         "payments:refund"
       ]

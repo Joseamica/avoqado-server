@@ -837,7 +837,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'payments_by_device',
-    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
+    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A failed payment or refund is included in `count` but adds no money. A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
     {
       venueId: z.string().describe('Venue whose payments to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -862,8 +862,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                     WHEN p."status"::text IN ('PENDING', 'PROCESSING') THEN 'pending'
                     ELSE 'other' END AS "tab",
                COUNT(*)::int AS "count",
-               COALESCE(SUM(p."amount"), 0) AS "amount",
-               COALESCE(SUM(p."tipAmount"), 0) AS "tips"
+               -- Lo que falló se cuenta, pero no suma ni resta: no se completó (hz:2949dded:D4; igual en paymentCardsForTab del DASHBOARD).
+               COALESCE(SUM(p."amount") FILTER (WHERE p."status"::text <> 'FAILED'), 0) AS "amount",
+               COALESCE(SUM(p."tipAmount") FILTER (WHERE p."status"::text <> 'FAILED'), 0) AS "tips"
         FROM "Payment" p
         LEFT JOIN "Terminal" t ON t."venueId" = p."venueId" AND t."deviceUid" = p."createdByDeviceUid"
         WHERE ${paymentsSqlScope(venueId, { startDate: start.toISOString(), endDate: end.toISOString() })}
@@ -900,7 +901,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         const f = porAparato.get(r.deviceId) ?? vacia()
         const amount = Number(r.amount) || 0
         const tips = Number(r.tips) || 0
-        f.all = sumar(f.all, r.count, amount, tips) // «Todos» lo cuenta todo, como la pestaña (FAILED incluido)
+        f.all = sumar(f.all, r.count, amount, tips) // «Todos» lo cuenta todo, como la pestaña (lo FAILED, sin importe)
         if (r.tab !== 'other') f[r.tab as keyof PorPestana] = sumar(f[r.tab as keyof PorPestana], r.count, amount, tips)
         porAparato.set(r.deviceId, f)
       }
