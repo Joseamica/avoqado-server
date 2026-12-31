@@ -29,6 +29,7 @@ export const EMISOR_SEGURO_SELECT = {
   globalPeriodicity: true,
   invoiceCashSales: true,
   includeOffTerminalSalesInGlobal: true,
+  globalDelNegocio: true,
   autofacturaSinComercio: true,
   includeCashInAccounting: true,
   isnRate: true,
@@ -41,9 +42,16 @@ export type EmisorSeguro = Prisma.FiscalEmisorGetPayload<{ select: typeof EMISOR
 
 /**
  * Campos de `FiscalEmisor` que nunca salen en una respuesta: los dos secretos cifrados y los datos internos del webhook
- * del PAC (que `listEmisores` nunca listó y el dashboard no lee).
+ * del PAC (que `listEmisores` nunca listó y el dashboard no lee). `globalDesde` es interno: el panel lee el motivo de cada periodo.
  */
-export const EMISOR_CAMPOS_PRIVADOS = ['providerKeyEnc', 'webhookSecretEnc', 'webhookId', 'webhookUrl', 'webhookConfiguredAt'] as const
+export const EMISOR_CAMPOS_PRIVADOS = [
+  'providerKeyEnc',
+  'webhookSecretEnc',
+  'webhookId',
+  'webhookUrl',
+  'webhookConfiguredAt',
+  'globalDesde',
+] as const
 
 /**
  * La fila del emisor recortada a `EMISOR_SEGURO_SELECT`, para mandarla al cliente. Copia sólo los campos de la lista que

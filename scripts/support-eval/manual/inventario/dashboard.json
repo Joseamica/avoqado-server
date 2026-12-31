@@ -3627,7 +3627,7 @@
       "nombre": "Generar factura global ahora",
       "origen": "src/pages/Cfdi/CfdiConfiguracion.tsx:169",
       "quienLaVe": "Quien entra (cfdi:configure) con plan CFDI (src/pages/Cfdi/CfdiConfiguracion.tsx:86).",
-      "paginas": []
+      "paginas": ["dashboard/facturas/factura-global-de-lo-que-nadie-facturo"]
     },
     {
       "id": "accion:ruta:venue/cfdi/configuracion/poner-logo",

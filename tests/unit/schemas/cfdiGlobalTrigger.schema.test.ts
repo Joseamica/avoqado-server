@@ -1,7 +1,12 @@
 // tests/unit/schemas/cfdiGlobalTrigger.schema.test.ts
 // C1 (Tarea 8, C1-P16 = B): el disparo de la factura global acepta `desde` opcional = el inicio (ISO) de un periodo reciente; sin cuerpo
 // sigue valiendo (el último periodo cerrado, como siempre). Qué periodo es «reciente» lo decide el servicio; aquí sólo la forma.
-import { listGlobalExcluidasSchema, triggerGlobalCfdiSchema, upsertEmisorSchema } from '../../../src/schemas/dashboard/cfdi.schema'
+import {
+  listGlobalExcluidasSchema,
+  triggerGlobalCfdiSchema,
+  upsertEmisorSchema,
+  upsertMerchantConfigSchema,
+} from '../../../src/schemas/dashboard/cfdi.schema'
 
 const parse = (body: unknown) => triggerGlobalCfdiSchema.safeParse({ body })
 
@@ -67,6 +72,30 @@ describe('upsertEmisorSchema — `autofacturaSinComercio` opcional', () => {
     expect(r.success).toBe(true)
     expect(r.success && 'autofacturaSinComercio' in r.data.body).toBe(false)
   })
+})
+
+// hz:9d7aece9:D3: la factura global del negocio, en el RFC y en la casilla del comercio.
+describe('`globalDelNegocio` opcional en los dos guardados', () => {
+  const casos = [
+    ['el RFC', upsertEmisorSchema, { rfc: 'EKU9003173C9', legalName: 'Empresa', regimenFiscal: '601', lugarExpedicion: '64000' }],
+    ['el comercio', upsertMerchantConfigSchema, { merchantAccountId: 'ma1', fiscalEmisorId: 'e1', facturacionEnabled: true }],
+  ] as const
+  it.each(casos)('🔴 %s: llega tal cual, y lo que no es sí/no no pasa, en español', (_n, esquema, base) => {
+    for (const v of [true, false]) {
+      const r = esquema.safeParse({ body: { ...base, globalDelNegocio: v } })
+      expect(r.success && r.data.body.globalDelNegocio).toBe(v)
+    }
+    const mal = esquema.safeParse({ body: { ...base, globalDelNegocio: 'sí' } })
+    expect(!mal.success && mal.error.issues[0].message).toMatch(/sí o no/)
+  })
+  it.each(casos)(
+    '%s: sin él (un panel de antes) también vale; el alta de un comercio puede no decir si entra a la global',
+    (_n, esquema, base) => {
+      const r = esquema.safeParse({ body: base })
+      expect(r.success && 'globalDelNegocio' in r.data.body).toBe(false)
+      expect(r.success).toBe(true)
+    },
+  )
 })
 
 // C1 (Tarea 11): la complementaria se pide por el id de su principal (ruta) y sin cuerpo.
