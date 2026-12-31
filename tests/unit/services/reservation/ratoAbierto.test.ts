@@ -1,4 +1,13 @@
-import { nocheDelDia, otroDia, ratoAbierto, ratosDelDia } from '@/services/reservation/ratoAbierto'
+import {
+  exigirNochesSinEncimar,
+  horarioDelDia,
+  laSacaUnaFecha,
+  nocheDelDia,
+  otroDia,
+  ratoAbierto,
+  ratosDelDia,
+  soloLaSemana,
+} from '@/services/reservation/ratoAbierto'
 
 /** hz:dfe25992:D33: un turno que cierra «antes» de abrir cierra al día siguiente, y es del día en que abre. */
 const TZ = 'America/Mexico_City'
@@ -83,5 +92,59 @@ describe('nocheDelDia: los ratos que pueden cubrir una hora', () => {
     expect(nocheDelDia(viernes, new Date('2026-12-26T07:00:00.000Z'), TZ).map(iso)).toEqual([
       ['2026-12-26T00:00:00.000Z', '2026-12-26T08:00:00.000Z'],
     ])
+  })
+})
+
+/** hz:nube0000:na2e9b25: el horario de una sola fecha le gana al de su día. */
+describe('una fecha con su propio horario', () => {
+  const abre = (...ranges: string[][]) => ({ enabled: true, ranges: ranges.map(([open, close]) => ({ open, close })) })
+  const bar = (fechas?: Record<string, unknown>) =>
+    semana({ friday: abre(['18:00', '02:00']), saturday: abre(['18:00', '02:00']), ...(fechas && { fechas }) })
+  const VIERNES = '2027-01-01'
+  const SABADO = '2027-01-02'
+  const en = (fecha: string, hora: string) => new Date(`${fecha}T${hora}:00.000-06:00`)
+  const clase = (hours: any, fecha: string, de: string, a: string) => laSacaUnaFecha(hours, en(fecha, de), en(fecha, a), TZ)
+
+  it('cierra ese viernes y no el siguiente; la semana sale sin las fechas', () => {
+    const hours = bar({ [VIERNES]: CERRADO })
+    expect(ratosDelDia(hours, VIERNES, TZ)).toEqual([])
+    expect(ratosDelDia(hours, '2027-01-08', TZ)).toHaveLength(1)
+    expect(horarioDelDia(hours, VIERNES)).toEqual(CERRADO)
+    expect(soloLaSemana(hours)).toEqual(bar())
+  })
+
+  it('abre un domingo que la semana tiene cerrado', () => {
+    expect(ratosDelDia(bar({ '2027-01-03': abre(['10:00', '14:00']) }), '2027-01-03', TZ).map(iso)).toEqual([
+      ['2027-01-03T16:00:00.000Z', '2027-01-03T20:00:00.000Z'],
+    ])
+  })
+
+  it('una clase sólo la saca una fecha; el horario de la semana nunca', () => {
+    expect(clase(bar(), VIERNES, '06:00', '07:00')).toBe(false)
+    expect(clase(bar({ [SABADO]: CERRADO }), VIERNES, '06:00', '07:00')).toBe(false)
+    expect(clase(bar({ [VIERNES]: CERRADO }), VIERNES, '19:00', '20:00')).toBe(true)
+    expect(clase(bar({ [VIERNES]: abre(['18:00', '22:00']) }), VIERNES, '19:00', '20:00')).toBe(false)
+    expect(clase(bar({ [VIERNES]: abre(['18:00', '22:00']) }), VIERNES, '21:30', '22:30')).toBe(true)
+  })
+
+  it('la madrugada es de la noche que se cerró; desde las 4:00 ya es del día siguiente', () => {
+    const cerrado = bar({ [VIERNES]: CERRADO })
+    expect(clase(cerrado, SABADO, '01:00', '02:00')).toBe(true)
+    expect(clase(cerrado, SABADO, '03:59', '04:30')).toBe(true)
+    expect(clase(cerrado, SABADO, '04:00', '05:00')).toBe(false)
+    // Un after que cierra a las 6:00: la clase de las 5:00 sigue siendo de esa noche.
+    const after = semana({ friday: abre(['22:00', '06:00']), fechas: { [VIERNES]: CERRADO } })
+    expect(clase(after, SABADO, '05:00', '05:45')).toBe(true)
+  })
+
+  it('no deja encimar dos noches: con su víspera, con el día siguiente ni con ella misma', () => {
+    const noDeja = (fechas: Record<string, unknown>, fecha: string) => () => exigirNochesSinEncimar(bar(fechas), [fecha])
+    expect(noDeja({ [VIERNES]: abre(['20:00', '19:00']) }, VIERNES)).toThrow(
+      'El horario del viernes 1 de enero cierra a las 19:00 del sábado 2 de enero y se encima con el turno del sábado 2 de enero de las 18:00',
+    )
+    expect(noDeja({ [SABADO]: abre(['01:00', '05:00']) }, SABADO)).toThrow('El horario del viernes 1 de enero cierra a las 02:00')
+    expect(noDeja({ [VIERNES]: abre(['18:00', '02:00'], ['23:00', '23:30']) }, VIERNES)).toThrow('se encima con el turno del viernes')
+    expect(noDeja({ [VIERNES]: abre(['20:00', '04:00']) }, VIERNES)).not.toThrow()
+    expect(noDeja({ [VIERNES]: CERRADO }, VIERNES)).not.toThrow()
   })
 })

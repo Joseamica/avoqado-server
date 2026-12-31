@@ -3,7 +3,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
-import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
+import { horarioDelDia, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
 const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
@@ -150,7 +150,7 @@ function normalizedIntervals(intervals: Rato[]): Rato[] {
 
 function scheduleDayIntervals(schedule: OperatingHours, localDate: string, timezone: string): Rato[] | null {
   if (!schedule || typeof schedule !== 'object') return null
-  const day = (schedule as unknown as Record<string, unknown>)[diaDeLaSemana(localDate)]
+  const day = horarioDelDia(schedule, localDate) as unknown // la semana propia de una persona no trae `fechas`; la del negocio, sí
   if (!day || typeof day !== 'object') return null
   const candidate = day as { enabled?: unknown; ranges?: unknown }
   if (typeof candidate.enabled !== 'boolean' || !Array.isArray(candidate.ranges)) return null

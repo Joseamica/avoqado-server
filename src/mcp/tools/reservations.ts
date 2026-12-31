@@ -45,6 +45,7 @@ import {
   prendeCobroEnLinea,
   updateReservationSettings,
   exigirCuentaParaAprobar,
+  type ReservationConfig,
 } from '@/services/dashboard/reservationSettings.service'
 import {
   abrirCuentaDelAnticipo,
@@ -85,7 +86,14 @@ import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/staffSchedule.service'
 import { getProductStaff, replaceProductStaff, profesionistasActivos } from '@/services/dashboard/productStaff.service'
-import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
+import {
+  dayScheduleSchema,
+  localDateStringSchema,
+  staffScheduleExceptionSchema,
+  weeklyScheduleSchema,
+} from '@/schemas/dashboard/reservation.schema'
+import { avisoDeFuera, fechasDe, ponerFechasEspeciales, verFechasEspeciales } from '@/services/reservation/fechasEspeciales.service'
+import { enLetra, soloLaSemana } from '@/services/reservation/ratoAbierto'
 import AppError, { NotFoundError } from '@/errors/AppError'
 import { cambiarLugarEnLaClase } from '@/services/reservation/cambiarLugar.service'
 import { huellaDelCambio, horaDeLaHuella, lugaresDelMapa } from '@/services/reservation/classBooking.service'
@@ -164,6 +172,12 @@ export function describeNoShowUndo(plan: UndoNoShowPlan, done = false, detalle?:
   for (const p of plan.pending) lines.push(`Queda pendiente para una persona: ${PENDING_TEXT[p] ?? p}.`)
   return lines
 }
+
+/** Lo que se enseña de los ajustes: la semana como siempre, y aparte las fechas con su propio horario. */
+const paraEnsenar = (settings: ReservationConfig) => ({
+  settings: { ...settings, operatingHours: soloLaSemana(settings.operatingHours) },
+  specialDates: fechasDe(settings.operatingHours),
+})
 
 // Human labels for the configure_reservations preview, so the operator can verify
 // each change (current → new) in plain Spanish BEFORE confirming — and catch a
@@ -1712,8 +1726,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('reservations:read', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const settings = await getReservationSettings(venueId)
-      return text({ venueId, settings })
+      return text({ venueId, ...paraEnsenar(await getReservationSettings(venueId)) })
     },
   )
 
@@ -1967,8 +1980,82 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { fields: Object.keys(update) },
         })
-        const settings = await getReservationSettings(venueId) // return the fresh, full config
-        return text({ ok: true, changed: Object.keys(update), settings })
+        return text({ ok: true, changed: Object.keys(update), ...paraEnsenar(await getReservationSettings(venueId)) }) // fresh, full config
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
+    'reservation_special_dates',
+    'Read the dates that have their own booking hours in a venue you can access (closed for a holiday, a Sunday that opens, an early closing), from today on. They override the weekly operatingHours of reservation_settings for that date only. A closing time earlier than the opening ends the next day. Requires reservations:read and the RESERVATIONS feature.',
+    { venueId: z.string().describe('Venue whose special dates to read (must be in your scope)') },
+    async ({ venueId }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('reservations:read', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      return text({ venueId, ...(await verFechasEspeciales(venueId)) })
+    },
+  )
+
+  server.tool(
+    'set_reservation_special_dates',
+    'Close one date (or a range of dates) for online bookings, give it its own hours, or remove that and go back to the weekly schedule. Use it for holidays, vacations or a one-off change; for a permanent change use configure_reservations. It never cancels or moves existing bookings: it returns how many are left outside the new hours so the operator can contact them. By DEFAULT this only PREVIEWS; call again with confirm:true to save. This WRITES — requires reservations:configure and the RESERVATIONS feature.',
+    {
+      venueId: z.string().describe('Venue to configure (must be in your scope)'),
+      from: localDateStringSchema.describe('First date, YYYY-MM-DD, venue-local; today or later'),
+      to: localDateStringSchema.optional().describe('Last date (inclusive). Omit for a single date. Max 92 days per call'),
+      action: z
+        .enum(['CLOSE', 'HOURS', 'REMOVE'])
+        .describe('CLOSE = closed on those dates; HOURS = open with the given ranges; REMOVE = back to the weekly schedule'),
+      ranges: dayScheduleSchema.shape.ranges
+        .optional()
+        .describe('Only for HOURS: up to 3 {open, close} in HH:MM. A close earlier than its open ends the next day'),
+      confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
+    },
+    async ({ venueId, from, to, action, ranges, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('reservations:configure', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      if (action !== 'HOURS' && ranges?.length) return text({ ok: false, error: 'Los horarios sólo van con la acción HOURS.' })
+
+      const horario = action === 'REMOVE' ? null : { enabled: action === 'HOURS', ranges: ranges ?? [] }
+      const pedido = { venueId, from, to, horario, staffId: scope.staffId }
+      try {
+        if (!confirm) {
+          const { outside } = await ponerFechasEspeciales({ ...pedido, soloVer: true })
+          const cuando = to && to !== from ? `Del ${enLetra(from)} al ${enLetra(to)}` : `El ${enLetra(from)}`
+          const que =
+            action === 'CLOSE'
+              ? 'cierras: nadie puede reservar en línea'
+              : action === 'REMOVE'
+                ? 'vuelves a tu horario de la semana'
+                : `recibes reservas en línea de ${horario!.ranges.map(r => `${r.open} a ${r.close}`).join(' y de ')}`
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            reservationsOutside: outside.total,
+            message: [
+              `${cuando} ${que}.`,
+              avisoDeFuera(outside.total, from, to),
+              'Confirma con el operador; luego vuelve a llamar con confirm:true.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          })
+        }
+        const hecho = await ponerFechasEspeciales(pedido)
+        await auditMcpWrite(scope, {
+          action: horario ? 'RESERVATION_SPECIAL_DATES_SET' : 'RESERVATION_SPECIAL_DATES_REMOVED',
+          entity: 'ReservationDateOverride',
+          entityId: venueId,
+          venueId,
+          data: { from, to: to ?? from, action, ranges },
+        })
+        return text({ ok: true, ...hecho })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
