@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 browserTested: 2026-12-31
 sourceRepo: avoqado-web-dashboard
-sourceRef: f32236ff8d2cb2c7a7f3ff09d7103e60662c3029
+sourceRef: f86f08ec3110d2396483c347cb559db22a6724b0
 keywords:
   - mi cliente no se puede facturar solo
   - el qr no deja facturar
@@ -48,7 +48,7 @@ Es para negocios con un solo RFC. El interruptor vale para lo cobrado sólo sin 
 - Si el cliente no ve *Facturar mi cuenta*, revisa tu RFC en *Emisores*. Si aparece el botón *Conectar al PAC*, tócalo primero. Luego, si no dice *CSD activo* (dice *Sin CSD* o *CSD vencido*) o la fecha de *Vence* ya pasó, toca *Subir CSD* y sube tu CSD vigente.
 - Una cuenta pagada, toda o en parte, con el depósito que la clienta pagó en línea al reservar («Pagado en línea») no ofrece *Facturar mi cuenta*: esa venta todavía no se factura en Avoqado.
 - Una cuenta que se abrió en un mes anterior ya no se puede facturar con el QR, aunque se haya cobrado este mes: sólo se facturan las cuentas abiertas en el mes en curso. Si la cuenta se abrió sin internet, cuenta el día en que llegó a Avoqado al volver la conexión.
-- ¿Pusiste una terminal nueva? Si cobra con una cuenta que nadie ha agregado en *Comercios*, no tienes que hacer nada: sale con *Igual que tu negocio*. Si dice *Falta elegir su RFC*, tienes varios RFC: agrégala en *Agregar comercio*, elige el suyo y prende su *Autofactura* si quieres el QR.
+- ¿Pusiste una terminal nueva? Si cobra con una cuenta que nadie ha agregado en *Comercios*, no tienes que hacer nada: sale con *Igual que tu negocio*. Si dice *Falta elegir su RFC*, tienes varios RFC: agrégala en *Agregar comercio*, elige el suyo y prende su *Autofactura* si quieres el QR. Las cuentas que ya no usas siguen en la lista por sus ventas pasadas, con *(ya no se usa aquí)*.
 - ¿Una sola terminal no ofrece el QR, o no quieres que lo ofrezca? En *Comercios*, si dice *Configuración propia*, cambia su *Autofactura*; si dice *Igual que tu negocio*, agrégala primero en *Agregar comercio*. Sólo cambia esa, y sólo en esta sucursal.
 - Para que un comercio deje de tener lo suyo, toca *Volver a igual que tu negocio* y confirma. Ojo: sus ventas dejan de entrar a la factura global de Avoqado, también las ya cobradas sin factura.
 - Si el interruptor sale gris, tu negocio tiene varios RFC: lo cobrado sin terminal no se puede facturar con el QR, porque no se sabe a cuál RFC pertenece.

@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f32236ff8d2cb2c7a7f3ff09d7103e60662c3029",
-  "version": "rama feat/factura-por-negocio (hz:9d7aece9:D2; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en b22773f923",
+  "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0",
+  "version": "rama feat/factura-por-negocio (hz:9d7aece9:D2; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en c81d7b8c42",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 544,
+      "linea": 549,
       "cita": "<h2 className=\"text-lg font-semibold\">{t('emisores.title')}</h2>"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 595,
+      "linea": 600,
       "cita": "{t('emisores.edit')}"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 440,
+      "linea": 441,
       "cita": "\"title\": \"La factura global de Avoqado está apagada para este RFC\","
     },
     {
@@ -203,7 +203,7 @@
     {
       "ruta": "Problema: sección Comercios de la misma página",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 639
+      "linea": 644
     },
     {
       "ruta": "Problema: texto Comercios",
@@ -213,7 +213,7 @@
     {
       "ruta": "Problema: casilla Autofactura de cada comercio",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 693
+      "linea": 698
     },
     {
       "ruta": "Problema: texto Autofactura",
@@ -233,7 +233,7 @@
     {
       "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 577
+      "linea": 582
     },
     {
       "ruta": "Antes y problema: texto CSD activo",
@@ -243,7 +243,7 @@
     {
       "ruta": "Problema: botón Subir CSD",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 613
+      "linea": 618
     },
     {
       "ruta": "Problema: texto Subir CSD",
@@ -253,12 +253,12 @@
     {
       "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 597
+      "linea": 602
     },
     {
       "ruta": "Problema: texto Conectar al PAC",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 608
+      "linea": 613
     },
     {
       "ruta": "Problema: texto Conectar al PAC (es)",
@@ -273,7 +273,7 @@
     {
       "ruta": "Problema: fecha Vence junto a la insignia",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 579
+      "linea": 584
     },
     {
       "ruta": "Problema: texto Vence (es)",
@@ -333,7 +333,7 @@
     {
       "ruta": "Problema: etiqueta de una terminal nueva en Comercios",
       "archivo": "src/pages/Cfdi/components/ComerciosSinLigar.tsx",
-      "linea": 35
+      "linea": 36
     },
     {
       "ruta": "Problema: texto Igual que tu negocio (es)",
@@ -348,27 +348,27 @@
     {
       "ruta": "Problema: botón Volver a igual que tu negocio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 396
+      "linea": 397
     },
     {
       "ruta": "Problema: con un solo RFC, un comercio sin agregar usa la configuración del negocio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 389
+      "linea": 390
     },
     {
       "ruta": "Antes y problema: etiqueta de un comercio agregado (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 395
+      "linea": 396
     },
     {
       "ruta": "Problema: Volver a igual que tu negocio, sólo con un RFC",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 735
+      "linea": 740
     },
     {
       "ruta": "Problema: al volver, sus ventas dejan de entrar a la global (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 402
+      "linea": 403
     },
     {
       "ruta": "Problema: Agregar comercio (es)",
@@ -379,6 +379,16 @@
       "ruta": "Problema: sólo cambia en esta sucursal",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
       "linea": 2572
+    },
+    {
+      "ruta": "Problema: una cuenta que ya no se usa lo dice (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 389
+    },
+    {
+      "ruta": "Problema: la que ya no se usa sale por sus ventas pasadas",
+      "archivo": "avoqado-server/src/services/fiscal/fiscalConfig.service.ts",
+      "linea": 301
     }
   ],
   "aparato": {
