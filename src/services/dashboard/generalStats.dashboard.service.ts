@@ -26,6 +26,7 @@ import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/gift
 import { sqlYaEsVenta } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
+import { encargosDelPeriodo } from './salesSummaryCobradoPorAdelantado'
 import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { HORA_DE_CORTE, diaDeNegocioDe } from '../../utils/diaDeNegocio'
@@ -566,7 +567,7 @@ export async function getBasicMetricsData(
   const compactResponse = filters.responseMode === 'aggregated-v1'
   const tz = venue.timezone || DEFAULT_TIMEZONE
 
-  const [paymentAggregateRows, reviewStatsRows, payments, reviews] = await Promise.all([
+  const [paymentAggregateRows, encargos, reviewStatsRows, payments, reviews] = await Promise.all([
     prisma.$queryRaw<
       Array<{ method: string; weekday: number; total: unknown; count: unknown; sales: unknown; tips: unknown; tipPercentageSum: unknown }>
     >`
@@ -587,7 +588,9 @@ export async function getBasicMetricsData(
         EXTRACT(DOW FROM ${localTs(tz, Prisma.raw(sqlHoraReal('p')))}${menosElCorte(diaDeNegocio)})::int AS "weekday",
         p."amount", p."tipAmount",
         -- hz:57ef22f9:D5: una venta pagada en varios cobros es UNA venta; se cuenta en el primero, para que sume entre renglones.
-        ROW_NUMBER() OVER (PARTITION BY p."orderId" ORDER BY ${Prisma.raw(sqlHoraReal('p'))}, p."id") = 1 AS "primeroDeSuVenta"
+        -- Un encargo no es venta por su cobro: se suma abajo, el día en que quedó pagado.
+        o."workOrderId" IS NULL
+          AND ROW_NUMBER() OVER (PARTITION BY p."orderId" ORDER BY ${Prisma.raw(sqlHoraReal('p'))}, p."id") = 1 AS "primeroDeSuVenta"
       FROM "Payment" p
       LEFT JOIN "Order" o ON o."id" = p."orderId"
       WHERE p."venueId" = ${venueId}
@@ -603,6 +606,7 @@ export async function getBasicMetricsData(
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
+    encargosDelPeriodo([venueId], tz, fromDate, toDate),
     prisma.$queryRaw<Array<{ total: unknown; fiveStar: unknown }>>`
       SELECT COUNT(*) AS "total", COUNT(*) FILTER (WHERE r."overallRating" = 5) AS "fiveStar"
       FROM "Review" r
@@ -632,6 +636,7 @@ export async function getBasicMetricsData(
     methodCounts[row.method] = (methodCounts[row.method] ?? 0) + count
     performanceByWeekday[row.weekday] += total
   }
+  summary.salesCount += encargos.get(venueId)!.numero
   summary.totalAmount = round2(summary.totalAmount)
   summary.totalTips = round2(summary.totalTips)
   summary.avgTipPercentage = summary.totalTransactions > 0 ? tipPercentageSum / summary.totalTransactions : 0

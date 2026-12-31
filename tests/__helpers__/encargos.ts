@@ -151,6 +151,38 @@ export async function cuentaDeEncargo(
   })
 }
 
+/** Cierra sin cobro, como Encargos: ajusta el contenido, la deja pagada y al final le pone la fecha (la base pone la de este instante). */
+export const cerrar = (id: string, cuando: Date, contenido: Prisma.OrderUncheckedUpdateInput = {}) =>
+  prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+    await tx.order.update({ where: { id }, data: { ...contenido, paymentStatus: 'PAID', status: 'COMPLETED' } })
+    await tx.order.update({ where: { id }, data: { createdAt: cuando } })
+  })
+
+/** Un movimiento suelto. Negativo y sin más: una devolución que no vuelve a deberse, como la de una venta ya pagada. */
+export const mover = (
+  { id: orderId, venueId }: { id: string; venueId: string },
+  amount: number,
+  createdAt: Date,
+  mas: Partial<Prisma.PaymentUncheckedCreateInput> = {},
+) =>
+  prisma.payment.create({
+    data: {
+      venueId,
+      orderId,
+      amount,
+      netAmount: amount,
+      feePercentage: 0,
+      feeAmount: 0,
+      method: 'CASH',
+      fundsFlow: 'CASH_DRAWER',
+      status: 'COMPLETED',
+      type: amount < 0 ? 'REFUND' : 'REGULAR',
+      createdAt,
+      ...mas,
+    },
+  })
+
 export function escenarioDeEncargos() {
   const venueIds: string[] = []
   const staffIds: string[] = []

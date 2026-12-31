@@ -17,7 +17,7 @@ import { ensureReservationPrepaymentTender } from '@/services/reservation/reserv
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
-import { alta, cuentaDeEncargo, escenarioDeEncargos } from '../../__helpers__/encargos'
+import { alta, cerrar, cuentaDeEncargo, escenarioDeEncargos, mover } from '../../__helpers__/encargos'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
@@ -97,38 +97,6 @@ describe('Encargos: lo recibido antes de la venta', () => {
     return cuentaDeEncargo(await prisma.workOrder.findUniqueOrThrow({ where: { id } }), cuenta)
   }
 
-  /** Cierra sin cobro, como Encargos: ajusta el contenido, la deja pagada y al final le pone la fecha (la base pone la de este instante). */
-  const cerrar = (id: string, cuando: Date, contenido: Prisma.OrderUncheckedUpdateInput = {}) =>
-    prisma.$transaction(async tx => {
-      await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
-      await tx.order.update({ where: { id }, data: { ...contenido, paymentStatus: 'PAID', status: 'COMPLETED' } })
-      await tx.order.update({ where: { id }, data: { createdAt: cuando } })
-    })
-
-  /** Un movimiento suelto. Negativo y sin más: una devolución que no vuelve a deberse, como la de una venta ya pagada. */
-  const mover = (
-    { id: orderId, venueId }: { id: string; venueId: string },
-    amount: number,
-    createdAt: Date,
-    mas: Partial<Prisma.PaymentUncheckedCreateInput> = {},
-  ) =>
-    prisma.payment.create({
-      data: {
-        venueId,
-        orderId,
-        amount,
-        netAmount: amount,
-        feePercentage: 0,
-        feeAmount: 0,
-        method: 'CASH',
-        fundsFlow: 'CASH_DRAWER',
-        status: 'COMPLETED',
-        type: amount < 0 ? 'REFUND' : 'REGULAR',
-        createdAt,
-        ...mas,
-      },
-    })
-
   const resumen = (v: string, zona: string, [desde, hasta]: readonly [string, string], mas: Partial<SalesSummaryFilters> = {}) =>
     getSalesSummary(v, {
       startDate: inicioDelDiaDeNegocio(desde, zona).toISOString(),
@@ -143,12 +111,8 @@ describe('Encargos: lo recibido antes de la venta', () => {
   /** Lo que de verdad entró, sin pasar por ningún reporte: importe y propina, con su signo, a la hora en que se cobró. */
   const loQueEntro = async (venueId: string, desde: Date, hasta: Date) => {
     const cobros = await prisma.payment.findMany({ where: { venueId, status: 'COMPLETED' } })
-    return suma(
-      cobros
-        .filter(p => (p.clientCreatedAt ?? p.createdAt) >= desde && (p.clientCreatedAt ?? p.createdAt) <= hasta)
-        .map(p => ({ total: Number(p.amount) + Number(p.tipAmount) })),
-      'total',
-    )
+    const delRango = cobros.filter(p => (p.clientCreatedAt ?? p.createdAt) >= desde && (p.clientCreatedAt ?? p.createdAt) <= hasta)
+    return { importe: suma(delRango, 'amount'), propina: suma(delRango, 'tipAmount') }
   }
 
   /** La regla, y que cada pantalla que reparte la cabecera la sume. Contesta la celda del rango. */
@@ -157,10 +121,11 @@ describe('Encargos: lo recibido antes de la venta', () => {
     const { summary, byPeriod, byChannel, byOrderType, channelBreakdownOutOfSync } = await resumen(v, zona, rango, {
       reportType: rango[0] === rango[1] ? 'hours' : 'days',
     })
+    const entro = await loQueEntro(v, desde, hasta)
     const comisiones = summary.platformFees + summary.tenderCommissions!
     expect({ rango, entro: centavos((summary.workOrderPayments ?? 0) + summary.totalCollected + comisiones) }).toEqual({
       rango,
-      entro: await loQueEntro(v, desde, hasta),
+      entro: centavos(entro.importe + entro.propina),
     })
 
     const deLaCabecera = (campos: string[]) => Object.fromEntries(campos.map(c => [c, centavos((summary as any)[c])]))
@@ -194,6 +159,10 @@ describe('Encargos: lo recibido antes de la venta', () => {
       abonos: summary.workOrderPayments,
       abonosNumero: summary.workOrderPaymentsCount,
       abonosDevueltos: summary.workOrderPaymentsRefunded,
+      abonosDevoluciones: expect.any(Number),
+      // De quien suma cobros salen todos los suyos; de sus propinas, sólo las de los abonos.
+      cobrado: entro.importe,
+      abonosPropina: centavos(entro.propina - summary.tips),
     })
 
     return {
@@ -656,9 +625,20 @@ describe('Encargos: lo recibido antes de la venta', () => {
     const rango = [inicioDelDiaDeNegocio(MIERCOLES, MEXICO), finDelDiaDeNegocio(MIERCOLES, MEXICO)] as const
     const r = await encargosDelPeriodo([una, perdonada, sinNada], MEXICO, ...rango, db as never)
     expect(db.$queryRawUnsafe).toHaveBeenCalledTimes(1)
-    const nada = { ventas: 0, numero: 0, devueltoDeVentas: 0, devolucionesDeVentas: 0, abonos: 0, abonosNumero: 0, abonosDevueltos: 0 }
+    const nada = {
+      ventas: 0,
+      numero: 0,
+      devueltoDeVentas: 0,
+      devolucionesDeVentas: 0,
+      abonos: 0,
+      abonosNumero: 0,
+      abonosDevueltos: 0,
+      abonosDevoluciones: 0,
+      abonosPropina: 0,
+      cobrado: 0,
+    }
     expect(Object.fromEntries(r)).toEqual({
-      [una]: { ...nada, abonos: 320, abonosNumero: 1 },
+      [una]: { ...nada, abonos: 320, abonosNumero: 1, abonosPropina: 20, cobrado: 300 },
       [perdonada]: { ...nada, ventas: 400, numero: 1 },
       [sinNada]: nada,
     })

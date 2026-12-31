@@ -110,12 +110,50 @@ export interface EncargosDelPeriodo {
   /** Cuántos abonos entraron, y cuánto se devolvió de ellos (en positivo). */
   abonosNumero: number
   abonosDevueltos: number
+  /** Cuántas devoluciones de abonos hubo, y la propina que traen esos abonos (menos la devuelta). */
+  abonosDevoluciones: number
+  abonosPropina: number
+  /** El importe de TODOS sus cobros, sin propina y menos lo devuelto: abonos y saldos. */
+  cobrado: number
+}
+
+type EncargosDeUnaCubeta = EncargosDelPeriodo & { venueId: string; cubeta: string }
+
+const SIN_ENCARGOS: EncargosDelPeriodo = {
+  ventas: 0,
+  numero: 0,
+  devueltoDeVentas: 0,
+  devolucionesDeVentas: 0,
+  abonos: 0,
+  abonosNumero: 0,
+  abonosDevueltos: 0,
+  abonosDevoluciones: 0,
+  abonosPropina: 0,
+  cobrado: 0,
+}
+const CIFRAS = Object.keys(SIN_ENCARGOS) as (keyof EncargosDelPeriodo)[]
+
+export function sumarEncargos(filas: Iterable<EncargosDelPeriodo>): EncargosDelPeriodo {
+  const total = { ...SIN_ENCARGOS }
+  for (const f of filas) for (const c of CIFRAS) total[c] = round2(total[c] + f[c])
+  return total
 }
 
 /**
- * Lo que un rango debe a los encargos, un renglón por sucursal aunque no tenga ninguno. Las de una llamada comparten zona y límites: quien
- * llama las agrupa antes. Ventas y reembolsos llevan las condiciones de la cabecera del Resumen, que ya los trae dentro.
+ * Lo que se le suma a quien suma COBROS (con sus devoluciones restadas) para que diga ventas: salen los de encargos y entra lo que
+ * vendieron. Sus propinas y el número de cobros sólo pierden los abonos. Sin encargos, ceros.
  */
+export const ajusteDeEncargos = (e: EncargosDelPeriodo) => ({
+  importe: round2(e.ventas - e.devueltoDeVentas - e.cobrado),
+  cobros: 0 - e.abonosNumero - e.abonosDevoluciones,
+  propinas: 0 - e.abonosPropina,
+})
+
+/** Para el asistente: sus abonos, sólo si se movió alguno. */
+export const abonosDeEncargos = (e: EncargosDelPeriodo): { workOrderAdvances?: number } =>
+  e.abonosNumero || e.abonosDevoluciones ? { workOrderAdvances: e.abonos } : {}
+
+/** Lo que un rango debe a los encargos, un renglón por sucursal aunque no tenga ninguno. */
 export async function encargosDelPeriodo(
   venueIds: string[],
   zona: string,
@@ -123,57 +161,89 @@ export async function encargosDelPeriodo(
   to: Date,
   db: Pick<typeof prisma, '$queryRawUnsafe'> = prisma,
 ): Promise<Map<string, EncargosDelPeriodo>> {
-  if (venueIds.length === 0) return new Map()
+  const filas = new Map((await encargosPorCubeta(venueIds, zona, from, to, () => `''`, db)).map(f => [f.venueId, f]))
+  return new Map(venueIds.map(id => [id, sumarEncargos(filas.has(id) ? [filas.get(id)!] : [])]))
+}
+
+/** Los de `encargosPorCubeta`, con cada sucursal en su zona y sus límites: una consulta por combinación, nunca una por sucursal. */
+export async function encargosPorVentana(
+  ventanas: ReadonlyArray<{ venueId: string; timezone: string; start: Date; end: Date }>,
+  cubeta: (alias: 'o' | 'p') => string = () => `''`,
+): Promise<EncargosDeUnaCubeta[]> {
+  const grupos = new Map<string, (typeof ventanas)[number][]>()
+  for (const v of ventanas) {
+    const llave = `${v.timezone}|${+v.start}|${+v.end}`
+    grupos.set(llave, [...(grupos.get(llave) ?? []), v])
+  }
+  const leer = (g: (typeof ventanas)[number][]) =>
+    encargosPorCubeta(
+      g.map(v => v.venueId),
+      g[0].timezone,
+      g[0].start,
+      g[0].end,
+      cubeta,
+    )
+  return (await Promise.all([...grupos.values()].map(leer))).flat()
+}
+
+/** El mismo rango para todas, cada una con su zona. */
+export const encargosDeSucursales = (venues: { id: string; timezone: string }[], start: Date, end: Date) =>
+  encargosPorVentana(venues.map(({ id: venueId, timezone }) => ({ venueId, timezone, start, end })))
+
+/**
+ * Los encargos de un rango por sucursal y por cubeta (hora, día, mes…), sin renglón para la que no tuvo. `cubeta` da el SQL de la hora real
+ * de `o` (la cuenta) o de `p` (el cobro): la venta cae en la de su fecha y cada cobro en la suya. Las sucursales de una llamada comparten
+ * zona y límites. Ventas y reembolsos llevan las condiciones de la cabecera del Resumen, que ya los trae dentro.
+ */
+export async function encargosPorCubeta(
+  venueIds: string[],
+  zona: string,
+  from: Date,
+  to: Date,
+  cubeta: (alias: 'o' | 'p') => string,
+  db: Pick<typeof prisma, '$queryRawUnsafe'> = prisma,
+): Promise<EncargosDeUnaCubeta[]> {
+  if (venueIds.length === 0) return []
   const rango = (alias: string) => sqlRangoHoraReal(alias, utcTsParam(2), utcTsParam(3))
-  const filas = await db.$queryRawUnsafe<Array<{ venueId: string } & Record<keyof EncargosDelPeriodo, unknown>>>(
+  const filas = await db.$queryRawUnsafe<Array<{ venueId: string; cubeta: string } & Record<keyof EncargosDelPeriodo, unknown>>>(
     `
-    SELECT f."venueId",
+    SELECT f."venueId", f.cubeta,
            SUM(f.venta) AS ventas,
            COUNT(f.venta) AS numero,
            SUM(f.devuelto) FILTER (WHERE f.que = 'REEMBOLSO') AS "devueltoDeVentas",
            COUNT(*) FILTER (WHERE f.que = 'REEMBOLSO' AND f.reabierto <= 0 AND f.devuelto > 0) AS "devolucionesDeVentas",
-           SUM(f.movido) FILTER (WHERE f.que IN ('ABONO', 'ABONO DEVUELTO')) AS abonos,
+           SUM(f.movido + f.propina) FILTER (WHERE f.que IN ('ABONO', 'ABONO DEVUELTO')) AS abonos,
            COUNT(*) FILTER (WHERE f.que = 'ABONO') AS "abonosNumero",
-           SUM(-f.movido) FILTER (WHERE f.que = 'ABONO DEVUELTO') AS "abonosDevueltos"
+           SUM(-f.movido - f.propina) FILTER (WHERE f.que = 'ABONO DEVUELTO') AS "abonosDevueltos",
+           COUNT(*) FILTER (WHERE f.que = 'ABONO DEVUELTO') AS "abonosDevoluciones",
+           SUM(f.propina) FILTER (WHERE f.que IN ('ABONO', 'ABONO DEVUELTO')) AS "abonosPropina",
+           SUM(f.movido) AS cobrado
     FROM (
-      SELECT o."venueId", ${sqlLoQueCobraLaCuenta('o')} AS venta, NULL AS que, NULL::numeric AS movido, NULL::numeric AS devuelto,
-             NULL::numeric AS reabierto
+      SELECT o."venueId", ${cubeta('o')} AS cubeta, ${sqlLoQueCobraLaCuenta('o')} AS venta, NULL AS que, NULL::numeric AS movido,
+             NULL::numeric AS propina, NULL::numeric AS devuelto, NULL::numeric AS reabierto
       FROM "Order" o
       WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('o')} AND ${sqlCuentaQueEsVenta('o')}
       UNION ALL
-      SELECT o."venueId", NULL,
+      SELECT o."venueId", ${cubeta('p')}, NULL,
              CASE WHEN ${sqlAdelantado('p', 'o', zona)} THEN (CASE WHEN p.type = 'REFUND' THEN 'ABONO DEVUELTO' ELSE 'ABONO' END)
                   WHEN p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
                     AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql} THEN 'REEMBOLSO' END,
-             p.amount + p."tipAmount",
+             p.amount, p."tipAmount",
              ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - (CASE WHEN p.type = 'REFUND' THEN ${sqlDevueltoDeLoCobradoDeMas('p')} ELSE 0 END),
              COALESCE(p."reopenedAmount", 0)
       FROM "Order" o
       JOIN "Payment" p ON p."orderId" = o.id
       WHERE o."workOrderId" IS NOT NULL AND o."venueId" = ANY($1::text[]) AND ${rango('p')} AND p.status = 'COMPLETED'
     ) f
-    GROUP BY 1
+    GROUP BY 1, 2
   `,
     venueIds,
     from,
     to,
   )
-  const porSucursal = new Map(filas.map(f => [f.venueId, f]))
-  return new Map(
-    venueIds.map(id => {
-      const de = (cifra: keyof EncargosDelPeriodo) => round2(Number(porSucursal.get(id)?.[cifra] ?? 0))
-      return [
-        id,
-        {
-          ventas: de('ventas'),
-          numero: de('numero'),
-          devueltoDeVentas: de('devueltoDeVentas'),
-          devolucionesDeVentas: de('devolucionesDeVentas'),
-          abonos: de('abonos'),
-          abonosNumero: de('abonosNumero'),
-          abonosDevueltos: de('abonosDevueltos'),
-        },
-      ]
-    }),
-  )
+  return filas.map(f => ({
+    venueId: f.venueId,
+    cubeta: f.cubeta,
+    ...(Object.fromEntries(CIFRAS.map(c => [c, round2(Number(f[c] ?? 0))])) as unknown as EncargosDelPeriodo),
+  }))
 }
