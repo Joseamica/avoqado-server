@@ -40,7 +40,9 @@ lo prende. Los demás puestos no lo reciben. Cada quien prende o apaga el suyo: 
 
 «Ayer» va de las 4:00 a. m. a las 4:00 a. m. de la hora de cada sucursal: una venta de la 1:30 de la madrugada cuenta en el día anterior.
 
-## Apagarlo o prenderlo en una sucursal
+## Pasos
+
+Para apagarlo o prenderlo en una sucursal:
 
 1. Cambia a esa sucursal en el panel.
 2. Abre **Configuración > Notificaciones**.
@@ -56,7 +58,7 @@ Lo que cambies ahí vale sólo para esa sucursal: las demás siguen llegando.
 3. En la página que se abre, toca **Dejar de recibir estos correos**.
 
 Vale para todas tus sucursales, también las que abras después. Tus ventas siguen en el panel. Si cambias de opinión, préndelo en cada
-sucursal con los pasos de arriba.
+sucursal con esos pasos.
 
 ## Problemas frecuentes
 
