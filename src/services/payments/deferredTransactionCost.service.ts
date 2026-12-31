@@ -22,7 +22,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { createRefundTransactionCost, createTransactionCost, leerTarifaCongelada } from './transactionCost.service'
 import { proyectarComisionYNeto } from './proyeccionMonetaria'
-import { calculatePaymentSettlement } from './settlementCalculation.service'
+import { calculatePaymentSettlement, calculateSettlementDate, findActiveSettlementConfig } from './settlementCalculation.service'
 import { utcTs } from '@/utils/sqlDates'
 import { paymentIsAvoqadoSettled, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
@@ -231,6 +231,8 @@ export async function asegurarObligacionDeCostoNegativo(
  * MISMA regla monetaria que el original (`proyeccionDelCosto`): comisión revertida y neto = importe − comisión. Ambos canales de
  * reembolso nacen con fee 0 y neto = bruto negativo; sin esto, el costo persistido decía «comisión revertida $3» mientras las
  * proyecciones del reembolso seguían diciendo fee 0 / neto −100 (las proyecciones sumaban −$3 que los costos no reconocían).
+ * También su fecha de depósito (hz:52f90cc6:D12): se descuenta del depósito de SU día, con la regla de su tarjeta. Sólo si nació pendiente
+ * (la deposita Avoqado) y no la tiene; lo ya guardado como depositado no se toca.
  * Idempotente: sólo escribe si difiere. `SIN_COSTO` = todavía no hay costo negativo (nada que proyectar);
  * `SIN_VENUE_TRANSACTION` = la fila financiera del reembolso no existe (exactamente una): la obligación NO puede converger.
  */
@@ -240,11 +242,14 @@ export async function proyectarCostoDelReembolso(
 ): Promise<'PROYECTADO' | 'SIN_COSTO' | 'SIN_VENUE_TRANSACTION'> {
   const costo = await db.transactionCost.findUnique({
     where: { paymentId: refundPaymentId },
-    select: { amount: true, venueChargeAmount: true, venueFixedFee: true },
+    select: { amount: true, venueChargeAmount: true, venueFixedFee: true, merchantAccountId: true, transactionType: true },
   })
   if (!costo) return 'SIN_COSTO'
   const { fee, net } = proyeccionDelCosto(costo)
-  const reembolso = await db.payment.findUnique({ where: { id: refundPaymentId }, select: { feeAmount: true, netAmount: true } })
+  const reembolso = await db.payment.findUnique({
+    where: { id: refundPaymentId },
+    select: { feeAmount: true, netAmount: true, createdAt: true },
+  })
   if (reembolso && (a2(reembolso.feeAmount) !== a2(fee) || a2(reembolso.netAmount) !== a2(net))) {
     await db.payment.update({ where: { id: refundPaymentId }, data: { feeAmount: fee, netAmount: net } })
     logger.info('🔧 [S2] Proyección del costo negativo reparada en el Payment del reembolso', {
@@ -255,11 +260,25 @@ export async function proyectarCostoDelReembolso(
   }
   const vt = await db.venueTransaction.findFirst({
     where: { paymentId: refundPaymentId },
-    select: { id: true, feeAmount: true, netAmount: true, netSettlementAmount: true },
+    select: { id: true, feeAmount: true, netAmount: true, netSettlementAmount: true, status: true, estimatedSettlementDate: true },
   })
   if (!vt) return 'SIN_VENUE_TRANSACTION'
-  if (a2(vt.feeAmount) !== a2(fee) || a2(vt.netAmount) !== a2(net) || a2(vt.netSettlementAmount) !== a2(net)) {
-    await db.venueTransaction.update({ where: { id: vt.id }, data: { feeAmount: fee, netAmount: net, netSettlementAmount: net } })
+  const regla =
+    reembolso && vt.status === 'PENDING' && !vt.estimatedSettlementDate
+      ? await findActiveSettlementConfig(costo.merchantAccountId, costo.transactionType, reembolso.createdAt, db)
+      : null
+  if (regla || a2(vt.feeAmount) !== a2(fee) || a2(vt.netAmount) !== a2(net) || a2(vt.netSettlementAmount) !== a2(net)) {
+    await db.venueTransaction.update({
+      where: { id: vt.id },
+      data: {
+        feeAmount: fee,
+        netAmount: net,
+        netSettlementAmount: net,
+        ...(regla && reembolso
+          ? { estimatedSettlementDate: calculateSettlementDate(reembolso.createdAt, regla), settlementConfigId: regla.id }
+          : {}),
+      },
+    })
     logger.info('🔧 [S2] Proyección del costo negativo reparada en la VenueTransaction del reembolso', { refundPaymentId })
   }
   return 'PROYECTADO'
@@ -562,7 +581,10 @@ export async function convergerCostoDeTransaccion(
         }
 
         // Si nació un reembolso entre la fotografía y el candado, sigue pendiente para otra unidad; nunca se toma fuera del alcance.
-        if ((await reembolsosConTrabajoPendiente(tx, payment.venueId, paymentId, null, 1)).length > 0) {
+        // También queda así la devolución de un día que ninguna regla de depósito cubre: igual que su venta, espera a que la configuren.
+        const [sinTerminar] = await reembolsosConTrabajoPendiente(tx, payment.venueId, paymentId, null, 1)
+        if (sinTerminar) {
+          if (alcance.includes(sinTerminar.id)) await anotarEspera(paymentId, 'AWAITING_SETTLEMENT_CONFIGURATION', tx)
           await marcarCostPending(tx, paymentId, true)
           return 'PENDIENTE' as const
         }
@@ -585,7 +607,7 @@ export async function convergerCostoDeTransaccion(
 
 /**
  * Codex R13-5: la página de reembolsos del original con TRABAJO PENDIENTE — sin costo negativo, o con costo pero con proyecciones
- * (Payment.fee/net, VenueTransaction.fee/net/netSettlement) distintas de las que su costo persistido dicta. La misma regla monetaria
+ * (Payment.fee/net, VenueTransaction.fee/net/netSettlement) distintas de las que su costo persistido dicta, o sin fecha de depósito. La misma regla monetaria
  * que `proyectarComisionYNeto` (comisión = round(charge₄ + fixed₄, 2); neto = round(amount, 2) − comisión) expresada en SQL para
  * que los YA cumplidos queden fuera de la consulta (continuación durable, Codex R4 P3). Keyset sobre (createdAt, id) — el
  * corte de fecha va por `utcTs`: un `Date` crudo en `$queryRaw` llega como timestamptz y la sesión local lo corre 6 h.
@@ -635,6 +657,7 @@ function sqlReembolsosConTrabajoPendiente(
         OR vt."feeAmount" IS DISTINCT FROM esperado.fee
         OR vt."netAmount" IS DISTINCT FROM esperado.net
         OR vt."netSettlementAmount" IS DISTINCT FROM esperado.net
+        OR (vt."status" = 'PENDING' AND vt."estimatedSettlementDate" IS NULL)
       )
       ${desde}
       ${alcance ? Prisma.sql`AND r.id = ANY(${alcance}::text[])` : Prisma.empty}
