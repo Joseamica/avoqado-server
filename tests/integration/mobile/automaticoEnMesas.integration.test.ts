@@ -729,8 +729,8 @@ describe('🔴 lo que ya había en la cuenta', () => {
         rebaja: (value: number): Partial<ReglaDeCaja> => ({ value }),
         ponerlo: (value: number): Promise<unknown> => updateDiscount(venueId, descuento.id, { value }),
         conOtraSinElSuyo: { cuenta: [300, 30, 270], pagan: [90, 90, 90], deMano: 20 },
-        conElDeFabrica: [200, 40, 160], // 10 % de 200 + 20 % del nuevo
-        conOtroIgual: [200, 30, 170], // 10 % de 200 + 10 % del nuevo
+        conElDeFabrica: { cuenta: [200, 40, 160], deMano: 20 }, // 10 % de 200 + 20 % del nuevo
+        conOtroIgual: { cuenta: [200, 30, 170], deMano: 20 }, // 10 % de 200 + 10 % del nuevo
       },
     ],
     [
@@ -741,8 +741,8 @@ describe('🔴 lo que ya había en la cuenta', () => {
         // Directo en la base: por el panel todavía no se puede cambiar uno marcado.
         ponerlo: (value: number): Promise<unknown> => prisma.discount.update({ where: { id: descuento.id }, data: { value } }),
         conOtraSinElSuyo: { cuenta: [300, 20, 280], pagan: [90, 90, 100], deMano: 10 },
-        conElDeFabrica: [200, 30, 170], // $10 de la primera + 20 % del nuevo
-        conOtroIgual: [200, 20, 180], // $10 de la primera + $10 del nuevo
+        conElDeFabrica: { cuenta: [200, 30, 170], deMano: 10 }, // $10 de la primera + 20 % del nuevo
+        conOtroIgual: { cuenta: [200, 20, 180], deMano: 10 }, // $10 de la primera + $10 del nuevo
       },
     ],
   ])('el mismo descuento (%s) ya estaba puesto a mano en la cuenta', (_forma, forma) => {
@@ -776,6 +776,11 @@ describe('🔴 lo que ya había en la cuenta', () => {
       expect(cents.reduce((s, c) => s + c, 0)).toBe(Math.round(Number(o.total) * 100))
       return cents.map(c => c / 100)
     }
+    /** El total solo no dice cuál descuento rebajó: con un monto, el de mano y el nuevo pueden sumar lo mismo. */
+    const quienRebaja = (o: Cuenta) => ({
+      cuenta: dinero(o),
+      filas: o.orderDiscounts.map(f => [f.discountId, Number(f.amount), f.isAutomatic]),
+    })
 
     it.each(PUERTAS)('%s: otra bebida de $100 conserva el suyo y paga $90, no $80', async (_n, mandar) => {
       const { p, orderId, diez } = await conElDiez()
@@ -801,11 +806,11 @@ describe('🔴 lo que ya había en la cuenta', () => {
       )
     })
 
-    it('al centavo: el producto entra a lo que enseñó la caja, no a su parte del % de las dos', async () => {
+    it('al centavo, dos de $99.95: el nuevo entra a lo que enseñó la caja y el primero sigue pagando lo suyo', async () => {
       const { p, orderId, diez } = await conElDiez(99.95)
-      const [primero] = pagan(await guardada(orderId))
+      expect(pagan(await guardada(orderId))).toEqual([89.95])
       const cuenta = await enviar(orderId, [renglon(p.id, diez())])
-      expect(pagan(cuenta)).toEqual([primero, 89.95]) // 99.95 − 10.00
+      expect(pagan(cuenta)).toEqual([89.95, 89.95]) // 99.95 − 10.00
     })
 
     it.each(PUERTAS)('%s: el dueño ya lo subió a 20: el producto nuevo se vio a $80 y se guarda a $80', async (_n, mandar) => {
@@ -830,16 +835,32 @@ describe('🔴 lo que ya había en la cuenta', () => {
 
     it('otro descuento del mismo alcance no lo estorba: cada uno rebaja lo suyo', async () => {
       const { p, orderId } = await conElDiez()
+      const { id: elDeMano } = descuento
+      const [antes, { cuenta, deMano }] = [await usos(elDeMano), forma.conElDeFabrica]
       descuento = await crearDescuento()
-      const cuenta = await enviar(orderId, [renglon(p.id)])
-      expect(dinero(cuenta)).toEqual(forma.conElDeFabrica)
+      expect(quienRebaja(await enviar(orderId, [renglon(p.id)]))).toEqual({
+        cuenta,
+        filas: [
+          [elDeMano, deMano, false],
+          [descuento.id, 20, true],
+        ],
+      })
+      expect([await usos(elDeMano), await usos()]).toEqual([antes, 1])
     })
 
     it.each(PUERTAS)('%s: otro que se llama igual, con el primero ya borrado, también rebaja lo suyo', async (_n, mandar) => {
       const { p, orderId, diez } = await conElDiez()
       await borrarlo()
       descuento = await crearDiez()
-      expect(dinero(await mandar(orderId, [renglon(p.id, diez())]))).toEqual(forma.conOtroIgual)
+      const { cuenta, deMano } = forma.conOtroIgual
+      expect(quienRebaja(await mandar(orderId, [renglon(p.id, diez())]))).toEqual({
+        cuenta,
+        filas: [
+          [null, deMano, false],
+          [descuento.id, 10, true],
+        ],
+      })
+      expect(await usos()).toBe(1)
     })
 
     describe.each([
@@ -929,12 +950,17 @@ describe('🔴 lo que ya había en la cuenta', () => {
       // Con el de mano puesto, la cuenta no se separa (la regla de siempre).
       await expect(splitOrderItems(venueId, orderId, [suyo], staffId)).rejects.toMatchObject({ statusCode: 400 })
       await removeOrderDiscount(venueId, orderId, (await laDeMano(orderId)).id, staffId)
-      const antes = await guardada(orderId)
+      const comoQuedo = async () => {
+        const o = await guardada(orderId)
+        return { cuenta: dinero(o), porPagar: Number(o.remainingBalance), pagan: pagan(o), filas: o.orderDiscounts }
+      }
+      const antes = await comoQuedo()
+      expect(antes).toMatchObject({ cuenta: [200, 10, 190], porPagar: 190, pagan: [100, 90] })
       const separar = async () => (await splitOrderItems(venueId, orderId, [suyo], staffId)).created.id
       const una = await separar()
       expect([pagan(await guardada(orderId)), pagan(await guardada(una))]).toEqual([[100], [90]])
       await mergeOrders(venueId, orderId, una, staffId, { porCuenta: true, deshacerSeparacion: true })
-      expect((await guardada(orderId)).orderDiscounts).toEqual(antes.orderDiscounts)
+      expect(await comoQuedo()).toEqual(antes)
       // Ya separadas, el mesero lo pone a mano en la primera y luego las junta.
       const dos = await separar()
       await ponerAMano(orderId)

@@ -312,10 +312,16 @@ describe('🔴 hz:2eb4740a:D14 · «$50 menos» en cada servicio de la cita', ()
 
     const cuenta = await llega(reservationId)
     expect(dinero(cuenta)).toEqual(['300.00', '100.00', '200.00', '200.00'])
+    // La del paquete sólo paga su extra; la otra, su servicio y su extra. Cada una con su fila.
+    expect(cuenta.items.map(i => [i.total, i.discountAmount].map(enPesos)).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([
+      ['50.00', '50.00'],
+      ['250.00', '50.00'],
+    ])
     expect(filas(cuenta)).toEqual([
       ['FIXED_AMOUNT', '50.00', '50.00', id],
       ['FIXED_AMOUNT', '50.00', '50.00', id],
     ])
+    expect(cuenta.orderDiscounts.flatMap(d => d.appliedToItemIds).sort()).toEqual(cuenta.items.map(i => i.id).sort())
     expect(await usos(id)).toBe(2)
   })
 
