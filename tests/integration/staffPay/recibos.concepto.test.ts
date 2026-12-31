@@ -110,7 +110,7 @@ describe('F13 — el concepto de una comisión (QA E6a H11)', () => {
 })
 
 describe('final-fix G6 — la comisión dice cuándo el esquema la subió a su mínimo o la bajó a su tope', () => {
-  it('🔴 «3 % · base $1.00 → mínimo $5.00» y «→ tope $200.00»; con retardo no lo afirma; abierto = cerrado, y la foto lo guarda', async () => {
+  it('🔴 «3 % · base $1.00 → $5.00 por el mínimo» y «→ $200.00 por el tope»; con retardo no lo afirma; abierto = cerrado, y la foto lo guarda', async () => {
     const meseros = await esquema(m, m.venueId, 'Comisión Estándar Meseros')
     const pct = { tasa: 0.03, tipo: 'PERCENTAGE' as const }
     const minimo = await comisionCon(meseros, { ...pct, iso: '2026-08-11T18:00:00Z', base: 1, bruta: 0.03, neto: 5 })
@@ -119,8 +119,8 @@ describe('final-fix G6 — la comisión dice cuándo el esquema la subió a su m
     // Con castigo por retardo, el monto ya no es «el mínimo»: no se afirma ninguno de los dos.
     const conRetardo = await comisionCon(meseros, { ...pct, iso: '2026-08-14T18:00:00Z', base: 1, bruta: 0.03, neto: 4, castigo: 0.2 })
     const esperado = [
-      `Comisión Estándar Meseros 3 % · venta #${minimo} · base $1.00 → mínimo $5.00`,
-      `Comisión Estándar Meseros 3 % · venta #${tope} · base $10,000.00 → tope $200.00`,
+      `Comisión Estándar Meseros 3 % · venta #${minimo} · base $1.00 → $5.00 por el mínimo`,
+      `Comisión Estándar Meseros 3 % · venta #${tope} · base $10,000.00 → $200.00 por el tope`,
       `Comisión Estándar Meseros 3 % · venta #${normal} · base $1,000.00`,
       `Comisión Estándar Meseros 3 % · venta #${conRetardo} · base $1.00`,
     ].sort()
