@@ -22,7 +22,10 @@ jest.mock('@/mcp/guard', () => ({
 let schema: Record<string, unknown>
 let handler: (a: { venueId: string }) => Promise<{ content: Array<{ text: string }> }>
 beforeAll(() => {
-  registerSalesTodayTools({ tool: (...a: unknown[]) => ([, , schema, handler] = a as never) } as never, {} as McpScope)
+  registerSalesTodayTools(
+    { tool: (...a: unknown[]) => ([, , schema, handler] = a as [unknown, unknown, typeof schema, typeof handler]) } as never,
+    {} as McpScope,
+  )
 })
 beforeEach(() => mockVentasDeHoy.mockReset().mockResolvedValue({ cobrado: 900 }))
 
