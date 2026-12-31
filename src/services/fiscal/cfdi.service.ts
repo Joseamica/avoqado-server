@@ -53,6 +53,7 @@ import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
 import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
+import { filtroPorFolio } from '../shared/filtroPorFolio'
 
 // ─── List CFDIs ───────────────────────────────────────────────────────────────
 
@@ -65,6 +66,8 @@ export interface ListCfdisParams {
   flow?: CfdiFlow | CfdiFlow[]
   isGlobal?: boolean
   receptorRfc?: string
+  /** Lo que se escribe en el buscador: ticket (folio de la venta), RFC o nombre del cliente, folio de la factura o folio fiscal. */
+  search?: string
   from?: string // ISO date string, venue-local day start (e.g. "2026-06-01")
   to?: string // ISO date string, venue-local day end
   page: number
@@ -88,6 +91,8 @@ const CFDI_LIST_SELECT = {
   flow: true,
   isGlobal: true,
   orderId: true,
+  // hz:eebc2dd4:D1: de qué ticket es la factura. Sale como `orderNumber` y `saleDate` (`conSuTicket`).
+  order: { select: { orderNumber: true, createdAt: true, clientCreatedAt: true } },
   receptorRfc: true,
   receptorNombre: true,
   serie: true,
@@ -129,6 +134,34 @@ const CFDI_LIST_SELECT = {
   fiscalEmisorId: true,
   idempotencyKey: true,
 } as const
+
+/** El ticket se busca como en el resto de las apps (`filtroPorFolio`): por las últimas cifras, que son las que trae impresas. */
+function buscarFactura(texto: string): Prisma.CfdiWhereInput {
+  const contiene = { contains: texto, mode: 'insensitive' as const }
+  const serieYFolio = /^(.+)-(\d+)$/.exec(texto) ?? /^([a-z]+)(\d+)$/i.exec(texto)
+  return {
+    OR: [
+      { order: filtroPorFolio(texto) },
+      { receptorRfc: contiene },
+      { receptorNombre: contiene },
+      // Un folio fiscal se pega completo o casi: con pocas cifras, el número de un ticket saldría dentro de otros folios fiscales.
+      ...(texto.length >= 8 ? [{ uuid: contiene }] : []),
+      { folio: texto },
+      ...(serieYFolio ? [{ serie: { equals: serieYFolio[1], mode: 'insensitive' as const }, folio: serieYFolio[2] }] : []),
+    ],
+  }
+}
+
+type VentaDeLaFactura = { orderNumber: string; createdAt: Date; clientCreatedAt: Date | null }
+
+/** El folio y la fecha de la venta (la de los reportes: `clientCreatedAt ?? createdAt`, no la del pago); una global no tiene una sola venta: los dos en null. */
+function conSuTicket<T extends { order?: VentaDeLaFactura | null }>({ order, ...fila }: T) {
+  return {
+    ...fila,
+    orderNumber: order?.orderNumber ?? null,
+    saleDate: order ? (order.clientCreatedAt ?? order.createdAt) : null,
+  }
+}
 
 /**
  * Returns a paginated list of CFDIs for the given venue.
@@ -182,6 +215,11 @@ export async function listCfdisForVenue(params: ListCfdisParams): Promise<ListCf
     // Case-insensitive substring search (mode: 'insensitive' maps to ILIKE in PostgreSQL)
     where.receptorRfc = { contains: receptorRfc, mode: 'insensitive' }
   }
+  const texto = params.search?.trim().replace(/^#\s*/, '')
+  if (texto) {
+    // En `AND`, junto a la del estatus: el `OR` de abajo es el del rango de fechas.
+    where.AND = [...((where.AND as Prisma.CfdiWhereInput[] | undefined) ?? []), buscarFactura(texto)]
+  }
 
   // Date range: convert venue-local day boundaries → real UTC (critical-warnings rule)
   if (from || to) {
@@ -212,7 +250,7 @@ export async function listCfdisForVenue(params: ListCfdisParams): Promise<ListCf
 
   const ahora = new Date()
   const conSuFactura = await conSusNotasPendientes(venueId, await conSuFacturaDelCliente(venueId, filas))
-  return { cfdis: (await conSuPrincipal(venueId, conSuFactura)).map(f => vistaDeCancelacion(f, ahora)), total, page, pageSize }
+  return { cfdis: (await conSuPrincipal(venueId, conSuFactura)).map(f => conSuTicket(vistaDeCancelacion(f, ahora))), total, page, pageSize }
 }
 
 /**

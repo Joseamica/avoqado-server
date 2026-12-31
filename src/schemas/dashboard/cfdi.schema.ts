@@ -355,6 +355,7 @@ export const listCfdisSchema = z.object({
       .pipe(z.boolean())
       .optional(),
     receptorRfc: z.string().trim().optional(),
+    search: z.string().trim().max(100, 'La búsqueda admite hasta 100 letras').optional(),
     from: diaCalendario.optional(),
     to: diaCalendario.optional(),
     page: z.coerce

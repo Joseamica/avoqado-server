@@ -16231,6 +16231,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/exports.dashboard.controller.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -16471,6 +16477,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/middlewares/puedeVerFacturas.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
@@ -17613,6 +17625,12 @@
         "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -17639,6 +17657,10 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17675,6 +17697,12 @@
       {
         "pagina": "dashboard/sucursal/agregar-otra-sucursal",
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/facturaDeLaVenta.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/fiscalConfig.service.ts": [
@@ -18845,6 +18873,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
+      {
         "pagina": "dashboard/inventario/agregar-ingrediente",
         "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
@@ -19201,6 +19233,10 @@
     ],
     "avoqado-web-dashboard:src/components/export-dialog.tsx": [
       {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
+      {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
@@ -19539,6 +19575,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/commissions.json": [
@@ -19960,6 +20000,10 @@
       }
     ],
     "avoqado-web-dashboard:src/locales/es/orders.json": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
@@ -20447,6 +20491,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
+      {
         "pagina": "dashboard/inventario/agregar-ingrediente",
         "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
@@ -20855,6 +20903,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/cfdiListFilters.ts": [
@@ -20949,6 +21001,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/facturasExcel.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/CommissionsPage.tsx": [
@@ -21780,6 +21838,10 @@
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
@@ -22941,6 +23003,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
