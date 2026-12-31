@@ -378,6 +378,28 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
     expect(logged('ONLINE_ORDER_CARD_REFUNDED', r.cardRefundId)).toBe(1)
   })
 
+  it('hz:52f90cc6:D11: a los 7 días el cobro deja de estar «En camino», y su devolución de hoy va del mismo lado', async () => {
+    const antes = await getAvailableBalance(venueId!)
+    const { orderId } = await capturedOrder()
+    const enCamino = await getAvailableBalance(venueId!)
+    expect(enCamino.pendingSettlement).toBeCloseTo(antes.pendingSettlement + 247.1, 2)
+    expect(enCamino.availableNow).toBeCloseTo(antes.availableNow, 2)
+
+    await prisma.payment.updateMany({
+      where: { orderId, type: { not: 'REFUND' } },
+      data: { createdAt: new Date(Date.now() - 8 * 86_400_000) },
+    })
+    const yaCayo = await getAvailableBalance(venueId!)
+    expect(yaCayo.pendingSettlement).toBeCloseTo(antes.pendingSettlement, 2)
+    expect(yaCayo.availableNow).toBeCloseTo(antes.availableNow + 247.1, 2)
+    expect(yaCayo.totalSales).toBeCloseTo(enCamino.totalSales, 2)
+
+    await pedir(orderId)
+    const devuelto = await getAvailableBalance(venueId!)
+    expect(devuelto.pendingSettlement).toBeCloseTo(antes.pendingSettlement, 2)
+    expect(devuelto.availableNow).toBeCloseTo(antes.availableNow, 2)
+  })
+
   it('Codex r5: un día con sólo la devolución (sin pedidos nuevos) sale en las barras con su devolución y la comisión que regresó', async () => {
     const { orderId } = await capturedOrder()
     await pedir(orderId)
