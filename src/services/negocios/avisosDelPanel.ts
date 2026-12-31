@@ -11,6 +11,7 @@ import { periodoDelPanel, type RangoDeZona } from '@/services/negocios/periodoDe
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { OPEN_ORDER_STATUSES } from '@/services/online-ordering/constants'
 import { TIPOS_DE_TERMINAL_DE_COBRO } from '@/services/shared/candadoDePosiciones'
+import { sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
 import { utcTsParam } from '@/utils/sqlDates'
@@ -48,6 +49,9 @@ const desfaseDe = ([desde]: Tramo) => `(${HOY[0]} - ${desde})`
 const HORA_DEL_COBRO = sqlHoraReal('p')
 const ES_COBRO = `p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'`
 const cobroEn = ([desde, hasta]: Tramo) => `${ES_COBRO} AND ${sqlRangoHoraReal('p', desde, hasta)}`
+/** Los de la sucursal `v` que son venta: el abono de un encargo en curso no lo es, aunque la terminal que lo cobró sí esté trabajando. */
+const ventasEn = (tramo: Tramo) =>
+  `"Payment" p JOIN "Order" o ON o.id = p."orderId" WHERE p."venueId" = v.id AND ${cobroEn(tramo)} AND ${sqlNoEstaEnCurso('o')}`
 
 /** Una semana anterior hasta esta misma hora: cuánto llevaba, cuánto de eso en este rato y si 2 horas después de `desde` seguía vendiendo. */
 function semanaAnterior(tramo: Tramo): string {
@@ -56,7 +60,7 @@ function semanaAnterior(tramo: Tramo): string {
     SELECT COUNT(*) AS cobros,
            COUNT(*) FILTER (WHERE ${HORA_DEL_COBRO} >= ${desde})::int AS esperados,
            MAX(${HORA_DEL_COBRO}) >= ${desde} + INTERVAL '${AVISOS.horasSinVender} hours' AS seguia
-    FROM "Payment" p WHERE p."venueId" = v.id AND ${cobroEn(tramo)}`
+    FROM ${ventasEn(tramo)}`
 }
 
 /**
@@ -72,20 +76,22 @@ const SIN_VENTAS = `
          AND NOT EXISTS (
            SELECT 1 FROM "Order" o
            WHERE o."venueId" = v.id AND o."createdAt" > rato.desde AND ${sqlHoraReal('o')} > rato.desde
+             AND ${sqlNoEstaEnCurso('o')}
          )
          AND NOT EXISTS (
            SELECT 1 FROM "Order" o
            WHERE o."venueId" = v.id
              AND o.status IN (${enTexto(OPEN_ORDER_STATUSES)}) AND o."paymentStatus" IN ('PENDING', 'PARTIAL')
              AND o."updatedAt" > rato.desde + INTERVAL '1 minute'
+             AND ${sqlNoEstaEnCurso('o')}
          ) AS callada
   FROM unnest($1::text[]) AS v(id)
   CROSS JOIN LATERAL (
-    SELECT MAX(${HORA_DEL_COBRO}) AS ultimo FROM "Payment" p WHERE p."venueId" = v.id AND ${cobroEn(HOY)}
+    SELECT MAX(${HORA_DEL_COBRO}) AS ultimo FROM ${ventasEn(HOY)}
   ) hoy
   CROSS JOIN LATERAL (
     SELECT MIN(${HORA_DEL_COBRO}) + ${desfaseDe(SEMANA_PASADA)} AS primero
-    FROM "Payment" p WHERE hoy.ultimo IS NULL AND p."venueId" = v.id AND ${cobroEn(SEMANA_PASADA)}
+    FROM ${ventasEn(SEMANA_PASADA)} AND hoy.ultimo IS NULL
   ) apertura
   CROSS JOIN LATERAL (
     SELECT COALESCE(hoy.ultimo, apertura.primero) AS desde,

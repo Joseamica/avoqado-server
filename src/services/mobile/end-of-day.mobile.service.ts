@@ -23,6 +23,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
 import { NO_ES_PAGAR_DESPUES } from '../shared/porCobrar'
@@ -287,6 +288,7 @@ export async function getEndOfDaySummary(
         // La que espera a que ella llegue (hz:be9ff982:D1) no es cuenta abierta, tampoco mientras el banco confirma: nadie la puede cerrar.
         ...NO_ESPERA_LLEGADA,
         ...NO_ES_PAGAR_DESPUES,
+        AND: [NO_ESTA_EN_CURSO],
       },
       select: { total: true },
     }),

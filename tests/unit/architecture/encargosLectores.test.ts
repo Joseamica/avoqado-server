@@ -74,11 +74,11 @@ const CUENTAS: Lista = {
   'mcp/tools/lateStamp.ts': { registerLateStampTools: 'PENDIENTE: T11 · L62' },
   'mcp/tools/orders.ts': {
     find_order: 'POR-ID: busca una cuenta por su id, su folio o el número de serie que lleva',
-    open_orders: 'PENDIENTE: T6 · L28',
+    open_orders: 'EN-CURSO: las cuentas abiertas del asistente, con openOrdersWhere',
     recent_orders: 'PENDIENTE: T7 · L39',
     search_orders: 'PENDIENTE: T7 · L40',
   },
-  'mcp/tools/overview.ts': { today_overview: 'PENDIENTE: T6 · L27' },
+  'mcp/tools/overview.ts': { today_overview: 'EN-CURSO: cuántas cuentas abiertas y cuánto deben, con openOrdersWhere' },
   'mcp/tools/productVariants.ts': { familySales: CON_PRODUCTO },
   'mcp/tools/products.ts': { product_sales: CON_PRODUCTO },
   'mcp/tools/sales.ts': { daily_sales: DE_UNA_RESERVA },
@@ -97,7 +97,7 @@ const CUENTAS: Lista = {
   },
   'services/customers/eliminarCliente.ts': { revisarEliminacion: FIADA_O_VIEJA },
   'services/dashboard/assistant.dashboard.service.ts': {
-    getAlertsData: 'PENDIENTE: T6 · L33',
+    getAlertsData: 'EN-CURSO: las órdenes por atender del asistente',
     getStaffData: 'PENDIENTE: T10 · el mapa no lo vio: el ranking del personal suma las cuentas que abrió cada quien, sin ver si son venta',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
@@ -122,8 +122,12 @@ const CUENTAS: Lista = {
   },
   'services/dashboard/historialDeCocina.service.ts': CON_COMANDA,
   'services/dashboard/indicadoresDelTablero.service.ts': { getIndicadoresDelTablero: 'PENDIENTE: T10 · L07' },
-  'services/dashboard/juntarFichas.service.ts': { revisarEnTx: 'PENDIENTE: T6 · L35' },
-  'services/dashboard/openOrders.service.ts': { listOpenOrdersBrief: 'PENDIENTE: T6 · L26' },
+  'services/dashboard/juntarFichas.service.ts': {
+    revisarEnTx: 'EN-CURSO: la cuenta abierta que no deja juntar dos fichas; la de un encargo pasa con él',
+  },
+  'services/dashboard/openOrders.service.ts': {
+    listOpenOrdersBrief: 'EN-CURSO: las cuentas abiertas que ve el soporte, con openOrdersWhere',
+  },
   'services/dashboard/order.dashboard.service.ts': {
     'getOrders countOrdersForExport fetchOrdersForExport countOrdersForExportHasta fetchOrdersExportPage': 'PENDIENTE: T7 · L37',
   },
@@ -155,7 +159,7 @@ const CUENTAS: Lista = {
     getProductSalesByName: 'PENDIENTE: T7 · L16',
     compareProductSales: 'PENDIENTE: T7 · L17',
     getStaffPerformance: 'PENDIENTE: T7 · L18',
-    getPendingOrders: 'PENDIENTE: T6 · L34',
+    getPendingOrders: 'EN-CURSO: las órdenes pendientes del asistente',
     getActiveShifts: 'PENDIENTE: T10 · L45',
     'getTopProducts getRecipeUsage getProfitAnalysis': CON_PRODUCTO,
   },
@@ -198,9 +202,9 @@ const CUENTAS: Lista = {
   'services/mobile/areaTicketV7.mobile.service.ts': CON_VALES,
   'services/mobile/categoriasDelCorte.service.ts': { getCategoriasDelCorte: 'PENDIENTE: T11 · L53' },
   'services/mobile/comandaCancelada.mobile.service.ts': CON_COMANDA,
-  'services/mobile/end-of-day.mobile.service.ts': { getEndOfDaySummary: 'PENDIENTE: T6 · L30' },
+  'services/mobile/end-of-day.mobile.service.ts': { getEndOfDaySummary: 'EN-CURSO: las cuentas por cerrar antes de cerrar el día' },
   'services/mobile/kdsOutOfStock.mobile.service.ts': EN_LINEA,
-  'services/mobile/order.mobile.service.ts': { listOrders: 'PENDIENTE: T6 · L29' },
+  'services/mobile/order.mobile.service.ts': { listOrders: 'EN-CURSO: «Cuentas abiertas» e «Historial de ventas» del POS' },
   'services/mobile/separarCuenta/juntarLoQueNoVio.ts': { juntarLoQueNoVioElCobro: POR_SU_ID },
   'services/mobile/stockCountBase.ts': {
     PAGO_DE_LA_VENTA: 'NO-APLICA: parte de movimientos de inventario por venta; un encargo no mueve existencias',
@@ -224,7 +228,7 @@ const CUENTAS: Lista = {
     abrirCasosDeDoblesDevolucionesEn: 'NO-APLICA: parte de dos devoluciones del mismo cobro; la cuenta sólo da su folio',
   },
   'services/moneyCases/pagadosSinLlegada.ts': EN_LINEA,
-  'services/negocios/avisosDelPanel.ts': { SIN_VENTAS: 'PENDIENTE: T6 · L36' },
+  'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
   'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'PENDIENTE: T7 · L08' },
   'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T7, T8 y T10 · L04, L52 y L48' },
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: junta las cuentas de una demostración para borrarlas todas',
@@ -270,13 +274,13 @@ const CUENTAS: Lista = {
     avisarAprobadoTardioDeLaSolicitud: 'POR-ID: parte de los cobros de una solicitud y lee el folio de su cuenta',
   },
   'services/tpv/cuentasPorCobrar.service.ts': {
-    filtroDeBusqueda: 'PENDIENTE: T6 · L32',
+    filtroDeBusqueda: 'EN-CURSO: antes de su tope de 500, para que no escondan a las que sí deben',
     cuentasPorCobrar: 'NO-APLICA: pide una reserva, o un cliente con NO_ES_COBRO_DEL_MOMENTO: la que está en curso no sale',
   },
   'services/tpv/fichas.service.ts': DE_UNA_MESA,
   'services/tpv/historical-reports.service.ts': { queryPeriods: SOLO_COMPLETED },
   'services/tpv/order.tpv.service.ts': {
-    getOrders: 'PENDIENTE: T6 · L31',
+    getOrders: 'EN-CURSO: las cuentas abiertas de la terminal',
     'consultaDeLapidasDelNegocio consultaDeLlavesEnOtraCuenta consultaDeInstanciasEnOtraCuenta':
       'POR-ID: busca renglones o combos por la llave que les puso la terminal',
     sellSerializedItem: 'NO-APLICA: cuenta las cuentas del negocio sólo para armar el folio SN',
@@ -317,7 +321,7 @@ const A_MANO: Record<string, string> = {
 }
 
 /** `archivo#función` de lo que ya trae la pieza y otros la usan: quien nombra a una de éstas también cumple. */
-const YA_LA_TRAEN: Record<Pieza, string[]> = { 'NO-VENTA': [], 'EN-CURSO': [] }
+const YA_LA_TRAEN: Record<Pieza, string[]> = { 'NO-VENTA': [], 'EN-CURSO': ['services/dashboard/openOrders.service.ts#openOrdersWhere'] }
 
 const COMO_SE_ARREGLA = `
 Un encargo (trabajo a la medida) se cobra en abonos: su cuenta lleva \`workOrderId\` y existe semanas antes de ser venta. No lleva mesa,

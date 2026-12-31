@@ -13,7 +13,7 @@ import {
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
-import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
+import { exigirQueNoSeaDeEncargo, NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -1112,6 +1112,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       { NOT: { onlineOrder: { is: { paymentMode: 'CARD_ONLINE', charge: { isNot: { status: 'CAPTURED' } } } } } },
       // Tienda híbrida (T11): un folio por pagar se cobra desde la lista de folios de la caja, no desde aquí.
       NO_ES_FOLIO_POR_PAGAR,
+      NO_ESTA_EN_CURSO,
       // hz:be9ff982:D1: una caja sin actualizar reimprimiría la comanda de la pagada que nunca llegó. Lista y conteo, igual que `getOrder`.
       ...(input.pagadosAlLlegar ? [] : [NO_RETENIDA_HASTA_LLEGADA]),
     ],

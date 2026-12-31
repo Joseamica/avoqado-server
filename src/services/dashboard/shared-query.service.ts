@@ -62,6 +62,7 @@ import * as teamDashboardService from './team.dashboard.service'
 import { localWallClockRaw, utcTs } from '../../utils/sqlDates'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 
 /**
@@ -1695,6 +1696,7 @@ export class SharedQueryService {
         venueId,
         status: { in: openStatuses },
         ...NO_ESPERA_LLEGADA, // hz:be9ff982:D1: nadie tiene que atenderla hasta que llegue
+        AND: [NO_ESTA_EN_CURSO],
       },
       select: {
         id: true,

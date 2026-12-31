@@ -7,6 +7,7 @@
  *   ./scripts/avq-verify.sh avoqado-server npx jest --selectProjects=integration --runInBand --testPathPattern avisosDelPanel --ci
  */
 import type { Prisma, VenueStatus } from '@prisma/client'
+import { randomUUID } from 'crypto'
 import { DateTime } from 'luxon'
 
 import { avisosDelPanel, type PanelAlert } from '@/services/negocios/avisosDelPanel'
@@ -152,6 +153,8 @@ afterAll(async () => {
   const deEsta = { venue: { organizationId: org.id } }
   await prisma.payment.deleteMany({ where: deEsta })
   await prisma.order.deleteMany({ where: deEsta })
+  await prisma.workOrder.deleteMany({ where: deEsta })
+  await prisma.customer.deleteMany({ where: deEsta })
   await prisma.terminal.deleteMany({ where: deEsta })
   await prisma.venue.deleteMany({ where: { organizationId: org.id } })
   await prisma.organization.delete({ where: { id: org.id } })
@@ -316,6 +319,62 @@ describe('NO_SALES', () => {
     const { id } = await cobros(s, HOY, ['15:30'], hecha)
     await prisma.order.update({ where: { id }, data: { ...hecha, updatedAt: reloj('15:30') } })
     expect(await avisos(s)).toEqual(son(sinVentas(s, '11:40', 11)))
+  })
+
+  describe('la cuenta de un encargo', () => {
+    /** Abierta hace dos semanas y sin moverse desde entonces, con un abono de $1 en cada una de esas horas. */
+    async function deEncargo(s: SucursalDelPanel, abonos: Date[], datos: Cuenta = {}) {
+      const { id: customerId } = await prisma.customer.create({ data: { venueId: s.id, firstName: 'Cliente' }, select: { id: true } })
+      const { id: workOrderId } = await prisma.workOrder.create({
+        data: {
+          venueId: s.id,
+          number: ++seq,
+          customerId,
+          customerName: 'Cliente',
+          ivaTratamiento: 'IVA_16',
+          publicToken: randomUUID(),
+          altaKey: randomUUID(),
+        },
+        select: { id: true },
+      })
+      const cobro = { venueId: s.id, amount: 1, method: 'CASH', status: 'COMPLETED', feePercentage: 0, feeAmount: 0, netAmount: 1 } as const
+      return cuenta(s, '00:00', {
+        workOrderId,
+        payLater: false,
+        createdAt: reloj('07:00', HACE_DOS),
+        updatedAt: reloj('07:00', HACE_DOS),
+        payments: { create: abonos.map(createdAt => ({ ...cobro, createdAt })) },
+        ...datos,
+      })
+    }
+
+    it.each<[que: string, abonos: Date[], datos: Cuenta]>([
+      ['un abono', [reloj('13:00')], {}],
+      ['una cuenta nueva', [], { createdAt: reloj('13:00'), updatedAt: reloj('13:00') }],
+      ['un cambio en su cuenta', [], { updatedAt: reloj('14:00') }],
+    ])('en curso, %s no es vender: sí sale', async (_que, abonos, datos) => {
+      const s = await callada()
+      await deEncargo(s, abonos, datos)
+      expect(await avisos(s)).toEqual(son(sinVentas(s, '11:40', 11)))
+    })
+
+    it('entregada debiendo, es una cuenta como cualquier otra: si se movió o le cobraron, no sale', async () => {
+      const [movida, cobrada] = [await callada(), await callada()]
+      await deEncargo(movida, [], { payLater: true, updatedAt: reloj('14:00') })
+      await deEncargo(cobrada, [reloj('15:00')], { payLater: true })
+      for (const s of [movida, cobrada]) expect(await avisos(s)).toEqual(son())
+    })
+
+    it('en curso, sus abonos de las otras semanas no son lo que se vendía', async () => {
+      const [cinco, cuatro] = [await sucursal(), await sucursal()]
+      const CINCO = ['09:10', '10:00', '11:00', '12:00', '15:00']
+      await enLasDos(cinco, CINCO)
+      await enLasDos(cuatro, CINCO.slice(1))
+      // Uno antes de la primera venta y otro en el rato que se compara.
+      const abonos = [SEMANA_PASADA, HACE_DOS].flatMap(dia => [reloj('08:00', dia), reloj('13:00', dia)])
+      for (const s of [cinco, cuatro]) await deEncargo(s, abonos)
+      expect(await avisos(cinco, cuatro)).toEqual(son(sinVentas(cinco, '09:10', 5)))
+    })
   })
 
   it('suspendida, cerrada o que nunca ha vendido: no sale', async () => {
