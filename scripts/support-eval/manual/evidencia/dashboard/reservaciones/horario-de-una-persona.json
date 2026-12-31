@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/reservaciones/horario-de-una-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "sourceRef": "02117be85057310c673065d9d2087f4672c7210e",
+  "version": "Panel 02117be85 y SERVIDOR ada38910f2 (rama citas-asignar-persona): la lista de citas sin nadie y «Asignar» se recorrieron el 30-dic contra el SERVIDOR (docs/audit/2026-12-30-comisiones-y-citas/full-testing-citas/report.md).",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 679,
+      "linea": 703,
       "cita": "title: t('sidebar:reservationsMenu.settingsGroup'"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 684,
+      "linea": 708,
       "cita": "title: t('sidebar:reservationsMenu.general'"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 732,
+      "linea": 760,
       "cita": "\"appointments\": \"Citas\","
     },
     {
@@ -31,61 +31,61 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 935,
+      "linea": 947,
       "cita": "const puedeConfigurar = can('reservations:configure')"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 880,
+      "linea": 920,
       "cita": "\"soloVer\": \"Puedes ver estas reglas; cambiarlas pide «Configurar reservaciones», que da el dueño en Roles y permisos.\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/settings.json",
-      "linea": 534,
+      "linea": 535,
       "cita": "\"reservations_configure\": \"Configurar reservaciones (horario en línea, depósito, cancelación y marca)\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 833,
+      "linea": 873,
       "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 839,
+      "linea": 879,
       "cita": "\"restrictStaff\": \"Limitar a profesionistas seleccionados\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 843,
+      "linea": 883,
       "cita": "\"saveMapping\": \"Guardar asignación\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 846,
+      "linea": 886,
       "cita": "\"mappingUpdatePermission\": \"Necesitas permiso para actualizar el menú y guardar esta asignación.\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 795,
+      "linea": 823,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 799,
+      "linea": 827,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1034,
+      "linea": 1046,
       "cita": "t('actions.saveChanges')"
     },
     {
@@ -103,43 +103,73 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 967,
+      "linea": 1007,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1721,
+      "linea": 1733,
       "cita": "onCheckedChange={v => setValue('showStaffPicker', v, { shouldDirty: true })}"
     },
     {
       "paso": 2,
-      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
-      "linea": 449,
-      "cita": "throw new BadRequestError(`Los siguientes servicios de cita no tienen profesionistas asignados: ${serviceIds.join(', ')}`)"
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 860,
+      "cita": "\"servicesWithoutStaff\": \"Falta decir quién atiende: {{services}}. Por profesionista, un servicio sin nadie no se puede reservar en línea. Elígelo aquí abajo, en «Profesionistas por servicio».\","
     },
     {
       "paso": 2,
-      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
-      "linea": 467,
-      "cita": "throw new ConflictError('Hay citas futuras sin profesionista asignado.', undefined, {"
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 864,
+      "cita": "\"appointmentsWithoutStaff_other\": \"Falta decir quién atiende {{count}} citas próximas. Asígnalas aquí y vuelve a guardar.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 868,
+      "cita": "\"appointmentsReady\": \"Listo: ya puedes guardar los cambios.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 871,
+      "cita": "\"appointmentInProgress\": \"Ya llegó: podrás guardar cuando termine su cita.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 455,
+      "cita": "\"choose\": \"Asignar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 457,
+      "cita": "\"change\": \"Cambiar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/components/PersonaDeLaCita.tsx",
+      "linea": 100,
+      "cita": "{t(persona ? 'person.change' : 'person.choose')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 847,
+      "linea": 887,
       "cita": "\"scheduleTitle\": \"Horario del profesionista\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 850,
+      "linea": 890,
       "cita": "\"professional\": \"Profesionista\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 853,
+      "linea": 893,
       "cita": "\"customWeekly\": \"Usar horario semanal propio\","
     },
     {
@@ -151,61 +181,61 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 769,
+      "linea": 797,
       "cita": "\"tuesday\": \"Martes\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 762,
+      "linea": 790,
       "cita": "\"closed\": \"Cerrado\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 857,
+      "linea": 897,
       "cita": "\"addException\": \"Agregar excepción\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 858,
+      "linea": 898,
       "cita": "\"startDate\": \"Fecha inicial\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 859,
+      "linea": 899,
       "cita": "\"endDate\": \"Fecha final\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 861,
+      "linea": 901,
       "cita": "\"exceptionOff\": \"Ausencia\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 862,
+      "linea": 902,
       "cita": "\"exceptionHours\": \"Horario especial\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 447,
+      "linea": 473,
       "cita": "t('settings.staffing.saveSchedule')"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 869,
+      "linea": 909,
       "cita": "\"saveSchedule\": \"Guardar horario\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 870,
+      "linea": 910,
       "cita": "\"scheduleSaved\": \"Horario del profesionista guardado\","
     }
   ],
@@ -213,7 +243,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 664
+      "linea": 667
     },
     {
       "permiso": "reservations:configure",
@@ -245,7 +275,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1249
+      "linea": 1273
     },
     {
       "featureCode": "RESERVATIONS",
@@ -258,7 +288,7 @@
     {
       "ruta": "/venues/:slug/reservations/settings",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 674
+      "linea": 677
     }
   ],
   "aparato": {

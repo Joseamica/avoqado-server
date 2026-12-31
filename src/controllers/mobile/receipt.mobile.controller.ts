@@ -14,6 +14,7 @@ import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
 import { sendReceiptWhatsApp } from '../../services/whatsapp.service'
 import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import logger from '@/config/logger'
+import { telefonoTapado } from '@/observability/contactosTapados'
 
 /**
  * Find or create a receipt by accessKey or paymentId.
@@ -167,7 +168,7 @@ export async function sendReceiptWhatsapp(req: Request, res: Response, next: Nex
 
     logger.info(`Receipt WhatsApp sent via mobile`, {
       receiptId: receipt.id,
-      phone,
+      phone: telefonoTapado(phone),
     })
 
     res.json({

@@ -321,11 +321,19 @@ describe('updateReservationSettings — transactional staff-aware activation gat
     ['capacity mode', { capacityMode: 'per_staff' }],
     ['staff picker', { showStaffPicker: true }],
   ])('rejects %s activation before locking when active appointment services are unmapped', async (_label, update) => {
-    prismaMock.product.findMany.mockResolvedValue([{ id: 'service-z' }, { id: 'service-a' }] as never)
+    const servicios = ['Corte', 'Facial', 'Manicure', 'Masaje', 'Pedicure', 'Tinte', 'Uñas'].map((name, i) => ({
+      id: `service-${i}`,
+      name,
+    }))
+    prismaMock.product.findMany.mockResolvedValue(servicios as never)
 
+    // hz:15ec4b14:D14: nombres que el dueño encuentra en su lista, nunca claves; y a dónde ir.
     await expect(updateReservationSettings(VENUE, update as never)).rejects.toMatchObject({
       statusCode: 400,
-      message: expect.stringMatching(/service-a.*service-z/i),
+      code: 'SERVICES_WITHOUT_STAFF',
+      message:
+        'Falta decir quién atiende: Corte, Facial, Manicure, Masaje, Pedicure y 2 más. Elígelo en «Profesionistas por servicio» y vuelve a guardar.',
+      details: { services: servicios },
     })
 
     expect(prismaMock.product.findMany).toHaveBeenCalledWith({
@@ -334,17 +342,23 @@ describe('updateReservationSettings — transactional staff-aware activation gat
         type: 'APPOINTMENTS_SERVICE',
         active: true,
         deletedAt: null,
-        productStaff: { none: { venueId: VENUE } },
+        productStaff: { none: { venueId: VENUE, staffVenue: { active: true, staff: { active: true } } } },
       },
-      select: { id: true },
-      orderBy: { id: 'asc' },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
     })
     expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
     expect(prismaMock.reservationSettings.upsert).not.toHaveBeenCalled()
   })
 
-  it('returns sorted confirmation codes when future active appointment reservations have no staff', async () => {
-    prismaMock.reservation.findMany.mockResolvedValue([{ confirmationCode: 'RES-Z' }, { confirmationCode: 'RES-A' }] as never)
+  it('dice cuáles citas próximas no tienen a nadie: hasta 50 con lo que hace falta para asignarlas, y cuántas son en total (hz:15ec4b14:D14)', async () => {
+    const cita = { status: 'CONFIRMED', startsAt: new Date('2032-01-03T16:00:00.000Z'), productId: 'corte' }
+    const product = { name: 'Corte' }
+    prismaMock.reservation.count.mockResolvedValue(61)
+    prismaMock.reservation.findMany.mockResolvedValue([
+      { ...cita, product, id: 'r-z', confirmationCode: 'RES-Z', guestName: 'Laura Pérez', customer: null },
+      { ...cita, product, id: 'r-a', confirmationCode: 'RES-A', guestName: 'Sofi', customer: { firstName: 'Sofía', lastName: null } },
+    ] as never)
 
     let failure: unknown
     try {
@@ -356,9 +370,18 @@ describe('updateReservationSettings — transactional staff-aware activation gat
     expect(failure).toBeInstanceOf(ConflictError)
     expect(failure).toMatchObject({
       statusCode: 409,
-      message: expect.stringMatching(/citas.*sin profesionista/i),
-      details: { confirmationCodes: ['RES-A', 'RES-Z'] },
+      code: 'APPOINTMENTS_WITHOUT_STAFF',
+      message: 'Hay 61 citas próximas sin nadie asignado. Pon quién atiende cada una y vuelve a guardar.',
+      details: {
+        confirmationCodes: ['RES-A', 'RES-Z'],
+        total: 61,
+        reservations: [
+          { ...cita, id: 'r-z', confirmationCode: 'RES-Z', serviceName: 'Corte', customerName: 'Laura Pérez' },
+          { ...cita, id: 'r-a', confirmationCode: 'RES-A', serviceName: 'Corte', customerName: 'Sofía' },
+        ],
+      },
     })
+    expect(prismaMock.reservation.findMany.mock.calls[0][0]).toMatchObject({ take: 50, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }] })
     expect(prismaMock.slotHold.findMany).not.toHaveBeenCalled()
     expect(prismaMock.reservationSettings.upsert).not.toHaveBeenCalled()
   })

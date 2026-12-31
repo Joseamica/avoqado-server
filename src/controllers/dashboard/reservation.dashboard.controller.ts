@@ -25,7 +25,12 @@ import {
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
+import {
+  getReservationSettings,
+  isStaffAware,
+  serviciosSinNadie,
+  updateReservationSettings,
+} from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
@@ -282,7 +287,7 @@ export async function updateReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const { allowOverCapacity, ...data } = req.body
+    const { allowOverCapacity, expectedStartsAt, expectedStaffId, expectedProductIds, ...data } = req.body
 
     const reservation = await reservationService.updateReservation(
       venueId,
@@ -290,8 +295,8 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
-      // Sólo las apps llegan aquí: el panel no edita reservas (medido el 28-dic-2026).
-      { desdeLaApp: true },
+      // De aquí el panel sólo manda a la persona (hz:15ec4b14:D14): el nombre lo mandan nada más las apps.
+      { desdeLaApp: true, citaVista: { expectedStartsAt, expectedStaffId, expectedProductIds } },
     )
     res.json(reservation)
   } catch (error) {
@@ -792,12 +797,15 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const depositRequestsOffered = SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline
     const operatingHours = soloLaSemana(settings.operatingHours)
     const specialDates = fechasDe(settings.operatingHours)
+    // hz:15ec4b14:D14: para que Ajustes diga cuáles faltan antes de que el guardado los rechace.
+    const servicesWithoutStaff = await serviciosSinNadie(prisma, venueId)
     res.json({
       ...settings,
       operatingHours,
       specialDates,
       canChargeOnline,
       depositRequestsOffered,
+      servicesWithoutStaff,
       ...(mesasEnLinea ? { mesasEnLinea } : {}),
     })
   } catch (error) {
@@ -916,7 +924,7 @@ export async function replaceStaffSchedule(req: Request, res: Response, next: Ne
 export async function getProductStaff(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const result = await productStaffService.getProductStaff(venueId, req.params.productId)
+    const result = await productStaffService.getProductStaff(venueId, req.params.productId, true)
     res.status(200).json(result)
   } catch (error) {
     next(error)
@@ -928,7 +936,14 @@ export async function replaceProductStaff(req: Request, res: Response, next: Nex
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    const result = await productStaffService.replaceProductStaff(venueId, req.params.productId, req.body.staffVenueIds, userId)
+    const { staffVenueIds, expectedStaffVenueIds } = req.body
+    const result = await productStaffService.replaceProductStaff(
+      venueId,
+      req.params.productId,
+      staffVenueIds,
+      userId,
+      expectedStaffVenueIds,
+    )
     res.status(200).json(result)
   } catch (error) {
     next(error)

@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 08334232c0ba12106ae0f62ca1fe060a80fb39f9
+sourceRef: 85e8709cb01645267e929f9b365c498edd2d73fd
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -30,6 +30,8 @@ keywords:
   - reembolso rechazado
   - la caja no termina de cerrar
   - ya lo vi liberar el cierre
+  - estado desconocido
+  - abrir caja sin internet
 ---
 
 ## Antes de empezar
@@ -62,5 +64,7 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 - «Caja cerrada o cerrándose en otro aparato»: la caja se cerró en otra terminal, en la tablet o en el panel. Si el negocio ya abrió otra, la terminal la usa sola en cuanto se conecta (desde la 2.22.4, también si quien entró es de Cocina). Si no hay otra abierta, toca *Abrir nueva caja*.
 
 ## Sin internet
+
+La caja también se abre sin internet: toca *Caja* y *Abrir caja*. En el inicio, la franja «Sin caja abierta en este aparato» o «Caja cerrada» dice «toca para abrir la caja» (en la versión 2.25.1 y anteriores decía «Estado desconocido»). Si dice «la abre un cajero o gerente», tu puesto no puede abrirla. Si dice «Sin conexión al servidor», ahí todavía no se puede: conéctala una vez a internet para que baje los ajustes de la sucursal.
 
 Si arriba dice «Sin conexión · guardado en este aparato», la apertura o el cierre quedaron guardados en la terminal y se envían después.
