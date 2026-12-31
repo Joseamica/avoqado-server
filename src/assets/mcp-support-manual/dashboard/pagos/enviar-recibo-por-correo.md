@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Si puedes ver el pago, puedes mandar su ticket: basta el permiso «Ver pagos y transacciones». No necesitas poder reembolsar.
+Si puedes ver un pago que sí se completó, puedes mandar su ticket: basta el permiso «Ver pagos y transacciones». No necesitas poder reembolsar.
 
 ## Pasos
 
