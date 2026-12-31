@@ -2096,7 +2096,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "ee0f976fbc9eaffdd4e9b9a9d039130460c7b9150a84957a5a1310daf952134a",
+      "sha256": "b2c81014a3dca54cf5d34eae341bd58e649d276031a9c4e36199e8f85462ff66",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"

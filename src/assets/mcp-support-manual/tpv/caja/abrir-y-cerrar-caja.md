@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: d3c829bf95d95ccb635e5390ef8a4c181b7057f9
+sourceRef: 37e242a51c6aa5dece16406c16aa46b05f2bf2ab
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
