@@ -839,9 +839,9 @@ export async function getSpecialDates(req: Request, res: Response, next: NextFun
 export async function previewSpecialDates(req: Request, res: Response, next: NextFunction) {
   try {
     const { from, to, remove, enabled, ranges } = req.body
-    res.json(
-      await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: remove ? null : { enabled, ranges }, soloVer: true }),
-    )
+    const { userId } = (req as any).authContext
+    const horario = remove ? null : { enabled, ranges }
+    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario, soloVer: true, staffId: userId }))
   } catch (error) {
     next(error)
   }

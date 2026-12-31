@@ -36,7 +36,8 @@ Lo hace quien tiene el permiso *Configurar reservaciones*: de fábrica, gerente,
 2. En *Día*, elige la fecha. Si son varias seguidas, pon la última en *Hasta (opcional)*.
 3. Deja *Cerrado*, o elige *Otro horario* y escribe las horas en que sí recibes.
 4. Si sale un aviso amarillo, toca *Ver reservas*: son las que quedan fuera. Siguen en pie; ábrelas para reagendar o avisar.
-5. Toca *Guardar*. La fecha queda en *Días con su propio horario* y en tu página ese día ya no se puede elegir, o sale con sus horas. Abajo del aviso dice «Ya está guardado.»: si hubo reservas fuera, siguen ahí para que les avises.
+5. Toca *Guardar*. La fecha queda en *Días con su propio horario* y en tu página ese día ya no se puede elegir, o sale con sus horas.
+6. Si hubo reservas fuera, siguen en el aviso, que ahora dice «Ya está guardado.»: ábrelas y avísales.
 
 ## Si sólo falta una persona
 

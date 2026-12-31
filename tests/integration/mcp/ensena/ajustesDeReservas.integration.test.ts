@@ -30,7 +30,7 @@ const cambiarDuracion = async (de: number | null, a: number | null) => {
     contesta: {
       ok: true,
       changed: ['tableDurationMin'],
-      settings: { ...antes, scheduling: { ...antes.scheduling, tableDurationMin: a } },
+      settings: { ...antes, specialDates: [], scheduling: { ...antes.scheduling, tableDurationMin: a } },
     },
   }
 }
