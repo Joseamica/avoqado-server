@@ -13788,7 +13788,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -13861,6 +13861,10 @@
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       },
       {
+        "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+      },
+      {
         "pagina": "tpv/recibos/no-imprime-pax",
         "sourceRef": "11cb6964d25e77af7ff585adfe8c1e9d78566644"
       },
@@ -13872,7 +13876,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/receivers/AppUpdateReceiver.kt": [
@@ -14326,7 +14330,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt": [
@@ -14550,7 +14554,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -14680,7 +14684,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt": [
@@ -14702,7 +14706,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/TextosNoSeCobro.kt": [
@@ -14726,7 +14730,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -14740,7 +14744,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -14880,7 +14884,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -15424,7 +15428,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -15602,7 +15606,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
+        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
@@ -16231,6 +16235,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/exports.dashboard.controller.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -16276,7 +16286,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/cfdi.public.controller.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -16317,6 +16327,12 @@
       {
         "pagina": "dashboard/caja/llego-despues-de-cerrar",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/cfdiGlobal.job.ts": [
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
@@ -16467,6 +16483,12 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/middlewares/puedeVerFacturas.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -16564,11 +16586,15 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -17603,6 +17629,12 @@
         "sourceRef": "e72670394a279803f7faf715a7b42d5559168f1f"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -17618,17 +17650,21 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdi.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17642,6 +17678,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
@@ -17663,10 +17703,20 @@
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/facturaDeLaVenta.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/fiscalConfig.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [
@@ -17828,7 +17878,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/inventario/por-que-no-descuenta-un-producto",
@@ -18804,11 +18854,15 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -18821,6 +18875,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
@@ -19179,6 +19237,10 @@
     ],
     "avoqado-web-dashboard:src/components/export-dialog.tsx": [
       {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
+      {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
@@ -19452,7 +19514,11 @@
     "avoqado-web-dashboard:src/locales/es/billing.json": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -19492,11 +19558,15 @@
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -19509,6 +19579,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/commissions.json": [
@@ -19930,6 +20004,10 @@
       }
     ],
     "avoqado-web-dashboard:src/locales/es/orders.json": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
@@ -20394,11 +20472,15 @@
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -20411,6 +20493,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
@@ -20798,7 +20884,11 @@
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiConfiguracion.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
@@ -20817,6 +20907,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/cfdiListFilters.ts": [
@@ -20834,19 +20928,39 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/ComerciosSinLigar.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/EmisorFormModal.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/FormaDePagoDeApp.tsx": [
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalDelComercioDialog.tsx": [
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalPeriodosPanel.tsx": [
+      {
+        "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/IssueCfdiDialog.tsx": [
@@ -20891,6 +21005,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/facturasExcel.ts": [
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/CommissionsPage.tsx": [
@@ -21723,6 +21843,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
       {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+      },
+      {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
@@ -21760,7 +21884,7 @@
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
-        "sourceRef": "f86f08ec3110d2396483c347cb559db22a6724b0"
+        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -22883,6 +23007,10 @@
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",

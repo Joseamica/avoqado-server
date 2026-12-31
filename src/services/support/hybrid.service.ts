@@ -927,8 +927,11 @@ export function savedGuidesNeed(
  * Lo que más pregunta la gente y no tenía guía (29-dic, hz:15ec4b14): 51 páginas de las cuatro apps y «¿Se puede…?» llevan la app más
  * grande (WINDOWS) a 281 (338 con el 20 %) y a ~290 cuando entren las que esperan su prueba en aparato, así que sube a 360 (300 entre
  * 1.2). Las 30 de más agregan ~2,100 tokens (~US$0.00024 por mensaje sin caché), lejos del tope de la barra 7.
+ * Facturas (31-dic, hz:9d7aece9:D3): «Factura global de lo que nadie facturó» y «Saber qué ventas ya tienen factura» llevan la app más grande
+ * (WINDOWS) a 301 (362 con el 20 %), y a 306 con las que esperan entrar, así que sube a 380 (316 entre 1.2). Ninguna app pasa de 360: con
+ * 360 y con 380 la petición de hoy es la misma; las 2 de más agregan ~165 tokens (~US$0.00002 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 360
+export const UNDERSTAND_INDEX_CAP = 380
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

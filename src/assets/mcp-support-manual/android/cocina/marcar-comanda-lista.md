@@ -25,6 +25,8 @@ keywords:
   - boton listo en cocina
   - desaparecio la comanda
   - pantalla de cocina llena
+  - que significa agregado en la comanda
+  - llego otra comanda del mismo pedido de uber
 ---
 
 ## Antes de empezar
@@ -49,6 +51,7 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 - «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.
 - No ves *Pantalla de cocina* en *Más*: puede estar escondida en *Más* › *Ajustes* › *Personalizar menú*: préndela y toca *Guardar*. Si ya estaba prendida, tu puesto no la tiene: pídesela al dueño o a un administrador.
 - En un pedido de Uber Eats o Rappi, *Listo* también le avisa a la app que ya está preparado: no lo toques antes.
+- Llegó otra comanda del mismo pedido de Uber Eats: el cliente agregó algo o quiere más de lo mismo («AGREGADO · … (ahora son 3)»), o quiere menos («CAMBIÓ · … (eran 2)»). Trae sólo lo que cambió: lo demás sigue en la primera. A Uber se le avisa que está listo hasta que terminas las dos.
 
 ## Sin internet
 

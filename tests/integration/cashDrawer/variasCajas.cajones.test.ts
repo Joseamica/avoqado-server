@@ -31,6 +31,8 @@ import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { calculateExpectedAmount, closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
+import mobileRouter from '@/routes/mobile.routes'
 
 jest.setTimeout(90_000)
 
@@ -307,5 +309,104 @@ describe('varias cajas · cerrar una caja no toca la otra', () => {
 
     expect((await gaveta(n.principal.gaveta)).status).toBe('CLOSED')
     expect((await gaveta(n.deBarra.gaveta)).status).toBe('OPEN')
+  })
+})
+
+/**
+ * hz:d412f812:D4: la cajera ya contó y cerró en su aparato, el cierre sigue por subir y devuelve efectivo. Aquí esa caja todavía sale abierta: el
+ * PAY_OUT entraba en ella y el corte ya contado decía un sobrante falso. Por la ruta de verdad (sin la sesión): es ella la que no leía la caja.
+ */
+describe('devolver en efectivo después de contar, con el cierre por subir', () => {
+  const ruta = (mobileRouter as any).stack.find(
+    (l: any) => l.route?.path === '/venues/:venueId/payments/:paymentId/refund' && l.route.methods.post,
+  )
+
+  async function devolver(n: Awaited<ReturnType<typeof negocio>>, paymentId: string, extra: Record<string, unknown>) {
+    const req: any = {
+      method: 'POST',
+      originalUrl: `/api/v1/mobile/venues/${n.venueId}/payments/${paymentId}/refund`,
+      params: { venueId: n.venueId, paymentId },
+      headers: {},
+      body: { amount: 5000, reason: 'RETURNED_GOODS', idempotencyKey: `d4-${paymentId}`, ...extra },
+      authContext: { userId: n.staffId, venueId: n.venueId, role: StaffRole.OWNER },
+    }
+    const out: { status?: number; json?: any } = {}
+    const res: any = { status: (s: number) => ((out.status = s), res), json: (j: unknown) => ((out.json = j), res) }
+    await desde(await n.aparato('POS_ANDROID', 'PRINCIPAL'), async () => {
+      // La primera capa es la sesión.
+      for (const capa of ruta.route.stack.slice(1)) {
+        let sigue = false
+        await capa.handle(req, res, (error?: unknown) => {
+          if (error) throw error
+          sigue = true
+        })
+        if (!sigue) break
+      }
+    })
+    return out
+  }
+
+  /** Fondo $500, una venta de $50 y lo que contó la cajera: $550. */
+  async function contada() {
+    const n = await negocio()
+    const pago = await cobroEnEfectivo(n.venueId, n.staffId, 50, null)
+    await postCashSaleToDrawer({
+      venueId: n.venueId,
+      paymentId: pago.id,
+      caja: { tipo: 'PRINCIPAL' },
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      amount: 50,
+      tipAmount: 0,
+      method: 'CASH',
+      fundsFlow: 'CASH_DRAWER',
+      staffId: n.staffId,
+    })
+    const cerrar = async () => {
+      await closeSession({ sessionId: n.principal.gaveta, venueId: n.venueId, staffId: n.staffId, staffName: 'Caja', actualAmount: 550 })
+      return Number((await gaveta(n.principal.gaveta)).overShort)
+    }
+    return { n, pago, cerrar }
+  }
+
+  it('🔴 con «NINGUNA» no entra al corte contado: diferencia $0.00 y sale en «Efectivo sin corte»', async () => {
+    const { n, pago, cerrar } = await contada()
+
+    const r = await devolver(n, pago.id, { cajaDelCobro: 'NINGUNA' })
+
+    expect(r.status).toBe(201)
+    expect(await cerrar()).toBe(0)
+    expect((await eventos(n.principal.gaveta)).filter(e => e.type === 'PAY_OUT')).toEqual([])
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: r.json.data.refundId }, select: { sinCaja: true } })).toEqual({
+      sinCaja: true,
+    })
+    const sinCorte = await listarEfectivoSinCorte(n.venueId)
+    expect({ total: sinCorte.totalCents, cuenta: sinCorte.cuenta }).toEqual({ total: -5000, cuenta: 1 })
+  })
+
+  it('la misma llave con otra caja es el mismo reembolso: no se hace dos veces', async () => {
+    const { n, pago } = await contada()
+
+    const primero = await devolver(n, pago.id, { cajaDelCobro: 'NINGUNA' })
+    const otraVez = await devolver(n, pago.id, {})
+
+    expect(otraVez.json.data.refundId).toBe(primero.json.data.refundId)
+    expect(await prisma.payment.count({ where: { venueId: n.venueId, type: 'REFUND' } })).toBe(1)
+  })
+
+  it('sin el campo (apps de antes) sale de la caja del aparato, como siempre', async () => {
+    const { n, pago } = await contada()
+
+    await devolver(n, pago.id, {})
+
+    expect((await eventos(n.principal.gaveta)).filter(e => e.type === 'PAY_OUT').map(e => Number(e.amount))).toEqual([50])
+  })
+
+  it('una caja mal escrita se rechaza sin devolver nada', async () => {
+    const { n, pago } = await contada()
+
+    await expect(devolver(n, pago.id, { cajaDelCobro: 'barra' })).rejects.toMatchObject({ statusCode: 400 })
+
+    expect(await prisma.payment.count({ where: { venueId: n.venueId, type: 'REFUND' } })).toBe(0)
   })
 })

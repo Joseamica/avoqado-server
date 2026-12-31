@@ -104,6 +104,17 @@ describe('FacturapiProvider', () => {
     expect(sentItems[0].product.tax_included).toBe(false)
   })
 
+  it('hz:d3f83370:D1 · el ticket va SÓLO en la sección del PDF, escapado; sin ticket el cuerpo no cambia', async () => {
+    mockCreate.mockResolvedValue(MOCK_INVOICE_RESPONSE)
+    const provider = new FacturapiProvider('sk_test_x')
+    await provider.createInvoice({ ...BASE_CREATE_PARAMS, ticket: '<12&3' })
+    await provider.createInvoice(BASE_CREATE_PARAMS)
+    const [con, sin] = mockCreate.mock.calls.map(c => c[0])
+    expect(con.pdf_custom_section).toBe('<p><strong>Ticket #&lt;12&amp;3</strong></p>')
+    expect(sin).not.toHaveProperty('pdf_custom_section')
+    expect({ ...con, pdf_custom_section: undefined }).toEqual(sin)
+  })
+
   it('createInvoice sends tax_included:true for IVA-included (gross) items so the PAC keeps the paid total', async () => {
     mockCreate.mockResolvedValue(MOCK_INVOICE_RESPONSE)
     const provider = new FacturapiProvider('sk_test_x')

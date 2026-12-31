@@ -159,6 +159,32 @@ describe('uploadEmisorCsd', () => {
     expect(r.csdStatus).toBe('ACTIVE')
   })
 
+  // hz:9d7aece9:D3: sin sello Avoqado no pudo timbrar nada; los meses que cerraron antes los facturó el contador.
+  it.each([
+    ['🔴 con el PRIMER sello la factura global cuenta desde hoy', 'NONE', true],
+    ['🔴 una renovación no la mueve: ahí sí toca recuperar lo que se quedó sin timbrar', 'EXPIRED', false],
+    ['control — volver a subir uno vigente tampoco', 'ACTIVE', false],
+  ])('%s', async (_caso, csdStatus, cuentaDesdeHoy) => {
+    const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...provisioned, csdStatus }) })
+    await uploadEmisorCsd({ emisorId: 'e1', cerBase64: 'AA==', keyBase64: 'BB==', csdPassword: 'pw', expectedVenueId: 'v1' }, d)
+    const upd = (d.updateEmisor as jest.Mock).mock.calls[0][1]
+    expect('globalDesde' in upd).toBe(cuentaDesdeHoy)
+  })
+  it.each([
+    ['🔴 prendió la global con el sello YA vencido: cuenta desde que lo renueva', '2026-10-05T18:00:00Z', true],
+    ['🔴 la prendió con el sello vigente y venció después: no se mueve, toca recuperar', '2026-09-10T18:00:00Z', false],
+    ['control — nunca se prendió', null, false],
+  ])('%s', async (_caso, globalDesde, cuentaDesdeHoy) => {
+    const vencido = {
+      csdStatus: 'ACTIVE',
+      csdExpiresAt: new Date('2026-10-01T06:00:00Z'),
+      globalDesde: globalDesde && new Date(globalDesde),
+    }
+    const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...provisioned, ...vencido }) })
+    await uploadEmisorCsd({ emisorId: 'e1', cerBase64: 'AA==', keyBase64: 'BB==', csdPassword: 'pw', expectedVenueId: 'v1' }, d)
+    expect('globalDesde' in (d.updateEmisor as jest.Mock).mock.calls[0][1]).toBe(cuentaDesdeHoy)
+  })
+
   it('rejects uploading a CSD before the org is provisioned (providerOrgId null)', async () => {
     const d = deps({ findEmisor: jest.fn().mockResolvedValue({ ...emisor, providerOrgId: null }) })
     await expect(

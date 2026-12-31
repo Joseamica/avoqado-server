@@ -444,6 +444,8 @@ async function consultaDelCombo(umbral: Date, filtro: Prisma.Sql): Promise<Prism
       AND NOT EXISTS (
         SELECT 1 FROM "Payment" p WHERE p."venueId" = o."venueId" AND p."orderId" = o.id AND p.status = 'COMPLETED'
           AND (p.type IS NULL OR p.type <> 'REFUND'))
+      -- hz:8095744c:D14: un pedido en línea no es una venta abandonada: tiene su propio plazo, y vencerlo o cancelarlo devuelve su premio.
+      AND NOT EXISTS (SELECT 1 FROM "OnlineOrder" oo WHERE oo."orderId" = o.id)
       AND (o.total > 0 OR o."stampRewardRequest"->>'metodo' = 'CARD')
       AND NOT EXISTS (
         SELECT 1 FROM "TerminalPaymentRequest" r

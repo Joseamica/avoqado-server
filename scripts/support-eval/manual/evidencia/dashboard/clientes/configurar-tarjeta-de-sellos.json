@@ -519,14 +519,14 @@
       "linea": 308
     },
     {
-      "ruta": "Problema: el combo se canjea sólo en la caja al cobrar («Este premio se canjea en la caja al cobrar»)",
+      "ruta": "Problema: el combo se usa en la caja o en la tienda en línea, no desde el panel («Este premio se canjea en la caja al cobrar»; hz:8095744c:D14)",
       "archivo": "avoqado-server/src/services/wallet/redeemStampReward.service.ts",
-      "linea": 331
+      "linea": 398
     },
     {
-      "ruta": "Problema: la tienda en línea todavía no ofrece combos",
+      "ruta": "Problema: en la tienda en línea, si falta una parte dice «Agrega … para usar el premio» (hz:8095744c:D14)",
       "archivo": "avoqado-server/src/services/online-ordering/beneficios.service.ts",
-      "linea": 605
+      "linea": 407
     }
   ],
   "aparato": {

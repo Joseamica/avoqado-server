@@ -454,8 +454,11 @@ type CobroParaPertenencia = {
   method: string
   alCajon?: boolean | null
   conComercio: boolean
+  /** La fila de ESTA sucursal para ese comercio; `null`: nadie lo ha agregado aquí y sigue lo del negocio (hz:9d7aece9:D3). */
   config: ConfigFiscal | null
   saldoDeRegalo?: boolean
+  /** El crédito de un «Cambio» sin venta de origen comprobable: nadie sabe con qué se cobró, así que no hereda nada. */
+  sinRaiz?: boolean
 }
 /**
  * C1 (Codex C1-8): de quién es una venta y si entra a la global de este emisor. La MISMA regla que `dondePertenece` (SQL).
@@ -466,7 +469,13 @@ export function pertenenciaAlEmisor(
   pagos: Array<CobroParaPertenencia & { systemKind?: string | null; origenDelCredito?: CobroParaPertenencia }>,
   // Tarjetas de regalo (B3 r1): `comercioEnLaGlobal` = algún comercio de este RFC entra a la global (`configQueEntraALaGlobal`; lo contrario de
   // «apagada» de `estaApagadaLaGlobal` con un RFC y el interruptor apagado). Sin el dato, `false`: la clase de siempre.
-  emisor: { id: string; invoiceCashSales: boolean; includeOffTerminalSalesInGlobal: boolean; comercioEnLaGlobal?: boolean },
+  emisor: {
+    id: string
+    invoiceCashSales: boolean
+    includeOffTerminalSalesInGlobal: boolean
+    globalDelNegocio?: boolean
+    comercioEnLaGlobal?: boolean
+  },
   unSoloEmisor: boolean,
 ): Pertenencia {
   // Los lectores aportan la misma raíz que recorre el predicado Prisma; nunca la excepción de canje.
@@ -474,9 +483,10 @@ export function pertenenciaAlEmisor(
     isExchangeCreditTenderKind(p.systemKind)
       ? p.origenDelCredito
         ? { ...p.origenDelCredito, saldoDeRegalo: false }
-        : { method: 'OTHER', conComercio: true, config: null }
+        : { method: 'OTHER', conComercio: true, config: null, sinRaiz: true }
       : p,
   )
+  const delNegocio = unSoloEmisor && emisor.globalDelNegocio === true
   const conComercio = pagos.filter(p => p.conComercio)
   const efectivoFuera = !emisor.invoiceCashSales && pagos.some(p => p.method === 'CASH' || p.alCajon)
   // Sin cobros con comercio (efectivo, transferencia, vales, tipos propios): con varios RFC, nadie sabe de quién es. Con uno solo es de él
@@ -486,15 +496,17 @@ export function pertenenciaAlEmisor(
     if (!unSoloEmisor) return 'SIN_EMISOR'
     // Tarjetas de regalo (B3 r1, opción A del coordinador): el canje con SALDO cuenta como de terminal, pero sólo con la global de Avoqado
     // ENCENDIDA para este RFC. Apagada, la global la emite el contador: Avoqado nunca timbra un segundo CFDI del mismo ingreso.
-    const canje = emisor.comercioEnLaGlobal === true && pagos.some(p => p.saldoDeRegalo === true)
+    const canje = (delNegocio || emisor.comercioEnLaGlobal === true) && pagos.some(p => p.saldoDeRegalo === true)
     if (!emisor.includeOffTerminalSalesInGlobal && !canje) return 'SIN_TERMINAL'
     return efectivoFuera ? 'EFECTIVO' : 'CANDIDATA'
   }
-  const nuestros = conComercio.filter(p => p.config?.fiscalEmisorId === emisor.id)
+  // hz:9d7aece9:D3: con un solo RFC, un comercio que nadie ha agregado aquí es de ese RFC y sigue el interruptor del negocio.
+  const heredado = (p: (typeof conComercio)[number]) => unSoloEmisor && !p.config && !p.sinRaiz
+  const nuestros = conComercio.filter(p => p.config?.fiscalEmisorId === emisor.id || heredado(p))
   // Ningún comercio nuestro: si alguno está configurado, es de otro RFC (no se lista aquí); si no, de nadie (se lista a todos).
   if (!nuestros.length) return conComercio.some(p => p.config) ? 'AJENA' : 'SIN_EMISOR'
   const compatible = (p: (typeof conComercio)[number]) =>
-    p.config?.fiscalEmisorId === emisor.id && p.config.facturacionEnabled && p.config.includeInGlobal
+    p.config ? p.config.fiscalEmisorId === emisor.id && p.config.facturacionEnabled && p.config.includeInGlobal : delNegocio && heredado(p)
   if (!conComercio.every(compatible)) return 'COMERCIO_FUERA'
   return efectivoFuera ? 'EFECTIVO' : 'CANDIDATA'
 }
@@ -537,9 +549,9 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   EFECTIVO:
     'Se cobró (toda o en parte) en efectivo y este RFC no incluye el efectivo en su factura global. Si quieres incluirlo, activa «Facturar ventas en efectivo» en la configuración fiscal.',
   COMERCIO_FUERA:
-    'Se cobró con un comercio que no entra a la factura global de este RFC (facturación apagada, «Incluir en la global» apagado o configurado a otro RFC). Revisa la configuración fiscal del comercio.',
+    'Se cobró con un comercio que no entra a la factura global de este RFC: tiene apagada la facturación o «Incluir en global», es de otro RFC, o no lo has agregado y tu RFC no incluye esos comercios. Revísalo en Facturación › Configuración.',
   SIN_EMISOR:
-    'Se cobró con un comercio que todavía no agregas en Facturación › Configuración, o sin comercio en un negocio con varios RFC, y por eso no entra sola a la factura global. Agrega el comercio y activa «Incluir en global», o factúrala aparte.',
+    'No se sabe de qué RFC es esta venta: tu negocio tiene varios y se cobró sin comercio o con uno al que no le has elegido RFC, o es un cambio sin su venta de origen. Agrega el comercio en Facturación › Configuración y activa «Incluir en global», o factúrala aparte.',
   // Ajuste del founder (7-oct): la configuración del dueño manda; el texto dice dónde prenderlo.
   SIN_TERMINAL:
     'Se cobró fuera de la terminal y tu configuración no incluye esas ventas en la factura global. Puedes activarlo en Facturación → tu RFC.',

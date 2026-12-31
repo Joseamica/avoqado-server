@@ -18,7 +18,6 @@ import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
-import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
 import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
@@ -320,7 +319,6 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
       }
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
   const premio = config
     ? await seccion('premio', venueId, async () => {
         if (!(await premiosParaLaTienda(venueId, config))) return null
@@ -328,7 +326,6 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
           SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
           WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'
             AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
-            AND NOT (${premioEsComboSql('sr')})
           ORDER BY sr."createdAt" ASC, sr.id ASC
           LIMIT 1`
         return filas[0] ?? null

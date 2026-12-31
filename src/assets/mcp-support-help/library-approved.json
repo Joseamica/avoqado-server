@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "1819668145378df4a6f23cfe9921672f22c10bbf41e4845289b91cb2efa3f38d",
+      "sha256": "f4d8870c207026fef8e3edfae0c146f075e08dcec085bf69526d3fd2c959bb30",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -926,7 +926,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "23c139f993e69266da9e2d9c003f78b33cac4d13334c48347d2f22dcc3a75d10",
+      "sha256": "a04d829c3439d58dd61b71bf16b0fd1eab671e52f5edb018c7713541eca4fe27",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -1169,7 +1169,7 @@
       ]
     },
     "dashboard/facturas/autofactura-con-qr-sin-terminal": {
-      "sha256": "156d799d41faf5499b218a712376eca5ce8316dfdcf0a437779f97a1a8783d5f",
+      "sha256": "e25502cd154343a961c112480c74e670bb1599fba3d4572d9c2d08561061d42e",
       "requiredPermissions": [
         "cfdi:configure"
       ],
@@ -1183,6 +1183,14 @@
         "cfdi:issue",
         "cfdi:configure",
         "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/facturas/factura-global-de-lo-que-nadie-facturo": {
+      "sha256": "f74e7812b961d584b21a46c278dd056d906adaa6dbca0bb03aab3b1a1abf6924",
+      "requiredPermissions": [
+        "cfdi:configure"
       ],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
@@ -1211,6 +1219,15 @@
       "sha256": "e6a3f490db02edf0035cc13edf12f19ef1ab3b4bcee371ae7fc37ce1917bbfc4",
       "requiredPermissions": [
         "cfdi:view"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
+      "sha256": "d0d995f2cad41fc628593152256c0f7ad42eb8e34bf26d0b6e011d68a29f265f",
+      "requiredPermissions": [
+        "cfdi:view",
+        "orders:read"
       ],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
@@ -1748,7 +1765,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "13052bef60b21e9e8c633bab188503c5d52156421e7f4ff2c3b9355f4a4df41c",
+      "sha256": "3e37345e8b591972c21c934e564c6e6a63e24f5b2bf505d9504d48bdae0c8d1b",
       "requiredPermissions": [
         "settlements:read"
       ],
@@ -2074,7 +2091,7 @@
       ]
     },
     "general/facturacion-y-contabilidad": {
-      "sha256": "60e444f17b0530842e467ba967f862502dd38cc5493d628eb429c6f4054c8c5a",
+      "sha256": "0566cc4f656caf08237aad0e60f69c1c10cd1349efcf8cc114a3a6463eb701da",
       "requiredPermissions": [],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
@@ -2366,7 +2383,7 @@
       "requiredPermissions": []
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "3a9ee1a5ee8e559084cb44ad272d02b9d5458f8b631cf6c687e736d96e4fd1b4",
+      "sha256": "3bc056b6751b282a40a40b57ca83c2119b9a51823a41bddf9b30425105849784",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -2672,7 +2689,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "5a9da6d4d8220bcc3e66adce05eec16ae70990a7ae1ff2add019452f421502de",
+      "sha256": "e54d536da230bbd87ba6975176652133068747502ccbfd179407c59d0bfd25b2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

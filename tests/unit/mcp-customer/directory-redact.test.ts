@@ -124,6 +124,19 @@ describe('filtro de respuestas del catálogo de directorio', () => {
   })
 
   // hz:3d4be3d8:D3: si un descuento se aplica solo (en la tienda o en la caja) nace sólo en el MCP libre.
+  it('🔴 comisiones certificadas: sin `tierPeriod` ni la vigencia; otra herramienta conserva `status`', () => {
+    const revisado = {
+      id: 'c1',
+      name: 'Vendedores',
+      calcType: 'TIERED',
+      tiers: [{ level: 1, name: 'Base', from: 0, to: null, rate: 0.02 }],
+    }
+    const deHoy = { ...revisado, tierPeriod: 'BIWEEKLY', status: 'ACTIVE', effectiveFrom: '2026-12-01', effectiveTo: null }
+    const lista = (schemes: object[]) => ({ venuesInScope: 1, schemes })
+    expect(parsed(redactDirectoryResult(asText(lista([deHoy])), 'list_commission_schemes'))).toEqual(lista([revisado]))
+    expect(parsed(redactDirectoryResult(asText({ status: 'PAID' }), 'commission_payouts'))).toEqual({ status: 'PAID' })
+  })
+
   it('🔴 list_discounts certificado: sin `automatic` ni `autoApplyInPos`; otra herramienta los conserva', () => {
     const revisado = { name: 'Martes', type: 'PERCENTAGE', value: 20, active: true, couponCodes: 0 }
     const deHoy = { venueId: 'v1', count: 1, discounts: [{ ...revisado, automatic: false, autoApplyInPos: true }] }

@@ -3,6 +3,7 @@ import type { ExportRun } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import AppError, { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { veElContacto } from '@/middlewares/veElContacto'
+import { puedeVerFacturas } from '@/middlewares/puedeVerFacturas'
 import { veLosCostos } from '@/middlewares/ocultarCostos.middleware'
 import { resolveRequestVenueId, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
 import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
@@ -41,6 +42,8 @@ function vista(
   }
 }
 
+const traeFactura = (exp: Exportador<unknown, unknown>, columnas: string[]) => exp.columnas.some(c => c.factura && columnas.includes(c.id))
+
 /** Común a «pedir» y «reintentar»: valida filtros (400), autoriza (403 del GET viejo), encola o arma aquí, y contesta. */
 async function responderPedido(
   req: Request,
@@ -52,8 +55,13 @@ async function responderPedido(
   const veContacto = await veElContacto(req)
   const veCostos = await veLosCostos(req)
   const visibles = new Set(columnasQueVe(exp.columnas, veCostos).map(c => c.id))
-  const columnas = i.columnas.filter(c => visibles.has(c))
+  let columnas = i.columnas.filter(c => visibles.has(c))
   if (columnas.length === 0) throw new ForbiddenError('Tu puesto no puede ver costos. Elige otras columnas.', 'COSTOS_OCULTOS')
+  // La columna entera se va: vacía se leería como «esta venta no tiene factura».
+  if (traeFactura(exp, columnas) && !(await puedeVerFacturas(req, venueId))) {
+    columnas = columnas.filter(c => !traeFactura(exp, [c]))
+    if (columnas.length === 0) throw new ForbiddenError('Tu puesto no puede ver facturas. Elige otras columnas.', 'FACTURAS_OCULTAS')
+  }
   // Lo que diga la petición de `sinContacto` y `sinCostos` se pisa: manda el permiso de quien pide (o de quien reintenta).
   const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto, sinCostos: !veCostos }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
   const bloqueo = await exp.autorizar(
@@ -180,6 +188,11 @@ export async function descargarExporte(req: Request, res: Response, next: NextFu
     const traeCostos = exp.columnas.some(c => c.costo) && (run.params as { sinCostos?: unknown } | null)?.sinCostos !== true
     if (traeCostos && !(await veLosCostos(req)))
       throw new ForbiddenError('Este archivo trae costos y tu puesto ya no los ve. Vuelve a exportarlo.', 'COSTOS_OCULTOS')
+    if (traeFactura(exp, run.columns) && !(await puedeVerFacturas(req, venueId)))
+      throw new ForbiddenError(
+        'Este archivo dice qué ventas tienen factura y tu puesto ya no las ve. Vuelve a exportarlo.',
+        'FACTURAS_OCULTAS',
+      )
     const bloqueo = await exp.autorizar(
       { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto: await veElContacto(req) },
       exp.parsearFiltros(run.params),
