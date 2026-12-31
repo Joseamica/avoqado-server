@@ -7,6 +7,12 @@ jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBr
 const mockCorreo = jest.fn().mockResolvedValue(true)
 jest.mock('@/services/resend.service', () => ({ sendNotificationEmail: (...a: unknown[]) => mockCorreo(...(a as [])) }))
 
+// hz:15ec4b14:D11: la caja no dijo que volviera a cobrar esa venta (si lo dijo: `ventaCobradaDosVeces.integration.test.ts`).
+const mockOtroCobro = jest.fn(async (_venueId: string, _tarjeta: string) => 'NINGUNO')
+jest.mock('@/services/moneyCases/ventaCobradaDosVeces', () => ({
+  otroCobroDeEsaVenta: (venueId: string, tarjeta: string) => mockOtroCobro(venueId, tarjeta),
+}))
+
 import prisma from '@/utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import { avisarAprobadoTardio, avisarAprobadoTardioDeLaSolicitud, comoDevolverlo } from '@/services/tpv/avisoDeCobroTardio'
@@ -50,7 +56,9 @@ describe('S1.6 · aprobado tardío ⇒ aviso al dueño', () => {
   it('el texto dice qué pasó y cómo devolver según el procesador', async () => {
     await avisarAprobadoTardio({ ...base, procesador: 'BLUMON' })
     const msg: string = db.notification.create.mock.calls[0][0].data.message
-    expect(msg).toContain('El banco aprobó tarde un cobro de $236.50 de la cuenta ORD-77 que se había dado por no cobrado. Ya quedó registrado.')
+    expect(msg).toContain(
+      'El banco aprobó tarde un cobro de $236.50 de la cuenta ORD-77 que se había dado por no cobrado. Ya quedó registrado.',
+    )
     expect(msg).toContain('Si el cliente pagó otra vez, devuélvele $236.50.')
     expect(msg).toContain(comoDevolverlo('BLUMON'))
     expect(comoDevolverlo('ANGELPAY')).toContain('antes de las 22:59')
@@ -81,5 +89,16 @@ describe('Codex S1 r1 #4 · «del mismo importe» es el mismo TOTAL (venta + pro
     const msg: string = db.notification.create.mock.calls[0][0].data.message
     expect(msg).toContain('ORD-120')
     expect(msg).toContain('$120.00')
+  })
+
+  it('si ya se avisó que esa venta se cobró dos veces, no manda además el general; si no, sí', async () => {
+    const pedido = { requestId: 'r', venueId: 'v1', paymentId: 'pay-1', orderId: 'o1', desde: null }
+    db.payment.findFirst.mockResolvedValue({ amount: new Prisma.Decimal(100), tipAmount: null, order: null, merchantAccount: null })
+    mockOtroCobro.mockResolvedValueOnce('COBRADO')
+    await avisarAprobadoTardioDeLaSolicitud(pedido)
+    expect(mockOtroCobro).toHaveBeenCalledWith('v1', 'pay-1')
+    expect(db.notification.create).not.toHaveBeenCalled()
+    await avisarAprobadoTardioDeLaSolicitud(pedido)
+    expect(db.notification.create).toHaveBeenCalledTimes(2) // la dueña y el gerente
   })
 })
