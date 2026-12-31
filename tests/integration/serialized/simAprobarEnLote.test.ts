@@ -154,6 +154,16 @@ it('dos solicitudes con las mismas SIM en orden contrario, aprobadas a la vez, n
   expect(await enInventario(todas)).toHaveLength(300)
 })
 
+it('dos personas aprueban a la vez SIM distintas de la misma solicitud: queda cerrada, no «Pendiente» sin nada que aprobar', async () => {
+  const todas = series(20)
+  const requestId = await solicitud(todas)
+
+  await Promise.all([aprobar(requestId, todas.slice(0, 10)), aprobar(requestId, todas.slice(10))])
+
+  expect(await estadoDe(requestId)).toBe('APPROVED')
+  expect(await enInventario(todas)).toHaveLength(20)
+})
+
 it('una solicitud de otra organización no se toca', async () => {
   const [a] = series(1)
   const requestId = await solicitud([a])
