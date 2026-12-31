@@ -154,7 +154,7 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
     })
     await prisma.merchantAccount.create({ data: { id: m1, providerId: fixture, externalMerchantId: m1, credentialsEncrypted: {} } })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+      data: { venueId, merchantAccountId: m1, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
     })
     s1 = (await prisma.staff.create({ data: { email: `${fixture}-s1@staff.test`, firstName: 'Extrae', lastName: 'Uno' } })).id
     s2 = (await prisma.staff.create({ data: { email: `${fixture}-s2@staff.test`, firstName: 'Extrae', lastName: 'Dos' } })).id
@@ -553,9 +553,15 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
         csdStatus: 'ACTIVE',
       },
     })
-    await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { fiscalEmisorId: otro.id } })
+    await prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+      data: { fiscalEmisorId: otro.id },
+    })
     return async () => {
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { fiscalEmisorId } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { fiscalEmisorId },
+      })
       await prisma.fiscalEmisor.delete({ where: { id: otro.id } })
     }
   }
@@ -595,7 +601,10 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
     await issue(t.id)
     expect(provider.createCreditNote).toHaveBeenCalledTimes(1)
     timbradaEnElPac(provider.createCreditNote.mock.calls.at(-1)![0])
-    await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { facturacionEnabled: false } })
+    await prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+      data: { facturacionEnabled: false },
+    })
     try {
       await expect(issue(t.id)).rejects.toThrow(/Facturación no habilitada/)
       expect(
@@ -604,7 +613,10 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
       expect(provider.createCreditNote).toHaveBeenCalledTimes(1)
       expect(provider.createInvoice).not.toHaveBeenCalled()
     } finally {
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { facturacionEnabled: true } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { facturacionEnabled: true },
+      })
     }
   })
 
@@ -618,14 +630,20 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
     )
     try {
       await esperarHasta(p.alcanzada)
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { autofacturaEnabled: false } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { autofacturaEnabled: false },
+      })
       p.soltar()
       expect(await pedido).toMatchObject({ status: 'VALIDATION_FAILED', reasons: [expect.stringMatching(/Autofactura no habilitada/)] })
       expect(await extracciones(t.id)).toBe(0)
       expect(provider.createCreditNote).not.toHaveBeenCalled()
     } finally {
       p.soltar()
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { autofacturaEnabled: true } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { autofacturaEnabled: true },
+      })
     }
   })
 
@@ -675,13 +693,19 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
   it('🔴 C3-1: autofactura deshabilitada ⇒ ni extracción ni factura («Autofactura no habilitada»)', async () => {
     const t = await venta([{ productId: p16, precio: 116 }])
     await laGlobal()
-    await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { autofacturaEnabled: false } })
+    await prisma.merchantFiscalConfig.update({
+      where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+      data: { autofacturaEnabled: false },
+    })
     try {
       await expect(issue(t.id, 'AUTOFACTURA_A')).rejects.toThrow(/Autofactura no habilitada/)
       expect(provider.createCreditNote).not.toHaveBeenCalled()
       expect(await extracciones(t.id)).toBe(0)
     } finally {
-      await prisma.merchantFiscalConfig.update({ where: { merchantAccountId: m1 }, data: { autofacturaEnabled: true } })
+      await prisma.merchantFiscalConfig.update({
+        where: { venueId_merchantAccountId: { venueId, merchantAccountId: m1 } },
+        data: { autofacturaEnabled: true },
+      })
     }
   })
 

@@ -130,6 +130,7 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeTx.ts': 'NO-SUMA: escritor del Cambio: lecturas por id y candados',
   'services/fiscal/cogs.service.ts': 'NO-SUMA: liga insumos que regresaron con el reembolso; no suma su importe',
   'services/fiscal/deliveryFiscalDelta.ts': 'NO-SUMA: datos de devoluciones por id',
+  'services/fiscal/fiscalConfig.service.ts': 'NO-SUMA: con qué cuentas y canales cobró la sucursal, para poder elegirlos; no suma importes',
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',

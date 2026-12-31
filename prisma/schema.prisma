@@ -7784,7 +7784,7 @@ model MerchantAccount {
   rateCorrectionBatches RateCorrectionBatch[]
 
   // Facturación CFDI 4.0
-  fiscalConfig MerchantFiscalConfig?
+  fiscalConfigs MerchantFiscalConfig[]
 
   // Reglas condicionales de visibilidad en TPV (máx. 1 por venue vía @@unique en MerchantRoutingRule)
   routingRules MerchantRoutingRule[]
@@ -8032,7 +8032,7 @@ model EcommerceMerchant {
   onlineOrderCharges OnlineOrderCharge[]
 
   // Facturación CFDI 4.0
-  fiscalConfig MerchantFiscalConfig?
+  fiscalConfigs MerchantFiscalConfig[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -20305,10 +20305,10 @@ model FiscalEmisor {
   // RFC in the venue (with several, nobody knows whose they are). Off => those sales are excluded with motive SIN_TERMINAL;
   // on => they enter (cash still needs invoiceCashSales). Sales WITH a merchant are governed by MerchantFiscalConfig.
   includeOffTerminalSalesInGlobal Boolean           @default(false)
-  // OPT-IN (default false; hz:b0c28cec:D3, 3-dic-2026): customer self-invoice with the ticket QR (Flow A) for a sale WITHOUT
-  // a merchant, when this is the venue's ONLY RFC and it has NO MerchantFiscalConfig linked (a POS-only business). With
-  // merchants linked, autofactura is decided per merchant (MerchantFiscalConfig.autofacturaEnabled) and this is ignored.
-  // Cash still needs invoiceCashSales.
+  // OPT-IN (default false): el interruptor del NEGOCIO para que el cliente se facture solo con el QR del ticket. Vale para lo cobrado sin
+  // terminal y para todo comercio sin fila propia en MerchantFiscalConfig; uno con fila es una excepción que no lo cambia
+  // (hz:b0c28cec:D3 y hz:9d7aece9:D2). Sólo con UN RFC. El efectivo además pide invoiceCashSales. El nombre es de cuando sólo valía para
+  // un RFC sin comercios.
   autofacturaSinComercio          Boolean           @default(false)
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
@@ -20326,6 +20326,7 @@ model FiscalEmisor {
   updatedAt DateTime @updatedAt
 
   @@unique([venueId, rfc])
+  @@unique([id, venueId]) // la usa la llave foránea compuesta de MerchantFiscalConfig
   @@index([venueId])
 }
 
@@ -20334,13 +20335,17 @@ model FiscalEmisor {
 model MerchantFiscalConfig {
   id String @id @default(cuid())
 
-  merchantAccountId   String?            @unique // in-person POS merchant
+  // hz:9d7aece9:D2: la configuración es de UNA sucursal. Varias pueden cobrar con la misma cuenta y cada una decide la suya. La llave
+  // foránea compuesta impide que la fila de una sucursal apunte al RFC de otra.
+  venueId String
+
+  merchantAccountId   String? // in-person POS merchant
   merchantAccount     MerchantAccount?   @relation(fields: [merchantAccountId], references: [id], onDelete: Cascade)
-  ecommerceMerchantId String?            @unique // online channel merchant
+  ecommerceMerchantId String? // online channel merchant
   ecommerceMerchant   EcommerceMerchant? @relation(fields: [ecommerceMerchantId], references: [id], onDelete: Cascade)
 
   fiscalEmisorId String
-  fiscalEmisor   FiscalEmisor @relation(fields: [fiscalEmisorId], references: [id], onDelete: Restrict)
+  fiscalEmisor   FiscalEmisor @relation(fields: [fiscalEmisorId, venueId], references: [id, venueId], onDelete: Restrict)
 
   facturacionEnabled  Boolean @default(false) // master switch for this merchant
   autofacturaEnabled  Boolean @default(false) // customer self-invoice (Flow A) allowed
@@ -20356,6 +20361,8 @@ model MerchantFiscalConfig {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([venueId, merchantAccountId])
+  @@unique([venueId, ecommerceMerchantId])
   @@index([fiscalEmisorId])
 }
 

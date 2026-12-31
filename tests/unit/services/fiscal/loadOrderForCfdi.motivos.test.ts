@@ -69,7 +69,8 @@ const EMISOR = {
 }
 const unEmisor = (over: Record<string, any> = {}) => ({
   ...EMISOR,
-  merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }],
+  autofacturaSinComercio: false,
+  merchantConfigs: [{ id: 'c1' }],
   ...over,
 })
 
@@ -121,12 +122,14 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     sinEfectivo(motivo)
   })
 
-  it('el RFC del comercio es de otra sucursal ⇒ motivo propio', async () => {
+  it('🔴 la configuración del comercio se busca en la sucursal de la VENTA (la cuenta puede ser de varias)', async () => {
     orderMock.mockResolvedValue(anOrder())
-    cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: { ...EMISOR, venueId: 'venueA' } })
-    const { bundle, motivo } = await cargar()
-    expect(bundle).toBeNull()
-    expect(motivo?.code).toBe('RFC_DE_OTRA_SUCURSAL')
+    await cargar()
+    expect(cfgMock.mock.calls[0][0].where).toEqual({ venueId_merchantAccountId: { venueId: 'venueB', merchantAccountId: 'm1' } })
+    cfgMock.mockClear()
+    orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, merchantAccountId: null, ecommerceMerchantId: 'ec1' }] }))
+    await cargar()
+    expect(cfgMock.mock.calls[0][0].where).toEqual({ venueId_ecommerceMerchantId: { venueId: 'venueB', ecommerceMerchantId: 'ec1' } })
   })
 
   it('la venta no existe ⇒ VENTA_NO_ENCONTRADA', async () => {
@@ -395,17 +398,8 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       sinEfectivo(motivo)
     })
 
-    it('el RFC tiene comercios pero todos apagados ⇒ SIN_COMERCIO_ENCENDIDO', async () => {
-      orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
-      emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [{ facturacionEnabled: false, autofacturaEnabled: false }] })])
-      const { bundle, motivo } = await cargar()
-      expect(bundle!.facturacionEnabled).toBe(false)
-      expect(motivo?.code).toBe('SIN_COMERCIO_ENCENDIDO')
-      sinEfectivo(motivo)
-    })
-
     // D11 opción A (founder, 5-nov): «el RFC basta». Un RFC con CSD y NINGÚN comercio ligado factura sus ventas sin terminal desde el panel;
-    // la autofactura del cliente sigue apagada (no hay dónde prenderla). Aplica aunque el negocio tenga comercios SIN ligar a un RFC.
+    // la autofactura del cliente la decide su interruptor. Lo que se le apague a un comercio no lo cambia (hz:9d7aece9:D2).
     it.each([
       ['efectivo', efectivo],
       ['transferencia', transferencia],
@@ -427,17 +421,9 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       expect(bundle!.autofacturaEnabled).toBe(false)
     })
 
-    it('A: con comercios ligados TODOS apagados la regla no cambia ⇒ apagada y SIN_COMERCIO_ENCENDIDO', async () => {
-      orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
-      emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [{ facturacionEnabled: false, autofacturaEnabled: true }] })])
-      const { bundle, motivo } = await cargar()
-      expect(bundle!.facturacionEnabled).toBe(false)
-      expect(motivo?.code).toBe('SIN_COMERCIO_ENCENDIDO')
-    })
-
-    // hz:b0c28cec:D3 (3-dic): el interruptor del RFC «autofactura sin comercio» prende la autofactura del QR sólo cuando el RFC NO tiene
-    // ningún comercio ligado. Con comercios, la heredan de ellos como siempre. El efectivo sigue pidiendo «Facturar ventas en efectivo».
-    describe('D3 · autofactura de un RFC sin comercios', () => {
+    // hz:b0c28cec:D3 (3-dic) y hz:9d7aece9:D2 (30-dic): el interruptor del RFC es el del NEGOCIO. Decide el QR de lo cobrado sin terminal, tenga
+    // o no comercios agregados. El efectivo sigue pidiendo «Facturar ventas en efectivo».
+    describe('el interruptor del negocio decide el QR de lo cobrado sin terminal', () => {
       it.each([
         ['transferencia', transferencia],
         ['tarjeta de otra terminal', { ...transferencia, method: 'CREDIT_CARD' }],
@@ -458,23 +444,17 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
         expect(bundle!.autofacturaEnabled).toBe(false)
       })
 
-      it.each([
-        ['comercio con autofactura apagada', [{ facturacionEnabled: true, autofacturaEnabled: false }], false],
-        ['comercio con autofactura prendida', [{ facturacionEnabled: true, autofacturaEnabled: true }], true],
-        ['comercio apagado', [{ facturacionEnabled: false, autofacturaEnabled: true }], false],
-      ])(
-        'con comercios ligados manda lo de los comercios, como hoy (%s), aunque el interruptor del RFC esté prendido',
-        async (_n, cfgs, esperado) => {
-          orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
-          for (const autofacturaSinComercio of [true, false]) {
-            emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: cfgs, autofacturaSinComercio })])
-            const bundle = await loadOrderForCfdiFromDb('o1')
-            expect(bundle!.autofacturaEnabled).toBe(esperado)
-            // Con comercio no se marca: el QR, el «…y factura» y el timbrado quedan como antes.
-            expect(bundle?.rfcSinComercio).toBeUndefined()
-          }
-        },
-      )
+      it.each([true, false])('🔴 con comercios agregados también manda él, no ellos: %s', async prendido => {
+        orderMock.mockResolvedValue(anOrder({ payments: [transferencia] }))
+        emisorMock.mockResolvedValue([unEmisor({ autofacturaSinComercio: prendido })])
+        const { bundle, motivo } = await cargar()
+        expect(motivo).toBeUndefined()
+        expect(bundle).toMatchObject({ facturacionEnabled: true, autofacturaEnabled: prendido })
+        // Con comercio no se marca: la regla del mes y del CSD vencido queda como antes.
+        expect(bundle?.rfcSinComercio).toBeUndefined()
+        // Ni siquiera lee cómo están: sólo si hay alguno.
+        expect(emisorMock.mock.calls[0][0].select.merchantConfigs).toEqual({ select: { id: true }, take: 1 })
+      })
 
       it('efectivo sin «Facturar ventas en efectivo» ⇒ no se ofrece (AUTOFACTURA_NO_DISPONIBLE), aunque esté prendido', async () => {
         orderMock.mockResolvedValue(anOrder({ payments: [efectivo] }))
@@ -566,7 +546,6 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
   describe('comercio SIN configuración ⇒ usa la del negocio', () => {
     const conQr = { facturacionEnabled: true, autofacturaEnabled: true }
     const sinQr = { facturacionEnabled: true, autofacturaEnabled: false }
-    const apagado = { facturacionEnabled: false, autofacturaEnabled: false }
     beforeEach(() => cfgMock.mockResolvedValue(null))
 
     it.each([
@@ -585,11 +564,10 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     })
 
     it.each([
-      ['RFC sin comercios y el QR apagado', { merchantConfigs: [], autofacturaSinComercio: false }, false],
-      ['todos los demás comercios con QR', { merchantConfigs: [conQr, conQr] }, true],
-      ['un comercio con el QR apagado a propósito', { merchantConfigs: [conQr, sinQr] }, false],
-      ['un comercio apagado del todo no cuenta', { merchantConfigs: [conQr, apagado] }, true],
-    ])('%s ⇒ se factura desde el panel, y el QR sigue al negocio', async (_n, rfc, qr) => {
+      ['apagado, sin ningún comercio agregado', { merchantConfigs: [], autofacturaSinComercio: false }, false],
+      ['🔴 prendido, aunque a otro comercio se lo hayan apagado', { autofacturaSinComercio: true }, true],
+      ['🔴 apagado, aunque otro comercio lo tenga', { autofacturaSinComercio: false }, false],
+    ])('el QR del negocio %s ⇒ se factura desde el panel, y su QR es el del negocio', async (_n, rfc, qr) => {
       orderMock.mockResolvedValue(anOrder())
       emisorMock.mockResolvedValue([unEmisor(rfc)])
       const { bundle, motivo } = await cargar()
@@ -600,7 +578,6 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     it.each([
       ['sin RFC', []],
       ['con dos RFC', [unEmisor(), unEmisor({ id: 'e2' })]],
-      ['con la facturación apagada en todos sus comercios', [unEmisor({ merchantConfigs: [apagado] })]],
     ])('negocio %s ⇒ no se adivina: sigue COMERCIO_SIN_CONFIGURAR', async (_n, emisores) => {
       orderMock.mockResolvedValue(anOrder())
       emisorMock.mockResolvedValue(emisores)
@@ -612,21 +589,10 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     it('un comercio CON configuración ni pregunta por la del negocio: apagado a propósito sigue apagado', async () => {
       orderMock.mockResolvedValue(anOrder())
       cfgMock.mockResolvedValue({ ...sinQr, fiscalEmisor: EMISOR })
-      emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr] })])
+      emisorMock.mockResolvedValue([unEmisor({ autofacturaSinComercio: true })])
       const { bundle } = await cargar()
       expect(bundle!.autofacturaEnabled).toBe(false)
       expect(emisorMock).not.toHaveBeenCalled()
-    })
-
-    // Codex plan r1 #1: una cuenta de cobro puede ser de varias sucursales, y sólo cabe una configuración por comercio. Lo que decidió OTRA
-    // sucursal no decide aquí: ésta usa la de su negocio, con SU RFC. Sin nada que heredar, sigue RFC_DE_OTRA_SUCURSAL (arriba).
-    it('🔴 comercio que agregó OTRA sucursal ⇒ aquí usa la del negocio de la venta, nunca el RFC ajeno', async () => {
-      orderMock.mockResolvedValue(anOrder())
-      cfgMock.mockResolvedValue({ ...sinQr, fiscalEmisor: { ...EMISOR, id: 'eA', venueId: 'venueA' } })
-      emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [], autofacturaSinComercio: true })])
-      const { bundle, motivo } = await cargar()
-      expect(motivo).toBeUndefined()
-      expect(bundle).toMatchObject({ facturacionEnabled: true, autofacturaEnabled: true, rfcSinComercio: true, emisor: { id: 'e1' } })
     })
 
     describe('cuenta cobrada con dos comercios (m1 y m2)', () => {
@@ -638,7 +604,9 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
           ],
         })
       const solo = (id: string, cfg: object) =>
-        cfgMock.mockImplementation(async (q: any) => (q.where.merchantAccountId === id ? { ...cfg, fiscalEmisor: EMISOR } : null))
+        cfgMock.mockImplementation(async (q: any) =>
+          q.where.venueId_merchantAccountId.merchantAccountId === id ? { ...cfg, fiscalEmisor: EMISOR } : null,
+        )
 
       it.each([
         ['m1 ligado y m2 sin ligar', 'm1'],
@@ -646,7 +614,7 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
       ])('%s ⇒ se factura completa', async (_n, ligado) => {
         orderMock.mockResolvedValue(cuenta())
         solo(ligado, conQr)
-        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr] })])
+        emisorMock.mockResolvedValue([unEmisor({ autofacturaSinComercio: true })])
         const { bundle, motivo } = await cargar()
         expect(motivo).toBeUndefined()
         expect(bundle).toMatchObject({ facturacionEnabled: true, autofacturaEnabled: true })
@@ -655,30 +623,17 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
 
       it('los dos sin ligar ⇒ se factura, y el RFC del negocio se lee una sola vez', async () => {
         orderMock.mockResolvedValue(cuenta())
-        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr] })])
+        emisorMock.mockResolvedValue([unEmisor({ autofacturaSinComercio: true })])
         const { bundle, motivo } = await cargar()
         expect(motivo).toBeUndefined()
         expect(bundle!.autofacturaEnabled).toBe(true)
         expect(emisorMock).toHaveBeenCalledTimes(1)
       })
 
-      it('🔴 m1 de este negocio y m2 agregado en OTRA sucursal ⇒ se factura completa con el RFC de aquí', async () => {
-        orderMock.mockResolvedValue(cuenta())
-        cfgMock.mockImplementation(async (q: any) => ({
-          ...conQr,
-          fiscalEmisor: q.where.merchantAccountId === 'm1' ? EMISOR : { ...EMISOR, id: 'eA', venueId: 'venueA' },
-        }))
-        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr] })])
-        const { bundle, motivo } = await cargar()
-        expect(motivo).toBeUndefined()
-        expect(bundle!.unsupportedReasons ?? []).toEqual([])
-        expect(bundle!.emisor.id).toBe('e1')
-      })
-
-      it('m1 con su QR prendido y m2 sin ligar, en un negocio con otro comercio sin QR ⇒ lo que hereda m2 lo apaga en toda la cuenta', async () => {
+      it('m1 con su QR prendido y m2 sin ligar, en un negocio con el QR apagado ⇒ lo que hereda m2 lo apaga en toda la cuenta', async () => {
         orderMock.mockResolvedValue(cuenta())
         solo('m1', conQr)
-        emisorMock.mockResolvedValue([unEmisor({ merchantConfigs: [conQr, sinQr] })])
+        emisorMock.mockResolvedValue([unEmisor()])
         expect((await cargar()).bundle!.autofacturaEnabled).toBe(false)
       })
     })
@@ -687,7 +642,9 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
   it('Codex r1 #2: OTRO comercio de la cuenta sin configuración ⇒ el bundle sale igual (422 de siempre) y el motivo lo nombra', async () => {
     orderMock.mockResolvedValue(anOrder({ payments: [tarjeta, { ...tarjeta, merchantAccountId: 'm2', amount: D(10) }] }))
     cfgMock.mockImplementation(async (q: any) =>
-      q.where.merchantAccountId === 'm1' ? { facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: EMISOR } : null,
+      q.where.venueId_merchantAccountId.merchantAccountId === 'm1'
+        ? { facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: EMISOR }
+        : null,
     )
     maMock.mockResolvedValue({ displayName: 'Nexgo barra', alias: null })
     const { bundle, motivo } = await cargar()
@@ -703,7 +660,7 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
   it('Codex r1 #2: OTRO comercio de RFC distinto ⇒ COMERCIOS_DE_RFC_DISTINTO', async () => {
     orderMock.mockResolvedValue(anOrder({ payments: [tarjeta, { ...tarjeta, merchantAccountId: 'm2', amount: D(10) }] }))
     cfgMock.mockImplementation(async (q: any) =>
-      q.where.merchantAccountId === 'm1'
+      q.where.venueId_merchantAccountId.merchantAccountId === 'm1'
         ? { facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: EMISOR }
         : { facturacionEnabled: true, autofacturaEnabled: false, fiscalEmisor: { id: 'e2' } },
     )

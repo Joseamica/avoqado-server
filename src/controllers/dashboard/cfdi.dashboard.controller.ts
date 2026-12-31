@@ -11,7 +11,7 @@ import AppError, { BadRequestError, ConflictError, ProviderUnavailableError } fr
  * @see docs/plans/2026-06-03-facturacion-phase1-flowB-route.md — spec §7.3
  */
 
-import { Request, Response } from 'express'
+import { NextFunction, Request, Response } from 'express'
 import { env } from '@/config/env'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
@@ -45,7 +45,7 @@ import {
   type IssueGlobalResult,
 } from '@/services/fiscal/cfdiGlobal.service'
 import { MOTIVO_ANIO_FUERA } from '@/services/fiscal/globalPeriod'
-import { upsertEmisor, upsertMerchantFiscalConfig, getFiscalConfig } from '@/services/fiscal/fiscalConfig.service'
+import { upsertEmisor, upsertMerchantFiscalConfig, quitarComercio, getFiscalConfig } from '@/services/fiscal/fiscalConfig.service'
 import { provisionEmisor, uploadEmisorCsd, syncEmisorLogo, getEmisorProviderStatus } from '@/services/fiscal/fiscalOnboarding.service'
 import { emisorSeguro } from '@/services/fiscal/emisorSeguro'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -982,6 +982,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     globalPeriodicity,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
+    autofacturaDelNegocio,
     autofacturaSinComercio,
     includeCashInAccounting,
     isnRate,
@@ -1007,6 +1008,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       globalPeriodicity,
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
+      autofacturaDelNegocio,
       autofacturaSinComercio,
       includeCashInAccounting,
       isnRate,
@@ -1025,7 +1027,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         lugarExpedicion,
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
-        autofacturaSinComercio,
+        autofacturaDelNegocio: emisor.autofacturaSinComercio, // lo que QUEDÓ: una pestaña vieja puede mandar un valor que se ignora
         includeCashInAccounting,
         isnRate,
         isUpdate: !!emisorId,
@@ -1066,6 +1068,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
  */
 export async function upsertMerchantFiscalConfigController(req: Request, res: Response): Promise<void> {
   const {
+    configId,
     merchantAccountId,
     ecommerceMerchantId,
     fiscalEmisorId,
@@ -1085,6 +1088,7 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
   try {
     const config = await upsertMerchantFiscalConfig({
       venueId,
+      configId,
       merchantAccountId,
       ecommerceMerchantId,
       fiscalEmisorId,
@@ -1123,7 +1127,7 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
       return
     }
 
-    // hz:0e700fcf:D1: el comercio lo configuró otra sucursal que sigue cobrando con él.
+    // Otra persona ya lo agregó distinto, o ya lo regresó a «Igual que tu negocio».
     if (err instanceof ConflictError) {
       logger.warn(aviso)
       res.status(409).json({ error: message })
@@ -1139,6 +1143,41 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
 
     logger.error(aviso)
     res.status(500).json({ error: 'Error interno al guardar la configuración de facturación' })
+  }
+}
+
+/**
+ * DELETE /api/v1/dashboard/venues/:venueId/fiscal/merchant-config/:configId
+ *
+ * hz:9d7aece9:D2: el comercio vuelve a «Igual que tu negocio». Repetirlo contesta 200 igual: ya quedó como se pidió.
+ * Gated by checkFeatureAccess('CFDI') + checkPermission('cfdi:configure').
+ */
+export async function quitarComercioController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as any).authContext ?? {}
+    const venueId = resolveRequestVenueId(req, authContext)
+    if (!venueId) throw new BadRequestError('Venue ID requerido')
+    const quitada = await quitarComercio({ venueId, configId: req.params.configId })
+    if (quitada)
+      logAction({
+        staffId: authContext.userId,
+        venueId,
+        action: 'MERCHANT_FISCAL_CONFIG_REMOVED',
+        entity: 'MerchantFiscalConfig',
+        entityId: quitada.id,
+        data: {
+          merchantAccountId: quitada.merchantAccountId,
+          ecommerceMerchantId: quitada.ecommerceMerchantId,
+          fiscalEmisorId: quitada.fiscalEmisorId,
+          facturacionEnabled: quitada.facturacionEnabled,
+          autofacturaEnabled: quitada.autofacturaEnabled,
+          includeInGlobal: quitada.includeInGlobal,
+          includeInAccounting: quitada.includeInAccounting,
+        },
+      })
+    res.status(200).json({ ok: true })
+  } catch (err) {
+    next(err)
   }
 }
 

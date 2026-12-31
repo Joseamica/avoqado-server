@@ -206,7 +206,7 @@ describe('estado de resultados con el cargador de libros real', () => {
 
   it('venta 500 − devolución a saldo 200 + venta del canje 200 = ingreso e IVA de 500 una sola vez', async () => {
     movimientos = [
-      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfig: { includeInAccounting: true } } }),
+      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfigs: [{ includeInAccounting: true }] } }),
       devolucionASaldo('CREDIT_CARD', true),
       // El canje: la venta nueva pagada con el saldo (medio de tarjetas), en otra orden.
       mov({ id: 'p2', orderId: 'o2', createdAt: despues(10), amount: 200, method: 'OTHER', tenderType: { systemKind: 'GIFT_CARD' } }),
@@ -227,7 +227,7 @@ describe('estado de resultados con el cargador de libros real', () => {
 
   it('comercio con includeInAccounting=false: su venta devuelta a saldo no resta', async () => {
     movimientos = [
-      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfig: { includeInAccounting: false } } }),
+      mov({ id: 'p1', orderId: 'o1', amount: 500, merchantAccount: { fiscalConfigs: [{ includeInAccounting: false }] } }),
       // La fila no lleva comercio (los lectores de banco creerían que el banco devolvió): el alcance sale del cobro original.
       devolucionASaldo('CREDIT_CARD', false),
     ]
