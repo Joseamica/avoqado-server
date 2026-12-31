@@ -69,7 +69,7 @@ Antes de enviar un reporte a dirección o contabilidad, guarda el rango exacto d
 Son los cargos que tu negocio le sumó a la cuenta: servicio, descorche o, en un pedido de Uber Eats, la bolsa y la entrega que cobras tú. Sale sólo si hubo alguno en el periodo.
 
 - Ya están dentro de **Ventas brutas** y de **Ventas netas**: no los sumes otra vez.
-- Si Uber Eats quita un producto o cambia el cargo, cuenta el importe nuevo.
+- Si Uber Eats quita un producto o baja el cargo, cuenta el importe nuevo.
 - La comisión que te cobra la app de reparto no va en este renglón.
 
 ## El renglón «Cancelaciones» del Resumen de ventas
