@@ -42,6 +42,7 @@ import {
   applyDiscount,
   compItems,
   removeOrderItem,
+  updateGuestInfo,
   voidItems,
 } from '@/services/tpv/order.tpv.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
@@ -290,6 +291,7 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
     ['un cupón', c => applyCouponCode(v, c.orderId, catalogo.cupon, membresia), 'OK'],
     ['los descuentos automáticos', c => applyAutomaticDiscounts(v, c.orderId, membresia), 'OK'],
     ['quitar un descuento en la terminal', c => removeDiscount(v, c.orderId, 'x', staffId), 'NO: Ese descuento ya no está en la cuenta'],
+    ['los datos del invitado', c => updateGuestInfo(v, c.orderId, { covers: 3, customerName: 'Otro' }), 'OK'],
     // La cola sin red: el rechazo es definitivo, con su texto.
     ['la cola: una ronda', c => porLaCola('ADD_ITEMS', { orderId: c.orderId, items: [{ productId: producto, quantity: 1 }] }), 'OK'],
     ['la cola: cancelar', c => porLaCola('CANCEL_ORDER', { orderId: c.orderId, reason: 'x' }), 'OK'],

@@ -84,6 +84,7 @@ import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
+import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -3412,6 +3413,7 @@ export async function updateGuestInfo(
       if (!order) {
         throw new NotFoundError('Order not found')
       }
+      exigirQueNoSeaDeEncargo(order.workOrderId)
       // «Cobrada»: la regla compartida (R11-2: también con los cobros capturados que ya la cubren), sólo cuando decide algo.
       const fijaCliente = guestInfo.customerId !== undefined
       if (fijaCliente)

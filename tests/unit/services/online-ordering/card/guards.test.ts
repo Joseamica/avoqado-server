@@ -108,7 +108,7 @@ describe('assertCardOrderMoneyFrozenInTx', () => {
     }
   })
 
-  it('🔴 una cuenta de la caja → una lectura, la de siempre, y ninguna del paquete', async () => {
+  it('🔴 una cuenta de la caja → se lee una vez, con su encargo y su pedido en línea, y nada del paquete', async () => {
     prismaMock.creditTransaction.aggregate.mockClear()
     prismaMock.onlineOrderGuardado.findUnique.mockClear()
     prismaMock.order.findUnique.mockResolvedValue({ workOrderId: null, paymentStatus: 'PENDING', onlineOrder: null } as any)

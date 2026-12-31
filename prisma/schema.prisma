@@ -5235,9 +5235,10 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
-  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
-  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
-  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
+  /// Excepción: lo que nace sin producto con su IVA (el paquete de la tienda en línea, la
+  /// tarjeta de regalo y el encargo) lo trae sin estar facturado, y un renglón sin producto
+  /// lo conserva al soltar su factura. Para saber si un renglón ya está en un CFDI se lee
+  /// `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 

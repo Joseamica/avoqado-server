@@ -78,7 +78,7 @@ export const MENSAJE_PAGADO_CON_PAQUETE = 'Este pedido trae algo pagado con paqu
  * Y la cuenta de un encargo, siempre ⇒ 400: ni su total ni su mesa se mueven por fuera.
  *
  * Regresa si la cuenta es un pedido en línea: a quien descubre después que lo suyo era una cortesía le ahorra la segunda vuelta en
- * las cuentas de la caja, que aquí sólo hacen una lectura.
+ * las cuentas de la caja, que aquí se leen una vez y nunca buscan el paquete.
  */
 export async function assertCardOrderMoneyFrozenInTx(
   db: Pick<Prisma.TransactionClient, 'order' | 'onlineOrderGuardado' | 'creditTransaction'>,
