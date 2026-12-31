@@ -14,7 +14,7 @@ const SENSITIVE_PAYMENT_FIELDS = ['maskedPan', 'referenceNumber', 'authorization
 
 /** Writes require an explicit OAuth grant, in addition to the user's current venue permission. */
 export function enforceWriteScope(scope: McpScope, permission: string, operation?: 'read'): void {
-  const isRead = operation === 'read' || /:(read|view|list)$/.test(permission)
+  const isRead = operation === 'read' || /:(read|view(-[a-z-]+)?|list)$/.test(permission) // `view-costs`, `view-today`…: ver una parte también es leer
   if (isRead && !(scope.scopes ?? ['mcp:read']).includes('mcp:read')) {
     throw new ScopeError('Esta conexión no tiene el scope mcp:read. Vuelve a conectar y autoriza lectura.')
   }
