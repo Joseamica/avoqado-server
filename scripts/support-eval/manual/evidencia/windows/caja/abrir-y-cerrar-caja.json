@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99",
-  "version": "develop en 30e3156f4 (sale en 2.25.88 o después)",
+  "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb",
+  "version": "develop en 37cc51711 (sale en 2.25.88 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,55 +13,55 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 794,
+      "linea": 796,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1068,
+      "linea": 1070,
       "cita": "val isTablet = maxWidth >= 600.dp"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 115,
+      "linea": 117,
       "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 948,
+      "linea": 956,
       "cita": "\"Abrir caja\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 157,
+      "linea": 161,
       "cita": "label = { Text(PuertaDeLaCaja.etiquetaDelFondo(antes) ?: \"Monto inicial ($)\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 195,
+      "linea": 200,
       "cita": "\"Abrir caja\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1180,
+      "linea": 1190,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 892,
+      "linea": 898,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1201,
+      "linea": 1211,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 1171,
+      "linea": 1195,
       "cita": "_corteALaVista.value = CorteALaVista(cerrada.sessionId"
     }
   ],
@@ -162,17 +162,17 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2660
+      "linea": 2668
     },
     {
       "afirmacion": "Texto «Por sincronizar» junto a quién abrió, mientras la apertura no llega al SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1620
+      "linea": 1630
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 3659
+      "linea": 3669
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
@@ -202,12 +202,12 @@
     {
       "afirmacion": "Sin internet desde el principio la hoja se abre sin el aviso: la consulta se corta a los 4 s y el botón se suelta",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 522
+      "linea": 527
     },
     {
       "afirmacion": "Cerrar caja: con internet malo la hoja espera 8 s como mucho; el cierre sigue solo y la diferencia se confirma después",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4143
+      "linea": 4152
     },
     {
       "afirmacion": "Si el servidor no aceptó el cierre, el corte lo dice y pide «Ya lo vi» y cerrarla otra vez",
@@ -222,7 +222,12 @@
     {
       "afirmacion": "Texto del retiro que el SERVIDOR todavía no confirma: quedó registrado, se envía solo y no se repite",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 1585
+      "linea": 1610
+    },
+    {
+      "afirmacion": "El comprobante del monto inicial sale después de guardar la caja en el aparato, sin esperar al SERVIDOR",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 762
     }
   ],
   "rutas": [
@@ -239,7 +244,7 @@
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 790
+      "linea": 792
     },
     {
       "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
@@ -274,12 +279,12 @@
     {
       "ruta": "Si ya cobraste antes de abrir: el botón dice «Revisando…» mientras pregunta",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 195
+      "linea": 200
     },
     {
       "ruta": "Si ya cobraste antes de abrir: el importe se pone al día solo cada 5 s",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 528
+      "linea": 533
     },
     {
       "ruta": "Cerrar caja: «Guardando el cierre…» y la hoja no se quita mientras guarda",
@@ -289,12 +294,37 @@
     {
       "ruta": "«Movimientos»: la venta cobrada sin internet enseña la hora en que se cobró, con el día si subió otro día",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1308
+      "linea": 1318
     },
     {
       "ruta": "«Cargando la caja…»: con internet lento pregunta antes de decir «No hay caja abierta», y a los 5 segundos deja abrirla",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 865
+      "linea": 871
+    },
+    {
+      "ruta": "Comprobante del monto inicial: el interruptor «Imprimir comprobante para firmar» al abrir la caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PapelDeAperturaUi.kt",
+      "linea": 43
+    },
+    {
+      "ruta": "Comprobante del monto inicial: lo que trae el papel (negocio, fecha, quién abrió, monto, lo contado y la firma)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/AperturaTicketBuilder.kt",
+      "linea": 40
+    },
+    {
+      "ruta": "Comprobante del monto inicial: «No salió el comprobante del monto inicial. Revisa la impresora.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PapelDeAperturaUi.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Comprobante del monto inicial: «No hay impresora de tickets para el comprobante del monto inicial.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PapelDeAperturaUi.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Comprobante del monto inicial: el icono de impresora junto a quién abrió lo saca otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PapelDeAperturaUi.kt",
+      "linea": 64
     }
   ],
   "aparato": {
@@ -316,13 +346,19 @@
       "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/w03-windows-fondo-1050.jpg",
       "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/w04-windows-caja-abierta-1300.jpg",
       "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/w05-windows-corte-diferencia-0.jpg",
-      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/w07-ventana-1000-foco.jpg"
+      "docs/audit/2026-12-21-abrir-caja-avisa-lo-cobrado/full-testing/final/fotos/w07-ventana-1000-foco.jpg",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-02-foco-del-teclado.png",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-04-caja-abierta-con-teclado.png",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-08-franja-en-el-cobro.png",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-15-hoja-ventana-angosta.png",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-16-franja-ventana-angosta-respuesta-perdida.png",
+      "docs/audit/2026-12-30-ticket-monto-inicial/full-testing/fotos/win-18-tras-matar-el-pos-sin-servidor.png"
     ],
     "filasCreadas": [
       "CashDrawerSession cmxar5j2h00f4wajz642gqfxg: abierta con $1,000, venta en efectivo $2,500.50, cerrada desde el POS con conteo $3,500.50 y fondo $800 (nota «Contó $3,500.50 · Fondo para mañana: $800.00 · Para retirar: $2,700.50»)",
       "CashDrawerSession cmxard4ip00fzwajzsgfi34qc: abierta con $800 y cerrada con conteo $800 y fondo $800 (nota «… · Para retirar: $0.00»)"
     ],
-    "nota": "Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior ($1,000); fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.», sin el aviso «No se pudo guardar» → *Abrir caja* sin texto debajo → $800 → *Cerrar caja* trae 800.00 → conteo 800 → «No hay nada que retirar. Quedan $800.00 de fondo para mañana.». El sin red y el 409 de WINDOWS se probaron en la vuelta anterior (w07–w10). · 21-dic: «Si ya cobraste en efectivo antes de abrir» se probó aparte en el POS de WINDOWS del laboratorio, con la ventana completa y de 1280×800 (paquete de prueba armado con :pos:empaquetarWindows, de 96063bea9, sha256 aad368758e67427648393670817033084e63fac80b6fe8ed33ce6ff2649a077c) contra un SERVIDOR local propio (develop b34a22c84): avisa, se corrige solo cuando cobra otro aparato y el corte sale con Diferencia $0.00; también sin WiFi, con el SERVIDOR colgado y con la red lenta en la D3."
+    "nota": "Avoqado Full, Manager Venue 1 (seed). *Más* → *Caja* → *Abrir caja*: «Monto inicial ($)» vacío y sin texto debajo → $1,000 → *Cobrar* $2,500.50 en efectivo → *Cerrar caja*: *Dejar fondo para mañana* prendido con el fondo de la vez anterior ($1,000); fondo 800 y conteo 3500.50 → «Vas a retirar $2,700.50 y dejar $800.00 en el cajón.» → *Cerrar caja* → corte «Retira $2,700.50 del cajón y guárdalo. Quedan $800.00 de fondo para mañana.», sin el aviso «No se pudo guardar» → *Abrir caja* sin texto debajo → $800 → *Cerrar caja* trae 800.00 → conteo 800 → «No hay nada que retirar. Quedan $800.00 de fondo para mañana.». El sin red y el 409 de WINDOWS se probaron en la vuelta anterior (w07–w10). · 21-dic: «Si ya cobraste en efectivo antes de abrir» se probó aparte en el POS de WINDOWS del laboratorio, con la ventana completa y de 1280×800 (paquete de prueba armado con :pos:empaquetarWindows, de 96063bea9, sha256 aad368758e67427648393670817033084e63fac80b6fe8ed33ce6ff2649a077c) contra un SERVIDOR local propio (develop b34a22c84): avisa, se corrige solo cuando cobra otro aparato y el corte sale con Diferencia $0.00; también sin WiFi, con el SERVIDOR colgado y con la red lenta en la D3. · 31-dic: «Comprobante del monto inicial para firmar» se probó aparte en el POS de WINDOWS del laboratorio, con la ventana completa y de 1280×800 (paquete de prueba de 37cc51711, sha256 942c6ce8b782e8d13e7138463f3f7e53566c689ad67e81021e8e92b7b22d311c) contra un SERVIDOR local propio (develop b3b8ac2267) y una impresora simulada: sale desde Caja y desde un cobro, trae los billetes contados, avisa si la impresora está apagada y *Volver a imprimir* lo saca; también sin SERVIDOR, con el SERVIDOR colgado y con la red lenta. Cada caja cerró con Diferencia $0.00."
   },
   "codex": {
     "lote": 2,
