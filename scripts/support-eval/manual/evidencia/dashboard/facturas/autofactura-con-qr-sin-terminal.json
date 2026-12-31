@@ -2,7 +2,7 @@
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "01ea63e29c198b06b6f18e9857bd98574b9f9ac7",
-  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en 81f6a9328e",
+  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en 9bd2ef6431",
   "pasos": [
     {
       "paso": 1,

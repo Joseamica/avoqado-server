@@ -34,7 +34,7 @@ Es para negocios con un solo RFC y sin comercios ligados a él. Vale para lo cob
 ## Pasos
 
 1. En *Facturación* › *Configuración*, en *Emisores*, toca *Editar* en tu RFC.
-2. Prende *Que el cliente se facture solo con el QR del ticket (ventas cobradas sin terminal)*. Si tienes una terminal que no has agregado en *Comercios*, dice sólo *Que el cliente se facture solo con el QR del ticket* y abajo nombra a cuáles aplica.
+2. Prende *Que el cliente se facture solo con el QR del ticket (ventas cobradas sin terminal)*. Si tienes una terminal sin agregar en *Comercios*, sale sin el paréntesis y dice cuál es.
 3. Si también quieres que se facturen solas las ventas en efectivo, prende *Facturar ventas en efectivo* en el mismo formulario.
 4. Toca *Guardar emisor*. Si sale «La factura global de Avoqado está apagada para este RFC», es otro ajuste: no afecta al QR.
 5. Desde ahí, el cliente escanea el QR de su ticket, toca *Facturar mi cuenta* y llena sus datos fiscales. Sólo se facturan las cuentas abiertas en el mes en curso.
