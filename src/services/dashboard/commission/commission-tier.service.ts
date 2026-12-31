@@ -1,4 +1,4 @@
-import { committedAndPendingCommissionProgress } from './commission-utils'
+import { committedAndPendingCommissionProgress, suyasODelNegocio } from './commission-utils'
 /**
  * Commission Tier Service
  *
@@ -78,9 +78,9 @@ export interface StaffTierProgress {
  * Get all tiers for a commission config
  */
 export async function getTiersForConfig(configId: string, venueId: string, includeInactive: boolean = false): Promise<any[]> {
-  // Verify config belongs to venue
+  // De la sucursal, o la de su negocio que hereda
   const config = await prisma.commissionConfig.findFirst({
-    where: { id: configId, venueId, deletedAt: null },
+    where: { id: configId, deletedAt: null, ...suyasODelNegocio(venueId) },
   })
 
   if (!config) {
@@ -475,11 +475,7 @@ async function avanceEnLosNiveles(
 ): Promise<StaffTierProgress | null> {
   // Get config with tiers
   const config = await db.commissionConfig.findFirst({
-    where: {
-      id: configId,
-      deletedAt: null,
-      OR: [{ venueId }, { venueId: null, org: { venues: { some: { id: venueId } } } }],
-    },
+    where: { id: configId, deletedAt: null, ...suyasODelNegocio(venueId) },
     include: {
       tiers: {
         where: { active: true },

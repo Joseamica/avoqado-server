@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/comision-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "3ebd618d2b19e36c3be6d8b20fe93e6add5f9d42",
-  "version": "develop (panel, se publica junto con el SERVIDOR)",
+  "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c",
+  "version": "develop (panel, se publica junto con el SERVIDOR). La comisión de todo el negocio: panel cf61117c8 (rama d2-regla-heredada), recorrida el 30-dic (docs/audit/2026-12-30-regla-heredada/full-testing/report.md).",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 305,
+      "linea": 311,
       "cita": "\"SERVER\": \"Quien atendió\","
     },
     {
@@ -133,13 +133,13 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 535,
+      "linea": 541,
       "cita": "\"createError\": \"Error al crear\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 538,
+      "linea": 544,
       "cita": "\"uncertain\": \"Vuelve a intentar: si ya se guardó, no se duplica.\","
     },
     {
@@ -157,25 +157,25 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 546,
+      "linea": 552,
       "cita": "\"configCreated\": \"Configuración creada exitosamente\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 350,
+      "linea": 356,
       "cita": "\"create\": \"Agregar Excepción\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 360,
+      "linea": 366,
       "cita": "\"customRate\": \"Tasa Personalizada\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 379,
+      "linea": 385,
       "cita": "\"title\": \"Resumen de Comisiones\","
     },
     {
@@ -187,19 +187,19 @@
     {
       "paso": 6,
       "archivo": "src/pages/Commissions/components/CommissionOverrideList.tsx",
-      "linea": 230,
+      "linea": 236,
       "cita": "<TooltipContent>{t('overrides.edit')}</TooltipContent>"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 348,
+      "linea": 354,
       "cita": "\"title\": \"Excepciones por Empleado\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 536,
+      "linea": 542,
       "cita": "\"notCreated\": \"No se creó el esquema: no se guardó nada\","
     }
   ],

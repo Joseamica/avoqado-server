@@ -16,7 +16,7 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia, soloCamposDelEsquema } from './cambiosConComisiones'
-import { validateAttendanceRule } from './commission-config.service'
+import { validarVigencia, validateAttendanceRule } from './commission-config.service'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { ORDEN_DE_ESQUEMAS } from './duenoDeCategorias'
 import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
@@ -103,6 +103,7 @@ export async function createOrgCommissionConfig(venueId: string, cuerpo: unknown
   // Final-fijo-niveles (fase 3): esta ruta no validaba ninguna tasa — un fijo de $5 con niveles quedaba como 500 %.
   validarTasasDelEsquema(data)
   validateAttendanceRule(data)
+  validarVigencia(data)
   // S-NIVELES-ATÓMICO: un TIERED nace con sus niveles (formato de `/tiers/batch`), o no nace.
   const niveles = nivelesAlCrear(data.calcType, (cuerpo as { tiers?: unknown } | null)?.tiers, data.useGoalAsTier)
   const organizationId = await getOrgIdFromVenue(venueId)
@@ -156,6 +157,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
   const data = sinLoQueNoCambia(soloCamposDelEsquema(cuerpo, { conActive: true }), existing)
   rechazarCambiosConComisiones(data, existing, existing._count.calculations)
   validateAttendanceRule(data)
+  validarVigencia(data, existing)
   validarTasasDelEsquema(data, existing) // lo que QUEDA (final-fijo-niveles, fase 3)
   exigirCategorias(data, existing)
   const elegidos = await personasElegidasAGuardar(data, { organizationId }, existing)
