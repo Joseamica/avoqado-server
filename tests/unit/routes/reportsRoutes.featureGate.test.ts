@@ -186,6 +186,15 @@ describe('GET /reports/sales-summary — Free gets TODAY only (range clamp, neve
     expect(res.body.message).toContain('plan Pro')
   })
 
+  // hz:0a8a6dbd:D4: el mismo pase que ya tiene `checkFeatureAccess` en los otros reportes; el panel le abre el histórico.
+  it.each(['/sales-summary', '/sales-summary/export'])('superadmin de Avoqado en un negocio Gratis + 7 días en %s → 200', async ruta => {
+    staffVenueFindFirst.mockResolvedValue({ id: 'sv_super' })
+    const res = await request(server)
+      .get('/api/v1/dashboard/reports' + ruta)
+      .query({ startDate: daysAgo(7), endDate: now() })
+    expect(res.status).toBe(200)
+  })
+
   it('Free venue + today range → 200 (basic today-only summary is included in Free)', async () => {
     const res = await request(server).get('/api/v1/dashboard/reports/sales-summary').query({ startDate: now(), endDate: now() })
 

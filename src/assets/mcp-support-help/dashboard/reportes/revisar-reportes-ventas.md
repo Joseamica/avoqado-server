@@ -13,7 +13,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-12-27
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -39,6 +39,8 @@ keywords:
   - ventas por producto por forma de pago
   - varias formas de pago
   - qué se vendió en efectivo
+  - cargos por servicio en el resumen
+  - la bolsa o el envío de uber no sale en ventas
 ---
 
 ## Antes de empezar
@@ -61,6 +63,14 @@ Ten presente que los reportes pueden tratar descuentos, propinas, impuestos y co
 Si el reporte no coincide con pagos, revisa filtros, cancelaciones, descuentos y reembolsos. Si ventas por producto no coincide con inventario, valida recetas y movimientos. Si una métrica parece vacía, puede depender de permisos o configuración del local. Para conciliación de depósitos usa también **Saldo disponible**.
 
 Antes de enviar un reporte a dirección o contabilidad, guarda el rango exacto de fechas y filtros usados.
+
+## El renglón «Cargos por servicio» del Resumen de ventas
+
+Son los cargos que tu negocio le sumó a la cuenta: servicio, descorche o, en un pedido de Uber Eats, la bolsa y la entrega que cobras tú. Sale sólo si hubo alguno en el periodo.
+
+- Ya están dentro de **Ventas brutas** y de **Ventas netas**: no los sumes otra vez.
+- Si Uber Eats quita un producto o baja el cargo, cuenta el importe nuevo.
+- La comisión que te cobra la app de reparto no va en este renglón.
 
 ## El renglón «Cancelaciones» del Resumen de ventas
 
