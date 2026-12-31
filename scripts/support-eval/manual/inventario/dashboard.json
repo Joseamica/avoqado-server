@@ -3302,7 +3302,7 @@
       "id": "accion:ruta:venue/asistencia/corregir-descanso",
       "tipo": "accion",
       "nombre": "Corregir descanso",
-      "origen": "src/pages/Attendance/Descansos.tsx:52",
+      "origen": "src/pages/Attendance/Descansos.tsx:61",
       "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:322); por omisión MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/equipo/corregir-descanso"]
     },

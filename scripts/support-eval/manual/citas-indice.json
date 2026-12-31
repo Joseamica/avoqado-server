@@ -1998,7 +1998,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -2016,7 +2016,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -2054,7 +2054,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -3862,7 +3862,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -4078,7 +4078,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -4198,7 +4198,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "android/reservas/anticipo-sin-usar",
@@ -4262,7 +4262,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
@@ -8294,7 +8294,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -8474,7 +8474,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -8646,7 +8646,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/ayuda/actualizar-la-app",
@@ -8690,7 +8690,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -8836,7 +8836,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt": [
@@ -8936,7 +8936,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -8948,7 +8948,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt": [
@@ -9748,7 +9748,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -9760,7 +9760,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -9770,17 +9770,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/presentation/EstadoDelChecador.kt": [
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt": [
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -10306,11 +10306,11 @@
     "avoqado-android:avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts": [
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       }
     ],
     "avoqado-android:avoqado-server/src/middlewares/requirePublicVenueFeatureStrict.middleware.ts": [
@@ -10758,7 +10758,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -11034,7 +11034,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -11488,7 +11488,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -12918,7 +12918,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -16412,7 +16412,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -17100,7 +17100,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/descansoCorregido.service.ts": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/enlaceDeRestablecimiento.ts": [
@@ -18656,7 +18656,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
@@ -19298,7 +19298,7 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/auth.json": [
@@ -20596,13 +20596,13 @@
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/Descansos.tsx": [
       {
         "pagina": "dashboard/equipo/corregir-descanso",
-        "sourceRef": "21e78f802283b5ecdce97e5600dad2ba2588e197"
+        "sourceRef": "6c501076aa6d03ef950aef3ea85bfadfe14c5b58"
       }
     ],
     "avoqado-web-dashboard:src/pages/Attendance/PunctualityReport.tsx": [

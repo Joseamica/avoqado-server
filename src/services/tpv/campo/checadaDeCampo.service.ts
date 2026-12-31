@@ -28,6 +28,7 @@ import {
   type SalidaOlvidadaCerrada,
 } from '@/services/shared/salidaOlvidada'
 import { marcaCreible } from '@/services/shared/horaRealDelAparato'
+import { alEntrar, guardarLoQueDicen, rehacerDescansos } from '@/services/shared/toquesDeDescanso'
 import { resolverHoraDelCelular } from './horaDelCelular'
 
 /** La sucursal de la dirección y la persona del token. */
@@ -121,19 +122,6 @@ async function entradaDelTurno(tx: Prisma.TransactionClient, q: Quien, hora: Dat
 }
 
 /**
- * ¿Este descanso lo terminó el sistema al cerrar el turno (y no la persona)? Usó la hora del cierre o, si empezó después, su propio inicio.
- * Con `llaveFin` lo terminó la persona en el POS, y con `corregidoAt` lo dejó así el gerente, aunque las horas coincidan.
- */
-export const terminadoPorElSistema = (
-  b: { startTime: Date; endTime: Date | null; llaveFin: string | null; corregidoAt: Date | null },
-  cierreAutomatico: Date,
-) =>
-  b.endTime !== null &&
-  !b.llaveFin &&
-  !b.corregidoAt &&
-  (b.endTime.getTime() === cierreAutomatico.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime > cierreAutomatico))
-
-/**
  * El POS sólo mira su sucursal, como con internet, y además las horas que el gerente agregó en cualquiera (hz:47a60776:D3): mientras estén,
  * lo que sube tarde no se le encima, espera a que él decida. El celular mira todas.
  */
@@ -160,7 +148,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
 
     const misma = await tx.timeEntry.findUnique({
       where: { staffId_llaveEntrada: { staffId: q.staffId, llaveEntrada: v.llave } },
-      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true },
+      select: { id: true, venueId: true, clockInTime: true },
     })
     if (misma) {
       if (misma.venueId !== q.venueId) throw llaveReusada()
@@ -168,8 +156,6 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
         timeEntryId: misma.id,
         repetida: true,
         hora: misma.clockInTime.toISOString(),
-        // Entre la primera vez y ésta se pudo cerrar en otro aparato: sin saberlo, la terminal lo daría por abierto (hz:47a60776:D2).
-        ...(misma.clockOutTime ? { yaTerminada: true } : {}),
       }
     }
 
@@ -282,6 +268,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
       },
       select: { id: true },
     })
+    await alEntrar(tx, q, hora)
     return { timeEntryId: creada.id, repetida: false, hora: hora.toISOString() }
   })
   anotarCierres(cerradas)
@@ -369,7 +356,6 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           llaveSalida: true,
           editedBy: true,
           limiteOlvidada: true,
-          breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         },
       })
       if (!e) throw noHayEsaEntrada()
@@ -479,17 +465,8 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
         })
       }
 
-      // Un descanso abierto, que termina después de la salida o que terminó el sistema (el job usa la misma hora para el
-      // descanso y para el cierre) termina a la hora de la salida. Los que terminó una persona antes no se tocan.
-      const descansos = e.breaks.map(b => {
-        // «Salida olvidada» en 0 horas: un descanso que empezó DESPUÉS del cierre lo terminó el sistema en su propio inicio.
-        const delSistema = cierreAutomatico !== null && terminadoPorElSistema(b, cierreAutomatico)
-        const cambia = b.endTime === null || b.endTime > hora || delSistema
-        return { ...b, cambia, endTime: cambia ? new Date(Math.max(b.startTime.getTime(), hora.getTime())) : b.endTime! }
-      })
-      const minutosDeDescanso = descansos.reduce((t, b) => t + (b.endTime.getTime() - b.startTime.getTime()) / 60_000, 0)
-      const minutos = (hora.getTime() - e.clockInTime.getTime()) / 60_000 - minutosDeDescanso
-      const totalHours = Math.min(Math.max(0, Number((minutos / 60).toFixed(2))), MAX_HORAS)
+      // Antes de cambiarla: con la salida nueva ya no se sabría que el fin de un descanso lo puso el cierre, y no la persona.
+      await guardarLoQueDicen(tx, q, e)
       const notas = [
         e.notes,
         delPos?.nota && (e.notes ? `[Clock-out] ${delPos.nota}` : delPos.nota), // como la salida del POS de hoy
@@ -510,8 +487,6 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
         data: {
           clockOutTime: hora,
           status: TimeEntryStatus.CLOCKED_OUT,
-          totalHours,
-          breakMinutes: Math.round(minutosDeDescanso),
           llaveSalida: v.llave,
           clockOutAparato: delPos?.aparato,
           clockOutRecibidaAt: ahora,
@@ -542,10 +517,9 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
             .map(llave => ({ ...eraRepetida(q), entityId: e.id, data: { tipo: 'ENTRADA', razon: 'YA_TIENE_ENTRADA', llave } })),
         })
       }
-      // Después de ganar la escritura condicional: la fila de la entrada queda bloqueada hasta el commit.
-      for (const b of descansos) {
-        if (b.cambia) await tx.timeEntryBreak.update({ where: { id: b.id }, data: { endTime: b.endTime } })
-      }
+      // El que seguía abierto, o que terminó el sistema, acaba con la salida; y de ahí salen sus horas.
+      await rehacerDescansos(tx, q, [e.clockInTime], { deSuSalida: e.id })
+      const totalHours = Number((await tx.timeEntry.findUniqueOrThrow({ where: { id: e.id }, select: { totalHours: true } })).totalHours)
       return {
         resultado: { timeEntryId: e.id, repetida: false, hora: hora.toISOString(), totalHours },
         reemplazo: cierreAutomatico && {

@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/checar-entrada-y-salida",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea",
+  "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b",
   "version": "2.25.88 (en develop, sale en esa versión)",
   "pasos": [
     {
@@ -19,43 +19,43 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 815,
+      "linea": 822,
       "cita": "label = \"Reloj checador\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 816,
+      "linea": 823,
       "cita": "onClick = { showTimeClock = true },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 295,
+      "linea": 288,
       "cita": "text = \"Reloj checador\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 325,
+      "linea": 318,
       "cita": "maxLength = 10,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 326,
+      "linea": 319,
       "cita": "minLength = 4,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 361,
+      "linea": 354,
       "cita": "text = \"Identificar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 363,
+      "linea": 356,
       "cita": "enabled = pin.length in 4..10,"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 316,
+      "linea": 309,
       "cita": "TecladoConHuella("
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 318,
+      "linea": 311,
       "cita": "alDedo = { dedo -> dedo.alTeclado(isLoading, enviarPin) { checador.recordar(it) } },"
     },
     {
@@ -85,73 +85,73 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 480,
+      "linea": 473,
       "cita": "if (!staff.clockedIn) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 482,
+      "linea": 475,
       "cita": "text = \"Entrada\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 490,
+      "linea": 483,
       "cita": "text = \"Iniciar descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 491,
-      "cita": "onClick = ::elegirDescanso,"
+      "linea": 484,
+      "cita": "onClick = checador::elegirDescanso,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 590,
+      "linea": 591,
       "cita": "text = \"Tipo de descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 602,
+      "linea": 603,
       "cita": "text = \"${breakType.duration} ${breakType.name}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 497,
+      "linea": 490,
       "cita": "text = \"Terminar descanso\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 504,
+      "linea": 497,
       "cita": "text = \"Salida\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 251,
+      "linea": 244,
       "cita": "text = \"Listo, ${staffData?.name ?: \"compañero\"}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 173,
+      "linea": 172,
       "cita": "checar(TipoDeChecada.ENTRADA) { hora, r -> acuseDeLaChecada(\"Entrada\", \" registrada\", hora, r) }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 661,
+      "linea": 666,
       "cita": "return acuseDeLaChecada(\"Salida\", \" registrada\", hora, r) + r.horas?.let { \" Trabajaste ${horasEnPalabras(it)}.\" }.orEmpty()"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 265,
+      "linea": 258,
       "cita": "text = \"Entendido\","
     }
   ],
@@ -161,42 +161,42 @@
     {
       "afirmacion": "Sin respuesta se busca el PIN en la memoria de esta caja: sólo quien ya se identificó aquí con internet",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 102
+      "linea": 101
     },
     {
       "afirmacion": "Con su firma, la checada se guarda en la caja antes de salir, con la hora del toque",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 183
+      "linea": 202
     },
     {
       "afirmacion": "El aviso: «Sin conexión: se guardó en este aparato y sube sola»",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 654
+      "linea": 655
     },
     {
-      "afirmacion": "«Sin conexión: para iniciar tu descanso se necesita internet.»",
-      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 338
-    },
-    {
-      "afirmacion": "«Sin conexión: es lo último que supo este aparato. ¿No es así?»",
-      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 517
-    },
-    {
-      "afirmacion": "Debajo salen «Marcar entrada» o «Marcar salida»",
+      "afirmacion": "«¿Regresas de un descanso?»: con internet también se ofrece «Terminar descanso», por si lo inició en otro aparato que no lo ha mandado",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
       "linea": 523
     },
     {
+      "afirmacion": "«Sin conexión: es lo último que supo este aparato. ¿No es así?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 510
+    },
+    {
+      "afirmacion": "Debajo salen «Marcar entrada» o «Marcar salida»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 516
+    },
+    {
       "afirmacion": "Y «Terminar descanso» si la caja no sabe que está en descanso",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 527
+      "linea": 529
     },
     {
       "afirmacion": "«Este aparato todavía no conoce tu PIN: la primera vez necesita internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 337
+      "linea": 328
     },
     {
       "afirmacion": "«1 operación necesita revisión»",
@@ -216,14 +216,14 @@
     {
       "afirmacion": "En una versión anterior, y en lo que aún pide internet: «Sin conexión. El reloj necesita internet…»",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 330
+      "linea": 321
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Reloj checador» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 812
+      "linea": 819
     },
     {
       "ruta": "Antes: la entrada «Personalizar menú» de Más",
@@ -268,17 +268,17 @@
     {
       "ruta": "Problema: otra persona identificada → Cambiar usuario",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 536
+      "linea": 537
     },
     {
       "ruta": "Problema: el estado dice si ya hay entrada («Trabajando» / «Entrada: hh:mm»)",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 401
+      "linea": 394
     },
     {
       "ruta": "Problema: hora de la entrada abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 426
+      "linea": 419
     },
     {
       "ruta": "Si aparece: «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN»",
@@ -288,12 +288,12 @@
     {
       "ruta": "Tras la «Primera vez», «Identificar» manda lo tecleado con ese dedo",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 314
+      "linea": 307
     },
     {
       "ruta": "Si aparece «No pude usar tu huella»: el reloj vuelve al teclado y olvida ese PIN",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/EstadoDelChecador.kt",
-      "linea": 297
+      "linea": 273
     },
     {
       "ruta": "Si aparece: «No pude usar tu huella: escribe tu PIN» (PIN cambiado o huella quitada)",
@@ -317,9 +317,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio de Windows 11 del laboratorio del Alien",
+    "version": "2.25.87-escritorio, paquete de prueba de la rama feat/hz47a60776-d7-descanso-sin-internet (9330d8892), contra el SERVIDOR de la rama en la Mac",
+    "apkSha256": "61d9b7148b06e24b6e620135296642e6154da21fd8b63262ddf2259969d23ae4",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/70-win-entrada-sin-conexion.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/71-win-descanso-iniciado-colgado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/72-win-en-descanso-tras-reabrir.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/73-win-descanso-terminado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/74-win-salida-con-internet.png"
+    ],
+    "filasCreadas": [
+      "un turno con su descanso de una persona de prueba, en la copia de la base"
+    ]
   },
   "codex": {
     "lote": 4,

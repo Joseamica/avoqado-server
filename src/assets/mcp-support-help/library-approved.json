@@ -612,7 +612,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "de67caf64517cf07225176125475fe69f4491a8c405f00afe2a82cf11cd588a0",
+      "sha256": "fecfc860daf4f59156fd27a7d03a406633758d08cc5fa7aae23ee1ce8e229d15",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -1119,7 +1119,7 @@
       "gateKind": "COMMISSIONS"
     },
     "dashboard/equipo/corregir-descanso": {
-      "sha256": "b50e33eb7b898fa3a410ba6234c4a4d916a769e7aea48c0371ac34e2aec7ccda",
+      "sha256": "cde470272bbc53604cf283c119003ff0065fe78bcf5d090d6b70c00b55b4e94e",
       "requiredPermissions": [
         "attendance:manage"
       ]
@@ -3035,7 +3035,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "27abfed60e3c6797d47d84dc4f2ed9b4d26eff47d7e721404bfd13088217557d",
+      "sha256": "a12a5c75e33dc537d79ba32dc41e68aa4ada08786bfcc3c8ca8b8de0c9171cfd",
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {
