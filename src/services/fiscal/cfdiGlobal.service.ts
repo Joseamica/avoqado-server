@@ -40,6 +40,7 @@ import {
   motivoDePeriodicidad,
   periodicidadDeCodigo,
   periodoDeGlobalPeriod,
+  periodoQueEmpiezaEn,
   periodoRecienteQueEmpiezaEn,
   periodosCerradosRecientes,
   satDePeriodicidad,
@@ -135,6 +136,10 @@ export interface GlobalEmisor {
   invoiceCashSales: boolean
   /** Ajuste del founder (7-oct): ¿la global de este RFC toma las ventas cobradas sólo fuera de la terminal? (apagado de fábrica) */
   includeOffTerminalSalesInGlobal: boolean
+  /** hz:9d7aece9:D3: ¿entran los comercios que nadie ha agregado aquí (una terminal nueva)? El interruptor del negocio, apagado de fábrica. */
+  globalDelNegocio: boolean
+  /** hz:9d7aece9:D3: la última vez que se prendió o creció; un periodo que cerró antes no se timbra solo (`cerroAntesDePrenderla`). */
+  globalDesde?: Date | null
   /** D10 (hz:117e7d39:D10): la zona del negocio (`Venue.timezone`) con la que se cortan sus periodos; sin una válida, CDMX. */
   zona?: string | null
 }
@@ -945,6 +950,8 @@ export interface VistaPreviaComplementaria {
   corregidasPendientes: { n: number; completo: boolean }
   siguienteLlave: string | null
   motivo: string | null
+  /** hz:9d7aece9:D3 (aditivo): como en `PeriodoDeLaGlobal`: lo agregado después pudo facturarlo ya el contador. */
+  cerroAntesDePrenderla?: true
   /** El folio de la principal, y lo que haría el «sí» (sólo con `revisar`). */
   folioPrincipal?: string | null
   hoy?: LoQueSeTimbraria
@@ -974,6 +981,7 @@ export async function vistaPreviaComplementaria(
     ...(hoy && { hoy, folioPrincipal: `${principal.serie ?? ''}${principal.folio ?? ''}` || null }),
     // T10, ronda 2 (N1): las mismas guardas que el motor (el año; el periodo cubierto, salvo que la abierta ya se haya enviado y sólo se recupere).
     motivo: await motivoAntesDeEmitir(deps, emisor, period, p.now, !abiertaEnviada(principal.idempotencyKey, existentes)),
+    ...(cerroAntesDePrenderla(emisor, period) ? { cerroAntesDePrenderla: true as const } : {}),
   }
 }
 /** T10, ronda 2 (N1): ¿la complementaria abierta (la que se retomaría) ya se envió y no está rechazada? Entonces el motor sólo la recupera. */
@@ -1386,7 +1394,8 @@ export async function globalApartadaQueCubre(emisorId: string, period: ClosedPer
 
 /**
  * C1 (C1-6/C1-15): lo que corre el job por emisor. (1) Reanuda UNA página de las globales sin timbrar (de cualquier periodo), con cursor;
- * (2) emite los periodos cerrados recientes (`PERIODOS_A_REVISAR`) sin global principal, del más viejo al más nuevo. Cada fila y cada periodo
+ * (2) emite los periodos cerrados recientes (`PERIODOS_A_REVISAR`) sin global principal, del más viejo al más nuevo. En los dos, un periodo que
+ * cerró antes de `globalDesde` sólo se recupera si ya se envió (`cerroAntesDePrenderla`). Cada fila y cada periodo
  * va aislado: un error queda en su resultado y la pasada sigue (un periodo detenido no frena a los siguientes). Completar ventas de un
  * periodo ya timbrado es la complementaria (Tarea 11): el job nunca la emite. La guarda vive en el motor, al que sólo se llega por
  * `issueGlobalForPeriod`: esta pasada manda cada fila con su llave y SIN `complementariaDe`, así que una complementaria sólo se recupera si se envió.
@@ -1509,7 +1518,10 @@ export async function emitirGlobalesPendientes(
         return null
       }
     }
-    if (period) await aislado(() => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides), period, true, tocar)
+    // De un periodo que cerró antes de `globalDesde` sólo se termina lo que ya se envió: recapturarla metería lo que se agregó después.
+    if (period && cerroAntesDePrenderla(emisor, period) && (fila.enviadoAt === null || fila.falloDefinitivo === true))
+      await aislado(async () => ({ status: 'SKIPPED', cfdi: fila, reason: MOTIVO_CERRO_ANTES_DE_PRENDERLA }), period, false, tocar)
+    else if (period) await aislado(() => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides), period, true, tocar)
     else if (esLlaveViejaCorta(fila)) await aislado(() => resolverFilaVieja(fila, emisor, params, deps), undefined, false, tocar)
     else
       await aislado(
@@ -1522,7 +1534,7 @@ export async function emitirGlobalesPendientes(
   const n = PERIODOS_A_REVISAR[emisor.globalPeriodicity as GlobalPeriodicity]
   const vigilados = periodosCerradosRecientes(emisor.globalPeriodicity, params.now, n + PERIODOS_QUE_SALEN_A_VIGILAR, emisor.zona)
   for (const period of vigilados.slice(0, n).reverse()) {
-    if (resultados.some(r => r.period && mismoPeriodo(r.period, period))) continue
+    if (cerroAntesDePrenderla(emisor, period) || resultados.some(r => r.period && mismoPeriodo(r.period, period))) continue
     await aislado(
       async () => {
         if (await deps.findGlobalDelPeriodo(emisor.id, period)) return null // ya tiene principal (timbrada, cancelada o en proceso)
@@ -1536,6 +1548,7 @@ export async function emitirGlobalesPendientes(
   // nunca se emiten desde aquí (C1-P16 = B).
   let unSoloEmisor: boolean | undefined
   for (const period of vigilados.slice(n)) {
+    if (cerroAntesDePrenderla(emisor, period)) continue
     await aislado(async () => {
       if (await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_FUERA_DE_VENTANA])) return null
       if (await deps.findGlobalDelPeriodo(emisor.id, period)) return null
@@ -1641,6 +1654,8 @@ export interface PeriodoDeLaGlobal {
   }>
   /** Ronda QA (hermanos, aditivo): la principal SIN_TIMBRAR quedó EN DUDA (el PAC no contestó claro); no es un rechazo. */
   timbreEnDuda?: true
+  /** hz:9d7aece9:D3 (aditivo): cerró antes de `globalDesde`: el trabajo de las 4:00 no la emite, y emitirla a mano puede repetir la del contador. */
+  cerroAntesDePrenderla?: true
 }
 
 /** T11: el estado de una complementaria para el panel (la misma regla que la principal: en cancelación sigue timbrada). */
@@ -1684,21 +1699,31 @@ function estadoDeLaPrincipal(fila: any | null): EstadoDelPeriodo {
 /**
  * Ola final de C1 (principio del founder: «apagado se VE y se EXPLICA»): la factura global de Avoqado está APAGADA para este RFC cuando
  * ninguna de sus ventas puede entrar por configuración: ningún comercio suyo está en la global (`configQueEntraALaGlobal`) Y las ventas
- * cobradas fuera de la terminal tampoco (`fueraDeTerminalPedida`: el interruptor apagado, O más de un RFC en el negocio, donde son
+ * cobradas fuera de la terminal ni las de los comercios sin agregar (`fueraDeTerminalPedida`, `comerciosSinAgregarPedidos`: cada uno con su
+ * interruptor apagado, O más de un RFC en el negocio, donde son
  * `SIN_EMISOR` — agregado del coordinador). Es el estado de Testarudo el día de publicar (1 RFC, efectivo ON, 0 comercios en la global,
  * interruptor de fábrica). `unSoloEmisor`: si quien llama ya lo contó (el listado), no se vuelve a contar; con el interruptor apagado no se cuenta.
  */
 export async function estaApagadaLaGlobal(
-  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'includeOffTerminalSalesInGlobal'>,
+  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'includeOffTerminalSalesInGlobal' | 'globalDelNegocio'>,
   deps: Pick<IssueGlobalDeps, 'comercioEnLaGlobal' | 'contarEmisores'>,
   unSoloEmisor?: boolean,
 ): Promise<boolean> {
-  if (emisor.includeOffTerminalSalesInGlobal) {
-    const uno = unSoloEmisor ?? (await deps.contarEmisores(emisor.venueId)) === 1
-    if (fueraDeTerminalPedida(emisor, uno)) return false
+  if (emisor.includeOffTerminalSalesInGlobal || emisor.globalDelNegocio) {
+    if (unSoloEmisor ?? (await deps.contarEmisores(emisor.venueId)) === 1) return false
   }
   return !(await deps.comercioEnLaGlobal(emisor.id))
 }
+
+/**
+ * hz:9d7aece9:D3: la global de Avoqado sólo cuenta hacia adelante. Quien la prende, o le agrega terminales, viene de que esas ventas las facturara su
+ * contador, y el trabajo de las 4:00 timbra solo los periodos cerrados sin global: quedarían declaradas dos veces. `globalDesde` es la última vez que
+ * se AGREGARON ventas (`conLaGlobalAlDia`) o se subió el primer sello; lo que cerró antes sólo sale a mano. Sin fecha, como siempre.
+ */
+const cerroAntesDePrenderla = (emisor: Pick<GlobalEmisor, 'globalDesde'>, period: ClosedPeriod): boolean =>
+  !!emisor.globalDesde && period.periodEnd.getTime() <= emisor.globalDesde.getTime()
+export const MOTIVO_CERRO_ANTES_DE_PRENDERLA =
+  'Este periodo cerró antes de que prendieras tu factura global o cambiaras qué ventas entran, así que no sale sola. Si tu contador ya facturó esas ventas, no la emitas; si nadie lo ha hecho, emítela.'
 
 /**
  * C1 (Tarea 8, C1-P16 = B): los periodos cerrados recientes (`PERIODOS_A_REVISAR`) del emisor, el más reciente primero, cada uno con su
@@ -1714,10 +1739,13 @@ export async function periodosDeLaGlobal(
   otrasPeriodicidades: { globales: GlobalDeOtraPeriodicidad[]; completo: boolean }
   /** Ola final de C1: `estaApagadaLaGlobal` (aditivo; el dashboard muestra «apagada» en vez de periodos con «Emitir»). */
   globalApagada: boolean
+  /** hz:9d7aece9:D3 (aditivo): el periodo que está corriendo, para decir con fechas cuál es la primera global que sale sola. */
+  enCurso: Pick<PeriodoDeLaGlobal, 'desde' | 'hasta' | 'meses' | 'anio'> | null
 }> {
   const deps = { ...defaultDeps, ...overrides }
   const emisor = await deps.loadEmisor(p.emisorId)
   if (!emisor || emisor.venueId !== p.venueId) throw new Error(`FiscalEmisor ${p.emisorId} not found`)
+  const globalApagada = await estaApagadaLaGlobal(emisor, deps)
   const periodos: PeriodoDeLaGlobal[] = []
   let unSoloEmisor: boolean | undefined
   for (const q of periodosCerradosRecientes(emisor.globalPeriodicity, p.now, undefined, emisor.zona)) {
@@ -1758,7 +1786,11 @@ export async function periodosDeLaGlobal(
       estado === 'SIN_GLOBAL' || estado === 'SIN_TIMBRAR'
         ? await deps.ultimoAvisoDelPeriodo(emisor, qf, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
         : null
-    const detenido = aviso?.action === AVISO_PERIODO_DETENIDO ? (aviso.motivo ?? null) : null
+    const antes = !globalApagada && cerroAntesDePrenderla(emisor, qf)
+    // Un aviso de antes de `globalDesde` dice «lo reintentaremos» y ya no es cierto; el de un intento a mano posterior sí manda.
+    const vigente =
+      aviso?.action === AVISO_PERIODO_DETENIDO && !(antes && (aviso.createdAt?.getTime() ?? 0) <= emisor.globalDesde!.getTime())
+    const detenido = vigente ? (aviso!.motivo ?? null) : antes ? MOTIVO_CERRO_ANTES_DE_PRENDERLA : null
     periodos.push({
       desde: q.periodStart.toISOString(),
       hasta: q.periodEnd.toISOString(),
@@ -1769,6 +1801,7 @@ export async function periodosDeLaGlobal(
       folio: fila?.folio ?? null,
       motivo: estado === 'SIN_TIMBRAR' ? motivoSinTimbrar(fila, motivoDeLaFila(fila, aviso)) : detenido,
       ...(estado === 'SIN_TIMBRAR' ? conDuda(fila) : {}),
+      ...(antes ? { cerroAntesDePrenderla: true as const } : {}),
       corregidasPendientes,
       complementarias,
     })
@@ -1818,10 +1851,14 @@ export async function periodosDeLaGlobal(
       complementariaDe,
     })
   }
+  const ultimoCierre = periodosCerradosRecientes(emisor.globalPeriodicity, p.now, 1, emisor.zona)[0].periodEnd
+  const cuandoYaCerro = new Date(ultimoCierre.getTime() + 70 * 86_400_000)
+  const corriendo = periodoQueEmpiezaEn(emisor.globalPeriodicity, ultimoCierre, cuandoYaCerro, emisor.zona)
   return {
     periodos,
+    enCurso: corriendo && periodoVisible(corriendo),
     otrasPeriodicidades: { globales, completo: validas.length <= MAX_OTRAS_PERIODICIDADES && agotada },
-    globalApagada: await estaApagadaLaGlobal(emisor, deps, unSoloEmisor),
+    globalApagada,
   }
 }
 
@@ -2470,13 +2507,18 @@ export const configQueEntraALaGlobal = (fiscalEmisorId: string) =>
  */
 export const fueraDeTerminalPedida = (emisor: Pick<GlobalEmisor, 'includeOffTerminalSalesInGlobal'>, unSoloEmisor: boolean): boolean =>
   unSoloEmisor && emisor.includeOffTerminalSalesInGlobal
+/** hz:9d7aece9:D3: los comercios que nadie ha agregado entran a la global con UN solo RFC y si el dueño prendió el interruptor del negocio. */
+export const comerciosSinAgregarPedidos = (emisor: Pick<GlobalEmisor, 'globalDelNegocio'>, unSoloEmisor: boolean): boolean =>
+  unSoloEmisor && emisor.globalDelNegocio
+/** Lo que del RFC decide de quién es una venta y si entra a su global. */
+type EmisorQueDecide = Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal' | 'globalDelNegocio'>
 
 /**
  * C1 (Codex C1-8): `pertenenciaAlEmisor` en SQL, clase por clase. La prueba de integración compara las dos con datos reales. `vueltosADeber`
  * (hz:57ef22f9:D6): los cobros del periodo devueltos completos que volvieron a deberse (`cobrosVueltosADeber`); no pagaron la venta.
  */
 export function dondePertenece(
-  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
+  emisor: EmisorQueDecide,
   unSoloEmisor: boolean,
   p: Pertenencia,
   vueltosADeber: string[] = [],
@@ -2495,18 +2537,21 @@ export function dondePertenece(
     ],
   })
   // Sin una raíz propia comprobable no es un cobro fuera de terminal: queda SIN_EMISOR.
+  const algunComercio: Prisma.PaymentWhereInput = { OR: [{ merchantAccountId: { not: null } }, { ecommerceMerchantId: { not: null } }] }
   const conComercio: Prisma.PaymentWhereInput = {
-    OR: [
-      porOrigen({ OR: [{ merchantAccountId: { not: null } }, { ecommerceMerchantId: { not: null } }] }),
-      { AND: [WHERE_PAYMENT_IS_EXCHANGE_CREDIT, { NOT: { exchangeCreditAsCredit: { is: origenValido } } }] },
-    ],
+    OR: [porOrigen(algunComercio), { AND: [WHERE_PAYMENT_IS_EXCHANGE_CREDIT, { NOT: { exchangeCreditAsCredit: { is: origenValido } } }] }],
   }
-  const deConfig = (cfg: Prisma.MerchantFiscalConfigWhereInput): Prisma.PaymentWhereInput =>
-    porOrigen({
-      OR: [{ merchantAccount: { fiscalConfigs: { some: cfg } } }, { ecommerceMerchant: { fiscalConfigs: { some: cfg } } }],
-    })
-  const nuestro = deConfig({ fiscalEmisorId: emisor.id })
-  const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
+  const conFila = (cfg: Prisma.MerchantFiscalConfigWhereInput): Prisma.PaymentWhereInput => ({
+    OR: [{ merchantAccount: { fiscalConfigs: { some: cfg } } }, { ecommerceMerchant: { fiscalConfigs: { some: cfg } } }],
+  })
+  const deConfig = (cfg: Prisma.MerchantFiscalConfigWhereInput): Prisma.PaymentWhereInput => porOrigen(conFila(cfg))
+  // hz:9d7aece9:D3: con un solo RFC, un comercio que nadie ha agregado AQUÍ (la fila de otra sucursal no cuenta) es de ese RFC y entra a su
+  // global con el interruptor del negocio. Con varios, nadie sabe de cuál es.
+  const heredado = porOrigen({ AND: [algunComercio, { NOT: conFila({ venueId: emisor.venueId }) }] })
+  const delNegocio = comerciosSinAgregarPedidos(emisor, unSoloEmisor)
+  const oHeredado = (w: Prisma.PaymentWhereInput, si: boolean): Prisma.PaymentWhereInput => (si ? { OR: [w, heredado] } : w)
+  const nuestro = oHeredado(deConfig({ fiscalEmisorId: emisor.id }), unSoloEmisor)
+  const compatible = oHeredado(deConfig(configQueEntraALaGlobal(emisor.id)), delNegocio)
   const ajeno = deConfig({ venueId: emisor.venueId, fiscalEmisorId: { not: emisor.id } }) // de OTRO RFC de esta misma sucursal
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
   const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
@@ -2516,15 +2561,17 @@ export function dondePertenece(
   // candidata únicamente si el dueño pidió esas ventas en su global; si no, es SIN_TERMINAL. Con varios RFC sigue siendo SIN_EMISOR.
   const pedida = fueraDeTerminalPedida(emisor, unSoloEmisor)
   // Tarjetas de regalo (B3 r1, opción A del coordinador): con un RFC y el interruptor apagado, una venta sin comercio CON un cobro con saldo
-  // se revisa como una de terminal (efectivo o candidata) sólo si la global de Avoqado está ENCENDIDA para este RFC: algún comercio suyo en
-  // ella (`configQueEntraALaGlobal`, la misma regla que `comercioEnLaGlobal`/`estaApagadaLaGlobal`). Apagada, sigue SIN_TERMINAL.
+  // se revisa como una de terminal (efectivo o candidata) sólo si la global de Avoqado está ENCENDIDA para este RFC: el interruptor del negocio,
+  // o algún comercio suyo en ella (`configQueEntraALaGlobal`; la misma regla que `estaApagadaLaGlobal`). Apagada, sigue SIN_TERMINAL.
   const canje: Prisma.OrderWhereInput | null =
     unSoloEmisor && !emisor.includeOffTerminalSalesInGlobal
       ? {
           AND: [
             ninguno(conComercio),
             algun(WHERE_COBRO_ES_SALDO_DE_REGALO),
-            { venue: { fiscalEmisors: { some: { merchantConfigs: { some: configQueEntraALaGlobal(emisor.id) } } } } },
+            ...(delNegocio
+              ? []
+              : [{ venue: { fiscalEmisors: { some: { merchantConfigs: { some: configQueEntraALaGlobal(emisor.id) } } } } }]),
           ],
         }
       : null
@@ -2561,7 +2608,7 @@ export function dondePertenece(
  * `MOTIVOS_DE_CONFIGURACION`. `AJENA` (de otro RFC del negocio) no se cuenta ni se lista aquí: es de ese otro (pertenencia única). La usan la estadística de la captura (`contarExcluidasPorConfiguracion`), los totales del listado y sus filas.
  */
 function clasesDeConfiguracion(
-  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
+  emisor: EmisorQueDecide,
   unSoloEmisor: boolean,
   vueltosADeber: string[],
 ): Array<{ where: Prisma.OrderWhereInput; motivo: MotivoExclusionGlobal; detalle: string }> {
@@ -2578,7 +2625,7 @@ function clasesDeConfiguracion(
  * emisor del negocio). `self` = la global que se está recapturando.
  */
 export async function contarExcluidasPorConfiguracion(
-  emisor: Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' | 'includeOffTerminalSalesInGlobal'>,
+  emisor: EmisorQueDecide,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
   unSoloEmisor: boolean,
   self?: string,

@@ -2,6 +2,7 @@
  * hz:0e700fcf:D1 y hz:9d7aece9:D2: qué factura cada comercio, con la base real. El negocio tiene UN interruptor para el QR del ticket; un
  * comercio agregado es una excepción que no toca a los demás y que se puede regresar. Dos sucursales cobran con la MISMA cuenta y cada una
  * decide la suya.
+ * hz:9d7aece9:D3: lo mismo para la factura global, y desde cuándo cuenta (`globalDesde`).
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -9,8 +10,10 @@ import {
   COMERCIO_YA_AGREGADO,
   COMERCIO_YA_QUITADO,
   QUITAR_COMERCIO_VARIOS_RFC,
+  MOTIVO_GLOBAL_VARIOS_RFC,
   getFiscalConfig,
   quitarComercio,
+  upsertEmisor,
   upsertMerchantFiscalConfig,
 } from '@/services/fiscal/fiscalConfig.service'
 
@@ -262,7 +265,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
     expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
   })
 
-  it.each([{ includeInGlobal: true }, { includeInAccounting: false }, { fiscalEmisorId: `${f}-otro` }])(
+  it.each([{ includeInAccounting: false }, { fiscalEmisorId: `${f}-otro` }])(
     '🔴 agregar lo que ya quedó distinto sólo en %j ⇒ 409 y no se pisa',
     async cambio => {
       await crearRfc('A', `${f}-otro`, 'BBB010101BBB')
@@ -297,6 +300,125 @@ describe('agregar un comercio en Facturación (base real)', () => {
     expect(await agregar('A', { autofacturaEnabled: true, includeInGlobal: true })).toMatchObject({
       autofacturaEnabled: true,
       includeInGlobal: true,
+    })
+  })
+
+  // hz:9d7aece9:D3: el interruptor del negocio para la factura global.
+  describe('la factura global del negocio', () => {
+    const guardarRfc = (o: Partial<Parameters<typeof upsertEmisor>[0]> = {}) =>
+      upsertEmisor({
+        venueId: venue.A,
+        emisorId: rfc.A,
+        rfc: 'AAA010101AAA',
+        legalName: f,
+        regimenFiscal: '601',
+        lugarExpedicion: '01000',
+        ...o,
+      })
+    const elRfc = (id = rfc.A) => prisma.fiscalEmisor.findUniqueOrThrow({ where: { id } })
+    const ANTES = new Date('2026-01-15T12:00:00Z')
+    /** ¿El guardado hace que la global cuente desde hoy? Parte de una fecha vieja para verla moverse. */
+    const cuentaDesdeHoy = async (guardar: () => Promise<unknown>) => {
+      await prisma.fiscalEmisor.update({ where: { id: rfc.A }, data: { globalDesde: ANTES } })
+      await guardar()
+      return (await elRfc()).globalDesde!.getTime() !== ANTES.getTime()
+    }
+
+    it('🔴 la casilla: con un solo guardado entra la terminal y se prende la del negocio, sólo en esta sucursal', async () => {
+      const antes = Date.now()
+      expect(await agregar('A', { includeInGlobal: true, globalDelNegocio: true })).toMatchObject({ includeInGlobal: true })
+      const a = await elRfc()
+      expect(a.globalDelNegocio).toBe(true)
+      expect(a.globalDesde!.getTime()).toBeGreaterThanOrEqual(antes)
+      expect(await elRfc(rfc.B)).toMatchObject({ globalDelNegocio: false, globalDesde: null })
+    })
+    it('🔴 al revés: con un solo guardado sale la terminal y se apaga la del negocio; sin decirlo, sigue prendida', async () => {
+      await agregar('A', { includeInGlobal: true, globalDelNegocio: true })
+      const fuera = { autofacturaEnabled: true, includeInGlobal: false }
+      await agregar('A', fuera)
+      expect((await elRfc()).globalDelNegocio).toBe(true)
+      expect(await cuentaDesdeHoy(() => agregar('A', { ...fuera, globalDelNegocio: false }))).toBe(false)
+      expect((await elRfc()).globalDelNegocio).toBe(false)
+      expect(await laFila()).toMatchObject({ includeInGlobal: false })
+    })
+    it('🔴 la casilla sobre un comercio que alguien ya quitó ⇒ 409 y no prende nada', async () => {
+      const deA = await agregar('A')
+      await quitarComercio({ venueId: venue.A, configId: deA.id })
+      await expect(agregar('A', { configId: deA.id, includeInGlobal: true, globalDelNegocio: true })).rejects.toThrow(COMERCIO_YA_QUITADO)
+      expect(await elRfc()).toMatchObject({ globalDelNegocio: false, globalDesde: null })
+    })
+    it('🔴 la casilla con varios RFC ⇒ 400 y no se guarda nada', async () => {
+      await crearRfc('A', `${f}-otro`, 'BBB010101BBB')
+      await expect(agregar('A', { includeInGlobal: true, globalDelNegocio: true })).rejects.toThrow(MOTIVO_GLOBAL_VARIOS_RFC)
+      expect(await laFila()).toBeNull()
+      expect((await elRfc()).globalDelNegocio).toBe(false)
+    })
+    it.each([
+      [true, undefined],
+      [false, undefined],
+      [true, false], // un panel de antes manda `false` en toda alta, sin que nadie lo eligiera
+    ])(
+      '🔴 agregar un comercio con la del negocio en %s y mandando %s: nace como la del negocio',
+      async (globalDelNegocio, includeInGlobal) => {
+        await prisma.fiscalEmisor.update({ where: { id: rfc.A }, data: { globalDelNegocio } })
+        expect((await agregar('A', { includeInGlobal })).includeInGlobal).toBe(globalDelNegocio)
+        // Otra vez (respuesta perdida): contesta la misma, no un 409.
+        expect((await agregar('A', { includeInGlobal })).includeInGlobal).toBe(globalDelNegocio)
+      },
+    )
+    it('🔴 con varios RFC nace fuera: no se sabe si le toca', async () => {
+      await prisma.fiscalEmisor.update({ where: { id: rfc.A }, data: { globalDelNegocio: true } })
+      await crearRfc('A', `${f}-otro`, 'BBB010101BBB')
+      expect((await agregar('A', { includeInGlobal: undefined })).includeInGlobal).toBe(false)
+    })
+    it('un cambio que no la dice no la mueve', async () => {
+      const deA = await agregar('A', { autofacturaEnabled: true, includeInGlobal: true })
+      const r = await agregar('A', { configId: deA.id, autofacturaEnabled: false, includeInGlobal: undefined })
+      expect(r).toMatchObject({ autofacturaEnabled: false, includeInGlobal: true })
+    })
+
+    describe('desde cuándo cuenta: sólo se mueve cuando entran ventas nuevas', () => {
+      it.each([
+        ['prender la del negocio', { globalDelNegocio: true }],
+        ['prender «fuera de la terminal»', { includeOffTerminalSalesInGlobal: true }],
+        ['prender «Facturar efectivo»', { invoiceCashSales: true }],
+      ])('🔴 %s ⇒ sí; volver a guardarlo igual, cambiar el nombre o apagarlo ⇒ no', async (_caso, prender) => {
+        expect(await cuentaDesdeHoy(() => guardarRfc(prender))).toBe(true)
+        expect(await cuentaDesdeHoy(() => guardarRfc({ ...prender, legalName: `${f} S.A.` }))).toBe(false)
+        const apagar = Object.fromEntries(Object.keys(prender).map(k => [k, false]))
+        expect(await cuentaDesdeHoy(() => guardarRfc(apagar))).toBe(false)
+        expect(await cuentaDesdeHoy(() => guardarRfc(prender))).toBe(true) // y otra vez al volver a prenderlo
+      })
+      it('🔴 meter un comercio a la global ⇒ sí, aunque ya entraran otros; sacarlo ⇒ no', async () => {
+        await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
+        await agregar('A', { autofacturaEnabled: true, includeInGlobal: true })
+        const otra = { merchantAccountId: deLaTerminal, autofacturaEnabled: true }
+        expect(await cuentaDesdeHoy(() => agregar('A', { ...otra, includeInGlobal: true }))).toBe(true)
+        expect(await cuentaDesdeHoy(() => agregar('A', { ...otra, includeInGlobal: false }))).toBe(false)
+      })
+      it('🔴 agregar un comercio que ya entraba por la del negocio ⇒ no: nada nuevo; regresar uno que estaba fuera ⇒ sí', async () => {
+        await guardarRfc({ globalDelNegocio: true })
+        expect(await cuentaDesdeHoy(() => agregar('A', { includeInGlobal: undefined }))).toBe(false)
+        const fila = await agregar('A', { autofacturaEnabled: true, includeInGlobal: false })
+        expect(await cuentaDesdeHoy(() => quitarComercio({ venueId: venue.A, configId: fila.id }))).toBe(true)
+      })
+      it('🔴 pasar un comercio a otro RFC ⇒ sólo en el RFC que lo recibe', async () => {
+        await crearRfc('A', `${f}-otro`, 'BBB010101BBB')
+        await agregar('A', { autofacturaEnabled: true, includeInGlobal: true })
+        const mover = () => agregar('A', { autofacturaEnabled: true, includeInGlobal: true, fiscalEmisorId: `${f}-otro` })
+        expect(await cuentaDesdeHoy(mover)).toBe(false)
+        expect((await elRfc(`${f}-otro`)).globalDesde).not.toBeNull()
+      })
+      it('🔴 dos personas a la vez, una saca el único comercio y otra mete otro: queda con fecha', async () => {
+        await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
+        await agregar('A', { autofacturaEnabled: true, includeInGlobal: true })
+        await prisma.fiscalEmisor.update({ where: { id: rfc.A }, data: { globalDesde: null } })
+        await Promise.all([
+          agregar('A', { autofacturaEnabled: true, includeInGlobal: false }),
+          agregar('A', { merchantAccountId: deLaTerminal, autofacturaEnabled: true, includeInGlobal: true }),
+        ])
+        expect((await elRfc()).globalDesde).not.toBeNull()
+      })
     })
   })
 })

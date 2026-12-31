@@ -223,6 +223,9 @@ export async function uploadEmisorCsd(
     csdStatus: 'ACTIVE',
     csdExpiresAt: result.csdExpiresAt,
     csdLastCheckedAt: new Date(),
+    // hz:9d7aece9:D3: con el PRIMER sello empieza a poder timbrar: lo que cerró antes lo facturó alguien más. En una renovación no se toca: ahí sí
+    // toca recuperar lo que se quedó sin timbrar.
+    ...(emisor.csdStatus === 'NONE' ? { globalDesde: new Date() } : {}),
   })
 }
 

@@ -17,6 +17,9 @@ import { correoDelReceptor, sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.
 import { estadoDeCancelacion, extraccionesPendientes, type EstadoDeCancelacion } from '@/services/fiscal/cfdi.service'
 import { vistaPreviaContrato, confirmarContratoIvaIncluido } from '@/services/fiscal/confirmarContratoDePrecio.service'
 import {
+  comerciosSinAgregarPedidos,
+  configQueEntraALaGlobal,
+  fueraDeTerminalPedida,
   emitirGlobalComplementaria,
   issueGlobalForEmisor,
   listarExcluidasDeLaGlobal,
@@ -288,7 +291,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'cfdi_status',
-    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid only WITHOUT a card terminal, or with a merchant nobody has added in Facturación — `clienteSeFacturaSolo` true/false, or null when it does not apply (the venue has several RFCs). A merchant added there is an exception with its own switch and does not change this; `texto` explains it and where to change it.",
+    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `facturaGlobal`: per RFC, whether Avoqado issues its global invoice (`laEmiteAvoqado`; off is normal when their accountant does it) and whether terminals nobody has added yet go into it by themselves (`entranLasTerminalesNuevas`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid only WITHOUT a card terminal, or with a merchant nobody has added in Facturación — `clienteSeFacturaSolo` true/false, or null when it does not apply (the venue has several RFCs). A merchant added there is an exception with its own switch and does not change this; `texto` explains it and where to change it.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       limit: z
@@ -400,9 +403,12 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const emisoresDelTicket = await prisma.fiscalEmisor.findMany({
         where: { venueId: { in: cfdiVenueIds } },
         select: {
+          id: true,
           venueId: true,
           rfc: true,
           autofacturaSinComercio: true,
+          globalDelNegocio: true,
+          includeOffTerminalSalesInGlobal: true,
           csdStatus: true,
           csdExpiresAt: true,
           venue: { select: { name: true } },
@@ -416,6 +422,17 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         ? await prisma.fiscalEmisor.groupBy({ by: ['venueId'], where: { venueId: { in: localesConRfc } }, _count: { _all: true } })
         : []
       const rfcsPorLocal = new Map<string, number>(conteos.map(c => [c.venueId, c._count._all]))
+      // hz:9d7aece9:D3: ¿Avoqado emite su factura global, y entran las terminales que nadie ha agregado? (`estaApagadaLaGlobal`, por lista).
+      const conComercioEnLaGlobal = new Set(
+        emisoresDelTicket.length
+          ? (
+              await prisma.merchantFiscalConfig.groupBy({
+                by: ['fiscalEmisorId'],
+                where: { OR: emisoresDelTicket.map(e => configQueEntraALaGlobal(e.id)) },
+              })
+            ).map(c => c.fiscalEmisorId)
+          : [],
+      )
 
       const ahora = new Date()
       return text({
@@ -426,6 +443,24 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           webhookActivo: Boolean(e.webhookId),
           desde: e.webhookConfiguredAt,
         })),
+        facturaGlobal: emisoresDelTicket.map(e => {
+          const unSoloRfc = (rfcsPorLocal.get(e.venueId) ?? 0) === 1
+          const entranLasNuevas = comerciosSinAgregarPedidos(e, unSoloRfc)
+          const laEmiteAvoqado = entranLasNuevas || fueraDeTerminalPedida(e, unSoloRfc) || conComercioEnLaGlobal.has(e.id)
+          return {
+            venue: e.venue?.name,
+            rfc: e.rfc,
+            laEmiteAvoqado,
+            entranLasTerminalesNuevas: entranLasNuevas,
+            texto: !laEmiteAvoqado
+              ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
+              : e.csdStatus !== 'ACTIVE'
+                ? 'Prendida, pero el sello digital (CSD) del RFC no está activo: no se emite hasta subirlo.'
+                : entranLasNuevas
+                  ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
+                  : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.',
+          }
+        }),
         // La misma regla que el cargador de la autofactura (`leerDelNegocio` en `loadOrderForCfdiFromDb`): el interruptor del negocio.
         autofacturaDelTicket: emisoresDelTicket.map(e => {
           const variosRfc = (rfcsPorLocal.get(e.venueId) ?? 0) > 1
@@ -955,7 +990,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       // El RFC: el indicado, o el único del local (con varios, se pregunta cuál).
       const emisores = await prisma.fiscalEmisor.findMany({
         where: { venueId, ...(emisorId ? { id: emisorId } : {}) },
-        select: { id: true, rfc: true, legalName: true, csdStatus: true },
+        select: { id: true, rfc: true, legalName: true, csdStatus: true, globalDesde: true },
         orderBy: { id: 'asc' },
         take: 20,
       })
@@ -1039,7 +1074,13 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         const [totalMxn, ivaMxn] = [(hoy?.totalCents ?? 0) / 100, (hoy?.taxCents ?? 0) / 100]
         const alMenos = vista.ventas.completo ? '' : 'al menos '
         const cuantas = `${alMenos}${ventasDichas(vista.ventas.n)} por ${alMenos}${formatoPesos(totalMxn)}, con ${alMenos}${formatoPesos(ivaMxn)} de IVA`
-        const irreversible = 'Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.'
+        // hz:9d7aece9:D3: lo que cerró antes de prender la global (o de agregarle ventas) lo pudo facturar ya el contador.
+        const cerroAntes = !!emisor.globalDesde && Date.parse(vista.periodo.hasta) <= emisor.globalDesde.getTime()
+        const irreversible = `Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.${
+          cerroAntes
+            ? ' Ojo: ese periodo cerró antes de que prendieras tu factura global o cambiaras qué ventas entran. Si tu contador ya facturó esas ventas, no la timbres.'
+            : ''
+        }`
         const seToman = ninguna
           ? 'Hoy no hay ventas por facturar en ese periodo.'
           : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.`
@@ -1155,7 +1196,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   // ─── Las ventas que no entraron a la factura global, y por qué (C1, Tarea 12) ─────────
   server.tool(
     'global_invoice_excluded_sales',
-    'Lista las ventas de un periodo que NO entraron a la factura global (CFDI a público en general) y por qué (motivo, texto y detalle de cada una, con su folio y lo cobrado). Periodo: el de una global que ya existe (principalCfdiId, aunque la periodicidad haya cambiado), uno reciente (desde = su inicio, tal como lo da el panel de periodos) o, sin nada, el último cerrado. totales y corregidasPendientes (las que irían en una complementaria) sólo en la primera página; completo: false = «al menos N». ultimaCaptura es la estadística de cuando se capturó la global, aparte. globalApagada: true = la factura global de Avoqado está apagada para este RFC (ningún comercio suyo con «Incluir en la factura global» y el interruptor de ventas fuera de la terminal apagado): normal si su contador la emite por su cuenta. Sólo lectura.',
+    'Lista las ventas de un periodo que NO entraron a la factura global (CFDI a público en general) y por qué (motivo, texto y detalle de cada una, con su folio y lo cobrado). Periodo: el de una global que ya existe (principalCfdiId, aunque la periodicidad haya cambiado), uno reciente (desde = su inicio, tal como lo da el panel de periodos) o, sin nada, el último cerrado. totales y corregidasPendientes (las que irían en una complementaria) sólo en la primera página; completo: false = «al menos N». ultimaCaptura es la estadística de cuando se capturó la global, aparte. globalApagada: true = la factura global de Avoqado está apagada para este RFC (ningún comercio suyo con «Incluir en global», y apagados el de los comercios que no ha agregado y el de las ventas fuera de la terminal): normal si su contador la emite por su cuenta. Sólo lectura.',
     {
       venueId: z.string().describe('El local (debe estar en tu alcance)'),
       emisorId: z.string().optional().describe('El RFC emisor; sin él, el único del local'),
