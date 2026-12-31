@@ -1518,8 +1518,7 @@ export async function emitirGlobalesPendientes(
         return null
       }
     }
-    // De un periodo que cerró antes de `globalDesde` sólo se termina lo que ya se envió: recapturarla metería lo que se agregó después.
-    if (period && cerroAntesDePrenderla(emisor, period) && (fila.enviadoAt === null || fila.falloDefinitivo === true))
+    if (period && yaNoSeReintenta(emisor, period, fila))
       await aislado(async () => ({ status: 'SKIPPED', cfdi: fila, reason: MOTIVO_CERRO_ANTES_DE_PRENDERLA }), period, false, tocar)
     else if (period) await aislado(() => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides), period, true, tocar)
     else if (esLlaveViejaCorta(fila)) await aislado(() => resolverFilaVieja(fila, emisor, params, deps), undefined, false, tocar)
@@ -1726,6 +1725,20 @@ export const MOTIVO_CERRO_ANTES_DE_PRENDERLA =
   'Este periodo cerró antes de que prendieras tu factura global o cambiaras qué ventas entran, así que no sale sola. Si tu contador ya facturó esas ventas, no la emitas; si nadie lo ha hecho, emítela.'
 
 /**
+ * De un periodo que cerró antes de `globalDesde` el trabajo sólo termina lo que ya se envió: recapturar una rechazada (o una que nunca salió)
+ * metería lo que se agregó después. El panel usa la misma regla para decirlo (Codex código r1 #1: el dueño corregía el dato y nadie la emitía).
+ */
+const yaNoSeReintenta = (
+  emisor: Pick<GlobalEmisor, 'globalDesde'>,
+  period: ClosedPeriod,
+  fila: { enviadoAt?: Date | null; falloDefinitivo?: boolean | null },
+): boolean => cerroAntesDePrenderla(emisor, period) && (!fila.enviadoAt || fila.falloDefinitivo === true)
+const YA_NO_SE_REINTENTA = 'Ya no se reintenta sola, porque después cambiaste qué ventas entran a tu factura global.'
+/** Lo que falta por corregir (si se sabe) y, detrás, que ya no sale sola. Un aviso «lo reintentaremos» de antes ya no es cierto: no se repite. */
+const conAvisoDeQueNoSale = (lastError: string | null | undefined, queHacer: string): string =>
+  [lastError && lastError.trim().replace(/[^.!?]$/, '$&.'), YA_NO_SE_REINTENTA, queHacer].filter(Boolean).join(' ')
+
+/**
  * C1 (Tarea 8, C1-P16 = B): los periodos cerrados recientes (`PERIODOS_A_REVISAR`) del emisor, el más reciente primero, cada uno con su
  * global principal (por su llave): `STAMPED` ⇒ TIMBRADA; `CANCELLED` ⇒ CANCELADA; otra ⇒ SIN_TIMBRAR con su `lastError` como motivo; ninguna ⇒
  * SIN_GLOBAL. Sin paginación hacia atrás: un periodo más viejo se pide a soporte. `corregidasPendientes` y `complementarias` los llena la
@@ -1799,7 +1812,15 @@ export async function periodosDeLaGlobal(
       estado,
       cfdiId: fila?.id ?? null,
       folio: fila?.folio ?? null,
-      motivo: estado === 'SIN_TIMBRAR' ? motivoSinTimbrar(fila, motivoDeLaFila(fila, aviso)) : detenido,
+      motivo:
+        estado !== 'SIN_TIMBRAR'
+          ? detenido
+          : antes && yaNoSeReintenta(emisor, qf, fila)
+            ? conAvisoDeQueNoSale(
+                vigente ? motivoDeLaFila(fila, aviso) : fila?.lastError,
+                'Corrige lo que falte y toca «Emitir»; si tu contador ya facturó esas ventas, no la emitas.',
+              )
+            : motivoSinTimbrar(fila, motivoDeLaFila(fila, aviso)),
       ...(estado === 'SIN_TIMBRAR' ? conDuda(fila) : {}),
       ...(antes ? { cerroAntesDePrenderla: true as const } : {}),
       corregidasPendientes,
@@ -1846,7 +1867,10 @@ export async function periodosDeLaGlobal(
       anio: q.anio,
       estado: estadoDeOtra(fila),
       folio: fila.folio ?? null,
-      motivo,
+      motivo:
+        !complementariaDe && yaNoSeReintenta(emisor, q, fila)
+          ? conAvisoDeQueNoSale(fila.lastError, 'Si nadie ha facturado esas ventas, pídela a soporte.')
+          : motivo,
       ...conDuda(fila),
       complementariaDe,
     })

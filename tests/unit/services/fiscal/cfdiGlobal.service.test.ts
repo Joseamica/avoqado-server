@@ -1822,6 +1822,62 @@ describe('hz:9d7aece9:D3 — el interruptor del negocio enciende la global, y la
     expect(await con(new Date('2026-10-02T10:00:00Z'))).toBe(MOTIVO_CERRO_ANTES_DE_PRENDERLA)
     expect(await con(new Date('2026-10-05T14:30:00Z'))).toBe('Falló')
   })
+  it('🔴 una rechazada que ya no se reintenta lo dice, junto con lo que contestó el SAT; la que se sigue confirmando sola, no', async () => {
+    const con = async (fila: object, globalDesde: Date | null = new Date('2026-10-05T14:00:00Z')) => {
+      const d = deps({
+        loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde }),
+        findGlobalDelPeriodo: jest.fn().mockResolvedValue({
+          id: 'f1',
+          fiscalEmisorId: 'e1',
+          status: 'STAMP_FAILED',
+          falloDefinitivo: true,
+          enviadoAt: ahora,
+          lastError: 'Tu código postal no coincide',
+          updatedAt: ahora,
+          ...fila,
+        }),
+        ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
+      })
+      return (await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).periodos[0].motivo
+    }
+    const dicho = await con({})
+    expect(dicho).toMatch(/^Tu código postal no coincide\. Ya no se reintenta sola.*«Emitir»/)
+    // Sin motivo guardado, no se queda callada.
+    expect(await con({ lastError: null })).toMatch(/^Ya no se reintenta sola/)
+    // Reservada y nunca enviada: tampoco la retoma el trabajo.
+    expect(await con({ status: 'STAMPING', falloDefinitivo: false, enviadoAt: null, lastError: null })).toMatch(/^Ya no se reintenta sola/)
+    // En duda (se envió y no contestó claro): ésa sí la confirma el trabajo.
+    expect(await con({ falloDefinitivo: false })).not.toMatch(/Ya no se reintenta/)
+    // Control: sin cambio en lo que entra, como siempre.
+    expect(await con({}, null)).toBe('Tu código postal no coincide')
+  })
+  it('🔴 la de otra periodicidad que ya no se reintenta también lo dice, y manda a soporte (ahí no hay «Emitir»)', async () => {
+    const con = async (globalDesde: Date | null) => {
+      const d = deps({
+        loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde }),
+        findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+        ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
+        globalesDeOtraPeriodicidad: jest.fn().mockResolvedValueOnce([
+          {
+            id: 'v1',
+            fiscalEmisorId: 'e1',
+            status: 'STAMP_FAILED',
+            falloDefinitivo: true,
+            enviadoAt: ahora,
+            lastError: 'Rechazada',
+            createdAt: ahora,
+            updatedAt: ahora,
+            idempotencyKey: 'vieja',
+            globalPeriod: { periodicidad: '05', meses: '16', anio: 2026 }, // julio y agosto
+            entrada: null,
+          },
+        ]),
+      })
+      return (await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).otrasPeriodicidades.globales[0]?.motivo
+    }
+    expect(await con(new Date('2026-10-05T14:00:00Z'))).toMatch(/^Rechazada\. Ya no se reintenta sola.*soporte/)
+    expect(await con(null)).toBe('Rechazada')
+  })
 })
 
 describe('C1 · Tarea 8, ronda 1 — un periodo detenido no se pierde en silencio (I1) y la cola no se atora (m1, m2)', () => {
