@@ -19,7 +19,7 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlCargosDeLaCuenta, sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
@@ -685,7 +685,8 @@ export async function getOrderSourcesBreakdown(
       -- added outside the clamp like computeStoredOrderTotal does.
       + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))}
       -- D2 (21-nov-2026): the service charge is a sale in the headline too (taxable, it adds to the account total).
-      + o."serviceChargeAmount"), 0) as net_sales
+      -- hz:0a8a6dbd:D1: and so are the store's own charges on a delivery-app order (bag, delivery).
+      + ${Prisma.raw(sqlCargosDeLaCuenta('o'))}), 0) as net_sales
     FROM "Order" o
     WHERE o."venueId" = ${venueId}
       AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D93: la hora real, la misma del resumen de arriba

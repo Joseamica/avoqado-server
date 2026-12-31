@@ -14,7 +14,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-24
+lastVerified: 2026-12-30
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - revisar-reportes-ventas
@@ -32,6 +32,9 @@ keywords:
   - ventas de un turno
   - ventas de la noche después de medianoche
   - el reporte no cuadra con el corte de caja
+  - no tienes permiso para ver reembolsos
+  - reembolsos dice incluido en pro
+  - formas de pago sólo enseña hoy
 ---
 
 ## Antes de empezar
@@ -53,6 +56,12 @@ Antes de compartir datos, confirma sucursal, rango de fechas, zona horaria, mone
 ## Problemas frecuentes
 
 Si un reporte avanzado aparece como próximamente, no tendrá botón directo activo hasta que exista la pantalla en Dashboard. Si cuentas por cobrar no aparece, revisa permiso `tpv-reports:pay-later-aging`. Si impuestos o formas de pago no coinciden con ventas, compara contra pagos, reembolsos, descuentos y cancelaciones. Si categorías salen vacías, revisa configuración del menú.
+
+## Qué reportes trae cada plan
+
+- **Plan Gratis:** **Resumen de ventas** y **Formas de pago** enseñan sólo el día de hoy. Arriba sale **Hoy** con un candado y dice que el histórico está disponible en Pro.
+- **Desde el plan Pro:** todas las fechas en esos dos reportes, y además **Ventas por producto**, **Ventas por categoría** y **Reembolsos**.
+- En el plan Gratis, esas tres pantallas dicen **Incluido en Pro** y llevan una estrella en el menú. No es un problema de permisos: es del plan. La lista **Cambios por revisar**, arriba de Reembolsos, sí se puede usar.
 
 ## Ver sólo unas horas del día (por ejemplo, un turno)
 
