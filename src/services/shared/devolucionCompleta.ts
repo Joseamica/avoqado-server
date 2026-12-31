@@ -47,8 +47,6 @@ export async function cobradoDeMasEnCentavos(
     _count: true,
   })
   if (cobros._count < 2) return 0
-  const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true } })
-  if (!orden) return 0
   // Lo que una devolución ya le restó a la cuenta no sobró (la regla del vigilante, `restaDeUnaDevolucionSql`): un abono que se volvió a
   // deber, o lo que quitó la app de reparto, que además bajó el total.
   const devolucion = { venueId, orderId, type: 'REFUND', status: 'COMPLETED' } satisfies Prisma.PaymentWhereInput
@@ -58,6 +56,10 @@ export async function cobradoDeMasEnCentavos(
     _sum: { amount: true },
   })
   const yaRestado = Number(reabierto._sum.reopenedAmount ?? 0) + Math.abs(Number(deLaApp._sum.amount ?? 0))
+  // El total, al final: si la app baja la cuenta entre estas lecturas, sobra de más por un momento y su propia reversa lo empareja; al revés
+  // se le quitarían puntos a la clienta que nadie le regresa.
+  const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true } })
+  if (!orden) return 0
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
   const deMas = diferenciaEnCentavos(Number(cobros._sum.amount ?? 0) - yaRestado, mercancia)
   return deMas > 1 ? deMas : 0 // un centavo de más es redondeo
