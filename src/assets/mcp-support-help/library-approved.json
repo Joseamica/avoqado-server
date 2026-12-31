@@ -1811,7 +1811,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cerrar-un-dia-por-vacaciones": {
-      "sha256": "5a2574489823d53352dbb6a83355465fd37a1361043e478891c7c14782190032",
+      "sha256": "294b0442c3c79e15f6c8a6c81f51bcae5db2582135a2c6a82f8ff29a77be7c11",
       "requiredPermissions": [
         "reservations:configure"
       ],

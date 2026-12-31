@@ -2,7 +2,7 @@
   "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "21e62063bd685f17ed88bc3617b919f538cd6174",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en e40bbeb10a",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c7b1eb4fae",
   "pasos": [
     {
       "paso": 1,
@@ -47,7 +47,7 @@
       "cita": "\"savedDays\": \"Días con su propio horario\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "src/locales/es/reservations.json",
       "linea": 458,
       "cita": "\"alreadySaved\": \"Ya está guardado.\","
