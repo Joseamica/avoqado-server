@@ -59,7 +59,8 @@ import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
 import { liberarSellosDe, sellarRenglones } from './sellosIva'
-import { CFDI_VIVO, EXTRAIDO, esLlaveComplementaria, llavePrincipalDe } from './exclusionGlobal'
+import { CFDI_VIVO, EXTRAIDO, esLlaveComplementaria, formaDeLaLlave, llavePrincipalDe } from './exclusionGlobal'
+import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 import {
   aplicarAjustes,
   conceptoDeReal,
@@ -504,6 +505,9 @@ function entradaV2Valida(cfdi: any, e: unknown, modo: ModoDeLectura): boolean {
   // (e) Los montos son el documento de sus conceptos según el PAC (la 6b), no una suma propia.
   const doc = montosDesdeDocumento(documentoSegunElPac(items.flatMap(conceptosDesdeElPayload)))
   if (doc.subtotalCents !== m.subtotalCents || doc.taxCents !== m.taxCents || doc.totalCents !== m.totalCents) return false
+  // hz:eebc2dd4:D2: la global de UNA forma de pago (`…-f04`) sólo lleva tickets de ésa.
+  const forma = formaDeLaLlave(cfdi.idempotencyKey)
+  if (forma !== null && ordenes.some(o => o.formaPago !== forma)) return false
   // (g) La forma de la global es la que suma más entre sus tickets (H4, ronda 1 de la T6), nunca «por definir».
   return p.payment_form === formaPagoDeLaGlobal(ordenes) && p.payment_form !== '99'
 }
@@ -2830,6 +2834,7 @@ async function capturarGlobal(
   // C1 (Tarea 10): la estadística de la captura = lo de configuración (contado antes, `contarExcluidasPorConfiguracion`) + lo de contenido.
   const excluidas: ExcluidasPorMotivo = { ...porConfiguracion }
   const candidatas = await candidateWhere(tx, emisor, period, unSoloEmisor, self)
+  const forma = formaDeLaLlave(identidad.key)
   for (let at = 0; at < ids.length; at += PAGE) {
     const orders = await tx.order.findMany({
       where: { AND: [candidatas, { id: { in: ids.slice(at, at + PAGE) } }] },
@@ -2843,6 +2848,12 @@ async function capturarGlobal(
       if (!t.ok) {
         sumarExcluida(excluidas, t.motivo)
         logger.info(`[cfdiGlobal] orden ${order.id} fuera de la global (${t.motivo}): ${t.detalle}`)
+        continue
+      }
+      // hz:eebc2dd4:D2: el de otra forma de pago no es una excluida: va en la factura de la suya. Uno con una clave que el SAT no tiene («4») no
+      // tendría factura: se detiene, como en la global única (ronda 1, M1).
+      if (forma !== null && t.orden.formaPago !== forma) {
+        if (!FORMAS_DE_PAGO_SAT.has(t.orden.formaPago)) throw new ConflictError(REVISION_DE_SOPORTE)
         continue
       }
       // El ticket entra igual (la global no usa sus reales); su extracción (C3) se detendrá con este motivo.
