@@ -10,6 +10,7 @@ import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware
 import { taparContacto } from '@/lib/contactoDelCliente'
 import { veElContacto } from '@/middlewares/veElContacto'
 import { puedeVerFacturas } from '@/middlewares/puedeVerFacturas'
+import { esSuperadminReal } from '../../services/access/rolVigente'
 import { ForbiddenError } from '../../errors/AppError'
 import * as orderSummaryService from '../../services/dashboard/orderSummary.dashboard.service'
 import {
