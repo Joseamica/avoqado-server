@@ -21,6 +21,7 @@ import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
 import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
+import { sqlYaEsVenta } from '../services/shared/cuentaDeEncargo'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
@@ -591,6 +592,7 @@ async function warnOnClampedOrders(venueId: string, startDate: Date, endDate: Da
         AND ${sqlRangoHoraRealSql('o', startDate, endDate)}
         AND o.status NOT IN ('CANCELLED')
         AND o."paymentStatus" NOT IN ('REFUNDED')
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         -- D43: the same per-order net as getOrderSourcesBreakdown (a table cortesía is already out of the subtotal).
         AND o.subtotal - o."discountAmount" < 0
         -- B2c F2: desde B2/B2c la cabecera es Σ filas SIN tope; una cortesía sobre un fijo (160 sobre 150, total 0) es legítima.

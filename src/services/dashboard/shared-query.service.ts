@@ -62,7 +62,7 @@ import * as teamDashboardService from './team.dashboard.service'
 import { localWallClockRaw, utcTs } from '../../utils/sqlDates'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
-import { NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
+import { NO_ESTA_EN_CURSO, sqlYaEsVenta, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 
 /**
@@ -871,7 +871,7 @@ export class SharedQueryService {
         _count: true,
       }),
       prisma.order.aggregate({
-        where: dondeHoraRealEntre({ venueId }, from, to),
+        where: dondeHoraRealEntre({ venueId, AND: [YA_ES_VENTA] }, from, to),
         _count: true,
       }),
     ])
@@ -1129,6 +1129,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND (${Prisma.join(productFilters, ' OR ')})
         AND oi."removedAt" IS NULL
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
       GROUP BY COALESCE(oi."productName", p."name", 'Producto sin nombre')
       ORDER BY "revenue" DESC
       LIMIT 5
@@ -1225,6 +1226,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND (${Prisma.join(productNameFilters, ' OR ')})
         AND oi."removedAt" IS NULL
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         ${weekendFilter}
         ${nightFilter}
       GROUP BY COALESCE(oi."productName", p."name", 'Producto sin nombre')
@@ -1375,6 +1377,7 @@ export class SharedQueryService {
           AND o."venueId" = ${venueId}
           AND ${sqlRangoHoraRealSql('o', from, to)}
           AND ${sqlOrdenSinTarjetas('o.id')}
+          AND ${Prisma.raw(sqlYaEsVenta('o'))}
         LEFT JOIN "Payment" p ON p."orderId" = o."id" AND p."status" = 'COMPLETED'
         WHERE sv."venueId" = ${venueId}
         GROUP BY s."id", s."firstName", s."lastName", sv."role"

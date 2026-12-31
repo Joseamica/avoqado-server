@@ -39,6 +39,7 @@
  * problema que la decisión del founder quería evitar.
  */
 
+import { sqlYaEsVenta } from '@/services/shared/cuentaDeEncargo'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
@@ -126,6 +127,7 @@ const ORDER_SCOPE_SQL = `
       AND ${sqlRangoHoraReal('o', utcTsParam(2), utcTsParam(3))}
       AND o.status NOT IN ('CANCELLED')
       AND o."paymentStatus" NOT IN ('REFUNDED')
+      AND ${sqlYaEsVenta('o')}
 `
 
 /** El nombre cobrado; `Promotion.name` sólo como red de seguridad si el snapshot viniera vacío. */

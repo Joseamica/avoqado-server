@@ -53,6 +53,8 @@ import {
   ordersSqlScope,
 } from '@/services/dashboard/orderSummary.dashboard.service'
 import { passesAmountFilter } from '@/services/dashboard/listSummary.shared'
+import { crearEncargo } from '@/services/workOrders/borrador.service'
+import { alta, cuentaDeEncargo, escenarioDeEncargos } from '../../__helpers__/encargos'
 
 const suffix = `ls-${Date.now()}`
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -1371,5 +1373,63 @@ describe('withVoids: cuentas con al menos un producto anulado (paridad Prisma �
     const esperadas = ids('abierta-con-void')
     expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
     expect(r.resumen.total).toBe(1)
+  })
+})
+
+describe('la cuenta de un encargo no sale en Ventas hasta quedar pagada (paridad Prisma ↔ SQL)', () => {
+  const { sucursal, persona, cliente, limpiar } = escenarioDeEncargos()
+  afterAll(limpiar)
+  const nombres = new Map<string, string>()
+  let v = ''
+
+  beforeAll(async () => {
+    v = await sucursal()
+    const customerId = await cliente(v, { firstName: 'Ramona' })
+    const staffId = await persona()
+    const deEncargo = async (nombre: string, cuenta: Parameters<typeof cuentaDeEncargo>[1]) => {
+      const { id } = await crearEncargo(v, alta(customerId), { staffId, verCostos: false, verLiga: false })
+      const encargo = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
+      nombres.set((await cuentaDeEncargo(encargo, cuenta)).id, nombre)
+    }
+    const abonos = [{ importe: 40, cuando: INSIDE }]
+    await deEncargo('en curso', { total: 100, abonos })
+    await deEncargo('fiada', { total: 100, abonos, fiada: true })
+    await deEncargo('pagada', { total: 40, abonos, pagadaEn: INSIDE })
+    const { id } = await prisma.order.create({
+      data: {
+        venueId: v,
+        orderNumber: 'FAST-1',
+        type: 'TAKEOUT',
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        subtotal: 40,
+        taxAmount: 0,
+        total: 40,
+        createdAt: INSIDE,
+        orderCustomers: { create: { customerId } },
+      },
+    })
+    nombres.set(id, 'pago rápido')
+  })
+
+  // «Venta sin productos» y la búsqueda se escriben cada una en su lugar del filtro (`AND` y `OR`): ninguna borra el del encargo.
+  it.each<[string, OrderFilters | undefined, string[]]>([
+    ['sin filtros', undefined, ['pagada', 'pago rápido']],
+    ['rango', RANGE, ['pagada', 'pago rápido']],
+    ['las confirmadas', { statuses: ['CONFIRMED'] }, []],
+    ['las de captura manual', { types: ['MANUAL_ENTRY'] }, ['pagada']],
+    ['búsqueda por folio', { search: 'E-' }, ['pagada']],
+    ['búsqueda por cliente', { search: 'ramona' }, ['pagada', 'pago rápido']],
+    ['«Venta sin productos»', { types: ['FAST'] }, ['pago rápido']],
+    ['«Venta sin productos» y captura manual', { types: ['FAST', 'MANUAL_ENTRY'] }, ['pagada', 'pago rápido']],
+    ['las dos y búsqueda por folio', { types: ['FAST', 'MANUAL_ENTRY'], search: 'E-' }, ['pagada']],
+    ['las dos y búsqueda por cliente', { types: ['FAST', 'MANUAL_ENTRY'], search: 'ramona' }, ['pagada', 'pago rápido']],
+  ])('%s', async (_nombre, filters, esperadas) => {
+    const son = (filas: { id: string }[]) => filas.map(f => nombres.get(f.id)).sort()
+    const lista = await getOrders(v, 1, 50, filters)
+    const enSql = await prisma.$queryRaw<{ id: string }[]>`SELECT o.id FROM "Order" o WHERE ${ordersSqlScope(v, filters)}`
+    const resumen = await getOrdersSummary(v, filters)
+    expect([son(lista.data as { id: string }[]), son(enSql)]).toEqual([esperadas, esperadas])
+    expect([lista.meta.total, resumen.total]).toEqual([esperadas.length, esperadas.length])
   })
 })

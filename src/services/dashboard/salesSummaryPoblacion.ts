@@ -8,6 +8,7 @@
  */
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlFilaEsperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
+import { sqlYaEsVenta } from '@/services/shared/cuentaDeEncargo'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { pagadoQueCubreSql } from '@/services/shared/pagadaPeroAbierta'
 
@@ -53,6 +54,7 @@ export function sqlCuentaCobrada(o: AliasDeOrden): string {
  *    devuelto). Con dinero —también sólo propina— sí: vuelve a ser cobrable en «Cuentas abiertas» (Codex B3 r2 #3, r3 F4);
  *  - la orden testigo de un cobro con cripto que no se completó (`b4bit`: sin renglones) y no está cobrada. Sin renglones por otra
  *    razón sí es cuenta: la mesa que sólo debe un descorche (Codex B3 r2 #2) y la cabecera de SoftRestaurant (r1 #4).
+ * La de un encargo, en cualquier estado, no es cuenta hasta quedar pagada (`cuentaDeEncargo.ts`): lo que debe no es «Sin cobrar».
  * El `CASE` corta antes de las subconsultas en toda cuenta que no es `PENDING` (casi todas).
  */
 export function sqlEsCuenta(o: AliasDeOrden): string {
@@ -63,7 +65,7 @@ export function sqlEsCuenta(o: AliasDeOrden): string {
   const conDinero = `(SELECT COALESCE(SUM(CASE WHEN pn.type = 'REFUND' THEN -(ABS(COALESCE(pn."reopenedAmount", 0)) + ABS(COALESCE(pn."reopenedTipAmount", 0))) ELSE pn.amount + pn."tipAmount" END), 0) FROM "Payment" pn WHERE pn."orderId" = ${o}.id AND pn.status = 'COMPLETED') > 0`
   const testigoDeCripto = `NOT EXISTS (SELECT 1 FROM "OrderItem" oi WHERE oi."orderId" = ${o}.id) AND EXISTS (SELECT 1 FROM "Payment" px WHERE px."orderId" = ${o}.id AND px.method = 'CRYPTOCURRENCY' AND px.status <> 'COMPLETED')`
   // Lo cobrado en el negocio siempre es cuenta (y venta): una sola vez, después de las razones por las que una PENDING no lo es.
-  return `(CASE WHEN ${o}.status IN ('CANCELLED', 'DELETED') THEN FALSE WHEN ${o}.status <> 'PENDING' THEN TRUE WHEN ${o}."originSystem" = 'DELIVERY_PLATFORM' AND ${o}."providerAcceptedAt" IS NULL THEN FALSE ELSE (CASE WHEN ${o}.source = 'KIOSK' THEN FALSE ELSE (CASE ${pedidoEnLinea} WHEN 0 THEN FALSE WHEN 1 THEN ${conDinero} ELSE NOT (${testigoDeCripto}) END) END) OR ${cobrada} END)`
+  return `(CASE WHEN ${o}.status IN ('CANCELLED', 'DELETED') THEN FALSE WHEN NOT ${sqlYaEsVenta(o)} THEN FALSE WHEN ${o}.status <> 'PENDING' THEN TRUE WHEN ${o}."originSystem" = 'DELIVERY_PLATFORM' AND ${o}."providerAcceptedAt" IS NULL THEN FALSE ELSE (CASE WHEN ${o}.source = 'KIOSK' THEN FALSE ELSE (CASE ${pedidoEnLinea} WHEN 0 THEN FALSE WHEN 1 THEN ${conDinero} ELSE NOT (${testigoDeCripto}) END) END) OR ${cobrada} END)`
 }
 
 /**

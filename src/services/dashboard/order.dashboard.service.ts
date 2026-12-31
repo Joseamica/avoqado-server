@@ -47,7 +47,7 @@ import {
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
 // contradecir al saldo persistido.
 import { summarizeRefunds } from '../shared/orderBalance'
-import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
+import { exigirQueNoSeaDeEncargo, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredicates'
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
@@ -286,6 +286,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     },
     // hz:e9a77248:D5: la cuenta unida a otra no es una cancelación — fuera siempre, también con «Cancelados» elegido.
     ...FUERA_LA_CUENTA_UNIDA,
+    // Todo filtro que use `AND` se le agrega, nunca lo reasigna. Espejado en `ordersSqlScope`.
+    AND: [YA_ES_VENTA],
   }
   if (!filters) return whereClause
 
@@ -306,7 +308,7 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
       const orTypes: any[] = [{ orderNumber: { startsWith: FAST_ORDER_NUMBER_PREFIX } }]
       if (realTypes.length > 0) orTypes.push({ type: { in: realTypes } })
       // `AND` en vez de `OR` a secas: la búsqueda (`search`) ya ocupa el OR de primer nivel.
-      whereClause.AND = [{ OR: orTypes }]
+      whereClause.AND.push({ OR: orTypes })
     }
   }
   if (filters.tableIds && filters.tableIds.length > 0) whereClause.tableId = { in: filters.tableIds }

@@ -63,27 +63,27 @@ const CUENTAS: Lista = {
   'jobs/loyalty-reconciliation.job.ts': { runNow: 'COMPLETED: filtra loyaltyEligibleAt, que sólo se pone al quedar pagada' },
   'jobs/money-integrity-watchdog.job.ts': { buildWatchdogSql: 'PENDIENTE: T11 · L63' },
   'jobs/nightly-sales-summary.job.ts': {
-    getCategoryBreakdown: 'PENDIENTE: T7 · L05',
-    getOrderSourcesBreakdown: 'PENDIENTE: T7 y T11 · L06 y L57',
-    warnOnClampedOrders: 'PENDIENTE: T7 · L25',
+    getCategoryBreakdown: 'NO-VENTA: la mezcla de categorías del correo diario',
+    getOrderSourcesBreakdown: 'PENDIENTE: T8 y T11 · L52 y L57',
+    warnOnClampedOrders: 'NO-VENTA: avisa de las cuentas dañadas que suma el correo diario',
   },
   'jobs/nightly-upsell-rules.job.ts': { findBasketPairs: SOLO_PAGADAS },
   'jobs/ventas-cobrar-abandonadas.job.ts': 'NO-APLICA: sólo ventas de «Cobrar» de la terminal o la caja, con su llave y sin cobros',
   'mcp/tools/cfdi.ts': { order_invoice_status: 'PENDIENTE: T11 · L62' },
-  'mcp/tools/customers.ts': { customer_history: 'PENDIENTE: T7 · L21' },
+  'mcp/tools/customers.ts': { customer_history: 'NO-VENTA: las compras del cliente' },
   'mcp/tools/lateStamp.ts': { registerLateStampTools: 'PENDIENTE: T11 · L62' },
   'mcp/tools/orders.ts': {
     find_order: 'POR-ID: busca una cuenta por su id, su folio o el número de serie que lleva',
     open_orders: 'EN-CURSO: las cuentas abiertas del asistente, con openOrdersWhere',
-    recent_orders: 'PENDIENTE: T7 · L39',
-    search_orders: 'PENDIENTE: T7 · L40',
+    recent_orders: 'NO-VENTA: las últimas ventas, como la lista de Ventas',
+    search_orders: 'NO-VENTA: busca y suma ventas',
   },
   'mcp/tools/overview.ts': { today_overview: 'EN-CURSO: cuántas cuentas abiertas y cuánto deben, con openOrdersWhere' },
   'mcp/tools/productVariants.ts': { familySales: CON_PRODUCTO },
   'mcp/tools/products.ts': { product_sales: CON_PRODUCTO },
   'mcp/tools/sales.ts': { daily_sales: DE_UNA_RESERVA },
   'mcp/tools/tables.ts': 'NO-APLICA: sólo la cuenta de una mesa, una ficha o una cita; la de un encargo no lleva',
-  'mcp/tools/voidedItems.ts': { voided_items: 'PENDIENTE: T7 · L41' },
+  'mcp/tools/voidedItems.ts': { voided_items: 'NO-VENTA: lo anulado en la lista de Ventas, con buildOrdersWhereClause' },
   'middlewares/checkTableOwnership.middleware.ts': DE_UNA_MESA,
   'routes/tpv.routes.ts': { '(módulo)': 'NO-APLICA: sólo ventas con folio SN (líneas y equipos serializados) ya pagadas' },
   'services/command-center/commandCenter.service.ts': { 'getSummary getActivity getTopSellers getStockVsSales': SOLO_COMPLETED },
@@ -101,22 +101,25 @@ const CUENTAS: Lista = {
     getStaffData: 'PENDIENTE: T10 · el mapa no lo vio: el ranking del personal suma las cuentas que abrió cada quien, sin ver si son venta',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
-  'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'PENDIENTE: T7 · L19' },
+  'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'NO-VENTA: la meta por número de ventas' },
   'services/dashboard/commission/idsDelNegocio.ts': { asegurarIdsDelNegocio: POR_SU_ID },
   'services/dashboard/commission/sales-goal.service.ts': { piezasDesde: SOLO_COMPLETED },
   'services/dashboard/customer.dashboard.service.ts': {
-    getCustomerById: 'PENDIENTE: T7 · L20',
+    getCustomerById: 'NO-VENTA: las últimas compras en la ficha del cliente',
     settleCustomerBalance: 'NO-APLICA: «Liquidar todo» pide cuentas sin encargo',
   },
-  'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'PENDIENTE: T7 · L22' },
-  'services/dashboard/discount.dashboard.service.ts': { getDiscountById: 'PENDIENTE: T7 · L23', getDiscountStats: 'PENDIENTE: T7 · L24' },
+  'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'NO-VENTA: los descuentos dados en ventas' },
+  'services/dashboard/discount.dashboard.service.ts': {
+    getDiscountById: 'NO-VENTA: en cuántas ventas se usó',
+    getDiscountStats: 'NO-VENTA: cuánto se descontó en ventas',
+  },
   'services/dashboard/discountEngine.service.ts': CON_DESCUENTO,
   'services/dashboard/floorPlan/floorPlan.read.ts': DE_UNA_MESA,
   'services/dashboard/floorPlan/floorPlan.service.ts': DE_UNA_MESA,
   'services/dashboard/generalStats.dashboard.service.ts': {
     'aggregateProductQuantities generateTablePerformance generateProductProfitability generatePeakHoursData getRevenueTrendsData getAOVTrendsData getOrderFrequencyData getSalesByWeekdayData getCategoryMixData getCategoryMixConDato getChannelMixData getSalesHeatmapData getDiscountAnalysisData getStaffRankingData':
-      'PENDIENTE: T7 · L09',
-    generateWeeklyTrendsData: 'PENDIENTE: T7 · L10',
+      'NO-VENTA: las gráficas de ventas, con orderScope',
+    generateWeeklyTrendsData: 'NO-VENTA: compara las ventas de dos semanas',
     getBasicMetricsData: 'PENDIENTE: T10 · L47',
     getKitchenPerformanceData: CON_PRODUCTO,
   },
@@ -129,10 +132,15 @@ const CUENTAS: Lista = {
     listOpenOrdersBrief: 'EN-CURSO: las cuentas abiertas que ve el soporte, con openOrdersWhere',
   },
   'services/dashboard/order.dashboard.service.ts': {
-    'getOrders countOrdersForExport fetchOrdersForExport countOrdersForExportHasta fetchOrdersExportPage': 'PENDIENTE: T7 · L37',
+    'getOrders countOrdersForExport fetchOrdersForExport countOrdersForExportHasta fetchOrdersExportPage':
+      'NO-VENTA: la lista de Ventas y sus descargas, con buildOrdersWhereClause',
   },
-  'services/dashboard/orderSummary.dashboard.service.ts': { 'groupOrders getOrderFilterOptions': 'PENDIENTE: T7 · L38' },
-  'services/dashboard/promotion-sales.dashboard.service.ts': { 'getPromotionSales calculatePromotionPeriodMetrics': 'PENDIENTE: T7 · L12' },
+  'services/dashboard/orderSummary.dashboard.service.ts': {
+    'groupOrders getOrderFilterOptions': 'NO-VENTA: el resumen y los filtros de la lista de Ventas, con ordersSqlScope',
+  },
+  'services/dashboard/promotion-sales.dashboard.service.ts': {
+    'getPromotionSales calculatePromotionPeriodMetrics': 'NO-VENTA: las ventas por promoción',
+  },
   'services/dashboard/report.service.ts': { 'getPMIXReport getCostVarianceReport': SOLO_COMPLETED },
   'services/dashboard/reports.dashboard.service.ts': { getPayLaterAgingReport: FIADA_O_VIEJA },
   'services/dashboard/reservation.dashboard.service.ts': DE_UNA_RESERVA,
@@ -141,24 +149,25 @@ const CUENTAS: Lista = {
     getOrgSalesSummary: 'NO-APLICA: suma todos los cobros de la organización, no sólo los de SIM; la cuenta sólo da su sucursal',
   },
   'services/dashboard/sales-by-item.dashboard.service.ts': {
-    getSalesByItem: 'PENDIENTE: T7 y T11 · L11 y L57',
-    'getPromotionAttribution getUnitsInsidePackages calculateTimePeriodItemMetrics': 'PENDIENTE: T7 · L11',
+    getSalesByItem: 'PENDIENTE: T11 · L57',
+    'getPromotionAttribution getUnitsInsidePackages calculateTimePeriodItemMetrics':
+      'NO-VENTA: las ventas por artículo, con ordenesDelReporte',
   },
   'services/dashboard/sales-summary.dashboard.service.ts': {
-    getSalesSummary: 'PENDIENTE: T7 y T8 · L01 y L49 a L52',
-    calculateTimePeriodMetrics: 'PENDIENTE: T7 y T8 · L02 y L49 a L52',
+    getSalesSummary: 'PENDIENTE: T8 · L49 a L52',
+    calculateTimePeriodMetrics: 'PENDIENTE: T8 · L49 a L52',
     computeGiftCardFigures: CON_TARJETAS,
   },
-  'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T7, T8 y T11 · L03, L52 y L57' },
+  'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T8 y T11 · L52 y L57' },
   'services/dashboard/salesSummaryPoblacion.ts': {
-    sqlComisionDeTerceros: 'PENDIENTE: T7 · L01',
+    sqlComisionDeTerceros: 'NO-VENTA: la comisión de lo que ya es venta, con sqlCuentaQueEsVenta',
     sqlCobroDeCuentaSinCobrar: 'PENDIENTE: T8 · L49',
   },
   'services/dashboard/shared-query.service.ts': {
-    getSalesForPeriod: 'PENDIENTE: T7 · L15',
-    getProductSalesByName: 'PENDIENTE: T7 · L16',
-    compareProductSales: 'PENDIENTE: T7 · L17',
-    getStaffPerformance: 'PENDIENTE: T7 · L18',
+    getSalesForPeriod: 'NO-VENTA: cuántas ventas hubo; el importe suma cobros',
+    getProductSalesByName: 'NO-VENTA: cuánto se vendió de un producto',
+    compareProductSales: 'NO-VENTA: compara las ventas de dos productos',
+    getStaffPerformance: 'NO-VENTA: las ventas de cada persona',
     getPendingOrders: 'EN-CURSO: las órdenes pendientes del asistente',
     getActiveShifts: 'PENDIENTE: T10 · L45',
     'getTopProducts getRecipeUsage getProfitAnalysis': CON_PRODUCTO,
@@ -229,8 +238,8 @@ const CUENTAS: Lista = {
   },
   'services/moneyCases/pagadosSinLlegada.ts': EN_LINEA,
   'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
-  'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'PENDIENTE: T7 · L08' },
-  'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T7, T8 y T10 · L04, L52 y L48' },
+  'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'NO-VENTA: lo más vendido del panel de negocios' },
+  'services/negocios/ventasPorSucursal.ts': { ventasPorSucursal: 'PENDIENTE: T8 y T10 · L52 y L48' },
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: junta las cuentas de una demostración para borrarlas todas',
   'services/online-ordering/order.service.ts': { pickOrderNumber: 'NO-APLICA: sólo pregunta si un folio está en uso, para no repetirlo' },
   'services/organization-dashboard/organizationDashboard.service.ts': {
@@ -240,8 +249,8 @@ const CUENTAS: Lista = {
   'services/organization-dashboard/supervisorSalesExport.service.ts': { getSupervisorSalesExportPage: SOLO_COMPLETED },
   'services/organization/organization.service.ts': {
     'getOrganizationOverview getEnhancedOrganizationOverview getVenueBenchmarks getOrganizationVenues':
-      'PENDIENTE: T7 · L13, el número de ventas; el importe se queda en el día del cobro',
-    getRevenueTrends: 'PENDIENTE: T7 · L14, el número de ventas; el importe se queda en el día del cobro',
+      'NO-VENTA: el número de ventas; el importe se queda en el día del cobro',
+    getRevenueTrends: 'NO-VENTA: el número de ventas; el importe se queda en el día del cobro',
   },
   'services/payments/devolucionesPorFuera.ts': DE_UNA_RESERVA,
   'services/playtelecom/linkingNumber.duplicates.ts': 'NO-APLICA: parte de verificaciones de venta de SIM; la cuenta sólo da su folio',
@@ -314,14 +323,27 @@ const A_MANO: Record<string, string> = {
   'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/salesSummaryCobradoPorAdelantado.ts#computePrepaidOutsideSales': 'PENDIENTE: T8 · L51',
   'services/dashboard/shift.dashboard.service.ts#getShiftById': 'PENDIENTE: T10 · L44: las pide por id, pero son las cuentas del turno',
-  'services/organization/organization.service.ts#getTopItems': 'PENDIENTE: T7 · L13: suma los renglones de ordersInPeriod',
+  'services/organization/organization.service.ts#getTopItems': 'NO-VENTA: suma los renglones de ORDENES_QUE_CUENTAN',
   'services/shared/paymentShiftClaim.ts#claimShiftForCapturedPayment': 'PENDIENTE: T10 · L46',
   'services/shared/ventasPorCategoria.ts#repartirPorCategoria': 'PENDIENTE: T11 · L53',
   'services/tpv/shift.tpv.service.ts#contarOrdenesCobradas': 'PENDIENTE: T10 · L43',
 }
 
 /** `archivo#función` de lo que ya trae la pieza y otros la usan: quien nombra a una de éstas también cumple. */
-const YA_LA_TRAEN: Record<Pieza, string[]> = { 'NO-VENTA': [], 'EN-CURSO': ['services/dashboard/openOrders.service.ts#openOrdersWhere'] }
+const YA_LA_TRAEN: Record<Pieza, string[]> = {
+  'NO-VENTA': [
+    'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta',
+    'services/dashboard/salesSummaryPoblacion.ts#sqlCuentaQueEsVenta',
+    'services/dashboard/salesSummaryPoblacion.ts#sqlLateralDeLaCuenta',
+    'services/dashboard/generalStats.dashboard.service.ts#orderScope',
+    'services/dashboard/sales-by-item.dashboard.service.ts#ordenesDelReporte',
+    'services/dashboard/promotion-sales.dashboard.service.ts#ORDER_SCOPE_SQL',
+    'services/organization/organization.service.ts#ORDENES_QUE_CUENTAN',
+    'services/dashboard/order.dashboard.service.ts#buildOrdersWhereClause',
+    'services/dashboard/orderSummary.dashboard.service.ts#ordersSqlScope',
+  ],
+  'EN-CURSO': ['services/dashboard/openOrders.service.ts#openOrdersWhere'],
+}
 
 const COMO_SE_ARREGLA = `
 Un encargo (trabajo a la medida) se cobra en abonos: su cuenta lleva \`workOrderId\` y existe semanas antes de ser venta. No lleva mesa,
@@ -429,6 +451,8 @@ function leer({ ruta, codigo }: Archivo): Leido {
 
     if (ts.isIdentifier(n)) duena?.nombra.add(n.text)
     else if (ts.isImportDeclaration(n)) leido.importa.add(path.basename((n.moduleSpecifier as ts.StringLiteral).text))
+    else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteral(n.arguments[0]))
+      leido.importa.add(path.basename(n.arguments[0].text))
     else if (ts.isSpreadAssignment(n)) {
       if (laEsparce(n.expression)) leido.esparcidas.push(renglon(n))
     } else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && CONSULTAS.has(n.expression.name.text)) {
@@ -563,6 +587,8 @@ describe('la guardia, contra textos inventados', () => {
     expect(problemas(bien, listas)).toEqual([])
     expect(problemas(bien, lista(NO_VENTA))).toHaveLength(1)
     expect(problemas([bien[0], lector('./otroAlcance')], listas)).toHaveLength(1)
+    const alUsarlo = suma('AND: [alcance()]').replace('return', "const { alcance } = await import('./alcance'); return")
+    expect(problemas([bien[0], { ruta: 'services/reporte.ts', codigo: alUsarlo }], listas)).toEqual([])
     expect(problemas([alcance('{}'), bien[1]], listas)).toEqual([
       'services/alcance.ts#alcance: está en YA_LA_TRAEN y no nombra YA_ES_VENTA ni sqlYaEsVenta',
     ])
@@ -651,7 +677,7 @@ describe('la guardia, contra textos inventados', () => {
       'PENDIENTE: T9 · L01',
     ])
       expect(de(suma('venueId'), lista(mala))).toHaveLength(1)
-    expect(de(suma('venueId'), lista('PENDIENTE: T7 y T11 · L06'))).toEqual([])
+    expect(de(suma('venueId'), lista('PENDIENTE: T8 y T11 · L06'))).toEqual([])
   })
 
   it('un archivo entero o una carpeta sólo pueden decir NO-APLICA, y gana lo más específico', () => {

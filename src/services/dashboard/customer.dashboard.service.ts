@@ -42,6 +42,7 @@ import { phonesMatch } from '@/utils/phone'
 import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
+import { YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
 import {
@@ -377,6 +378,7 @@ export async function getCustomerById(venueId: string, customerId: string) {
     include: {
       customerGroup: true,
       orders: {
+        where: { AND: [YA_ES_VENTA] },
         take: 10,
         orderBy: { createdAt: 'desc' },
         select: {

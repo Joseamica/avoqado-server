@@ -23,6 +23,7 @@ import { DateTime } from 'luxon'
 import { fetchPaymentsForAnalytics } from '../legacy/mergedPayments.service'
 import { MINDFORM_NEW_VENUE_ID, forEachLegacyPaymentPage, getLegacyPayments } from '../legacy/qrPayments.legacy.service'
 import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
+import { sqlYaEsVenta } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
 import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
@@ -60,7 +61,7 @@ const ORDER_NOT_DISCARDED = Prisma.raw(`o."status" NOT IN ('PENDING','CANCELLED'
  * llegada), igual que el Resumen de ventas. Antes sólo las horas pico la usaban (hz:47b359b5:D2).
  */
 const orderScope = (venueId: string, fromDate: Date, toDate: Date) =>
-  Prisma.sql`o."venueId" = ${venueId} AND ${ORDER_NOT_DISCARDED} AND ${sqlRangoHoraRealSql('o', fromDate, toDate)} AND ${sqlOrdenSinTarjetas('o.id')}`
+  Prisma.sql`o."venueId" = ${venueId} AND ${ORDER_NOT_DISCARDED} AND ${sqlRangoHoraRealSql('o', fromDate, toDate)} AND ${sqlOrdenSinTarjetas('o.id')} AND ${Prisma.raw(sqlYaEsVenta('o'))}`
 
 /** La hora real de la orden `o` (D2): el día, la hora y el día de la semana de las gráficas salen de ella. */
 const HORA_REAL_ORDEN = Prisma.raw(sqlHoraReal('o'))
@@ -460,7 +461,7 @@ async function generateWeeklyTrendsData(venueId: string, fromDate: Date, toDate:
            SUM(CASE WHEN ${HORA_REAL_ORDEN} >= ${utcTs(fromDate)} AND ${HORA_REAL_ORDEN} <= ${utcTs(toDate)} THEN o."total" ELSE 0 END) AS "current",
            SUM(CASE WHEN ${HORA_REAL_ORDEN} >= ${utcTs(fromDate)} AND ${HORA_REAL_ORDEN} <= ${utcTs(toDate)} THEN 0 ELSE o."total" END) AS "previous"
     FROM "Order" o
-    WHERE o."venueId" = ${venueId} AND ${ORDER_NOT_DISCARDED} AND ${sqlOrdenSinTarjetas('o.id')}
+    WHERE o."venueId" = ${venueId} AND ${ORDER_NOT_DISCARDED} AND ${sqlOrdenSinTarjetas('o.id')} AND ${Prisma.raw(sqlYaEsVenta('o'))}
       AND (
         (${sqlRangoHoraRealSql('o', fromDate, toDate)})
         OR (${sqlRangoHoraRealSql('o', prevFrom, prevTo)})

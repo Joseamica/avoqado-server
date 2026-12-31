@@ -21,6 +21,7 @@ import {
 import { venueRequiresApproval } from '@/services/public/customerBookingAccess.service'
 import { MobileUpdateCustomerSchema } from '@/schemas/dashboard/customer.schema'
 import { sinPisarLoOculto } from '@/services/customers/contactoOculto'
+import { YA_ES_VENTA } from '@/services/shared/cuentaDeEncargo'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -142,7 +143,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       // junction (what the TPV payment flow uses — see payment.tpv.service `oc.customerId`). Match
       // EITHER so a customer's orders aren't silently dropped when only the junction is set.
       const orders = await prisma.order.findMany({
-        where: { ...base, OR: [{ customerId: c.id }, { orderCustomers: { some: { customerId: c.id } } }] },
+        where: { ...base, OR: [{ customerId: c.id }, { orderCustomers: { some: { customerId: c.id } } }], AND: [YA_ES_VENTA] },
         select: { orderNumber: true, total: true, status: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
         take: limit ?? 20,

@@ -26,6 +26,7 @@ import {
   type AccionesSobreMiembro,
 } from '../access/accionesSobreMiembro'
 import { FILA_DE_SUPERADMIN, rangoParaMostrar, rangoSegunSusCargos } from '../access/rangoEnLaSucursal'
+import { sqlYaEsVenta, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
@@ -36,7 +37,7 @@ import {
 
 // hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
 // Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
-const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } }
+const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] }, AND: [YA_ES_VENTA] }
 // Una devolución no es una transacción (misma regla que el resumen de ventas). Un cobro viejo sin tipo sí cuenta.
 const SOLO_COBROS = { OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
 // hz:fa9494ad:D14: «Pagado en línea» (lo que la clienta pagó al reservar, aplicado al llegar) y su reverso no son ingreso del día,
@@ -706,6 +707,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
         AND o.status NOT IN ('CANCELLED', 'DELETED')
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         AND ${sqlRangoHoraRealSql('o', from, to)}
       GROUP BY 1`,
     prisma.$queryRaw<Array<{ date: string; revenue: number }>>`
@@ -724,6 +726,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
         AND o.status NOT IN ('CANCELLED', 'DELETED')
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         AND ${sqlRangoHoraRealSql('o', previousPeriodDates.from, previousPeriodDates.to)}
       GROUP BY 1`,
   ])
