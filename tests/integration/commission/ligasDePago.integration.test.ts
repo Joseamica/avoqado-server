@@ -43,7 +43,7 @@ afterEach(() => borrarMundoComisiones(m))
 afterAll(() => prisma.paymentProvider.deleteMany({ where: { code: PROVEEDOR } }))
 
 /** Una liga atribuida a estas personas, pagada por Stripe (webhook). Devuelve el cobro que creó. */
-async function ligaPagada(staffIds: string[], monto = 200) {
+async function ligaPagada(staffIds: string[], monto = 200, antesDePagar: () => Promise<void> = async () => {}) {
   const proveedor = await prisma.paymentProvider.upsert({
     where: { code: PROVEEDOR },
     create: { code: PROVEEDOR, name: 'Pago F3 (prueba)', type: 'PAYMENT_PROCESSOR' },
@@ -83,6 +83,7 @@ async function ligaPagada(staffIds: string[], monto = 200) {
       metadata: { tipAmount: 0 },
     },
   })
+  await antesDePagar()
   await finalizePaymentLinkCheckout({ stripeSessionId: sessionId, paymentIntentId: `pi_${m.key}` })
   return prisma.payment.findFirstOrThrow({ where: { venueId: m.venueId, processor: 'stripe' } })
 }
@@ -144,6 +145,21 @@ describe('A5 · la comisión de una liga de pago se congela con el cobro (spec �
       ])
     } finally {
       clearTimeout(soltarSola)
+      await barrera.soltar()
+    }
+  })
+
+  it('dividida entre dos sin niveles: aunque la fila de una esté ocupada, las dos comisiones quedan en cola sin esperar', async () => {
+    const fila = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.bea }, select: { id: true } })
+    const barrera = await barreraDeFila('StaffVenue', fila.id)
+    try {
+      const pago = await ligaPagada([m.ana, m.bea])
+      const efectos = await prisma.paymentEffect.findMany({
+        where: { venueId: m.venueId, paymentId: pago.id, kind: 'COMMISSION' },
+        take: 10,
+      })
+      expect(efectos.map(e => e.lastError)).toEqual([null, null])
+    } finally {
       await barrera.soltar()
     }
   })
@@ -249,10 +265,15 @@ describe('hz:db4e970e:D5 · la liga repartida paga a cada persona con SU nivel',
     const fila = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana }, select: { id: true } })
     const barrera = await barreraDeFila('StaffVenue', fila.id)
     try {
-      const aLaVez = Promise.all([ligaPagada([m.ana, m.bea], 100), planear(venta)])
+      // La venta llega primero a la fila de Ana; la liga, un instante después.
+      let laVenta: Promise<void> | undefined
+      const laLiga = ligaPagada([m.ana, m.bea], 100, async () => {
+        laVenta = planear(venta)
+        await barrera.esperarA(1)
+      })
       await barrera.esperarA(2)
       await barrera.soltar()
-      await aLaVez
+      await Promise.all([laLiga, laVenta])
     } finally {
       await barrera.soltar()
     }

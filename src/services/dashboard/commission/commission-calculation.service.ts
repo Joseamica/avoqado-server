@@ -122,6 +122,10 @@ type LoadedPayment = {
 /** Un monto al centavo, ½↑ en decimal: lo que guarda una columna `Decimal(10,2)`. */
 const alCentavo = (n: number) => new Prisma.Decimal(n).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
 
+/** ¿La tasa depende de lo que la persona lleva vendido? Por niveles, o con «Meta como escalón». */
+const metaComoEscalon = (config: CommissionConfigWithRelations) => !!(config.useGoalAsTier && config.goalBonusRate)
+const pagaPorNivel = (config: CommissionConfigWithRelations) => metaComoEscalon(config) || config.calcType === CommissionCalcType.TIERED
+
 /**
  * El nivel en que va la persona, por lo que ELLA lleva vendido en el periodo de `at`; `null` si la regla no paga por niveles.
  * Es el mismo para una venta suya y para su parte de una liga repartida: no depende del tamaño del cobro (hz:db4e970e:D5).
@@ -133,7 +137,7 @@ async function nivelDeLaPersona(
   at: Date,
   db: Prisma.TransactionClient,
 ): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
-  if (config.useGoalAsTier && config.goalBonusRate) {
+  if (metaComoEscalon(config)) {
     const timezone = await getVenueTimezone(venueId, db)
     const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, at, timezone)
     const periodBase = (await committedAndPendingCommissionProgress(db, venueId, staffId, start, end)).amount
@@ -1486,10 +1490,11 @@ export async function createSplitCommissionForPayment(
   const impuestos = enPartes(totalTaxAmount)
 
   // Las personas, en el mismo orden que `createCommissionForPayment`: el nivel sale de lo vendido, y dos cobros a la vez de la
-  // misma persona no pueden leer los dos el avance de antes.
-  await db.$queryRaw(
-    Prisma.sql`SELECT id FROM "StaffVenue" WHERE "venueId" = ${payment.venueId} AND "staffId" IN (${Prisma.join(orden)}) ORDER BY "staffId" FOR UPDATE`,
-  )
+  // misma persona no pueden leer los dos el avance de antes. Sin niveles el avance no decide nada y no se espera a nadie.
+  if (pagaPorNivel(config))
+    await db.$queryRaw(
+      Prisma.sql`SELECT id FROM "StaffVenue" WHERE "venueId" = ${payment.venueId} AND "staffId" IN (${Prisma.join(orden)}) ORDER BY "staffId" FOR UPDATE`,
+    )
 
   // 1) Quién cobra y con qué tasa: las reglas de cada persona que deciden SI cobra.
   // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal; el nivel es el del periodo de esa fecha.
