@@ -1,15 +1,16 @@
 import type { Request, Response, NextFunction } from 'express'
 import type { ExportRun } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import AppError, { BadRequestError } from '@/errors/AppError'
+import AppError, { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { veElContacto } from '@/middlewares/veElContacto'
+import { veLosCostos } from '@/middlewares/ocultarCostos.middleware'
 import { resolveRequestVenueId, resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
 import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
 import { exportRunService } from '@/services/exports/exportRun.service'
 import { obtenerExportador } from '@/services/exports/exportadores/registry'
 import type { Cursor, Exportador } from '@/services/exports/exportadores/types'
 import { EXPORT_LIMITS, estadoVisible } from '@/services/exports/exportPolicy'
-import { encodeExport, sendExport } from '@/services/dashboard/export.helpers'
+import { columnasQueVe, encodeExport, sendExport } from '@/services/dashboard/export.helpers'
 import { signPrivateAttachmentUrl } from '@/services/privateStorage.service'
 import { exportRunnerJob } from '@/jobs/export-runner.job'
 
@@ -49,8 +50,12 @@ async function responderPedido(
 ): Promise<void> {
   const { venueId, staffId } = ctx(req)
   const veContacto = await veElContacto(req)
-  // Lo que diga la petición de `sinContacto` se pisa: manda el permiso de quien pide (o de quien reintenta).
-  const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
+  const veCostos = await veLosCostos(req)
+  const visibles = new Set(columnasQueVe(exp.columnas, veCostos).map(c => c.id))
+  const columnas = i.columnas.filter(c => visibles.has(c))
+  if (columnas.length === 0) throw new ForbiddenError('Tu puesto no puede ver costos. Elige otras columnas.', 'COSTOS_OCULTOS')
+  // Lo que diga la petición de `sinContacto` y `sinCostos` se pisa: manda el permiso de quien pide (o de quien reintenta).
+  const filtros = exp.parsearFiltros({ ...(i.filtrosCrudos as object), sinContacto: !veContacto, sinCostos: !veCostos }) // fechas inválidas ⇒ 400 aquí, no un pedido que truena en segundo plano
   const bloqueo = await exp.autorizar(
     { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto },
     filtros,
@@ -64,7 +69,7 @@ async function responderPedido(
     staffId,
     kind: exp.kind,
     formato: i.formato,
-    columnas: i.columnas,
+    columnas,
     filtros,
     forzarSegundoPlano: i.forzarSegundoPlano,
   })
@@ -102,7 +107,7 @@ async function responderPedido(
   }
   const encoded = await encodeExport(r.formato, {
     allColumns: exp.columnas,
-    requestedColumnIds: i.columnas,
+    requestedColumnIds: columnas,
     rows: filas,
     title: exp.titulo,
   })
@@ -171,6 +176,10 @@ export async function descargarExporte(req: Request, res: Response, next: NextFu
     const exp = obtenerExportador(run.kind)
     if (!exp) throw new AppError('Exporte no encontrado', 404, true, 'EXPORT_KIND_DESCONOCIDO')
     const { venueId, staffId } = ctx(req)
+    // El archivo se armó cuando veía costos y ya no los ve.
+    const traeCostos = exp.columnas.some(c => c.costo) && (run.params as { sinCostos?: unknown } | null)?.sinCostos !== true
+    if (traeCostos && !(await veLosCostos(req)))
+      throw new ForbiddenError('Este archivo trae costos y tu puesto ya no los ve. Vuelve a exportarlo.', 'COSTOS_OCULTOS')
     const bloqueo = await exp.autorizar(
       { venueId, staffId, esSuperadmin: await esSuperadminDeLaSesion(req.authContext), veContacto: await veElContacto(req) },
       exp.parsearFiltros(run.params),

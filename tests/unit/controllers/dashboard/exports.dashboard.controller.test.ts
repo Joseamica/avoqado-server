@@ -4,7 +4,10 @@ jest.mock('@/services/exports/exportRun.service', () => ({ exportRunService: { p
 jest.mock('@/jobs/export-runner.job', () => ({ exportRunnerJob: { despertar: jest.fn() } }))
 jest.mock('@/services/privateStorage.service', () => ({ signPrivateAttachmentUrl: jest.fn(async () => 'https://firmada') }))
 jest.mock('@/services/access/rolVigente', () => ({ esSuperadminDeLaSesion: jest.fn(async () => false) }))
-jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn(async () => true) }))
+jest.mock('@/services/access/basePlan.service', () => ({
+  venueHasFeatureAccess: jest.fn(async () => true),
+  venueIsExemptFromPlanGating: jest.fn(async () => false),
+}))
 jest.mock('@/services/dashboard/salesSummaryPlanRange', () => ({
   ...jest.requireActual('@/services/dashboard/salesSummaryPlanRange'),
   rangoBloqueadoPorPlan: jest.fn(async () => false),
@@ -261,6 +264,23 @@ describe('exports.dashboard.controller', () => {
     await descargarExporte(req(), r, jest.fn())
     expect(r.body.data).toEqual({ url: 'https://firmada', fileName: 'ventas.xlsx' })
     expect(signPrivateAttachmentUrl).toHaveBeenCalledWith('private/x/ventas.xlsx', listo.expiresAt)
+  })
+  it('🔴 un historial armado cuando veía costos ya no se baja, aunque no lleve sus columnas: el «Motivo» también los dice (hz:e255fb63:D1)', async () => {
+    const run = { ...listo, kind: 'historial-inventario', columns: ['reason'] }
+    const bajar = async (params: object) => {
+      ;(prisma.exportRun.findFirst as jest.Mock).mockResolvedValue({ ...run, params })
+      const [r, next] = [res(), jest.fn()]
+      await descargarExporte(req(), r, next)
+      return next.mock.calls[0]?.[0]?.code ?? r.body.data.url
+    }
+    expect(await bajar({})).toBe('https://firmada') // apagado
+    process.env.COSTOS_SE_PUEDEN_OCULTAR = '1'
+    try {
+      expect(await bajar({})).toBe('COSTOS_OCULTOS')
+      expect(await bajar({ sinCostos: true })).toBe('https://firmada')
+    } finally {
+      delete process.env.COSTOS_SE_PUEDEN_OCULTAR
+    }
   })
   it('🔴 el pedido vence MIENTRAS `autorizar` espera ⇒ 410 y sin firmar (Codex r5 B2)', async () => {
     const corto = { ...listo, filePath: 'private/x/ventas.xlsx', expiresAt: new Date(Date.now() + 50) }

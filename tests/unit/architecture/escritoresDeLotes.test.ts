@@ -132,10 +132,18 @@ function escriturasDeLotes(texto: string): string[] {
   return [...prisma, ...anidadas, ...sql, ...columnas]
 }
 
+/** «Ver costos y márgenes» (hz:e255fb63:D1): nombran la columna para taparla o negarla a quien no ve costos; no la escriben. */
+const SOLO_LA_NOMBRAN = new Set([
+  'src/lib/costosOcultos.ts: remainingValue',
+  'src/lib/costosOcultos.ts: cogsCredit',
+  'src/services/dashboard/text-to-sql-assistant.service.ts: remainingValue',
+])
+
 describe('escritores de los lotes de insumo y de su importe', () => {
   it('nadie fuera de los escritores escribe un lote ni su importe', () => {
     const malas = FUENTES.filter(({ f }) => !ESCRITORES.has(f)).flatMap(({ f, texto }) => escriturasDeLotes(texto).map(e => `${f}: ${e}`))
-    expect(malas).toEqual([])
+    expect(malas.filter(m => !SOLO_LA_NOMBRAN.has(m))).toEqual([])
+    expect([...SOLO_LA_NOMBRAN].filter(m => !malas.includes(m))).toEqual([])
   })
 
   it('la lista nombra escritores que existen', () => {

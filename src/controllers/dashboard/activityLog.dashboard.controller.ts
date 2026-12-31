@@ -6,6 +6,8 @@ import {
   countVenueActivityLogsForExport,
   fetchVenueActivityLogsForExport,
 } from '../../services/dashboard/activity-log.service'
+import { taparCostos } from '../../lib/costosOcultos'
+import { veLosCostos } from '../../middlewares/ocultarCostos.middleware'
 import { redactSensitive, summarizeLogData } from '../../services/dashboard/activityLog.format'
 import { fechaEnElArchivo, zonaDelNegocio } from '../../services/exports/horaDelNegocio'
 import {
@@ -117,8 +119,9 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
     }
 
     const [{ logs, personas }, zona] = await Promise.all([fetchVenueActivityLogsForExport({ ...filters, cap }), zonaDelNegocio(venueId)])
-    // Un archivo no pasa por la salida única que tapa el contacto (hz:e255fb63:D1).
-    const rows = (await veElContacto(req)) ? logs : taparContacto(logs)
+    // Un archivo no pasa por las salidas únicas que tapan el contacto y los costos (hz:e255fb63:D1).
+    const sinCostos = (await veLosCostos(req)) ? logs : taparCostos(logs, '')
+    const rows = (await veElContacto(req)) ? sinCostos : taparContacto(sinCostos)
     type Row = (typeof rows)[number]
 
     const allColumns: ExportColumnDef<Row>[] = [

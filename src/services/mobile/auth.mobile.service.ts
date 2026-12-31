@@ -25,6 +25,7 @@ import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { leerRefreshDelPos } from '@/services/auth/refreshDelPos'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
+import { marcaDeCostos } from '../../lib/costosOcultos'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '../../lib/venueStatus.constants'
@@ -380,6 +381,7 @@ export async function verifyPasskeyAssertion(
           operationalRole: sv.venue.operationalRole,
           salesEnabled: vendeAhora(sv.venue),
           permissions,
+          ...marcaDeCostos(permissions),
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
         }
@@ -782,6 +784,7 @@ export async function emitirSesionDelPos(
           operationalRole: sv.venue.operationalRole,
           salesEnabled: vendeAhora(sv.venue),
           permissions,
+          ...marcaDeCostos(permissions),
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
         }
