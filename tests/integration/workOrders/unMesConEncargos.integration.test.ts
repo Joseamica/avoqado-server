@@ -1,0 +1,508 @@
+import { randomUUID } from 'crypto'
+import type { IvaTratamiento, PaymentMethod } from '@prisma/client'
+import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
+import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
+import { getIndicadoresDelTablero } from '@/services/dashboard/indicadoresDelTablero.service'
+import { createManualPayment } from '@/services/dashboard/manualPayment.service'
+import { getOrders } from '@/services/dashboard/order.dashboard.service'
+import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
+import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
+import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
+import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
+import { closeSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
+import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { crearEncargo } from '@/services/workOrders/borrador.service'
+import { conEncargo } from '@/services/workOrders/candado'
+import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
+import prisma from '@/utils/prismaClient'
+import { alta, borrador, cerrar, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
+
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() },
+}))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn(async () => ({ notified: 0 })) }))
+// La bitácora que se escribe sin esperarla no llega tarde a la limpieza.
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  ...jest.requireActual('@/services/dashboard/activity-log.service'),
+  logAction: jest.fn(async () => undefined),
+}))
+jest.setTimeout(300_000)
+
+/** Lejos de la Ciudad de México: a las 3:30 de aquí, allá ya empezó el siguiente día de negocio. Sin cambio de horario en estos meses. */
+const ZONA = 'America/Tijuana'
+const DESFASE = '-08:00'
+const FONDO = 1000
+
+/** `encargo`: trabajo a la medida, por lo acordado. Sin él, una venta de mostrador que se paga en el momento. */
+const CUENTAS: Record<string, { total: number; iva: IvaTratamiento; encargo?: true }> = {
+  collar: { total: 116, iva: 'IVA_16' },
+  libro: { total: 50, iva: 'IVA_0' },
+  aretes: { total: 58, iva: 'IVA_16' },
+  pulsera: { total: 232, iva: 'IVA_16' },
+  dije: { total: 174, iva: 'IVA_16' },
+  broche: { total: 348, iva: 'IVA_16' },
+  abierto: { total: 2320, iva: 'IVA_16', encargo: true },
+  mismoDia: { total: 1080, iva: 'IVA_8', encargo: true },
+  dosMeses: { total: 1392, iva: 'IVA_16', encargo: true },
+  debiendo: { total: 1000, iva: 'EXENTO', encargo: true },
+  perdonado: { total: 870, iva: 'IVA_16', encargo: true },
+  cancelado: { total: 2088, iva: 'IVA_16', encargo: true },
+  retenido: { total: 1740, iva: 'IVA_16', encargo: true },
+  terminal: { total: 1160, iva: 'IVA_16', encargo: true },
+}
+
+type Hecho = {
+  /** El día de negocio, que corta a las 4:00: escrito a mano, no calculado. */
+  dia: string
+  /** El reloj de la sucursal. */
+  hora: string
+  cuenta: string
+  /** Lo que entró, sin propina. Negativo: se le regresó al cliente. */
+  importe?: number
+  propina?: number
+  forma?: PaymentMethod
+  quien?: 'ana' | 'beto'
+  por?: 'panel' | 'terminal' | 'pos'
+  /** Lo que se hace sin cobrar. */
+  hace?: 'entregar debiendo' | 'perdonar' | 'cancelar' | 'cancelar quedándose con una parte'
+  /** Con esto quedó pagada completa: es venta de este día, por este total. */
+  venta?: number
+}
+
+/** Qué pasó cada día. Todo lo que esta prueba espera sale de aquí. */
+// prettier-ignore
+const QUE_PASO: Hecho[] = [
+  { dia: '2026-01-05', hora: '2026-01-05 10:00', cuenta: 'collar',    importe: 116,  forma: 'CASH',          quien: 'ana',  por: 'pos',      venta: 116 },
+  { dia: '2026-01-05', hora: '2026-01-05 12:00', cuenta: 'abierto',   importe: 580,  forma: 'CASH',          quien: 'ana',  por: 'panel' },
+  { dia: '2026-01-06', hora: '2026-01-06 11:00', cuenta: 'mismoDia',  importe: 540,  forma: 'CREDIT_CARD',   quien: 'beto', por: 'panel',    propina: 20 },
+  { dia: '2026-01-06', hora: '2026-01-06 13:00', cuenta: 'libro',     importe: 50,   forma: 'CREDIT_CARD',   quien: 'beto', por: 'panel',    venta: 50 },
+  { dia: '2026-01-06', hora: '2026-01-06 18:00', cuenta: 'mismoDia',  importe: 540,  forma: 'CASH',          quien: 'ana',  por: 'pos',      propina: 10, venta: 1080 },
+  { dia: '2026-01-14', hora: '2026-01-14 20:00', cuenta: 'aretes',    importe: 58,   forma: 'CASH',          quien: 'beto', por: 'pos',      propina: 5,  venta: 58 },
+  { dia: '2026-01-14', hora: '2026-01-15 01:00', cuenta: 'dosMeses',  importe: 464,  forma: 'BANK_TRANSFER', quien: 'beto', por: 'panel' },
+  { dia: '2026-01-20', hora: '2026-01-20 12:00', cuenta: 'debiendo',  importe: 400,  forma: 'CASH',          quien: 'ana',  por: 'pos' },
+  { dia: '2026-01-21', hora: '2026-01-21 12:00', cuenta: 'debiendo',  hace: 'entregar debiendo' },
+  { dia: '2026-01-21', hora: '2026-01-21 16:00', cuenta: 'pulsera',   importe: 232,  forma: 'BANK_TRANSFER', quien: 'ana',  por: 'panel',    venta: 232 },
+  { dia: '2026-01-22', hora: '2026-01-22 11:00', cuenta: 'perdonado', importe: 290,  forma: 'CASH',          quien: 'beto', por: 'panel' },
+  { dia: '2026-01-22', hora: '2026-01-22 12:00', cuenta: 'cancelado', importe: 696,  forma: 'CASH',          quien: 'ana',  por: 'pos' },
+  { dia: '2026-01-28', hora: '2026-01-28 12:00', cuenta: 'retenido',  importe: 580,  forma: 'BANK_TRANSFER', quien: 'ana',  por: 'panel' },
+  { dia: '2026-01-30', hora: '2026-01-30 12:00', cuenta: 'terminal',  importe: 348,  forma: 'CREDIT_CARD',   quien: 'beto', por: 'terminal', propina: 35 },
+  { dia: '2026-01-31', hora: '2026-01-31 12:00', cuenta: 'dije',      importe: 174,  forma: 'CASH',          quien: 'ana',  por: 'pos',      venta: 174 },
+  { dia: '2026-01-31', hora: '2026-02-01 03:30', cuenta: 'terminal',  importe: 812,  forma: 'CREDIT_CARD',   quien: 'ana',  por: 'terminal', propina: 80, venta: 1160 },
+
+  { dia: '2026-02-05', hora: '2026-02-05 11:00', cuenta: 'retenido',  importe: -348, forma: 'BANK_TRANSFER', quien: 'ana' },
+  { dia: '2026-02-05', hora: '2026-02-05 11:05', cuenta: 'retenido',  hace: 'cancelar quedándose con una parte', venta: 232 },
+  { dia: '2026-02-10', hora: '2026-02-10 12:00', cuenta: 'dosMeses',  importe: 928,  forma: 'CREDIT_CARD',   quien: 'ana',  por: 'terminal', propina: 90, venta: 1392 },
+  { dia: '2026-02-10', hora: '2026-02-10 17:00', cuenta: 'perdonado', hace: 'perdonar', venta: 290 },
+  { dia: '2026-02-12', hora: '2026-02-12 12:00', cuenta: 'cancelado', importe: -696, forma: 'CASH',          quien: 'beto' },
+  { dia: '2026-02-12', hora: '2026-02-12 12:05', cuenta: 'cancelado', hace: 'cancelar' },
+  { dia: '2026-02-20', hora: '2026-02-20 12:00', cuenta: 'debiendo',  importe: 200,  forma: 'CASH',          quien: 'beto', por: 'pos' },
+  { dia: '2026-02-27', hora: '2026-02-27 12:00', cuenta: 'broche',    importe: 348,  forma: 'CREDIT_CARD',   quien: 'beto', por: 'terminal', propina: 30, venta: 348 },
+]
+const DIAS = [...new Set(QUE_PASO.map(h => h.dia))]
+const ENERO = DIAS.filter(d => d.startsWith('2026-01'))
+const FEBRERO = DIAS.filter(d => d.startsWith('2026-02'))
+
+const suma = <T>(filas: T[], cuanto: (fila: T) => number | undefined) =>
+  Math.round(filas.reduce((t, f) => t + (cuanto(f) ?? 0), 0) * 100) / 100
+const diaDeVenta = (cuenta: string) => QUE_PASO.find(h => h.cuenta === cuenta && h.venta)?.dia
+const propinaDe = (cuenta: string) =>
+  suma(
+    QUE_PASO.filter(h => h.cuenta === cuenta),
+    h => h.propina,
+  )
+/** Entró un día de negocio antes de que fuera venta (o nunca lo fue). */
+const esAbono = ({ cuenta, dia, importe }: Hecho) => Boolean(importe && CUENTAS[cuenta].encargo && !(diaDeVenta(cuenta)! <= dia))
+
+/** El IVA de lo que entró esos días DE CALENDARIO, en centavos: lo fiscal no corta a las 4:00. */
+const ivaDe = (cuando: (fecha: string) => boolean) => {
+  const de = (iva: IvaTratamiento, parte: number) =>
+    suma(
+      QUE_PASO.filter(h => CUENTAS[h.cuenta].iva === iva && cuando(h.hora.slice(0, 10))),
+      h => Math.round((h.importe ?? 0) * 100 * parte),
+    )
+  return { al16: de('IVA_16', 16 / 116), al8: de('IVA_8', 8 / 108), tasa0: de('IVA_0', 1), exento: de('EXENTO', 1) }
+}
+
+/** Lo que dice la tabla de unos días: el dinero y las ventas, como tienen que salir en el Resumen, en Inicio y en la lista de Ventas. */
+const segunLaTabla = (dias: string[]) => {
+  const hechos = QUE_PASO.filter(h => dias.includes(h.dia))
+  const ventas = hechos.filter(h => h.venta)
+  const abonos = hechos.filter(esAbono)
+  const total = suma(ventas, h => h.venta)
+  const antes = (h: Hecho) => QUE_PASO.filter(o => o.cuenta === h.cuenta && o.dia < h.dia)
+  const yaRecibido = suma(ventas, h => suma(antes(h), o => o.importe))
+  const propinas = suma(hechos, h => h.propina)
+  const propinasDeAbonos = suma(abonos, h => h.propina)
+  return {
+    entro: suma(hechos, h => (h.importe ?? 0) + (h.propina ?? 0)),
+    resumen: {
+      abonos: suma(abonos, h => h.importe) + propinasDeAbonos,
+      ventas: total,
+      propinas: propinas - propinasDeAbonos,
+      yaRecibido,
+      neto: total + propinas - propinasDeAbonos - yaRecibido,
+      numeroDeVentas: ventas.length,
+    },
+    // Inicio enseña lo cobrado sin restar devoluciones: así es con cualquier venta.
+    inicio: {
+      cobrado: suma(hechos, h => Math.max(h.importe ?? 0, 0)),
+      propinas,
+      ventas: ventas.length,
+      ordenes: ventas.length,
+      importeDeVentas: total,
+    },
+    // Cada venta con toda su propina, también la que se dejó con un abono: el total de una cuenta la incluye, sea de encargo o no.
+    listaDeVentas: Object.fromEntries(ventas.map(h => [h.cuenta, { venta: h.venta, propina: propinaDe(h.cuenta) }])),
+    resumenDeLaLista: { numero: ventas.length, venta: total, propina: suma(ventas, h => propinaDe(h.cuenta)) },
+  }
+}
+
+describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
+  const { sucursal, persona, cliente, aprobar, limpiar } = escenarioDeEncargos()
+  let v = ''
+  const personas = { ana: '', beto: '' }
+  /** De cada cuenta ya abierta: su id, su folio y, si es encargo, el suyo. */
+  const abiertas = new Map<string, { id: string; folio: string; encargo?: string }>()
+  const nombreDe = (folio: string) => [...abiertas].find(([, c]) => c.folio === folio)?.[0] ?? folio
+
+  // ── Cómo se hace cada cosa: por los servicios de verdad ──────────────────────────────────────────────────────────────────────────────
+
+  const abrir = async (cuenta: string, staffId: string) => {
+    const { total, iva, encargo } = CUENTAS[cuenta]
+    if (encargo) {
+      const lines = [{ concept: 'Trabajo', quantity: 1, unitPrice: total }]
+      const draft = borrador({ ivaTratamiento: iva, pieces: [pieza({ lines })] })
+      const { id } = await crearEncargo(v, alta(await cliente(v), { draft }), { staffId, verCostos: false, verLiga: false })
+      await aprobar(id)
+      const orden = await conEncargo(v, id, { conCuenta: true }, abrirCuentaEnTx)
+      return { id: orden.id, folio: orden.orderNumber, encargo: id }
+    }
+    const orden = await prisma.order.create({
+      data: {
+        venueId: v,
+        orderNumber: cuenta,
+        contratoDePrecio: 'IVA_INCLUIDO',
+        subtotal: total,
+        taxAmount: 0,
+        total,
+        remainingBalance: total,
+        servedById: staffId,
+        items: { create: { productName: cuenta, quantity: 1, unitPrice: total, taxAmount: 0, total, ivaTratamiento: iva } },
+      },
+    })
+    return { id: orden.id, folio: orden.orderNumber }
+  }
+
+  const cobrar = {
+    panel: (orderId: string, staffId: string, { importe, propina = 0, forma }: Hecho) =>
+      createManualPayment(v, staffId, {
+        orderId,
+        amount: String(importe),
+        tipAmount: String(propina),
+        taxAmount: '0',
+        discountAmount: '0',
+        method: forma!,
+        source: 'OTHER',
+      }),
+    pos: (orderId: string, staffId: string, { importe, propina = 0 }: Hecho) =>
+      payCashOrder(v, orderId, { amount: importe! * 100, tip: propina * 100, staffId, idempotencyKey: randomUUID() }),
+    terminal: (orderId: string, staffId: string, { importe, propina = 0 }: Hecho) =>
+      recordOrderPayment(
+        v,
+        orderId,
+        {
+          venueId: v,
+          amount: importe! * 100,
+          tip: propina * 100,
+          status: 'COMPLETED',
+          method: 'CREDIT_CARD',
+          source: 'TPV',
+          splitType: 'FULLPAYMENT',
+          staffId,
+          authorizationNumber: '123456',
+          referenceNumber: randomUUID(),
+          idempotencyKey: randomUUID(),
+          paidProductsId: [],
+          currency: 'MXN',
+          isInternational: false,
+        } as unknown as Parameters<typeof recordOrderPayment>[2],
+        staffId,
+      ),
+  }
+
+  /** Lo que Encargos todavía no hace solo (entregar, perdonar y cancelar llegan después): como lo dejará, según el diseño. */
+  const cerrarSinCobrar: Record<NonNullable<Hecho['hace']>, (id: string, h: Hecho) => Promise<unknown>> = {
+    'entregar debiendo': id => prisma.order.update({ where: { id }, data: { payLater: true } }),
+    perdonar: (id, { cuenta, venta }) =>
+      cerrar(id, new Date(), { discountAmount: CUENTAS[cuenta].total - venta!, total: venta, remainingBalance: 0 }),
+    'cancelar quedándose con una parte': (id, { venta }) => {
+      const cargo = { productName: 'Cargo por cancelación', categoryName: 'Encargos', quantity: 1, unitPrice: venta!, taxAmount: 0 }
+      return cerrar(id, new Date(), {
+        subtotal: venta,
+        total: venta,
+        remainingBalance: 0,
+        items: { deleteMany: {}, create: { ...cargo, total: venta!, ivaTratamiento: 'IVA_16' } },
+      })
+    },
+    cancelar: id =>
+      prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+        await tx.order.update({ where: { id }, data: { subtotal: 0, total: 0, remainingBalance: 0, paymentStatus: 'REFUNDED' } })
+      }),
+  }
+
+  const hacer = async (h: Hecho) => {
+    const staffId = personas[h.quien ?? 'ana']
+    if (!abiertas.has(h.cuenta)) abiertas.set(h.cuenta, await abrir(h.cuenta, staffId))
+    const { id } = abiertas.get(h.cuenta)!
+    if (h.hace) return cerrarSinCobrar[h.hace](id, h)
+    if (h.importe! > 0) return cobrar[h.por!](id, staffId, h)
+    const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id, type: { not: 'REFUND' } } })
+    return issueRefund({ venueId: v, paymentId: cobro.id, amount: -h.importe! * 100, reason: 'CANCELLED_ORDER', staffId })
+  }
+
+  // ── El calendario ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Los servicios ponen la hora de verdad. Cada cosa se hizo entre `desde` y la siguiente; ya cerrado el día, se pasa a su hora. */
+  const FECHAS = {
+    Payment: ['createdAt', 'clientCreatedAt', 'horaDelCobro'],
+    Order: ['createdAt'],
+    Shift: ['startTime', 'endTime'],
+    CashDrawerSession: ['openedAt', 'closedAt'],
+    CashDrawerEvent: ['createdAt'],
+  }
+  const ponerSuHora = (hechas: { desde: Date; hora: string }[]) =>
+    prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+        const enUtc = (d: Date) => `'${d.toISOString().slice(0, 23)}'::timestamp`
+        for (const [i, { desde, hora }] of hechas.entries()) {
+          const [de, a, suHora] = [desde, hechas[i + 1]?.desde ?? new Date(), new Date(`${hora.replace(' ', 'T')}:00${DESFASE}`)].map(enUtc)
+          for (const [tabla, columnas] of Object.entries(FECHAS))
+            for (const c of columnas)
+              await tx.$executeRawUnsafe(
+                `UPDATE "${tabla}" SET "${c}" = ${suHora} + ("${c}" - ${de}) WHERE "venueId" = $1 AND "${c}" >= ${de} AND "${c}" < ${a}`,
+                v,
+              )
+        }
+      },
+      { timeout: 60_000 },
+    )
+
+  // ── Lo que enseña cada pantalla ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  const rango = (dias: [string, string]) => {
+    const [desde, ultimo] = dias.map(d => new Date(`${d}T04:00:00.000${DESFASE}`))
+    return [desde, new Date(+ultimo + 24 * 60 * 60_000 - 1)] as const
+  }
+  const pantallas = async (dias: [string, string]) => {
+    const [desde, fin] = rango(dias)
+    const [startDate, endDate] = [desde.toISOString(), fin.toISOString()]
+    const { summary: s } = await getSalesSummary(v, { startDate, endDate, timezone: ZONA, diaDeNegocio: true, includePrepaid: true })
+    const enInicio = { fromDate: startDate, toDate: endDate, responseMode: 'aggregated-v1' as const }
+    const { summary } = await getBasicMetricsData(v, enInicio, { diaDeNegocio: true })
+    const { ventas } = await getVentasDelInicio(v, enInicio)
+    const { orderStats } = await getIndicadoresDelTablero(v, desde, fin, { conReservas: false })
+    const lista = await getOrders(v, 1, 100, { startDate, endDate }, { porCreacion: true })
+    const { groups, total } = await getOrdersSummary(v, { startDate, endDate })
+    return {
+      entro: suma([s.workOrderPayments, s.totalCollected, s.platformFees, s.tenderCommissions], n => n),
+      resumen: {
+        abonos: s.workOrderPayments,
+        ventas: s.netSales,
+        propinas: s.tips,
+        yaRecibido: s.workOrderPaymentsApplied,
+        neto: s.totalCollected,
+        numeroDeVentas: s.orderCount,
+      },
+      inicio: {
+        cobrado: summary.totalAmount,
+        propinas: summary.totalTips,
+        ventas: summary.salesCount,
+        ordenes: orderStats.totalOrders,
+        importeDeVentas: ventas?.netSales,
+      },
+      listaDeVentas: Object.fromEntries(
+        lista.data.map(o => [nombreDe(o.orderNumber), { venta: Number(o.total) - Number(o.tipAmount), propina: Number(o.tipAmount) }]),
+      ),
+      resumenDeLaLista: { numero: total, venta: suma(groups, g => g.total - g.tipAmount), propina: suma(groups, g => g.tipAmount) },
+    }
+  }
+
+  const ivaDelDia = async (fecha: string) => {
+    const { taxByRate, tasa0BaseCents, exentoBaseCents } = (await getIncomeStatement(v, { from: fecha, to: fecha })).revenue
+    return { al16: taxByRate['0.16'] ?? 0, al8: taxByRate['0.08'] ?? 0, tasa0: tasa0BaseCents, exento: exentoBaseCents }
+  }
+  const ivaDelMes = async (mes: string) => {
+    const { ivaTrasladadoPorTasaCents: porTasa, tasa0BaseCents, exentoBaseCents } = await getIvaCashflow(v, mes)
+    return { al16: porTasa['0.16'] ?? 0, al8: porTasa['0.08'] ?? 0, tasa0: tasa0BaseCents, exento: exentoBaseCents }
+  }
+
+  const porCobrar = async () => ({
+    enElPanel: (await getPayLaterAgingReport(v)).summary.total_balance,
+    enLaTerminal: suma((await cuentasPorCobrar(v, {})).cuentas, c => c.saldoCents / 100),
+    encargos: Object.fromEntries(
+      await Promise.all(
+        [...abiertas].flatMap(([cuenta, { encargo }]) =>
+          encargo ? [saldoDelEncargo(prisma, { id: encargo, venueId: v }).then(({ falta }) => [cuenta, falta.toNumber()])] : [],
+        ),
+      ),
+    ),
+  })
+
+  const turno = async (id: string) => {
+    const { totalSales, totalTips, totalOrders } = await prisma.shift.findUniqueOrThrow({ where: { id } })
+    const detalle = await getShiftById(v, id)
+    return {
+      guardado: { dinero: Number(totalSales), propinas: Number(totalTips), ventas: totalOrders },
+      detalle: { dinero: detalle.totalSales, propinas: detalle.totalTips, ventas: detalle.totalOrders },
+      cuentas: detalle.orders.map((o: any) => nombreDe(o.orderNumber)).sort(),
+      formas: Object.fromEntries(detalle.paymentMethodBreakdown.map((f: any) => [f.method, { dinero: f.total, propinas: f.tips }])),
+      personas: Object.fromEntries(
+        detalle.staffBreakdown.map((p: any) => [
+          p.staffId === personas.ana ? 'ana' : 'beto',
+          { dinero: p.sales, propinas: p.tips, ventas: p.ordersCount },
+        ]),
+      ),
+    }
+  }
+
+  const corte = async (id: string) => {
+    const [sesion] = (await getHistory(v, 1, 1, { sesionId: id })).sessions
+    return { esperado: sesion.expectedAmount, diferencia: sesion.overShort }
+  }
+
+  /** De cada día: su caja y su turno. Lo que se lee después de cerrar no puede cambiar nunca; lo que se debe, sí. */
+  const cerrados = new Map<string, { caja: string; turno: string }>()
+  const elDia = async (dia: string) => {
+    const fechas = [...new Set(QUE_PASO.filter(h => h.dia === dia).map(h => h.hora.slice(0, 10)))]
+    const suyos = cerrados.get(dia)!
+    return {
+      ...(await pantallas([dia, dia])),
+      caja: await corte(suyos.caja),
+      turno: await turno(suyos.turno),
+      iva: await Promise.all(fechas.map(async f => [f, await ivaDelDia(f)])),
+    }
+  }
+  /** Lo que se leyó al cierre de cada día y de cada mes, con lo que se sabía entonces. */
+  const alCierre: Record<string, unknown> = {}
+  const debian: Record<string, unknown> = {}
+
+  beforeAll(async () => {
+    v = await sucursal(ZONA)
+    Object.assign(personas, { ana: await persona(v), beto: await persona(v) })
+    // El IVA del mes es por RFC; con el efectivo declarado, para que entre todo lo cobrado.
+    const rfc = `ENC${randomUUID().slice(0, 9).toUpperCase()}`
+    await prisma.venue.update({ where: { id: v }, data: { rfc } })
+    await prisma.fiscalEmisor.create({
+      data: { venueId: v, rfc, legalName: 'Prueba', regimenFiscal: '601', lugarExpedicion: '22000', includeCashInAccounting: true },
+    })
+
+    for (const dia of DIAS) {
+      const hechos = QUE_PASO.filter(h => h.dia === dia)
+      const hechas: { desde: Date; hora: string }[] = []
+      const aLas = async <T>(hora: string, accion: () => Promise<T>) => {
+        hechas.push({ desde: new Date(), hora })
+        return accion()
+      }
+      const quien = { venueId: v, staffId: personas.ana, staffName: 'Persona Prueba' }
+      await aLas(`${dia} 09:00`, () => openSession({ ...quien, startingAmount: FONDO, deviceName: 'Caja' }))
+      for (const h of hechos) await aLas(h.hora, () => hacer(h))
+      const contado =
+        FONDO +
+        suma(
+          hechos.filter(h => h.forma === 'CASH'),
+          h => h.importe! + (h.propina ?? 0),
+        )
+      const ultima = hechos[hechos.length - 1].hora
+      const caja = await aLas(`${ultima.slice(0, -2)}50`, () => closeSession({ ...quien, actualAmount: contado }))
+      await ponerSuHora(hechas)
+
+      cerrados.set(dia, { caja: caja.id, turno: caja.shiftId! })
+      alCierre[dia] = await elDia(dia)
+      debian[dia] = await porCobrar()
+      if (dia === ENERO[ENERO.length - 1]) alCierre.enero = await pantallas(['2026-01-01', '2026-01-31'])
+    }
+    alCierre.febrero = await pantallas(['2026-02-01', '2026-02-28'])
+  })
+  afterAll(async () => {
+    await prisma.cashDrawerEvent.deleteMany({ where: { venueId: v } })
+    await limpiarNegocioDePrueba(v)
+    await prisma.cashDrawerSession.deleteMany({ where: { venueId: v } })
+    await limpiar()
+  })
+
+  it.each(DIAS)('%s: cada pantalla dice lo que pasó ese día', dia => {
+    const hechos = QUE_PASO.filter(h => h.dia === dia)
+    const enEfectivo = suma(
+      hechos.filter(h => h.forma === 'CASH'),
+      h => h.importe! + (h.propina ?? 0),
+    )
+    // Una venta que se cierra sin cobrar (perdonada, o cancelada quedándose con una parte) no es de ningún turno.
+    const enElTurno = (suyos: Hecho[]) => ({
+      dinero: suma(suyos, h => h.importe),
+      propinas: suma(suyos, h => h.propina),
+      ventas: suyos.filter(h => h.venta && !h.hace).length,
+    })
+    const quienes = [...new Set(hechos.flatMap(h => h.quien ?? []))]
+    const formas = [...new Set(hechos.flatMap(h => h.forma ?? []))]
+    expect(alCierre[dia]).toEqual({
+      ...segunLaTabla([dia]),
+      caja: { esperado: FONDO + enEfectivo, diferencia: 0 },
+      turno: {
+        guardado: enElTurno(hechos),
+        detalle: enElTurno(hechos),
+        cuentas: hechos.flatMap(h => (h.venta && !h.hace ? h.cuenta : [])).sort(),
+        formas: Object.fromEntries(
+          formas.map(f => {
+            const { dinero, propinas } = enElTurno(hechos.filter(h => h.forma === f))
+            return [f, { dinero, propinas }]
+          }),
+        ),
+        personas: Object.fromEntries(quienes.map(q => [q, enElTurno(hechos.filter(h => h.quien === q))])),
+      },
+      iva: [...new Set(hechos.map(h => h.hora.slice(0, 10)))].map(f => [f, ivaDe(fecha => fecha === f)]),
+    })
+  })
+
+  it.each(DIAS)('%s: lo que se debe al cierre', dia => {
+    const hasta = (cuenta: string) => QUE_PASO.filter(h => h.cuenta === cuenta && h.dia <= dia)
+    const falta = (cuenta: string) =>
+      hasta(cuenta).some(h => h.venta || h.hace === 'cancelar') ? 0 : CUENTAS[cuenta].total - suma(hasta(cuenta), h => h.importe)
+    const encargos = Object.keys(CUENTAS).filter(c => CUENTAS[c].encargo && hasta(c).length > 0)
+    // En «Cuentas por cobrar» sólo sale lo entregado debiendo; lo que está en el taller, no.
+    const fiado = suma(
+      encargos.filter(c => hasta(c).some(h => h.hace === 'entregar debiendo')),
+      falta,
+    )
+    expect(debian[dia]).toEqual({ enElPanel: fiado, enLaTerminal: fiado, encargos: Object.fromEntries(encargos.map(c => [c, falta(c)])) })
+  })
+
+  it.each([
+    ['enero', ENERO],
+    ['febrero', FEBRERO],
+  ])('%s completo: lo de sus días, y abonos más neto es lo que entró', (mes, dias) => {
+    expect(alCierre[mes]).toEqual(segunLaTabla(dias))
+  })
+
+  it('el IVA de cada mes es el de lo que entró en él, por calendario', async () => {
+    expect(await ivaDelMes('2026-01')).toEqual(ivaDe(f => f.startsWith('2026-01')))
+    expect(await ivaDelMes('2026-02')).toEqual(ivaDe(f => f.startsWith('2026-02')))
+  })
+
+  it('febrero no le cambia nada a enero: ni a un día, ni a su corte, ni a su turno, ni al mes', async () => {
+    for (const dia of ENERO) expect({ dia, ahora: await elDia(dia) }).toEqual({ dia, ahora: alCierre[dia] })
+    expect(await pantallas(['2026-01-01', '2026-01-31'])).toEqual(alCierre.enero)
+  })
+})
