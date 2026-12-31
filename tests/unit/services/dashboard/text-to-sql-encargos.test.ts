@@ -28,6 +28,12 @@ describe('asistente libre: los ejemplos con que aprende a sumar ventas', () => {
     for (const sql of ventas) expect(sql).toContain(YA_ES_VENTA)
   })
 
+  // Con el JOIN, `"createdAt"` y `"venueId"` a secas son de dos tablas y Postgres no corre la consulta.
+  it('dicen que con JOIN cada columna lleva su alias, y sin JOIN ninguno', () => {
+    expect(RULES_AND_PATTERNS).toMatch(/^\d+\. .*With a JOIN, write the table alias on EVERY column \(p\."venueId", p\."createdAt"\)/m)
+    expect(RULES_AND_PATTERNS).toContain('use the alias of the table you filter, or no alias if the query has none')
+  })
+
   // El revisor rechaza cualquier OR, como si quisiera saltarse la sucursal: escrita como `sqlYaEsVenta`, no correría ninguna consulta de ventas.
   it('la regla lo dice en un renglón, y sus ejemplos pasan el revisor que corre antes de la base', () => {
     expect(RULES_AND_PATTERNS.split('\n').filter(r => /^\d+\. /.test(r) && r.includes(YA_ES_VENTA))).toHaveLength(1)

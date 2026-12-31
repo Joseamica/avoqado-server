@@ -188,6 +188,30 @@ describe('Encargos: su canal, su renglón en el corte y de quién es cada abono'
       expect(Number(sum)).toBe(1010)
     })
 
+    it('a su ejemplo de ventas se le puede pegar cualquiera de sus ejemplos de fecha', async () => {
+      const { RULES_AND_PATTERNS } = asistente.constructor as unknown as { RULES_AND_PATTERNS: string }
+      const [, ventas] = RULES_AND_PATTERNS.match(/^- Sales totals: (SELECT .*)$/m)!
+      const venueId = await sucursal()
+      // El mediodía de hoy según la base, que es quien resuelve CURRENT_DATE.
+      const [{ hoy }] = await prisma.$queryRaw<[{ hoy: Date }]>`SELECT (CURRENT_DATE + INTERVAL '12 hours')::timestamp AS hoy`
+      for (const [importe, dias] of [
+        [100, 0],
+        [50, 3],
+        [30, 10],
+      ]) {
+        const cuando = new Date(+hoy - dias * 86_400_000)
+        await mover(await venta(venueId, importe, cuando), importe, cuando)
+      }
+      await encargo(venueId, { total: 500, abonos: [{ importe: 200, cuando: hoy }] })
+
+      const suma: Record<string, number> = {}
+      for (const [, periodo, fecha] of RULES_AND_PATTERNS.matchAll(/^- ([^:/(]+?) ?[:/(].*?((?:\w+\.)?"createdAt" >= .*)$/gm)) {
+        const [{ sum }] = await prisma.$queryRawUnsafe<[{ sum: unknown }]>(`${ventas.replace('{venueId}', venueId)} AND ${fecha}`)
+        suma[periodo] = Number(sum)
+      }
+      expect(suma).toEqual({ Today: 100, Yesterday: 0, 'Last 7 days': 150, 'Last 30 days': 180, 'Last week': 30, 'Last month': 0 })
+    })
+
     it('al revisar el % de propina del mes tampoco cuenta el encargo a medias', async () => {
       const venueId = await sucursal()
       await venta(venueId, 100, new Date(), { tipAmount: 10 })

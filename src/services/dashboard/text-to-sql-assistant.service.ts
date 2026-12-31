@@ -924,7 +924,7 @@ ${TextToSqlAssistantService.RULES_AND_PATTERNS}
 2. Use proper date filtering with "createdAt" field for Orders/Payments, "startTime" for Shifts, "startsAt" for Reservations/ClassSessions
 3. For ratings, use "overallRating" field (1-5 scale)
 4. For sales, use Payment."amount" for actual money received
-5. Join tables properly using foreign keys
+5. Join tables properly using foreign keys. With a JOIN, write the table alias on EVERY column (p."venueId", p."createdAt"): without it the query fails as ambiguous
 6. Use COUNT(), SUM(), AVG() functions as needed
 7. ONLY generate SELECT queries (no INSERT/UPDATE/DELETE)
 8. Column names are camelCase and MUST be quoted: "venueId", "createdAt", "overallRating"
@@ -934,14 +934,14 @@ ${TextToSqlAssistantService.RULES_AND_PATTERNS}
 **CRITICAL:** Today is ${new Date().toISOString().split('T')[0]}. Current year is ${new Date().getFullYear()}.
 When a user says a month name without a year (e.g., "enero", "febrero"), ALWAYS assume the most recent occurrence (current year or previous year if the month hasn't happened yet).
 Example: "enero" = January ${new Date().getMonth() >= 0 ? new Date().getFullYear() : new Date().getFullYear() - 1}, NOT 2023.
-These SQL patterns MUST match the dashboard date filters.
+These SQL patterns MUST match the dashboard date filters. p is "Payment" p: use the alias of the table you filter, or no alias if the query has none.
 
-- Today: "createdAt" >= CURRENT_DATE AND "createdAt" < CURRENT_DATE + INTERVAL '1 day'
-- Yesterday: "createdAt" >= CURRENT_DATE - INTERVAL '1 day' AND "createdAt" < CURRENT_DATE
-- Last 7 days / This week / Esta semana: "createdAt" >= NOW() - INTERVAL '7 days'
-- Last 30 days / This month / Este mes: "createdAt" >= NOW() - INTERVAL '30 days'
-- Last week (previous 7 days): "createdAt" >= NOW() - INTERVAL '14 days' AND "createdAt" < NOW() - INTERVAL '7 days'
-- Last month (previous 30 days): "createdAt" >= NOW() - INTERVAL '60 days' AND "createdAt" < NOW() - INTERVAL '30 days'
+- Today: p."createdAt" >= CURRENT_DATE AND p."createdAt" < CURRENT_DATE + INTERVAL '1 day'
+- Yesterday: p."createdAt" >= CURRENT_DATE - INTERVAL '1 day' AND p."createdAt" < CURRENT_DATE
+- Last 7 days / This week / Esta semana: p."createdAt" >= NOW() - INTERVAL '7 days'
+- Last 30 days / This month / Este mes: p."createdAt" >= NOW() - INTERVAL '30 days'
+- Last week (previous 7 days): p."createdAt" >= NOW() - INTERVAL '14 days' AND p."createdAt" < NOW() - INTERVAL '7 days'
+- Last month (previous 30 days): p."createdAt" >= NOW() - INTERVAL '60 days' AND p."createdAt" < NOW() - INTERVAL '30 days'
 - All time / En total / Históricamente: NO date filter needed (query all data)
 
 **IMPORTANT SEMANTIC MAPPINGS:**
