@@ -2323,7 +2323,7 @@ export const TEXTOS_NO_FACTURABLE = {
   SIN_COBRO: () => 'Esta venta no tiene ningún cobro completado. Se puede facturar cuando esté cobrada.',
   SIN_IMPORTE: () => MOTIVO_TODO_CORTESIA,
   COMERCIO_SIN_CONFIGURAR: (nombre: string | null) =>
-    `${delComercio(nombre)} no tiene la facturación configurada. En ${CONFIGURACION}, elige con qué RFC factura ese comercio y enciende su facturación.`,
+    `${delComercio(nombre)} no tiene la facturación configurada. En ${CONFIGURACION}, elige con qué RFC factura ese comercio y enciende su facturación. Si no te deja, escríbenos a soporte.`,
   FACTURACION_APAGADA: (nombre: string | null) => `${delComercio(nombre)} tiene la facturación apagada. Enciéndela en ${CONFIGURACION}.`,
   COMERCIOS_DE_RFC_DISTINTO: () => 'La cuenta se cobró con comercios de RFC distinto; factúrala por separado.',
   RFC_DE_OTRA_SUCURSAL: () =>

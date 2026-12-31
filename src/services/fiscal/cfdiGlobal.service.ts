@@ -1839,7 +1839,7 @@ export const MOTIVO_LISTADO_HEREDADA =
  * (`AJENA`) no entra a ninguna global ni a ningún listado. Se lista aquí como `COMERCIO_FUERA` con este detalle.
  */
 export const DETALLE_OTRA_SUCURSAL =
-  'Se cobró con un comercio configurado al RFC de otra sucursal, así que no entra a la factura global de este RFC ni a la de esa sucursal. Revisa la configuración fiscal del comercio.'
+  'Se cobró con un comercio configurado al RFC de otra sucursal, así que no entra a la factura global de este RFC ni a la de esa sucursal. Escríbenos a soporte para revisarlo.'
 /** Una venta del periodo que no entra a la global de este emisor, con su motivo. */
 export interface VentaExcluidaDeLaGlobal {
   orderId: string
