@@ -1265,8 +1265,12 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           reason,
           storeCreditOnlyException,
         })
-        // Una terminal de una versión vieja no repite el importe: abre con todo lo que queda, o ni encuentra el cobro.
+        // Una terminal de una versión vieja no dice el importe: abre con todo lo que queda, o ni encuentra el cobro.
         const sinSuImporte = amountCents !== undefined && result.openedAmountCents !== amountCents
+        const comoConfirmarlo =
+          amountCents === result.maxRefundableCents
+            ? 'Si ahí se ve el cobro y el reembolso dice ese importe, se puede confirmar. Si no, que no confirmen nada.'
+            : 'Si ahí se ve el cobro, antes de confirmar hay que encender «Reembolso parcial» y escribir ese importe. Si no se ve el cobro o esa opción, que no confirmen nada.'
         return text({
           ok: result.status === 'opened',
           status: result.status,
@@ -1276,7 +1280,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
             result.status === 'opened'
               ? [
                   sinSuImporte
-                    ? `La terminal ${laTerminal} recibió la devolución, pero no confirmó los ${formatoPesos(amount!)}: su app es de una versión anterior. Si ahí se ve el cobro, antes de confirmar hay que encender «Reembolso parcial» y escribir ese importe. Si no se ve el cobro o esa opción, que no confirmen nada.`
+                    ? `La terminal ${laTerminal} recibió la devolución, pero no confirmó los ${formatoPesos(amount!)}: su app es de una versión anterior. ${comoConfirmarlo}`
                     : amount !== undefined
                       ? `La terminal ${laTerminal} ya tiene abierta la devolución, de ${formatoPesos(amount)}.`
                       : `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}.`,

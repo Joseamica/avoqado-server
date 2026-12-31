@@ -458,6 +458,11 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
       expect(message).toContain('no confirmó los $50.00')
       expect(message).toContain('encender «Reembolso parcial»')
       expect(message).not.toContain('ya tiene abierta')
+      // Si justo es todo lo que queda, no hay nada que escribir: la vieja lo abre así, o no abrió nada.
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 5000 })
+      const completo = (await pedir({ confirm: true })).message
+      expect(completo).toContain('Si ahí se ve el cobro y el reembolso dice ese importe, se puede confirmar.')
+      expect(completo).not.toMatch(/ya tiene abierta|Reembolso parcial/)
     })
 
     it.each([

@@ -204,11 +204,15 @@ describe('requestRefundOnTerminal — abrir la devolución en el aparato', () =>
  */
 describe('requestRefundOnTerminal — el importe que se eligió en la caja', () => {
   const abrir = (extra: Record<string, unknown>) => terminalPaymentService.requestRefundOnTerminal(baseRequest(extra))
-  /** La terminal nueva repite con cuánto abrió. */
+  /** La terminal nueva dice con cuánto abrió, también si es todo. */
   const repiteElImporte = () =>
     emit.mockImplementation((_event: string, p: any) => {
       setImmediate(() =>
-        terminalPaymentService.handleRefundRequestResult({ requestId: p.requestId, status: 'opened', amountCents: p.amountCents }),
+        terminalPaymentService.handleRefundRequestResult({
+          requestId: p.requestId,
+          status: 'opened',
+          amountCents: p.amountCents ?? p.maxRefundableCents,
+        }),
       )
     })
   beforeEach(() => {
@@ -236,16 +240,21 @@ describe('requestRefundOnTerminal — el importe que se eligió en la caja', () 
     const r = await abrir({})
     expect(Object.keys(emit.mock.calls[0][1])).not.toEqual(expect.arrayContaining(['amountCents']))
     expect(Object.keys(emit.mock.calls[0][1])).not.toEqual(expect.arrayContaining(['tipRefundCents']))
-    expect(r.openedAmountCents).toBe(12000)
+    expect(r).not.toHaveProperty('openedAmountCents')
     expect(prismaMock.terminal.findFirst).not.toHaveBeenCalled()
   })
 
   it('todo lo que queda es el reembolso completo de siempre: sirve en cualquier terminal', async () => {
     prismaMock.terminal.findFirst.mockResolvedValue({ brand: 'NEXGO' })
-    ackWith('opened')
+    repiteElImporte()
     const r = await abrir({ amountCents: 12000 })
     expect(emit.mock.calls[0][1].amountCents).toBeUndefined()
     expect(r.openedAmountCents).toBe(12000)
+  })
+
+  it('🔴 y si es todo pero la terminal es vieja, tampoco se afirma: contesta «abierta» antes de buscar el cobro', async () => {
+    ackWith('opened')
+    expect(await abrir({ amountCents: 12000 })).not.toHaveProperty('openedAmountCents')
   })
 
   it('🔴 una terminal que sólo reembolsa completo no se abre con el total: se dice y no sale nada', async () => {

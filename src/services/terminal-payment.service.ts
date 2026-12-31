@@ -361,11 +361,11 @@ export interface TerminalRefundResult {
   errorMessage?: string
   /** Lo más que se puede devolver, calculado al mandarla. */
   maxRefundableCents?: number
-  /** Con cuánto dice la terminal que abrió. Sólo lo repite la que entiende `amountCents` (hz:15ec4b14:D7). */
+  /** Con cuánto dice la terminal que abrió. Sólo lo dice la que entiende `amountCents` (hz:15ec4b14:D7). */
   amountCents?: number
   /**
-   * Para la caja: con cuánto quedó abierta. Falta si se pidió una parte y la terminal no la repitió: una versión vieja contesta «abierta»
-   * al recibirla, y después abre con todo lo que queda o ni encuentra el cobro.
+   * Para la caja: con cuánto quedó abierta. Falta si la terminal no lo dijo: una versión vieja contesta «abierta» al recibirla, y después
+   * abre con todo lo que queda o ni encuentra el cobro.
    */
   openedAmountCents?: number
 }
@@ -7021,10 +7021,12 @@ class TerminalPaymentService {
       }, REFUND_OPEN_TIMEOUT_MS)
 
       this.pendingRefundRequests.set(requestId, {
-        resolve: ({ amountCents, ...r }) => {
-          const openedAmountCents = amountCents ?? (esParcial ? undefined : maxRefundableCents)
-          resolve({ ...r, maxRefundableCents, ...(r.status === 'opened' && openedAmountCents !== undefined && { openedAmountCents }) })
-        },
+        resolve: ({ amountCents, ...r }) =>
+          resolve({
+            ...r,
+            maxRefundableCents,
+            ...(r.status === 'opened' && amountCents !== undefined && { openedAmountCents: amountCents }),
+          }),
         reject,
         timeout,
         requestId,
