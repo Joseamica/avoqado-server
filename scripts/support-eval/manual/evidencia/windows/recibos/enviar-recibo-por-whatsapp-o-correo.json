@@ -1,49 +1,49 @@
 {
   "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
-  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8",
+  "version": "rama fix/ticket-tras-sincronizar (la siguiente a 2.25.87)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 219,
+      "linea": 226,
       "cita": "text = \"Venta nueva\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 493,
-      "cita": "title = if (cuentaMixta == null) \"Enviar por WhatsApp\" else \"Enviar último pago por WhatsApp\","
+      "linea": 515,
+      "cita": "cuentaMixta == null -> \"Enviar por WhatsApp\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 479,
-      "cita": "title = if (cuentaMixta == null) \"Enviar por correo\" else \"Enviar último pago por correo\","
+      "linea": 495,
+      "cita": "cuentaMixta == null -> \"Enviar por correo\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 514,
+      "linea": 541,
       "cita": "title = if (cuentaMixta == null) \"Enviar ticket por WhatsApp\" else \"Enviar ticket del último pago\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 688,
+      "linea": 724,
       "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8635,
+      "linea": 9092,
       "cita": "onSuccess = { \"Ticket enviado por WhatsApp\" },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8668,
+      "linea": 9118,
       "cita": "onSuccess = { \"Ticket enviado por correo\" },"
     },
     {
@@ -67,19 +67,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 499,
+      "linea": 502,
       "cita": "text = \"WhatsApp\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 489,
+      "linea": 492,
       "cita": "text = \"Correo\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 588,
+      "linea": 600,
       "cita": "message = \"¡Ticket enviado!\","
     }
   ],
