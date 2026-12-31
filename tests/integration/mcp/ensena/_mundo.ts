@@ -1,6 +1,6 @@
 /** El negocio, la dueña y el asistente conectado que comparten los casos de `ensena`. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import { env } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import { DIRECTORY_TIERS, DIRECTORY_TOOLS, directoryToolsForTier } from '@/mcp/directory/catalog'
@@ -36,14 +36,11 @@ export const laFila = (guardado: Cambio[], tabla: string): Fila => {
   return una.fila
 }
 export const enZ = (hora: unknown) => new Date(`${hora}Z`).toISOString()
-/**
- * La fila guardada, completa, como la contesta quien devuelve la ficha entera: horas en Z y el dinero como texto. VERSIÓN DE REGRESO: sin las
- * columnas que agregó la versión nueva: la fila se lee cruda de Postgres y este código no las conoce.
- */
+/** La fila guardada, completa, como la contesta quien devuelve la ficha entera: horas en Z y el dinero como texto. */
 export const laFichaDe = (guardado: Cambio[], tabla: string): Fila =>
   Object.fromEntries(
     Object.entries(laFila(guardado, tabla)).flatMap(([k, v]) =>
-      k === 'updatedAt' || !(k in Prisma[`${tabla}ScalarFieldEnum` as 'ReservationScalarFieldEnum'])
+      k === 'updatedAt'
         ? []
         : [[k, typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? enZ(v) : /amount$/i.test(k) && v != null ? String(v) : v]],
     ),

@@ -2,6 +2,7 @@
  * hz:39ee10e9:D9 · Qué cambió en la base entre dos momentos: así una prueba compara lo que el asistente ENSEÑÓ antes del «sí» con lo que ese
  * «sí» GUARDÓ, sin que nadie tenga que acordarse de qué tablas toca el servicio.
  */
+import { Prisma } from '@prisma/client'
 import { Client } from 'pg'
 
 export type Fila = Record<string, unknown>
@@ -15,6 +16,16 @@ export interface Cambio {
   antes: Fila | null
   /** Sólo las columnas que cambiaron. `null`: la fila se borró. */
   despues: Fila | null
+}
+
+/**
+ * VERSIÓN DE REGRESO: las filas se leen crudas de Postgres y la base ya trae las columnas de la versión nueva. Este código no las conoce ni las
+ * puede enseñar, así que no cuentan.
+ */
+const COLUMNAS = new Map(Prisma.dmmf.datamodel.models.map(m => [m.dbName ?? m.name, new Set(m.fields.map(f => f.dbName ?? f.name))]))
+const conLoQueConoce = (tabla: string, fila: Fila): Fila => {
+  const conocidas = COLUMNAS.get(tabla)
+  return conocidas ? Object.fromEntries(Object.entries(fila).filter(([k]) => conocidas.has(k))) : fila
 }
 
 /**
@@ -64,7 +75,7 @@ export async function fotoDeLaBase(): Promise<Foto> {
   const foto: Foto = new Map()
   for (const { tabla, id, fila } of rows) {
     if (tabla === null) desde = id
-    else foto.set(`${tabla}|${id}`, fila ? { tabla, id, fila } : antes!.foto.get(`${tabla}|${id}`)!)
+    else foto.set(`${tabla}|${id}`, fila ? { tabla, id, fila: conLoQueConoce(tabla, fila) } : antes!.foto.get(`${tabla}|${id}`)!)
   }
   ultima = { foto, tablas: new Set(tablas.map(t => t.tabla)), desde }
   return foto
