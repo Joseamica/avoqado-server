@@ -40,6 +40,13 @@ export function sectorSatDefaults(venueType: VenueType): { productKey: string; u
   return SECTOR_DEFAULTS[venueType] ?? GENERIC_DEFAULT
 }
 
+/** La clave y la unidad del SAT van juntas: con una sola no hay ninguna, y nunca se completa con la de otro lado. */
+export function clavesSatCompletas(
+  de: { satProductKey?: string | null; satUnitKey?: string | null } | null | undefined,
+): { satProductKey: string; satUnitKey: string } | null {
+  return de?.satProductKey && de.satUnitKey ? { satProductKey: de.satProductKey, satUnitKey: de.satUnitKey } : null
+}
+
 /**
  * La clave y la unidad SAT con que se factura un producto: la suya, si no la de su categoría, si no la del giro. La ÚNICA regla: la usan la
  * factura (`cfdiPayloadBuilder`) y la tienda en línea al decidir qué paquete se vende y qué claves guarda su foto (hz:433063d4:D18).

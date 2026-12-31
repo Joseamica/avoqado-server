@@ -5,6 +5,7 @@
  */
 import { Prisma, type Order, type WorkOrder } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
+import { clavesSatCompletas } from '@/services/fiscal/satCatalog'
 import { computeOrderBalance, esVentaCerrada, FOLIO_PAID_STATUSES, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
 import type { UnicoParcial } from '@/services/shared/turnoDeCaja'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -36,6 +37,8 @@ export async function abrirCuentaEnTx(tx: TxConReintento, encargo: WorkOrder, cu
   if (await tx.order.findFirst({ where: { venueId, workOrderId }, select: { id: true } }))
     throw new BadRequestError('Este encargo ya no debe nada: no hay nada que cobrar.')
 
+  // El cotizador no pide claves del SAT: el renglón que no las trae nace con las de Ajustes.
+  const ajustes = await tx.workOrderSettings.findUnique({ where: { venueId }, select: { satProductKey: true, satUnitKey: true } })
   const renglones = items.flatMap(pieza =>
     pieza.lines.map(l => {
       const entera = l.quantity.isInteger()
@@ -48,8 +51,7 @@ export async function abrirCuentaEnTx(tx: TxConReintento, encargo: WorkOrder, cu
         taxAmount: 0,
         total: l.amount,
         ivaTratamiento,
-        satProductKey: l.satProductKey,
-        satUnitKey: l.satUnitKey,
+        ...(clavesSatCompletas(l) ?? clavesSatCompletas(ajustes)),
       }
     }),
   )

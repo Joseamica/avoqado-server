@@ -40,9 +40,11 @@ import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { criterioPagadaPeroAbiertaSql, findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
-import type { TasaDeEncargo } from '@/services/workOrders/tipos'
+import { conEncargo } from '@/services/workOrders/candado'
+import { abrirCuentaEnTx } from '@/services/workOrders/cuenta'
+import type { RenglonInput, TasaDeEncargo } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
-import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, mover, reloj } from '../../__helpers__/encargos'
+import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, mover, pieza, reloj } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
 
@@ -68,7 +70,7 @@ const receptor = {
 type Negocio = { venueId: string; emisorId: string; terminal: string; ajeno: string }
 
 describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
-  const { sucursal, persona, cliente, limpiar } = escenarioDeEncargos()
+  const { sucursal, persona, cliente, aprobar, limpiar } = escenarioDeEncargos()
   const provider = {
     name: 'facturapi',
     createInvoice: jest.fn(),
@@ -372,6 +374,148 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
         expect(await ligar(con)).toContain('No encontré')
       for (const con of [{ orderNumber: pagado.orderNumber }, { paymentId: await pago(pagado) }])
         expect(await ligar(con)).toContain('ya tiene un cliente asignado')
+    })
+  })
+
+  describe('con qué claves del SAT', () => {
+    beforeEach(() => void reloj('2026-05-20T18:00:00Z'))
+
+    const JOYA = { satProductKey: '54101600', satUnitKey: 'H87' }
+    const HECHURA = { satProductKey: '73181000', satUnitKey: 'E48' }
+    const GENERICA = { satProductKey: '01010101', satUnitKey: 'H87' }
+    const trabajo = (concept: string, claves: object = {}): RenglonInput => ({ concept, quantity: 1, unitPrice: 500, ...claves })
+
+    /** De punta a punta: Ajustes, lo que se cotizó y se aprobó, su cuenta, y pagada completa. */
+    const pagado = async (n: Negocio, tasa: TasaDeEncargo, lines: RenglonInput[], ajustes: object = {}) => {
+      await prisma.venue.update({ where: { id: n.venueId }, data: { type: 'RETAIL_STORE' } })
+      await prisma.workOrderSettings.update({ where: { venueId: n.venueId }, data: ajustes })
+      const draft = borrador({ ivaTratamiento: tasa, pieces: [pieza({ title: 'Anillo', lines })] })
+      const quien = { staffId, verCostos: false, verLiga: false }
+      const { id } = await crearEncargo(n.venueId, alta(await cliente(n.venueId), { draft }), quien)
+      await aprobar(id)
+      const cuenta = await conEncargo(n.venueId, id, { conCuenta: true }, abrirCuentaEnTx)
+      return pagar(n, cuenta)
+    }
+    const pagar = async (n: Negocio, cuenta: Order) => {
+      await mover(cuenta, +cuenta.total, a('05-20'), { method: 'CREDIT_CARD', merchantAccountId: n.terminal })
+      await cerrar(cuenta.id, a('05-20'), { paidAmount: cuenta.total, remainingBalance: 0 })
+      return cuenta
+    }
+    const alPac = () => provider.createInvoice.mock.calls.at(-1)![0] as { items: Array<Record<string, unknown>> }
+    const conceptos = () => alPac().items.map(({ description, satProductKey, satUnitKey }) => ({ description, satProductKey, satUnitKey }))
+
+    it.each(['IVA_16', 'IVA_8'] as const)('%s: cada renglón con las suyas, y las de Ajustes para el que no las trae', async tasa => {
+      const o = await pagado(await negocio(), tasa, [trabajo('Oro', JOYA), trabajo('Hechura')], HECHURA)
+      expect((await facturar(o)).http).toBe(201)
+      expect(conceptos()).toEqual(
+        expect.arrayContaining([
+          { description: 'Anillo · Oro', ...JOYA },
+          { description: 'Anillo · Hechura', ...HECHURA },
+        ]),
+      )
+      expect(alPac().items).toHaveLength(2)
+    })
+
+    it('dos renglones con claves distintas, sin nada en Ajustes', async () => {
+      const o = await pagado(await negocio(), 'IVA_16', [trabajo('Oro', JOYA), trabajo('Hechura', HECHURA)])
+      expect((await facturar(o)).http).toBe(201)
+      expect(conceptos()).toEqual(
+        expect.arrayContaining([
+          { description: 'Anillo · Oro', ...JOYA },
+          { description: 'Anillo · Hechura', ...HECHURA },
+        ]),
+      )
+    })
+
+    it('sin ninguna, como hoy: al 16 % con la genérica; al 8 % no se timbra, y dice por qué', async () => {
+      expect((await facturar(await pagado(await negocio(), 'IVA_16', [trabajo('Hechura')]))).http).toBe(201)
+      expect(conceptos()).toEqual([{ description: 'Anillo · Hechura', ...GENERICA }])
+      provider.createInvoice.mockClear()
+      const alOcho = await facturar(await pagado(await negocio(), 'IVA_8', [trabajo('Hechura')]))
+      expect(alOcho).toMatchObject({ http: 422, reasons: [expect.stringContaining('IVA 8 % (frontera) con la clave genérica del SAT')] })
+      expect(provider.createInvoice).not.toHaveBeenCalled()
+    })
+
+    it('el Adicional, que es otra cuenta del mismo encargo, sale con las de su renglón', async () => {
+      const n = await negocio()
+      const { workOrderId } = await pagado(n, 'IVA_8', [trabajo('Hechura', HECHURA)])
+      const encargo = await prisma.workOrder.findUniqueOrThrow({ where: { id: workOrderId! } })
+      const adicional = await cuentaDeEncargo(encargo, { total: 200 })
+      const texto = `Adicional de ${adicional.orderNumber}: grabado`
+      await prisma.orderItem.updateMany({ where: { orderId: adicional.id }, data: { productName: texto, ...JOYA } })
+      expect((await facturar(await pagar(n, adicional))).http).toBe(201)
+      expect(conceptos()).toEqual([{ description: texto, ...JOYA }])
+    })
+
+    it('en la global sigue la genérica, y al sacarla de ahí para su cliente lleva las suyas', async () => {
+      const n = await negocio()
+      const o = await pagado(n, 'IVA_16', [trabajo('Oro', JOYA)])
+      jest.useRealTimers()
+      expect(await emitir(n, MAYO)).toEqual({ [o.id]: 500 })
+      const global = provider.createGlobalInvoice.mock.calls[0][0] as { items: object[] }
+      expect(global.items).toEqual([expect.objectContaining({ satProductKey: '01010101', satUnitKey: 'ACT' })])
+      provider.createCreditNote.mockResolvedValue({
+        providerInvoiceId: randomUUID(),
+        uuid: randomUUID(),
+        totalCents: 50000,
+        stampedAt: new Date(),
+        status: 'valid',
+      })
+      expect((await facturar(o)).http).toBe(201)
+      expect(conceptos()).toEqual([{ description: 'Anillo · Oro', ...JOYA }])
+    })
+
+    it('una venta que no es de encargo manda al PAC el mismo cuerpo de siempre', async () => {
+      const n = await negocio()
+      const { venueId } = n
+      await prisma.venue.update({ where: { id: venueId }, data: { type: 'RETAIL_STORE' } })
+      const categoria = await prisma.menuCategory.create({
+        data: { venueId, name: 'Joyas', slug: randomUUID(), defaultSatProductKey: '54101500', defaultSatUnitKey: 'KT' },
+      })
+      const producto = async (name: string, claves: object) => {
+        const datos = { venueId, categoryId: categoria.id, name, sku: randomUUID(), price: 116, ...claves }
+        return (await prisma.product.create({ data: datos })).id
+      }
+      const paquete = (claves: object) => ({ v: 1, name: 'Paquete', items: [{ quantity: 10, ...claves }] })
+      const renglones = [
+        { productName: 'A con sus claves', productId: await producto('A', { satProductKey: '54101600', satUnitKey: 'GRM' }) },
+        { productName: 'B con una y la otra de su categoría', productId: await producto('B', { satProductKey: '54101600' }) },
+        { productName: 'C con las de su categoría', productId: await producto('C', {}) },
+        { productName: 'D paquete', creditPackSnapshot: paquete({ satProductKey: '91101504', satUnitKey: 'E48' }) },
+        { productName: 'E paquete de la caja', creditPackSnapshot: paquete({}) },
+        { productName: 'F importe libre' },
+      ]
+      const o = await venta(n, a('05-10'), [[696, a('05-10')]])
+      await prisma.orderItem.deleteMany({ where: { orderId: o.id } })
+      await prisma.orderItem.createMany({
+        data: renglones.map(r => ({ ...r, orderId: o.id, quantity: 1, unitPrice: 116, taxAmount: 0, total: 116 })),
+      })
+      expect((await facturar(o)).http).toBe(201)
+      const { items, idempotencyKey, externalId, ...cuerpo } = provider.createInvoice.mock.calls[0][0]
+      expect(cuerpo).toEqual({
+        receptor,
+        formaPago: '04',
+        metodoPago: 'PUE',
+        serie: undefined,
+      })
+      expect([typeof idempotencyKey, externalId]).toEqual(['string', idempotencyKey])
+      const comun = {
+        quantity: 1,
+        unitPriceCents: 11600,
+        discountCents: 0,
+        objetoImp: '02',
+        taxes: [{ type: 'IVA', factor: 'Tasa', rate: 0.16, withholding: false }],
+        taxIncluded: true,
+      }
+      const porNombre = [...items].sort((x, y) => x.description.localeCompare(y.description))
+      expect(porNombre).toEqual([
+        { ...comun, description: 'A con sus claves', satProductKey: '54101600', satUnitKey: 'GRM' },
+        { ...comun, description: 'B con una y la otra de su categoría', satProductKey: '54101600', satUnitKey: 'KT' },
+        { ...comun, description: 'C con las de su categoría', satProductKey: '54101500', satUnitKey: 'KT' },
+        { ...comun, description: 'D paquete', satProductKey: '91101504', satUnitKey: 'E48' },
+        { ...comun, description: 'E paquete de la caja', ...GENERICA },
+        { ...comun, description: 'F importe libre', ...GENERICA },
+      ])
     })
   })
 

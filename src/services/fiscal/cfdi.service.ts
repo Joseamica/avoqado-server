@@ -1695,6 +1695,9 @@ export type RenglonParaCfdi = {
   isCortesia?: boolean | null
   /** C1/C2: el OrderItem del que nace el concepto (también sus extras). No viaja al PAC. */
   origen?: string
+  /** Las claves SAT del propio renglón (encargos). */
+  satProductKey?: string | null
+  satUnitKey?: string | null
   /** Paquete en el folio (hz:433063d4:D18): su foto, de donde salen sus claves SAT (`clavesDelPaquete`). */
   creditPackSnapshot?: unknown
   /** hz:08bf421d:D1: la marca del renglón que nació con una llegada (`marcaDeLoReservado`). No viaja al PAC. */
@@ -2457,7 +2460,9 @@ export async function loadOrderForCfdiFromDb(
           isCortesia: true,
           // Tarjetas de regalo: la cuenta de VENTA de tarjetas no se factura (motivo propio, abajo).
           giftCardId: true,
-          // Paquete en el folio: las claves SAT de un renglón sin producto (`clavesDelPaquete`).
+          // Las claves SAT de un renglón sin producto: las suyas (encargos) o las de la foto de su paquete (`clavesDelPaquete`).
+          satProductKey: true,
+          satUnitKey: true,
           creditPackSnapshot: true,
           // hz:08bf421d:D1: si nació con la llegada de una reserva, esté en la cuenta que esté (`examinarRenglon`).
           externalId: true,

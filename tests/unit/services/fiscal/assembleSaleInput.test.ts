@@ -148,4 +148,28 @@ describe('assembleSaleInput', () => {
       expect(claves({ ...paquete, creditPackSnapshot })).toEqual([null, null])
     expect(claves({ ...order.items[0], creditPackSnapshot: conFactura })).toEqual([null, null])
   })
+
+  it('las claves del renglón (encargos) mandan sobre las del producto y las del paquete, siempre las dos juntas', () => {
+    const opts = {
+      receptor: { rfc: 'EKU9003173C9', razonSocial: 'X', regimenFiscal: '601', codigoPostal: '42501', usoCfdi: 'G03' },
+      paymentMethod: 'CASH' as const,
+      metodoPago: 'PUE' as const,
+      idempotencyKey: 'k',
+    }
+    const producto = { ...order.items[0].product!, satProductKey: '90101800', satUnitKey: 'H87' }
+    const creditPackSnapshot = { items: [{ satProductKey: '91101504', satUnitKey: 'E48' }] }
+    const claves = (item: Partial<LoadedOrderForCfdi['items'][number]>) => {
+      const { satProductKey, satUnitKey } = assembleSaleInput({ ...order, items: [{ ...order.items[0], ...item }] }, opts).items[0]
+      return [satProductKey, satUnitKey]
+    }
+    const suyas = { satProductKey: '54101600', satUnitKey: 'GRM' }
+    for (const resto of [{ product: producto }, { product: null, creditPackSnapshot }, { product: null }])
+      expect(claves({ ...resto, ...suyas })).toEqual(['54101600', 'GRM'])
+    // Con una sola no se completa con la de otro lado: se toman las dos de lo que sigue.
+    for (const aMedias of [{}, { satProductKey: '54101600' }, { satUnitKey: 'GRM' }, { satProductKey: '54101600', satUnitKey: '' }]) {
+      expect(claves({ ...aMedias, product: producto })).toEqual(['90101800', 'H87'])
+      expect(claves({ ...aMedias, product: null, creditPackSnapshot })).toEqual(['91101504', 'E48'])
+      expect(claves({ ...aMedias, product: null })).toEqual([null, null])
+    }
+  })
 })
