@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { formatInTimeZone } from 'date-fns-tz'
 import { z } from 'zod'
 import { hasPermission } from '@/services/access/access.service'
 import prisma from '@/utils/prismaClient'
@@ -14,6 +15,7 @@ import { comisionDeLaVenta, type ComisionDeLaVenta } from '@/services/dashboard/
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { operationHash } from '@/utils/operationHash'
 import { isLinkingNumberEnabledForOrg } from '@/services/playtelecom/linkingNumber.flag'
 import { isValidTerminalNumber, normalizeLinkingNumber } from '@/services/playtelecom/linkingNumber.rules'
@@ -37,6 +39,7 @@ import {
   ensayarEdicionDeVenta,
   ventaComoEsta,
   type VentaComoEsta,
+  type OrgSaleListRow,
   setOrgSaleVerificationNumbers,
 } from '@/services/dashboard/sale-verification.org.dashboard.service'
 
@@ -54,7 +57,34 @@ const FORMA: Record<string, string> = {
   DEBIT_CARD: 'tarjeta de débito',
   OTHER: 'otro medio',
 }
+const TIPO_DE_VENTA: Record<string, string> = { LINEA_NUEVA: 'Línea nueva', PORTABILIDAD: 'Portabilidad', ESIM: 'eSIM' }
+const FORMA_DEL_EXCEL: Record<string, string> = { CASH: 'Efectivo', CARD: 'Tarjeta', OTHER: 'Otro', NONE: 'No aplica' }
 const nombre = (p: { firstName: string | null; lastName: string | null } | null) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
+
+/** `true` si AAAA-MM-DD existe en el calendario: `new Date('2026-02-31')` no falla, se brinca a marzo. */
+const esUnDia = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`)
+  return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d)
+}
+
+/** Una venta en un renglón, con los nombres y valores del Excel que baja el DASHBOARD («Ventas» › Exportar): se pueden juntar. */
+const COLUMNAS: Record<string, (v: OrgSaleListRow) => string | number> = {
+  'ID Venta': v => v.id,
+  'ID SIM': v => v.serialNumbers[0] ?? '',
+  'SIMs Adicionales': v => v.serialNumbers.slice(1).join(', '),
+  'Número de vinculación': v => v.linkingNumber ?? '',
+  'Número portado': v => v.portedNumber ?? '',
+  'Tipo SIM': v => v.category?.name ?? '',
+  Fecha: v => formatInTimeZone(v.createdAt, DEFAULT_TIMEZONE, 'yyyy-MM-dd'),
+  Hora: v => formatInTimeZone(v.createdAt, DEFAULT_TIMEZONE, 'HH:mm:ss'),
+  Promotor: v => nombre(v.staff),
+  Ciudad: v => v.venue.city ?? '',
+  Tienda: v => v.venue.name,
+  'Tipo de Venta': v => TIPO_DE_VENTA[v.saleType] ?? v.saleType,
+  'Forma de Pago': v => (v.payment?.amount === 0 ? 'Gratis' : FORMA_DEL_EXCEL[v.payment?.paymentForm ?? 'NONE']),
+  'Monto MXN': v => v.payment?.amount ?? 0,
+  Status: v => (v.hasVerification ? (ESTADO[v.status] ?? v.status) : 'Sin verificación'),
+}
 
 /** De qué venta se habla: su SIM, quién la hizo, dónde y cuándo. */
 function cualVenta(v: Pick<VentaComoEsta, 'serialNumbers' | 'staff' | 'venue' | 'createdAt'>): string {
@@ -213,8 +243,22 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
 
   server.tool(
     'list_sale_verifications',
-    'List INDIVIDUAL sale verifications (the back-office approval queue) for your organization — the per-sale detail behind the confirmed-sales counters. Each row is one sale with its status (PENDING/COMPLETED/FAILED/REJECTED), the promoter, the store, the SIM(s), and — when not approved — WHY. Filter by status (e.g. FAILED = las que el promotor debe corregir; REJECTED = rechazadas), by promoter (staffId), by portabilidad, or free `search` (ICCID / promoter name). When the organization has the número de vinculación turned on, each row also carries linkingNumber (número de vinculación) and portedNumber (número portado), who set each one (…Source: TPV, BACKOFFICE, EXTERNAL_SALE, IMPORT) and when (…SetAt), and numberAlerts: LINKING_DUPLICATE (la vinculación ya está registrada en otra venta, con cuál y su SIM en matches[].iccid; el número portado sí puede repetirse), NOT_10_DIGITS, LINKING_MISSING / PORTED_MISSING; and a `search` of 9 or 10 digits (spaces or dashes allowed) finds the sale by its número de vinculación or portado. Answers "muéstrame las ventas en revisión / rechazadas y por qué", "¿qué tiene pendiente de corregir el promotor X?". Paginated. Serialized-inventory / PlayTelecom back-office. IMPORTANT: a row with hasVerification:false is a payment that was recorded WITHOUT its sale verification (no SIM, no promoter, no photos) — its `id` is the PAYMENT id, not a verification id, so it CANNOT be approved, rejected or edited. Report those rows as incomplete sales that need support; never pass their id to review_sale_verification.',
+    'List INDIVIDUAL sale verifications (the back-office approval queue) for your organization — the per-sale detail behind the confirmed-sales counters. Each row is one sale with its status (PENDING/COMPLETED/FAILED/REJECTED), the promoter, the store, the SIM(s), and — when not approved — WHY. Filter by status (e.g. FAILED = las que el promotor debe corregir; REJECTED = rechazadas), by promoter (staffId), by portabilidad, or free `search` (ICCID / promoter name). When the organization has the número de vinculación turned on, each row also carries linkingNumber (número de vinculación) and portedNumber (número portado), who set each one (…Source: TPV, BACKOFFICE, EXTERNAL_SALE, IMPORT) and when (…SetAt), and numberAlerts: LINKING_DUPLICATE (la vinculación ya está registrada en otra venta, con cuál y su SIM en matches[].iccid; el número portado sí puede repetirse), NOT_10_DIGITS, LINKING_MISSING / PORTED_MISSING; and a `search` of 9 or 10 digits (spaces or dashes allowed) finds the sale by its número de vinculación or portado. Answers "muéstrame las ventas en revisión / rechazadas y por qué", "¿qué tiene pendiente de corregir el promotor X?". Paginated. Serialized-inventory / PlayTelecom back-office. IMPORTANT: a row with hasVerification:false is a payment that was recorded WITHOUT its sale verification (no SIM, no promoter, no photos) — its `id` is the PAYMENT id, not a verification id, so it CANNOT be approved, rejected or edited. Report those rows as incomplete sales that need support; never pass their id to review_sale_verification. TO LOAD SALES INTO A SPREADSHEET or read more than a few: ALWAYS pass compact:true plus fromDate/toDate. compact returns `columns` once and one short array per sale in `rows` (same column names and values as the Excel the dashboard exports, Mexico time, no photos, no review notes, no number alerts). Walk every page until totalPages and check that you hold exactly totalCount different «ID Venta» before calculating; if a page arrives cut, repeat it with a smaller pageSize. Use a toDate before today, so new sales do not move the pages. For a whole month or more it is faster for the person to download the Excel: dashboard › Ventas › Exportar.',
     {
+      fromDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('First day of the sales (YYYY-MM-DD, Mexico time, included)'),
+      toDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('Last day of the sales (YYYY-MM-DD, Mexico time, included)'),
+      compact: z
+        .boolean()
+        .optional()
+        .describe('true = one short row per sale, for spreadsheets and calculations; default false = everything about each sale'),
       status: z.enum(['PENDING', 'COMPLETED', 'FAILED', 'REJECTED']).optional().describe('Filter by verification status'),
       staffId: z.string().optional().describe('Only sales by this promoter (staffId)'),
       isPortabilidad: z.boolean().optional().describe('true = only portabilidades; false = only líneas nuevas'),
@@ -222,8 +266,12 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
       pageSize: z.number().int().positive().max(100).optional().describe('Rows per page (default 20)'),
       pageNumber: z.number().int().positive().optional().describe('1-based page (default 1)'),
     },
-    async ({ status, staffId, isPortabilidad, search, pageSize, pageNumber }) => {
+    async ({ status, staffId, isPortabilidad, search, pageSize, pageNumber, fromDate, toDate, compact }) => {
       requireReviewAccess()
+      // `parseRange` ignora una fecha imposible: aquí contestaría TODO el historial como si fuera ese periodo.
+      const mala = [fromDate, toDate].find(d => d && !esUnDia(d))
+      if (mala) return text({ ok: false, error: `La fecha ${mala} no existe. Va como AAAA-MM-DD.` })
+      if (fromDate && toDate && fromDate > toDate) return text({ ok: false, error: 'La fecha de inicio va antes que la de fin.' })
       const res = await listOrgSaleVerifications(scope.activeOrg, {
         status: status as never,
         staffId,
@@ -231,8 +279,12 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
         search,
         pageSize: pageSize ?? 20,
         pageNumber: pageNumber ?? 1,
+        ...parseRange(fromDate, toDate),
       })
-      return text(res)
+      if (!compact) return text(res)
+      // En una sola línea: con la sangría de `text` cada celda ocuparía la suya.
+      const rows = res.data.map(v => Object.values(COLUMNAS).map(celda => celda(v)))
+      return text(JSON.stringify({ pagination: res.pagination, columns: Object.keys(COLUMNAS), rows }))
     },
   )
 
