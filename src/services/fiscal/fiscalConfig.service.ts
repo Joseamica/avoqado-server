@@ -8,8 +8,8 @@
  *   - upsertEmisor (update): verifies the stored emisor.venueId === input.venueId.
  *   - upsertMerchantFiscalConfig: verifies BOTH the merchant's venue AND the emisor's venue
  *     match the caller's venueId before any write. Mismatch → throw "…not found" → 404.
- *   - MerchantAccount has NO direct venueId; the link goes through VenuePaymentConfig
- *     (primary/secondary/tertiary slots). findMerchantVenue queries that table.
+ *   - MerchantAccount has NO direct venueId; the link goes through the effective payment config
+ *     (VenuePaymentConfig or, without one, the organization's). See `cobraConLaCuenta`.
  *   - EcommerceMerchant HAS a direct venueId — simpler path.
  *
  * @see docs/superpowers/plans/2026-06-03-facturacion-phase2-fiscal-config.md
@@ -17,9 +17,11 @@
 
 import { GlobalPeriodicity, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { motivoDePeriodicidad, satDePeriodicidad } from './globalPeriod'
 import { EMISOR_SEGURO_SELECT } from './emisorSeguro'
+import { interruptoresDelNegocio } from './interruptoresDelNegocio'
+import { getEffectivePaymentConfig } from '../organization-payment-config.service'
 
 // ─── Input shapes ─────────────────────────────────────────────────────────────
 
@@ -59,7 +61,8 @@ export interface MerchantFiscalConfigInput {
   ecommerceMerchantId?: string
   fiscalEmisorId: string
   facturacionEnabled: boolean
-  autofacturaEnabled: boolean
+  /** hz:0e700fcf:D1: sin él, un alta nace como la tenían las ventas de ese comercio (la del negocio) y un cambio no la mueve. */
+  autofacturaEnabled?: boolean
   includeInGlobal: boolean
   /** Opt-out: excluir este merchant de los libros fiscales. Default true. */
   includeInAccounting?: boolean
@@ -84,6 +87,7 @@ export interface FiscalConfigDeps {
   /**
    * Create-or-update a MerchantFiscalConfig row. hz:b0c28cec:D3: en la MISMA transacción apaga `autofacturaSinComercio` del RFC al que
    * se liga (con un comercio ya no cuenta, y así no revive solo si el comercio se borra o se mueve a otro RFC).
+   * hz:0e700fcf:D1: rechaza (409) el comercio que configuró OTRA sucursal que sigue cobrando con él.
    */
   upsertMerchantConfigRow: (data: Record<string, unknown>, venueId: string) => Promise<any>
   /** hz:b0c28cec:D3: cuántos OTROS RFC tiene el negocio y cuántos comercios tiene ligados este RFC (0 en un alta). */
@@ -97,6 +101,25 @@ export interface FiscalConfigDeps {
   listEmisores: (venueId: string) => Promise<any[]>
   /** List all merchant fiscal configs whose emisor belongs to the venue. */
   listMerchantConfigs: (venueId: string) => Promise<any[]>
+  /** hz:0e700fcf:D1: los comercios activos con que cobra el negocio y que nadie ha agregado AQUÍ en Facturación. */
+  listComerciosSinLigar: (venueId: string) => Promise<ComercioSinLigar[]>
+}
+
+/** Un comercio (cuenta de terminal o canal en línea) sin `MerchantFiscalConfig` de este negocio. */
+export interface ComercioSinLigar {
+  kind: 'merchantAccount' | 'ecommerceMerchant'
+  id: string
+  nombre: string
+}
+
+/**
+ * hz:0e700fcf:D1: los comercios sin ligar y qué usan HOY sus ventas, con la misma regla que decide al facturar (`interruptoresDelNegocio`).
+ * `motivo` nulo = se facturan con el RFC del negocio, y `autofactura` dice si el cliente también se factura solo con el QR del ticket.
+ */
+export interface ComerciosSinLigar {
+  comercios: ComercioSinLigar[]
+  autofactura: boolean
+  motivo: 'SIN_RFC' | 'VARIOS_RFC' | 'FACTURACION_APAGADA' | null
 }
 
 // ─── Service functions ────────────────────────────────────────────────────────
@@ -106,6 +129,10 @@ export const MOTIVO_SIN_COMERCIO_CON_COMERCIOS =
   'Este RFC tiene comercios ligados: la autofactura con el QR del ticket se prende en cada comercio. Recarga la página para ver la configuración al día.'
 export const MOTIVO_SIN_COMERCIO_VARIOS_RFC =
   'El negocio tiene varios RFC: las ventas cobradas sin terminal no se pueden facturar con el QR del ticket. Recarga la página para ver la configuración al día.'
+
+/** hz:0e700fcf:D1: sólo cabe una configuración por comercio, y otra sucursal que sigue cobrando con él ya puso la suya. */
+export const COMERCIO_CONFIGURADO_EN_OTRA_SUCURSAL =
+  'Otra sucursal ya configuró este comercio y sigue cobrando con él, así que aquí no se puede cambiar. Si en este negocio necesitas otra configuración, escríbenos a soporte.'
 
 /**
  * Create or update a FiscalEmisor for a venue.
@@ -168,7 +195,7 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
  * Cross-field business rules stay in the service (Zod is shape-only per critical-warnings).
  *
  * Tenant guards (both must pass before any write):
- *   1. merchant's venueId === input.venueId  (via VenuePaymentConfig for MerchantAccount)
+ *   1. merchant's venueId === input.venueId  (via the effective payment config, venue or organization, for MerchantAccount)
  *   2. emisor's venueId   === input.venueId
  */
 export async function upsertMerchantFiscalConfig(input: MerchantFiscalConfigInput, deps: FiscalConfigDeps = defaultDeps): Promise<any> {
@@ -206,15 +233,32 @@ export async function upsertMerchantFiscalConfig(input: MerchantFiscalConfigInpu
 }
 
 /**
- * Return all emisores + merchant fiscal configs for a venue.
+ * Return all emisores + merchant fiscal configs for a venue, and the merchants nobody has added yet (`comerciosSinLigar`, additive).
  * Read-only — no tenant guard beyond the venueId filter in each query.
  */
 export async function getFiscalConfig(
   input: { venueId: string },
   deps: FiscalConfigDeps = defaultDeps,
-): Promise<{ emisores: any[]; merchantConfigs: any[] }> {
-  const [emisores, merchantConfigs] = await Promise.all([deps.listEmisores(input.venueId), deps.listMerchantConfigs(input.venueId)])
-  return { emisores, merchantConfigs }
+): Promise<{ emisores: any[]; merchantConfigs: any[]; comerciosSinLigar: ComerciosSinLigar }> {
+  const [emisores, merchantConfigs, comercios] = await Promise.all([
+    deps.listEmisores(input.venueId),
+    deps.listMerchantConfigs(input.venueId),
+    deps.listComerciosSinLigar(input.venueId),
+  ])
+  const negocio =
+    emisores.length === 1 ? interruptoresDelNegocio({ autofacturaSinComercio: emisores[0].autofacturaSinComercio, merchantConfigs }) : null
+  const motivo = !negocio
+    ? emisores.length === 0
+      ? ('SIN_RFC' as const)
+      : ('VARIOS_RFC' as const)
+    : negocio.facturacionEnabled
+      ? null
+      : ('FACTURACION_APAGADA' as const)
+  return {
+    emisores,
+    merchantConfigs,
+    comerciosSinLigar: { comercios, autofactura: negocio !== null && motivo === null && negocio.autofacturaEnabled, motivo },
+  }
 }
 
 // ─── Real default deps (tenant-filtered Prisma) ───────────────────────────────
@@ -222,6 +266,12 @@ export async function getFiscalConfig(
 /** hz:b0c28cec:D3 (Codex r2 #1): candado del negocio para la autofactura sin comercio (se suelta solo al terminar la transacción). */
 const candadoAutofacturaSinComercio = (tx: Prisma.TransactionClient, venueId: string) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`autofactura-sin-comercio:${venueId}`}, 0))::text`
+
+/** ¿La sucursal cobra HOY con esta cuenta? Con la suya o, sin configuración propia, la de su organización: la misma que usa el cobro. */
+async function cobraConLaCuenta(venueId: string, merchantAccountId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const c = (await getEffectivePaymentConfig(venueId, db))?.config
+  return !!c && [c.primaryAccountId, c.secondaryAccountId, c.tertiaryAccountId].includes(merchantAccountId)
+}
 
 const defaultDeps: FiscalConfigDeps = {
   upsertEmisorRow: (data, emisorId, db = prisma) =>
@@ -243,10 +293,9 @@ const defaultDeps: FiscalConfigDeps = {
    * Confirm a merchant belongs to the caller's venue (existence check, scoped).
    *
    * MerchantAccount path:
-   *   MerchantAccount has NO direct venueId. It links to a venue via VenuePaymentConfig
-   *   in one of three slots (primaryAccountId / secondaryAccountId / tertiaryAccountId).
-   *   Query scopes to BOTH the caller's venueId AND the OR across those three FK columns —
-   *   so a merchant shared across venues never returns a foreign venue's id.
+   *   MerchantAccount has NO direct venueId. It must be one of the accounts the caller's venue charges
+   *   with TODAY (`cobraConLaCuenta`: its own config or, without one, its organization's) — so a merchant
+   *   shared across venues never returns a foreign venue's id.
    *   Returns the caller's venueId when confirmed, null otherwise.
    *
    * EcommerceMerchant path:
@@ -254,20 +303,7 @@ const defaultDeps: FiscalConfigDeps = {
    *   the record's venueId matches the caller's before returning.
    */
   findMerchantVenue: async (venueId: string, merchantAccountId?: string, ecommerceMerchantId?: string) => {
-    if (merchantAccountId) {
-      const config = await prisma.venuePaymentConfig.findFirst({
-        where: {
-          venueId,
-          OR: [
-            { primaryAccountId: merchantAccountId },
-            { secondaryAccountId: merchantAccountId },
-            { tertiaryAccountId: merchantAccountId },
-          ],
-        },
-        select: { venueId: true },
-      })
-      return config ? venueId : null
-    }
+    if (merchantAccountId) return (await cobraConLaCuenta(venueId, merchantAccountId)) ? venueId : null
     if (ecommerceMerchantId) {
       const merchant = await prisma.ecommerceMerchant.findUnique({
         where: { id: ecommerceMerchantId },
@@ -287,6 +323,25 @@ const defaultDeps: FiscalConfigDeps = {
       // Codex r2 #1: el mismo candado que prender el interruptor; sin él, un guardado del RFC que contó «sin comercios» antes de este
       // vínculo podía escribir su `true` después del apagado de abajo.
       await candadoAutofacturaSinComercio(tx, venueId)
+      // hz:0e700fcf:D1 (Codex plan r1): la cuenta puede ser de varias sucursales y sólo cabe una fila. Otra que sigue cobrando con ella no la
+      // pierde; si ya no la usa (la terminal se mudó), la fila pasa a ésta. El candado del comercio forma a dos sucursales a la vez.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`comercio-fiscal:${merchantAccountId ?? ecommerceMerchantId}`}, 0))::text`
+      const previa = await tx.merchantFiscalConfig.findUnique({ where, select: { fiscalEmisor: { select: { venueId: true } } } })
+      const deOtra = previa && previa.fiscalEmisor.venueId !== venueId ? previa.fiscalEmisor.venueId : null
+      if (deOtra && merchantAccountId && (await cobraConLaCuenta(deOtra, merchantAccountId, tx)))
+        throw new ConflictError(COMERCIO_CONFIGURADO_EN_OTRA_SUCURSAL)
+      // Un alta que no dice la autofactura nace como la tenían sus ventas AHORA: apagada, quitaba también el QR de lo cobrado sin terminal.
+      if (data.autofacturaEnabled === undefined && (!previa || deOtra)) {
+        const rfcs = await tx.fiscalEmisor.findMany({
+          where: { venueId },
+          select: {
+            autofacturaSinComercio: true,
+            merchantConfigs: { select: { facturacionEnabled: true, autofacturaEnabled: true }, take: 50 },
+          },
+          take: 2,
+        })
+        data = { ...data, autofacturaEnabled: rfcs.length === 1 && interruptoresDelNegocio(rfcs[0]).autofacturaEnabled }
+      }
       const fila = await tx.merchantFiscalConfig.upsert({
         where,
         create: data as any,
@@ -324,4 +379,32 @@ const defaultDeps: FiscalConfigDeps = {
         ecommerceMerchant: { select: { id: true, channelName: true } },
       },
     }),
+
+  // Las cuentas con que cobra HOY la sucursal (las suyas o, sin configuración propia, las de su organización) y sus canales en línea.
+  listComerciosSinLigar: async venueId => {
+    const [efectiva, canales] = await Promise.all([
+      getEffectivePaymentConfig(venueId),
+      prisma.ecommerceMerchant.findMany({
+        where: { venueId, active: true, fiscalConfig: null },
+        select: { id: true, channelName: true },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+      }),
+    ])
+    const c = efectiva?.config
+    const cuentas = [c?.primaryAccount, c?.secondaryAccount, c?.tertiaryAccount].flatMap(m => (m?.active ? [m] : []))
+    const conFila = cuentas.length
+      ? await prisma.merchantFiscalConfig.findMany({
+          where: { merchantAccountId: { in: cuentas.map(m => m.id) }, fiscalEmisor: { venueId } },
+          select: { merchantAccountId: true },
+        })
+      : []
+    const ligadas = new Set(conFila.map(f => f.merchantAccountId))
+    return [
+      ...cuentas
+        .filter((m, i) => !ligadas.has(m.id) && cuentas.findIndex(o => o.id === m.id) === i)
+        .map(m => ({ kind: 'merchantAccount' as const, id: m.id, nombre: m.displayName || m.alias || m.externalMerchantId })),
+      ...canales.map(e => ({ kind: 'ecommerceMerchant' as const, id: e.id, nombre: e.channelName })),
+    ]
+  },
 }

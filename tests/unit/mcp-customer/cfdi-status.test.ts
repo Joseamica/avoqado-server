@@ -311,6 +311,15 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     ])
   })
 
+  // hz:0e700fcf:D1: un comercio que nadie ha agregado (una terminal nueva) usa la configuración del negocio; el texto lo dice.
+  it.each([
+    ['sin comercios ligados', { autofacturaSinComercio: true }],
+    ['con comercios ligados', { _count: { merchantConfigs: 2 } }],
+  ])('%s ⇒ el texto dice qué usa un comercio que todavía no se agrega', async (_n, o) => {
+    rfcs([fila(o)])
+    expect((await leer()).autofacturaDelTicket[0].texto).toMatch(/comercio que todavía no agregas/)
+  })
+
   // Codex r2 #4: prendido sin CSD activo, el motor no timbra: el MCP no puede decir «se factura solo».
   it.each(['NONE', 'UPLOADED', 'EXPIRED', 'RESTRICTED'])(
     '🔴 prendido, sin comercios y CSD %s ⇒ false, con el texto de activar el CSD',

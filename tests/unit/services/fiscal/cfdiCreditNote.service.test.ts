@@ -3193,10 +3193,12 @@ describe('C2 · OF-2 (M3) — el aviso de facturación apagada es del comercio d
     l.refund.processorData = { originalPaymentId: 'pay-orig' }
     return l
   }
-  const vista = async (l: LoadedRefundForCreditNote, pago: unknown, suConfig: unknown, delRfc: unknown[]) => {
+  const vista = async (l: LoadedRefundForCreditNote, pago: unknown, suConfig: object | null, delRfc: unknown[], sucursal = 'v1') => {
     ;(prisma.cfdi.findUnique as jest.Mock).mockResolvedValueOnce(null)
     ;(prisma.payment.findFirst as jest.Mock).mockReset().mockResolvedValueOnce(pago)
-    ;(prisma.merchantFiscalConfig.findUnique as jest.Mock).mockReset().mockResolvedValueOnce(suConfig)
+    ;(prisma.merchantFiscalConfig.findUnique as jest.Mock)
+      .mockReset()
+      .mockResolvedValueOnce(suConfig && { ...suConfig, fiscalEmisor: { venueId: sucursal } })
     ;(prisma.merchantFiscalConfig.findMany as jest.Mock).mockReset().mockResolvedValueOnce(delRfc)
     return (await getRefundCreditNoteStatus('v1', 'pay-refund-1', { loadRefundForCreditNote: async () => l }))!
   }
@@ -3237,6 +3239,15 @@ describe('C2 · OF-2 (M3) — el aviso de facturación apagada es del comercio d
   it('D11 opción A: sin comercio en el cobro y el RFC SIN comercios ligados («el RFC basta») ⇒ sin aviso de apagada', async () => {
     const st = await vista(conCobro(), { merchantAccountId: null, ecommerceMerchantId: null }, null, [])
     expect(st.preview).not.toHaveProperty('avisoFacturacionApagada')
+  })
+  it('🔴 hz:0e700fcf:D1 — un comercio que nadie ha agregado usa la del negocio ⇒ no dice que está apagada, salvo que el negocio la apagó', async () => {
+    const nueva = { merchantAccountId: 'm-nueva', ecommerceMerchantId: null }
+    for (const delNegocio of [[], delRfc])
+      expect((await vista(conCobro(), nueva, null, delNegocio)).preview).not.toHaveProperty('avisoFacturacionApagada')
+    expect((await vista(conCobro(), nueva, null, [{ facturacionEnabled: false }])).preview!.avisoFacturacionApagada).toBe(AVISO)
+    // La que apagó OTRA sucursal que comparte la cuenta no habla de este negocio.
+    const deOtra = await vista(conCobro(), nueva, { facturacionEnabled: false }, delRfc, 'v-otra')
+    expect(deOtra.preview).not.toHaveProperty('avisoFacturacionApagada')
   })
 })
 

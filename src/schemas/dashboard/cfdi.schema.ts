@@ -187,7 +187,8 @@ const upsertMerchantConfigBodyShape = z.object({
   ecommerceMerchantId: z.string().min(1, 'El ID del comercio e-commerce no puede estar vacío').optional(),
   fiscalEmisorId: z.string({ required_error: 'El emisor fiscal es requerido' }).min(1, 'El emisor fiscal es requerido'),
   facturacionEnabled: z.boolean({ required_error: 'El campo facturacionEnabled es requerido' }),
-  autofacturaEnabled: z.boolean({ required_error: 'El campo autofacturaEnabled es requerido' }),
+  // hz:0e700fcf:D1: opcional. Sin él, un alta nace como la tenían las ventas de ese comercio y un cambio no la mueve (lo decide el servicio).
+  autofacturaEnabled: z.boolean().optional(),
   includeInGlobal: z.boolean({ required_error: 'El campo includeInGlobal es requerido' }),
   // Opt-out: excluir este merchant de los libros fiscales. Default true en el servicio.
   includeInAccounting: z.boolean().optional(),

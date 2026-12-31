@@ -2424,8 +2424,9 @@ function desgloseDe(parcial: NotaPorTratamiento['entradaParcial']) {
 /**
  * C2 T7 (G6): ¿la facturación está apagada? Sólo para avisar en la vista previa; la nota manual nunca se bloquea por esto (corrige un
  * documento que ya existe ante el SAT). C2 · OF-2 (M3): manda la configuración del COMERCIO del cobro original (el founder decide por RFC
- * Y por comercio); sin comercio en el cobro (efectivo, transferencia), el criterio de siempre: ningún comercio del emisor la tiene
- * encendida. Acotada: un cobro, una configuración, o hasta 50 del emisor.
+ * Y por comercio); sin comercio en el cobro (efectivo, transferencia), o con uno que nadie ha agregado aquí en Facturación (hz:0e700fcf:D1:
+ * usa la del negocio), el criterio de siempre: ningún comercio del emisor la tiene encendida. Acotada: un cobro, una configuración, o hasta 50
+ * del emisor.
  */
 async function facturacionApagada(fiscalEmisorId: string, venueId: string, processorData: unknown): Promise<boolean> {
   const originalPaymentId = (processorData as { originalPaymentId?: unknown } | null | undefined)?.originalPaymentId
@@ -2439,9 +2440,9 @@ async function facturacionApagada(fiscalEmisorId: string, venueId: string, proce
   if (cobro?.merchantAccountId || cobro?.ecommerceMerchantId) {
     const suya = await prisma.merchantFiscalConfig.findUnique({
       where: cobro.merchantAccountId ? { merchantAccountId: cobro.merchantAccountId } : { ecommerceMerchantId: cobro.ecommerceMerchantId! },
-      select: { facturacionEnabled: true },
+      select: { facturacionEnabled: true, fiscalEmisor: { select: { venueId: true } } },
     })
-    return !suya?.facturacionEnabled
+    if (suya?.fiscalEmisor.venueId === venueId) return !suya.facturacionEnabled
   }
   const configs = await prisma.merchantFiscalConfig.findMany({
     where: { fiscalEmisorId },

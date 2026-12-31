@@ -30,6 +30,7 @@ import { SIN_CONCEPTOS, validateBeforeStamp } from './cfdiValidation'
 import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
 import { splitIvaIncluded } from './ivaMath'
 import { clasificarOrden, hayBloqueados, impuestosSatDe, resolverTratamiento } from './ivaDeRenglon'
+import { interruptoresDelNegocio } from './interruptoresDelNegocio'
 import { IvaTratamiento, tuplaDesdeTratamiento } from './ivaTratamiento'
 import { tasaDelCobroPorServicio } from './ivaDeOrden'
 import { logAction, LogActionParams } from '../dashboard/activity-log.service'
@@ -2546,13 +2547,40 @@ export async function loadOrderForCfdiFromDb(
     } | null
   } | null
   let rfcSinComercio = false
-
-  if (pay.merchantAccountId || pay.ecommerceMerchantId) {
-    // Resolve MerchantFiscalConfig via the unique merchantAccountId XOR ecommerceMerchantId
-    cfg = await db.merchantFiscalConfig.findUnique({
-      where: pay.merchantAccountId ? { merchantAccountId: pay.merchantAccountId } : { ecommerceMerchantId: pay.ecommerceMerchantId! },
+  // La configuración del NEGOCIO (`interruptoresDelNegocio`), sólo cuando es inequívoca: con UN solo RFC. Con dos o más no se adivina.
+  const leerDelNegocio = async () => {
+    const emisores = await db.fiscalEmisor.findMany({
+      where: { venueId: order.venueId },
+      select: {
+        ...EMISOR_SELECT,
+        autofacturaSinComercio: true,
+        merchantConfigs: { select: { facturacionEnabled: true, autofacturaEnabled: true }, take: 50 },
+      },
+      take: 2,
+    })
+    if (emisores.length !== 1) return { falta: emisores.length === 0 ? ('SIN_EMISOR' as const) : ('VARIOS_RFC' as const) }
+    const { merchantConfigs, autofacturaSinComercio, ...fiscalEmisor } = emisores[0]
+    return { falta: null, fiscalEmisor, ...interruptoresDelNegocio({ merchantConfigs, autofacturaSinComercio }) }
+  }
+  // hz:0e700fcf:D1: la de un comercio es la que le puso ESTE negocio. Si aquí nadie lo ha agregado (una terminal nueva, o una cuenta
+  // compartida que agregó OTRA sucursal: sólo cabe una fila por comercio), usa la del negocio de la venta. Sin nada que heredar queda lo de
+  // antes: sin fila, «sin configurar»; con la de otra sucursal, `RFC_DE_OTRA_SUCURSAL`. El negocio se lee una vez por cuenta.
+  let heredada: ReturnType<typeof leerDelNegocio> | undefined
+  const configDelComercio = async (pp: { merchantAccountId: string | null; ecommerceMerchantId: string | null }) => {
+    const fila = await db.merchantFiscalConfig.findUnique({
+      where: pp.merchantAccountId ? { merchantAccountId: pp.merchantAccountId } : { ecommerceMerchantId: pp.ecommerceMerchantId! },
       select: { facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: { select: EMISOR_SELECT } },
     })
+    const suya = fila && { ...fila, rfcSinComercio: false }
+    if (suya?.fiscalEmisor?.venueId === order.venueId) return suya
+    const negocio = await (heredada ??= leerDelNegocio())
+    return negocio.falta === null && negocio.facturacionEnabled ? negocio : suya
+  }
+
+  if (pay.merchantAccountId || pay.ecommerceMerchantId) {
+    const delComercio = await configDelComercio(pay)
+    cfg = delComercio
+    rfcSinComercio = delComercio?.rfcSinComercio ?? false
   } else {
     // 🔴 Venta SIN terminal (efectivo, transferencia, tarjeta de otra terminal). Testarudo, 24-sep-2026:
     // 698 ventas en efectivo y una transferencia de $3,082 en 30 días no se podían facturar porque el
@@ -2571,32 +2599,10 @@ export async function loadOrderForCfdiFromDb(
     )
     if (sinForma.some(pp => !pp.tenderType)) return sin('PAGO_SIN_RFC')
     if (sinForma.length > 0) return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(sinForma))
-    const emisores = await db.fiscalEmisor.findMany({
-      where: { venueId: order.venueId },
-      select: {
-        ...EMISOR_SELECT,
-        autofacturaSinComercio: true,
-        merchantConfigs: { select: { facturacionEnabled: true, autofacturaEnabled: true }, take: 50 },
-      },
-      take: 2,
-    })
-    if (emisores.length !== 1) return sin(emisores.length === 0 ? 'SIN_EMISOR' : 'VARIOS_RFC')
-    const { merchantConfigs, autofacturaSinComercio = false, ...emisor } = emisores[0]
-    // Hereda los interruptores de SUS comercios: se factura si alguno la tiene encendida; la autofactura
-    // sólo si TODOS los que facturan la tienen encendida (mismo criterio que una cuenta con varios comercios).
-    // 🔴 D11 opción A (founder, 5-nov, «el RFC basta»): un RFC SIN ningún comercio ligado factura desde el panel; el comercio sólo existe
-    // para la TPV o el ecommerce, y quien usa sólo el POS igual tiene que facturar. Su autofactura la decide el interruptor del RFC
-    // «Que el cliente se facture solo con el QR del ticket» (hz:b0c28cec:D3, apagado de fábrica); con comercios no cuenta.
-    const encendidos = merchantConfigs.filter(c => c.facturacionEnabled)
-    rfcSinComercio = merchantConfigs.length === 0
-    cfg = {
-      facturacionEnabled: merchantConfigs.length === 0 || encendidos.length > 0,
-      autofacturaEnabled:
-        merchantConfigs.length === 0
-          ? autofacturaSinComercio === true
-          : encendidos.length > 0 && encendidos.every(c => c.autofacturaEnabled),
-      fiscalEmisor: emisor,
-    }
+    const negocio = await leerDelNegocio()
+    if (negocio.falta !== null) return sin(negocio.falta)
+    cfg = negocio
+    rfcSinComercio = negocio.rfcSinComercio
   }
   // No merchant config or emisor not set up → cannot invoice
   if (!cfg || !cfg.fiscalEmisor) return sin('COMERCIO_SIN_CONFIGURAR', opts.explicar ? await nombreDelComercio(db, pay) : null)
@@ -2610,10 +2616,7 @@ export async function loadOrderForCfdiFromDb(
   let otroQueNoFactura: { code: CodigoNoFacturable; nombre: string | null } | null = null
   let autofacturaTodos = cfg.autofacturaEnabled
   for (const otro of pays.filter(pp => pp !== pay && (pp.merchantAccountId || pp.ecommerceMerchantId))) {
-    const cfgOtro = await db.merchantFiscalConfig.findUnique({
-      where: otro.merchantAccountId ? { merchantAccountId: otro.merchantAccountId } : { ecommerceMerchantId: otro.ecommerceMerchantId! },
-      select: { facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: { select: { id: true } } },
-    })
+    const cfgOtro = await configDelComercio(otro)
     // D11 (Codex r3 #1): el motivo del 422 es el MISMO texto del aviso previo, con el nombre del comercio (una lectura más, sólo aquí).
     const code: CodigoNoFacturable | null =
       !cfgOtro || !cfgOtro.fiscalEmisor

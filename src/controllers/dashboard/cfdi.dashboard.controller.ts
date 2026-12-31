@@ -1105,7 +1105,7 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
         ecommerceMerchantId: ecommerceMerchantId ?? null,
         fiscalEmisorId,
         facturacionEnabled,
-        autofacturaEnabled,
+        autofacturaEnabled: config.autofacturaEnabled,
         includeInGlobal,
         includeInAccounting,
       },
@@ -1120,6 +1120,13 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
     if (/not found/i.test(message)) {
       logger.warn(aviso)
       res.status(404).json({ error: 'Comercio o emisor no encontrado' })
+      return
+    }
+
+    // hz:0e700fcf:D1: el comercio lo configuró otra sucursal que sigue cobrando con él.
+    if (err instanceof ConflictError) {
+      logger.warn(aviso)
+      res.status(409).json({ error: message })
       return
     }
 

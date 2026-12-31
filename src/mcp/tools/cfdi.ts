@@ -439,13 +439,13 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             rfc: e.rfc,
             clienteSeFacturaSolo,
             texto: conComercios
-              ? 'Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración).'
+              ? 'Tiene comercios ligados: la autofactura del ticket se prende en cada comercio (Facturación › Configuración). Un comercio que todavía no agregas ahí usa la del negocio: se ofrece si todos los que facturan la tienen prendida.'
               : variosRfc
-                ? 'El local tiene varios RFC: las ventas cobradas sin terminal no se facturan con el QR del ticket.'
+                ? 'El local tiene varios RFC: las ventas cobradas sin terminal, o con un comercio al que no le has elegido RFC, no se facturan con el QR del ticket.'
                 : sinCsd
                   ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: el cliente no puede facturarse solo hasta conectar el RFC al PAC y subir su CSD vigente (Facturación › Configuración › Emisores).'
                   : clienteSeFacturaSolo
-                    ? 'El cliente se factura solo con el QR del ticket de las ventas cobradas sin terminal (en efectivo, sólo si «Facturar ventas en efectivo» está prendido).'
+                    ? 'El cliente se factura solo con el QR del ticket de las ventas cobradas sin terminal o con un comercio que todavía no agregas en Facturación (en efectivo, sólo si «Facturar ventas en efectivo» está prendido).'
                     : 'Apagada: el cliente no puede facturarse solo con el QR del ticket. Se prende en Facturación › Configuración › editar el RFC.',
           }
         }),
