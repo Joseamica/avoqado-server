@@ -169,16 +169,16 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
 
   // El cambio y su ActivityLog (con quién lo hizo) en la MISMA transacción.
   return prisma.$transaction(async tx => {
-    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
-    const actualizado = await tx.commissionConfig.update({
+    await tx.commissionConfig.update({
       where: { id: configId },
       data: {
         ...data,
         ...(data.roleRates === null ? { roleRates: Prisma.JsonNull } : {}),
         ...elegidos,
       } as Prisma.CommissionConfigUncheckedUpdateInput,
-      include: configInclude,
     })
+    // Con la regla ya tomada: dos personas a la vez no dejan revueltos los niveles de las dos.
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,
@@ -187,7 +187,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
       entityId: configId,
       data: { changes: Object.keys(data), ...(data.active !== undefined ? { active: data.active } : {}) },
     })
-    return actualizado
+    return tx.commissionConfig.findUniqueOrThrow({ where: { id: configId }, include: configInclude })
   })
 }
 

@@ -14,6 +14,7 @@ import request from 'supertest'
 import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
+import { getApplicableTierRate } from '@/services/dashboard/commission/commission-tier.service'
 import {
   asegurarBaseDePrueba,
   borrarMundoComisiones,
@@ -604,6 +605,35 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
     expect(await avance(configId)).toBeNull()
   })
 
+  it('🔴 quien ya empezó a cobrar con los niveles termina con ellos, aunque la regla cambie a la mitad (Codex r4)', async () => {
+    const configId = await reglaDeLaOrganizacion()
+    expect((await put(`/org-configs/${configId}`, { calcType: 'PERCENTAGE', defaultRate: 0.05 })).status).toBe(200)
+    // El cobro leyó la regla por niveles antes del cambio y ahora pide su nivel: 2 %, nunca la tasa base de antes.
+    expect(await getApplicableTierRate(configId, m.ana, m.venueId)).toMatchObject({ tierLevel: 1, rate: 0.02 })
+  })
+
+  it.each([
+    ['la organización', '/org-configs'],
+    ['la sucursal', '/configs'],
+  ])('🔴 en %s, dos personas la regresan a niveles a la vez: quedan los de una, no los de las dos (Codex r4)', async (_n, r) => {
+    const alta = await post(r, esquema({ calcType: 'PERCENTAGE' }))
+    expect(alta.status).toBe(201)
+    const id = (alta.body.data ?? alta.body).id
+    const deA = [{ ...niveles[0], tierLevel: 1, period: 'DAILY' }]
+    const deB = [{ ...niveles[1], tierLevel: 2, period: 'MONTHLY' }]
+    let respuestas: Array<Promise<{ status: number }>> = []
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT 1 FROM "CommissionConfig" WHERE id = ${id} FOR UPDATE`
+        respuestas = [deA, deB].map(tiers => put(`${r}/${id}`, { calcType: 'TIERED', tiers }).then(x => x))
+        await new Promise(listo => setTimeout(listo, 700)) // las dos ya esperan la regla
+      },
+      { timeout: 10_000 },
+    )
+    expect((await Promise.all(respuestas)).map(x => x.status)).toEqual([200, 200])
+    expect(await prisma.commissionTier.count({ where: { configId: id } })).toBe(1)
+  })
+
   it.each([
     ['la organización', '/org-configs'],
     ['la sucursal', '/configs'],
@@ -617,7 +647,7 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
       expect(guardada.status).toBe(200)
       // Lo que contesta es lo que quedó, no lo que se acaba de borrar (Codex r3).
       const contesta = (guardada.body.data ?? guardada.body).tiers
-      if (contesta) expect(contesta.map((t: { tierPeriod: string }) => t.tierPeriod)).toEqual(nuevos.map(n => n.period))
+      if (r === '/org-configs') expect(contesta).toMatchObject(nuevos.map(n => ({ tierLevel: n.tierLevel, tierPeriod: n.period })))
       const quedan = await prisma.commissionTier.findMany({ where: { configId: id }, select: { tierLevel: true, tierPeriod: true } })
       expect(quedan).toEqual(nuevos.map(n => ({ tierLevel: n.tierLevel, tierPeriod: n.period })))
     }

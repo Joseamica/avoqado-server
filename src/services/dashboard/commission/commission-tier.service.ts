@@ -448,13 +448,25 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
 // ============================================
 
 /**
- * Get staff's current tier progress for a config. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
+ * Lo que se enseña: sólo si hoy la regla paga por sus niveles. Los conserva aunque pase a porcentaje, y con «Meta como escalón» prendida paga la
+ * meta. Al cobrar no se vuelve a preguntar (`getApplicableTierRate`): quien ya leyó la regla por niveles termina con ellos (hz:99f43982:D1).
+ */
+export async function getStaffTierProgress(configId: string, staffId: string, venueId: string): Promise<StaffTierProgress | null> {
+  const pagaPorNiveles = await prisma.commissionConfig.findFirst({
+    where: { id: configId, calcType: CommissionCalcType.TIERED, NOT: { useGoalAsTier: true, goalBonusRate: { not: null } } },
+    select: { id: true },
+  })
+  return pagaPorNiveles ? avanceEnLosNiveles(configId, staffId, venueId) : null
+}
+
+/**
+ * El avance de la persona en los niveles de la regla. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
  * medianoche cuenta en SU mes (hz:15ec4b14:D21).
  *
  * La regla puede ser de la sucursal o de SU organización (`venueId` null, `orgId`). El avance cuenta sólo lo vendido en esta
  * sucursal, igual que sus metas y sus pagos (hz:99f43982:D1).
  */
-export async function getStaffTierProgress(
+async function avanceEnLosNiveles(
   configId: string,
   staffId: string,
   venueId: string,
@@ -476,9 +488,7 @@ export async function getStaffTierProgress(
     },
   })
 
-  // Sólo si de verdad paga por sus niveles: los conserva aunque pase a porcentaje, y con «Meta como escalón» prendida paga la meta.
-  const pagaPorNiveles = config?.calcType === CommissionCalcType.TIERED && !(config.useGoalAsTier && config.goalBonusRate)
-  if (!config || !pagaPorNiveles || config.tiers.length === 0) {
+  if (!config || config.tiers.length === 0) {
     return null
   }
 
@@ -563,7 +573,7 @@ export async function getApplicableTierRate(
   db: Prisma.TransactionClient = prisma,
   fecha?: Date,
 ): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
-  const progress = await getStaffTierProgress(configId, staffId, venueId, db, fecha)
+  const progress = await avanceEnLosNiveles(configId, staffId, venueId, db, fecha)
 
   if (!progress || progress.currentTier === null) {
     return null
