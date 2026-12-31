@@ -4,7 +4,7 @@
  * nueva). La factura es del negocio y el comercio la hereda (founder, 21-sep-2026: spec «facturación por negocio con excepciones por
  * comercio»); un comercio CON su configuración decide lo suyo y no pasa por aquí.
  *
- * Un solo dueño: lo leen el cargador (`loadOrderForCfdiFromDb`) y lo que enseña el panel (`getFiscalConfig`).
+ * Un solo dueño: lo leen el cargador (`loadOrderForCfdiFromDb`) y el alta de un comercio (`upsertMerchantConfigRow`).
  *
  * - Se factura si alguno de los comercios ligados la tiene encendida; el QR sólo si TODOS los que facturan lo tienen encendido (el mismo
  *   criterio que una cuenta con varios comercios).

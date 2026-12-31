@@ -365,84 +365,35 @@ describe('getFiscalConfig', () => {
     expect(r.merchantConfigs).toHaveLength(0)
   })
 
-  // hz:0e700fcf:D1: el panel enseña los comercios que nadie ha agregado y qué usan hoy sus ventas (lo mismo que decide el cargador).
+  // hz:0e700fcf:D1: el panel enseña los comercios que nadie ha agregado.
   describe('comerciosSinLigar', () => {
-    const nueva = { kind: 'merchantAccount' as const, id: 'ma-nueva', nombre: 'PAX barra', seAgrega: true }
-    const rfc = (autofacturaSinComercio = false, o = {}) => ({
-      id: 'e1',
-      autofacturaSinComercio,
-      csdStatus: 'ACTIVE',
-      csdExpiresAt: null,
-      ...o,
-    })
-    const conQr = { facturacionEnabled: true, autofacturaEnabled: true }
-
-    it.each([
-      ['🔴 RFC sin comercios y el QR prendido', [rfc(true)], [], { autofactura: true, motivo: null }],
-      ['RFC sin comercios y el QR apagado', [rfc(false)], [], { autofactura: false, motivo: null }],
-      ['los demás comercios con QR', [rfc()], [conQr], { autofactura: true, motivo: null }],
-      ['uno con el QR apagado', [rfc()], [conQr, { ...conQr, autofacturaEnabled: false }], { autofactura: false, motivo: null }],
-      [
-        'todos apagados',
-        [rfc()],
-        [{ facturacionEnabled: false, autofacturaEnabled: true }],
-        { autofactura: false, motivo: 'FACTURACION_APAGADA' },
-      ],
-      ['sin RFC', [], [], { autofactura: false, motivo: 'SIN_RFC' }],
-      [
-        '🔴 el sello del RFC ya venció',
-        [rfc(true, { csdExpiresAt: new Date('2020-01-01') })],
-        [],
-        { autofactura: false, motivo: 'SIN_CSD' },
-      ],
-      ['🔴 el RFC todavía sin sello', [rfc(true, { csdStatus: 'NONE' })], [conQr], { autofactura: false, motivo: 'SIN_CSD' }],
-      ['varios RFC', [rfc(true), { ...rfc(true), id: 'e2' }], [conQr], { autofactura: false, motivo: 'VARIOS_RFC' }],
-    ])('%s', async (_n, emisores, merchantConfigs, esperado) => {
-      const d = deps({
-        listEmisores: jest.fn().mockResolvedValue(emisores),
-        listMerchantConfigs: jest.fn().mockResolvedValue(merchantConfigs),
-        listComerciosSinLigar: jest.fn().mockResolvedValue([nueva]),
-      })
-      const r = await getFiscalConfig({ venueId: 'v1' }, d)
-      expect(d.listComerciosSinLigar).toHaveBeenCalledWith('v1')
-      expect(r.comerciosSinLigar).toEqual({ comercios: [nueva], ...esperado })
-    })
-
     it('dependencias reales: lo que cobra el negocio (también lo asignado a una terminal), cuál se puede agregar, y nada secreto', async () => {
+      const cuenta = (id: string, o = {}) => ({ id, displayName: id, alias: null, externalMerchantId: 'x', fiscalConfig: null, ...o })
       prismaMock.fiscalEmisor.findMany.mockResolvedValue([])
-      prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1' })
+      prismaMock.merchantFiscalConfig.findMany.mockResolvedValue([])
       prismaMock.terminal.findMany.mockResolvedValue([{ assignedMerchantIds: ['de-la-terminal'] }])
       prismaMock.venuePaymentConfig.findUnique.mockResolvedValue({
         primaryAccountId: 'ligada',
         secondaryAccountId: 'nueva',
         tertiaryAccountId: 'ajena',
+        primaryAccount: { credentialsEncrypted: 'SECRETO' },
       })
-      prismaMock.merchantAccount.findMany.mockResolvedValue(
-        ['ligada', 'nueva', 'ajena', 'de-la-terminal'].map(id => ({
-          id,
-          displayName: id,
-          credentialsEncrypted: 'SECRETO',
-          provider: { code: 'BLUMON' },
-        })),
-      )
+      prismaMock.merchantAccount.findMany.mockResolvedValue([
+        cuenta('ligada', { fiscalConfig: { fiscalEmisor: { venueId: 'v1' } } }),
+        cuenta('nueva', { displayName: null, alias: 'Caja 2' }),
+        cuenta('ajena', { fiscalConfig: { fiscalEmisor: { venueId: 'v2' } } }),
+        cuenta('de-la-terminal', { displayName: null }),
+      ])
       prismaMock.ecommerceMerchant.findMany.mockResolvedValue([{ id: 'web', channelName: 'Web Principal' }])
-      prismaMock.merchantFiscalConfig.findMany.mockImplementation(async (q: any) =>
-        q.where.merchantAccountId
-          ? [
-              { merchantAccountId: 'ligada', fiscalEmisor: { venueId: 'v1' } },
-              { merchantAccountId: 'ajena', fiscalEmisor: { venueId: 'v2' } },
-            ]
-          : [],
-      )
       const r = await getFiscalConfig({ venueId: 'v1' })
-      expect(r.comerciosSinLigar.comercios).toEqual([
-        { kind: 'merchantAccount', id: 'nueva', nombre: 'nueva', seAgrega: true },
+      expect(r.comerciosSinLigar).toEqual([
+        { kind: 'merchantAccount', id: 'nueva', nombre: 'Caja 2', seAgrega: true },
         { kind: 'merchantAccount', id: 'ajena', nombre: 'ajena', seAgrega: false },
-        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'de-la-terminal', seAgrega: false },
+        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'x', seAgrega: false },
         { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal', seAgrega: true },
       ])
       expect(prismaMock.merchantAccount.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ active: true }) }),
+        expect.objectContaining({ where: { id: { in: ['ligada', 'nueva', 'ajena', 'de-la-terminal'] }, active: true } }),
       )
       expect(JSON.stringify(r)).not.toContain('SECRETO')
       expect(prismaMock.ecommerceMerchant.findMany).toHaveBeenCalledWith(

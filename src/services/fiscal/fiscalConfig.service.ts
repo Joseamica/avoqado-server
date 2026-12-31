@@ -21,8 +21,7 @@ import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { motivoDePeriodicidad, satDePeriodicidad } from './globalPeriod'
 import { EMISOR_SEGURO_SELECT } from './emisorSeguro'
 import { interruptoresDelNegocio } from './interruptoresDelNegocio'
-import { getVisibleMerchants } from '../tpv/merchantRouting.service'
-import { motivosQueCierranElQr } from './autofacturaDelTicket'
+import { getEffectivePaymentConfig } from '../organization-payment-config.service'
 
 // ─── Input shapes ─────────────────────────────────────────────────────────────
 
@@ -106,23 +105,16 @@ export interface FiscalConfigDeps {
   listComerciosSinLigar: (venueId: string) => Promise<ComercioSinLigar[]>
 }
 
-/** Un comercio (cuenta de terminal o canal en línea) sin `MerchantFiscalConfig` de este negocio. */
+/**
+ * Un comercio (cuenta de terminal o canal en línea) sin `MerchantFiscalConfig` de este negocio: sus ventas usan la configuración del negocio
+ * (`interruptoresDelNegocio`), con su único RFC. Con varios RFC no se facturan hasta que se le elija uno.
+ */
 export interface ComercioSinLigar {
   kind: 'merchantAccount' | 'ecommerceMerchant'
   id: string
   nombre: string
   /** ¿`upsertMerchantFiscalConfig` la acepta? No: la que otra sucursal ya configuró, ni la que llega por la terminal o la organización. */
   seAgrega: boolean
-}
-
-/**
- * hz:0e700fcf:D1: los comercios sin ligar y qué usan HOY sus ventas, con la misma regla que decide al facturar (`interruptoresDelNegocio`).
- * `motivo` nulo = se facturan con el RFC del negocio, y `autofactura` dice si el cliente también se factura solo con el QR del ticket.
- */
-export interface ComerciosSinLigar {
-  comercios: ComercioSinLigar[]
-  autofactura: boolean
-  motivo: 'SIN_RFC' | 'VARIOS_RFC' | 'FACTURACION_APAGADA' | 'SIN_CSD' | null
 }
 
 // ─── Service functions ────────────────────────────────────────────────────────
@@ -248,28 +240,13 @@ export async function upsertMerchantFiscalConfig(input: MerchantFiscalConfigInpu
 export async function getFiscalConfig(
   input: { venueId: string },
   deps: FiscalConfigDeps = defaultDeps,
-): Promise<{ emisores: any[]; merchantConfigs: any[]; comerciosSinLigar: ComerciosSinLigar }> {
-  const [emisores, merchantConfigs, comercios] = await Promise.all([
+): Promise<{ emisores: any[]; merchantConfigs: any[]; comerciosSinLigar: ComercioSinLigar[] }> {
+  const [emisores, merchantConfigs, comerciosSinLigar] = await Promise.all([
     deps.listEmisores(input.venueId),
     deps.listMerchantConfigs(input.venueId),
     deps.listComerciosSinLigar(input.venueId),
   ])
-  const negocio =
-    emisores.length === 1 ? interruptoresDelNegocio({ autofacturaSinComercio: emisores[0].autofacturaSinComercio, merchantConfigs }) : null
-  const motivo = !negocio
-    ? emisores.length === 0
-      ? ('SIN_RFC' as const)
-      : ('VARIOS_RFC' as const)
-    : !negocio.facturacionEnabled
-      ? ('FACTURACION_APAGADA' as const)
-      : motivosQueCierranElQr(emisores[0], null).length
-        ? ('SIN_CSD' as const)
-        : null
-  return {
-    emisores,
-    merchantConfigs,
-    comerciosSinLigar: { comercios, autofactura: negocio !== null && motivo === null && negocio.autofacturaEnabled, motivo },
-  }
+  return { emisores, merchantConfigs, comerciosSinLigar }
 }
 
 // ─── Real default deps (tenant-filtered Prisma) ───────────────────────────────
@@ -402,15 +379,11 @@ const defaultDeps: FiscalConfigDeps = {
       },
     }),
 
-  // Con qué puede cobrar HOY la sucursal, la misma fuente que alimenta a sus terminales (las asignadas a cada una, las del negocio o las de su
-  // organización), y sus canales en línea.
+  // Con qué puede cobrar HOY la sucursal: lo asignado a sus terminales, sus cuentas (o las de su organización) y sus canales en línea.
   listComerciosSinLigar: async venueId => {
-    const [cuentas, propias, canales] = await Promise.all([
-      getVisibleMerchants(venueId),
-      prisma.venuePaymentConfig.findUnique({
-        where: { venueId },
-        select: { primaryAccountId: true, secondaryAccountId: true, tertiaryAccountId: true },
-      }),
+    const [efectiva, terminales, canales] = await Promise.all([
+      getEffectivePaymentConfig(venueId),
+      prisma.terminal.findMany({ where: { venueId, status: { not: 'RETIRED' } }, select: { assignedMerchantIds: true } }),
       prisma.ecommerceMerchant.findMany({
         where: { venueId, active: true, fiscalConfig: null },
         select: { id: true, channelName: true },
@@ -418,22 +391,27 @@ const defaultDeps: FiscalConfigDeps = {
         take: 50,
       }),
     ])
-    const filas = cuentas.length
-      ? await prisma.merchantFiscalConfig.findMany({
-          where: { merchantAccountId: { in: cuentas.map(c => c.id) } },
-          select: { merchantAccountId: true, fiscalEmisor: { select: { venueId: true } } },
-        })
-      : []
-    const dueno = new Map(filas.map(f => [f.merchantAccountId, f.fiscalEmisor.venueId]))
-    const delNegocio = Object.values(propias ?? {})
+    const c = efectiva?.config
+    const lugares = [c?.primaryAccountId, c?.secondaryAccountId, c?.tertiaryAccountId].flatMap(id => (id ? [id] : []))
+    const cuentas = await prisma.merchantAccount.findMany({
+      where: { id: { in: [...lugares, ...terminales.flatMap(t => t.assignedMerchantIds)] }, active: true },
+      select: {
+        id: true,
+        displayName: true,
+        alias: true,
+        externalMerchantId: true,
+        fiscalConfig: { select: { fiscalEmisor: { select: { venueId: true } } } },
+      },
+      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+    })
     return [
       ...cuentas
-        .filter(c => dueno.get(c.id) !== venueId)
-        .map(c => ({
+        .filter(m => m.fiscalConfig?.fiscalEmisor.venueId !== venueId)
+        .map(m => ({
           kind: 'merchantAccount' as const,
-          id: c.id,
-          nombre: c.displayName,
-          seAgrega: delNegocio.includes(c.id) && !dueno.has(c.id),
+          id: m.id,
+          nombre: m.displayName || m.alias || m.externalMerchantId,
+          seAgrega: efectiva?.source === 'venue' && lugares.includes(m.id) && !m.fiscalConfig,
         })),
       ...canales.map(e => ({ kind: 'ecommerceMerchant' as const, id: e.id, nombre: e.channelName, seAgrega: true })),
     ]
