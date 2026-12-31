@@ -105,6 +105,7 @@ const LECTORES: Inventario = {
   'services/dashboard/salesSummaryPoblacion.ts': 'FINANCIERO: la población del resumen de ventas',
   'services/dashboard/shared-query.service.ts': {
     getSalesForPeriod: 'FINANCIERO: ventas',
+    getSalesTimeSeries: 'FINANCIERO: gráfica de ventas; de la cuenta sólo mira si es de un encargo',
     getTopProducts: 'FINANCIERO: ventas por producto',
     getProductSalesByName: 'FINANCIERO: ventas por producto',
     compareProductSales: 'FINANCIERO: ventas por producto',
