@@ -149,6 +149,23 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
     expect(mockVistaPreviaPrincipal).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'v1', emisorId: 'e1', desde: PERIODO.desde }))
     expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
   })
+  it.each([
+    ['🔴 cerró antes de prender la global o de agregarle ventas ⇒ avisa del contador', '2026-06-01T06:00:00Z', true],
+    ['control — cerró ya prendida', '2026-05-31T06:00:00Z', false],
+    ['control — prendida desde antes de guardar la fecha', null, false],
+  ])('hz:9d7aece9:D3 · %s (principal y complementaria)', async (_caso, globalDesde, avisa) => {
+    mockEmisorFindMany.mockResolvedValue([
+      { id: 'e1', rfc: 'AAA010101AAA', legalName: 'Café', csdStatus: 'ACTIVE', globalDesde: globalDesde && new Date(globalDesde) },
+    ])
+    for (const args of [
+      { tipo: 'PRINCIPAL', desde: PERIODO.desde },
+      { tipo: 'COMPLEMENTARIA', principalCfdiId: 'g1' },
+    ]) {
+      const r = parse(await call({ venueId: 'v1', ...args }))
+      expect(r.requiresConfirmation).toBe(true)
+      expect(/Si tu contador ya facturó esas ventas, no la timbres/.test(r.message)).toBe(avisa)
+    }
+  })
   it('lo que el motor va a detener se dice en la vista previa: sin ventas, montos que no cuadran o el certificado inactivo', async () => {
     const args = { venueId: 'v1', tipo: 'PRINCIPAL', desde: PERIODO.desde }
     mockVistaPreviaPrincipal.mockResolvedValue({

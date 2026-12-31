@@ -4797,10 +4797,12 @@ export const permisoDeCerrarCambio = Object.assign(
  * POST /api/v1/mobile/venues/:venueId/payments/:paymentId/refund
  * Issue an associated refund (by amount OR by items, with optional restock).
  * Mobile wrapper that delegates to the shared dashboard refund service.
+ * `cajaDelCobro: "NINGUNA"` (hz:d412f812:D4): el aparato ya contó su caja y el cierre sigue por subir; aquí todavía sale abierta.
  */
 router.post(
   '/venues/:venueId/payments/:paymentId/refund',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   permisoDeReembolso,
   refundMobileController.issueAssociatedRefund,
 )

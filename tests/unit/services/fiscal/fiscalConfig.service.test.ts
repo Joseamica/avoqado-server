@@ -7,6 +7,7 @@ import {
   FiscalConfigDeps,
   quitarComercio,
   COMERCIO_YA_QUITADO,
+  MOTIVO_GLOBAL_VARIOS_RFC,
   MOTIVO_SIN_COMERCIO_VARIOS_RFC,
   QUITAR_COMERCIO_VARIOS_RFC,
 } from '../../../../src/services/fiscal/fiscalConfig.service'
@@ -28,6 +29,13 @@ function deps(over: Partial<FiscalConfigDeps> = {}): FiscalConfigDeps {
     ...over,
   }
 }
+
+// `conLaGlobalAlDia` lee antes y después de cada guardado qué ventas entran a la global (las reglas, con la base real, en
+// tests/integration/fiscal/comercioHeredaFactura.integration.test.ts).
+beforeEach(() => {
+  prismaMock.fiscalEmisor.findMany.mockResolvedValue([])
+  prismaMock.merchantFiscalConfig.findMany.mockResolvedValue([])
+})
 
 // ==========================================
 // upsertEmisor
@@ -214,6 +222,33 @@ describe('upsertEmisor', () => {
       expect(prismaMock.merchantFiscalConfig.count).not.toHaveBeenCalled()
       expect(prismaMock.fiscalEmisor.create).toHaveBeenCalledWith({ data: expect.objectContaining({ autofacturaSinComercio: true }) })
     })
+  })
+})
+
+describe('hz:9d7aece9:D3 · globalDelNegocio (los comercios que nadie ha agregado también entran a la factura global)', () => {
+  const base = { venueId: 'v1', rfc: 'EKU9003173C9', legalName: 'X', regimenFiscal: '601', lugarExpedicion: '64000' }
+  const conRfc = (otrosRfc: number) => deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc, comercios: 1 }) })
+  const guardado = (d: FiscalConfigDeps) => (d.upsertEmisorRow as jest.Mock).mock.calls[0][0]
+
+  it.each([true, false])('🔴 %s se guarda tal cual, y no toca el del QR', async globalDelNegocio => {
+    const d = conRfc(0)
+    await upsertEmisor({ ...base, emisorId: 'e1', globalDelNegocio }, d)
+    expect(guardado(d)).toMatchObject({ globalDelNegocio })
+    expect(guardado(d)).not.toHaveProperty('autofacturaSinComercio')
+  })
+  it('control — un panel de antes no lo manda: no se escribe', async () => {
+    const d = conRfc(0)
+    await upsertEmisor({ ...base, emisorId: 'e1', autofacturaDelNegocio: true }, d)
+    expect(guardado(d)).not.toHaveProperty('globalDelNegocio')
+  })
+  it('🔴 prenderlo con varios RFC ⇒ 400 con el motivo, sin escribir; apagarlo sí se puede', async () => {
+    const d = conRfc(1)
+    await expect(upsertEmisor({ ...base, emisorId: 'e1', globalDelNegocio: true }, d)).rejects.toThrow(
+      new BadRequestError(MOTIVO_GLOBAL_VARIOS_RFC),
+    )
+    expect(d.upsertEmisorRow).not.toHaveBeenCalled()
+    await upsertEmisor({ ...base, emisorId: 'e1', globalDelNegocio: false }, d)
+    expect(guardado(d)).toMatchObject({ globalDelNegocio: false })
   })
 })
 

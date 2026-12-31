@@ -1,67 +1,67 @@
 {
   "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046",
-  "version": "main en 599df6377 (sale en la siguiente a la 2.25.0)",
+  "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb",
+  "version": "main tras el PR #423 de la TPV (sale en la siguiente a la 2.25.1)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2497,
+      "linea": 2566,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 605,
-      "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
+      "linea": 631,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 964,
+      "linea": 1001,
       "cita": "label = \"Pagos\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 146,
+      "linea": 161,
       "cita": "contentDescription = \"Seleccionar para imprimir\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 411,
+      "linea": 426,
       "cita": "text = \"Toca los pagos para seleccionarlos (máx. 20)\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 182,
+      "linea": 197,
       "cita": "Text(\"${selectedPaymentsForPrint.size}\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 905,
+      "linea": 920,
       "cita": "title = { Text(\"Imprimir pagos\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 963,
+      "linea": 978,
       "cita": "text = \"Individual\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 994,
+      "linea": 1009,
       "cita": "text = \"Resumen\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 1027,
+      "linea": 1042,
       "cita": "Text(if (imprimiendo) \"Imprimiendo…\" else \"Imprimir\")"
     }
   ],
@@ -69,7 +69,7 @@
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 1036
+      "linea": 1055
     }
   ],
   "plan": [],
@@ -78,17 +78,17 @@
     {
       "ruta": "Reimprimir carga el historial: getPaymentHistory → POST tpv/venues/{venueId}/payments (el servidor pide payments:read)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
-      "linea": 202
+      "linea": 224
     },
     {
       "ruta": "Antes Nexgo: sólo imprime el N86",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 488
+      "linea": 504
     },
     {
       "ruta": "Antes PAX: los botones del recibo sólo con «Opciones de ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2440
+      "linea": 2508
     },
     {
       "ruta": "Antes PAX: el interruptor «Opciones de ticket» en Configuración de Pago",
@@ -98,47 +98,57 @@
     {
       "ruta": "Antes PAX: imprimir sólo con impresora disponible",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 672
+      "linea": 705
     },
     {
       "ruta": "Problema PAX: «No se pudo imprimir»: el cobro sí quedó aprobado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1166
+      "linea": 1204
     },
     {
       "ruta": "Problema PAX: «El cobro sí quedó aprobado.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1158
+      "linea": 1196
     },
     {
       "ruta": "Problema PAX: «Volver al ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1168
+      "linea": 1206
     },
     {
       "ruta": "Problema Nexgo: «Esta terminal no tiene impresora»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5665
+      "linea": 5732
     },
     {
       "ruta": "Problema Nexgo: «No salió el ticket. Revisa que la impresora tenga papel…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
-      "linea": 618
+      "linea": 645
+    },
+    {
+      "ruta": "Problema Nexgo: Mesas dice si el ticket no salió",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt",
+      "linea": 244
+    },
+    {
+      "ruta": "Problema Nexgo: el resumen provisional de Caja dice si no salió",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt",
+      "linea": 161
     },
     {
       "ruta": "El ticket dice el nombre de cada descuento; si no hay nombres o no suman exacto, «Descuento»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt",
-      "linea": 38
+      "linea": 39
     },
     {
       "ruta": "Imprimir pagos: «Cancelar» detiene la tanda después del ticket en curso",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 1032
+      "linea": 1047
     },
     {
       "ruta": "Nexgo: el ticket del cobro anterior que falla lo dice en la pantalla que esté puesta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5648
+      "linea": 5688
     }
   ],
   "aparato": {

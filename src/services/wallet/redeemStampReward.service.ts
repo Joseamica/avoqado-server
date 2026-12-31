@@ -268,8 +268,9 @@ function descuentoDelPremio(
 }
 
 /**
- * S4 (hz:ca384958:D3): quién canjea. Obligatorio (sin default): el compilador obliga a cada llamador a decirlo. Un combo sólo se
- * canjea en la CAJA que lo declara, con red y al crear la venta con un cobro del momento; panel, MCP y tienda lo rechazan.
+ * S4 (hz:ca384958:D3): quién canjea. Obligatorio (sin default): el compilador obliga a cada llamador a decirlo. Un combo se canjea en
+ * la CAJA que lo declara, con red y al crear la venta con un cobro del momento, y en la TIENDA (hz:8095744c:D14): su pedido nace con el
+ * premio adentro y con plazo, y vencer, rechazar o cancelar lo devuelve. Panel y MCP lo rechazan.
  */
 export type OrigenDelCanje =
   | {
@@ -393,7 +394,7 @@ function revisarOrigenDelCanje(reward: Pick<StampReward, 'createdAt'>, combo: bo
   if (generacionEsperada !== undefined && (!combo || reward.createdAt.getTime() !== generacionEsperada.getTime())) {
     throw new ConflictError(MENSAJE_PREMIO_CAMBIO, 'STAMP_REWARD_CHANGED')
   }
-  if (!combo) return
+  if (!combo || origen.tipo === 'TIENDA') return
   if (origen.tipo !== 'CAJA') throw new BadRequestError(MENSAJE_SOLO_EN_LA_CAJA, 'STAMP_REWARD_ONLY_AT_CHECKOUT')
   if (!origen.comboAware || !origen.partesAware) {
     throw new BadRequestError('Actualiza la app para canjear este premio', 'STAMP_REWARD_UPDATE_APP')
@@ -869,7 +870,7 @@ export async function vistaPreviaDelCanje(
 export interface PremioEnLaCuenta {
   /** Pesos: lo que el canje descontaría, con su mismo tope a lo que le queda a la cuenta. 0 = el canje lo rechazaría. */
   monto: number
-  /** El renglón donde cae (sólo producto gratis con pieza). */
+  /** El renglón donde cae (sólo producto gratis de una parte: un combo cae en varios). */
   renglonId: string | null
   /** «Agrega … para usar el premio» cuando falta la pieza de su parte. */
   faltante: string | null
@@ -904,8 +905,6 @@ export async function premiosEnLaCuentaEnTx(
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
   const sinPaquete = await baseSinPaqueteDeLaCuentaLeidaEnTx(tx, order)
   for (const premio of premios) {
-    // S4: la tienda trata a todo combo como una caja vieja: no lo cotiza (el canje lo rechaza con ONLY_AT_CHECKOUT).
-    if (tieneVariasPartes(premio.parts)) continue
     const base = baseDelCanje(order, premio, cuenta, sinPaquete)
     const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)
     if ('ilegible' in calculo) {
@@ -919,7 +918,9 @@ export async function premiosEnLaCuentaEnTx(
       vistos.set(premio.id, { monto: 0, renglonId: null, faltante: calculo.faltante, ilegible: false })
     } else {
       const monto = Math.max(0, Math.min(calculo.monto, base))
-      vistos.set(premio.id, { monto, renglonId: monto > 0 ? calculo.renglonPremiadoId : null, faltante: null, ilegible: false })
+      // Un combo cae en varios renglones: no se nombra uno solo («Va en tu …»).
+      const renglonId = monto > 0 && !tieneVariasPartes(premio.parts) ? calculo.renglonPremiadoId : null
+      vistos.set(premio.id, { monto, renglonId, faltante: null, ilegible: false })
     }
   }
   return vistos

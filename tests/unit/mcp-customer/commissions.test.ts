@@ -1,4 +1,4 @@
-import { formatScheme } from '../../../src/mcp/tools/commissions'
+import { formatScheme, registerCommissionTools } from '../../../src/mcp/tools/commissions'
 
 // Avoid ts-jest compiling the heavy access.service graph (imported transitively
 // via the guard). formatScheme is pure and doesn't use it.
@@ -122,6 +122,60 @@ describe('formatScheme', () => {
 
     expect(scheme(false).commissionBase).toBe('LO_COBRADO')
     expect(scheme(true).commissionBase).toBe('PRECIO_DE_LISTA')
+  })
+
+  /**
+   * hz:114143ab:D1: «¿cada cuándo se reinician los niveles?». El mismo periodo con el que se paga (`nivelDeLaPersona`): por niveles, el de la
+   * regla; «meta como escalón», siempre el mes, aunque queden niveles guardados con otro periodo; sin niveles, ninguno.
+   */
+  it('dice cada cuándo empiezan de cero los niveles, con el mismo periodo con el que se paga', () => {
+    const periodo = (cambios: object) =>
+      formatScheme(
+        {
+          id: 'c6',
+          venueId: 'v1',
+          name: 'Niveles',
+          priority: 0,
+          recipient: 'SERVER',
+          calcType: 'TIERED',
+          defaultRate: '0.02',
+          filterByCategories: false,
+          categoryIds: [],
+          useGoalAsTier: false,
+          goalBonusRate: null,
+          tiers: [],
+          ...cambios,
+        } as never,
+        categoryName,
+      ).tierPeriod
+    const niveles = (tierPeriod: string) => [
+      {
+        tierLevel: 1,
+        tierName: 'Base',
+        minThreshold: '0',
+        maxThreshold: null,
+        minThresholdType: 'FIXED',
+        maxThresholdType: 'FIXED',
+        rate: '0.02',
+        tierPeriod,
+      },
+    ]
+
+    for (const p of ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']) expect(periodo({ tiers: niveles(p) })).toBe(p)
+    expect(periodo({ calcType: 'PERCENTAGE', useGoalAsTier: true, goalBonusRate: '0.05' })).toBe('MONTHLY')
+    expect(periodo({ tiers: niveles('WEEKLY'), useGoalAsTier: true, goalBonusRate: '0.05' })).toBe('MONTHLY')
+    expect(periodo({ calcType: 'PERCENTAGE', tiers: niveles('WEEKLY') })).toBeNull()
+    expect(periodo({ tiers: [] })).toBeNull()
+  })
+
+  it('ninguna descripción le dice al asistente que los niveles son siempre por mes', () => {
+    const descripciones: Record<string, string> = {}
+    registerCommissionTools({ tool: (nombre: string, d: string) => (descripciones[nombre] = d) } as never, {} as never)
+
+    for (const nombre of ['list_commission_schemes', 'staff_commission']) {
+      expect(descripciones[nombre]).not.toMatch(/monthly-cumulative/)
+      expect(descripciones[nombre]).toContain('`tierPeriod`')
+    }
   })
 
   it('dice si la base lleva IVA, ya traducido, nunca la bandera cruda `includeTax` (decisión D5 enmendada, spec §9-1)', () => {

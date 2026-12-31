@@ -24,6 +24,8 @@ export interface ExportColumnDef<TRow> {
   value: (row: TRow) => string | number | null | undefined
   /** Dice lo que cuesta algo: no sale en el archivo de quien no ve costos (`columnasQueVe`, hz:e255fb63:D1). */
   costo?: true
+  /** Dice la factura de la venta: no sale en el archivo de quien no puede ver facturas (`puedeVerFacturas`). */
+  factura?: true
   /** Sólo Excel: formato de número de sus celdas NUMÉRICAS (p. ej. `'$#,##0.00'`). Sin él, la celda queda como siempre. */
   numFmt?: string
   /** Sólo PDF: peso relativo de su ancho (default 1). Si ninguna columna lo trae, columnas iguales, como siempre. */

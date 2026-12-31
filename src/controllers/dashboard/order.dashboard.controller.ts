@@ -3,13 +3,13 @@ import { customerAttributionActor } from '../../middlewares/customerAttribution.
 import * as orderDashboardService from '../../services/dashboard/order.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
 import { construirWhereKeyset } from '../../services/exports/exportadores/comun'
-import { ORDENES_COLUMNAS } from '../../services/exports/exportadores/ordenes.exportador'
+import { ORDENES_COLUMNAS, ORDENES_COLUMNAS_POR_DEFECTO } from '../../services/exports/exportadores/ordenes.exportador'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import logger from '../../config/logger'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { taparContacto } from '@/lib/contactoDelCliente'
 import { veElContacto } from '@/middlewares/veElContacto'
-import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '../../services/access/basePlan.service'
+import { puedeVerFacturas } from '@/middlewares/puedeVerFacturas'
 import { esSuperadminReal } from '../../services/access/rolVigente'
 import { ForbiddenError } from '../../errors/AppError'
 import * as orderSummaryService from '../../services/dashboard/orderSummary.dashboard.service'
@@ -27,23 +27,6 @@ import {
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
 /** CSV o parámetro repetido (arreglo): los dos caminos llegan a parseCsv. */
 const list = (v: unknown): string[] | undefined => (Array.isArray(v) ? parseCsv(v.map(String)) : parseCsv(str(v)))
-
-/**
- * ¿Quien pide puede ver el estado fiscal de las ventas? Los mismos dos candados que `GET /cfdi`: `cfdi:view` y la función CFDI.
- * Falla CERRADO (sin el dato), que aquí es el lado seguro: la lista sale igual que siempre.
- */
-async function puedeVerFacturas(req: Request, venueId: string): Promise<boolean> {
-  try {
-    if (!(await tienePermisoEnVenue(req, 'cfdi:view'))) return false
-    // El mismo criterio que `checkFeatureAccess('CFDI')`: superadmin real (sin impersonar), exento, o con la función (Codex código r2 #2).
-    const authContext = (req as any).authContext
-    if (authContext?.userId && !authContext.isImpersonating && (await esSuperadminReal(authContext.userId))) return true
-    return (await venueIsExemptFromPlanGating(venueId)) || (await venueHasFeatureAccess(venueId, 'CFDI'))
-  } catch (error) {
-    logger.warn('[orders] no se pudo resolver el acceso a facturación; la lista sale sin el estado de la factura', { error })
-    return false
-  }
-}
 
 /** Los filtros del listado, tal como llegan en la query (CSV) → `OrderFilters`. */
 function orderFiltersFromQuery(q: Record<string, unknown>): orderDashboardService.OrderFilters {
@@ -268,7 +251,11 @@ export async function exportOrdersData(
   try {
     const { venueId } = req.params
     const format = parseFormatParam(req.query.format)
-    const requestedColumnIds = parseColumnsParam(req.query.columns)
+    const pedidas = parseColumnsParam(req.query.columns)
+    // Sin `columns`, las de siempre. «Factura del cliente» sale sólo a quien puede ver facturas: vacía diría «sin factura».
+    const conFactura = pedidas.includes('factura') && (await puedeVerFacturas(req as unknown as Request, venueId))
+    const permitidas = pedidas.filter(id => id !== 'factura' || conFactura)
+    const requestedColumnIds = permitidas.length > 0 ? permitidas : ORDENES_COLUMNAS_POR_DEFECTO
     const cap = getRowCapForFormat(format)
 
     const filters = await segunVeaElContacto(req as unknown as Request, venueId, filtrosDeLaLista(req.query))
@@ -276,8 +263,7 @@ export async function exportOrdersData(
     const total = await orderDashboardService.countOrdersForExport(venueId, filters)
     // Lo grande ya no se arma en esta petición (se pide en segundo plano). El PDF no cambia.
     if (format !== 'pdf') {
-      const columnas =
-        requestedColumnIds.length > 0 ? ORDENES_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length : ORDENES_COLUMNAS.length
+      const columnas = ORDENES_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length
       if (decidirCarril({ filas: total, columnas: Math.max(columnas, 1), formato: format }).carril !== 'directo') {
         res.status(413).json({ success: false, message: MENSAJE_GET_VIEJO_GRANDE })
         return
@@ -300,7 +286,7 @@ export async function exportOrdersData(
 
     const encoded = await encodeExport(format, {
       allColumns: ORDENES_COLUMNAS,
-      requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : ORDENES_COLUMNAS.map(c => c.id),
+      requestedColumnIds,
       rows,
       title: 'Órdenes',
     })

@@ -56,3 +56,12 @@ describe('listCfdisSchema — C2-pulido · G7', () => {
     expect(r.success && r.data.query.status).toEqual(['DRAFT', 'VALIDATING', 'STAMPING', 'STAMP_IN_DOUBT'])
   })
 })
+
+describe('listCfdisSchema — buscar (hz:eebc2dd4:D1)', () => {
+  it('acepta el texto sin espacios de más, y con más de 100 letras lo dice en español', () => {
+    const r = parse({ search: ' 001234 ' })
+    expect(r.success && r.data.query.search).toBe('001234')
+    const largo = parse({ search: 'x'.repeat(101) })
+    expect(largo.success ? '' : largo.error.issues[0].message).toBe('La búsqueda admite hasta 100 letras')
+  })
+})

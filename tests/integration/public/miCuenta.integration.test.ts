@@ -189,8 +189,8 @@ function recuperador(orderId: string) {
 const sinContacto = { contactos: [], tipo: 'SESION' as const }
 
 describe('«Mi cuenta» se relee después de pagar en caja', () => {
-  // Codex r1 #4 (hz:ca384958:D3): la tienda no ofrece combos (S4); «Mi cuenta» no lo anuncia ni deja que tape a uno de una parte.
-  it('un combo pendiente más viejo no sale como «Premio disponible»: sale el de una parte', async () => {
+  // hz:8095744c:D14: la tienda ya ofrece combos; «Mi cuenta» anuncia el premio más viejo, sea combo o de una parte.
+  it('un combo pendiente más viejo sale como «Premio disponible», antes que uno de una parte', async () => {
     const eva = await clienta('Eva Combo')
     const [c1, c2] = await Promise.all(
       [1, 2].map(cycle =>
@@ -199,7 +199,7 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
         }),
       ),
     )
-    await prisma.stampReward.create({
+    const combo = await prisma.stampReward.create({
       data: {
         stampCardId: c1.id,
         customerId: eva.id,
@@ -213,11 +213,11 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
         createdAt: new Date(Date.now() - 60_000),
       },
     })
-    const simple = await prisma.stampReward.create({
+    await prisma.stampReward.create({
       data: { stampCardId: c2.id, customerId: eva.id, venueId, rewardType: 'FIXED_AMOUNT', rewardValue: 30, rewardLabel: 'Café gratis' },
     })
     const r: any = await getCustomerPortal(venueId, eva.id, sinContacto)
-    expect(r.premioDisponible).toEqual({ id: simple.id, etiqueta: 'Café gratis' })
+    expect(r.premioDisponible).toEqual({ id: combo.id, etiqueta: 'Pan y café' })
   })
 
   it('paga en caja y al releer «Mi cuenta» ve su sello nuevo y el premio gastado', async () => {

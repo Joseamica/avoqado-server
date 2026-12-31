@@ -182,6 +182,7 @@ describe('D10 · la pasada del job y el botón con un negocio de Tijuana', () =>
     provider: 'FACTURAPI',
     invoiceCashSales: false,
     includeOffTerminalSalesInGlobal: false,
+    globalDelNegocio: false,
     zona: TIJUANA,
   }
   const ahora = new Date('2026-10-06T10:00:00Z')
@@ -258,6 +259,7 @@ describe('D10 · Codex r1 #1: una global guardada antes del cambio (cortada en C
     provider: 'FACTURAPI',
     invoiceCashSales: false,
     includeOffTerminalSalesInGlobal: false,
+    globalDelNegocio: false,
     zona: TIJUANA,
   }
   const ahora = new Date('2026-10-06T10:00:00Z')

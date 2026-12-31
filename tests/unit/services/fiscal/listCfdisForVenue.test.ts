@@ -324,12 +324,15 @@ describe('result shape', () => {
     const result = await listCfdisForVenue({ venueId: VENUE_ID, page: 2, pageSize: 10 })
 
     expect(result).toEqual({
+      // hz:eebc2dd4:D1, cambio A PROPÓSITO (aditivo): y `orderNumber`/`saleDate` (null: la venta no vino en la fila).
       // C1 · Tarea 11 (S6): cada fila gana `complementariaDe` (null en una individual); nada se quita.
       // C2 · T10 (C2-31), cambio A PROPÓSITO: y `estadoCancelacion` (null = nunca se pidió cancelarla).
       // C3 · T8, cambio A PROPÓSITO (aditivo): y `esExtraccion`/`facturaDelCliente`/`facturaDelClientePendiente` (una factura normal: no).
       cfdis: [
         {
           ...SAMPLE_CFDI,
+          orderNumber: null,
+          saleDate: null,
           complementariaDe: null,
           estadoCancelacion: null,
           esExtraccion: false,
@@ -697,5 +700,71 @@ describe('C3 · T8 — `esExtraccion` y `facturaDelCliente` en la lista (C3-6/C3
     const r = await pagina()
     expect(r.cfdis.map((c: any) => [c.id, c.facturaDelCliente, c.facturaDelClientePendiente])).toEqual([['e-rechazada', 'FALTA', true]])
     expect(queryRaw).toHaveBeenCalledTimes(1)
+  })
+})
+
+// hz:eebc2dd4:D1 — una cafetería cuyo contador hace la global por fuera no sabía de qué ticket era cada factura.
+describe('cada factura dice de qué ticket es, y se busca por él', () => {
+  const lista = (extra: Record<string, unknown> = {}) => listCfdisForVenue({ venueId: VENUE_ID, page: 1, pageSize: 20, ...extra })
+
+  it('trae el folio y la fecha de la venta (la hora real si se vendió sin internet), sin sacar la venta entera', async () => {
+    const createdAt = new Date('2026-06-02T01:00:00.000Z')
+    const clientCreatedAt = new Date('2026-06-01T23:00:00.000Z')
+    findMany.mockResolvedValueOnce([
+      { ...SAMPLE_CFDI, order: { orderNumber: 'ORD-0000000001234', createdAt, clientCreatedAt } },
+      { ...SAMPLE_CFDI, id: 'c2', order: { orderNumber: 'ORD-0000000001235', createdAt, clientCreatedAt: null } },
+      { ...SAMPLE_CFDI, id: 'g', isGlobal: true, orderId: null, order: null },
+    ])
+    const { cfdis } = await lista()
+    expect(cfdis.map((c: any) => [c.orderNumber, c.saleDate])).toEqual([
+      ['ORD-0000000001234', clientCreatedAt],
+      ['ORD-0000000001235', createdAt],
+      [null, null],
+    ])
+    expect(cfdis[0]).not.toHaveProperty('order')
+  })
+
+  it('busca por ticket, RFC, nombre, folio fiscal o folio de la factura, sin salirse del negocio ni perder las fechas', async () => {
+    await lista({ search: ' #001234 ', from: '2026-06-01', to: '2026-06-30' })
+    const where = findMany.mock.calls[0][0].where
+    expect(where.venueId).toBe(VENUE_ID)
+    expect(where.OR).toHaveLength(2) // el rango de fechas sigue en su lugar
+    const busqueda = where.AND.at(-1).OR
+    expect(busqueda).toContainEqual({ order: { OR: expect.arrayContaining([{ orderNumber: { endsWith: '001234' } }]) } })
+    expect(busqueda).toContainEqual({ receptorRfc: { contains: '001234', mode: 'insensitive' } })
+    expect(busqueda).toContainEqual({ receptorNombre: { contains: '001234', mode: 'insensitive' } })
+    expect(busqueda.some((c: any) => c.uuid)).toBe(false) // 6 cifras salen dentro de muchos folios fiscales
+    expect(busqueda).toContainEqual({ folio: '001234' })
+    expect(count.mock.calls[0][0].where).toEqual(where)
+  })
+
+  it('un folio fiscal pegado también encuentra su factura', async () => {
+    await lista({ search: '3f2a9c10-aaaa' })
+    expect(findMany.mock.calls[0][0].where.AND.at(-1).OR).toContainEqual({ uuid: { contains: '3f2a9c10-aaaa', mode: 'insensitive' } })
+  })
+
+  it('«F-12», «f12» y «A1-12» encuentran la factura con esa serie y ese folio', async () => {
+    for (const [search, serie] of [
+      ['F-12', 'F'],
+      ['f12', 'f'],
+      ['A1-12', 'A1'],
+    ]) {
+      findMany.mockClear()
+      await lista({ search })
+      expect(findMany.mock.calls[0][0].where.AND.at(-1).OR).toContainEqual({
+        serie: { equals: serie, mode: 'insensitive' },
+        folio: '12',
+      })
+    }
+  })
+
+  it('con el estatus «con error» no pisa su condición: las dos se cumplen', async () => {
+    await lista({ search: 'ANA', status: 'STAMP_FAILED' })
+    expect(findMany.mock.calls[0][0].where.AND).toHaveLength(2)
+  })
+
+  it('una búsqueda vacía no filtra', async () => {
+    await lista({ search: '  # ' })
+    expect(findMany.mock.calls[0][0].where.AND).toBeUndefined()
   })
 })
