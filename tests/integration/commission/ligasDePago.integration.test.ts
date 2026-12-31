@@ -242,6 +242,25 @@ describe('hz:db4e970e:D5 · la liga repartida paga a cada persona con SU nivel',
     expect(filas.map(f => f.netCommission.toFixed(2)).sort()).toEqual(['-2.00', '-4.00', '2.00', '4.00'])
   })
 
+  it('🔴 la liga y una venta suya se pagan a la vez, justo al cruzar a Oro: una de las dos ya cuenta para la otra (Opus r1)', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 90)
+    const venta = await cobro(m, await orden(m, { subtotal: 50 }), 50, { createdAt: hoy(), staffId: m.ana })
+    const fila = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana }, select: { id: true } })
+    const barrera = await barreraDeFila('StaffVenue', fila.id)
+    try {
+      const aLaVez = Promise.all([ligaPagada([m.ana, m.bea], 100), planear(venta)])
+      await barrera.esperarA(2)
+      await barrera.soltar()
+      await aLaVez
+    } finally {
+      await barrera.soltar()
+    }
+    await procesarEfectos(m)
+    const deAna = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, staffId: m.ana }, take: 10 })
+    expect(deAna.map(f => f.tierName).sort()).toEqual(['Bronce', 'Bronce', 'Oro'])
+  })
+
   it('la excepción de una persona sigue mandando sobre su nivel, y la otra cobra el suyo', async () => {
     await porNiveles()
     await prisma.commissionOverride.create({

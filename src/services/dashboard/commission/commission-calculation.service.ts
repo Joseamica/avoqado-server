@@ -1485,6 +1485,12 @@ export async function createSplitCommissionForPayment(
   const descuentos = enPartes(totalDiscountAmount)
   const impuestos = enPartes(totalTaxAmount)
 
+  // Las personas, en el mismo orden que `createCommissionForPayment`: el nivel sale de lo vendido, y dos cobros a la vez de la
+  // misma persona no pueden leer los dos el avance de antes.
+  await db.$queryRaw(
+    Prisma.sql`SELECT id FROM "StaffVenue" WHERE "venueId" = ${payment.venueId} AND "staffId" IN (${Prisma.join(orden)}) ORDER BY "staffId" FOR UPDATE`,
+  )
+
   // 1) Quién cobra y con qué tasa: las reglas de cada persona que deciden SI cobra.
   // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal; el nivel es el del periodo de esa fecha.
   const calculatedAt = options.sink ? payment.createdAt : new Date()
