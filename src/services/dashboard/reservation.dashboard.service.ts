@@ -2483,16 +2483,17 @@ export async function updateReservation(
     // Si esta reserva empieza antes que otra, su buffer también debe impedir el
     // solapamiento; comparar sólo `newEndsAt` hacía depender el resultado del
     // orden en que se creaban las dos citas.
-    const windowMoved = data.startsAt !== undefined || data.endsAt !== undefined || useLockedDuration || data.productId !== undefined
-    const newBlockedEndsAt = windowMoved
-      ? applyBufferToEndsAt(
-          newEndsAt,
-          await resolveBufferAfterMin(tx, {
-            venueId,
-            productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
-          }),
-        )
-      : undefined
+    // Mandar otra vez la misma hora no la cambia: la cita conserva la preparación con la que se hizo (hz:99f43982:D3).
+    const newBlockedEndsAt =
+      windowChanged || productIdentity.changed
+        ? applyBufferToEndsAt(
+            newEndsAt,
+            await resolveBufferAfterMin(tx, {
+              venueId,
+              productIds: reservationBookedProductIds({ productId: newProductId, productIds: newProductIds }),
+            }),
+          )
+        : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt
     const staffChanged = reservation.assignedStaffId !== newStaffId
     // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno o su preparación ya esté ocupada.
@@ -2501,7 +2502,7 @@ export async function updateReservation(
     const checkedAt = new Date()
     let overCapacity = false
 
-    if (isAppointmentReservation && staffAware && (windowChanged || staffChanged)) {
+    if (isAppointmentReservation && staffAware && (windowChanged || staffChanged || pideOtroRato)) {
       if (!newStaffId) {
         throw new ConflictError('La cita necesita un profesionista disponible para ese horario')
       }
@@ -2516,7 +2517,7 @@ export async function updateReservation(
         settings,
         excludeReservationId: reservation.id,
       })
-    } else if (newStaffId && (windowChanged || staffChanged)) {
+    } else if (newStaffId && (windowChanged || staffChanged || pideOtroRato)) {
       const membership = await validateLegacyStaffMembership(tx, venueId, newStaffId)
       await assertOrganizationStaffAvailability(tx, {
         organizationId: membership.organizationId,

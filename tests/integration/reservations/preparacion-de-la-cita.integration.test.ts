@@ -111,6 +111,28 @@ const delPersonal = (writeOrigin: 'DASHBOARD' | 'MCP', id: string, hora: string,
   )
 }
 
+const conAnticipo = async (hacer: (merchant: { id: string }) => Promise<void>) => {
+  await ajustar({ depositMode: 'deposit', depositPercentage: 50 })
+  const { id: providerId } = await prisma.paymentProvider.upsert({
+    where: { code: 'STRIPE_CONNECT' },
+    create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+    update: {},
+  })
+  const comercio = await prisma.ecommerceMerchant.create({
+    data: {
+      ...{ venueId: venueId!, businessName: slug, contactEmail: `${slug}@example.test`, publicKey: `pk_test_${slug}` },
+      ...{ secretKeyHash: `hash-${slug}`, providerId, providerCredentials: {}, chargesEnabled: true },
+    },
+  })
+  try {
+    await hacer(comercio)
+  } finally {
+    await prisma.reservationCheckout.deleteMany({ where: { venueId } })
+    await ajustar({ depositMode: 'none', depositPercentage: null })
+    await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
+  }
+}
+
 beforeAll(async () => {
   const org = await prisma.organization.create({ data: { name: slug, phone: '5550000000', email: `${slug}@test.mx` } })
   orgId = org.id
@@ -284,28 +306,6 @@ describe('cambiar de hora desde su liga', () => {
 })
 
 describe('la cita con anticipo en línea', () => {
-  const conAnticipo = async (hacer: (merchant: { id: string }) => Promise<void>) => {
-    await ajustar({ depositMode: 'deposit', depositPercentage: 50 })
-    const { id: providerId } = await prisma.paymentProvider.upsert({
-      where: { code: 'STRIPE_CONNECT' },
-      create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
-      update: {},
-    })
-    const comercio = await prisma.ecommerceMerchant.create({
-      data: {
-        ...{ venueId: venueId!, businessName: slug, contactEmail: `${slug}@example.test`, publicKey: `pk_test_${slug}` },
-        ...{ secretKeyHash: `hash-${slug}`, providerId, providerCredentials: {}, chargesEnabled: true },
-      },
-    })
-    try {
-      await hacer(comercio)
-    } finally {
-      await prisma.reservationCheckout.deleteMany({ where: { venueId } })
-      await ajustar({ depositMode: 'none', depositPercentage: null })
-      await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
-    }
-  }
-
   it('su apartado ya trae la preparación: no se cuenta dos veces', async () => {
     const id = await servicio(15)
     await conAnticipo(async () => {
@@ -449,8 +449,12 @@ describe('agenda por profesionista', () => {
   })
 
   describe('hz:99f43982:D3 · contra una clase o un evento del calendario a las 11:00', () => {
-    const aLas11 = () => ({ startsAt: new Date(rato('11:00').startsAt), endsAt: new Date(rato('11:00').endsAt) })
-    const evento = async (deQuien: { staffId: string } | { venueId: string }) => {
+    // Con agenda por profesionista y sin ella: a la persona se le respeta igual.
+    const AGENDAS = [
+      { capacityMode: 'per_staff', showStaffPicker: true },
+      { capacityMode: 'pacing', showStaffPicker: false },
+    ]
+    const evento = async (deQuien: { staffId: string } | { venueId: string }, hora = '11:00') => {
       const conexion = await prisma.googleCalendarConnection.create({
         data: {
           ...('staffId' in deQuien
@@ -461,14 +465,16 @@ describe('agenda por profesionista', () => {
         },
       })
       await prisma.externalBusyBlock.create({
-        data: { googleConnectionId: conexion.id, ...deQuien, externalCalendarId: 'c', externalEventId: `${RUN}-${n}`, ...aLas11() },
+        data: { googleConnectionId: conexion.id, ...deQuien, externalCalendarId: 'c', externalEventId: `${RUN}-${n}`, ...enPunto(hora) },
       })
     }
     const clase = async (assignedStaffId: string) => {
       const { id: productId } = await prisma.product.create({
         data: { venueId: venueId!, categoryId, name: `C${++n}`, sku: `C-${n}-${RUN}`, price: 100, type: 'CLASS', maxParticipants: 5 },
       })
-      await prisma.classSession.create({ data: { venueId: venueId!, productId, ...aLas11(), duration: 60, capacity: 5, assignedStaffId } })
+      await prisma.classSession.create({
+        data: { venueId: venueId!, productId, ...enPunto('11:00'), duration: 60, capacity: 5, assignedStaffId },
+      })
     }
     const OCUPADA_A_LAS_11: [string, (staffId: string) => Promise<unknown>][] = [
       ['su clase', clase],
@@ -484,6 +490,8 @@ describe('agenda por profesionista', () => {
       const { startsAt, endsAt } = rato(hora)
       return { startsAt: new Date(startsAt), endsAt: new Date(endsAt) }
     }
+    const editar = (reservaId: string, cambio: object) =>
+      estado(updateReservation(venueId!, reservaId, cambio, { writeOrigin: 'DASHBOARD' }, 'RECEPCION'))
     beforeAll(() => ajustar({ pacingMaxPerSlot: null }))
     afterEach(async () => {
       await prisma.classSession.deleteMany({ where: { venueId } })
@@ -495,13 +503,9 @@ describe('agenda por profesionista', () => {
       const id = await servicio(15)
       const staffId = await alta(id)
       await ocupar(staffId)
-      // Con agenda por profesionista y sin ella: a la persona se le respeta igual.
-      for (const capacityMode of ['per_staff', 'pacing']) {
-        await ajustar({ capacityMode })
-        expect([capacityMode, await estado(delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId }))]).toEqual([
-          capacityMode,
-          409,
-        ])
+      for (const agenda of AGENDAS) {
+        await ajustar(agenda)
+        expect([agenda, await estado(delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId }))]).toEqual([agenda, 409])
         const cabe = await delPersonal('DASHBOARD', id, '09:45', { assignedStaffId: staffId })
         await prisma.reservation.delete({ where: { id: cabe.id } })
       }
@@ -513,12 +517,10 @@ describe('agenda por profesionista', () => {
       const suya = await delPersonal('DASHBOARD', id, '16:00', { assignedStaffId: staffId })
       const ajena = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: otra })
       await ocupar(staffId)
-      const editar = (reservaId: string, cambio: object) =>
-        estado(updateReservation(venueId!, reservaId, cambio, { writeOrigin: 'DASHBOARD' }, 'RECEPCION'))
-      for (const capacityMode of ['per_staff', 'pacing']) {
-        await ajustar({ capacityMode })
-        expect([capacityMode, await editar(suya.id, enPunto('10:00'))]).toEqual([capacityMode, 409])
-        expect([capacityMode, await editar(ajena.id, { assignedStaffId: staffId })]).toEqual([capacityMode, 409])
+      for (const agenda of AGENDAS) {
+        await ajustar(agenda)
+        expect([agenda, await editar(suya.id, enPunto('10:00'))]).toEqual([agenda, 409])
+        expect([agenda, await editar(ajena.id, { assignedStaffId: staffId })]).toEqual([agenda, 409])
       }
       expect(await editar(suya.id, enPunto('09:45'))).toBe('entra')
     })
@@ -555,9 +557,40 @@ describe('agenda por profesionista', () => {
       const { startsAt, endsAt } = enPunto('10:00')
       const menos10 = { startsAt, endsAt: new Date(endsAt.getTime() - 10 * 60_000) }
       for (const cambio of [{ internalNotes: 'Trae a su hija' }, { startsAt, endsAt, internalNotes: 'Trae a su hijo' }, menos10]) {
-        expect(await estado(updateReservation(venueId!, cita.id, cambio, { writeOrigin: 'DASHBOARD' }, 'RECEPCION'))).toBe('entra')
+        expect(await editar(cita.id, cambio)).toBe('entra')
       }
       expect(await agenda()).toEqual(['10:00 10:50 11:05'])
+    })
+
+    it('🔴 ni corregir la nota si después el DUEÑO le subió la preparación al servicio: la cita conserva la suya', async () => {
+      const id = await servicio(15)
+      const staffId = await alta(id)
+      const cita = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId })
+      await prisma.product.update({ where: { id }, data: { bufferAfterMin: 30 } })
+      await evento({ staffId }, '11:15')
+      expect(await editar(cita.id, { ...enPunto('10:00'), internalNotes: 'Trae a su hija' })).toBe('entra')
+      expect(await agenda()).toEqual(['10:00 11:00 11:15'])
+    })
+
+    it.each(OCUPADA_A_LAS_11)('🔴 con %s, tampoco cabe cambiarle sólo el servicio por uno con preparación', async (_que, ocupar) => {
+      const [sin, con, otroSin] = [await servicio(0), await servicio(15), await servicio(0)]
+      const staffId = await alta(sin)
+      await ajustar(AGENDAS[1])
+      const cita = await delPersonal('DASHBOARD', sin, '10:00', { assignedStaffId: staffId })
+      await ocupar(staffId)
+      expect(await editar(cita.id, { productId: con })).toBe(409)
+      expect(await editar(cita.id, { productId: otroSin })).toBe('entra')
+      expect(await agenda()).toEqual(['10:00 11:00 11:00'])
+    })
+
+    it('🔴 el reparto automático tampoco elige a quien tiene las 11:00 apartadas por una clienta que está pagando', async () => {
+      const id = await servicio(15)
+      const [ocupada, libre] = [await alta(id), await alta(id)]
+      await conAnticipo(async () => {
+        const pagando = await reservar([id], '11:00', 60, { staffId: ocupada, aPagarHoyEsperado: 50, aPagarEnLaCitaEsperado: 50 })
+        expect(pagando.body.checkoutUrl).toBe('https://pagar.example.test')
+        expect((await delPersonal('DASHBOARD', id, '10:00')).assignedStaffId).toBe(libre)
+      })
     })
   })
 })

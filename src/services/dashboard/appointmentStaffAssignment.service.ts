@@ -2,6 +2,7 @@ import { Prisma, type ReservationStatus } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
+import { deUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
 import { PIDE_PROFESIONISTA } from './productStaff.service'
@@ -900,7 +901,8 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
       where: {
         OR: candidateConflictOr(candidates, venuesByStaff, 'staffId'),
         ...overlap,
-        startsAt: { lt: args.endsAt },
+        // El de pago cuenta también contra la preparación: `choqueConApartadoDePago` la rechazaría al guardar.
+        AND: { OR: [{ startsAt: { lt: args.endsAt } }, deUnaCitaPorPagar] },
         expiresAt: { gt: args.checkedAt },
         ...(args.excludeHoldId && { id: { not: args.excludeHoldId } }),
       },
