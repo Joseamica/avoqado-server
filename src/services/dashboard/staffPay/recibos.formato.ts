@@ -81,8 +81,9 @@ export function conceptoDe(r: FilaRecibo): string {
   if (r.tipo === 'COMISION') {
     const cabeza = r.motivo === 'ANULACION' ? 'Anulación · comisión' : r.motivo === 'DEVOLUCION' ? 'Devolución · comisión' : 'Comisión'
     const venta = r.motivo === 'VENTA' && r.base !== null
-    // Final-fix G6: «base $1.00 → mínimo $5.00»: el 3 % de la base no da el monto porque el esquema lo subió o lo bajó.
-    const limite = venta && r.limite ? ` → ${r.limite === 'MINIMO' ? 'mínimo' : 'tope'} ${pesos.format(Number(r.monto))}` : ''
+    // Final-fix G6: «base $1.00 → $5.00 por el mínimo»: el 3 % de la base no da el monto porque el esquema lo subió o lo bajó. El monto
+    // es el de esta persona: en una liga de varias, su parte del mínimo (hz:523de63d:D1).
+    const limite = venta && r.limite ? ` → ${pesos.format(Number(r.monto))} por el ${r.limite === 'MINIMO' ? 'mínimo' : 'tope'}` : ''
     const base = venta ? `base ${pesos.format(Number(r.base))}${limite}` : null
     const quien = [cabeza, esquemaSinPrefijo(r.esquema), tasaDe(r)].filter(Boolean).join(' ')
     return [quien, ventaDe(r), base].filter(Boolean).join(' · ')

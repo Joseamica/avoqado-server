@@ -122,6 +122,8 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { PERMISOS_PARA_VENTAS_DE_HOY } from '../services/dashboard/ventasDeHoy.service'
+import * as generalStatsController from '../controllers/dashboard/generalStats.dashboard.controller'
 import { altaSinCosto, edicionSinCosto, ordenEnviadaConCostos } from '../middlewares/costoQueNoSeVe.middleware'
 import { exigirVerCostos } from '../middlewares/ocultarCostos.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
@@ -3903,6 +3905,17 @@ router.get(
   authenticateTokenMiddleware,
   checkPermission('reports:read'),
   reportsMobileController.salesSummary,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/ventas-de-hoy
+ * Lo cobrado hoy, sin fechas: el día lo pone el servidor (hz:e255fb63:D1, fase 6).
+ */
+router.get(
+  '/venues/:venueId/ventas-de-hoy',
+  authenticateTokenMiddleware,
+  checkAnyPermission(PERMISOS_PARA_VENTAS_DE_HOY),
+  generalStatsController.getVentasDeHoy,
 )
 
 /**

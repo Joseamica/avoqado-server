@@ -29,7 +29,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "348fdcba35f2f392ed67327d69f6263c20c035d99111df199deb65845b0378aa",
+      "sha256": "9a013a87a250683aa5546790f86864860b7d0f5d5390a59828c75c7dffa3a65b",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -515,6 +515,14 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "android/mesas/notas-y-alergias-de-la-mesa": {
+      "sha256": "fde953d14e87d37fa8a51f49c47457db0fe539b0d262e7a518b6c9b889c3c277",
+      "requiredPermissions": [
+        "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "android/mesas/pagar-mesa-con-varias-formas": {
       "sha256": "a5ea683513bd9c7f09552a13b8e511ae5bbb9632e62e232b03d91aa076960c9a",
       "requiredPermissions": [
@@ -647,7 +655,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "b5ac731022fb4848af5901279b070df1e03b6bd2419e495370d124f319ca658d",
+      "sha256": "9c6f2071d59e9dc6960184dc98d49e7b7da191e06d788e321f31c544d715be2f",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -669,7 +677,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "c44247ceacf48891eae4d9eff48099da8881d77dff332862fe0949c2549bcc48",
+      "sha256": "5d92b91272f40fc6c897630be73e5bc014ce406fd4ee7ad4de37dbdba7f9870a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1102,7 +1110,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "1704981b4fdddb6aed54345fb6a36c53186de25d292932af777eedbb9b848a39",
+      "sha256": "3f772026134b0c7ceb7679e80ff0158002db485d098073b4e9aac01bb0c04860",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"
@@ -1634,7 +1642,7 @@
       ]
     },
     "dashboard/reembolsos/le-cobraron-doble": {
-      "sha256": "e561b43569d1958afda16733506eba7e2d0e8693662695496b15af660a089c1d",
+      "sha256": "f2e657ffedb12e47a078edf632ed99b4da1e4d4d11d514211994b95a53163364",
       "requiredPermissions": [
         "payments:read",
         "orders:read",
@@ -2440,7 +2448,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "6cc7f0bd8f2764e04c52e6f68468bdfb5400b86a662b4065362b7bd8cfbc24d4",
+      "sha256": "797b67f5d7ca4a5ab4c891134a06735d074c60b25e0f264d83786f6ad8bee4c5",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2938,6 +2946,14 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "windows/mesas/notas-y-alergias-de-la-mesa": {
+      "sha256": "a22ac0961320d5ba4cb68ef64b8ba7af95d68e6fabe72fee1399129eb3272d37",
+      "requiredPermissions": [
+        "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "windows/mesas/pagar-mesa-con-varias-formas": {
       "sha256": "49a7fd6c9a4c9ad56ce62d2ee50247d9a0ffbb16bd3cbf1f4d7834a1d17477b7",
       "requiredPermissions": [
@@ -3080,7 +3096,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "32503ca1d20e08a89bccf4cb2d74818a13a76f68f75c75869e1cea2057f5e1ef",
+      "sha256": "19778c62ab7782c1b586f38278fe1546d4d12e7107ec5e28eee454cc00e5b09c",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -3102,7 +3118,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "f963ad7d97affea5241aa997773292a99fde542a9fb32b5b2a2dff17b1602dbe",
+      "sha256": "2e134c3df5f73e9094d19d8077036ebf13ef9bcb1b50d17c4f5eae9c3a380981",
       "requiredPermissions": [
         "reservations:update"
       ],

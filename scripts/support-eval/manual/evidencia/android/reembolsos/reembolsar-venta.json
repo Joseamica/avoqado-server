@@ -334,6 +334,11 @@
       "ruta": "Problema: Terminal o caja anterior: «Ojo: la terminal no confirmó el importe»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
       "linea": 214
+    },
+    {
+      "ruta": "Problema: en la terminal, una parte no regresa productos al inventario; toda la venta sí, sola",
+      "archivo": "avoqado-server/src/services/tpv/refund.tpv.service.ts",
+      "linea": 1638
     }
   ],
   "aparato": {

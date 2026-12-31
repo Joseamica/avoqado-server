@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 90510562962c883f994c07f13b4536f281499e29
+sourceRef: e527fb6a01448bba5f936a8ea81053558463d8a5
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -50,6 +50,10 @@ keywords:
   - la cita salió con descuento
   - la cita no trae el descuento del día
   - quitar el descuento de la cita
+  - la atendió otra persona
+  - cambiar quién atendió la cita
+  - la comisión de la cita salió a otra persona
+  - no me sale cambiar quién atendió
   - deshacer llegada
   - marqué la llegada por error
   - le di check-in a otra clienta
@@ -95,6 +99,9 @@ keywords:
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
 - Si al deshacerla sale «Esta reserva ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la clienta sí vino: entonces la llegada está bien. Si ese cobro también fue un error, reembólsalo y vuelve a tocar *Deshacer llegada*. Si sale «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo a esa cuenta: ábrela en *Más*, *Cuentas*, para ver qué trae; si fue algo agregado por error, *Cancelar producto* lo quita y ya se puede deshacer. Si sale «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», no canceles ni reembolses esa cuenta para poder deshacerla: ahí puede haber cosas de otra persona. La cita se queda *Llegó* y se puede completar. En los tres casos no cambió nada.
 - Si la llegada la marcó otra persona (o la clienta en el kiosco) y su cuenta sigue sin cobrar, sale el teclado para que un gerente ponga su código. Si nadie lo pone, sale «Esta llegada la marcó otra persona y su cuenta sigue sin cobrar: para deshacerla hace falta un gerente.» y no cambia nada.
+- Si la atendió otra persona (desde la versión 2.25.88): ya que dice *Llegó*, y antes de cobrarle, abre la cita, toca *Cambiar quién atendió* debajo de *Personal* y toca a quien de verdad atendió. Sale «Listo: … atendió a …»: su cuenta también pasa a esa persona y, si el negocio paga comisión a quien atiende, al cobrarla será suya. La hora y el precio no cambian; la comisión de lo que ya pagó (por ejemplo, un anticipo) se queda como estaba. En una versión anterior no sale el botón: actualiza la app o cámbialo en el panel.
+- Si en lugar de *Cambiar quién atendió* dice «La cuenta … ya se cerró: quién atendió ya no se cambia.», ya se cobró: la cita se queda así y la diferencia de comisión la arregla quien paga al personal, con un ajuste. Si dice «La cuenta se separó o se juntó con la …», tampoco se cambia. Si no sale ni el botón ni un motivo, no tienes permiso de editar reservaciones, la cita todavía no llega o es una clase: en una clase se cambia a quien la da, en el panel.
+- Si al cambiarla sale «Alguien más la acaba de cambiar. Revisa cómo quedó y vuelve a intentarlo.», la cita ya enseña a quien quedó. Si sale «Esa persona ya tiene otra a esa hora: …», toca *Completar* en la que estás viendo (si ya terminó) y vuelve a cambiarla: ya completada, se deja.
 - La comanda de la llegada sale una sola vez, al tocar *Marcar llegada* con la cita abierta. Si no salió (la impresora estaba apagada o sin papel, o cerraste la cita antes de que terminara de guardar), no se vuelve a imprimir desde la cita: avísale a quien la va a atender.
 - Si la clienta pagó en línea al reservar, al tocar *Marcar llegada* su cuenta se abre con ese pago ya puesto («Pagado en línea»): cobra sólo lo que falta. En *Más*, *Cuentas*, la cuenta dice «Pagado en línea» debajo del total (una versión anterior no lo dice), y el botón *Cobrar* trae sólo lo que falta; si ya está todo pagado, no hay botón. Ese pago no lo cobró nadie en la caja ni entra a tu caja; en *Ventas* (si tu puesto tiene «Ventas») sale como «Pagado en línea» (en una versión anterior, «Otro»). Si lo pagado es más que la cuenta, la cuenta sólo toma lo que cubre: no devuelvas la diferencia por tu cuenta, pide que lo revise una persona del equipo de Avoqado.
 - Si dejó su anticipo en la caja (desde la versión 2.25.88), su cuenta dice «Anticipo en efectivo» o «Anticipo por transferencia» en lugar de «Pagado en línea»: cobra sólo lo que falta. Ése sí se devuelve en la caja, desde su cita, con *Devolver $…*.
@@ -123,6 +130,7 @@ keywords:
 
 - Desde la versión 2.25.76, confirmar, registrar la llegada (*Marcar llegada*), completar y marcar *No se presentó* necesitan internet: sin conexión sale, por ejemplo, «Sin conexión: para marcar la llegada necesitas internet. Inténtalo cuando regrese.» (o «… para confirmarla…», «… para completarla…», «… para marcar «No se presentó»…»). La cita no cambia y no se guarda nada en la computadora: hazlo otra vez cuando vuelva el internet.
 - *Deshacer llegada* también necesita internet: sin conexión sale apagado, con «Sin conexión: para deshacer la llegada necesitas internet. Inténtalo cuando regrese.». Si la conexión falla a media espera y la cita sigue *Llegó*, tócalo otra vez: no se deshace dos veces. Si sale «Esa llegada ya se deshizo. La de ahora es otra, más nueva: revísala.», alguien ya la volvió a registrar: mira la hora antes de tocar algo. Si al tocar *Marcar llegada* sale «Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.», tócalo otra vez sólo si ya está ahí.
+- *Cambiar quién atendió* también necesita internet: sin conexión sale apagado, con «Sin conexión: para cambiar quién atendió necesitas internet. Inténtalo cuando regrese.».
 - Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa cómo quedó.» y la cita como está en ese momento; al marcar la llegada agrega «Si ya dice «Llegó», puede que su comanda no haya salido: confírmalo con quien la atiende.». Si la cita ya dice *Llegó*, la llegada sí quedó. Si no cambió, cuando vuelva el internet toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces y la comanda sale una sola vez.
 - Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra computadora, una tablet, el kiosco o tu toque anterior): no sale otra comanda.

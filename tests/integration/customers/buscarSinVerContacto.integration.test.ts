@@ -19,7 +19,9 @@ import { LIMITE_DE_COINCIDENCIAS, sinCallarLoQueFalta } from '@/services/shared/
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
 import { conContactoDeLaFicha, contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 
-const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
+// Sin cifras: la hora y el azar con números (p. ej. «999») caían en las búsquedas por pedazos de teléfono de abajo.
+const sinCifras = (t: string) => t.replace(/\d/g, d => 'ghijklmnop'[+d])
+const RUN = sinCifras(`${Date.now()}${Math.random().toString(36).slice(2, 6)}`)
 let orgId: string | undefined
 let venueId: string
 let otro: string
@@ -50,7 +52,7 @@ beforeAll(async () => {
   await ficha('deOtro', { firstName: 'Ana' }, otro)
 
   const venta = (data: Partial<Prisma.OrderUncheckedCreateInput>) =>
-    prisma.order.create({ data: { venueId, orderNumber: `V-${RUN}-${Math.random().toString(36).slice(2, 8)}`, subtotal: 77, taxAmount: 0, total: 77, ...data } }) // prettier-ignore
+    prisma.order.create({ data: { venueId, orderNumber: `V-${RUN}-${sinCifras(Math.random().toString(36).slice(2, 8))}`, subtotal: 77, taxAmount: 0, total: 77, ...data } }) // prettier-ignore
   id.venta = (await venta({ status: 'COMPLETED', paymentStatus: 'PAID', orderCustomers: { create: { customerId: id.dany } } })).id
   const debe = { status: 'CONFIRMED', paymentStatus: 'PENDING', remainingBalance: 77 } as const
   id.cuenta = (await venta({ ...debe, orderCustomers: { create: { customerId: id.dany } } })).id

@@ -11,7 +11,7 @@ featureCode: COMMISSIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 3ebd618d2b19e36c3be6d8b20fe93e6add5f9d42
+sourceRef: cf61117c8ea306e97a8aee5e48dce87e42fb5a6c
 keywords:
   - como le pongo comision a las muchachas por cada servicio
   - comisión por servicio
@@ -26,6 +26,8 @@ keywords:
   - comisión del 40 por ciento
   - comisión diferente para cada quien
   - nueva comisión
+  - misma comisión para todas mis sucursales
+  - no me deja cambiar la comisión del negocio
 ---
 
 ## Antes de empezar
@@ -65,3 +67,4 @@ En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sa
 - ¿Sale «No se creó el esquema: no se guardó nada»? Lee abajo la razón, corrígela y vuelve a tocar *Crear Configuración*.
 - ¿A alguien no le sale comisión? Revisa a nombre de quién quedó la venta: con *Quien atendió*, si nadie quedó como quien atendió, va para quien la capturó o la cobró.
 - ¿Ya no te deja cambiar la tasa? Cuando ya calculó comisiones queda bloqueada: usa *Duplicar con cambios*.
+- ¿Dice «Es de todo el negocio: la usan las sucursales que no tienen una comisión propia.»? Lo que cambies ahí cambia en todas ellas, y sólo la cambia el dueño o quien administra la organización. Para que una sucursal pague distinto, créale la suya.
