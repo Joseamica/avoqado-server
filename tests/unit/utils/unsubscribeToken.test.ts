@@ -13,6 +13,11 @@ describe('unsubscribeToken', () => {
     expect(verifyUnsubscribeToken(signUnsubscribeToken(d))).toEqual(d)
   })
 
+  it('acepta la categoría SALES (el resumen diario de ventas)', () => {
+    const d = { ...DATA, category: 'SALES' as const }
+    expect(verifyUnsubscribeToken(signUnsubscribeToken(d))).toEqual(d)
+  })
+
   it('round-trips a signed token back to the same data', () => {
     const token = signUnsubscribeToken(DATA)
     expect(verifyUnsubscribeToken(token)).toEqual(DATA)
