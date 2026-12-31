@@ -225,7 +225,7 @@ describe('citas', () => {
 
 describe('clases', () => {
   const enLista = async (fecha: string, ruta: string) =>
-    (await publico('get', `/availability?${ruta.replaceAll('FECHA', fecha)}`)).body.slots.map((s: any) => s.classSessionId)
+    (await publico('get', `/availability?${ruta.replace(/FECHA/g, fecha)}`)).body.slots.map((s: any) => s.classSessionId)
   const LISTAS = [`dateFrom=FECHA&dateTo=FECHA&type=class`, `date=FECHA&type=class`, `date=FECHA&type=class&productId=PRODUCTO`]
   const listas = (fecha: string) => Promise.all(LISTAS.map(l => enLista(fecha, l.replace('PRODUCTO', yoga))))
 
