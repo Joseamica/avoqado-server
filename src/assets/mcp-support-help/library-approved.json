@@ -2088,7 +2088,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "6cf62740c18cf436e63ab7bc6b4edf70550bec087d47f238e5021962c76a880b",
+      "sha256": "d4118b8ca43f3c9db40ef570639112c5f8164c930b5deaab015fafcddfe4dee3",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
@@ -2104,7 +2104,7 @@
       "requiredPermissions": []
     },
     "tpv/ayuda/sin-internet-en-la-terminal": {
-      "sha256": "69651a9eac5aedb3044fe55c9909f689fd124fd1120a192689090e86271b2e2b",
+      "sha256": "86a463ddae543f72056cea9ffde41a57442a0008e24d39eb39c6a3a6e16b5205",
       "requiredPermissions": []
     },
     "tpv/ayuda/ver-version-de-la-app": {
@@ -2112,7 +2112,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "e496e9b4ee7273b2c59842d0e58fb8f1178b96bce5594c6d3110883ca5acf3cc",
+      "sha256": "b2c81014a3dca54cf5d34eae341bd58e649d276031a9c4e36199e8f85462ff66",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -2404,11 +2404,11 @@
       ]
     },
     "tpv/sesion/entrar-y-cambiar-usuario": {
-      "sha256": "b3d96aaa42a27257cd7a767ede32f17cdb8c65610dfd942ba6b8dc7ba37049b3",
+      "sha256": "01230285d44479e7e86b2578eb0e1f7dd303cada1887a0ca5a800084b50e049f",
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
-      "sha256": "8ac0b351af9df43a828bb4c29674ef96f4d493515889b26badc560ee7c0b76eb",
+      "sha256": "69865807fd6dac6485a8452874706111ef0dfaf6369ab22abf230b1f02feb32b",
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {

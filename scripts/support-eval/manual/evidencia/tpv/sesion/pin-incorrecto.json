@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/sesion/pin-incorrecto",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 115,
+      "linea": 116,
       "cita": "text = \"Ingresa tu PIN\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 184,
+      "linea": 185,
       "cita": "text = \"Ir\","
     },
     {
@@ -58,17 +58,22 @@
     {
       "ruta": "Si aparece «Pin Incorrecto»: la terminal enseña el mensaje del servidor",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 188
+      "linea": 297
     },
     {
       "ruta": "Si aparece «Pin Incorrecto»: la pantalla del PIN lo pinta tal cual",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginViewModel.kt",
-      "linea": 121
+      "linea": 124
     },
     {
       "ruta": "«Esta terminal está inactiva…»: el servidor no deja entrar hasta que una persona la active",
       "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
       "linea": 21
+    },
+    {
+      "ruta": "Problema: «Sin internet sólo entra quien ya entró antes…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
+      "linea": 88
     }
   ],
   "aparato": {
