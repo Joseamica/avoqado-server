@@ -3869,11 +3869,21 @@ class OrganizationDashboardService {
 
   // Borra la fila entera, `settings` (los defaults de TPV) incluido. Asiento con autor, org y sucursal; sin asiento si no
   // había nada que borrar.
+  // 🔴 La ubicación de los promotores es lo único que guardar baja FÍSICAMENTE a cada sucursal, así que restaurar la regresa
+  // ahí a los valores de fábrica del schema, en la misma transacción: sin esto el panel la enseñaba apagada y se seguía
+  // registrando (hz:c2377907:D1). La excepción por terminal (`configOverrides`) no se toca, igual que al guardar.
   async deleteOrgAttendanceConfig(orgId: string, performedBy?: string, venueId?: string) {
-    const borrado = await prisma.organizationAttendanceConfig.deleteMany({
-      where: { organizationId: orgId },
-    })
-    if (!borrado?.count) return
+    const [borrado, sucursales] = await prisma.$transaction([
+      prisma.organizationAttendanceConfig.deleteMany({ where: { organizationId: orgId } }),
+      prisma.venueSettings.updateMany({
+        where: {
+          venue: { organizationId: orgId },
+          OR: [{ trackPromoterLocation: true }, { promoterLocationStartHour: { not: 11 } }, { promoterLocationEndHour: { not: 18 } }],
+        },
+        data: { trackPromoterLocation: false, promoterLocationStartHour: 11, promoterLocationEndHour: 18 },
+      }),
+    ])
+    if (!borrado.count && !sucursales.count) return
 
     void logAction({
       staffId: performedBy ?? null,
@@ -3882,7 +3892,7 @@ class OrganizationDashboardService {
       action: 'ORG_ATTENDANCE_CONFIG_DELETED',
       entity: 'OrganizationAttendanceConfig',
       entityId: orgId,
-      data: { deleted: borrado.count },
+      data: { deleted: borrado.count, sucursalesRestablecidas: sucursales.count },
     })
   }
 
