@@ -1,0 +1,26 @@
+{
+  "rebaja": [
+    [{ "value": 20 }, 5000, 1, null, 1000],
+    [{ "value": 12.5 }, 3333, 1, null, 417],
+    [{ "montoCents": 1000 }, 15000, 3, null, 3000],
+    [{ "montoCents": 1000 }, 800, 1, null, 800],
+    [{ "montoCents": 1000 }, 1300, 1, null, 1000],
+    [{ "montoCents": 1000 }, 2400, 3, null, 2400],
+    [{ "montoCents": 1000 }, 9000, 1, 500, 500],
+    [{ "montoCents": 1000 }, 27000, 1, 1500, 1500],
+    [{ "montoCents": 100 }, 2610, 1, 145, 15],
+    [{ "montoCents": 100 }, 18, 1, 1, 0],
+    [{ "montoCents": 1000 }, 0, 1, null, 0],
+    [{ "montoCents": 100000 }, 3750000, 1, 25000, 2500000]
+  ],
+  "gana": [
+    [5000, [{ "id": "b", "priority": 0, "value": 20 }, { "id": "a", "priority": 0, "montoCents": 1000 }], "a"],
+    [5000, [{ "id": "a", "priority": 0, "value": 20 }, { "id": "b", "priority": 0, "montoCents": 2000 }], "b"],
+    [20000, [{ "id": "a", "priority": 0, "montoCents": 2000 }, { "id": "b", "priority": 0, "value": 20 }], "b"],
+    [800, [{ "id": "a", "priority": 0, "value": 99 }, { "id": "b", "priority": 0, "montoCents": 5000 }], "b"],
+    [5000, [{ "id": "a", "priority": 0, "value": 50 }, { "id": "b", "priority": 1, "value": 5 }], "b"],
+    [5000, [{ "id": "a", "priority": 0, "value": 10 }, { "id": "b", "priority": 0, "value": 12.5 }], "b"],
+    [0, [{ "id": "a", "priority": 0, "value": 10 }, { "id": "b", "priority": 0, "value": 20 }], "b"],
+    [0, [{ "id": "a", "priority": 0, "value": 99 }, { "id": "b", "priority": 0, "montoCents": 5000 }], "b"]
+  ]
+}

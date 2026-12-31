@@ -137,12 +137,25 @@ it('baja sólo lo que puede ir solo: ni vencidos, ni apagados, ni de otro negoci
   await guardar({ name: 'apagado', active: false })
   await guardar({ name: 'sin marcar', autoApplyInPos: false })
   await guardar({ name: 'de otro negocio', venueId: otroVenueId })
-  await guardar({ name: 'de monto fijo', type: 'FIXED_AMOUNT' })
+  await guardar({ name: 'de monto', type: 'FIXED_AMOUNT' }) // sembrado: la puerta para prenderlo sigue cerrada (hz:2eb4740a:D14)
+  await guardar({ name: 'monto de $0', type: 'FIXED_AMOUNT', value: 0 })
+  await guardar({ name: 'cortesía', type: 'COMP', value: 100 })
   await guardar({ name: 'de toda la cuenta', scope: 'ORDER' })
+  await guardar({ name: 'monto de toda la cuenta', type: 'FIXED_AMOUNT', scope: 'ORDER' })
   const conCupon = await guardar({ name: 'con cupón' })
   await prisma.couponCode.create({ data: { discountId: conCupon.id, code: suffix.toUpperCase() } })
 
-  expect((await nombres()).sort()).toEqual(['futuro', 'vigente'])
+  expect((await nombres()).sort()).toEqual(['de monto', 'futuro', 'vigente'])
+})
+
+it('🔴 hz:2eb4740a:D14 · un monto baja a la caja y a la terminal con `montoCents`, sin la llave `value`, y su firma lo prueba', async () => {
+  const { id } = await guardar({ type: 'FIXED_AMOUNT', value: '1.005', targetItemIds: [productoId] })
+  for (const app of ['m', 't']) {
+    const [regla] = (await pedir('products', undefined, app).expect(200)).body.automaticos
+    expect(regla).toMatchObject({ id, montoCents: 101, scope: 'ITEM', productIds: [productoId] })
+    expect(regla).not.toHaveProperty('value')
+    expect(leerFirmaDeReglaDeCaja(regla.firma, venueId)).toMatchObject({ id, montoCents: 101 })
+  }
 })
 
 it('en orden: primero la prioridad y, si empatan, el % mayor', async () => {

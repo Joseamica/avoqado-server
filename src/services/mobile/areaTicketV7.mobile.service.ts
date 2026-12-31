@@ -72,6 +72,7 @@ import {
   desligarBorradosEnTx,
   idsDeAutomaticos,
 } from '../shared/decidirAutomatico'
+import { tipoYValor } from '../shared/descuentoSoloEnLaCaja'
 import { buildItemDiscountRow, calculateDiscountCents, filaDeAjustesDePrecio } from '../shared/discount.service'
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
 import { agruparPorMotivo, motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
@@ -2276,7 +2277,7 @@ async function crearEspejosDeLosVales(
  * con su permiso propio (D4, igual que `crearEspejosDelVale`). Rebaja $0 ⇒ sin fila.
  *
  * hz:3d4be3d8:D3: los que la caja rebajó sola (`automaticos`) van aparte de los elegidos a mano, aunque sea el mismo descuento: una fila por
- * descuento, nombre y % de la regla que vio el cliente, sin autor ni motivo.
+ * descuento, nombre y rebaja (% o monto) de la regla que vio el cliente, sin autor ni motivo.
  *
  * hz:afea9bc6:D2: el precio rebajado a mano va en su propia fila «Ajuste de precio» (una por motivo, con quien la aprobó), como en
  * Mostrador; la del catálogo sólo explica lo suyo.
@@ -2299,10 +2300,11 @@ async function crearEspejosDeLosSueltos(
   const ajusteDe = new Map(p.ajustes.map(a => [a.itemId, a.pesos]))
   for (const { itemId, decision, pesos } of p.automaticos) {
     if (!decision.entra) continue
-    const { discountId, name, value } = decision
-    const llave = JSON.stringify(['AUTOMATICO', discountId, name, value])
+    const { discountId, name } = decision
+    const { type, value } = tipoYValor(decision.rebaja)
+    const llave = JSON.stringify(['AUTOMATICO', discountId, type, name, value])
     const grupo: FilaDeLaVenta = grupos.get(llave) ?? {
-      discount: { id: discountId, type: 'PERCENTAGE', name, value },
+      discount: { id: discountId, type, name, value },
       appliedById: null,
       motivo: {},
       automatico: true,

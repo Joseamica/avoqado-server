@@ -264,6 +264,60 @@ describe('🔴 lo que se guarda', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
+  const menos10 = () => auto({ value: undefined, montoCents: 1000 })
+  beforeEach(() => {
+    enLaBase = [deHoy({ type: 'FIXED_AMOUNT', value: D(10) })]
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'mod-1', name: 'Leche de avena', price: D(5), sku: null }])
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta. Aquí nadie trae el permiso de dar cortesías.
+  it.each([
+    ['tres cafés de $50', { price: D(50) }, { quantity: 3 }, [150, 30, 120]],
+    ['uno de $8, que queda en $0.00', { price: D(8) }, {}, [8, 8, 0]],
+    ['uno de $8 con un extra de $5', { price: D(8) }, { modifierIds: ['mod-1'] }, [13, 10, 3]],
+    ['medio kilo a $180 el kilo', { price: D(180), soldByWeight: true }, { weightQuantity: 0.5 }, [90, 5, 85]],
+  ])('%s: el renglón, su fila en pesos y un uso', async (_n, delCatalogo, linea, [bruto, rebaja, total]) => {
+    conProducto(delCatalogo)
+    await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1', ...linea, autoDiscount: menos10() }])
+
+    const [renglon] = renglones()
+    expect([renglon.total, renglon.discountAmount].map(Number)).toEqual([bruto, rebaja])
+    expect([renglon.appliedDiscountId, renglon.isCortesia ?? false]).toEqual(['auto-1', false])
+    expect([orden().subtotal, orden().discountAmount, orden().total].map(Number)).toEqual([bruto, rebaja, total])
+    expect(filas()).toMatchObject([
+      { discountId: 'auto-1', type: 'FIXED_AMOUNT', value: 10, isAutomatic: true, isComp: false, appliedToItemIds: [renglon.id] },
+    ])
+    expect(Number(filas()[0].amount)).toBe(rebaja)
+    expect(usos()).toEqual([['auto-1', { currentUses: { increment: 1 } }]])
+    expect(rastros()).toEqual([])
+  })
+
+  // 1.005 × 1000 = 1004.9999999999999: sin redondear a gramos, el cliente pagaría un centavo de más.
+  it('1.005 kg a $180 el kilo con «$5 menos»: rebaja $5.03, no $5.02', async () => {
+    enLaBase = [deHoy({ type: 'FIXED_AMOUNT', value: D(5) })]
+    conProducto({ price: D(180), soldByWeight: true })
+    const autoDiscount = auto({ value: undefined, montoCents: 500 })
+    await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1', weightQuantity: 1.005, autoDiscount }])
+    expect([orden().subtotal, orden().discountAmount, orden().total].map(Number)).toEqual([180.9, 5.03, 175.87])
+    expect([renglones()[0].discountAmount, filas()[0].amount].map(Number)).toEqual([5.03, 5.03])
+  })
+
+  it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se cobra completo', async () => {
+    conProducto({ price: D(8) })
+    await vender([
+      { productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: menos10() },
+      { name: 'Otro importe', unitPrice: 2000, quantity: 1, externalId: 'e2', autoDiscount: menos10() },
+    ])
+    expect(renglones().map((r: any) => [Number(r.total), Number(r.discountAmount)])).toEqual([
+      [8, 8],
+      [20, 0],
+    ])
+    expect(Number(orden().total)).toBe(20)
+    expect(filas()).toHaveLength(1)
+  })
+})
+
 describe('🔴 la firma que no es nuestra', () => {
   const ajena = () => ({ productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: auto({}, 'venue-2') })
 

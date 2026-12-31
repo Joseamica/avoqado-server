@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { zonaDelNegocio } from '@/services/exports/horaDelNegocio'
+import { esMonto, rebajaDelAutomaticoCents } from '@/services/shared/descuentoSoloEnLaCaja'
 import { elegirRegla, reglasDeCaja, type ReglaConAlcance } from '@/services/shared/reglasDeCaja'
 import { aCentavos, porcentajeEnCentavos, repartirConTopes } from '@/services/shared/repartoDescuento'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
@@ -258,8 +259,14 @@ async function ponerAutomaticos(
   const reglas = await reglasDeCaja(tx, venueId, horaDeLaCita)
   const zona = reglas.length > 0 ? await zonaDelNegocio(venueId, tx) : ''
   const candidatos = lines.map(l => {
-    const regla = elegirRegla(reglas, { id: l.productId, categoryId: l.categoryId }, horaDeLaCita, zona)
-    return { regla, centavos: regla ? porcentajeEnCentavos(aCentavos(l.total), regla.value) : 0 }
+    const producto = { id: l.productId, categoryId: l.categoryId, precioCents: aCentavos(l.unitPrice) }
+    const regla = elegirRegla(reglas, producto, horaDeLaCita, zona)
+    if (!regla) return { regla, centavos: 0 }
+    const base = aCentavos(l.total)
+    return {
+      regla,
+      centavos: esMonto(regla) ? rebajaDelAutomaticoCents(regla, base, { piezas: l.quantity }) : porcentajeEnCentavos(base, regla.value),
+    }
   })
   const cabe = aCentavos(subtotal) - Math.max(1, aCentavos(anticipo))
   const puestos = repartirConTopes(

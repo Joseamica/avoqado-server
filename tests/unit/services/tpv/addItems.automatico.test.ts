@@ -200,6 +200,52 @@ describe('qué se escribe', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
+  const menos10 = () => auto({ value: undefined, montoCents: 1000 })
+  const loGuardado = () => renglones.map(r => [Number(r.total), Number(r.discountAmount), r.isCortesia ?? false])
+  beforeEach(() => {
+    tx.discount.findMany.mockResolvedValue([{ ...deHoy, type: 'FIXED_AMOUNT', value: D(10) }])
+    tx.modifier.findMany.mockResolvedValue([{ id: 'avena', name: 'Leche de avena', price: D(5) }])
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta. Aquí nadie trae el permiso de dar cortesías.
+  it.each([
+    ['tres cafés de $50', { price: D(50) }, { quantity: 3 }, [150, 30, 120]],
+    ['uno de $8, que queda en $0.00', { price: D(8) }, {}, [8, 8, 0]],
+    ['uno de $8 con un extra de $5', { price: D(8) }, { modifierIds: ['avena'] }, [13, 10, 3]],
+    ['medio kilo a $180 el kilo', { price: D(180), soldByWeight: true }, { weightQuantity: 0.5 }, [90, 5, 85]],
+  ])('%s: el renglón, su fila en pesos y un uso', async (_n, delCatalogo, linea, [bruto, rebaja, total]) => {
+    tx.product.findMany.mockResolvedValue([{ ...cafe, ...delCatalogo }])
+    await mandar([{ productId: 'cafe', quantity: 1, ...linea, autoDiscount: menos10() }])
+    expect(loGuardado()).toEqual([[bruto, rebaja, false]])
+    expect(filas).toMatchObject([{ type: 'FIXED_AMOUNT', value: 10, isAutomatic: true, isComp: false, appliedToItemIds: ['oi-0'] }])
+    expect(Number(filas[0].amount)).toBe(rebaja)
+    expect(usosSumados()).toEqual([['auto-1', { currentUses: { increment: 1 } }]])
+    expect(totales()).toEqual([bruto, rebaja, total])
+  })
+
+  // 1.005 × 1000 = 1004.9999999999999: sin redondear a gramos, el cliente pagaría un centavo de más.
+  it('1.005 kg a $180 el kilo con «$5 menos»: rebaja $5.03, no $5.02', async () => {
+    tx.discount.findMany.mockResolvedValue([{ ...deHoy, type: 'FIXED_AMOUNT', value: D(5) }])
+    tx.product.findMany.mockResolvedValue([{ ...cafe, price: D(180), soldByWeight: true }])
+    await mandar([{ productId: 'cafe', quantity: 1, weightQuantity: 1.005, autoDiscount: auto({ value: undefined, montoCents: 500 }) }])
+    expect([totales(), Number(filas[0].amount)]).toEqual([[180.9, 5.03, 175.87], 5.03])
+  })
+
+  it('junto a otro importe: el de $8 queda en $0.00, el importe libre no lleva nada y se debe completo', async () => {
+    tx.product.findMany.mockResolvedValue([{ ...cafe, price: D(8) }])
+    await mandar([
+      { productId: 'cafe', quantity: 1, autoDiscount: menos10() },
+      { customName: 'Descorche', customUnitPriceCents: 2000, quantity: 1, autoDiscount: menos10() },
+    ])
+    expect(loGuardado()).toEqual([
+      [8, 8, false],
+      [20, 0, false],
+    ])
+    expect([totales(), filas.length]).toEqual([[28, 8, 20], 1])
+  })
+})
+
 describe('lo que no cambia', () => {
   it('una ronda sin `autoDiscount` no pregunta por descuentos y escribe el renglón de siempre', async () => {
     await mandar([{ productId: 'cafe', quantity: 1, externalId: 'sync:r1:0' }])

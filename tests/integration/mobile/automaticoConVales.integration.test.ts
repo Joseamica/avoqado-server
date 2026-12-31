@@ -281,6 +281,79 @@ describe('🔴 un vale y un producto suelto con su descuento automático', () =>
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza, junto a un vale', () => {
+  const menos10 = () => firmada({ value: undefined, montoCents: 1000 })
+  const loDeLasFilas = (o: Venta) => solas(o).map(f => [f.type, f.name, Number(f.value), Number(f.amount), f.discountId])
+  beforeEach(async () => {
+    descuento = await prisma.discount.create({
+      data: { venueId, name: 'Tardes', type: 'FIXED_AMOUNT', value: D(10), scope: 'ITEM', autoApplyInPos: true },
+      select: { id: true },
+    })
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta.
+  it('tres cafés de $50, uno de $8, uno de $8 con extra de $5, medio kilo a $180 y un importe libre: UNA fila en pesos y un uso', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: cafe }, select: { categoryId: true } })
+    const producto = async (price: number, soldByWeight = false) =>
+      (await prisma.product.create({ data: { venueId, categoryId, sku: randomUUID(), name: 'Pan', price: D(price), soldByWeight } })).id
+    const [pan8, queso] = [await producto(8), await producto(180, true)]
+    const { id: groupId } = await prisma.modifierGroup.create({ data: { venueId, name: randomUUID() } })
+    const { id: avena } = await prisma.modifier.create({ data: { groupId, name: 'Leche de avena', price: D(5) } })
+    const o = await venta([
+      suelto(cafe, menos10(), { quantity: 3 }),
+      suelto(pan8, menos10()),
+      suelto(pan8, menos10(), { modifierIds: [avena] }),
+      suelto(queso, menos10(), { weightQuantity: 0.5 }),
+      { name: 'Otro importe', unitPrice: 2000, quantity: 1, autoDiscount: menos10() },
+    ])
+    // 100 del vale + 281 de lo suelto; 10 del vale + 53 de la caja.
+    expect(dinero(o)).toEqual([381, 63, 318, 318])
+    const deLaCaja = delSuelto(o).sort((a, b) => Number(b.total) - Number(a.total))
+    expect(deLaCaja.map(i => [Number(i.total), Number(i.discountAmount), i.isCortesia, i.appliedDiscountId])).toEqual([
+      [150, 30, false, descuento.id],
+      [90, 5, false, descuento.id],
+      [20, 0, false, null],
+      [13, 10, false, descuento.id],
+      [8, 8, false, descuento.id],
+    ])
+    expect(loDeLasFilas(o)).toEqual([['FIXED_AMOUNT', 'Tardes', 10, 53, descuento.id]])
+    expect((solas(o)[0].reparto as any).renglones).toEqual(
+      Object.fromEntries(deLaCaja.filter(i => i.appliedDiscountId).map(i => [i.id, Number(i.discountAmount) * 100])),
+    )
+    expect([await usos(), await rastros(o.id)]).toEqual([1, []])
+  })
+
+  it('el dueño lo cambió de 10 % a $10 en medio: dos filas, aunque se llamen igual y las dos digan 10', async () => {
+    const o = await venta([suelto(cafe, menos10(), { quantity: 3 }), suelto(cafe, firmada({ value: 10 }))])
+    expect(dinero(o)).toEqual([300, 45, 255, 255]) // 10 del vale + 30 + 5
+    const filas = loDeLasFilas(o)
+    expect(filas).toHaveLength(2)
+    expect(filas).toEqual(
+      expect.arrayContaining([
+        ['FIXED_AMOUNT', 'Tardes', 10, 30, descuento.id],
+        ['PERCENTAGE', 'Tardes', 10, 5, descuento.id],
+      ]),
+    )
+    expect([await usos(), await motivos(o.id)]).toEqual([1, [['DESCUENTO_CAMBIO']]])
+  })
+
+  it('la misma llave otra vez, con el descuento ya borrado: una venta, una rebaja y los centavos que vio el cliente', async () => {
+    const [sesion, llave] = [await cajaConVale(), randomUUID()]
+    const items = [suelto(cafe, menos10(), { quantity: 3 })]
+    const primera = await armar(sesion, items, llave)
+    const ventas = await prisma.order.count({ where: { venueId } })
+    await prisma.discount.delete({ where: { id: descuento.id } })
+    const otraVez = await armar(sesion, items, llave)
+    expect(await prisma.order.count({ where: { venueId } })).toBe(ventas)
+    const ids = [primera, otraVez].map(r => [r.status, r.body.data.checkout.order.id])
+    expect(ids[1]).toEqual([200, ids[0][1]])
+    const o = await guardada(ids[0][1])
+    expect(dinero(o)).toEqual([250, 40, 210, 210]) // 10 del vale + 30
+    expect(loDeLasFilas(o)).toEqual([['FIXED_AMOUNT', 'Tardes', 10, 30, null]])
+    expect(await rastros(o.id)).toEqual([])
+  })
+})
+
 describe('emitir un vale ignora `autoDiscount`', () => {
   it('sale a precio completo y sin error, aunque la firma no sirva', async () => {
     for (const autoDiscount of [firmada(), firmada({}, 'otro-negocio'), 'x']) {

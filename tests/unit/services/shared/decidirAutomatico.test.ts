@@ -1,6 +1,7 @@
 /**
  * 🔴 DINERO (hz:3d4be3d8:D3) · qué hace el SERVIDOR con el descuento que la caja puso sola en un renglón: una firma nuestra entra SIEMPRE con
- * el nombre y el % que vio el cliente; lo que hoy ya no cuadra sólo deja rastro. La única que no entra es la que no firmamos.
+ * el nombre y la rebaja (% o monto, hz:2eb4740a:D14) que vio el cliente; lo que hoy ya no cuadra sólo deja rastro. La única que no entra es
+ * la que no firmamos.
  */
 import { Prisma } from '@prisma/client'
 
@@ -24,16 +25,16 @@ const EMITIDA = new Date('2026-12-28T18:00:00.000Z')
 /** El mismo día a las 23:00 del negocio. */
 const LLEGADA = new Date('2026-12-29T05:00:00.000Z')
 
-const REGLA: ReglaDeCaja = {
+const SIN_REBAJA = {
   id: 'd1',
   name: 'Tardes de café',
-  value: 20,
   validFrom: null,
   validUntil: null,
   daysOfWeek: [],
   timeFrom: null,
   timeUntil: null,
 }
+const REGLA: ReglaDeCaja = { ...SIN_REBAJA, value: 20 }
 /** Cómo está HOY el descuento en la base (como lo regresa Prisma). */
 const hoy = (cambio: object = {}) => ({
   id: 'd1',
@@ -76,7 +77,7 @@ async function decidir({ firmada, addedAt, emitida = EMITIDA, llegada = LLEGADA,
 
 beforeEach(() => findMany.mockReset().mockResolvedValue([hoy()]))
 
-const LIMPIO = { entra: true, discountId: 'd1', name: 'Tardes de café', value: 20, sinComprobar: null }
+const LIMPIO = { entra: true, discountId: 'd1', name: 'Tardes de café', rebaja: { value: 20 }, sinComprobar: null }
 
 it('firma buena y todo igual: entra con lo firmado, sin rastro', async () => {
   expect(await decidir()).toMatchObject(LIMPIO)
@@ -146,6 +147,84 @@ describe('🔴 una firma nuestra entra siempre con lo que vio el cliente; lo que
   })
 })
 
+describe('🔴 un monto por pieza (hz:2eb4740a:D14)', () => {
+  const deHoy = (pesos: string, cambio: object = {}) => hoy({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(pesos), ...cambio })
+  const decidirMonto = async (montoCents = 1000) => {
+    const autoDiscount = {
+      firma: firmarReglaDeCaja('venue-1', { ...SIN_REBAJA, montoCents }, EMITIDA),
+      addedAt: '2026-12-28T19:30:00.000Z',
+    }
+    const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: 'c1' } }
+    return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA)).get('r1') as Extract<
+      DecisionAutomatica,
+      { entra: true }
+    >
+  }
+  const RASTRO = {
+    discountId: 'd1',
+    name: 'Tardes de café',
+    montoCents: 1000,
+    addedAt: '2026-12-28T19:30:00.000Z',
+    emitidaEn: EMITIDA.toISOString(),
+  }
+
+  it.each([
+    ['$10', '10', 1000],
+    ['$1.005, que se firmó como 101 centavos', '1.005', 101],
+  ])('sigue en %s ⇒ entra, sin rastro', async (_n, pesos, montoCents) => {
+    findMany.mockResolvedValue([deHoy(pesos)])
+    const decision = await decidirMonto(montoCents)
+    expect(decision).toMatchObject({ ...LIMPIO, rebaja: { montoCents } })
+    expect(decision.rebaja).toEqual({ montoCents })
+  })
+
+  it.each([
+    ['de $10 a $15', deHoy('15'), { type: 'FIXED_AMOUNT', value: 15 }],
+    ['de $10 a 10 %', hoy({ value: new Prisma.Decimal(10) }), { type: 'PERCENTAGE', value: 10 }],
+  ])('el dueño lo pasó %s ⇒ entra lo firmado, y el rastro dice de qué tipo es el de hoy', async (_n, enLaBase, esHoy) => {
+    findMany.mockResolvedValue([enLaBase])
+    const { rebaja, sinComprobar, rastro } = await decidirMonto()
+    expect([rebaja, sinComprobar]).toEqual([{ montoCents: 1000 }, 'DESCUENTO_CAMBIO'])
+    expect(rastro).toEqual({ ...RASTRO, motivo: 'DESCUENTO_CAMBIO', hoy: { name: 'Tardes de café', active: true, ...esHoy } })
+  })
+
+  it('el dueño lo pasó de 20 % a $20 ⇒ entra el 20 % que vio el cliente', async () => {
+    findMany.mockResolvedValue([deHoy('20')])
+    const decision = await decidir()
+    expect(decision).toMatchObject({ ...LIMPIO, sinComprobar: 'DESCUENTO_CAMBIO' })
+    expect(decision.rastro).toMatchObject({ value: 20, hoy: { type: 'FIXED_AMOUNT', value: 20 } })
+  })
+
+  it('lo borró ⇒ entra sin liga, con su monto', async () => {
+    findMany.mockResolvedValue([])
+    expect(await decidirMonto()).toMatchObject({
+      discountId: null,
+      rebaja: { montoCents: 1000 },
+      sinComprobar: 'DESCUENTO_BORRADO',
+      rastro: { ...RASTRO, motivo: 'DESCUENTO_BORRADO' },
+    })
+  })
+
+  it('la fila de $10 × 3: el monto por pieza en `value`, lo que rebajó en `amount`', async () => {
+    findMany.mockResolvedValue([deHoy('10')])
+    const fila = filaDelAutomatico({ orderId: 'o1', itemId: 'oi1', decision: await decidirMonto(), pesos: 30 })
+    expect(fila).toMatchObject({
+      orderId: 'o1',
+      discountId: 'd1',
+      type: 'FIXED_AMOUNT',
+      name: 'Tardes de café',
+      value: 10,
+      isAutomatic: true,
+      isManual: false,
+      isComp: false,
+      appliedById: null,
+      appliedToItemIds: ['oi1'],
+      reparto: { alcance: 'DIRIGIDO', espejo: true, renglones: { oi1: 3000 } },
+    })
+    expect(Number(fila.amount)).toBe(30)
+  })
+})
+
 describe('la hora en que se agregó, en la zona del negocio', () => {
   /** La base trae la misma ventana que la firma: aquí sólo se mide la hora. */
   const aLas = (addedAt: unknown, firmada: Partial<ReglaDeCaja>, caso: Caso = {}) => {
@@ -173,7 +252,7 @@ describe('la hora en que se agregó, en la zona del negocio', () => {
     ['antes de su vigencia', '2026-12-28T19:00:00.000Z', { validFrom: '2026-12-28T20:00:00.000Z' }, {}],
     ['después de su vigencia', '2026-12-28T20:00:01.000Z', { validUntil: '2026-12-28T20:00:00.000Z' }, {}],
   ])('%s ⇒ entra igual, HORA', async (_n, addedAt, firmada, caso) => {
-    expect(await aLas(addedAt, firmada, caso)).toMatchObject({ entra: true, value: 20, sinComprobar: 'HORA' })
+    expect(await aLas(addedAt, firmada, caso)).toMatchObject({ entra: true, rebaja: { value: 20 }, sinComprobar: 'HORA' })
   })
 
   it.each([
@@ -234,10 +313,10 @@ it('una sola lectura para todos los renglones, sólo de este negocio y sin repet
   expect(findMany).toHaveBeenCalledTimes(1)
   expect(findMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['d1', 'd2'] }, venueId: 'venue-1' }, take: 2 })
   // Dos versiones del mismo descuento en la misma venta: cada renglón, la suya.
-  expect([...decisiones.values()].map(d => d.entra && [d.value, d.sinComprobar])).toEqual([
-    [20, null],
-    [30, 'DESCUENTO_CAMBIO'],
-    [20, 'DESCUENTO_BORRADO'],
+  expect([...decisiones.values()].map(d => d.entra && [d.rebaja, d.sinComprobar])).toEqual([
+    [{ value: 20 }, null],
+    [{ value: 30 }, 'DESCUENTO_CAMBIO'],
+    [{ value: 20 }, 'DESCUENTO_BORRADO'],
   ])
 })
 
@@ -260,6 +339,21 @@ it('la fila: automática, sin quien la aplicó, espejo y sólo de su renglón', 
   expect(Number(fila.amount)).toBe(36)
   expect(fila).not.toHaveProperty('reason')
   expect(fila).not.toHaveProperty('authorizedById')
+})
+
+// La foto de antes de los montos (hz:2eb4740a:D14).
+it('🔴 el rastro y la fila de un % no cambiaron, byte por byte', async () => {
+  findMany.mockResolvedValue([hoy({ value: new Prisma.Decimal(10) })])
+  const decision = (await decidir({ addedAt: '2026-12-28T19:30:00.000Z' })) as Extract<DecisionAutomatica, { entra: true }>
+  expect(JSON.stringify(decision.rastro)).toBe(
+    '{"motivo":"DESCUENTO_CAMBIO","discountId":"d1","name":"Tardes de café","value":20,"addedAt":"2026-12-28T19:30:00.000Z",' +
+      '"emitidaEn":"2026-12-28T18:00:00.000Z","hoy":{"name":"Tardes de café","value":10,"active":true}}',
+  )
+  expect(JSON.stringify(filaDelAutomatico({ orderId: 'o1', itemId: 'oi1', decision, pesos: 36.25 }))).toBe(
+    '{"orderId":"o1","discountId":"d1","type":"PERCENTAGE","name":"Tardes de café","value":20,"amount":"36.25","taxReduction":0,' +
+      '"isComp":false,"isManual":false,"isAutomatic":true,"compReason":null,"appliedById":null,"appliedToItemIds":["oi1"],' +
+      '"reparto":{"v":1,"alcance":"DIRIGIDO","conPromociones":null,"espejo":true,"renglones":{"oi1":3625},"descuentoId":"d1"}}',
+  )
 })
 
 describe('`soloDescuentosVivosEnTx`', () => {
