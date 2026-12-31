@@ -16,7 +16,7 @@ import {
  *   (onboarding demo data, imported SoftRestaurant history) adds it back (`sqlImpuestoQueSeCobraAparte`, D16), so every sale is
  *   what the customer paid for the goods. Tips are never sales.
  * - items: Sum of Order.subtotal + IVA charged on top (item prices as paid, without tips)
- * - serviceCosts: Service fees, delivery fees (future)
+ * - serviceCosts: Service charges and the store's own charges on a delivery-app order (bag, delivery) (`sqlCargosDeLaCuenta`)
  * - discounts: Total discounts applied
  * - refunds: Total refunded payments
  * - netSales: grossSales - discounts - refunds
@@ -75,6 +75,7 @@ import {
 import { proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
 import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import {
+  sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
   sqlLateralDeLaCuenta,
@@ -1457,7 +1458,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         >(
           `
       SELECT SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta) AS subtotal,
-             SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta) AS service,
+             SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta) AS service,
              SUM("taxAmount") FILTER (WHERE cuenta.es_venta) AS tax,
              SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta) AS discounts,
              SUM(promo."discount_cents") FILTER (WHERE cuenta.es_venta) AS promo_discount_cents,
@@ -1708,7 +1709,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   const deferredSales = openAccountsResult ? openAccountsResult.deferred : null
   const unpaidSales = openAccountsResult ? round2(openAccountsResult.unpaid) : null
   const unpaidOrders = openAccountsResult ? openAccountsResult.cuentas : null
-  // D2: los cargos por servicio de las mismas cuentas (`Order.serviceChargeAmount`). Ya están dentro de `grossSales`.
+  // D2: los cargos de las mismas cuentas (`sqlCargosDeLaCuenta`: por servicio y los de un pedido de app). Ya están dentro de `grossSales`.
   const serviceCosts = grossSalesResult ? grossSalesResult.serviceCosts : null
 
   // Payment-derived metrics — always computed (filter or not).
@@ -2981,7 +2982,7 @@ async function calculateTimePeriodMetrics(
       ${groupByExpression} as period,
       COALESCE(SUM(subtotal + ${sqlImpuestoQueSeCobraAparte()}) FILTER (WHERE cuenta.es_venta), 0) as gross_sales,
       -- D2: the service charges of the same accounts (grossSales = items + serviceCosts).
-      COALESCE(SUM("serviceChargeAmount") FILTER (WHERE cuenta.es_venta), 0) as service_costs,
+      COALESCE(SUM(${sqlCargosDeLaCuenta('"Order"')}) FILTER (WHERE cuenta.es_venta), 0) as service_costs,
       COALESCE(SUM("taxAmount") FILTER (WHERE cuenta.es_venta), 0) as taxes,
       -- EFFECTIVE discount per order (header can exceed the subtotal since B2/B2c); same rule as the summary cards.
       COALESCE(SUM(LEAST("discountAmount", subtotal)) FILTER (WHERE cuenta.es_venta), 0) as discounts,

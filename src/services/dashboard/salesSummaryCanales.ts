@@ -18,6 +18,7 @@ import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import {
+  sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
   sqlLateralDeLaCuenta,
@@ -345,7 +346,7 @@ export async function computeSalesByChannel(
     db.$queryRawUnsafe<FilaDeCuentas[]>(
       `
       SELECT ${COLUMNAS_DE_MARCA('"Order"')},
-             COALESCE(SUM("Order".subtotal + ${sqlImpuestoQueSeCobraAparte()} + "Order"."serviceChargeAmount"), 0)::text AS bruto,
+             COALESCE(SUM("Order".subtotal + ${sqlImpuestoQueSeCobraAparte()} + ${sqlCargosDeLaCuenta('"Order"')}), 0)::text AS bruto,
              COALESCE(SUM(LEAST("Order"."discountAmount", "Order".subtotal)), 0)::text AS descuentos,
              COALESCE(SUM(promo.discount_cents), 0)::text AS promo_centavos,
              COALESCE(SUM(comp.given_away), 0)::text AS cortesias,

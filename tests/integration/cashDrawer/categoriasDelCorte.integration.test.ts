@@ -422,6 +422,26 @@ it('IVA aparte, centavos que no se parten exacto y pagos divididos: cuadra al ce
   expect(r.por['A'][0]).toBe(2)
 })
 
+it('hz:0a8a6dbd:D1 · la bolsa de un pedido de Uber va en «Cargos por servicio», no repartida entre los productos', async () => {
+  const w = await mundo()
+  const caja = await w.sesion()
+  const tacos = await w.producto('tacos', 'Comida')
+  const orderId = await w.cuenta([{ productId: tacos, categoria: 'Comida', precio: 200 }])
+  await prisma.order.update({
+    where: { id: orderId },
+    data: { originSystem: 'DELIVERY_PLATFORM', source: 'UBER_EATS', deliveryFeeAmount: d(5), total: d(205) },
+  })
+  await w.cobro(orderId, 205)
+  expect(await getCategoriasDelCorte(w.venueId, caja.id, true)).toEqual({
+    oculto: false,
+    categorias: [
+      { nombre: 'Comida', unidades: 1, total: 200 },
+      { nombre: 'Cargos por servicio', unidades: null, total: 5 },
+    ],
+    total: 205,
+  })
+})
+
 it('cada caja trae sólo lo suyo, y la sesión de otro negocio no existe', async () => {
   const m = await mundo()
   const cafe = await m.producto('Café', 'Cafés')
