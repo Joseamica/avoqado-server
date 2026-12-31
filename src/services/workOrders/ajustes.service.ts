@@ -6,6 +6,7 @@
  */
 import { Prisma, type WorkOrderSettings } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { CLAVES_DEL_SAT_JUNTAS } from '@/schemas/dashboard/workOrder.schema'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { canonicalPhoneE164 } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
@@ -128,8 +129,7 @@ export async function guardarAjustes(
   if (!sinRepetir(input.stages.map(e => comparable(e.name)))) throw new BadRequestError('Hay dos etapas con el mismo nombre.')
   const contactPhone = input.contactPhone ? canonicalPhoneE164(input.contactPhone) : null
   if (input.contactPhone && !contactPhone) throw new BadRequestError('Escribe un teléfono de 10 dígitos.')
-  if (!input.satProductKey !== !input.satUnitKey)
-    throw new BadRequestError('Pon la clave de producto y la clave de unidad del SAT, o deja las dos vacías.')
+  if (!input.satProductKey !== !input.satUnitKey) throw new BadRequestError(CLAVES_DEL_SAT_JUNTAS)
 
   return prisma.$transaction(async tx => {
     // El candado cubre el primer guardado, cuando todavía no hay fila que tomar.

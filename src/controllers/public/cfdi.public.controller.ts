@@ -341,6 +341,18 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
 
 // ─── GET /receipt/:accessKey/cfdi ────────────────────────────────────────────
 
+/**
+ * ¿El negocio deja que el cliente se facture solo, en alguna de sus formas de cobrar? El recibo de un abono promete la factura para cuando
+ * se pague completo, y con qué se pagará el resto todavía no se sabe. Sin esto se la prometería también quien no la ofrece.
+ */
+const ofreceAutofactura = async (venueId: string) =>
+  (await prisma.fiscalEmisor.count({
+    where: {
+      venueId,
+      OR: [{ autofacturaSinComercio: true }, { merchantConfigs: { some: { facturacionEnabled: true, autofacturaEnabled: true } } }],
+    },
+  })) > 0
+
 export async function getAutofacturaStatusController(req: Request<{ accessKey: string }>, res: Response): Promise<void> {
   const { accessKey } = req.params
 
@@ -358,6 +370,8 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
                 venueId: true,
                 paymentStatus: true,
                 createdAt: true,
+                workOrderId: true,
+                invoicedOutsideAt: true,
               },
             },
           },
@@ -421,13 +435,17 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // «factúrala con tu contador»). Van al log; el comercio los ve en su dashboard (422 al facturar, `lastError` del intento).
     // C2-pulido · G1: `TIMBRE_EN_DUDA` es NUEVO y opcional (el mismo código que ya trae el 409 del POST). Un recibo que no lo conoce no
     // pinta nada (lo trata como «no disponible»), que ya no es el formulario.
+    // Encargos: `ENCARGO_SIN_PAGAR`, nuevo y opcional igual (el mismo código del 400 del POST).
+    const encargoSinPagar = porQueNoSeFactura(order) === 'ENCARGO_SIN_PAGAR' && (await ofreceAutofactura(order.venueId))
     const autofacturaUnavailable = autofacturaAvailable
       ? undefined
       : enDuda
         ? { kind: 'TIMBRE_EN_DUDA' as const }
-        : habilitada
-          ? { kind: 'FISCAL_BLOCK' as const }
-          : { kind: 'DISABLED' as const }
+        : encargoSinPagar
+          ? { kind: 'ENCARGO_SIN_PAGAR' as const }
+          : habilitada
+            ? { kind: 'FISCAL_BLOCK' as const }
+            : { kind: 'DISABLED' as const }
     if (autofacturaUnavailable?.kind === 'FISCAL_BLOCK') {
       logger.info('[cfdi.public] autofactura no disponible por bloqueo fiscal', { orderId: order.id, venueId: order.venueId, motivos })
     }

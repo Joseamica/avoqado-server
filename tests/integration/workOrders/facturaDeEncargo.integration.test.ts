@@ -253,10 +253,11 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
     const params = { accessKey: await recibo(o) }
     return responder(res => autofacturaController({ params, body: receptor } as never, res))
   }
-  const loOfreceElQr = async (o: Order) => {
+  const estadoDelQr = async (o: Order) => {
     const params = { accessKey: await recibo(o) }
-    return (await responder(res => getAutofacturaStatusController({ params } as never, res))).autofacturaAvailable
+    return responder(res => getAutofacturaStatusController({ params } as never, res))
   }
+  const loOfreceElQr = async (o: Order) => (await estadoDelQr(o)).autofacturaAvailable
   const asistente = async (o: Order) =>
     (await tool('order_invoice_status', { venueId: o.venueId, orderId: o.id })) as { explicacion: string }
   const facturas = (o: Order) => prisma.cfdi.count({ where: { venueId: o.venueId } })
@@ -289,6 +290,30 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect((await asistente(o)).explicacion).toBe(SIN_PAGAR)
       expect(provider.createInvoice).not.toHaveBeenCalled()
       expect(await facturas(o)).toBe(0)
+    })
+
+    it('el recibo de un abono dice cuándo se podrá facturar, sólo si el negocio deja que el cliente se facture', async () => {
+      const n = await negocio()
+      const abono = [{ importe: 300, cuando: a('05-10') }]
+      const [aMedias, fiado] = [
+        await encargo(n, { total: 1000, abonos: abono }),
+        await encargo(n, { total: 1000, abonos: abono, fiada: true }),
+      ]
+      const pagadoPorFuera = await encargo(n, { total: 300, abonos: abono, pagadaEn: a('05-10') })
+      await porFuera(pagadoPorFuera.id)
+      const cancelado = await enCeros(n, a('05-10'))
+      const porQue = async (o: Order) => (await estadoDelQr(o)).autofacturaUnavailable
+      const [FALTA_PAGAR, NO_LA_OFRECE] = [{ kind: 'ENCARGO_SIN_PAGAR' }, { kind: 'DISABLED' }]
+      expect(await porQue(aMedias)).toEqual(FALTA_PAGAR)
+      expect(await porQue(fiado)).toEqual(FALTA_PAGAR)
+      // Los otros dos motivos son del negocio: el recibo sigue sin enseñar nada.
+      expect(await porQue(cancelado)).toEqual(NO_LA_OFRECE)
+      expect(await porQue(pagadoPorFuera)).toEqual(NO_LA_OFRECE)
+
+      await prisma.merchantFiscalConfig.updateMany({ where: { venueId: n.venueId }, data: { autofacturaEnabled: false } })
+      expect(await porQue(aMedias)).toEqual(NO_LA_OFRECE)
+      await prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { autofacturaSinComercio: true } })
+      expect(await porQue(aMedias)).toEqual(FALTA_PAGAR)
     })
 
     it('de otro negocio no dice nada: la venta no existe', async () => {
