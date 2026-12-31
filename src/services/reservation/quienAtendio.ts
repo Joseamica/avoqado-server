@@ -43,7 +43,7 @@ async function cuentaDeLaCita(db: Pick<Prisma.TransactionClient, 'order'>, { ven
           OR: [{ reservationId: null }, { reservationId: { not: reservationId } }],
           items: { some: { externalId: { in: suyas }, removedAt: null } },
         },
-        // Lo de otra cita, en la suya.
+        // Lo de otra cita, en la suya. Una venta suelta que le juntaron no cuenta: se cobra a nombre de una sola persona, y se va con ella.
         { reservationId, items: { some: { externalId: { startsWith: 'reserva:', notIn: suyas }, removedAt: null } } },
       ],
     },
@@ -60,9 +60,6 @@ async function cuentaDeLaCita(db: Pick<Prisma.TransactionClient, 'order'>, { ven
     cuenta?.paymentStatus === PaymentStatus.PAID ||
     cuenta?.paymentStatus === PaymentStatus.REFUNDED
   if (cuenta && cerrada) return { fija: { code: 'ORDER_CLOSED', orderNumber: cuenta.orderNumber } satisfies PersonaFija, cuenta: null }
-  // Le juntaron una venta que no es de ninguna cita: sus renglones no traen marca.
-  if (cuenta && (await db.order.findFirst({ where: { venueId, mergedIntoOrderId: cuenta.id }, select: { id: true } })))
-    return compartidaCon(cuenta.orderNumber)
   return { fija: null, cuenta }
 }
 

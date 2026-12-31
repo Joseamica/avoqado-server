@@ -276,7 +276,7 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
     expect(await quien(r.id, otraVez.orderId!)).toEqual({ cita: m.bea, cuenta: m.bea })
   })
 
-  it('🔴 se juntó con una venta que no es de ninguna cita, en cualquier sentido: tampoco se cambia a medias', async () => {
+  it('🔴 juntada con una venta suelta: si la recibió, todo pasa a Bea; si se fue a la otra, no se cambia a medias', async () => {
     const suelta = () =>
       prisma.order.create({
         data: {
@@ -301,20 +301,36 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
         },
       })
     const [recibe, seVa, a, b] = [await llega(), await llega({ productIds: [corteId, tinteId] }), await suelta(), await suelta()]
-    // La de la cita recibe lo de otra venta.
     await mergeOrders(m.venueId, recibe.orderId, a.id, m.owner)
-    // La de la cita se va a otra, cuando ya no le quedaba ningún renglón de los suyos.
+    expect(await getReservationById(m.venueId, recibe.r.id)).toMatchObject({ staffLocked: null })
+    await cambiar(recibe.r.id, { assignedStaffId: m.bea })
+    expect(await quien(recibe.r.id, recibe.orderId)).toEqual({ cita: m.bea, cuenta: m.bea })
+
+    // Se va a la otra cuando ya no le quedaba ningún renglón de los suyos.
     await prisma.orderItem.updateMany({ where: { orderId: seVa.orderId }, data: { externalId: null } })
     await mergeOrders(m.venueId, b.id, seVa.orderId, m.owner)
-    for (const [{ r }, orderId] of [
-      [recibe, recibe.orderId],
-      [seVa, b.id],
-    ] as const) {
-      const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
-      expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: { code: 'ORDER_SHARED', orderNumber } })
-      await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({ code: 'RESERVATION_STAFF_ORDER_SHARED' })
-      expect(await quien(r.id, orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
-    }
+    expect(await getReservationById(m.venueId, seVa.r.id)).toMatchObject({
+      staffLocked: { code: 'ORDER_SHARED', orderNumber: b.orderNumber },
+    })
+    await expect(cambiar(seVa.r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({ code: 'RESERVATION_STAFF_ORDER_SHARED' })
+    expect(await quien(seVa.r.id, b.id)).toEqual({ cita: m.ana, cuenta: m.ana })
+  })
+
+  it.each([
+    ['«Deshacer separación»', { porCuenta: true, deshacerSeparacion: true }],
+    ['«Fusionar cuentas»', undefined],
+  ] as const)('🔴 se separó por error y se regresó con %s: vuelve a ser una sola cuenta y sí se cambia', async (_como, opciones) => {
+    const { r, orderId } = await llega({ productIds: [corteId, tinteId] })
+    const tinte = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: tinteId } })
+    await splitOrderItems(m.venueId, orderId, [tinte.id], m.owner)
+    const separada = await prisma.order.findFirstOrThrow({
+      where: { venueId: m.venueId, id: { not: orderId }, items: { some: { externalId: tinte.externalId! } } },
+    })
+    expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: { code: 'ORDER_SHARED' } })
+    await mergeOrders(m.venueId, orderId, separada.id, m.owner, opciones)
+    expect(await getReservationById(m.venueId, r.id)).toMatchObject({ staffLocked: null })
+    await cambiar(r.id, { assignedStaffId: m.bea })
+    expect(await quien(r.id, orderId)).toEqual({ cita: m.bea, cuenta: m.bea })
   })
 
   it('🔴 sólo a alguien activo de este negocio', async () => {
