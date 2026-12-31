@@ -5,7 +5,9 @@
  * veía «RETIRADO · Refresco» y nadie le decía que ahora iba un agua. Aquí sale una comanda NUEVA con sólo lo que cambió: la ven las
  * pantallas y la impresora como cualquier comanda que llega sola, aunque la primera ya esté impresa o terminada.
  *
- * Se compara contra lo ÚLTIMO que la cocina sabe de cada línea, no contra la venta: por eso releer el mismo aviso no repite nada.
+ * Se compara contra lo que la cocina YA sabe de cada línea, no contra la venta: por eso releer el mismo aviso no repite nada. Cada
+ * comanda dice lo que falta preparar: si de 2 suben a 3 sale «1x AGREGADO · … (ahora son 3)», porque «3x» junto a la comanda de «2x»
+ * se lee como 5 (visto en la tablet, 31-dic-2026). Si bajan no hay qué preparar y sale el total: «1x CAMBIÓ · … (eran 2)».
  *
  * ponytail: el renglón agregado NO entra a la venta (`OrderItem`), a Productos ni al inventario. Nadie ha visto un pedido real de Uber
  * con un cambio (0 pedidos el 30-dic-2026) y un renglón nuevo mueve el IVA del cobro original (`mezclaPorTratamiento`). El dinero sigue
@@ -51,13 +53,18 @@ export async function avisarCambiosALaCocina(
       WHERE id = ANY(${yaNoVan}::text[]) AND "removedAt" IS NULL`
   }
 
-  const ultima = new Map(enCocina.filter(i => !i.removedAt).map(i => [i.externalLineId!, i]))
+  // Cuántos sabe la cocina que van de cada línea: una comanda suma, salvo «CAMBIÓ», que dice el total.
+  const sabe = new Map<string, { cuantos: number; renglon: (typeof enCocina)[number] }>()
+  for (const i of enCocina.filter(x => !x.removedAt)) {
+    const antes = i.productName.startsWith(PREFIJO_CAMBIO) ? 0 : (sabe.get(i.externalLineId!)?.cuantos ?? 0)
+    sabe.set(i.externalLineId!, { cuantos: antes + i.quantity, renglon: i })
+  }
   // Un renglón de la venta ya retirado puede seguir un rato en la foto (la cocina lo pidió y el proveedor aún no lo refleja).
   const retiradas = new Set(enCocina.filter(i => i.removedAt && i.orderItemId).map(i => i.externalLineId!))
   const cambios = p.items.flatMap(item => {
-    const previa = ultima.get(item.lineId!)
-    if (previa ? previa.quantity === item.quantity : retiradas.has(item.lineId!)) return []
-    return [{ item, previa }]
+    const previa = sabe.get(item.lineId!)
+    if (previa ? previa.cuantos === item.quantity : retiradas.has(item.lineId!)) return []
+    return [{ item, antes: previa?.cuantos ?? null, previa: previa?.renglon }]
   })
   if (cambios.length === 0) return
 
@@ -78,11 +85,12 @@ export async function avisarCambiosALaCocina(
       customerName: primera.customerName,
       customerContact: primera.customerContact,
       items: {
-        create: cambios.map(({ item, previa }) => ({
-          productName: previa
-            ? `${PREFIJO_CAMBIO}${item.name} (${previa.quantity === 1 ? 'era' : 'eran'} ${previa.quantity})`
-            : `${PREFIJO_AGREGADO}${item.name}`,
-          quantity: item.quantity,
+        create: cambios.map(({ item, previa, antes }) => ({
+          ...(antes === null
+            ? { productName: `${PREFIJO_AGREGADO}${item.name}`, quantity: item.quantity }
+            : item.quantity > antes
+              ? { productName: `${PREFIJO_AGREGADO}${item.name} (ahora son ${item.quantity})`, quantity: item.quantity - antes }
+              : { productName: `${PREFIJO_CAMBIO}${item.name} (eran ${antes})`, quantity: item.quantity }),
           modifiers: item.modifiers?.length ? JSON.stringify(toKdsModifierLabels(item.modifiers)) : null,
           notes: item.notes ?? null,
           externalLineId: item.lineId,
@@ -95,11 +103,11 @@ export async function avisarCambiosALaCocina(
     },
     select: { id: true },
   })
-  const items = cambios.map(({ item, previa }) => ({
+  const items = cambios.map(({ item, antes }) => ({
     lineId: item.lineId!,
     productName: item.name,
     quantity: item.quantity,
-    antes: previa?.quantity ?? null,
+    antes,
   }))
   await tx.activityLog.create({
     data: {

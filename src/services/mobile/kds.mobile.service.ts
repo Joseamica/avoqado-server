@@ -631,9 +631,16 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
  */
 function avisarListoAlMarketplace(venueId: string, orderId: string, orderNumber: string): void {
   void (async () => {
-    // hz:0a8a6dbd:D6: con algo agregado por la app el pedido tiene dos comandas, y «listo» es irrevocable: sale con la última.
+    // hz:0a8a6dbd:D6: con algo agregado por la app el pedido tiene dos comandas, y «listo» es irrevocable: sale con la última que
+    // tenga algo por preparar (una con todo RETIRADO no espera a nadie).
     const abiertas = await prisma.kdsOrder.count({
-      where: { venueId, orderId, archivedAt: null, status: { in: [KdsStatus.NEW, KdsStatus.PREPARING] } },
+      where: {
+        venueId,
+        orderId,
+        archivedAt: null,
+        status: { in: [KdsStatus.NEW, KdsStatus.PREPARING] },
+        items: { some: { removedAt: null } },
+      },
     })
     if (abiertas === 0) await markDeliveryOrderReady(venueId, orderId)
   })().catch(error => {

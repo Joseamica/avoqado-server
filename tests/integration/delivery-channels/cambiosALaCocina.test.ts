@@ -205,7 +205,7 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     await prisma.product.update({ where: { id: agua.id }, data: { externalId: null } })
   })
 
-  it('la misma línea cambia de cantidad: dice cuántos son ahora y cuántos eran, cada vez que cambia', async () => {
+  it('la misma línea cambia de cantidad: si baja dice cuántos eran; si sube, sólo lo que falta preparar', async () => {
     const { order, externalId } = await sembrar([{ ...TACOS, cantidad: 2 }, REFRESCO])
 
     uberDice(pedido(externalId, [{ ...TACOS, cantidad: 1 }, REFRESCO]))
@@ -213,11 +213,16 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     await reconciliar(order.id)
     uberDice(pedido(externalId, [{ ...TACOS, cantidad: 3 }, REFRESCO]))
     await reconciliar(order.id)
+    await reconciliar(order.id)
+    uberDice(pedido(externalId, [{ ...TACOS, cantidad: 4 }, REFRESCO]))
+    await reconciliar(order.id)
 
-    const [original, menos, mas, ...sobran] = await comandas(order.id)
+    const [original, menos, mas, otroMas, ...sobran] = await comandas(order.id)
     expect(sobran).toHaveLength(0)
     expect(menos.items).toMatchObject([{ productName: 'CAMBIÓ · Tacos (eran 2)', quantity: 1, externalLineId: 'a' }])
-    expect(mas.items).toMatchObject([{ productName: 'CAMBIÓ · Tacos (era 1)', quantity: 3 }])
+    // 1 → 3: «3x» junto a lo ya pedido se leería como más tacos de los que son.
+    expect(mas.items).toMatchObject([{ productName: 'AGREGADO · Tacos (ahora son 3)', quantity: 2 }])
+    expect(otroMas.items).toMatchObject([{ productName: 'AGREGADO · Tacos (ahora son 4)', quantity: 1 }])
     // Ligado al renglón de la venta: si después lo quitan, se marca en todas las comandas.
     expect(menos.items[0].orderItemId).toBe(original.items.find(i => i.externalLineId === 'a')!.orderItemId)
   })
@@ -288,6 +293,34 @@ describe('lo que la app agrega o cambia llega a la cocina (hz:0a8a6dbd:D6)', () 
     expect(sellado).not.toBeNull()
     expect(listo.mock.calls.filter(c => c[0] === externalId)).toHaveLength(1)
     expect((await prisma.kdsOrder.findMany({ where: { orderId: order.id } })).every(k => k.status === KdsOrderStatus.COMPLETED)).toBe(true)
+  })
+
+  it('si quitan lo agregado, esa comanda ya no frena el «listo»: ni al marcar la primera ni si ya estaba marcada', async () => {
+    const listo = jest.spyOn(uberAdapter, 'markOrderReady').mockResolvedValue({ ok: true, status: 200, raw: '' })
+    const barrido = new DeliveryLineActionReconcilerJob() as unknown as { reintentarListos(): Promise<number> }
+    const avisos = (externalId: string) => listo.mock.calls.filter(c => c[0] === externalId).length
+
+    // Quitan lo agregado y luego la cocina marca la primera: la segunda sólo trae lo tachado.
+    const antes = await sembrar([TACOS])
+    uberDice(pedido(antes.externalId, [TACOS, AGUA]))
+    await reconciliar(antes.order.id)
+    uberDice(pedido(antes.externalId, [TACOS]))
+    await reconciliar(antes.order.id)
+    await bumpKdsOrder(venueId, (await comandas(antes.order.id))[0].id)
+    const plazo = Date.now() + 5_000
+    while (avisos(antes.externalId) === 0 && Date.now() < plazo) await new Promise(r => setTimeout(r, 25))
+    expect(avisos(antes.externalId)).toBe(1)
+
+    // La cocina marcó la primera, y DESPUÉS quitan lo agregado: nadie vuelve a tocar «Listo»; lo manda el barrido.
+    const despues = await sembrar([TACOS])
+    uberDice(pedido(despues.externalId, [TACOS, AGUA]))
+    await reconciliar(despues.order.id)
+    await bumpKdsOrder(venueId, (await comandas(despues.order.id))[0].id)
+    uberDice(pedido(despues.externalId, [TACOS]))
+    await reconciliar(despues.order.id)
+    expect(avisos(despues.externalId)).toBe(0)
+    await barrido.reintentarListos()
+    expect(avisos(despues.externalId)).toBe(1)
   })
 
   it('el aviso nuevo de Uber (el cliente editó su pedido) ya no se tira: llega a la cocina y se sigue releyendo', async () => {
