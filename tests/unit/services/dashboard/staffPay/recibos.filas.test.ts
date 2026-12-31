@@ -171,11 +171,11 @@ describe('conceptoDe — una comisión dice su esquema UNA vez y su tasa (E6a-fi
     // Final-fix G6: el 3 % de la base no da el monto porque el esquema lo subió a su mínimo o lo bajó a su tope; lo dice.
     [
       { base: new Prisma.Decimal(1), monto: new Prisma.Decimal(5), limite: 'MINIMO' },
-      'Comisión Estándar Meseros 3 % · venta #1042 · base $1.00 → mínimo $5.00',
+      'Comisión Estándar Meseros 3 % · venta #1042 · base $1.00 → $5.00 por el mínimo',
     ],
     [
       { base: new Prisma.Decimal(10000), monto: new Prisma.Decimal(200), limite: 'TOPE' },
-      'Comisión Estándar Meseros 3 % · venta #1042 · base $10,000.00 → tope $200.00',
+      'Comisión Estándar Meseros 3 % · venta #1042 · base $10,000.00 → $200.00 por el tope',
     ],
     // Sólo la venta: la devolución y la anulación dicen su monto en la columna, sin base que explicar.
     [{ motivo: 'DEVOLUCION', limite: 'MINIMO' }, 'Devolución · comisión Estándar Meseros 3 % · venta #1042'],
@@ -226,7 +226,9 @@ describe('conceptoDe — asistencia verificada: la clase dice cómo llegaron (16
     )
   })
   it('la llegada con código del kiosco (3 lugares) se dice sin perder las demás', () => {
-    expect(textoDeLlegadas({ qr: 1, code: 3, phone: 0, staff: 0, list: 0, pass: 0, sinMetodo: 0 })).toBe('1 con celular, 3 con código del kiosco')
+    expect(textoDeLlegadas({ qr: 1, code: 3, phone: 0, staff: 0, list: 0, pass: 0, sinMetodo: 0 })).toBe(
+      '1 con celular, 3 con código del kiosco',
+    )
     expect(conceptoDe(clase({ qr: 1, code: 3, phone: 0, staff: 0, list: 0, pass: 0, sinMetodo: 0, aMano: [] }))).toBe(
       'Reformer · 1 con celular, 3 con código del kiosco',
     )
