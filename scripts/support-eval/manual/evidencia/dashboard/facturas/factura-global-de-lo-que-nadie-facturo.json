@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d7d3d66de212479ff5a4296d4b4f3c02ec08b192",
+  "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c",
   "version": "rama feat/global-por-forma-de-pago (hz:eebc2dd4:D2; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR",
   "pasos": [
     {
@@ -225,12 +225,12 @@
     {
       "ruta": "Problema: un periodo que cerró antes no sale solo",
       "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
-      "linea": 2117
+      "linea": 2135
     },
     {
       "ruta": "Problema: ya no se reintenta sola",
       "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
-      "linea": 2139
+      "linea": 2157
     },
     {
       "ruta": "Problema: Periodos de la factura global (es)",
