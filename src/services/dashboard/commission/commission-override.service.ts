@@ -14,7 +14,7 @@ import prisma from '../../../utils/prismaClient'
 import logger from '../../../config/logger'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
-import { validateRate } from './commission-utils'
+import { suyasODelNegocio, validateRate } from './commission-utils'
 import { conLaRegla, exigirLoQueSeVio } from './conLaRegla'
 import { logAction } from '../activity-log.service'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
@@ -51,9 +51,9 @@ export interface UpdateCommissionOverrideInput {
  * Get all overrides for a commission config
  */
 export async function getOverridesForConfig(configId: string, venueId: string, includeInactive: boolean = false): Promise<any[]> {
-  // Verify config belongs to venue
+  // De la sucursal, o la de su negocio que hereda
   const config = await prisma.commissionConfig.findFirst({
-    where: { id: configId, venueId, deletedAt: null },
+    where: { id: configId, deletedAt: null, ...suyasODelNegocio(venueId) },
   })
 
   if (!config) {

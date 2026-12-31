@@ -294,11 +294,24 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
           note: await notaDeComisiones(venueId),
         })
 
-      const configs = (await prisma.commissionConfig.findMany({
-        where: { venueId: { in: venueIds }, active: true, deletedAt: null },
-        include: { tiers: { where: { active: true }, orderBy: { tierLevel: 'asc' } } },
+      const leidas = await prisma.commissionConfig.findMany({
+        where: {
+          active: true,
+          deletedAt: null,
+          OR: [{ venueId: { in: venueIds } }, { venueId: null, org: { venues: { some: { id: { in: venueIds } } } } }],
+        },
+        include: {
+          tiers: { where: { active: true }, orderBy: { tierLevel: 'asc' } },
+          org: { select: { venues: { where: { id: { in: venueIds } }, select: { id: true } } } },
+        },
         orderBy: [{ priority: 'desc' }],
-      })) as unknown as SchemeRow[]
+      })
+      // La del negocio sólo aplica en las sucursales sin comisión propia (`getEffectiveCommissionConfigs`, hz:db4e970e:D2).
+      const conPropia = new Set(leidas.map(c => c.venueId))
+      const heredanLa = new Map(
+        leidas.filter(c => !c.venueId).map(c => [c.id, c.org!.venues.map(v => v.id).filter(id => !conPropia.has(id))]),
+      )
+      const configs = leidas.filter(c => c.venueId || heredanLa.get(c.id)!.length) as unknown as SchemeRow[]
 
       const catIds = [...new Set(configs.flatMap(c => c.categoryIds))]
       const cats = catIds.length
@@ -307,7 +320,13 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
       const categoryName = new Map(cats.map(c => [c.id, c.name]))
       const staffName = await nombresDeLasPersonasElegidas(configs)
 
-      return text({ venuesInScope: venueIds.length, schemes: configs.map(c => formatScheme(c, categoryName, staffName)) })
+      return text({
+        venuesInScope: venueIds.length,
+        schemes: configs.map(c => ({
+          ...formatScheme(c, categoryName, staffName),
+          ...(c.venueId ? {} : { inheritedByVenueIds: heredanLa.get(c.id) }),
+        })),
+      })
     },
   )
 
