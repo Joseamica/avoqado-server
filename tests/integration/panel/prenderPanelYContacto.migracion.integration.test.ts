@@ -6,7 +6,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
 import { efectivosDeFila, filaConcede, permisosConocidos, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
-import { permissionListGrants } from '@/lib/permissions'
+import { CON_CONTACTO, permissionListGrants } from '@/lib/permissions'
 import prisma from '@/utils/prismaClient'
 
 const url = new URL(process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? '')
