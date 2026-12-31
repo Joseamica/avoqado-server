@@ -172,15 +172,15 @@ describe('saveLandingEntry', () => {
       receivedAt: formAt,
     })
 
-    // Twice down: no entry, no throw, and the clean form goes to the log (the internal email is the other copy).
+    // Twice down: no entry, no throw, and the log says whose form it was but never its contact (the internal email keeps the form).
     create.mockReset()
     create.mockRejectedValue(new Error('database is down'))
     await expect(saveLandingEntry({ ...FORM, businessType: 'Cafe\u0000tería' })).resolves.toBeNull()
     expect(create).toHaveBeenCalledTimes(2)
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('[CRM]'),
-      expect.objectContaining({ payload: expect.objectContaining({ businessType: 'Cafetería' }) }),
-    )
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[CRM]'), {
+      companyName: 'Café Ana',
+      error: expect.any(String),
+    })
   })
 
   it('recordSignupOutcome writes the real outcome (null = the signup failed) and never throws', async () => {

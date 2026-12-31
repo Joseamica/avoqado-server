@@ -61,7 +61,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "ac7a5cb8e9af97881747a20368941ca47b345b84272048de900814270eb37bee",
+      "sha256": "4f0b91bfdb2dd8c4fa1fca3b48111bfbd9c1a6538403ac10e65443d55cfd4127",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -236,7 +236,7 @@
       ]
     },
     "android/cobro/pagar-despues": {
-      "sha256": "926d5d69c8d86614b0fa2088806fd1075809fe7799b8b599b028145098e2ae03",
+      "sha256": "abd35e0a4503c70f0035bfc11e9859ea1daf4948bc53bfbe3b12a4aedd0f11a8",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
@@ -678,7 +678,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "2c7eeb7cb4fdf0b7ebec2000128fb11d3a1b5dfc7fe022cebf31e35e1dfb75c4",
+      "sha256": "56df660a2917b25a5ae563efde2d7f6a960b51a76ab9746f9d4a4081e80ffadf",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1448,7 +1448,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "2ad162530f648fc29133ceca032bc3fcdbbba74d1c05354beb3792648e8005d8",
+      "sha256": "3d4bfd94664fbfb65a596846002c19f1f6ab6b61ae6f6605cd039c456ea33a17",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1895,7 +1895,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/reagendar-cita": {
-      "sha256": "cfed6773397f3643c4aba7ef3e24effa0f7251043d301db91074f4a673ef02b0",
+      "sha256": "cec1f636b95e17d86620d88517873fdbe16783092d332c75e5ee3987fe296170",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2064,7 +2064,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "e9dfaf7b2208ecfe41759af85517097d80a648457e24c358264ddcfd438a96de",
+      "sha256": "1a4bbc2193ab76b9f9e04900edd0dc4dd3f93d19289c50f3ae56ca7278f85e6a",
       "requiredPermissions": []
     },
     "general/se-puede": {
@@ -2096,7 +2096,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "fccb2c179531b20f02953762ad1db13a8950dd5a933e67d43ccdeab6748a3af2",
+      "sha256": "e496e9b4ee7273b2c59842d0e58fb8f1178b96bce5594c6d3110883ca5acf3cc",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -2154,7 +2154,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "46a6dbc18ea5b5faf0e60b4c7b34149f117519463bdc63c1d77714cbecb6a945",
+      "sha256": "1229def2d2a9e1fffb475b76af232a5932900366bd3cb6a20d7829e363f2519b",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2272,7 +2272,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "f681473c588c4a7ad7ded2da8aa00049178b1f77c6eac763957e44cc69ca4088",
+      "sha256": "9bb4ab88e9ffddec26b0801ce1c647372ce5af710ec30da70dffdfe4e7713a42",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2464,7 +2464,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "c44ab357fe9434481ccf56fea56e3b4d97d23b7f366016053716912fdc1a50c7",
+      "sha256": "c345705e3617be3fa37e21e46726adf40e877d23e6967c4ebdd5415b6fd42471",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2637,7 +2637,7 @@
       ]
     },
     "windows/cobro/pagar-despues": {
-      "sha256": "a40c2b6fa74e912afb4dc718a17180261d6f2f5ac3213a0b5779436a8ca192e2",
+      "sha256": "861f80b568aff2ea02f249fe618ae47cf6c220655a73b61248bc98364f84b163",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
@@ -3102,7 +3102,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "5016de23304248aa1f607ef88515e97a6ec589c12964d2652494e8156ec720c8",
+      "sha256": "33bd3e5d6ab2209ae18f3b2aab6205fb89cbb9903aa78fb95cf48dadbae762b1",
       "requiredPermissions": [
         "reservations:read"
       ],

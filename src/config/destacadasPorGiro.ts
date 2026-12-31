@@ -1,6 +1,6 @@
 /**
  * Las funciones que la página de precios destaca por giro, en el orden de las viñetas de hoy (sólo códigos editables).
- * Las viñetas sin código (usuarios ilimitados, contabilidad, multisucursal, soporte prioritario) no están aquí.
+ * Las viñetas sin código (usuarios ilimitados, contabilidad, multisucursal) no están aquí.
  */
 export type GiroDestacado = 'restaurants' | 'retail' | 'services' | 'beauty'
 

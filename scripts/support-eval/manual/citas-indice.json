@@ -2366,7 +2366,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -2406,7 +2406,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -3816,7 +3816,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -4028,7 +4028,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -4720,7 +4720,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -4756,7 +4756,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4899,12 +4899,20 @@
         "sourceRef": "8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a"
       },
       {
+        "pagina": "android/cobro/pagar-despues",
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
+      },
+      {
         "pagina": "android/lealtad/canjear-puntos",
         "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
         "sourceRef": "8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a"
+      },
+      {
+        "pagina": "windows/cobro/pagar-despues",
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5202,7 +5210,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -5242,7 +5250,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6324,7 +6332,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -6372,7 +6380,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -6494,7 +6502,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -6590,7 +6598,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -6672,7 +6680,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -6708,7 +6716,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -8244,7 +8252,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -8420,7 +8428,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -8636,7 +8644,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cocina/marcar-comanda-lista",
@@ -8680,7 +8688,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cocina/marcar-comanda-lista",
@@ -8896,7 +8904,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cocina/marcar-comanda-lista",
@@ -8904,7 +8912,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cocina/marcar-comanda-lista",
@@ -10644,7 +10652,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -10908,7 +10916,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -11576,7 +11584,7 @@
       },
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -11612,7 +11620,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -12612,7 +12620,7 @@
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -12624,7 +12632,7 @@
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -12648,11 +12656,11 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/customers.json": [
       {
         "pagina": "android/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       },
       {
         "pagina": "windows/cobro/pagar-despues",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/onlineOrdering.json": [
@@ -13300,7 +13308,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
@@ -13431,6 +13439,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/ShiftStatusBanner.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
@@ -13454,7 +13468,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13584,7 +13598,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -13604,7 +13618,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
@@ -13718,11 +13732,11 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14206,7 +14220,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
@@ -14226,7 +14240,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14250,7 +14264,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14312,7 +14326,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14348,7 +14362,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
@@ -14380,7 +14394,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14438,7 +14452,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -14526,7 +14540,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
@@ -14774,7 +14788,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14792,13 +14806,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14808,13 +14822,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14824,7 +14838,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -14838,7 +14852,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftViewModel.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15274,7 +15288,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -15384,7 +15398,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "08334232c0ba12106ae0f62ca1fe060a80fb39f9"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -15412,7 +15426,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
