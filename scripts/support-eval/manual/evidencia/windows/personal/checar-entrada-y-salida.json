@@ -317,9 +317,21 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio de Windows 11 del laboratorio del Alien",
+    "version": "2.25.87-escritorio, paquete de prueba de la rama feat/hz47a60776-d7-descanso-sin-internet (9330d8892), contra el SERVIDOR de la rama en la Mac",
+    "apkSha256": "61d9b7148b06e24b6e620135296642e6154da21fd8b63262ddf2259969d23ae4",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/70-win-entrada-sin-conexion.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/71-win-descanso-iniciado-colgado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/72-win-en-descanso-tras-reabrir.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/73-win-descanso-terminado.png",
+      "docs/audit/2026-12-29-descanso-sin-internet/full-testing/fotos/74-win-salida-con-internet.png"
+    ],
+    "filasCreadas": [
+      "un turno con su descanso de una persona de prueba, en la copia de la base"
+    ]
   },
   "codex": {
     "lote": 4,
