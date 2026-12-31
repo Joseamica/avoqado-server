@@ -3518,7 +3518,11 @@
       "nombre": "Facturas",
       "origen": "src/pages/Cfdi/CfdiList.tsx:149",
       "quienLaVe": "Permiso cfdi:view (src/routes/venueRoutes.tsx:724); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"CFDI\"> (src/pages/Cfdi/CfdiList.tsx:460); sin el plan se ve de muestra.",
-      "paginas": ["dashboard/facturas/facturar-una-venta", "dashboard/facturas/reenviar-descargar-o-cancelar-factura"]
+      "paginas": [
+        "dashboard/facturas/facturar-una-venta",
+        "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
+        "dashboard/facturas/saber-que-ventas-ya-tienen-factura"
+      ]
     },
     {
       "id": "accion:ruta:venue/cfdi/cancelar-factura",
@@ -6025,7 +6029,7 @@
       "nombre": "Exportar",
       "origen": "src/pages/Order/Orders.tsx:1314",
       "quienLaVe": "Todos los que ven Pedidos (orders:read): sin candado propio (src/pages/Order/Orders.tsx:1314).",
-      "paginas": []
+      "paginas": ["dashboard/facturas/saber-que-ventas-ya-tienen-factura"]
     },
     {
       "id": "ruta:venue/orders/:orderId",

@@ -464,7 +464,7 @@ export async function listCfdisController(req: Request, res: Response): Promise<
     res.status(400).json({ error: 'Venue ID requerido' })
     return
   }
-  const { status, flow, isGlobal, receptorRfc, from, to, page, pageSize } = req.query as any
+  const { status, flow, isGlobal, receptorRfc, search, from, to, page, pageSize } = req.query as any
 
   try {
     // Fetch venue timezone so date range boundaries are correct (critical-warnings rule).
@@ -478,6 +478,7 @@ export async function listCfdisController(req: Request, res: Response): Promise<
       flow: flow as any,
       isGlobal: isGlobal as boolean | undefined,
       receptorRfc: receptorRfc as string | undefined,
+      search: search as string | undefined,
       from: from as string | undefined,
       to: to as string | undefined,
       page: Number(page ?? 1),

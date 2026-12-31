@@ -326,7 +326,6 @@
     "dashboard accion:ruta:venue/orders/:orderId/enviar-recibo: sin página",
     "dashboard accion:ruta:venue/orders/:orderId/facturar-pedido: sin página",
     "dashboard accion:ruta:venue/orders/:orderId/imprimir-pedido: sin página",
-    "dashboard accion:ruta:venue/orders/exportar-pedidos: sin página",
     "dashboard accion:ruta:venue/payment-links/branding/guardar-marca: sin página",
     "dashboard accion:ruta:venue/payment-links/conectar-stripe: sin página",
     "dashboard accion:ruta:venue/payment-links/settings/guardar-ajustes: sin página",

@@ -1215,6 +1215,15 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
+      "sha256": "185fe26570573d7c99ddd532d8b1b06f9778d1ed68bbecd1b9c49ce94519cda0",
+      "requiredPermissions": [
+        "cfdi:view",
+        "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/impresoras/aviso-de-impresora-que-no-imprime": {
       "sha256": "9fe3e1b9d237b4ef1086b93b550ae2c1ab2a4b4bf289908e8047b9d4e9794f86",
       "requiredPermissions": [
