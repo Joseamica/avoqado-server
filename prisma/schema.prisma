@@ -4839,6 +4839,13 @@ model ToqueDeDescanso {
   nombra         String?
   /// `false` = un inicio que ya no puede quitar horas: el gerente corrigió ese turno viéndolo en cero, o lo recortó un SERVIDOR anterior.
   cuenta         Boolean               @default(true)
+  /// Sólo en el inicio de una comida (hz:c2377907): su hora más 45 minutos. Acaba ahí si antes no marcó otra cosa.
+  tope           DateTime?
+  /// Dónde estaba al marcarla (sólo la app de campo).
+  latitude       Float?
+  longitude      Float?
+  accuracy       Float?
+  ubicacionFalsa Boolean?
 
   createdAt DateTime @default(now())
 
@@ -15816,6 +15823,8 @@ model OrganizationAttendanceConfig {
   // Capture-window org defaults — cascade to VenueSettings on save, same as the flag.
   promoterLocationStartHour Int     @default(11)
   promoterLocationEndHour   Int     @default(18)
+  // Meal registration in the field app (45 min max, one per shift). Read from here only: it does NOT cascade to venues.
+  registrarComida           Boolean @default(false)
 
   // Full TPV terminal settings (all 35 fields as JSON)
   // Source of truth for org-level defaults. Individual columns above kept for backward compat.

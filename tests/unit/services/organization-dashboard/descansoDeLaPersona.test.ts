@@ -30,6 +30,10 @@ describe('lo marcado con el botón', () => {
     expect(minutos([checada(h('12:00'), null, [[h('19:48'), null]])])).toBe(12)
   })
 
+  it('comiendo ahora mismo, con su fin ya puesto a los 45 minutos: sólo lo que lleva (hz:c2377907)', () => {
+    expect(minutos([checada(h('12:00'), null, [[h('19:59'), h('20:44')]])])).toBe(1)
+  })
+
   it('un descanso que quedó abierto en un turno ya cerrado llega hasta la salida', () => {
     expect(minutos([checada(h('09:00'), h('14:20'), [[h('14:00'), null]])])).toBe(20)
   })
