@@ -962,7 +962,7 @@ async function responderColisionDeReferencia(
   })
   return {
     ...payment,
-    digitalReceipt: await ensureDigitalReceiptResponse(payment.id, undefined),
+    digitalReceipt: await ensureDigitalReceiptResponse(payment, undefined),
     possibleReferenceCollision: { referenceNumber: ctx.referenceNumber, candidates: ctx.candidates.map(c => c.paymentId) },
   }
 }
@@ -1006,7 +1006,7 @@ async function responderSegundaCaptura(
   })
   return {
     ...payment,
-    digitalReceipt: await ensureDigitalReceiptResponse(payment.id, undefined),
+    digitalReceipt: await ensureDigitalReceiptResponse(payment, undefined),
     possibleSecondCapture: { requestId: ctx.requestId, winnerPaymentId: ctx.winnerPaymentId },
   }
 }
@@ -1058,21 +1058,23 @@ export function mapDigitalReceiptResponse<T extends { accessKey: string }>(
  *
  * Nunca lanza: si la generación falla se cae a `null` (el comportamiento anterior) — un recibo
  * faltante jamás puede tumbar la respuesta de un cobro que ya ocurrió.
+ *
+ * hz:9d7aece9:D1: recibe el PAGO y ella misma pregunta si la venta se puede facturar. Antes era un dato opcional que ninguna
+ * llamada pasaba: el cobro repetido contestaba siempre que no, y la terminal imprimía «ticket digital» en vez de «ticket y factura».
  */
 export async function ensureDigitalReceiptResponse(
-  paymentId: string,
+  payment: { id: string; orderId: string | null },
   receipt: { accessKey: string } | null | undefined,
-  autofacturaAvailable = false,
 ): Promise<{ accessKey: string; receiptUrl: string; autofacturaAvailable: boolean } | null> {
-  if (receipt) return mapDigitalReceiptResponse(receipt, autofacturaAvailable)
+  if (receipt) return mapDigitalReceiptResponse(receipt, await resolveAutofacturaAvailable(payment.orderId))
 
   try {
-    const generated = await generateDigitalReceipt(paymentId)
-    logger.info('🧾 [idempotent] Recibo digital faltante generado al vuelo', { paymentId, receiptId: generated.id })
-    return mapDigitalReceiptResponse(generated, autofacturaAvailable)
+    const generated = await generateDigitalReceipt(payment.id)
+    logger.info('🧾 [idempotent] Recibo digital faltante generado al vuelo', { paymentId: payment.id, receiptId: generated.id })
+    return mapDigitalReceiptResponse(generated, await resolveAutofacturaAvailable(payment.orderId))
   } catch (error) {
     logger.error('🧾 [idempotent] No se pudo generar el recibo faltante — se responde sin recibo', {
-      paymentId,
+      paymentId: payment.id,
       error: error instanceof Error ? error.message : error,
     })
     return null
@@ -3976,7 +3978,7 @@ export async function recordOrderPayment(
       return {
         ...((await consolidarRegistroRepetido(existingByKey, paymentData as RegistroEntrante, venueId, orderId)) ?? existingByKey),
         ...(areaTicketCheckoutState ? { areaTicketCheckoutState } : {}),
-        digitalReceipt: await ensureDigitalReceiptResponse(existingByKey.id, existingByKey.receipts[0]),
+        digitalReceipt: await ensureDigitalReceiptResponse(existingByKey, existingByKey.receipts[0]),
       }
     }
   }
@@ -4009,7 +4011,7 @@ export async function recordOrderPayment(
     return {
       ...existingPayment,
       ...(areaTicketCheckoutState ? { areaTicketCheckoutState } : {}),
-      digitalReceipt: await ensureDigitalReceiptResponse(existingPayment.id, existingPayment.receipts[0]),
+      digitalReceipt: await ensureDigitalReceiptResponse(existingPayment, existingPayment.receipts[0]),
     }
   }
   /** Los argumentos de la resolución por referencia: los MISMOS antes de la transacción y en la relectura bajo el candado (R12-7). */
@@ -4866,7 +4868,7 @@ export async function recordOrderPayment(
         }
         return {
           ...existente,
-          digitalReceipt: await ensureDigitalReceiptResponse(existente.id, existente.receipts[0]),
+          digitalReceipt: await ensureDigitalReceiptResponse(existente, existente.receipts[0]),
         }
       }
       logger.error('🚨 [recordOrderPayment] Duplicado en efectivo detectado pero el cobro existente ya no está — imposible', {
@@ -4899,7 +4901,7 @@ export async function recordOrderPayment(
         // consolidan sobre el ganador (S3) igual que en los retornos idempotentes; devolverlo tal cual los perdía.
         return {
           ...((await consolidarRegistroRepetido(ganador, paymentData as RegistroEntrante, venueId, activeOrder.id)) ?? ganador),
-          digitalReceipt: await ensureDigitalReceiptResponse(ganador.id, ganador.receipts[0]),
+          digitalReceipt: await ensureDigitalReceiptResponse(ganador, ganador.receipts[0]),
         }
       }
       throw error
@@ -4941,7 +4943,7 @@ export async function recordOrderPayment(
           return {
             ...((await consolidarRegistroRepetido(winner, paymentData as RegistroEntrante, venueId, orderId)) ?? winner),
             ...(winnerAreaTicketCheckoutState ? { areaTicketCheckoutState: winnerAreaTicketCheckoutState } : {}),
-            digitalReceipt: await ensureDigitalReceiptResponse(winner.id, winner.receipts[0]),
+            digitalReceipt: await ensureDigitalReceiptResponse(winner, winner.receipts[0]),
           }
         }
 
@@ -5933,7 +5935,7 @@ export async function recordFastPayment(
       // Se lanza después de lo que la respuesta espera (Codex r5 #4).
       const respuesta = conRedondeo({
         ...((await consolidarRegistroRepetido(existingByKey, paymentData as RegistroEntrante, venueId, null)) ?? existingByKey),
-        digitalReceipt: await ensureDigitalReceiptResponse(existingByKey.id, existingByKey.receipts[0]),
+        digitalReceipt: await ensureDigitalReceiptResponse(existingByKey, existingByKey.receipts[0]),
         customerLink,
       })
       void revisarTarjetaTardia(
@@ -5965,7 +5967,7 @@ export async function recordFastPayment(
     const customerLink = await linkCustomerToExistingOrder(venueId, ordenPropia(existingPayment), effectiveCustomerId, customerActor)
     return conRedondeo({
       ...existingPayment,
-      digitalReceipt: await ensureDigitalReceiptResponse(existingPayment.id, existingPayment.receipts[0]),
+      digitalReceipt: await ensureDigitalReceiptResponse(existingPayment, existingPayment.receipts[0]),
       customerLink,
     })
   }
@@ -6634,7 +6636,7 @@ export async function recordFastPayment(
         // consolidan sobre el ganador (S3) igual que en los retornos idempotentes; devolverlo tal cual los perdía.
         return {
           ...((await consolidarRegistroRepetido(ganador, paymentData as RegistroEntrante, venueId, null)) ?? ganador),
-          digitalReceipt: await ensureDigitalReceiptResponse(ganador.id, ganador.receipts[0]),
+          digitalReceipt: await ensureDigitalReceiptResponse(ganador, ganador.receipts[0]),
         }
       }
       throw error
@@ -6669,7 +6671,7 @@ export async function recordFastPayment(
           const winnerCustomerLink = await linkCustomerToExistingOrder(venueId, ordenPropia(winner), effectiveCustomerId, customerActor)
           const respuesta = conRedondeo({
             ...((await consolidarRegistroRepetido(winner, paymentData as RegistroEntrante, venueId, null)) ?? winner),
-            digitalReceipt: await ensureDigitalReceiptResponse(winner.id, winner.receipts[0]),
+            digitalReceipt: await ensureDigitalReceiptResponse(winner, winner.receipts[0]),
             customerLink: winnerCustomerLink,
           })
           // D7 (Codex r5 #2): el reenvío de la libreta que pierde la carrera contra el registro en vivo también revisa el aviso.
