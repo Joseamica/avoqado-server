@@ -1,4 +1,4 @@
-import type { PaymentType, Prisma } from '@prisma/client'
+import type { Order, PaymentType, Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 
 /**
@@ -48,6 +48,27 @@ const EN_ENCARGOS = {
 
 /** 400 y no 409: la TPV cambia el texto de todo 409. */
 export const errorDeEncargo = (para: keyof typeof EN_ENCARGOS = 'cambiar') => new BadRequestError(EN_ENCARGOS[para], 'WORK_ORDER_ACCOUNT')
+
+/** Por qué la cuenta de un encargo no se factura. Lo que le falta a cualquier venta va aparte (`TEXTOS_NO_FACTURABLE`). */
+export const NO_SE_FACTURA = {
+  ENCARGO_SIN_PAGAR: 'Este encargo todavía no se paga completo.',
+  ENCARGO_EN_CEROS: 'Esta cuenta del encargo quedó en $0: no hay nada que facturar.',
+  FACTURADA_POR_FUERA: 'Ya la facturó tu contador.',
+}
+export type PorQueNoSeFactura = keyof typeof NO_SE_FACTURA
+
+/** Un abono todavía no es venta: se factura la que ya se pagó completa, y nunca la que facturó el contador. */
+export function porQueNoSeFactura(o: Pick<Order, 'workOrderId' | 'paymentStatus' | 'invoicedOutsideAt'>): PorQueNoSeFactura | null {
+  if (o.workOrderId && o.paymentStatus !== 'PAID') return o.paymentStatus === 'REFUNDED' ? 'ENCARGO_EN_CEROS' : 'ENCARGO_SIN_PAGAR'
+  return o.invoicedOutsideAt ? 'FACTURADA_POR_FUERA' : null
+}
+
+/** Con su propia clase: quien contesta lo distingue de los demás 400 de facturación, que siguen como estaban. */
+export class NoSeFacturaError extends BadRequestError {
+  constructor(motivo: PorQueNoSeFactura) {
+    super(NO_SE_FACTURA[motivo], motivo)
+  }
+}
 
 /**
  * Lo cotizado y lo que falta salen de esta cuenta: por fuera no se le cambia, cancela ni liquida nada. Registrar un cobro no llama

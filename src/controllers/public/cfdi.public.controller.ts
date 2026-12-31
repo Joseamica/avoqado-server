@@ -33,6 +33,7 @@ import { env } from '../../config/env'
 import { timbreEnDuda } from '../../services/fiscal/timbreEnDuda'
 import { motivoAutofacturaEnGlobal } from '../../services/fiscal/cfdiExtraccion.service'
 import { formaDeLaApp } from '../../services/fiscal/formaDePagoComprobada.service'
+import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura } from '../../services/shared/cuentaDeEncargo'
 
 /** Public base URL of THIS API — used to build the zip download link we send over
  *  WhatsApp. Prod: api.avoqado.io; dev: set BASE_URL to the tunnel (ngrok) URL. */
@@ -130,6 +131,8 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
                 venueId: true,
                 paymentStatus: true,
                 createdAt: true,
+                workOrderId: true,
+                invoicedOutsideAt: true,
               },
             },
           },
@@ -145,6 +148,12 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
 
     // 2. Order must be fully paid
     if (order.paymentStatus !== 'PAID') {
+      // A quien paga un encargo se le dice qué le falta: es de su cuenta, no un motivo interno del negocio.
+      const deEncargo = order.workOrderId ? porQueNoSeFactura(order) : null
+      if (deEncargo) {
+        res.status(400).json({ code: deEncargo, error: NO_SE_FACTURA[deEncargo] })
+        return
+      }
       res.status(409).json({ error: 'La cuenta aún no está pagada.' })
       return
     }
@@ -300,6 +309,11 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
       return
     }
     const message = err instanceof Error ? err.message : String(err)
+    if (err instanceof NoSeFacturaError) {
+      logger.info('[cfdi.public] autofactura no disponible por un motivo interno', { accessKey, motivo: message })
+      res.status(400).json({ error: NO_SE_PUEDE_EN_LINEA.message })
+      return
+    }
 
     // Merchant disabled autofactura/facturacion — surface as 403, not 500
     if (/no habilitada/i.test(message)) {

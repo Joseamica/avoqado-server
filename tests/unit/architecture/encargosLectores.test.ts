@@ -62,7 +62,10 @@ const CUENTAS: Lista = {
   },
   'jobs/kitchen-tickets-reconciliation.job.ts': CON_COMANDA,
   'jobs/loyalty-reconciliation.job.ts': { runNow: 'COMPLETED: filtra loyaltyEligibleAt, que sólo se pone al quedar pagada' },
-  'jobs/money-integrity-watchdog.job.ts': { buildWatchdogSql: 'PENDIENTE: T11 · L63' },
+  'jobs/money-integrity-watchdog.job.ts': {
+    buildWatchdogSql:
+      'NO-APLICA: cuadra cada cuenta con sus cobros, sea venta o no; «pagada pero abierta» es la de criterioPagadaPeroAbiertaSql',
+  },
   'jobs/nightly-sales-summary.job.ts': {
     getCategoryBreakdown: 'NO-VENTA: la mezcla de categorías del correo diario',
     getOrderSourcesBreakdown: 'PENDIENTE: T11 · L57',
@@ -70,9 +73,11 @@ const CUENTAS: Lista = {
   },
   'jobs/nightly-upsell-rules.job.ts': { findBasketPairs: SOLO_PAGADAS },
   'jobs/ventas-cobrar-abandonadas.job.ts': 'NO-APLICA: sólo ventas de «Cobrar» de la terminal o la caja, con su llave y sin cobros',
-  'mcp/tools/cfdi.ts': { order_invoice_status: 'PENDIENTE: T11 · L62' },
+  'mcp/tools/cfdi.ts': {
+    order_invoice_status: 'POR-ID: una cuenta, por su id o su folio; la de un encargo dice por qué no se factura (porQueNoSeFactura)',
+  },
   'mcp/tools/customers.ts': { customer_history: 'NO-VENTA: las compras del cliente' },
-  'mcp/tools/lateStamp.ts': { registerLateStampTools: 'PENDIENTE: T11 · L62' },
+  'mcp/tools/lateStamp.ts': { registerLateStampTools: 'NO-VENTA: a qué venta se le pone el sello que faltó' },
   'mcp/tools/orders.ts': {
     find_order: 'POR-ID: busca una cuenta por su id, su folio o el número de serie que lleva',
     open_orders: 'EN-CURSO: las cuentas abiertas del asistente, con openOrdersWhere',
@@ -203,6 +208,10 @@ const CUENTAS: Lista = {
   'services/exchanges/exchangeDetail.ts': { loadExchangeLinksForOrders: POR_SU_ID },
   'services/exchanges/exchangeSale.ts': { loadSalesForExchange: POR_SU_ID },
   'services/exchanges/exchangeTx.ts': { prepareExchangeInTx: POR_SU_ID },
+  'services/fiscal/abonosDevueltos.ts': {
+    cobrosVueltosADeber:
+      'NO-APLICA: busca abonos que se volvieron a deber; de la cuenta de un encargo sólo mira en qué periodo quedó pagada',
+  },
   'services/fiscal/admisionIva.ts': { bloquearOrdenesParaFacturar: POR_SU_ID },
   'services/fiscal/autoPosting.service.ts': {
     generatePoliciesForVenue:
@@ -211,7 +220,7 @@ const CUENTAS: Lista = {
   'services/fiscal/cfdi.service.ts': { defaultDeps: POR_SU_ID },
   'services/fiscal/cfdiGlobal.service.ts': {
     'ventasQueEntranHoy motivosDeUnaPagina totalesDelListado listarExcluidasDeLaGlobal contarExcluidasPorConfiguracion capturarGlobal loadGlobalCandidates defaultDeps':
-      'PENDIENTE: T11 · L59',
+      'COMPLETED: las PAID del periodo o de una lista de ids; la de un encargo, en el de su venta (ventanaFiscal con conEncargos)',
   },
   'services/fiscal/encendidoIva.service.ts': { posYAparatosDe: 'NO-APLICA: sólo cuentas que llegaron de SoftRestaurant (originSystem)' },
   'services/fiscal/librosDeOrdenes.ts': {
@@ -290,7 +299,11 @@ const CUENTAS: Lista = {
   'services/shared/efectivoSinCorte.ts': { listarEfectivoSinCorte: 'NO-APLICA: parte de cobros en efectivo; la cuenta sólo da su folio' },
   'services/shared/loyaltyOnLateCustomer.ts': { fotoDelBeneficiario: POR_SU_ID },
   'services/shared/lugarEsperado.ts': { exigirLugarEsperado: POR_SU_ID },
-  'services/shared/pagadaPeroAbierta.ts': { findPaidButOpenOrders: 'PENDIENTE: T11 · L63', findPedidosDePlataformaPorCerrar: EN_LINEA },
+  'services/shared/pagadaPeroAbierta.ts': {
+    findPaidButOpenOrders:
+      'NO-APLICA: las que sus cobros ya cubren y siguen abiertas; la de un encargo que quedó en $0 no (criterioPagadaPeroAbiertaSql)',
+    findPedidosDePlataformaPorCerrar: EN_LINEA,
+  },
   'services/shared/paymentShiftClaim.ts': { lockExistingOrderForPayment: POR_SU_ID },
   'services/shared/tableOrderLock.ts': {
     snapshot: 'NO-APLICA: las cuentas de unas mesas, más las que llegan por su id; la de un encargo no lleva mesa',
@@ -335,7 +348,8 @@ const CUENTAS: Lista = {
 const A_MANO: Record<string, string> = {
   'config/chatbot/tables/order.table.ts#ORDER_ITEM_TABLE':
     'PENDIENTE: T11 · L64, el mapa no vio éste: su ejemplo suma renglones de todas las cuentas',
-  'controllers/public/cfdi.public.controller.ts#autofacturaController': 'PENDIENTE: T11 · L61',
+  'controllers/public/cfdi.public.controller.ts#autofacturaController':
+    'POR-ID: la cuenta de UN recibo; la de un encargo sin pagar contesta 400 (porQueNoSeFactura)',
   'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
   'services/dashboard/shift.dashboard.service.ts#getShiftById': POR_SU_TURNO,

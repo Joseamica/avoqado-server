@@ -65,17 +65,26 @@ export async function cobrosVueltosADeber(
   db: Db,
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
+  conEncargos = false,
 ): Promise<string[]> {
+  const enElPeriodo = (columna: Prisma.Sql) =>
+    Prisma.sql`${columna} >= ${utcTs(period.periodStart)} AND ${columna} < ${utcTs(period.periodEnd)}`
+  // La de un encargo es del periodo de su venta (`ventanaFiscal`), aunque todos sus cobros sean de antes.
+  const deEncargo = conEncargos
+    ? Prisma.sql`OR EXISTS (
+        SELECT 1 FROM "Order" o
+        WHERE o.id = r."orderId" AND o."workOrderId" IS NOT NULL AND ${enElPeriodo(Prisma.sql`o."createdAt"`)}
+      )`
+    : Prisma.empty
   const filas = await db.$queryRaw<Array<{ id: string }>>`
     SELECT c.id
     FROM "Payment" r
     JOIN "Payment" c ON c.id = r."processorData"->>'originalPaymentId' AND c."orderId" = r."orderId"
     WHERE r."venueId" = ${venueId} AND r.type = 'REFUND' AND r.status = 'COMPLETED' AND r."reopenedAmount" > 0
-      AND EXISTS (
+      AND (EXISTS (
         SELECT 1 FROM "Payment" u
-        WHERE u."orderId" = r."orderId" AND u.status = 'COMPLETED'
-          AND u."createdAt" >= ${utcTs(period.periodStart)} AND u."createdAt" < ${utcTs(period.periodEnd)}
-      )
+        WHERE u."orderId" = r."orderId" AND u.status = 'COMPLETED' AND ${enElPeriodo(Prisma.sql`u."createdAt"`)}
+      ) ${deEncargo})
     GROUP BY c.id, c.amount
     HAVING SUM(r."reopenedAmount") >= c.amount`
   return filas.map(f => f.id)

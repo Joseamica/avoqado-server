@@ -46,6 +46,7 @@ import { filasDeDescuentoCompletas } from './filasDeDescuentoTx'
 import { DONDE_TIMBRE_EN_DUDA, timbreEnDuda } from './timbreEnDuda'
 import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
+import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura, type PorQueNoSeFactura } from '../shared/cuentaDeEncargo'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
@@ -2281,6 +2282,7 @@ export type CodigoNoFacturable =
   | 'VARIOS_RFC'
   | 'AUTOFACTURA_NO_DISPONIBLE'
   | 'PAGADO_EN_LINEA'
+  | PorQueNoSeFactura
 export interface MotivoNoFacturable {
   code: CodigoNoFacturable
   texto: string
@@ -2306,6 +2308,7 @@ export const NO_HABILITADA_MSG = 'Facturación no habilitada para este comercio'
 /** El error de «no se puede facturar»; la venta de otro negocio es un 404 sin fuga, como siempre. */
 function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturable | undefined, expectedVenueId?: string): Error {
   if (motivo && expectedVenueId && motivo.venueId !== expectedVenueId) return new Error(`Order ${orderId} not found`)
+  if (motivo && motivo.code in NO_SE_FACTURA) return new NoSeFacturaError(motivo.code as PorQueNoSeFactura)
   return new NoFacturableError(message, motivo)
 }
 const CONFIGURACION = 'Facturación › Configuración'
@@ -2334,6 +2337,9 @@ export const TEXTOS_NO_FACTURABLE = {
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',
   PAGADO_EN_LINEA: () =>
     'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
+  ENCARGO_SIN_PAGAR: () => NO_SE_FACTURA.ENCARGO_SIN_PAGAR,
+  ENCARGO_EN_CEROS: () => NO_SE_FACTURA.ENCARGO_EN_CEROS,
+  FACTURADA_POR_FUERA: () => NO_SE_FACTURA.FACTURADA_POR_FUERA,
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
 
 /** hz:e1c9f36f:D4: de los cobros a los que les falta su clave del SAT, el tipo que suma más: ponérsela a otro no destraba la factura. */
@@ -2391,6 +2397,8 @@ export async function loadOrderForCfdiFromDb(
       contratoDePrecio: true,
       paymentStatus: true,
       status: true,
+      workOrderId: true,
+      invoicedOutsideAt: true,
       // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`).
       reservationId: true,
       originSystem: true,
@@ -2477,6 +2485,9 @@ export async function loadOrderForCfdiFromDb(
     return null
   }
   if (!order) return sin('VENTA_NO_ENCONTRADA')
+  // Aquí y no en cada puerta: por el cargador pasan todas (el panel, el recibo, el ticket y sacarla de una global).
+  const noTodavia = porQueNoSeFactura(order)
+  if (noTodavia) return sin(noTodavia)
 
   // Resolver el emisor por el pago que trae merchant (el que cobró por procesador). En una orden mixta
   // el efectivo no trae merchant, así que se prefiere el pago con tarjeta para resolver el emisor.
