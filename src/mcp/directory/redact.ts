@@ -42,6 +42,8 @@ const OMITTED_OUTPUT: Record<string, readonly string[]> = {
   loyalty_status: ['stamps'],
   // Varias cajas (Task 11): el corte por caja de hoy nace sólo en el MCP libre.
   cash_closeout: ['porCaja', 'sinCaja'],
+  // hz:8095744c:D16: lo que falta descontar de los depósitos nace sólo en el MCP libre.
+  available_balance: ['pendingDeduction'],
 }
 
 /**

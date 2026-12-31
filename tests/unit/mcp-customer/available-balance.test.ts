@@ -94,22 +94,21 @@ describe('available_balance — faithful mapping', () => {
     expect(out.window).toBe('all-time') // no dates → all time
   })
 
-  it('el nombre del campo dice si la devolución ya se restó del próximo depósito o si falta (hz:8095744c:D16)', async () => {
-    const con = async (date: Date | null, pendingDeduction: number) => {
+  it('dice cuánto falta descontar; con 0 o con un rango de fechas no lo manda (hz:8095744c:D16)', async () => {
+    const con = async (pendingDeduction: number, rango = {}) => {
       mockBalance.mockResolvedValue({
         totalSales: 0,
         totalFees: 0,
         availableNow: 94.5,
-        pendingSettlement: 0,
-        estimatedNextSettlement: { date, amount: date ? 193 : 0 },
+        pendingSettlement: -94.5,
+        estimatedNextSettlement: { date: null, amount: 0 },
         pendingDeduction,
       })
-      const o = parse(await call('available_balance', { venueId: 'v1' }))
-      return [o.alreadyDeductedFromNextSettlement, o.toDeductFromFutureDeposits]
+      return parse(await call('available_balance', { venueId: 'v1', ...rango })).pendingDeduction
     }
-    expect(await con(new Date('2027-01-03T18:00:00Z'), 94.5)).toEqual([94.5, undefined])
-    expect(await con(null, 94.5)).toEqual([undefined, 94.5])
-    expect(await con(null, 0)).toEqual([undefined, undefined])
+    expect(await con(94.5)).toBe(94.5)
+    expect(await con(0)).toBeUndefined()
+    expect(await con(94.5, { fromDate: '2026-12-31' })).toBeUndefined()
   })
 
   it('passes the card breakdown through with pending/settled distinct from net', async () => {
