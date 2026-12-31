@@ -350,7 +350,9 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
         const landed = (net: number) => {
           availableNow += net
           const dateKey =
-            projected?.settlementDateKey ?? formatInTimeZone(estimatedSettlementDate ?? payment.createdAt, venueTimezone, 'yyyy-MM-dd')
+            projected?.settlementDateKey ??
+            (estimatedSettlementDate && formatInTimeZone(estimatedSettlementDate, venueTimezone, 'yyyy-MM-dd'))
+          if (!dateKey) return // sin fecha no hubo depósito de Avoqado (cobros viejos con tarjeta ajena): no debe ni cubre nada
           const dia = dateKey < todayKey ? dateKey : todayKey
           landedByDate.set(dia, (landedByDate.get(dia) ?? 0) + net)
         }

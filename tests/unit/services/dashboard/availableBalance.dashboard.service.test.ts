@@ -77,7 +77,6 @@ describe('getAvailableBalance — venueFixedFee + uncosted', () => {
       // Costed
       {
         amount: 200,
-        createdAt: new Date('2026-07-01T18:00:00Z'),
         tipAmount: 0,
         transactionCost: { venueChargeAmount: 6, venueFixedFee: 2 },
         transaction: { status: 'SETTLED', estimatedSettlementDate: null, netSettlementAmount: 192 },

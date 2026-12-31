@@ -249,13 +249,13 @@ it('si la regla de depósito se da de alta después, el trabajo que repara la ve
 })
 
 it('un cobro viejo que Avoqado no deposita (guardado depositado y sin fecha): su devolución queda del mismo lado', async () => {
-  const cobro = await cobrar(100)
+  const cobro = await cobrar(100, 10)
   await prisma.transactionCost.delete({ where: { paymentId: cobro.id } })
   await prisma.venueTransaction.update({
     where: { paymentId: cobro.id },
     data: { status: 'SETTLED', estimatedSettlementDate: null, netSettlementAmount: null, settlementConfigId: null },
   })
-  await prisma.payment.update({ where: { id: cobro.id }, data: { fundsFlow: null } })
+  await prisma.payment.update({ where: { id: cobro.id }, data: { fundsFlow: null, feeAmount: 0, netAmount: 100 } })
   const { refundId } = await issueRefund({
     venueId: f.venueId,
     paymentId: cobro.id,
@@ -265,6 +265,7 @@ it('un cobro viejo que Avoqado no deposita (guardado depositado y sin fecha): su
     idempotencyKey: `panel-${randomUUID().slice(0, 12)}`,
   })
   expect(await movimiento(refundId)).toMatchObject({ status: 'SETTLED' })
+  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null }) // nadie le debe nada al procesador
 })
 
 it('una devolución que ya debió descontarse no abre la incidencia «no llegó tu depósito»; la venta sí', async () => {
