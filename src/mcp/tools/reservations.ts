@@ -1963,7 +1963,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         // Show each change as label + CURRENT → NEW so the operator can catch a
         // misread instruction before anything is written. Read the current row flat
         // (same column names as the update keys); null/absent → '(predeterminado)'.
-        const calendarInPos = 'calendarInPos' in update ? { calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } : {}
+        const calendarInPos: Record<string, unknown> =
+          'calendarInPos' in update ? { calendarInPos: (await calendarioEnLaCaja(venueId)) ?? false } : {}
         const changes = Object.entries(update).map(([field, to]) => ({
           field,
           label: RESERVATION_FIELD_LABELS[field] ?? field,
