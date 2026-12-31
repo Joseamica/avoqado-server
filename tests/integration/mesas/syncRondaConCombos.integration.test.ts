@@ -513,7 +513,7 @@ describe('ronda de combos sin red: entera o nada', () => {
     expect(tardo).toBeGreaterThan(3_000) // de verdad esperó: sin esto la prueba no probaría nada
   })
 
-  // La última: le cambia los grupos al combo de la suite.
+  // Las últimas dos: la (10) le cambia los grupos al combo de la suite.
   it('(10) hz:2790c379:D1 · el dueño editó el combo antes de que la ronda subiera: entra con lo que vio el cliente', async () => {
     const { orderId, localOrderId } = await cuentaDeMesa()
     const instancia = randomUUID()
@@ -535,5 +535,17 @@ describe('ronda de combos sin red: entera o nada', () => {
       netCents: 9000,
       needsReview: false,
     })
+  })
+
+  it('(15) hz:afea9bc6:D8 · CON red, el combo ya estaba en la ronda cuando el dueño lo editó: entra con lo que vio el cliente', async () => {
+    const { orderId } = await cuentaDeMesa()
+    const version = async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).version
+    const { promotionRef } = combo() // las opciones de antes de la edición de (10)
+    const mandar = async (ref: object) => addItemsToOrder(venueId, orderId, [{ promotionRef: ref }] as any, await version(), true)
+
+    await expect(mandar(promotionRef)).rejects.toThrow('Falta elegir') // sin su hora, como antes
+    await mandar({ ...promotionRef, addedAt: new Date(Date.now() - 60_000).toISOString() })
+
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
   })
 })

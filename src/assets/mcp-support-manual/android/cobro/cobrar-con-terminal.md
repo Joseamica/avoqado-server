@@ -34,7 +34,8 @@ keywords:
 
 - En versiones anteriores de la terminal, *Forma de pago* se llama *Método de pago*.
 - Si dice «No hay terminales conectadas», toca *Reintentar*. Desde la 2.25.88 el POS las busca solo durante 5 minutos: en cuanto una se conecta, ya puedes tocar *Cobrar con terminal*. Si pasa más tiempo, toca *Reintentar*.
-- «Un precio de la cuenta cambió. El total es $120.00. No se cobró nada.» (desde la 2.25.88): el paquete, la promoción o el cupón de la venta terminó o cambió con la venta ya armada. A la terminal no le llegó nada. Dile al cliente el total nuevo y toca otra vez *Cobrar con terminal*: se cobra esa misma venta, una sola vez. Si ya no la quiere, ciérralo con la ✕: esa venta se cancela. Para dividirla, ciérralo y vuelve a tocar *Cobrar*.
+- Si dice «Terminal ocupada…» y tocas *Revisar ese cobro* para ver el de otra venta, desde la 2.25.88 regresas a *Seleccionar terminal* de la tuya (si ese cobro sigue sin confirmar, con *Volver a esta venta*). Cóbrala ahí o, si ya no la quieres, toca *Cancelar*. Antes se cerraba y tu venta quedaba por cobrar en *Pedidos*.
+- «Un precio de la cuenta cambió. El total es $120.00. No se cobró nada.» (desde la 2.25.88): un precio de la venta cambió con la venta ya armada (por ejemplo, terminó el cupón). El paquete o 2x1 que ya estaba en la venta conserva su precio hasta 3 días. A la terminal no le llegó nada. Dile al cliente el total nuevo y toca otra vez *Cobrar con terminal*: se cobra esa misma venta, una sola vez. Si ya no la quiere, ciérralo con la ✕: esa venta se cancela. Para dividirla, ciérralo y vuelve a tocar *Cobrar*.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, el cliente elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin propina*. Desde la 2.25.88 las estrellas salen ya pagado y no detienen la venta; antes salían aquí, con *Continuar sin calificación*.
 
 ## Sin internet

@@ -16,6 +16,37 @@ const base = () => ({
 })
 
 describe('validatePromotionForPublish — qué NO se publica', () => {
+  // hz:15ec4b14:D17
+  const dosPorUno = (...pares: Array<[entran: number, seCobran: number]>) => ({
+    ...base(),
+    pricingMode: 'PER_UNIT' as const,
+    priceCents: 0,
+    groups: pares.map(([quantity, chargedQuantity], i) => ({
+      ...base().groups[0],
+      options: [{ ...base().groups[0].options[0], productId: `p${i}`, quantity, chargedQuantity }],
+    })),
+  })
+
+  it('🔴 un 2x1 que cobra todo lo que entrega no se publica: el cliente pagaría el precio completo', () => {
+    const sinRegalo = { ok: false, errors: [expect.stringMatching(/no regala nada.*«Entran».*«Se cobran»/)] }
+    expect(validatePromotionForPublish(dosPorUno([1, 1]))).toEqual(sinRegalo)
+    expect(validatePromotionForPublish(dosPorUno([1, 1], [2, 2]))).toEqual(sinRegalo)
+    // Basta con que una parte regale: «compra una pizza y el refresco va gratis».
+    expect(validatePromotionForPublish(dosPorUno([1, 1], [1, 0]))).toEqual({ ok: true })
+    expect(validatePromotionForPublish(dosPorUno([2, 1]))).toEqual({ ok: true })
+    // Cobrar de más ya trae su propio motivo
+    expect(validatePromotionForPublish(dosPorUno([1, 2]))).toEqual({ ok: false, errors: [expect.stringMatching(/cobra más unidades/)] })
+  })
+
+  it('🔴 el motivo dice el nombre del producto, no su clave interna', () => {
+    const draft = base()
+    Object.assign(draft.groups[0].options[0], { productName: 'Americano', productActive: false, chargedQuantity: 2 })
+    expect(validatePromotionForPublish(draft)).toEqual({
+      ok: false,
+      errors: ['El producto «Americano» está desactivado.', 'El producto «Americano» cobra más unidades de las que entrega.'],
+    })
+  })
+
   it('un bundle bien armado se publica', () => {
     expect(validatePromotionForPublish(base())).toEqual({ ok: true })
   })

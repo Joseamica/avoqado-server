@@ -342,7 +342,7 @@ export function calculateFinalRate(
   }
 
   // 3. Check role-based rate
-  if (config.roleRates && staffRole && config.roleRates[staffRole]) {
+  if (staffRole && config.roleRates?.[staffRole] != null) {
     const rate = config.roleRates[staffRole]
     logger.debug('Using role-based rate', { role: staffRole, rate })
     return rate

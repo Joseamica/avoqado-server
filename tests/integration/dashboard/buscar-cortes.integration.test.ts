@@ -17,9 +17,10 @@ const persona = async (firstName: string, lastName: string) => {
   personas.push(id)
   return id
 }
-const corte = (venue: string, staffId: string, dia: number, totalSales = 100) =>
+const corte = (venue: string, staffId: string, dia: number, totalSales = 100, id?: string) =>
   prisma.shift.create({
     data: {
+      id,
       venueId: venue,
       staffId,
       status: 'CLOSED',
@@ -51,7 +52,9 @@ beforeAll(async () => {
   // Los 2 de Guadalupe son los más viejos: con 25 de Beto encima, quedan en la página 2.
   await corte(venueId, lupita, 1, 1234.56)
   await corte(venueId, lupita, 2, 1500)
-  for (let dia = 3; dia < 28; dia++) await corte(venueId, beto, dia)
+  for (let dia = 3; dia < 27; dia++) await corte(venueId, beto, dia)
+  // Un importe tecleado también puede venir adentro del ID de otro corte: no es el que se busca.
+  await corte(venueId, beto, 27, 100, `c1500${Date.now().toString(36).padStart(20, '0')}`)
   await corte(otroId, lupita, 5, 1500)
   await corte(otroId, ajena, 6)
 })

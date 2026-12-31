@@ -3664,6 +3664,7 @@ describe('reservation availability controller boundaries', () => {
           spots: [
             { id: 'A1', enabled: true },
             { id: 'A2', enabled: true },
+            { id: 'A3', enabled: true },
           ],
         },
         taken: [{ spotIds: ['A1', 'B9'] }],
@@ -3678,7 +3679,7 @@ describe('reservation availability controller boundaries', () => {
         statusCode: 409,
         code: 'SPOTS_TAKEN',
         details: { takenSpotIds: ['A1'] },
-        message: 'Los lugares A1 ya están reservados',
+        message: 'El lugar A1 ya está ocupado: elige otro.',
       })
     })
 

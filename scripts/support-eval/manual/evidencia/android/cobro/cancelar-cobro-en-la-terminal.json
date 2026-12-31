@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a",
+  "sourceRef": "bfedf2e6832c32c8bef969019a0f5371c936cd8c",
   "version": "2.25.42",
   "pasos": [
     {
@@ -37,19 +37,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10187,
-      "cita": "is com.avoqado.pos.payment.data.EstadoDeCancelacion.NoSeCobroOrdenPendiente -> {"
-    },
-    {
-      "paso": 2,
-      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10187,
+      "linea": 10198,
       "cita": "is com.avoqado.pos.payment.data.EstadoDeCancelacion.NoSeCobroOrdenPendiente -> {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 245,
+      "linea": 247,
       "cita": "const val SE_COBRO_AL_FINAL = \"La terminal sí cobró este pago: la venta queda pagada.\""
     },
     {
@@ -61,19 +55,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10259,
+      "linea": 10270,
       "cita": "applyCardCharged(outcome.copy(requestId = requestId), total, trasCancelar = true, intentoMixto = intentoMixto)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 112,
+      "linea": 114,
       "cita": "const val TEXTO_CANCELADO_REINTENTAR = \"El cobro se canceló. No se cobró la tarjeta.\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 113,
+      "linea": 115,
       "cita": "const val BOTON_REINTENTAR_TARJETA = \"Reintentar tarjeta\""
     },
     {
@@ -85,7 +79,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10207,
+      "linea": 10218,
       "cita": "_state.value = PaymentFlowState.Error(CancelacionDeCobro.TEXTO_CANCELADO_REINTENTAR, PaymentErrorSource.CANCELADO)"
     },
     {
@@ -121,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 150,
+      "linea": 152,
       "cita": "const val DECLARACION_CONFIRMAR = \"Sí, no se cobró\""
     },
     {
@@ -145,19 +139,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 704,
+      "linea": 710,
       "cita": "com.avoqado.pos.sync.presentation.CancelacionesPendientesBanner { showQuarantineSheet = true }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 630,
+      "linea": 626,
       "cita": "if (pendientes.isEmpty()) return"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 256,
+      "linea": 258,
       "cita": "fun bannerPendientes(cuantas: Int): String = \"Cancelaciones pendientes: $cuantas\""
     },
     {
@@ -169,27 +163,33 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 336,
+      "linea": 337,
       "cita": "if (cancelaciones.isNotEmpty()) item { SeccionDeRevision(\"Cancelaciones pendientes\") }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
       "linea": 354,
-      "cita": "AccionDeRevision(text = if (consultando) \"Consultando…\" else com.avoqado.pos.payment.domain.CancelacionDeCobro.BOTON_VOLVER_A_CONSULTAR"
+      "cita": "AccionDeRevision(text = if (consultando) \"Consultando…\" else com.avoqado.pos.payment.data.botonDeLaCancelacion(cancelacion)"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionesDeCobroStore.kt",
+      "linea": 108,
+      "cita": "if (fila.faseActual == FaseDeCancelacion.BORRAR_ORDEN) CancelacionDeCobro.BOTON_CANCELAR_VENTA else CancelacionDeCobro.BOTON_VOLVER_A_CONSULTAR"
     }
   ],
   "permisos": [
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2216
+      "linea": 2598
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Si aparece «Sin conexión en esta tablet: la cancelación se enviará en cuanto vuelva la red…»: la intención vive en el aparato",
+      "afirmacion": "Si aparece «Sin conexión en este aparato: la cancelación se enviará en cuanto vuelva la red…»: la intención vive en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
       "linea": 92
     }
@@ -198,12 +198,12 @@
     {
       "ruta": "Antes: cancelar pasa por /terminal-payment/cancel (payments:create)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1988
+      "linea": 2596
     },
     {
       "ruta": "Antes: declarar «no se cobró» pide payments:reconcile-uncharged (si no, PIN de gerente)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2037
+      "linea": 2633
     },
     {
       "ruta": "Antes: la orden no se toca mientras no conste que no se cobró",
@@ -218,7 +218,7 @@
     {
       "ruta": "Si aparece: «No se cobró» en la fila (terminal libre, con red y con solicitud)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 105
+      "linea": 107
     },
     {
       "ruta": "Si aparece: «No se cobró» en la fila de la cancelación",
@@ -228,7 +228,7 @@
     {
       "ruta": "Si aparece: la cancelación no se guardó en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 242
+      "linea": 244
     },
     {
       "ruta": "Problema: venta dividida: se lee el saldo tras la tarjeta",
@@ -243,12 +243,12 @@
     {
       "ruta": "Problema: cobró pero no se pudo confirmar → pantalla del cobro sin confirmar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10263
+      "linea": 10274
     },
     {
       "ruta": "Problema: cancelar la orden pide orders:cancel-unpaid",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1024
+      "linea": 1272
     },
     {
       "ruta": "Problema: sólo se borra la orden que creó este cobro",
@@ -263,27 +263,42 @@
     {
       "ruta": "Problema: sin borrarOrden, al constar que no se cobró sólo se cierra la intención",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt",
-      "linea": 331
+      "linea": 373
     },
     {
       "ruta": "Problema: si cobró, el cobro va a la cuenta por el camino de siempre",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt",
-      "linea": 322
+      "linea": 364
     },
     {
       "ruta": "Problema: sin el permiso (403) el borrado se reintenta y queda pendiente",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt",
-      "linea": 362
+      "linea": 364
     },
     {
       "ruta": "Problema: queda pendiente en Operaciones por revisar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt",
-      "linea": 385
+      "linea": 427
     },
     {
       "ruta": "Problema: la sección de cancelaciones no depende del rol (no está bajo canResolve)",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
       "linea": 124
+    },
+    {
+      "ruta": "Problema: la fila dice quién la canceló",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionesDeCobroStore.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "Problema: termina sola con la sesión de quien canceló aunque entre otra persona",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt",
+      "linea": 306
+    },
+    {
+      "ruta": "Problema: quien toca el botón la manda con su propia sesión y su permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CancelacionDeCobroCoordinator.kt",
+      "linea": 198
     }
   ],
   "aparato": {

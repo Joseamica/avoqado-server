@@ -498,6 +498,8 @@ export interface CreateOrderItemInput {
     promotionId: string
     promotionInstanceId: string
     selections: PromotionSelection[]
+    /** hz:afea9bc6:D8: cuándo se agregó a la venta (ISO, reloj del aparato). Si entonces valía, conserva su precio. Basura ⇒ se ignora. */
+    addedAt?: string
   }
 }
 
@@ -3544,6 +3546,7 @@ export async function crearVentaDeMostradorEnTx(
         // precio de lista y la venta quedaba debiendo lo que nadie debe.
         soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
         deLaCola: enLaCola,
+        addedAt: ref.addedAt,
       },
       tx,
       ...opcionesDePreparacion(ref),
