@@ -114,6 +114,8 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   list_payments: new Set(['installments']),
   // hz:3d4be3d8:D3: si un descuento se aplica solo, en la tienda en línea o en la caja, nace sólo en el MCP libre.
   list_discounts: new Set(['automatic', 'autoApplyInPos']),
+  // Cada cuándo empiezan de cero los niveles (hz:114143ab:D1) y si la regla está vigente (hz:523de63d:D2) nacen sólo en el MCP libre.
+  list_commission_schemes: new Set(['tierPeriod', 'status', 'effectiveFrom', 'effectiveTo']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
