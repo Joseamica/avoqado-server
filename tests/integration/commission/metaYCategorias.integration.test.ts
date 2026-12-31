@@ -596,6 +596,14 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.06)
   })
 
+  it('🔴 una regla que dejó de ser por niveles no enseña avance: ya se paga con su porcentaje (Codex r3)', async () => {
+    const configId = await reglaDeLaOrganizacion()
+    expect(await avance(configId)).toMatchObject({ currentTier: 1 })
+    expect((await put(`/org-configs/${configId}`, { calcType: 'PERCENTAGE' })).status).toBe(200)
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.01)
+    expect(await avance(configId)).toBeNull()
+  })
+
   it.each([
     ['la organización', '/org-configs'],
     ['la sucursal', '/configs'],
@@ -605,7 +613,11 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
     const id = (alta.body.data ?? alta.body).id
     for (const nuevos of [[{ ...niveles[1], tierLevel: 3, period: 'DAILY' }], [{ ...niveles[0], maxThreshold: null, period: 'WEEKLY' }]]) {
       expect((await put(`${r}/${id}`, { calcType: 'PERCENTAGE' })).status).toBe(200)
-      expect((await put(`${r}/${id}`, { calcType: 'TIERED', tiers: nuevos })).status).toBe(200)
+      const guardada = await put(`${r}/${id}`, { calcType: 'TIERED', tiers: nuevos })
+      expect(guardada.status).toBe(200)
+      // Lo que contesta es lo que quedó, no lo que se acaba de borrar (Codex r3).
+      const contesta = (guardada.body.data ?? guardada.body).tiers
+      if (contesta) expect(contesta.map((t: { tierPeriod: string }) => t.tierPeriod)).toEqual(nuevos.map(n => n.period))
       const quedan = await prisma.commissionTier.findMany({ where: { configId: id }, select: { tierLevel: true, tierPeriod: true } })
       expect(quedan).toEqual(nuevos.map(n => ({ tierLevel: n.tierLevel, tierPeriod: n.period })))
     }

@@ -169,6 +169,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
 
   // El cambio y su ActivityLog (con quién lo hizo) en la MISMA transacción.
   return prisma.$transaction(async tx => {
+    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     const actualizado = await tx.commissionConfig.update({
       where: { id: configId },
       data: {
@@ -178,7 +179,6 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
       } as Prisma.CommissionConfigUncheckedUpdateInput,
       include: configInclude,
     })
-    if (nivelesNuevos?.length) await reemplazarNiveles(tx, configId, nivelesNuevos)
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorId ?? null,
       venueId,

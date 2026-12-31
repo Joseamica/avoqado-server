@@ -476,8 +476,9 @@ export async function getStaffTierProgress(
     },
   })
 
-  // Con «Meta como escalón» prendida paga la meta, no los niveles que la regla traiga guardados.
-  if (!config || config.tiers.length === 0 || (config.useGoalAsTier && config.goalBonusRate)) {
+  // Sólo si de verdad paga por sus niveles: los conserva aunque pase a porcentaje, y con «Meta como escalón» prendida paga la meta.
+  const pagaPorNiveles = config?.calcType === CommissionCalcType.TIERED && !(config.useGoalAsTier && config.goalBonusRate)
+  if (!config || !pagaPorNiveles || config.tiers.length === 0) {
     return null
   }
 
