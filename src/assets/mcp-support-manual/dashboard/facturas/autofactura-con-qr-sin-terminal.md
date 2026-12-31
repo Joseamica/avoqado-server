@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
+sourceRef: ef95fad33002d2030d63bf0be3439777c334e439
 keywords:
   - mi cliente no se puede facturar solo
   - el qr no deja facturar
@@ -20,6 +20,8 @@ keywords:
   - que el cliente se facture solo
   - facturarse con el ticket
   - vendo sin terminal
+  - puse una terminal nueva y ya no deja facturar
+  - facturar lo cobrado con la terminal nueva
   - no le sale facturar mi cuenta
   - esta cuenta no se puede facturar en línea
   - pide tu factura directamente al negocio
@@ -27,7 +29,7 @@ keywords:
 
 ## Antes de empezar
 
-Es para negocios con un solo RFC y sin comercios ligados a él (cobran con el POS, sin terminal ni tienda en línea). Viene apagado. Tu RFC necesita estar conectado al PAC y con su CSD vigente: en *Emisores* debe decir *CSD activo*. Necesitas permiso para configurar la facturación y que tu plan incluya facturación.
+Es para negocios con un solo RFC y sin comercios ligados a él. Vale para lo cobrado con el POS sin terminal y para una terminal nueva que todavía no agregas en *Comercios*. Viene apagado. Tu RFC necesita estar conectado al PAC y con su CSD vigente: en *Emisores* debe decir *CSD activo*. Necesitas permiso para configurar la facturación y que tu plan incluya facturación.
 
 ## Pasos
 
@@ -44,6 +46,8 @@ Es para negocios con un solo RFC y sin comercios ligados a él (cobran con el PO
 - Si el cliente no ve *Facturar mi cuenta*, revisa tu RFC en *Emisores*. Si aparece el botón *Conectar al PAC*, tócalo primero. Luego, si no dice *CSD activo* (dice *Sin CSD* o *CSD vencido*) o la fecha de *Vence* ya pasó, toca *Subir CSD* y sube tu CSD vigente.
 - Una cuenta pagada, toda o en parte, con el depósito que la clienta pagó en línea al reservar («Pagado en línea») no ofrece *Facturar mi cuenta*: esa venta todavía no se factura en Avoqado.
 - Una cuenta que se abrió en un mes anterior ya no se puede facturar con el QR, aunque se haya cobrado este mes: sólo se facturan las cuentas abiertas en el mes en curso. Si la cuenta se abrió sin internet, cuenta el día en que llegó a Avoqado al volver la conexión.
+- ¿Pusiste una terminal nueva? No tienes que hacer nada: sus ventas se facturan igual que las demás. En la misma página, en *Comercios*, sale con *Igual que tu negocio*. Si dice *Falta elegir su RFC*, tienes varios RFC: agrega ese comercio abajo y elige el suyo. Si dice *No factura*, lee por qué: tu CSD no sirve, o todos tus comercios tienen la facturación apagada.
+- Si en *Comercios* dice «Para cambiar algo de … escríbenos a soporte», esa cuenta no la puedes cambiar tú (por ejemplo, la configuró otra sucursal). Pide que lo revise una persona del equipo de Avoqado.
 - Si el interruptor sale gris y dice que el RFC tiene comercios ligados, la autofactura se prende en cada comercio, en la sección *Comercios* de la misma página (*Autofactura*).
 - Si sale gris y dice que el negocio tiene varios RFC, las ventas cobradas sin terminal no se pueden facturar con el QR del ticket, porque no se sabe a cuál RFC pertenecen.
 - Si no ves *Configuración* en *Facturación*, a tu usuario le falta el permiso; pídeselo al dueño o a un administrador. Si sale con una corona y dice «Incluido en Premium», el plan del negocio no incluye facturación.

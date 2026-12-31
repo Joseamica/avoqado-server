@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe",
+  "sourceRef": "ef95fad33002d2030d63bf0be3439777c334e439",
+  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en 7d916d5acc",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1305,
+      "linea": 1329,
       "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1029,
+      "linea": 1053,
       "cita": "title: t('sidebar:facturacionMenu.settings'),"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 536,
+      "linea": 541,
       "cita": "<h2 className=\"text-lg font-semibold\">{t('emisores.title')}</h2>"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 587,
+      "linea": 592,
       "cita": "{t('emisores.edit')}"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 375,
+      "linea": 372,
       "cita": "\"tierTag\": \"Incluido en {{tier}}\","
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 418,
+      "linea": 431,
       "cita": "\"title\": \"La factura global de Avoqado está apagada para este RFC\","
     },
     {
@@ -123,34 +123,34 @@
     {
       "permiso": "cfdi:configure",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1001
+      "linea": 1025
     },
     {
       "permiso": "cfdi:configure",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3886
+      "linea": 3888
     },
     {
       "permiso": "cfdi:configure",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3894
+      "linea": 3896
     }
   ],
   "plan": [
     {
       "featureCode": "CFDI",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1003
+      "linea": 1027
     },
     {
       "featureCode": "CFDI",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3885
+      "linea": 3887
     },
     {
       "featureCode": "CFDI",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3893
+      "linea": 3895
     }
   ],
   "sinInternet": [],
@@ -158,12 +158,12 @@
     {
       "ruta": "Antes: un solo RFC; con dos o más no hay autofactura sin comercio",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2408
+      "linea": 2409
     },
     {
       "ruta": "Antes y paso 4: sin comercios, la autofactura del ticket la decide el interruptor del RFC",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2420
+      "linea": 2421
     },
     {
       "ruta": "Antes: viene apagado",
@@ -178,7 +178,7 @@
     {
       "ruta": "Paso 3: el efectivo además pide Facturar ventas en efectivo",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2462
+      "linea": 2463
     },
     {
       "ruta": "Problema: gris con comercios o varios RFC",
@@ -213,7 +213,7 @@
     {
       "ruta": "Problema: sección Comercios de la misma página",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 631
+      "linea": 636
     },
     {
       "ruta": "Problema: texto Comercios",
@@ -223,7 +223,7 @@
     {
       "ruta": "Problema: casilla Autofactura de cada comercio",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 674
+      "linea": 680
     },
     {
       "ruta": "Problema: texto Autofactura",
@@ -238,12 +238,12 @@
     {
       "ruta": "Problema: Configuración sólo con el permiso",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1006
+      "linea": 1030
     },
     {
       "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 569
+      "linea": 574
     },
     {
       "ruta": "Antes y problema: texto CSD activo",
@@ -253,7 +253,7 @@
     {
       "ruta": "Problema: botón Subir CSD",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 605
+      "linea": 610
     },
     {
       "ruta": "Problema: texto Subir CSD",
@@ -263,12 +263,12 @@
     {
       "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 589
+      "linea": 594
     },
     {
       "ruta": "Problema: texto Conectar al PAC",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 600
+      "linea": 605
     },
     {
       "ruta": "Problema: texto Conectar al PAC (es)",
@@ -283,7 +283,7 @@
     {
       "ruta": "Problema: fecha Vence junto a la insignia",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 571
+      "linea": 576
     },
     {
       "ruta": "Problema: texto Vence (es)",
@@ -323,17 +323,47 @@
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): texto exacto de por qué no se factura",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2216
+      "linea": 2217
     },
     {
       "ruta": "Problema (D14): se veta antes de elegir el comercio, aunque sea sólo una parte",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2344
+      "linea": 2345
     },
     {
       "ruta": "Problema (D14): sin datos para facturar, el recibo no ofrece «Facturar mi cuenta» (DISABLED)",
       "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
       "linea": 414
+    },
+    {
+      "ruta": "Antes y problema: una terminal que nadie ha agregado usa la configuración del negocio",
+      "archivo": "avoqado-server/src/services/fiscal/interruptoresDelNegocio.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Problema: etiqueta de una terminal nueva en Comercios",
+      "archivo": "src/pages/Cfdi/components/ComerciosSinLigar.tsx",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema: texto Igual que tu negocio (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 386
+    },
+    {
+      "ruta": "Problema: texto Falta elegir su RFC (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 387
+    },
+    {
+      "ruta": "Problema: texto No factura (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 388
+    },
+    {
+      "ruta": "Problema: texto para cambiar algo, escríbenos a soporte (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 396
     }
   ],
   "aparato": {
@@ -373,7 +403,7 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/8-facturas-tras-el-intento.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: conectar al PAC, subir el CSD y timbrar de verdad (no se llamó al PAC; el CSD activo se puso a mano en la base de prueba), y el depósito pagado en línea. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: conectar al PAC, subir el CSD y timbrar de verdad (no se llamó al PAC; el CSD activo se puso a mano en la base de prueba), y el depósito pagado en línea. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. hz:0e700fcf:D1 (30-dic): la terminal nueva en Comercios («Igual que tu negocio», «Falta elegir su RFC», «No factura») y el CFDI de prueba con el QR se recorrieron aparte: docs/audit/2026-12-30-comercio-hereda-factura/recorrido-temprano.md."
   },
   "codex": {
     "lote": 3,
