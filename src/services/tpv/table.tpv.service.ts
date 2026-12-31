@@ -68,6 +68,8 @@ interface TableStatusResponse {
       course: string | null
       isCortesia: boolean
       cortesiaReason: string | null
+      /** hz:2d85d6fc:D3 (aditivo): los extras, para distinguir dos productos iguales al dar una cortesía. `notes` sólo si la parte la trae. */
+      modifiers: Array<{ name: string; price: number; notes?: string }>
     }>
     waiter: {
       id: string
@@ -179,6 +181,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
               product: {
                 select: { id: true, name: true },
               },
+              modifiers: { select: { name: true, price: true, notes: true, modifier: { select: { name: true } } }, orderBy: { id: 'asc' } },
             },
           },
           servedBy: {
@@ -232,6 +235,11 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
               course: item.course ?? null,
               isCortesia: item.isCortesia,
               cortesiaReason: item.cortesiaReason,
+              modifiers: item.modifiers.map(m => ({
+                name: m.name ?? m.modifier?.name ?? 'Extra',
+                price: Number(m.price),
+                ...(m.notes ? { notes: m.notes } : {}),
+              })),
             })),
             waiter: table.currentOrder.servedBy
               ? {
