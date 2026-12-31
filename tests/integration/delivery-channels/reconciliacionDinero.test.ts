@@ -1011,6 +1011,40 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       ])
     })
 
+    it.each([
+      ['al mismo precio', '20.00', 'NO_DELTA'],
+      ['más barato', '15.00', 'REFUNDED'],
+    ])('la app cambió el refresco por otro producto %s (r2 #1): los tacos dicen sus $80, no lo del sustituto', async (_, precio, final) => {
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      const venta = (80 + Number(precio)).toFixed(2)
+      const conSustituto = foto(['a'], pago(venta, '0.00'))
+      proveedorDevuelve({
+        ...conSustituto,
+        items: [
+          ...conSustituto.items,
+          { ...conSustituto.items[0], externalLineId: 'sustituto', name: 'Agua', unitPrice: precio, total: precio },
+        ],
+      })
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe(final)
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).subtotal.toFixed(2)).toBe(venta)
+      // No tenemos renglón del sustituto: lo suyo sale en «Ventas sin producto», no en los tacos.
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 80],
+        ['Ventas', null, Number(precio)],
+      ])
+    })
+
+    it('todos los renglones retirados y la app cobró uno: lo cobrado se queda en su categoría', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.a.id, origin: 'STAFF' }))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00'), { providerClosed: true }))
+      await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
+      expect((await accionDe(order.id, 'a')).settlement).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([['Tacos', 0, 80]])
+    })
+
     it('el ajuste se queda esperando a una persona: la cuenta sigue en $100 y los $20 no se le pasan a los tacos', async () => {
       const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'), [
         { linea: 'a', nombre: 'Tacos', precio: '80.00' },

@@ -560,9 +560,13 @@ export async function getCategoryBreakdown(
         )
       ))
     ))`,
+    // The app can swap the product for one we have no line for. The order then says more than the lines that stayed: that part is nobody's
+    // category here, and the breakdown shows it as «Ventas sin producto».
+    vendido: Prisma.sql`cu.vendido`,
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
+        CASE WHEN EXISTS (SELECT 1 FROM "OrderItem" r WHERE r."orderId" = o.id AND r."removedAt" IS NOT NULL) THEN o.subtotal ELSE 0 END AS vendido,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
