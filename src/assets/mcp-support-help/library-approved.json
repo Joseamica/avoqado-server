@@ -515,6 +515,14 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "android/mesas/notas-y-alergias-de-la-mesa": {
+      "sha256": "fde953d14e87d37fa8a51f49c47457db0fe539b0d262e7a518b6c9b889c3c277",
+      "requiredPermissions": [
+        "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "android/mesas/pagar-mesa-con-varias-formas": {
       "sha256": "a5ea683513bd9c7f09552a13b8e511ae5bbb9632e62e232b03d91aa076960c9a",
       "requiredPermissions": [
@@ -2934,6 +2942,14 @@
       "sha256": "4307ea018e12e5b920c8b81bf1cbd1b89ee2833ad5d9b12194025069bbbf9acc",
       "requiredPermissions": [
         "tables:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "windows/mesas/notas-y-alergias-de-la-mesa": {
+      "sha256": "a22ac0961320d5ba4cb68ef64b8ba7af95d68e6fabe72fee1399129eb3272d37",
+      "requiredPermissions": [
+        "orders:update"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
