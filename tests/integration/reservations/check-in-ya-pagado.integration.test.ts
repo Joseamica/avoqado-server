@@ -20,6 +20,7 @@ import * as cuentasUnidas from '@/services/mobile/unirCuentas.mobile.service'
 import * as cuentaDeLaCita from '@/services/reservation/createOrderFromReservation'
 import { revisarEliminacion } from '@/services/customers/eliminarCliente'
 import { ES_CITA_YA_PAGADA, SQL_NO_ES_CITA_YA_PAGADA } from '@/services/reservation/loYaPagadoDeLaReserva'
+import { pagarConPaquete as canjearPaquete } from './_pagarConPaquete'
 
 const RUN = Date.now()
 
@@ -50,42 +51,8 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
       },
     })
 
-  /** Una compra de paquete con un saldo de yoga (normal o Ilimitado) y su canje para la reserva. */
-  const pagarConPaquete = async (
-    reservationId: string,
-    opts: { unlimited?: boolean; creditos?: number; compraReembolsada?: boolean } = {},
-  ) => {
-    const purchase = await prisma.creditPackPurchase.create({
-      data: {
-        venueId: venueId!,
-        customerId,
-        creditPackId: packId,
-        amountPaid: new Prisma.Decimal(1000),
-        status: opts.compraReembolsada ? 'REFUNDED' : 'ACTIVE',
-      },
-    })
-    const balance = await prisma.creditItemBalance.create({
-      data: {
-        creditPackPurchaseId: purchase.id,
-        productId: yogaId,
-        originalQuantity: opts.unlimited ? 99999 : 5,
-        remainingQuantity: opts.unlimited ? 99998 : 4,
-        unlimited: opts.unlimited === true,
-      },
-    })
-    await prisma.creditTransaction.create({
-      data: {
-        venueId: venueId!,
-        customerId,
-        creditPackPurchaseId: purchase.id,
-        creditItemBalanceId: balance.id,
-        type: 'REDEEM',
-        quantity: -(opts.creditos ?? 1),
-        reservationId,
-      },
-    })
-    return { purchase, balance }
-  }
+  const pagarConPaquete = (reservationId: string, opts?: Parameters<typeof canjearPaquete>[2]) =>
+    canjearPaquete({ venueId: venueId!, customerId, creditPackId: packId, productId: yogaId }, reservationId, opts)
 
   const llegada = (reservationId: string) =>
     checkInReservationAndOpenOrder({ reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() })

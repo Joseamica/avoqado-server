@@ -24,6 +24,8 @@ import { TEXTO_NO_ENTRA_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
 
 const D = (n: number) => new Prisma.Decimal(n)
 const SIN_CUPON = 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento, desde el panel, para poder darle un cupón.'
+/** El de antes de los montos: mientras la puerta siga cerrada, quien lo intenta lee lo mismo (hz:2eb4740a:D14). */
+const SOLO_EN_PORCENTAJE = 'Por ahora sólo un descuento en porcentaje se pone solo en la caja: éste lo escoge tu equipo al cobrar.'
 const SIN_CLIENTE = 'Este descuento se pone solo en la caja para todos. Quita «Caja» en el descuento para poder asignarlo a un cliente.'
 
 /** Un % de productos que sí puede ponerse solo; `o` lo cambia. */
@@ -103,6 +105,12 @@ describe('Crear en el panel', () => {
     expect(prismaMock.discount.create).not.toHaveBeenCalled()
   })
 
+  it('🔴 marcado y de monto → 400 con el texto de siempre, y no se crea: la puerta sigue cerrada', async () => {
+    const r = await crear({ ...NUEVO, type: 'FIXED_AMOUNT', value: 10, autoApplyInPos: true })
+    expect(r).toEqual({ status: 400, message: SOLO_EN_PORCENTAJE, code: 'AUTO_POS_NO_APLICA' })
+    expect(prismaMock.discount.create).not.toHaveBeenCalled()
+  })
+
   it('marcado y sin condiciones → se guarda marcado, con el candado del negocio tomado antes de contar', async () => {
     const r = await crear({ ...NUEVO, autoApplyInPos: true })
     expect(r.message).toBeUndefined()
@@ -141,6 +149,16 @@ describe.each([
     expect(await guardar({ minPurchaseAmount: 100 })).toEqual({
       status: 400,
       message: TEXTO_NO_ENTRA_SOLO.COMPRA_MINIMA + quita,
+      code: 'AUTO_POS_NO_APLICA',
+    })
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 pasarlo de % a monto → 400 con el texto de siempre y cómo guardarlo', async () => {
+    guardado(fila({ autoApplyInPos: true }))
+    expect(await guardar({ type: 'FIXED_AMOUNT', value: 10 })).toEqual({
+      status: 400,
+      message: SOLO_EN_PORCENTAJE + quita,
       code: 'AUTO_POS_NO_APLICA',
     })
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
@@ -191,6 +209,12 @@ describe('Marcarlo y desmarcarlo en el panel', () => {
   ] as const)('marcar uno que ya tiene %s → 400 con el motivo, sin «Quita «Caja»»: no estaba puesta', async (_c, tiene, motivo) => {
     guardado(fila(tiene))
     expect(await editar({ autoApplyInPos: true })).toMatchObject({ status: 400, message: TEXTO_NO_ENTRA_SOLO[motivo] })
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 marcar uno de monto → 400 con el texto de siempre: la puerta sigue cerrada', async () => {
+    guardado(fila({ type: 'FIXED_AMOUNT', value: D(10) }))
+    expect(await editar({ autoApplyInPos: true })).toEqual({ status: 400, message: SOLO_EN_PORCENTAJE, code: 'AUTO_POS_NO_APLICA' })
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 

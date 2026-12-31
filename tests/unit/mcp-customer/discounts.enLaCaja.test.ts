@@ -214,6 +214,13 @@ describe('antes del «sí»', () => {
   it.each([
     ['una condición', { minPurchaseAmount: new Prisma.Decimal(100) }, 0, TEXTO_NO_ENTRA_SOLO.COMPRA_MINIMA],
     ['clientes asignados', { customerDiscounts: [{ id: 'a1' }] }, 0, TEXTO_NO_ENTRA_SOLO.CLIENTES],
+    // hz:2eb4740a:D14: la puerta de los montos sigue cerrada, con el texto de siempre.
+    [
+      'ser de monto',
+      { type: 'FIXED_AMOUNT', value: new Prisma.Decimal(10) },
+      0,
+      'Por ahora sólo un descuento en porcentaje se pone solo en la caja: éste lo escoge tu equipo al cobrar.',
+    ],
     ['200 prendidos', {}, 200, 'Ya tienes 200 descuentos que se ponen solos: apaga uno.'],
   ])('🔴 si no puede ir solo por %s, dice el motivo en vez de pedir el «sí»', async (_c, tiene, otros, error) => {
     hay(fila(tiene))

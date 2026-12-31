@@ -4,11 +4,12 @@
  */
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { reglaDeCaja, type ReglaDeCaja } from '@/security'
+import { formaDeLaRegla, type ReglaDeCaja } from '@/security'
 import { isWithinVenueSchedule } from '@/utils/datetime'
 import {
   CAMPOS_PARA_ENTRAR_SOLO,
   CAMPOS_QUE_SE_FIRMAN,
+  compararReglas,
   loQueSeFirma,
   motivoNoEntraSolo,
   TOPE_DE_AUTOMATICOS,
@@ -31,8 +32,9 @@ export type ReglaConAlcance = ReglaDeCaja & {
 }
 
 /**
- * Las que siguen vigentes en `desde`, en el orden en que ganan: prioridad, luego el % mayor, luego el id. Las que empiezan después también
- * salen. Si la lectura falla, LANZA: una lista vacía diría que el negocio no tiene ninguna.
+ * Las que siguen vigentes en `desde`; las que empiezan después también salen. Cuál gana depende del precio de cada producto (`elegirRegla`):
+ * este orden sólo es el de las cajas que nada más conocen el %, que toman la primera. Si la lectura falla, LANZA: una lista vacía diría que el
+ * negocio no tiene ninguna.
  */
 export async function reglasDeCaja(
   db: Pick<Prisma.TransactionClient, 'discount'>,
@@ -44,7 +46,7 @@ export async function reglasDeCaja(
       venueId,
       active: true,
       autoApplyInPos: true,
-      type: 'PERCENTAGE',
+      type: { in: ['PERCENTAGE', 'FIXED_AMOUNT'] },
       scope: { in: ['ITEM', 'CATEGORY'] },
       OR: [{ validUntil: null }, { validUntil: { gte: desde } }],
     },
@@ -57,7 +59,8 @@ export async function reglasDeCaja(
   return descuentos.flatMap(d => {
     // Otra vez, en cada lectura: un cupón o un cliente asignado se guardan sin candado y pueden cruzarse con quien lo marcó.
     if (motivoNoEntraSolo(d) !== null) return []
-    const regla = reglaDeCaja.safeParse(loQueSeFirma(d))
+    const aFirmar = loQueSeFirma(d)
+    const regla = formaDeLaRegla(aFirmar).esquema.safeParse(aFirmar)
     if (!regla.success) {
       // Las apps guardan días y horas sin revisarlos: una regla que después no se podría leer no baja, pero tampoco tira el catálogo.
       logger.warn('Un descuento que se pone solo no baja a la caja: trae algo que no se puede firmar', {
@@ -90,10 +93,13 @@ export const enSuHora = (
   (!regla.validUntil || hora <= new Date(regla.validUntil)) &&
   isWithinVenueSchedule(regla, hora, zona)
 
-/** 🔴 Espejo de `AutomaticosDeCaja.elegir` (ANDROID): un producto, una regla. `reglas` viene en el orden de `reglasDeCaja`. */
+/**
+ * 🔴 Espejo de `AutomaticosDeCaja.elegir` (ANDROID) desde la versión que conoce los montos; las anteriores toman la primera de la lista.
+ * Un producto, una regla. `precioCents`: el de una pieza (o un kilo), sin extras.
+ */
 export function elegirRegla(
   reglas: ReglaConAlcance[],
-  producto: { id: string; categoryId: string | null },
+  producto: { id: string; categoryId: string | null; precioCents: number },
   hora: Date,
   zona: string,
 ): ReglaConAlcance | null {
@@ -101,5 +107,6 @@ export function elegirRegla(
     r.scope === 'ITEM'
       ? r.productIds.length === 0 || r.productIds.includes(producto.id)
       : r.categoryIds.length === 0 || (producto.categoryId !== null && r.categoryIds.includes(producto.categoryId))
-  return reglas.find(r => cubre(r) && enSuHora(r, hora, zona)) ?? null
+  const queEntran = reglas.filter(r => cubre(r) && enSuHora(r, hora, zona))
+  return queEntran.sort((a, b) => compararReglas(a, b, producto.precioCents))[0] ?? null
 }

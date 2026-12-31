@@ -181,6 +181,7 @@ import {
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
 } from '../shared/decidirAutomatico'
+import { rebajaDelAutomaticoCents } from '../shared/descuentoSoloEnLaCaja'
 import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import {
   apartarUsoDeMesaEnTx,
@@ -2080,8 +2081,8 @@ export async function buildOrderItemsData(
       exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, esVale ? deHoy() : itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     } else if (automatico?.entra) {
-      const { name, value } = automatico
-      lineDiscount = calculateDiscountCents({ type: 'PERCENTAGE', name, value }, Math.round(itemTotal * 100)) / 100
+      const cantidad = { piezas: item.quantity, gramos: weightKg != null ? Math.round(weightKg * 1000) : null }
+      lineDiscount = rebajaDelAutomaticoCents(automatico.rebaja, Math.round(itemTotal * 100), cantidad) / 100
     }
     // Una rebaja de 0 centavos no es descuento: el renglón queda como si nada.
     const quedaElAutomatico = automatico !== undefined && (!automatico.entra || lineDiscount > 0)

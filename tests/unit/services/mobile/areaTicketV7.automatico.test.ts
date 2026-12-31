@@ -170,6 +170,8 @@ beforeEach(() => {
     { id: 'p-cafe', name: 'Café', price: D(50), sku: null, category: { name: 'Bebidas' }, categoryId: 'c-1' },
     { id: 'p-chicle', name: 'Chicle', price: D('0.02'), sku: null, category: { name: 'Bebidas' }, categoryId: 'c-1' },
     { id: 'p-pan', name: 'Pan', price: D('33.33'), sku: null, category: { name: 'Panes' }, categoryId: 'c-2' },
+    { id: 'p-pan-dulce', name: 'Pan dulce', price: D(8), sku: null, category: { name: 'Panes' }, categoryId: 'c-2' },
+    { id: 'p-queso', name: 'Queso', price: D(180), soldByWeight: true, sku: null, category: { name: 'Quesos' }, categoryId: 'c-3' },
   ]
   prismaMock.product.findMany.mockImplementation(async ({ where }: any) => catalogo.filter(p => where.id.in.includes(p.id)))
   prismaMock.modifier.findMany.mockResolvedValue([])
@@ -332,6 +334,58 @@ describe('🔴 el producto suelto junto a un vale', () => {
     expect(prismaMock.order.create).not.toHaveBeenCalled()
     expect(filas()).toEqual([])
     expect(usos()).toEqual([])
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza, junto a un vale', () => {
+  const menos10 = () => auto({ value: undefined, montoCents: 1000 })
+  beforeEach(() => {
+    enLaBase = [deHoy({ type: 'FIXED_AMOUNT', value: D(10) }), deHoy({ id: 'd10', name: '10 %', value: D(10), autoApplyInPos: false })]
+    prismaMock.modifier.findMany.mockResolvedValue([{ id: 'avena', name: 'Leche de avena', price: D(5) }])
+  })
+
+  // Las mismas cuentas en los cuatro caminos que guardan una venta. Aquí nadie trae el permiso de dar cortesías.
+  it('tres cafés de $50, uno de $8, uno de $8 con extra de $5, medio kilo a $180 y un importe libre: UNA fila en pesos y un uso', async () => {
+    const autoDiscount = menos10()
+    await cobrar([
+      cafe({ quantity: 3, autoDiscount }),
+      { productId: 'p-pan-dulce', quantity: 1, autoDiscount },
+      { productId: 'p-pan-dulce', quantity: 1, modifierIds: ['avena'], autoDiscount },
+      { productId: 'p-queso', quantity: 1, weightQuantity: 0.5, autoDiscount },
+      { name: 'Otro importe', unitPrice: 2000, quantity: 1, autoDiscount },
+    ])
+    expect(sueltos().map(r => [Number(r.total), Number(r.discountAmount), r.isCortesia ?? false])).toEqual([
+      [150, 30, false],
+      [8, 8, false],
+      [13, 10, false],
+      [90, 5, false],
+      [20, 0, false],
+    ])
+    // 100 del vale + 281 de lo suelto; 10 del vale + 53 de la caja.
+    expect([ordenCreada.subtotal, ordenCreada.discountAmount, ordenCreada.total].map(Number)).toEqual([381, 63, 318])
+    const [fila, ...mas] = deLosSueltos()
+    const ids = sueltos().map(r => r.id)
+    expect(mas).toEqual([])
+    expect(fila).toMatchObject({ discountId: 'auto-1', type: 'FIXED_AMOUNT', isAutomatic: true, isComp: false })
+    expect([fila.value, fila.amount].map(Number)).toEqual([10, 53])
+    expect(fila.reparto.renglones).toEqual({ [ids[0]]: 3000, [ids[1]]: 800, [ids[2]]: 1000, [ids[3]]: 500 })
+    expect(usos()).toEqual([UN_USO])
+    expect(rastros()).toEqual([])
+  })
+
+  it('el dueño lo cambió de 10 % a $10 en medio: dos filas, aunque se llamen igual y las dos digan 10', async () => {
+    await cobrar([cafe({ quantity: 3, autoDiscount: menos10() }), cafe({ autoDiscount: auto({ value: 10 }) })])
+    const [enPesos, enPorcentaje] = sueltos()
+    expect(deLosSueltos()).toHaveLength(2)
+    expect(deLosSueltos().map(f => [f.type, f.name, Number(f.value), Number(f.amount), f.appliedToItemIds])).toEqual(
+      expect.arrayContaining([
+        ['FIXED_AMOUNT', 'Tardes', 10, 30, [enPesos.id]],
+        ['PERCENTAGE', 'Tardes', 10, 5, [enPorcentaje.id]],
+      ]),
+    )
+    expect(Number(ordenCreada.total)).toBe(255) // 90 del vale + 120 + 45
+    expect(usos()).toEqual([UN_USO])
+    expect(rastros().map(r => r.data.renglones.map((x: any) => [x.itemId, x.motivo]))).toEqual([[[enPorcentaje.id, 'DESCUENTO_CAMBIO']]])
   })
 })
 
