@@ -2,7 +2,7 @@
  * La cuenta de los descansos (hz:47a60776:D7): un renglón por cada inicio. Los casos salen de las diez rondas del plan; los repartos al azar
  * viven en `docs/audit/2026-12-29-descanso-sin-internet/simulador-v11.py` (workspace).
  */
-import { correccionQueLoTapa, cuentaDelTurno, renglonesDe, type Toque } from '@/services/shared/toquesDeDescanso'
+import { cuentaDelTurno, renglonesDe, type Toque } from '@/services/shared/toquesDeDescanso'
 
 /** Minutos desde las 9:00 (la entrada); los segundos, con decimales de 1/60. */
 const m = (min: number, seg = 0) => new Date(Date.UTC(2026, 11, 28, 15, min, seg))
@@ -74,12 +74,14 @@ describe('después de que el gerente corrige', () => {
       const duran = (t: Toque[]) => new Map(renglonesDe(t, ENTRADA, SALIDA, new Set()).map(r => [r.llave, +(r.fin ?? SALIDA) - +r.inicio]))
       const vio = duran(marcas)
       let hay = marcas.map(t => (vio.get(t.llave) === 0 ? { ...t, cuenta: false } : t))
-      for (const llega of [inicio('d', { cuenta: false }), regreso('x'), inicio('e', { cuenta: false }), regreso('y')]) {
+      hay = [...hay, G(m(0), m(30))]
+      for (const llega of [inicio('d', { createdAt: m(40) }), regreso('x'), inicio('e', { createdAt: m(40) }), regreso('y')]) {
         if (azar(3)) hay = [...hay, llega]
         const tarde = hay.filter(t => t.llave === 'd' || t.llave === 'e')
         const suInicio = (r: Toque) => +(tarde.find(t => t.llave === r.nombra)?.hora ?? 0)
         const volteado = Math.max(0, ...hay.filter(t => t.tipo === 'REGRESO').map(r => suInicio(r) - +r.hora))
         for (const [l, dura] of duran(hay)) {
+          if (!vio.has(l)) expect(dura).toBe(0) // sin tolerancia: el que llega después no cuenta ni un segundo
           expect(dura).toBeLessThanOrEqual((vio.get(l) ?? 0) + volteado)
           if (vio.has(l) && dura > vio.get(l)!) masLargos.push(dura)
         }
@@ -141,23 +143,33 @@ describe('renglonesDe: cada inicio acaba en lo siguiente que ella marcó', () =>
   })
 })
 
-describe('correccionQueLoTapa: desde que el gerente corrige, lo de antes ya sólo puede bajar', () => {
-  const bordes = [ENTRADA, m(240), m(360)] // 9:00 a 13:00, y otra entrada a las 15:00
-  it.each<[string, Date, boolean]>([
-    ['marcado antes, en ese tramo', m(200), true],
-    ['marcado después de la corrección', m(236), false],
-    ['en el otro turno', m(400), false],
-  ])('%s', (_caso, hora, tapa) => {
-    expect(correccionQueLoTapa(hora, bordes, [G(m(180), m(235))])).toBe(tapa)
-  })
+describe('el inicio que llega después de que el gerente corrigió ese turno se queda en cero', () => {
+  const llego = (hora: Date) => I(hora, 'a', { createdAt: m(600) })
+  const deLaManana = (t: Toque, hechos: Toque[], desde = ENTRADA) => renglonesDe([t, ...hechos], desde, m(240), new Set())
+  const deLaTarde = (t: Toque, hechos: Toque[]) => renglonesDe([t, ...hechos], m(360), null, new Set())
+  const [enCero, cuenta] = [(r: { inicio: Date; fin: Date | null }[]) => r.map(x => +x.inicio === +(x.fin ?? 0)), [false]]
 
+  it('marcado antes, sí; marcado después de la corrección, no', () => {
+    const g = [G(m(180), m(235))]
+    expect(enCero(deLaManana(llego(m(200)), g))).toEqual([true])
+    expect(enCero(deLaManana(llego(m(236)), g))).toEqual(cuenta)
+  })
+  it('el que ya estaba cuando corrigió, tampoco', () => {
+    expect(enCero(deLaManana(I(m(200), 'a', { createdAt: m(220) }), [G(m(180), m(235))]))).toEqual(cuenta)
+  })
+  it('el del otro turno no: da lo mismo que el SERVIDOR todavía no conociera su entrada cuando llegó (r18 #1)', () => {
+    expect(enCero(deLaTarde(llego(m(400)), [G(m(180), m(420))]))).toEqual(cuenta)
+    expect(enCero(renglonesDe([llego(m(400)), G(m(180), m(420))], ENTRADA, null, new Set()))).toEqual([true])
+  })
   it('moverlo a la tarde no borra que ya había corregido la mañana (r10 #1)', () => {
     const hechos = [G(m(180), m(430)), G(m(390), m(430))]
-    expect([m(180), m(420), m(431)].map(h => correccionQueLoTapa(h, bordes, hechos))).toEqual([true, true, false])
+    expect([deLaManana(llego(m(180)), hechos), deLaTarde(llego(m(420)), hechos), deLaTarde(llego(m(431)), hechos)].map(enCero)).toEqual([
+      [true],
+      [true],
+      cuenta,
+    ])
   })
-
   it('la entrada cuenta desde su minuto, como la ve el gerente', () => {
-    expect(correccionQueLoTapa(m(5), [m(0, 40)], [G(m(0), m(60))])).toBe(true)
-    expect(correccionQueLoTapa(m(0, 18), [m(0, 21)], [G(m(0), m(60))])).toBe(true)
+    expect(enCero(deLaManana(llego(m(5)), [G(m(0), m(60))], m(0, 40)))).toEqual([true])
   })
 })

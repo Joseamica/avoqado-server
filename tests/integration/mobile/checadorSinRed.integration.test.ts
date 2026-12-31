@@ -899,6 +899,50 @@ describe('iniciar un descanso sin internet', () => {
     ])
   })
 
+  // Se decidía al llegar, con las entradas y salidas de ese momento: el mismo descanso contaba 30 minutos o ninguno (Codex, código r18 #1).
+  it('turno partido: la corrección de la mañana no toca el descanso de la tarde, suba primero la tablet que suba', async () => {
+    const mal: string[] = []
+    const ordenes = enOrdenes([0, 1, 2, 3]).filter(o => o.indexOf(0) < o.indexOf(1) && o.indexOf(2) < o.indexOf(3))
+    for (const orden of ordenes) {
+      await sinChecadas()
+      const e = await turno({ clockInTime: alas(9) })
+      await agregarDescanso({
+        ...{ venueId, timeEntryId: e.id, motivo: 'No lo marcó', actorStaffId, llave: randomUUID() },
+        despues: { startTime: alas(10), endTime: alas(10, 10) },
+      })
+      const uno = inicia(alas(15))
+      const suben = [{ ...sale(alas(13)), timeEntryId: e.id }, entra(alas(14)), uno, regresa(alas(15, 30), uno.llave)]
+      for (const i of orden) expect((await registrar(suben[i])).status).toBe(201)
+      await registrar(sale(alas(17)))
+      const dicho = (await lasDeAna()).map(x => [renglones(x), Number(x.totalHours)].join(' ')).join(' · ')
+      if (dicho !== '60-70 3.83 · 360-390 2.5') mal.push(`${orden.join('')}: ${dicho}`)
+    }
+    expect([ordenes.length, mal]).toEqual([6, []])
+  })
+
+  // Estaban a la vista en el turno de la mañana, sin ser de él: no se congelaban, y al subir su entrada volvían a contar (Codex, código r18 #2).
+  it.each(['quita el que ella inició por error', 'agrega otro en la mañana'])(
+    'turno partido: el que el gerente vio «no se descontó» se queda así cuando sube la segunda entrada: él %s',
+    async que => {
+      const e = await turno({ clockInTime: alas(9) })
+      const [uno, dos] = [inicia(alas(15)), inicia(alas(15, 45))]
+      for (const t of [uno, regresa(alas(15, 30), uno.llave), dos, { ...sale(alas(13)), timeEntryId: e.id }])
+        expect((await registrar(t)).status).toBe(201)
+      const [vio] = await lasDeAna()
+      expect(renglones(vio)).toBe('360 sin regreso 405 sin regreso')
+      if (que.startsWith('quita')) await corregido(vio, vio.breaks.find(x => x.llaveInicio === dos.llave)!, null)
+      else
+        await agregarDescanso({
+          ...{ venueId, timeEntryId: e.id, motivo: 'No lo marcó', actorStaffId, llave: randomUUID() },
+          despues: { startTime: alas(10), endTime: alas(10, 10) },
+        })
+      await registrar(entra(alas(14)))
+      await registrar(sale(alas(17)))
+      const [, tarde] = await lasDeAna()
+      expect([tarde.breakMinutes, Number(tarde.totalHours), tarde.breaks.length]).toEqual([0, 3, 2])
+    },
+  )
+
   it('un renglón que escribió el SERVIDOR anterior: su regreso pendiente lo termina y su fin de antes cuenta como regreso', async () => {
     const e = await turno({ clockInTime: alas(9) }, [alas(10), alas(10, 20)], [alas(13)])
     const llaveInicio = randomUUID()

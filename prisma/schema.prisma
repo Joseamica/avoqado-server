@@ -4834,7 +4834,7 @@ model ToqueDeDescanso {
   horaDelAparato Boolean               @default(false)
   /// En un regreso, la llave del inicio que dice terminar.
   nombra         String?
-  /// `false` = un inicio que ya no puede quitar horas: el gerente corrigió ese turno después de esa hora y sin él en la lista.
+  /// `false` = un inicio que ya no puede quitar horas: el gerente corrigió ese turno viéndolo en cero, o lo recortó un SERVIDOR anterior.
   cuenta         Boolean               @default(true)
 
   createdAt DateTime @default(now())

@@ -196,7 +196,9 @@ async function guardarDescanso(params: Correccion | Alta): Promise<DescansoCorre
     const horario = !actual ? texto(nuevo!) : nuevo ? `${texto(nuevo)} (antes ${texto(actual)})` : texto(actual)
     const nota = `Descanso ${que} por ${quien} el ${local(ahora, 'dd/MM/yyyy')}: ${horario}. ${motivo}`
 
-    await antesDeCorregir(tx, { venueId, staffId }, { id: timeEntryId, clockInTime: e.clockInTime }, actual, ahora)
+    // Con el candado ya tomado: lo que alcanzó a subir mientras esperaba es de antes de la corrección, no de después.
+    const corregidoAt = params.ahora ?? new Date()
+    await antesDeCorregir(tx, { venueId, staffId }, { id: timeEntryId, clockInTime: e.clockInTime, breaks: e.breaks }, actual, corregidoAt)
     // Primero la checada y luego el descanso, como todos los que los escriben. Con lo leído como condición: el cierre automático
     // no toma el candado de la persona.
     const { count } = await tx.timeEntry.updateMany({
@@ -213,10 +215,10 @@ async function guardarDescanso(params: Correccion | Alta): Promise<DescansoCorre
       ? await tx.timeEntryBreak.update({
           where: { id: actual.id },
           // Sus horas ya son las que puso el gerente, no las del reloj del aparato (hz:45c542ef:D4): Asistencia deja de avisar «sin confirmar».
-          data: { ...(nuevo ?? { endTime: actual.startTime }), corregidoAt: ahora, horaDelAparato: false },
+          data: { ...(nuevo ?? { endTime: actual.startTime }), corregidoAt, horaDelAparato: false },
         })
       : await tx.timeEntryBreak.create({
-          data: { ...nuevo!, timeEntryId, corregidoAt: ahora, llaveInicio: 'llave' in params ? params.llave : undefined },
+          data: { ...nuevo!, timeEntryId, corregidoAt, llaveInicio: 'llave' in params ? params.llave : undefined },
         })
 
     const asiento = (t: Tramo) => ({ startTime: t.startTime.toISOString(), endTime: t.endTime?.toISOString() ?? null })
