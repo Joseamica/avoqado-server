@@ -158,12 +158,12 @@
     {
       "ruta": "Antes: un solo RFC; con dos o más no hay autofactura sin comercio",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2556
+      "linea": 2594
     },
     {
       "ruta": "Antes y paso 2: lo cobrado sin terminal lo decide el interruptor del negocio",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2563
+      "linea": 2601
     },
     {
       "ruta": "Antes: viene apagado",
@@ -178,7 +178,7 @@
     {
       "ruta": "Paso 3: el efectivo además pide Facturar ventas en efectivo",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2643
+      "linea": 2681
     },
     {
       "ruta": "Antes, paso 2 y problema: qué cubre el interruptor; con varios RFC, por qué sale gris",
@@ -313,12 +313,12 @@
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): texto exacto de por qué no se factura",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2336
+      "linea": 2374
     },
     {
       "ruta": "Problema (D14): se veta antes de elegir el comercio, aunque sea sólo una parte",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2491
+      "linea": 2529
     },
     {
       "ruta": "Problema (D14): sin datos para facturar, el recibo no ofrece «Facturar mi cuenta» (DISABLED)",
@@ -328,7 +328,7 @@
     {
       "ruta": "Antes y problema: un comercio que esta sucursal no ha agregado usa la configuración del negocio",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2577
+      "linea": 2615
     },
     {
       "ruta": "Problema: etiqueta de una terminal nueva en Comercios",
@@ -378,7 +378,7 @@
     {
       "ruta": "Problema: sólo cambia en esta sucursal",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 2572
+      "linea": 2610
     },
     {
       "ruta": "Problema: una cuenta que ya no se usa lo dice (es)",

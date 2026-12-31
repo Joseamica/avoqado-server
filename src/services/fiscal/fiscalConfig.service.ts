@@ -489,6 +489,8 @@ const defaultDeps: FiscalConfigDeps = {
   listMerchantConfigs: venueId =>
     prisma.merchantFiscalConfig.findMany({
       where: { venueId },
+      // Sin orden, Postgres los devuelve por el último que se guardó: la tarjeta cambiaba de lugar bajo el dedo.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       include: {
         merchantAccount: { select: { id: true, alias: true, displayName: true } },
         ecommerceMerchant: { select: { id: true, channelName: true } },

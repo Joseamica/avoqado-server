@@ -141,6 +141,17 @@ describe('agregar un comercio en Facturación (base real)', () => {
     expect(await agregar('B', { merchantAccountId: deLaOrg })).toMatchObject({ venueId: venue.B })
   })
 
+  it('🔴 cambiar un comercio no mueve su tarjeta de lugar: el siguiente toque caería en otro', async () => {
+    await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
+    // En el orden contrario al de sus ids: sin orden propio, la base los contesta por el id o por el último guardado.
+    const enOrden = [cuenta, deLaTerminal].sort().reverse()
+    for (const merchantAccountId of enOrden) await agregar('A', { merchantAccountId })
+    const tarjetas = async () => (await getFiscalConfig({ venueId: venue.A })).merchantConfigs
+    expect((await tarjetas()).map(c => c.merchantAccountId)).toEqual(enOrden)
+    await agregar('A', { merchantAccountId: enOrden[0], configId: (await tarjetas())[0].id, includeInGlobal: true })
+    expect((await tarjetas()).map(c => c.merchantAccountId)).toEqual(enOrden)
+  })
+
   it('🔴 una cuenta con la que esta sucursal no cobra no se agrega', async () => {
     await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
     await expect(agregar('B', { merchantAccountId: deLaTerminal })).rejects.toThrow('Merchant not found')
