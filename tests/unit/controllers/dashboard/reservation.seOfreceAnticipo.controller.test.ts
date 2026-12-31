@@ -4,7 +4,7 @@ jest.mock('@/services/reservation/seOfrecePedirAnticipo', () => ({ SE_OFRECE_PED
 jest.mock('@/services/payments/ecommerceCapability', () => ({ canVenueChargeOnline: (...a: unknown[]) => mockCobraEnLinea(...a) }))
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   ...jest.requireActual('@/services/dashboard/reservationSettings.service'),
-  getReservationSettings: async () => ({ scheduling: { defaultDurationMin: 60 } }),
+  getReservationSettings: async () => ({ scheduling: { defaultDurationMin: 60 }, operatingHours: {} }),
 }))
 jest.mock('@/services/reservation/calendarioEnLaCaja', () => ({ calendarioEnLaCaja: async () => true }))
 
@@ -18,6 +18,8 @@ it.each([true, false])('cobra en línea: %s', async cobra => {
   expect(next).not.toHaveBeenCalled()
   expect(json).toHaveBeenCalledWith({
     scheduling: { defaultDurationMin: 60 },
+    operatingHours: {},
+    specialDates: [],
     canChargeOnline: cobra,
     depositRequestsOffered: cobra,
     calendarInPos: true,

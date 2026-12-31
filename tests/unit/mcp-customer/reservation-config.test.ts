@@ -78,6 +78,7 @@ const entradas = new Map<string, z.ZodTypeAny>()
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 const fakeConfig = {
+  operatingHours: {},
   scheduling: { slotIntervalMin: 30, capacityMode: 'per_staff' },
   deposits: { mode: 'none' },
   waitlist: { enabled: true },

@@ -1841,7 +1841,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
  *     description: |
  *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
- *       es la misma checada (200 con `repetida: true`). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *       es la misma checada (200 con `repetida: true`, y `yaTerminada: true` si es una entrada cuyo turno ya acabó). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
  *     parameters:
  *       - name: venueId
  *         in: path
@@ -1862,6 +1862,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
  *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
  *               llaveEntrada: { type: string, format: uuid }
+ *               entradaDeAntes: { type: string, format: uuid, description: "En una SALIDA con `timeEntryId`: la llave de la entrada que tocó ahí justo antes. La salida es del último de los dos que empezó" }
  *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
  *               nota: { type: string }
  *               checkInPhoto: { type: string, description: "JPEG en base64" }
@@ -1870,7 +1871,7 @@ router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, p
  *       200: { description: Ya estaba registrada }
  *       403: { description: ATTENDANCE_DISABLED }
  *       404: { description: "ENTRADA_NO_ENCONTRADA o DESCANSO_NO_ENCONTRADO" }
- *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
+ *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA (`details.timeEntryId` dice de qué turno), SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
  *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO o SALIDA_ANTES_DE_ENTRADA" }
  */
 // Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.

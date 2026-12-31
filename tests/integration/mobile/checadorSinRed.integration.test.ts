@@ -18,7 +18,7 @@ import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
 import { corregirDescanso } from '@/services/dashboard/descansoCorregido.service'
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
-import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada } from '@/services/shared/salidaOlvidada'
+import { cerrarSalidasOlvidadasDe, corregirSalidaOlvidada, notasDeSalidasNoUsadas } from '@/services/shared/salidaOlvidada'
 import { candadoDeLaChecada } from '@/services/tpv/campo/checadaDeCampo.service'
 import { clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -832,7 +832,11 @@ describe('lo que el SERVIDOR no acepta', () => {
       data: { staffId, venueId, clockInTime: a(20), clockOutTime: a(26), status: 'CLOCKED_OUT', totalHours: 6 },
     })
     const r = await registrar({ tipo: 'SALIDA', timeEntryId: e.id, hora: a(25) })
-    expect([r.status, r.body.code, r.body.details]).toEqual([409, 'YA_TIENE_SALIDA', { clockOutTime: a(26).toISOString() }])
+    expect([r.status, r.body.code, r.body.details]).toEqual([
+      409,
+      'YA_TIENE_SALIDA',
+      { timeEntryId: e.id, clockOutTime: a(26).toISOString() },
+    ])
   })
 
   it('Opus #2: la Entrada tocada segundos después de una Salida por error entra, aunque la Salida haya tardado en llegar', async () => {
@@ -1119,4 +1123,330 @@ describe('el regreso que sube, a la vez que alguien cierra el turno', () => {
     expect(await entraPrimeroElRegreso(e, pasada)).toHaveLength(1)
     cercaDe((await lasDeAna())[0].breaks[0].endTime, hace(4.5))
   })
+})
+
+/** hz:47a60776:D2: la PAX y la Nexgo usan la misma puerta. La firma la reciben al entrar con PIN, y llevan fotos y ubicación. */
+describe('desde la terminal de cobro', () => {
+  const SERIE = `PAX-${sufijo}`
+  const GPS = { latitude: 19.4326, longitude: -99.1332, accuracy: 12 }
+  const url = (n: string) => `https://firebasestorage.googleapis.com/v0/b/prueba/o/${n}.jpg?alt=media`
+  let deLaTerminal: string
+  let sesion: string
+
+  beforeAll(async () => {
+    await prisma.terminal.create({
+      data: { venueId, name: 'PAX', type: 'TPV_ANDROID', serialNumber: SERIE, status: 'ACTIVE', activatedAt: new Date() },
+    })
+    const r = await request(server).post(`/api/v1/tpv/venues/${venueId}/auth`).send({ pin: PIN, serialNumber: SERIE })
+    expect(r.status).toBe(200)
+    deLaTerminal = r.body.firmaChecador
+    sesion = r.body.accessToken
+  })
+
+  it('entrar con PIN trae la firma del checador, de esa persona y esa terminal', () => {
+    expect(jwt.decode(deLaTerminal)).toMatchObject({ sub: staffId, venueId, deviceUid: SERIE, type: 'checador-pos' })
+  })
+
+  it('una jornada sin internet queda con su hora, sus fotos, su ubicación y por qué faltó una; repetirla no cambia nada', async () => {
+    const entrada = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: a(0) }
+    const extras = { ...GPS, checkInPhotoUrl: url('selfie'), facadePhotoUrl: url('fachada') }
+    const salida = { tipo: 'SALIDA', llave: randomUUID(), firma: deLaTerminal, hora: a(8), llaveEntrada: entrada.llave }
+    const alSalir = { ...GPS, checkOutPhotoUrl: url('salida'), depositPhotoUrl: url('deposito'), skipReason: 'No hubo ventas' }
+    for (const [checada, status] of [
+      [{ ...entrada, ...extras }, 201],
+      [{ ...entrada, ...extras }, 200],
+      [{ ...salida, ...alSalir }, 201],
+      [{ ...salida, ...alSalir }, 200],
+    ] as const) {
+      expect((await registrar(checada)).status).toBe(status)
+    }
+
+    const [ana, ...otras] = await lasDeAna()
+    expect(otras).toHaveLength(0)
+    cercaDe(ana.clockInTime, a(0))
+    cercaDe(ana.clockOutTime, a(8))
+    expect(ana).toMatchObject({
+      status: 'CLOCKED_OUT',
+      checkInPhotoUrl: extras.checkInPhotoUrl,
+      facadePhotoUrl: extras.facadePhotoUrl,
+      checkOutPhotoUrl: alSalir.checkOutPhotoUrl,
+      depositPhotoUrl: alSalir.depositPhotoUrl,
+      checkoutSkipReason: 'No hubo ventas',
+    })
+    expect([ana.clockInLatitude, ana.clockInLongitude, ana.clockOutLatitude, ana.clockOutLongitude].map(Number)).toEqual([
+      GPS.latitude,
+      GPS.longitude,
+      GPS.latitude,
+      GPS.longitude,
+    ])
+  })
+
+  /** Un turno de Ana que el sistema cerró porque nadie marcó la salida: sin horario, en 0 horas. */
+  const olvidado = (entrada: Date, limite: Date) =>
+    turno({
+      clockInTime: entrada,
+      clockOutTime: entrada,
+      status: 'CLOCKED_OUT',
+      totalHours: 0,
+      autoClockOut: true,
+      salidaOlvidada: true,
+      limiteOlvidada: limite,
+    })
+
+  it('Codex plan r1 #1: la entrada repetida del mismo turno no abre otro porque el sistema ya lo haya cerrado en 0 horas', async () => {
+    const tablet = await registrar({ tipo: 'ENTRADA', hora: a(0) })
+    const toque = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: a(0.1) } as const
+    expect((await registrar(toque)).body.code).toBe('YA_TIENE_ENTRADA')
+    await prisma.timeEntry.delete({ where: { id: tablet.body.timeEntryId } })
+    const suyo = await olvidado(a(0), a(20))
+
+    // El reintento de esa fila, y la primera vez que llega otra que esperaba en la terminal.
+    for (const llave of [toque.llave, randomUUID()]) {
+      const r = await registrar({ ...toque, llave })
+      expect([r.status, r.body.code, r.body.details?.timeEntryId]).toEqual([409, 'YA_TIENE_ENTRADA', suyo.id])
+    }
+    expect(await lasDeAna()).toHaveLength(1)
+    // Su salida real corrige ese turno, y la entrada del día siguiente sí abre el suyo.
+    expect((await registrar({ tipo: 'SALIDA', firma: deLaTerminal, timeEntryId: suyo.id, hora: a(8) })).body.totalHours).toBe(8)
+    expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(24) })).status).toBe(201)
+  })
+
+  it('Codex código r2 #3: la entrada que se repite dice si su turno ya terminó, para que la terminal no lo dé por abierto', async () => {
+    const toque = { tipo: 'ENTRADA', llave: randomUUID(), firma: deLaTerminal, hora: a(0) } as const
+    await registrar(toque)
+    const abierta = await registrar(toque)
+    expect([abierta.status, abierta.body.repetida, abierta.body.yaTerminada]).toEqual([200, true, undefined])
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: toque.llave, hora: a(8) })
+    const cerrada = await registrar(toque)
+    expect([cerrada.status, cerrada.body.repetida, cerrada.body.yaTerminada]).toEqual([200, true, true])
+  })
+
+  it('Codex dirección r2: la lectura dice qué toque abrió cada turno, abierto o cerrado, a la terminal y a la tablet', async () => {
+    const llave = randomUUID()
+    const enLaTerminal = async () =>
+      (
+        await request(server)
+          .get(`/api/v1/tpv/venues/${venueId}/staff/${staffId}/time-entries?limit=10`)
+          .set('Authorization', `Bearer ${sesion}`)
+      ).body.data
+    await registrar({ tipo: 'ENTRADA', llave, firma: deLaTerminal, hora: a(28) })
+    expect(await enLaTerminal()).toMatchObject([{ status: 'CLOCKED_IN', llaveEntrada: llave }])
+    expect((await identificar()).body).toMatchObject({ currentEntry: { llaveEntrada: llave }, lastEntry: null })
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada: llave, hora: a(29) })
+    expect(await enLaTerminal()).toMatchObject([{ status: 'CLOCKED_OUT', llaveEntrada: llave }])
+    expect((await identificar()).body).toMatchObject({ currentEntry: null, lastEntry: { llaveEntrada: llave } })
+  })
+
+  it('Codex código r3 #5: YA_TIENE_SALIDA dice de qué turno habla aunque la salida sólo nombre la llave de su entrada', async () => {
+    const llaveEntrada = randomUUID()
+    const { timeEntryId } = (await registrar({ tipo: 'ENTRADA', llave: llaveEntrada, firma: deLaTerminal, hora: a(0) })).body
+    await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada, hora: a(8) }) // en la tablet
+    const otra = await registrar({ tipo: 'SALIDA', firma: deLaTerminal, llaveEntrada, hora: a(9) })
+    expect([otra.status, otra.body.code, otra.body.details.timeEntryId]).toEqual([409, 'YA_TIENE_SALIDA', timeEntryId])
+  })
+
+  it('Codex código r11 #1: una salida que nombra un turno ya cerrado nunca cierra otro, aunque haya uno abierto', async () => {
+    const ayer = (await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(0) })).body.timeEntryId
+    await registrar({ tipo: 'SALIDA', timeEntryId: ayer, hora: a(8) }) // en la tablet
+    const hoy = (await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(23) })).body.timeEntryId
+
+    const r = await registrar({ tipo: 'SALIDA', firma: deLaTerminal, timeEntryId: ayer, hora: a(24) })
+    expect([r.status, r.body.code]).toEqual([409, 'YA_TIENE_SALIDA'])
+    expect((await lasDeAna()).map(e => [e.id, e.status])).toEqual([
+      [ayer, 'CLOCKED_OUT'],
+      [hoy, 'CLOCKED_IN'],
+    ])
+  })
+
+  /** La terminal enseñaba el turno de la mañana, que ya terminó en la tablet, y la persona tocó ahí Entrada y Salida (dirección r4).
+   *  Todo pasó en las últimas 11 horas: antes de 12, el sistema no da ningún turno por olvidado. */
+  describe('una salida con los dos datos: el turno que enseñaba la terminal y la entrada que tocó ahí justo antes', () => {
+    const DE_ANTES = randomUUID()
+    const entrada = { tipo: 'ENTRADA', llave: DE_ANTES, hora: a(24) } as const
+    const salida = { tipo: 'SALIDA', llave: randomUUID(), entradaDeAntes: DE_ANTES, hora: a(29) } as const
+    let manana: string
+    const enTerminal = (c: Checada, llave = c.llave) => registrar({ ...c, llave, firma: deLaTerminal })
+    const horas = async () => (await lasDeAna()).map(e => [e.status, Number(e.totalHours)])
+
+    beforeEach(async () => {
+      await prisma.activityLog.deleteMany({ where: { staffId } }) // las llaves son las mismas en cada prueba
+      manana = (await registrar({ tipo: 'ENTRADA', hora: a(20) })).body.timeEntryId
+    })
+
+    it('es de su entrada aunque ésa nunca haya chocado, y repetirla contesta lo mismo', async () => {
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
+      const tarde = (await enTerminal(entrada)).body.timeEntryId
+      const primera = await enTerminal({ ...salida, timeEntryId: manana })
+      expect([primera.status, primera.body.timeEntryId, primera.body.totalHours]).toEqual([201, tarde, 5])
+      const otraVez = await enTerminal({ ...salida, timeEntryId: manana })
+      expect([otraVez.status, otraVez.body.timeEntryId, otraVez.body.repetida]).toEqual([200, tarde, true])
+      expect(await horas()).toEqual([
+        ['CLOCKED_OUT', 3],
+        ['CLOCKED_OUT', 5],
+      ])
+    })
+
+    it('si su entrada todavía no llega y el de la mañana ya terminó, se reintenta sin tocar nada', async () => {
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
+      const antes = await enTerminal({ ...salida, timeEntryId: manana })
+      expect([antes.status, antes.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
+      expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED' }))
+      const tarde = (await enTerminal(entrada)).body.timeEntryId
+      expect((await enTerminal({ ...salida, timeEntryId: manana })).body.timeEntryId).toBe(tarde)
+    })
+
+    it('si el de la mañana sigue abierto, su entrada era repetida: lo cierra', async () => {
+      expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
+      expect((await enTerminal({ ...salida, timeEntryId: manana })).body).toMatchObject({ timeEntryId: manana, totalHours: 9 })
+      expect((await enTerminal(entrada)).body.code).toBe('ENTRADA_REPETIDA')
+      expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'TIME_ENTRY_OFFLINE_REJECTED' })) // ya la anotó su salida
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+    })
+
+    it.each([
+      ['58 s antes', -58_000],
+      ['2 s antes', -2000],
+    ])('Codex r18 #1: una entrada por error en OTRO aparato, %s de su salida, no abre otro turno', async (_cuanto, ms) => {
+      const suSalida = await enTerminal({ ...salida, timeEntryId: manana })
+      const r = await registrar({ tipo: 'ENTRADA', hora: new Date(new Date(suSalida.body.hora).getTime() + ms) })
+      expect([r.status, r.body.code]).toEqual([409, 'ENTRADA_SE_ENCIMA'])
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+    })
+
+    it('Codex r17 #2: con dos entradas y dos salidas, la que cierra el turno anota las dos, y ninguna abre otro cuando se reintente', async () => {
+      const [K1, K2, S1, S2] = [0, 1, 2, 3].map(() => randomUUID())
+      const antes = (s: number) => new Date(salida.hora.getTime() - s * 1000)
+      const entradas = [
+        { tipo: 'ENTRADA', llave: K1, hora: antes(40) },
+        { tipo: 'ENTRADA', llave: K2, hora: antes(30) },
+      ]
+      for (const e of entradas) expect((await enTerminal(e)).body.code).toBe('YA_TIENE_ENTRADA')
+      const cierra = await enTerminal({ tipo: 'SALIDA', llave: S2, hora: antes(0), entradasSinConfirmar: [K1, K2] })
+      expect(cierra.body).toMatchObject({ timeEntryId: manana, totalHours: 9 })
+      for (const e of entradas) {
+        const r = await enTerminal(e)
+        expect([r.status, r.body.code, r.body.details.timeEntryId]).toEqual([409, 'ENTRADA_REPETIDA', manana])
+      }
+      expect((await enTerminal({ tipo: 'SALIDA', llave: S1, hora: antes(20), llaveEntrada: K2 })).status).toBe(404)
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+    })
+
+    it('ni aunque mientras tanto ya tenga abierto otro turno', async () => {
+      await enTerminal(entrada)
+      await enTerminal({ ...salida, timeEntryId: manana })
+      await registrar({ tipo: 'ENTRADA', hora: a(29.5) })
+      expect((await enTerminal(entrada)).body.code).toBe('ENTRADA_REPETIDA')
+    })
+
+    it('Codex r17 #1: la que sí entró, porque su primera petición llegó tarde, no se anota: repetirla lo confirma', async () => {
+      expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) }) // en la tablet
+      const suya = (await enTerminal(entrada)).body.timeEntryId
+      await enTerminal({ ...salida, timeEntryId: manana, entradasSinConfirmar: [DE_ANTES] })
+      const otraVez = await enTerminal(entrada)
+      expect([otraVez.status, otraVez.body]).toEqual([
+        200,
+        expect.objectContaining({ timeEntryId: suya, repetida: true, yaTerminada: true }),
+      ])
+      expect(await prisma.activityLog.count({ where: { staffId, action: 'TIME_ENTRY_OFFLINE_REJECTED' } })).toBe(0)
+    })
+
+    it('la de un turno anterior al que cerró esa salida no era repetida: se dice que hay otro después', async () => {
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
+      const tarde = (await registrar({ tipo: 'ENTRADA', hora: a(26) })).body.timeEntryId // en la tablet
+      expect((await enTerminal(entrada)).body.code).toBe('YA_TIENE_ENTRADA')
+      await enTerminal({ ...salida, entradaDeAntes: undefined, timeEntryId: tarde, entradasSinConfirmar: [DE_ANTES] })
+      expect((await enTerminal(entrada)).body.code).toBe('ENTRADA_SE_ENCIMA')
+      expect(await horas()).toHaveLength(2)
+    })
+
+    it.each([
+      ['a los segundos de su entrada', -20_000],
+      ['y la petición de su entrada tardó más que la de la salida', 5_000],
+      ['y la terminal, con la hora adelantada, se reinició antes de repetir su entrada (Codex r14 #5)', 140_000],
+    ])('Codex dirección r4 #1: si marcó la salida %s, la repetida no abre otro turno después de haber salido', async (_caso, ms) => {
+      const repetida = { ...entrada, hora: new Date(salida.hora.getTime() + ms) }
+      expect((await enTerminal({ ...repetida, hora: a(28) })).body.code).toBe('YA_TIENE_ENTRADA')
+      expect((await enTerminal({ ...salida, timeEntryId: manana })).body.timeEntryId).toBe(manana)
+      const otraVez = await enTerminal(repetida)
+      expect([otraVez.status, otraVez.body.code]).toEqual([409, 'ENTRADA_REPETIDA'])
+      expect(await horas()).toEqual([['CLOCKED_OUT', 9]])
+      // Otra entrada, tocada después de esa salida, sí es de otro turno.
+      expect((await enTerminal({ ...repetida, llave: randomUUID() })).status).toBe(201)
+    })
+
+    it('Codex r15 #2: ni aunque mientras tanto haya trabajado otro turno en la tablet', async () => {
+      const repetida = { ...entrada, hora: new Date(salida.hora.getTime() + 140_000) }
+      expect((await enTerminal({ ...repetida, hora: a(28) })).body.code).toBe('YA_TIENE_ENTRADA')
+      await enTerminal({ ...salida, timeEntryId: manana })
+      const otro = (await registrar({ tipo: 'ENTRADA', hora: new Date(salida.hora.getTime() + 60_000) })).body.timeEntryId
+      await registrar({ tipo: 'SALIDA', timeEntryId: otro, hora: new Date(salida.hora.getTime() + 120_000) })
+      const otraVez = await enTerminal(repetida)
+      expect([otraVez.status, otraVez.body.code, otraVez.body.details.timeEntryId]).toEqual([409, 'ENTRADA_REPETIDA', manana])
+      expect(await horas()).toHaveLength(2)
+    })
+
+    it('si el turno que enseñaba empezó después, es de ése y no de la entrada de antes', async () => {
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
+      const suya = (await enTerminal(entrada)).body.timeEntryId
+      await registrar({ tipo: 'SALIDA', timeEntryId: suya, hora: a(25) }) // en la tablet, y ahí volvió a entrar
+      const tarde = (await registrar({ tipo: 'ENTRADA', hora: a(26) })).body.timeEntryId
+      expect((await enTerminal({ ...salida, timeEntryId: tarde })).body).toMatchObject({ timeEntryId: tarde, totalHours: 3 })
+      expect(await horas()).toEqual([
+        ['CLOCKED_OUT', 3],
+        ['CLOCKED_OUT', 1],
+        ['CLOCKED_OUT', 3],
+      ])
+    })
+
+    it('si los dos ya terminaron, dice que ya tiene salida, del último', async () => {
+      await registrar({ tipo: 'SALIDA', timeEntryId: manana, hora: a(23) })
+      const suya = (await enTerminal(entrada)).body.timeEntryId
+      await registrar({ tipo: 'SALIDA', timeEntryId: suya, hora: a(25) })
+      const r = await enTerminal({ ...salida, timeEntryId: manana })
+      expect([r.status, r.body.code, r.body.details.timeEntryId]).toEqual([409, 'YA_TIENE_SALIDA', suya])
+    })
+
+    it('si el de la mañana lo cerró el sistema: del mismo día, lo corrige; de otro día, espera a su entrada', async () => {
+      await prisma.timeEntry.deleteMany({ where: { staffId } })
+      const suyo = await olvidado(a(0), a(12))
+      const tarde = await enTerminal({ ...salida, timeEntryId: suyo.id, hora: a(20) })
+      expect([tarde.status, tarde.body.code]).toEqual([404, 'ENTRADA_NO_ENCONTRADA'])
+      expect((await lasDeAna())[0].notes).toBeNull()
+      expect((await enTerminal({ ...salida, timeEntryId: suyo.id, hora: a(8) })).body).toMatchObject({
+        timeEntryId: suyo.id,
+        totalHours: 8,
+      })
+    })
+  })
+
+  it('la entrada del día siguiente entra aunque nadie haya marcado la salida de ayer', async () => {
+    await olvidado(a(0), a(20))
+    expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, hora: a(24) })).status).toBe(201)
+  })
+
+  it.each([
+    ['la terminal', () => deLaTerminal, 'PAX', 'Salida de la PAX'],
+    ['la tablet', () => firma, 'POS', 'Salida del POS'],
+  ])('Codex plan r1 #7: una salida tardía que no se usó dice que la mandó %s, no el celular', async (_caso, conFirma, origen, dice) => {
+    const e = await olvidado(a(0), a(12))
+    const r = await registrar({ tipo: 'SALIDA', firma: conFirma(), timeEntryId: e.id, hora: a(20) })
+    expect([r.status, r.body.salidaNoUsada]).toEqual([201, true])
+    expect((await lasDeAna())[0].notes).toContain(dice)
+    const { data } = await prisma.activityLog.findFirstOrThrow({
+      where: { venueId, entityId: e.id, action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED' },
+    })
+    expect(data).toMatchObject({ origen, salidaRecibida: expect.any(String) })
+    expect(data).not.toHaveProperty('salidaDelCelular')
+    // Lo que lee su gerente en la bitácora.
+    expect((await notasDeSalidasNoUsadas([{ id: e.id, venueId, timezone: null }])).get(e.id)).toMatch(new RegExp(`^${dice} a las`))
+  })
+
+  it.each(['private/dev/attendance/otra/foto.jpg', 'no es una dirección'])(
+    'una foto que no es una dirección se rechaza: %s',
+    async foto => {
+      expect((await registrar({ tipo: 'ENTRADA', firma: deLaTerminal, checkInPhotoUrl: foto })).status).toBe(400)
+      expect(await lasDeAna()).toHaveLength(0)
+    },
+  )
 })

@@ -6941,7 +6941,7 @@
       "nombre": "Editar disponibilidad",
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:1278",
       "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
-      "paginas": ["dashboard/reservaciones/por-que-no-salen-horarios-en-linea"]
+      "paginas": ["dashboard/reservaciones/por-que-no-salen-horarios-en-linea", "dashboard/reservaciones/cerrar-un-dia-por-vacaciones"]
     },
     {
       "id": "accion:ruta:venue/reservations/calendar/mover-cita",

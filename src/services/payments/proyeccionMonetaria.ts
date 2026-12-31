@@ -15,3 +15,13 @@ export function proyectarComisionYNeto(amount: unknown, venueChargeAmount: unkno
   const net = new Prisma.Decimal(String(amount ?? 0)).toDecimalPlaces(2).minus(fee)
   return { fee: fee.toNumber(), net: net.toNumber() }
 }
+
+/**
+ * ¿La devolución regresa TODO lo cobrado (base + propina)? Sólo entonces se devuelve la cuota fija; una parcial la conserva. Se compara en
+ * centavos: en flotante 56.90 + 5.69 no da 62.59 y una devolución total se tomaba por parcial (hz:1764cda1:D1).
+ */
+export const esDevolucionTotal = (devuelto: number, cobrado: number): boolean =>
+  Math.round(Math.abs(devuelto) * 100) === Math.round(Math.abs(cobrado) * 100)
+
+/** `TransactionCost.profitMargin` es numeric(5,4): un margen de −15 no cabe y se perdía el costo ENTERO por un dato informativo. */
+export const acotarMargen = (margen: number): number => Math.max(-9.9999, Math.min(9.9999, margen))

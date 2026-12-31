@@ -110,6 +110,18 @@ const congeladaM2 = {
   },
 }
 
+// hz:1764cda1:D1 (Codex r2): $10 al 2.5 % + $0.50 contra un costo de $9 da un margen de −11; sin tope, el cobro se quedaba sin su costo.
+it('un margen que no cabe en numeric(5,4) se guarda en el tope y el costo del cobro sí queda', async () => {
+  const provider = { ...congeladaM2.provider, fixedCostPerTransaction: '9' }
+  prismaMock.payment.findUnique.mockResolvedValue({
+    ...pago('M2', { pricingSlot: 'SECONDARY', pricing: { ...congeladaM2, provider } }),
+    amount: D(10),
+  })
+  const resultado = await createTransactionCost('pay-1')
+  expect(prismaMock.transactionCost.create.mock.calls[0][0].data.profitMargin).toBe(-9.9999)
+  expect(resultado!.feeAmount).toBe(0.75)
+})
+
 describe('Codex R4-3 · la TARIFA congelada al cobrar manda sobre la configuración de hoy', () => {
   it('M2 cobró como SECONDARY al 2.5 %; hoy M2 es PRIMARY al 8 % y el SECONDARY es M3 al 8 %: el costo es 2.5 % y NO se consulta la tarifa de hoy', async () => {
     configMock.mockResolvedValue({

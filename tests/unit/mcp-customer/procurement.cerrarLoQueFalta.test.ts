@@ -158,12 +158,12 @@ describe('close_purchase_order_remaining (hz:5e629f81:D1)', () => {
     expect(mockCerrar).not.toHaveBeenCalled()
   })
 
-  it('pide inventory:update y mcp:write, y respeta el candado de plan', async () => {
+  it('pide inventory:update, y respeta el candado de plan', async () => {
     mockPlanGate.mockResolvedValueOnce('El control de inventario requiere PREMIUM')
     const out = parse(await call({ venueId: VENUE, purchaseOrderId: PO }))
     expect(out.planRequired).toBe(true)
     expect(mockRequirePermission).toHaveBeenCalledWith('inventory:update', VENUE)
-    expect(mockRequirePermission).toHaveBeenCalledWith('mcp:write', VENUE)
+    expect(mockRequirePermission).not.toHaveBeenCalledWith('mcp:write', VENUE) // es de la conexión, ningún puesto lo trae (hz:20bf198f:D13)
     expect(mockCerrar).not.toHaveBeenCalled()
   })
 })
