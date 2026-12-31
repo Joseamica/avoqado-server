@@ -650,8 +650,10 @@ describe('corregirSalidaOlvidada (el gerente, en Asistencia)', () => {
       ),
     )
     const toques: unknown[] = []
-    prismaMock.toqueDeDescanso.findMany.mockImplementation(async () => [...toques])
-    prismaMock.toqueDeDescanso.createMany.mockImplementation(async ({ data }: any) => toques.push(...data))
+    prismaMock.toqueDeDescanso = {
+      findMany: jest.fn(async () => [...toques]),
+      createMany: jest.fn(async ({ data }: any) => toques.push(...data)),
+    }
   })
   afterEach(() => {
     for (const m of [prismaMock.timeEntry, prismaMock.timeEntryBreak, prismaMock.toqueDeDescanso]) {
