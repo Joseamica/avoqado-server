@@ -2292,6 +2292,14 @@ export async function updateReservation(
       )
     }
 
+    // Ni de persona: a sus inscritas las atiende quien da la clase. Con otra, mover la clase la encimaba en su agenda (hz:99f43982:D3).
+    if (reservation.classSessionId && data.assignedStaffId && data.assignedStaffId !== reservation.assignedStaffId) {
+      throw new BadRequestError(
+        'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.',
+        'CLASS_RESERVATION_STAFF_BY_SESSION',
+      )
+    }
+
     const newStartsAt = data.startsAt ?? reservation.startsAt
     const newTableId = data.tableId !== undefined ? data.tableId : reservation.tableId
     const newStaffId = data.assignedStaffId !== undefined ? data.assignedStaffId : reservation.assignedStaffId
@@ -2485,7 +2493,8 @@ export async function updateReservation(
     // orden en que se creaban las dos citas.
     // Con otro servicio o a otra hora es un lugar nuevo: lleva la preparación de hoy, como la página que ofrece los horarios. Si no, conserva la
     // suya, también al alargarla, acortarla o corregir su duración (hz:99f43982:D3).
-    const llevaLaDeHoy = productIdentity.changed || reservation.startsAt.getTime() !== newStartsAt.getTime()
+    const cambiaDeHora = reservation.startsAt.getTime() !== newStartsAt.getTime()
+    const llevaLaDeHoy = productIdentity.changed || cambiaDeHora
     const suPreparacion = ((reservation.blockedEndsAt ?? reservation.endsAt).getTime() - reservation.endsAt.getTime()) / 60_000
     const newBlockedEndsAt =
       windowChanged || productIdentity.changed
@@ -2501,9 +2510,9 @@ export async function updateReservation(
         : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt
     const staffChanged = reservation.assignedStaffId !== newStaffId
-    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno o su preparación ya esté ocupada.
+    // Una nota, o acortarla, se guarda aunque el evento ya esté lleno o su preparación ya esté ocupada: no pide un rato que no tenía.
     const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
-    const ocupaHasta = pideOtroRato || staffChanged ? effectiveBlockedEndsAt : newEndsAt
+    const ocupaHasta = cambiaDeHora || pideOtroRato || staffChanged ? effectiveBlockedEndsAt : newEndsAt
     const checkedAt = new Date()
     let overCapacity = false
 

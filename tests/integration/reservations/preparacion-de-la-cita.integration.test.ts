@@ -588,6 +588,32 @@ describe('agenda por profesionista', () => {
       expect(await agenda()).toEqual(['09:30 10:30 11:00'])
     })
 
+    it('🔴 si le BAJA la preparación, moverla más tarde dentro del rato que ya ocupaba también revisa la agenda (Codex r3)', async () => {
+      const id = await servicio(30)
+      const staffId = await alta(id)
+      const cita = await delPersonal('DASHBOARD', id, '10:00', { assignedStaffId: staffId })
+      await prisma.product.update({ where: { id }, data: { bufferAfterMin: 15 } })
+      await evento({ staffId }, '11:15')
+      expect(await editar(cita.id, enPunto('10:15'))).toBe(409)
+      expect(await editar(cita.id, enPunto('10:00'))).toBe('entra')
+      expect(await editar(cita.id, enPunto('09:45'))).toBe('entra')
+      expect(await agenda()).toEqual(['09:45 10:45 11:00'])
+    })
+
+    it('🔴 a quien se inscribió a una clase la atiende quien la da: no se le pone otra persona (Codex r3)', async () => {
+      const [ana, bea] = [await alta(await servicio(15)), await alta(await servicio(15))]
+      await clase(bea, '12:00')
+      const { id: classSessionId, productId } = await prisma.classSession.findFirstOrThrow({ where: { venueId } })
+      const inscrita = await prisma.reservation.create({
+        data: {
+          ...{ venueId: venueId!, confirmationCode: `RES-C${++n}-${RUN}`, classSessionId, productId, ...enPunto('12:00') },
+          ...{ blockedEndsAt: enPunto('12:00').endsAt, duration: 60, status: 'CONFIRMED', guestName: 'Ana' },
+        },
+      })
+      expect(await editar(inscrita.id, { assignedStaffId: ana })).toBe(400)
+      expect(await editar(inscrita.id, { assignedStaffId: null, internalNotes: 'Trae tapete' })).toBe('entra')
+    })
+
     it.each(OCUPADA_A_LAS_11)('🔴 con %s, tampoco cabe cambiarle sólo el servicio por uno con preparación', async (_que, ocupar) => {
       const [sin, con, otroSin] = [await servicio(0), await servicio(15), await servicio(0)]
       const staffId = await alta(sin)
