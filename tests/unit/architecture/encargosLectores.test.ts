@@ -104,7 +104,10 @@ const CUENTAS: Lista = {
   'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'PENDIENTE: T7 · L19' },
   'services/dashboard/commission/idsDelNegocio.ts': { asegurarIdsDelNegocio: POR_SU_ID },
   'services/dashboard/commission/sales-goal.service.ts': { piezasDesde: SOLO_COMPLETED },
-  'services/dashboard/customer.dashboard.service.ts': { getCustomerById: 'PENDIENTE: T7 · L20', settleCustomerBalance: POR_SU_ID },
+  'services/dashboard/customer.dashboard.service.ts': {
+    getCustomerById: 'PENDIENTE: T7 · L20',
+    settleCustomerBalance: 'NO-APLICA: «Liquidar todo» pide cuentas sin encargo',
+  },
   'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'PENDIENTE: T7 · L22' },
   'services/dashboard/discount.dashboard.service.ts': { getDiscountById: 'PENDIENTE: T7 · L23', getDiscountStats: 'PENDIENTE: T7 · L24' },
   'services/dashboard/discountEngine.service.ts': CON_DESCUENTO,

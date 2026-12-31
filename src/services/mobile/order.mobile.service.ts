@@ -13,6 +13,7 @@ import {
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -4691,9 +4692,11 @@ export async function updateOrderDetailsInTransaction(
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, status: true, customerName: true, customerId: true },
+    select: { id: true, status: true, customerName: true, customerId: true, workOrderId: true },
   })
   if (!order) throw new NotFoundError('Order not found')
+  // El freno de arriba sólo mira los comensales; el nombre, la nota y el tipo tampoco se cambian por fuera.
+  exigirQueNoSeaDeEncargo(order.workOrderId)
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
@@ -10945,9 +10948,11 @@ export async function returnGiftBalanceAndCancelOrder(
       }
       const cuenta = await tx.order.findUnique({
         where: { id: orderId, venueId },
-        select: { id: true, status: true, paymentStatus: true, source: true, posRawData: true },
+        select: { id: true, status: true, paymentStatus: true, source: true, posRawData: true, workOrderId: true },
       })
       if (!cuenta) throw new NotFoundError('Order not found')
+      // Este camino cancela con abonos y no pasa por el guardia de cancelar.
+      exigirQueNoSeaDeEncargo(cuenta.workOrderId)
       /** El tender de regalo y los pagos vivos de la cuenta (uno de más para saber si pasan del tope). */
       const leerCobros = async () => ({
         tender: await tx.venueTenderType.findFirst({ where: { venueId, systemKind: 'GIFT_CARD' }, select: { id: true } }),

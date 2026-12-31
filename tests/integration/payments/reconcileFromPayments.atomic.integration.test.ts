@@ -423,6 +423,7 @@ describe('Codex r6 #1: reasignar un cobro a una cancelada con IVA aparte, con la
       tableId: o.tableId,
       items: o.items,
       pedidoEnLinea: o.onlineOrder !== null,
+      workOrderId: o.workOrderId,
       cobros: o.payments,
     }
   }

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
 
 /**
  * La cuenta de un encargo guarda sus abonos semanas antes de ser venta. Dos preguntas, y ninguna le quita nada a una cuenta sin encargo:
@@ -23,4 +24,17 @@ export function sqlYaEsVenta(o: string): string {
 /** `NO_ESTA_EN_CURSO` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
 export function sqlNoEstaEnCurso(o: string): string {
   return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
+}
+
+const EN_ENCARGOS = {
+  cambiar: 'Esta cuenta es de un encargo: se cambia en Encargos.',
+  liquidar: 'Se cobra en Encargos, con su forma de pago.',
+}
+
+/**
+ * Lo cotizado y lo que falta salen de esta cuenta: por fuera no se le cambia, cancela ni liquida nada. Registrar un cobro no llama
+ * aquí: ese dinero ya entró. 400 y no 409: la TPV cambia el texto de todo 409.
+ */
+export function exigirQueNoSeaDeEncargo(workOrderId: string | null | undefined, para: keyof typeof EN_ENCARGOS = 'cambiar'): void {
+  if (workOrderId) throw new BadRequestError(EN_ENCARGOS[para], 'WORK_ORDER_ACCOUNT')
 }

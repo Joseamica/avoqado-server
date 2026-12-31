@@ -122,7 +122,7 @@ describe('Encargos: la cuenta primero', () => {
 
     it('se rinde a la cuarta con el aviso de siempre y deja el choque en el registro; otro choque no se repite', async () => {
       const aviso = jest.spyOn(logger, 'warn')
-      const deEsteEncargo = () => aviso.mock.calls.filter(([, meta]) => (meta as { id?: string } | undefined)?.id === e.id)
+      const deEsteEncargo = () => (aviso.mock.calls as unknown[][]).filter(([, meta]) => (meta as { id?: string } | undefined)?.id === e.id)
       const e = await encargo()
       await cuentaDeEncargo(e, { total: 100 })
       let veces = 0

@@ -47,6 +47,7 @@ import {
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
 // contradecir al saldo persistido.
 import { summarizeRefunds } from '../shared/orderBalance'
+import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
 import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredicates'
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
@@ -786,12 +787,14 @@ export async function updateOrder(
         createdAt: true,
         orderNumber: true,
         type: true,
+        workOrderId: true,
       },
     })
 
     if (!currentOrder) {
       throw new NotFoundError(`Order with ID ${orderId} not found in this venue`)
     }
+    exigirQueNoSeaDeEncargo(currentOrder.workOrderId)
 
     // La excepción es sólo volver a pedir la MISMA anulación, sin cambiar ningún campo efectivo del formulario.
     // El scope ya posee la Order: aquí sólo se relee; no se toma COBRO después de haber tomado las mesas.
@@ -1100,7 +1103,7 @@ async function exigirQueNoSeaDeMesaNiEnLinea(db: Prisma.TransactionClient, venue
     where: { id: orderId, venueId },
     select: {
       ...{ id: true, tableId: true, onlineOrder: { select: { id: true } } },
-      ...{ mergedIntoOrderId: true, source: true, posRawData: true, status: true, paymentStatus: true },
+      ...{ mergedIntoOrderId: true, source: true, posRawData: true, status: true, paymentStatus: true, workOrderId: true },
     },
   })
   if (!order) throw new NotFoundError('Esta cuenta no existe en este negocio.')
@@ -1180,6 +1183,7 @@ export async function settleOrder(
       total: true,
       remainingBalance: true,
       paymentStatus: true,
+      workOrderId: true,
       // Respaldo para la lealtad de una orden sin `OrderCustomer`: el cliente que la orden ya trae.
       customer: { select: { id: true, firstName: true, lastName: true } },
     },
@@ -1188,6 +1192,7 @@ export async function settleOrder(
   if (!order) {
     throw new NotFoundError(`Order with ID ${orderId} not found`)
   }
+  exigirQueNoSeaDeEncargo(order.workOrderId, 'liquidar')
 
   const remainingBalance = Number(order.remainingBalance)
 

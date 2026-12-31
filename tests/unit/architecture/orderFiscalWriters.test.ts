@@ -2085,7 +2085,13 @@ describe('Mesas lock/budget scanner regressions', () => {
       ['fixture.ts#conX', conX],
       ['fixture.ts#llamador', 'async function llamador(tx) { await conX(tx) }'],
     ])
-    const llama = (owner: string, callee: string): Call => ({ callee, owner: `fixture.ts#${owner}`, file: 'fixture.ts', args: ['tx'] })
+    const llama = (owner: string, callee: string): Call => ({
+      callee,
+      owner: `fixture.ts#${owner}`,
+      file: 'fixture.ts',
+      args: ['tx'],
+      argNodes: ts.factory.createNodeArray([ts.factory.createIdentifier('tx')]),
+    })
     const helpers = orderLockHelpers(code, [llama('conX', 'lockExistingOrderForPayment'), llama('llamador', 'conX')])
     expect([helpers.has('conX'), helpers.has('llamador')]).toEqual([laToma, laToma])
   })

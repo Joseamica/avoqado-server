@@ -15,6 +15,7 @@ import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
 import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
+import { exigirQueNoSeaDeEncargo } from '../shared/cuentaDeEncargo'
 import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
 import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
@@ -1162,11 +1163,12 @@ export async function assignOrderWaiterInTransaction(tx: Prisma.TransactionClien
 
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, orderNumber: true, status: true, paymentStatus: true, tableId: true, covers: true },
+    select: { id: true, orderNumber: true, status: true, paymentStatus: true, tableId: true, covers: true, workOrderId: true },
   })
   if (!order) {
     throw new NotFoundError('Order not found or does not belong to this venue')
   }
+  exigirQueNoSeaDeEncargo(order.workOrderId)
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
     throw new BadRequestError('La cuenta ya está cerrada — no se puede reasignar')
   }
