@@ -17,7 +17,13 @@ import { utcTsParam } from '@/utils/sqlDates'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
-import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import {
+  SQL_COMISION_DEL_COBRO,
+  sqlCobroDeCuentaSinCobrar,
+  sqlComisionDeTerceros,
+  sqlLateralDeLaCuenta,
+  sqlNoEsAjusteDeLaApp,
+} from '@/services/dashboard/salesSummaryPoblacion'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -302,9 +308,6 @@ type FilaDeCobros = Marcas & {
   devoluciones_sin_venta: number
 }
 
-/** La comisión de UN cobro: la misma `SQL_COMISION_DEL_COBRO` de la cabecera (costo 1:1, o la del cobro en línea de Avoqado). */
-const SQL_COMISION_DEL_COBRO = `CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN p."fundsFlow" = 'AVOQADO_PROCESSED' OR p."ecommerceMerchantId" IS NOT NULL THEN COALESCE(p."feeAmount", 0) ELSE 0 END`
-
 /**
  * Las marcas de una cuenta `o` que deciden su canal y su tipo: la mesa; por dónde llegó su pedido en línea (sólo en `WEB`; `'TIENDA'`
  * en los pedidos anteriores a la tienda híbrida); y si es el cobro de un monto: un cobro `FAST` y ningún renglón (un cobro cripto
@@ -395,13 +398,15 @@ export async function computeSalesByChannel(
       LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
-        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
+        -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
+        -- hz:2949dded:D1: sin el ajuste de la app de reparto, que ya bajó la cuenta.
+        SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
         -- Sólo los cobros que alguna métrica cuenta (Codex r2 #12): así las marcas no se calculan para intentos que no aportan nada.
-        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL OR p.type = 'REFUND')
+        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL)
       ${AGRUPAR('o')}
       `,
       venueId,

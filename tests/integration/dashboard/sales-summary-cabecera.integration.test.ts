@@ -62,6 +62,8 @@ type Pago = {
   fundsFlow?: 'EXTERNAL_RECORDED' | 'CASH_DRAWER'
   reopenedAmount?: number
   reopenedTipAmount?: number
+  /** Lo escribió la reconciliación de la app de reparto, que en la misma operación baja la cuenta. */
+  ajusteDeLaApp?: true
   at?: Date
 }
 
@@ -117,6 +119,7 @@ async function cuenta(c: Cuenta) {
         tenderCommissionAmount: p.tenderCommission === undefined ? undefined : new Prisma.Decimal(p.tenderCommission),
         reopenedAmount: p.reopenedAmount,
         reopenedTipAmount: p.reopenedTipAmount,
+        processorData: p.ajusteDeLaApp && { provenance: 'PROVIDER_ADJUSTMENT' },
         feePercentage: 0,
         feeAmount: 0,
         netAmount: p.amount,
@@ -242,13 +245,14 @@ beforeAll(async () => {
   await cuenta({ venueId: conCargo, subtotal: 200, pagos: [{ amount: 200 }] })
 
   // D1 · Uber al 30 % ($30 de $100), un ajuste del proveedor que regresa $10 y $3 de su comisión, y una tarjeta con $3 de Avoqado.
+  // hz:2949dded:D1: el ajuste también baja la cuenta a $90, como lo escribe la reconciliación.
   uber = await venue('uber')
   await cuenta({
     venueId: uber,
-    subtotal: 100,
+    subtotal: 90,
     pagos: [
       { amount: 100, method: 'OTHER', tenderCommission: 30, fundsFlow: 'EXTERNAL_RECORDED' },
-      { amount: -10, method: 'OTHER', type: 'REFUND', tenderCommission: -3, fundsFlow: 'EXTERNAL_RECORDED' },
+      { amount: -10, method: 'OTHER', type: 'REFUND', tenderCommission: -3, fundsFlow: 'EXTERNAL_RECORDED', ajusteDeLaApp: true },
     ],
   })
   await cuenta({ venueId: uber, subtotal: 200, pagos: [{ amount: 200, method: 'CREDIT_CARD', merchant: comercioA, fee: 3 }] })

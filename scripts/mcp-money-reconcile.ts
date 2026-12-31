@@ -198,7 +198,7 @@ async function main() {
   )[0]
   const lpRefundDb = (
     await prisma.$queryRawUnsafe<{ c: number; s: number }[]>(
-      `SELECT count(*)::int c, COALESCE(sum(amount),0)::float8 s FROM "Payment" WHERE "venueId"=$1 AND (type='REFUND' OR status='REFUNDED') AND "createdAt">=${utcTsParam(2)} AND "createdAt"<=${utcTsParam(3)}`,
+      `SELECT count(*)::int c, COALESCE(sum(amount),0)::float8 s FROM "Payment" WHERE "venueId"=$1 AND ((type='REFUND' AND status='COMPLETED') OR status='REFUNDED') AND "createdAt">=${utcTsParam(2)} AND "createdAt"<=${utcTsParam(3)}`,
       VENUE,
       start,
       end,

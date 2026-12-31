@@ -26,11 +26,27 @@ export function afiliacionPublica<T>(afiliacion: T, clabe: 'enmascarada' | 'comp
   return copia as T
 }
 
-/** Un cobro con su afiliación pública (lista, detalle y edición del panel). */
-export function cobroConAfiliacionPublica<T>(cobro: T): T {
-  if (!cobro || typeof cobro !== 'object' || !('merchantAccount' in (cobro as object))) return cobro
-  const c = cobro as Record<string, unknown>
-  return { ...c, merchantAccount: afiliacionPublica(c.merchantAccount) } as T
+/** Lo que el procesador le cobra a Avoqado y lo que Avoqado gana en ese cobro: sólo lo pinta la columna del SUPERADMIN (hz:20bf198f:D10). */
+const GANANCIA_DE_AVOQADO = [
+  'providerRate',
+  'providerCostAmount',
+  'providerFixedFee',
+  'providerCostStructureId',
+  'grossProfit',
+  'profitMargin',
+] as const
+
+/** Un cobro como sale en la lista, el detalle y la edición del panel: afiliación sin secretos y, salvo al SUPERADMIN, sin la ganancia de Avoqado. */
+export function cobroConAfiliacionPublica<T>(cobro: T, paraSuperadmin = false): T {
+  if (!cobro || typeof cobro !== 'object') return cobro
+  const c: Record<string, unknown> = { ...(cobro as Record<string, unknown>) }
+  if ('merchantAccount' in c) c.merchantAccount = afiliacionPublica(c.merchantAccount)
+  if (!paraSuperadmin && c.transactionCost) {
+    const costo: Record<string, unknown> = { ...(c.transactionCost as Record<string, unknown>) }
+    for (const campo of GANANCIA_DE_AVOQADO) delete costo[campo]
+    c.transactionCost = costo
+  }
+  return c as T
 }
 
 /** La config de pagos de una sucursal con sus tres afiliaciones sin secretos (la CLABE se queda: es para quien configura pagos). */

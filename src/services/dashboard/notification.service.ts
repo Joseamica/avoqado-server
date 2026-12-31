@@ -9,6 +9,7 @@ import AppError from '../../errors/AppError'
 import { canalesAlCrear } from '../notifications/avisosSinCobro'
 import { di } from '../../mcp/tools/existencias'
 import logger from '../../config/logger'
+import { telefonoTapado } from '../../observability/contactosTapados'
 
 /**
  * Template variables interface
@@ -322,7 +323,7 @@ async function sendSMSNotification(notification: any): Promise<boolean> {
   // - AWS SNS
   // - MessageBird
 
-  logger.info(`SMS notification would be sent to: ${notification.recipient.phone}`)
+  logger.info(`SMS notification would be sent to: ${telefonoTapado(notification.recipient.phone)}`)
   logger.info(`Message: ${notification.message}`)
 
   // For now, just log and return true
@@ -372,7 +373,7 @@ async function sendWhatsAppNotification(notification: any): Promise<boolean> {
       status: notification.message,
     })
 
-    logger.info(`WhatsApp notification sent to ${notification.recipient.phone}`)
+    logger.info(`WhatsApp notification sent to ${telefonoTapado(notification.recipient.phone)}`)
     return true
   } catch (error) {
     logger.error('Failed to send WhatsApp notification:', error)

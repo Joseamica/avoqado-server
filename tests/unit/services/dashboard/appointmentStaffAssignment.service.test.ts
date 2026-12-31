@@ -504,6 +504,18 @@ describe('assertStaffEligible', () => {
     expect(tx.reservation.findFirst.mock.calls[0][0].where.id).toEqual({ not: 'reservation-self' })
   })
 
+  it.each([
+    ['una cita que ya existe, con el servicio apagado', { excludeReservationId: 'r-1' }, 0, null],
+    ['una cita que ya existe, con el servicio encendido', { excludeReservationId: 'r-1' }, 1, 409],
+    ['una cita que nace al pagarse, con el servicio apagado', { excludeHoldId: 'h-1' }, 0, 409],
+  ])('hz:15ec4b14:D14 · %s y esa persona ya no lo hace', async (_caso, extra, loPiden, statusCode) => {
+    const tx = eligibleTx()
+    tx.productStaff.findMany.mockResolvedValue([])
+    tx.product.count = jest.fn().mockResolvedValue(loPiden)
+    const intento = assertStaffEligibleForPersistedProducts(tx, { ...args, productIds: ['product-1'], ...extra })
+    await (statusCode ? expect(intento).rejects.toMatchObject({ statusCode }) : expect(intento).resolves.toBeUndefined())
+  })
+
   it('treats an explicit empty mapping as ineligible instead of falling back', async () => {
     const tx = eligibleTx()
     tx.productStaff.findMany.mockResolvedValue([])

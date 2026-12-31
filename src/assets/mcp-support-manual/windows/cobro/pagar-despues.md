@@ -12,7 +12,7 @@ requiredPermissions:
 money: true
 deviceTested: 2026-12-30
 sourceRepo: avoqado-android
-sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
+sourceRef: fdb98f5e7c426f20551658742477f3ebbfece111
 keywords:
   - fiado
   - dar fiado
@@ -64,3 +64,5 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 ## Sin internet
 
 «Sin conexión: la cuenta de … quedó guardada en el aparato y se sube sola.» No la vuelvas a capturar. Si la venta trae un cupón o un premio de sellos, espera la conexión o quítalo. Un descuento que autoriza un gerente tampoco se puede poner sin internet.
+
+Desde la versión 2.25.88, si entra otra persona antes de que suba, sube igual a nombre de quien la dejó. Si el servidor no la acepta, queda en *Operaciones por revisar* con el motivo y «La hizo …»: ahí un gerente toca *Pasar a carritos guardados* para cobrarla o volver a dejarla a deber.

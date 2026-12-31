@@ -1,8 +1,8 @@
 {
   "pagina": "android/cobro/pagar-despues",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
-  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111",
+  "version": "2.25.88 (por salir)",
   "pasos": [
     {
       "paso": 1,
@@ -13,73 +13,73 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 124,
+      "linea": 146,
       "cita": "SHORTCUTS(\"Atajos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 312,
+      "linea": 319,
       "cita": "name = \"Pagar después\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1501,
+      "linea": 1525,
       "cita": "text = \"Seleccionar cliente\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1475,
+      "linea": 1499,
       "cita": "text = \"Total a diferir\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1522,
+      "linea": 1546,
       "cita": "Text(\"Cambiar cliente\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1429,
+      "linea": 1453,
       "cita": "com.avoqado.pos.pos.presentation.cart.GUARDANDO_LA_CUENTA else \"Continuar\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2861,
+      "linea": 2912,
       "cita": "message = \"¡Venta enviada a pagar después!\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 673,
+      "linea": 684,
       "cita": "label = \"Cuentas\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 118,
+      "linea": 122,
       "cita": "FilterOption(\"Abiertas\", OPEN_ORDERS_STATUS_FILTER),"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1291,
+      "linea": 1318,
       "cita": "InfoRow(label = \"Cliente\", value = order.customerName)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 174,
+      "linea": 175,
       "cita": "fun cobrar(totalCents: Int) = \"Cobrar ${formatMoneyFromCents(totalCents)}\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1273,
+      "linea": 1289,
       "cita": "fun AccionesDeCuentaAbierta("
     }
   ],
@@ -97,7 +97,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 161
+      "linea": 162
     },
     {
       "permiso": "customers:read",
@@ -110,22 +110,32 @@
     {
       "afirmacion": "Sin internet la cuenta se guarda en el aparato y sube sola",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 831
+      "linea": 851
     },
     {
       "afirmacion": "Con cupón no se difiere sin red",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 798
+      "linea": 818
     },
     {
       "afirmacion": "Con premio de sellos no se difiere sin red",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 799
+      "linea": 819
     },
     {
       "afirmacion": "El descuento que autoriza un gerente necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 810
+      "linea": 830
+    },
+    {
+      "afirmacion": "Si entra otra persona antes de que suba, sube con la sesión de quien la dejó",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
+      "linea": 205
+    },
+    {
+      "afirmacion": "La que el servidor no acepta queda en Operaciones por revisar con quién la hizo",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
+      "linea": 134
     }
   ],
   "rutas": [
@@ -147,12 +157,12 @@
     {
       "ruta": "No aparece en Más: escondida en Personalizar menú",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 214
+      "linea": 217
     },
     {
       "ruta": "Con un cobro parcial no se difiere",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 768
+      "linea": 782
     },
     {
       "ruta": "Personalizar menú sólo se aplica con Guardar",
@@ -181,7 +191,7 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/android/cobro/pagar-despues/6-minimo-no-deja-abonar.png"
     ],
     "filasCreadas": [],
-    "nota": "Pasos 1 a 6 vistos y cobrada en efectivo. No se vieron el pago de sólo una parte ni «Sin internet». Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+    "nota": "Pasos 1 a 6 vistos y cobrada en efectivo. No se vio el pago de sólo una parte. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md. «Sin internet» y lo de la 2.25.88 se vieron el 2026-12-30 en Tableta CPAD (Android 14) del laboratorio con fdb98f5e7 (apk sha256 c275a5d96a7130702f2d00aa1bd848c5d355a4695620b070b65a3ccbdefc2c98), con WiFi apagado: guardada, sube sola a nombre de quien la dejó aunque entre otra persona, y la rechazada en Operaciones por revisar. Reporte: docs/audit/2026-12-30-pagar-despues-sesion-de-quien-lo-hizo/full-testing/report.md."
   },
   "codex": {
     "lote": 28,
