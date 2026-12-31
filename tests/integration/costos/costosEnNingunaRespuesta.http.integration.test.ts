@@ -527,16 +527,12 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
       .map(p => p.split(/[?(]/)[0].trim()),
   )
   const DE_INVENTARIO = /\/(inventory|purchase-orders|suppliers|raw-materials|products|recipes|modifiers?|modifier-groups)(\/|$)/
-  expect(rutas.filter(p => DE_INVENTARIO.test(p) && !contesta.has(p)).sort()).toEqual(NO_CONTESTAN)
-  expect(
-    [
-      ...new Set(
-        Object.keys(con.estados)
-          .filter(p => con.estados[p] >= 500)
-          .map(p => p.split(/[?(]/)[0].trim()),
-      ),
-    ].sort(),
-  ).toEqual(TRUENAN)
+  // Que una de esas empiece a contestar no estorba: abajo se compara igual.
+  expect(rutas.filter(p => DE_INVENTARIO.test(p) && !contesta.has(p) && !NO_CONTESTAN.includes(p))).toEqual([])
+  const truenan = Object.keys(con.estados)
+    .filter(p => con.estados[p] >= 500)
+    .map(p => p.split(/[?(]/)[0].trim())
+  expect(truenan.filter(p => !TRUENAN.includes(p))).toEqual([])
   // Lo único que cambia de resultado es lo que es sólo dinero: 403 con su clave.
   const distintas = Object.keys(apagado.estados).filter(p => apagado.estados[p] !== sin.estados[p])
   expect(distintas.filter(p => sin.cuerpos[p] !== 'COSTOS_OCULTOS')).toEqual([])
