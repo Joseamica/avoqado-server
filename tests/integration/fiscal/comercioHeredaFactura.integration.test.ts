@@ -1,14 +1,17 @@
 /**
- * hz:0e700fcf:D1: agregar un comercio en Facturación, con la base real. Dos sucursales cobran con la MISMA cuenta y sólo cabe una
- * configuración por comercio: la de una no decide en la otra, ni se la quita (Codex plan r1 #1 y código r1 #1, #2 y #4).
+ * hz:0e700fcf:D1 y hz:9d7aece9:D2: qué factura cada comercio, con la base real. El negocio tiene UN interruptor para el QR del ticket; un
+ * comercio agregado es una excepción que no toca a los demás y que se puede regresar. Dos sucursales cobran con la MISMA cuenta y cada una
+ * decide la suya.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { ConflictError } from '@/errors/AppError'
+
 import {
-  COMERCIO_CONFIGURADO_EN_OTRA_SUCURSAL,
   COMERCIO_YA_AGREGADO,
+  COMERCIO_YA_QUITADO,
+  QUITAR_COMERCIO_VARIOS_RFC,
   getFiscalConfig,
+  quitarComercio,
   upsertMerchantFiscalConfig,
 } from '@/services/fiscal/fiscalConfig.service'
 
@@ -79,49 +82,114 @@ describe('agregar un comercio en Facturación (base real)', () => {
       ...o,
     })
   const sinLigar = async (s: 'A' | 'B') => (await getFiscalConfig({ venueId: venue[s] })).comerciosSinLigar
-  const laFila = () => prisma.merchantFiscalConfig.findUniqueOrThrow({ where: { merchantAccountId: cuenta } })
-  const unComercio = (id: string, seAgrega: boolean) => ({ kind: 'merchantAccount', id, nombre: id, seAgrega })
+  const laFila = (s: 'A' | 'B' = 'A') =>
+    prisma.merchantFiscalConfig.findUnique({ where: { venueId_merchantAccountId: { venueId: venue[s], merchantAccountId: cuenta } } })
+  const qrDelNegocio = async (s: 'A' | 'B') =>
+    (await prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: rfc[s] } })).autofacturaSinComercio
+  const unComercio = (id: string) => ({ kind: 'merchantAccount', id, nombre: id, seAgrega: true })
 
-  it('🔴 agregarla en A no le quita a B lo suyo: B la sigue viendo como sin agregar y con el QR, y ya no se le ofrece agregarla', async () => {
-    expect(await sinLigar('B')).toEqual([unComercio(cuenta, true)])
+  it('🔴 dos sucursales con la misma cuenta: cada una agrega la suya y decide lo suyo', async () => {
+    await agregar('A', { facturacionEnabled: false, autofacturaEnabled: false })
+    expect(await sinLigar('B')).toEqual([unComercio(cuenta)])
+    await agregar('B', { includeInGlobal: true })
+    expect(await laFila('A')).toMatchObject({ fiscalEmisorId: rfc.A, facturacionEnabled: false, includeInGlobal: false })
+    expect(await laFila('B')).toMatchObject({
+      fiscalEmisorId: rfc.B,
+      facturacionEnabled: true,
+      autofacturaEnabled: true,
+      includeInGlobal: true,
+    })
+    expect([await sinLigar('A'), await sinLigar('B')]).toEqual([[], []])
+    expect((await getFiscalConfig({ venueId: venue.B })).merchantConfigs.map(c => c.fiscalEmisorId)).toEqual([rfc.B])
+  })
+
+  it('🔴 las dos al mismo tiempo ⇒ entran las dos', async () => {
+    await Promise.all([agregar('A'), agregar('B')])
+    expect([(await laFila('A'))?.fiscalEmisorId, (await laFila('B'))?.fiscalEmisorId]).toEqual([rfc.A, rfc.B])
+  })
+
+  it('🔴 ligar el RFC de otra sucursal no se puede', async () => {
+    await expect(agregar('B', { fiscalEmisorId: rfc.A })).rejects.toThrow('not found')
+    expect(await laFila('B')).toBeNull()
+  })
+
+  it('🔴 lo que se le apague a un comercio no toca el interruptor del negocio', async () => {
     await agregar('A')
-    expect(await sinLigar('B')).toEqual([unComercio(cuenta, false)])
-    expect(await sinLigar('A')).toEqual([])
+    expect(await qrDelNegocio('A')).toBe(true)
+    await agregar('A', { facturacionEnabled: false, autofacturaEnabled: false })
+    expect(await qrDelNegocio('A')).toBe(true)
   })
 
-  it('🔴 B no le quita a A su configuración: 409 y nada cambia', async () => {
-    await agregar('A')
-    const intento = agregar('B')
-    await expect(intento).rejects.toBeInstanceOf(ConflictError)
-    await expect(intento).rejects.toThrow(COMERCIO_CONFIGURADO_EN_OTRA_SUCURSAL)
-    expect((await laFila()).fiscalEmisorId).toBe(rfc.A)
-    expect((await prisma.fiscalEmisor.findUniqueOrThrow({ where: { id: rfc.B } })).autofacturaSinComercio).toBe(true)
-  })
-
-  it('🔴 aunque A ya no cobre con ella: lo que A apagó sigue apagado para las ventas que ya hizo', async () => {
-    await agregar('A', { facturacionEnabled: false })
-    await prisma.venuePaymentConfig.deleteMany({ where: { venueId: venue.A } })
-    await expect(agregar('B')).rejects.toThrow(COMERCIO_CONFIGURADO_EN_OTRA_SUCURSAL)
-    expect(await laFila()).toMatchObject({ fiscalEmisorId: rfc.A, facturacionEnabled: false })
-  })
-
-  it('🔴 las dos al mismo tiempo ⇒ gana una sola, la otra recibe el 409', async () => {
-    const r = await Promise.allSettled([agregar('A'), agregar('B')])
-    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
-    expect((r.find(x => x.status === 'rejected') as PromiseRejectedResult).reason).toBeInstanceOf(ConflictError)
-  })
-
-  it('🔴 la cuenta que sólo tiene asignada una terminal nueva también sale, y la de la organización; ésas no se agregan desde el panel', async () => {
+  it('🔴 la cuenta que sólo tiene asignada una terminal, y la de la organización, también se agregan', async () => {
     await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
-    expect(await sinLigar('A')).toEqual(expect.arrayContaining([unComercio(cuenta, true), unComercio(deLaTerminal, false)]))
+    expect(await sinLigar('A')).toEqual(expect.arrayContaining([unComercio(cuenta), unComercio(deLaTerminal)]))
+    expect(await agregar('A', { merchantAccountId: deLaTerminal })).toMatchObject({ venueId: venue.A })
     await prisma.venuePaymentConfig.deleteMany({ where: { venueId: venue.B } })
-    expect(await sinLigar('B')).toEqual([unComercio(deLaOrg, false)])
-    await expect(agregar('B', { merchantAccountId: deLaOrg })).rejects.toThrow('Merchant not found')
+    expect(await sinLigar('B')).toEqual([unComercio(deLaOrg)])
+    expect(await agregar('B', { merchantAccountId: deLaOrg })).toMatchObject({ venueId: venue.B })
+  })
+
+  it('🔴 una cuenta con la que esta sucursal no cobra no se agrega', async () => {
+    await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
+    await expect(agregar('B', { merchantAccountId: deLaTerminal })).rejects.toThrow('Merchant not found')
+  })
+
+  it('🔴 el que ya se agregó se puede seguir cambiando aunque la terminal ya no lo use', async () => {
+    await agregar('A')
+    await prisma.venuePaymentConfig.deleteMany({ where: { venueId: venue.A } })
+    expect(await agregar('A', { autofacturaEnabled: false })).toMatchObject({ autofacturaEnabled: false })
+  })
+
+  describe('regresarlo a «Igual que tu negocio»', () => {
+    it('🔴 quita sólo lo de esta sucursal, y vuelve a salir entre los que van igual que el negocio', async () => {
+      const deA = await agregar('A', { autofacturaEnabled: false })
+      await agregar('B')
+      expect(await quitarComercio({ venueId: venue.A, configId: deA.id })).toMatchObject({ id: deA.id, merchantAccountId: cuenta })
+      expect(await laFila('A')).toBeNull()
+      expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
+      expect(await laFila('B')).not.toBeNull()
+      expect(await qrDelNegocio('A')).toBe(true)
+    })
+
+    it('🔴 otra vez (respuesta perdida, doble toque) contesta igual de bien: ya no hay nada que quitar', async () => {
+      const deA = await agregar('A')
+      await quitarComercio({ venueId: venue.A, configId: deA.id })
+      expect(await quitarComercio({ venueId: venue.A, configId: deA.id })).toBeNull()
+    })
+
+    it('🔴 quien tenía la lista vieja y le cambia algo no lo revive: 409 y sigue igual que el negocio', async () => {
+      const deA = await agregar('A')
+      await quitarComercio({ venueId: venue.A, configId: deA.id })
+      await expect(agregar('A', { configId: deA.id, autofacturaEnabled: false })).rejects.toThrow(COMERCIO_YA_QUITADO)
+      expect(await laFila('A')).toBeNull()
+    })
+
+    it('control — con la fila viva, editarla por su id la cambia; con el id de otra sucursal, no', async () => {
+      const deA = await agregar('A')
+      expect(await agregar('A', { configId: deA.id, autofacturaEnabled: false })).toMatchObject({ id: deA.id, autofacturaEnabled: false })
+      await expect(agregar('B', { configId: deA.id, autofacturaEnabled: true })).rejects.toThrow(COMERCIO_YA_QUITADO)
+      expect(await laFila('A')).toMatchObject({ fiscalEmisorId: rfc.A, autofacturaEnabled: false })
+    })
+
+    it('🔴 una sucursal no quita la de otra', async () => {
+      const deA = await agregar('A')
+      expect(await quitarComercio({ venueId: venue.B, configId: deA.id })).toBeNull()
+      expect(await laFila('A')).not.toBeNull()
+    })
+
+    it('🔴 con varios RFC no se puede: sus ventas se quedarían sin saber con cuál facturar', async () => {
+      const deA = await agregar('A', { autofacturaEnabled: true })
+      await crearRfc('A', `${f}-otro`, 'BBB010101BBB')
+      await expect(quitarComercio({ venueId: venue.A, configId: deA.id })).rejects.toThrow(QUITAR_COMERCIO_VARIOS_RFC)
+      expect(await laFila('A')).not.toBeNull()
+    })
   })
 
   it('🔴 el alta sin decir la autofactura nace como la tenían sus ventas EN ESE MOMENTO, no como la leyó el panel', async () => {
-    expect((await agregar('A')).autofacturaEnabled).toBe(true)
-    await prisma.merchantFiscalConfig.deleteMany({ where: { merchantAccountId: cuenta } })
+    await agregar('A', { autofacturaEnabled: false })
+    await prisma.terminal.create({ data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', assignedMerchantIds: [deLaTerminal] } })
+    // El otro comercio está apagado y no cuenta: nace con lo del negocio.
+    expect((await agregar('A', { merchantAccountId: deLaTerminal })).autofacturaEnabled).toBe(true)
     await prisma.fiscalEmisor.update({ where: { id: rfc.B }, data: { autofacturaSinComercio: false } })
     expect((await agregar('B')).autofacturaEnabled).toBe(false)
   })
@@ -130,7 +198,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
     await prisma.terminal.create({
       data: { venueId: venue.A, name: f, type: 'TPV_ANDROID', status: 'RETIRED', assignedMerchantIds: [deLaTerminal] },
     })
-    expect(await sinLigar('A')).toEqual([unComercio(cuenta, true)])
+    expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
   })
 
   it.each([{ includeInGlobal: true }, { includeInAccounting: false }, { fiscalEmisorId: `${f}-otro` }])(
@@ -148,7 +216,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
   it('🔴 si sólo cambió la autofactura (el alta no la dice), contesta lo que quedó: apagada sigue apagada', async () => {
     await agregar('A', { autofacturaEnabled: false })
     expect((await agregar('A')).autofacturaEnabled).toBe(false)
-    expect((await laFila()).autofacturaEnabled).toBe(false)
+    expect((await laFila())?.autofacturaEnabled).toBe(false)
   })
 
   it('🔴 dos paneles abiertos: agregar lo que otra persona ya agregó y apagó no lo vuelve a prender', async () => {

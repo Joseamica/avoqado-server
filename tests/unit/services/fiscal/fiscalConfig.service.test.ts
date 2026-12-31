@@ -5,11 +5,13 @@ import {
   upsertMerchantFiscalConfig,
   getFiscalConfig,
   FiscalConfigDeps,
-  MOTIVO_SIN_COMERCIO_CON_COMERCIOS,
+  quitarComercio,
+  COMERCIO_YA_QUITADO,
   MOTIVO_SIN_COMERCIO_VARIOS_RFC,
+  QUITAR_COMERCIO_VARIOS_RFC,
 } from '../../../../src/services/fiscal/fiscalConfig.service'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { BadRequestError } from '../../../../src/errors/AppError'
+import { BadRequestError, ConflictError } from '../../../../src/errors/AppError'
 import { MOTIVO_BIMESTRAL_SOLO_621 } from '../../../../src/services/fiscal/globalPeriod'
 
 function deps(over: Partial<FiscalConfigDeps> = {}): FiscalConfigDeps {
@@ -23,7 +25,6 @@ function deps(over: Partial<FiscalConfigDeps> = {}): FiscalConfigDeps {
     listMerchantConfigs: jest.fn().mockResolvedValue([{ id: 'mc1', merchantAccountId: 'ma1', facturacionEnabled: true }]),
     listComerciosSinLigar: jest.fn().mockResolvedValue([]),
     contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 0, comercios: 0 }),
-    conCandadoDelNegocio: jest.fn((_venueId: string, fn: (db: any) => Promise<any>) => fn('tx')) as any,
     ...over,
   }
 }
@@ -144,16 +145,21 @@ describe('upsertEmisor', () => {
     })
   })
 
-  // hz:b0c28cec:D3 (3-dic): «Que el cliente se facture solo con el QR del ticket», por RFC sin comercios, apagado de fábrica.
-  describe('D3 · autofacturaSinComercio (autofactura de un RFC sin comercios)', () => {
+  // hz:b0c28cec:D3 (3-dic) y hz:9d7aece9:D2 (30-dic): «Que el cliente se facture solo con el QR del ticket» es el interruptor del NEGOCIO.
+  describe('autofacturaDelNegocio (el interruptor del negocio)', () => {
     const base = { venueId: 'v1', rfc: 'EKU9003173C9', legalName: 'X', regimenFiscal: '601', lugarExpedicion: '64000' }
-    it('🔴 al prenderlo o apagarlo (alta o cambio) se escribe tal cual', async () => {
-      const d = deps()
-      await upsertEmisor({ ...base, autofacturaSinComercio: true }, d)
-      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: false }, d)
-      const llamadas = (d.upsertEmisorRow as jest.Mock).mock.calls
-      expect(llamadas[0][0]).toMatchObject({ autofacturaSinComercio: true })
-      expect(llamadas[1][0]).toMatchObject({ autofacturaSinComercio: false })
+    const conRfc = (otrosRfc: number, comercios: number) => deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc, comercios }) })
+    const guardado = (d: FiscalConfigDeps) => (d.upsertEmisorRow as jest.Mock).mock.calls[0][0]
+
+    it.each([
+      [true, 0],
+      [false, 0],
+      [true, 2],
+      [false, 2],
+    ])('🔴 %s se guarda tal cual, también con %i comercios agregados', async (autofacturaDelNegocio, comercios) => {
+      const d = conRfc(0, comercios)
+      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaDelNegocio }, d)
+      expect(guardado(d)).toMatchObject({ autofacturaSinComercio: autofacturaDelNegocio })
     })
     it('control — si no viene, no se escribe: el alta toma el default false de la base y un cambio no lo resetea', async () => {
       const d = deps()
@@ -162,78 +168,48 @@ describe('upsertEmisor', () => {
       for (const [data] of (d.upsertEmisorRow as jest.Mock).mock.calls) expect(data).not.toHaveProperty('autofacturaSinComercio')
       expect(d.contextoDelRfc).not.toHaveBeenCalled()
     })
-    // Codex r1 #1: el SERVIDOR vuelve a decidir (una pestaña vieja o una carga fallida del panel pueden mandar `true`).
-    it('🔴 prenderlo en un RFC con comercios ligados ⇒ 400 con el motivo, sin escribir', async () => {
-      const d = deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 0, comercios: 1 }) })
-      await expect(upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: true }, d)).rejects.toThrow(
-        new BadRequestError(MOTIVO_SIN_COMERCIO_CON_COMERCIOS),
-      )
-      expect(d.contextoDelRfc).toHaveBeenCalledWith('v1', 'e1', 'tx')
-      expect(d.upsertEmisorRow).not.toHaveBeenCalled()
+    it('🔴 un panel de antes, con comercios, manda `false` en CADA guardado sin que nadie lo tocara ⇒ no lo apaga', async () => {
+      const d = conRfc(0, 1)
+      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: false }, d)
+      expect(guardado(d)).not.toHaveProperty('autofacturaSinComercio')
+    })
+    it('un panel de antes, sin comercios, sigue pudiendo prenderlo y apagarlo', async () => {
+      for (const autofacturaSinComercio of [true, false]) {
+        const d = conRfc(0, 0)
+        await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio }, d)
+        expect(guardado(d)).toMatchObject({ autofacturaSinComercio })
+      }
     })
     it('🔴 prenderlo con otro RFC en el negocio (alta del segundo o cambio) ⇒ 400 con el motivo, sin escribir', async () => {
-      const d = deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 1, comercios: 0 }) })
-      await expect(upsertEmisor({ ...base, autofacturaSinComercio: true }, d)).rejects.toThrow(
+      const d = conRfc(1, 0)
+      await expect(upsertEmisor({ ...base, autofacturaDelNegocio: true }, d)).rejects.toThrow(
         new BadRequestError(MOTIVO_SIN_COMERCIO_VARIOS_RFC),
       )
-      expect(d.contextoDelRfc).toHaveBeenCalledWith('v1', undefined, 'tx')
+      expect(d.contextoDelRfc).toHaveBeenCalledWith('v1', undefined)
       expect(d.upsertEmisorRow).not.toHaveBeenCalled()
     })
-    // Codex r2 #1: contar y escribir van dentro del candado del negocio (el mismo de ligar un comercio), en la misma transacción.
-    it('🔴 prenderlo cuenta y escribe dentro del candado del negocio, con la transacción del candado', async () => {
-      const d = deps()
-      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: true }, d)
-      expect(d.conCandadoDelNegocio).toHaveBeenCalledWith('v1', expect.any(Function))
-      expect(d.contextoDelRfc).toHaveBeenCalledWith('v1', 'e1', 'tx')
-      expect(d.upsertEmisorRow).toHaveBeenCalledWith(expect.objectContaining({ autofacturaSinComercio: true }), 'e1', 'tx')
+    it('control — apagarlo nunca se rechaza, aunque haya varios RFC', async () => {
+      const d = conRfc(3, 2)
+      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaDelNegocio: false }, d)
+      expect(guardado(d)).toMatchObject({ autofacturaSinComercio: false })
     })
-    it('control — sin prenderlo no toma el candado', async () => {
-      const d = deps()
-      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: false }, d)
-      await upsertEmisor({ ...base, emisorId: 'e1' }, d)
-      expect(d.conCandadoDelNegocio).not.toHaveBeenCalled()
-    })
-    it('control — apagarlo nunca pregunta ni se rechaza, aunque haya comercios o varios RFC', async () => {
-      const d = deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 3, comercios: 2 }) })
-      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: false }, d)
-      expect(d.contextoDelRfc).not.toHaveBeenCalled()
-      expect((d.upsertEmisorRow as jest.Mock).mock.calls[0][0]).toMatchObject({ autofacturaSinComercio: false })
-    })
-  })
-
-  // Codex r1 #1: con la base real (mock global de Prisma), el cálculo del contexto.
-  describe('D3 · contexto del RFC (dependencias reales)', () => {
-    const base = { venueId: 'v1', rfc: 'EKU9003173C9', legalName: 'X', regimenFiscal: '601', lugarExpedicion: '64000' }
-    it('🔴 cambio: cuenta los OTROS RFC del negocio y los comercios de ESTE RFC', async () => {
+    it('dependencias reales: cuenta los OTROS RFC del negocio y los comercios de ESTE RFC', async () => {
       prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
       prismaMock.fiscalEmisor.count.mockResolvedValue(0)
       prismaMock.merchantFiscalConfig.count.mockResolvedValue(1)
-      await expect(upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: true })).rejects.toThrow(
-        MOTIVO_SIN_COMERCIO_CON_COMERCIOS,
-      )
+      prismaMock.fiscalEmisor.update.mockResolvedValue({ id: 'e1' })
+      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaDelNegocio: true })
       expect(prismaMock.fiscalEmisor.count).toHaveBeenCalledWith({ where: { venueId: 'v1', id: { not: 'e1' } } })
       expect(prismaMock.merchantFiscalConfig.count).toHaveBeenCalledWith({ where: { fiscalEmisorId: 'e1' } })
+      expect(prismaMock.fiscalEmisor.update).toHaveBeenCalledWith({
+        where: { id: 'e1' },
+        data: expect.objectContaining({ autofacturaSinComercio: true }),
+      })
     })
-    it('🔴 r2 #1: el candado del negocio se toma ANTES de contar, dentro de una transacción', async () => {
-      prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
-      prismaMock.fiscalEmisor.count.mockResolvedValue(0)
-      prismaMock.merchantFiscalConfig.count.mockResolvedValue(0)
-      prismaMock.fiscalEmisor.update.mockResolvedValue({ id: 'e1' })
-      await upsertEmisor({ ...base, emisorId: 'e1', autofacturaSinComercio: true })
-      expect(prismaMock.$transaction).toHaveBeenCalled()
-      const llamada = (prismaMock.$queryRaw as jest.Mock).mock.calls.findIndex(
-        ([sql, ...vals]: any[]) =>
-          String(sql?.join?.('?') ?? sql).includes('pg_advisory_xact_lock') && vals.includes('autofactura-sin-comercio:v1'),
-      )
-      expect(llamada).toBeGreaterThanOrEqual(0)
-      const ordenCandado = (prismaMock.$queryRaw as jest.Mock).mock.invocationCallOrder[llamada]
-      expect(ordenCandado).toBeLessThan((prismaMock.fiscalEmisor.count as jest.Mock).mock.invocationCallOrder[0])
-      expect(ordenCandado).toBeLessThan((prismaMock.fiscalEmisor.update as jest.Mock).mock.invocationCallOrder[0])
-    })
-    it('control — alta del primer RFC sin comercios ⇒ se guarda prendido', async () => {
+    it('dependencias reales, alta del primer RFC ⇒ se guarda prendido', async () => {
       prismaMock.fiscalEmisor.count.mockResolvedValue(0)
       prismaMock.fiscalEmisor.create.mockResolvedValue({ id: 'e9' })
-      await upsertEmisor({ ...base, autofacturaSinComercio: true })
+      await upsertEmisor({ ...base, autofacturaDelNegocio: true })
       expect(prismaMock.fiscalEmisor.count).toHaveBeenCalledWith({ where: { venueId: 'v1' } })
       expect(prismaMock.merchantFiscalConfig.count).not.toHaveBeenCalled()
       expect(prismaMock.fiscalEmisor.create).toHaveBeenCalledWith({ data: expect.objectContaining({ autofacturaSinComercio: true }) })
@@ -254,30 +230,33 @@ describe('upsertMerchantFiscalConfig', () => {
     includeInGlobal: true,
   }
 
-  // Codex r1 #1: ligar un comercio apaga la autofactura sin comercio del RFC en la MISMA transacción, para que no reviva sola si
-  // después el comercio se borra o se mueve a otro RFC (antes de D3, quitar el último comercio dejaba la autofactura apagada).
-  it('🔴 D3 · ligar un comercio apaga `autofacturaSinComercio` de ese RFC dentro de la misma transacción', async () => {
-    prismaMock.venuePaymentConfig.findFirst.mockResolvedValue({ venueId: 'v1' })
-    prismaMock.merchantFiscalConfig.findUnique.mockResolvedValue(null)
+  // hz:9d7aece9:D2: lo que se le ponga a un comercio es sólo de ese comercio, y sólo en esta sucursal.
+  it('🔴 agregar un comercio no toca el interruptor del negocio, y la fila es de ESTA sucursal', async () => {
+    prismaMock.merchantFiscalConfig.count.mockResolvedValue(1)
     prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
     prismaMock.merchantFiscalConfig.upsert.mockResolvedValue({ id: 'mc1' })
-    prismaMock.fiscalEmisor.updateMany.mockResolvedValue({ count: 1 })
-    const fila = await upsertMerchantFiscalConfig({ ...base, merchantAccountId: 'ma1' })
-    expect(fila).toEqual({ id: 'mc1' })
-    expect(prismaMock.$transaction).toHaveBeenCalled()
-    expect(prismaMock.fiscalEmisor.updateMany).toHaveBeenCalledWith({
-      where: { id: 'e1', autofacturaSinComercio: true },
-      data: { autofacturaSinComercio: false },
-    })
-    // Codex r2 #1: el mismo candado del negocio que prender el interruptor, antes de escribir el vínculo.
-    const llamada = (prismaMock.$queryRaw as jest.Mock).mock.calls.findIndex(
-      ([sql, ...vals]: any[]) =>
-        String(sql?.join?.('?') ?? sql).includes('pg_advisory_xact_lock') && vals.includes('autofactura-sin-comercio:v1'),
+    await expect(upsertMerchantFiscalConfig({ ...base, merchantAccountId: 'ma1' })).resolves.toEqual({ id: 'mc1' })
+    expect(prismaMock.fiscalEmisor.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.fiscalEmisor.update).not.toHaveBeenCalled()
+    expect(prismaMock.merchantFiscalConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { venueId_merchantAccountId: { venueId: 'v1', merchantAccountId: 'ma1' } },
+        create: expect.objectContaining({ venueId: 'v1', merchantAccountId: 'ma1', fiscalEmisorId: 'e1' }),
+      }),
     )
-    expect(llamada).toBeGreaterThanOrEqual(0)
-    expect((prismaMock.$queryRaw as jest.Mock).mock.invocationCallOrder[llamada]).toBeLessThan(
-      (prismaMock.merchantFiscalConfig.upsert as jest.Mock).mock.invocationCallOrder[0],
+  })
+
+  it('🔴 editar una fila que alguien ya quitó ⇒ 409, y no la vuelve a crear', async () => {
+    prismaMock.merchantFiscalConfig.count.mockResolvedValue(1)
+    prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
+    prismaMock.merchantFiscalConfig.updateManyAndReturn.mockResolvedValue([])
+    await expect(upsertMerchantFiscalConfig({ ...base, merchantAccountId: 'ma1', configId: 'mc1' })).rejects.toThrow(
+      new ConflictError(COMERCIO_YA_QUITADO),
     )
+    expect(prismaMock.merchantFiscalConfig.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'mc1', venueId: 'v1' } }),
+    )
+    expect(prismaMock.merchantFiscalConfig.upsert).not.toHaveBeenCalled()
   })
 
   it('upserts a merchant config when merchant + emisor both belong to the venue', async () => {
@@ -338,6 +317,37 @@ describe('upsertMerchantFiscalConfig', () => {
 })
 
 // ==========================================
+// quitarComercio («Igual que tu negocio»)
+// ==========================================
+
+describe('quitarComercio', () => {
+  const fila = { id: 'mc1', venueId: 'v1', merchantAccountId: 'ma1' }
+  it('la quita y contesta la que quitó, buscándola sólo en esta sucursal', async () => {
+    prismaMock.merchantFiscalConfig.findFirst.mockResolvedValue(fila)
+    prismaMock.fiscalEmisor.count.mockResolvedValue(1)
+    prismaMock.merchantFiscalConfig.deleteMany.mockResolvedValue({ count: 1 })
+    await expect(quitarComercio({ venueId: 'v1', configId: 'mc1' })).resolves.toEqual(fila)
+    expect(prismaMock.merchantFiscalConfig.findFirst).toHaveBeenCalledWith({ where: { id: 'mc1', venueId: 'v1' } })
+    expect(prismaMock.merchantFiscalConfig.deleteMany).toHaveBeenCalledWith({ where: { id: 'mc1', venueId: 'v1' } })
+  })
+  it('🔴 si ya no estaba (o la quitó otra persona en ese segundo) ⇒ null, no un error', async () => {
+    prismaMock.merchantFiscalConfig.findFirst.mockResolvedValueOnce(null)
+    await expect(quitarComercio({ venueId: 'v1', configId: 'mc1' })).resolves.toBeNull()
+    expect(prismaMock.merchantFiscalConfig.deleteMany).not.toHaveBeenCalled()
+    prismaMock.merchantFiscalConfig.findFirst.mockResolvedValueOnce(fila)
+    prismaMock.fiscalEmisor.count.mockResolvedValue(1)
+    prismaMock.merchantFiscalConfig.deleteMany.mockResolvedValue({ count: 0 })
+    await expect(quitarComercio({ venueId: 'v1', configId: 'mc1' })).resolves.toBeNull()
+  })
+  it('🔴 con varios RFC ⇒ 400 con el motivo, sin borrar', async () => {
+    prismaMock.merchantFiscalConfig.findFirst.mockResolvedValue(fila)
+    prismaMock.fiscalEmisor.count.mockResolvedValue(2)
+    await expect(quitarComercio({ venueId: 'v1', configId: 'mc1' })).rejects.toThrow(new BadRequestError(QUITAR_COMERCIO_VARIOS_RFC))
+    expect(prismaMock.merchantFiscalConfig.deleteMany).not.toHaveBeenCalled()
+  })
+})
+
+// ==========================================
 // getFiscalConfig
 // ==========================================
 
@@ -367,37 +377,35 @@ describe('getFiscalConfig', () => {
 
   // hz:0e700fcf:D1: el panel enseña los comercios que nadie ha agregado.
   describe('comerciosSinLigar', () => {
-    it('dependencias reales: lo que cobra el negocio (también lo asignado a una terminal), cuál se puede agregar, y nada secreto', async () => {
-      const cuenta = (id: string, o = {}) => ({ id, displayName: id, alias: null, externalMerchantId: 'x', fiscalConfig: null, ...o })
+    it('dependencias reales: lo que cobra el negocio (también lo asignado a una terminal) y no se ha agregado AQUÍ, y nada secreto', async () => {
+      const cuenta = (id: string, o = {}) => ({ id, displayName: id, alias: null, externalMerchantId: 'x', ...o })
       prismaMock.fiscalEmisor.findMany.mockResolvedValue([])
       prismaMock.merchantFiscalConfig.findMany.mockResolvedValue([])
       prismaMock.terminal.findMany.mockResolvedValue([{ assignedMerchantIds: ['de-la-terminal'] }])
       prismaMock.venuePaymentConfig.findUnique.mockResolvedValue({
-        primaryAccountId: 'ligada',
+        primaryAccountId: 'agregada',
         secondaryAccountId: 'nueva',
-        tertiaryAccountId: 'ajena',
+        tertiaryAccountId: null,
         primaryAccount: { credentialsEncrypted: 'SECRETO' },
       })
       prismaMock.merchantAccount.findMany.mockResolvedValue([
-        cuenta('ligada', { fiscalConfig: { fiscalEmisor: { venueId: 'v1' } } }),
         cuenta('nueva', { displayName: null, alias: 'Caja 2' }),
-        cuenta('ajena', { fiscalConfig: { fiscalEmisor: { venueId: 'v2' } } }),
         cuenta('de-la-terminal', { displayName: null }),
       ])
       prismaMock.ecommerceMerchant.findMany.mockResolvedValue([{ id: 'web', channelName: 'Web Principal' }])
       const r = await getFiscalConfig({ venueId: 'v1' })
       expect(r.comerciosSinLigar).toEqual([
         { kind: 'merchantAccount', id: 'nueva', nombre: 'Caja 2', seAgrega: true },
-        { kind: 'merchantAccount', id: 'ajena', nombre: 'ajena', seAgrega: false },
-        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'x', seAgrega: false },
+        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'x', seAgrega: true },
         { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal', seAgrega: true },
       ])
+      const sinFilaAqui = { active: true, fiscalConfigs: { none: { venueId: 'v1' } } }
       expect(prismaMock.merchantAccount.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: { in: ['ligada', 'nueva', 'ajena', 'de-la-terminal'] }, active: true } }),
+        expect.objectContaining({ where: { id: { in: ['agregada', 'nueva', 'de-la-terminal'] }, ...sinFilaAqui } }),
       )
       expect(JSON.stringify(r)).not.toContain('SECRETO')
       expect(prismaMock.ecommerceMerchant.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'v1', active: true, fiscalConfig: null } }),
+        expect.objectContaining({ where: { venueId: 'v1', ...sinFilaAqui } }),
       )
     })
   })

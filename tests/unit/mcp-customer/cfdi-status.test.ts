@@ -257,7 +257,7 @@ describe('cfdi_status — C3 · T8: extracciones que esperan la factura del clie
 })
 
 // hz:b0c28cec:D3 (3-dic): el MCP no escribe el RFC; `cfdi_status` LEE si el cliente puede facturarse solo con el QR del ticket.
-describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', () => {
+describe('cfdi_status — autofactura del ticket: el interruptor del negocio', () => {
   const emisorMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.findMany as jest.Mock
   const conteoMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.groupBy as jest.Mock
   const fila = (o: Record<string, unknown>) => ({
@@ -269,7 +269,6 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     autofacturaSinComercio: false,
     csdStatus: 'ACTIVE',
     venue: { name: 'T' },
-    _count: { merchantConfigs: 0 },
     ...o,
   })
   /** Las dos consultas de RFC: la de siempre (`avisosDeFacturapi`, sólo Facturapi) y la nueva del ticket (todos). */
@@ -287,42 +286,34 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
     conteoMock().mockResolvedValue([])
   })
 
-  it('🔴 la consulta pide el interruptor y cuántos comercios tiene el RFC, acotada', async () => {
+  it('🔴 la consulta pide el interruptor, acotada', async () => {
     rfcs([])
     await leer()
     const arg = emisorMock().mock.calls.at(-1)[0]
-    expect(arg.select).toMatchObject({ autofacturaSinComercio: true, csdStatus: true, _count: { select: { merchantConfigs: true } } })
+    expect(arg.select).toMatchObject({ autofacturaSinComercio: true, csdStatus: true })
     expect(arg.take).toBeLessThanOrEqual(50)
   })
 
+  // hz:9d7aece9:D2: tener comercios agregados ya no cambia la respuesta (antes salía `null`); el texto dice qué usa cada uno.
   it.each([
-    ['prendido y sin comercios ⇒ el cliente se factura solo', { autofacturaSinComercio: true }, true],
-    ['apagado y sin comercios ⇒ no', { autofacturaSinComercio: false }, false],
-    [
-      'con comercios ligados ⇒ manda cada comercio (el interruptor no cuenta)',
-      { autofacturaSinComercio: true, _count: { merchantConfigs: 2 } },
-      null,
-    ],
-  ])('%s', async (_n, o, esperado) => {
-    rfcs([fila(o)])
+    ['prendido ⇒ el cliente se factura solo', true],
+    ['apagado ⇒ no', false],
+  ])('%s, y el texto dice que un comercio agregado tiene lo suyo', async (_n, prendido) => {
+    rfcs([fila({ autofacturaSinComercio: prendido })])
     const out = await leer()
     expect(out.autofacturaDelTicket).toEqual([
-      expect.objectContaining({ venue: 'T', rfc: 'EKU9003173C9', clienteSeFacturaSolo: esperado, texto: expect.any(String) }),
+      expect.objectContaining({
+        venue: 'T',
+        rfc: 'EKU9003173C9',
+        clienteSeFacturaSolo: prendido,
+        texto: expect.stringMatching(/Un comercio agregado en «Comercios» tiene su propio interruptor/),
+      }),
     ])
-  })
-
-  // hz:0e700fcf:D1: un comercio que nadie ha agregado (una terminal nueva) usa la configuración del negocio; el texto lo dice.
-  it.each([
-    ['sin comercios ligados', { autofacturaSinComercio: true }],
-    ['con comercios ligados', { _count: { merchantConfigs: 2 } }],
-  ])('%s ⇒ el texto dice qué usa un comercio que todavía no se agrega', async (_n, o) => {
-    rfcs([fila(o)])
-    expect((await leer()).autofacturaDelTicket[0].texto).toMatch(/comercio que todavía no agregas/)
   })
 
   // Codex r2 #4: prendido sin CSD activo, el motor no timbra: el MCP no puede decir «se factura solo».
   it.each(['NONE', 'UPLOADED', 'EXPIRED', 'RESTRICTED'])(
-    '🔴 prendido, sin comercios y CSD %s ⇒ false, con el texto de activar el CSD',
+    '🔴 prendido y CSD %s ⇒ false, con el texto de activar el CSD',
     async csdStatus => {
       rfcs([fila({ autofacturaSinComercio: true, csdStatus })])
       const out = await leer()
@@ -348,14 +339,10 @@ describe('cfdi_status — D3: autofactura del ticket de un RFC sin comercios', (
   })
 
   // hz:0e700fcf:D1 (Codex código r1 #8): con dos RFC, un comercio sin agregar no hereda: falta elegir el suyo.
-  it('🔴 dos RFC, los dos con comercios ligados ⇒ no promete que un comercio sin agregar use la del negocio', async () => {
-    const ligados = { _count: { merchantConfigs: 2 } }
-    rfcs([fila(ligados), fila(ligados)])
+  it('🔴 dos RFC ⇒ dice que un comercio al que no se le ha elegido RFC no se factura con el QR', async () => {
+    rfcs([fila({}), fila({ rfc: 'XAXX010101000' })])
     conteoMock().mockResolvedValueOnce([{ venueId: 'v1', _count: { _all: 2 } }])
-    for (const { texto } of (await leer()).autofacturaDelTicket) {
-      expect(texto).toMatch(/varios RFC y falta elegir el suyo/)
-      expect(texto).not.toMatch(/usa la del negocio/)
-    }
+    for (const { texto } of (await leer()).autofacturaDelTicket) expect(texto).toMatch(/un comercio al que no le has elegido RFC/)
   })
 
   // Codex r1 #4: la lista sale recortada a 50; «varios RFC» se cuenta en la base, por local.

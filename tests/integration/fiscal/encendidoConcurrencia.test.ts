@@ -206,7 +206,7 @@ describe('encendido del IVA por producto contra los demás caminos que bloquean 
     ).id
     comercios.push({ providerId, merchantAccountId })
     await prisma.merchantFiscalConfig.create({
-      data: { merchantAccountId, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
+      data: { venueId: x.venueId, merchantAccountId, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
     })
     const p = await productoDe(x, 'Café en grano')
     return { x, humano, p }

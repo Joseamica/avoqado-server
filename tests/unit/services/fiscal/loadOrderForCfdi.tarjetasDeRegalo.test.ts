@@ -113,7 +113,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
         ],
       }),
     )
-    emisoresMock.mockResolvedValue([{ ...emisor, merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }] }])
+    emisoresMock.mockResolvedValue([{ ...emisor, autofacturaSinComercio: true, merchantConfigs: [{ id: 'c1' }] }])
     const bundle = await loadOrderForCfdiFromDb('o1')
     expect(bundle).not.toBeNull()
     expect(bundle!.paymentMethod).toBe('OTHER')
@@ -137,7 +137,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
         ],
       }),
     )
-    emisoresMock.mockResolvedValue([{ ...emisor, merchantConfigs: [{ facturacionEnabled: true, autofacturaEnabled: true }] }])
+    emisoresMock.mockResolvedValue([{ ...emisor, autofacturaSinComercio: true, merchantConfigs: [{ id: 'c1' }] }])
     expect(await loadOrderForCfdiFromDb('o1')).toMatchObject({ paymentMethod: 'OTHER', tenderSatFormaPago: '08' })
   })
 
@@ -169,7 +169,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
       expect([bundle!.paymentMethod, bundle!.tenderSatFormaPago]).toEqual(['OTHER', '01'])
       expect(mapFormaPago(bundle!.paymentMethod, bundle!.tenderSatFormaPago)).toBe('01')
       expect(bundle!.emisor.id).toBe('e1')
-      expect(cfgMock.mock.calls[0][0].where).toEqual({ merchantAccountId: 'm1' })
+      expect(cfgMock.mock.calls[0][0].where).toEqual({ venueId_merchantAccountId: { venueId: 'venueB', merchantAccountId: 'm1' } })
     })
 
     it('🔴 la mayor parte con la tarjeta del banco ⇒ la forma de la tarjeta (04); el emisor, el mismo', async () => {
@@ -180,7 +180,7 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
       expect(bundle!.paymentMethod).toBe('CREDIT_CARD')
       expect(mapFormaPago(bundle!.paymentMethod, bundle!.tenderSatFormaPago)).toBe('04')
       expect(bundle!.emisor.id).toBe('e1')
-      expect(cfgMock.mock.calls[0][0].where).toEqual({ merchantAccountId: 'm1' })
+      expect(cfgMock.mock.calls[0][0].where).toEqual({ venueId_merchantAccountId: { venueId: 'venueB', merchantAccountId: 'm1' } })
     })
   })
 

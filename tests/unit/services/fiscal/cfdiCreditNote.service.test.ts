@@ -3193,12 +3193,11 @@ describe('C2 · OF-2 (M3) — el aviso de facturación apagada es del comercio d
     l.refund.processorData = { originalPaymentId: 'pay-orig' }
     return l
   }
-  const vista = async (l: LoadedRefundForCreditNote, pago: unknown, suConfig: object | null, delRfc: unknown[], sucursal = 'v1') => {
+  const vista = async (l: LoadedRefundForCreditNote, pago: unknown, suConfig: object | null, delRfc: unknown[], rfcs = 1) => {
     ;(prisma.cfdi.findUnique as jest.Mock).mockResolvedValueOnce(null)
     ;(prisma.payment.findFirst as jest.Mock).mockReset().mockResolvedValueOnce(pago)
-    ;(prisma.merchantFiscalConfig.findUnique as jest.Mock)
-      .mockReset()
-      .mockResolvedValueOnce(suConfig && { ...suConfig, fiscalEmisor: { venueId: sucursal } })
+    ;(prisma.merchantFiscalConfig.findUnique as jest.Mock).mockReset().mockResolvedValueOnce(suConfig)
+    ;(prisma.fiscalEmisor.count as jest.Mock).mockReset().mockResolvedValueOnce(rfcs)
     ;(prisma.merchantFiscalConfig.findMany as jest.Mock).mockReset().mockResolvedValueOnce(delRfc)
     return (await getRefundCreditNoteStatus('v1', 'pay-refund-1', { loadRefundForCreditNote: async () => l }))!
   }
@@ -3216,38 +3215,33 @@ describe('C2 · OF-2 (M3) — el aviso de facturación apagada es del comercio d
     expect(st.eligibility.eligible).toBe(true)
     expect(prisma.payment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'pay-orig', venueId: 'v1' } }))
     expect(prisma.merchantFiscalConfig.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { merchantAccountId: 'm-mostrador' } }),
+      expect.objectContaining({ where: { venueId_merchantAccountId: { venueId: 'v1', merchantAccountId: 'm-mostrador' } } }),
     )
   })
   it('🔴 un comercio en línea (`ecommerceMerchantId`) también se resuelve por SU configuración', async () => {
     const st = await vista(conCobro(), { merchantAccountId: null, ecommerceMerchantId: 'e-web' }, { facturacionEnabled: false }, delRfc)
     expect(st.preview!.avisoFacturacionApagada).toBe(AVISO)
     expect(prisma.merchantFiscalConfig.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { ecommerceMerchantId: 'e-web' } }),
+      expect.objectContaining({ where: { venueId_ecommerceMerchantId: { venueId: 'v1', ecommerceMerchantId: 'e-web' } } }),
     )
   })
   it('control — la venta es de «Web» (encendido) aunque «Mostrador» esté apagado ⇒ sin aviso', async () => {
     const st = await vista(conCobro(), { merchantAccountId: 'm-web', ecommerceMerchantId: null }, { facturacionEnabled: true }, delRfc)
     expect(st.preview).not.toHaveProperty('avisoFacturacionApagada')
   })
-  it('control — sin comercio en el cobro (efectivo): el criterio de siempre, por todo el RFC', async () => {
-    const encendido = await vista(conCobro(), { merchantAccountId: null, ecommerceMerchantId: null }, null, delRfc)
-    expect(encendido.preview).not.toHaveProperty('avisoFacturacionApagada')
-    const apagado = await vista(conCobro(), { merchantAccountId: null, ecommerceMerchantId: null }, null, [{ facturacionEnabled: false }])
+  // hz:9d7aece9:D2: con un RFC, lo que se le apague a un comercio es sólo de ese comercio.
+  it.each([
+    ['sin comercio en el cobro (efectivo)', { merchantAccountId: null, ecommerceMerchantId: null }],
+    ['un comercio que nadie ha agregado', { merchantAccountId: 'm-nueva', ecommerceMerchantId: null }],
+  ])('🔴 %s: con UN RFC nunca dice que está apagada, aunque todos los comercios agregados lo estén', async (_n, pago) => {
+    for (const comercios of [[], delRfc, [{ facturacionEnabled: false }]])
+      expect((await vista(conCobro(), pago, null, comercios)).preview).not.toHaveProperty('avisoFacturacionApagada')
+  })
+  it('control — con varios RFC, el criterio de siempre: por todos los comercios de ese RFC', async () => {
+    const efectivo = { merchantAccountId: null, ecommerceMerchantId: null }
+    expect((await vista(conCobro(), efectivo, null, delRfc, 2)).preview).not.toHaveProperty('avisoFacturacionApagada')
+    const apagado = await vista(conCobro(), efectivo, null, [{ facturacionEnabled: false }], 2)
     expect(apagado.preview!.avisoFacturacionApagada).toBe(AVISO)
-  })
-  it('D11 opción A: sin comercio en el cobro y el RFC SIN comercios ligados («el RFC basta») ⇒ sin aviso de apagada', async () => {
-    const st = await vista(conCobro(), { merchantAccountId: null, ecommerceMerchantId: null }, null, [])
-    expect(st.preview).not.toHaveProperty('avisoFacturacionApagada')
-  })
-  it('🔴 hz:0e700fcf:D1 — un comercio que nadie ha agregado usa la del negocio ⇒ no dice que está apagada, salvo que el negocio la apagó', async () => {
-    const nueva = { merchantAccountId: 'm-nueva', ecommerceMerchantId: null }
-    for (const delNegocio of [[], delRfc])
-      expect((await vista(conCobro(), nueva, null, delNegocio)).preview).not.toHaveProperty('avisoFacturacionApagada')
-    expect((await vista(conCobro(), nueva, null, [{ facturacionEnabled: false }])).preview!.avisoFacturacionApagada).toBe(AVISO)
-    // La que apagó OTRA sucursal que comparte la cuenta no habla de este negocio.
-    const deOtra = await vista(conCobro(), nueva, { facturacionEnabled: false }, delRfc, 'v-otra')
-    expect(deOtra.preview).not.toHaveProperty('avisoFacturacionApagada')
   })
 })
 

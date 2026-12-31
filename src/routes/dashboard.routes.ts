@@ -164,6 +164,7 @@ import {
   getFiscalConfigController,
   upsertEmisorController,
   upsertMerchantFiscalConfigController,
+  quitarComercioController,
   provisionEmisorController,
   uploadEmisorCsdController,
   syncEmisorLogoController,
@@ -4099,6 +4100,13 @@ router.put(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:configure'),
   upsertMerchantFiscalConfigController,
+)
+router.delete(
+  '/venues/:venueId/fiscal/merchant-config/:configId',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:configure'),
+  quitarComercioController,
 )
 
 // ---- Facturación CFDI 4.0 — Emisor onboarding: provision + CSD upload ----
