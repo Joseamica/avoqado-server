@@ -1015,9 +1015,9 @@ describe('D14 · el premio combo en la tienda', () => {
   }
 
   /** Una clienta con «Pan + 1 de Bebidas» por cobrar. */
-  async function conCombo(neg: Negocio) {
+  async function conCombo(neg: Negocio, puntosDeLaClienta = 0) {
     const p = await carta(neg)
-    const c = await clienta(neg)
+    const c = await clienta(neg, { puntos: puntosDeLaClienta })
     await prisma.stampReward.update({
       where: { id: c.premioId },
       data: {
@@ -1081,6 +1081,22 @@ describe('D14 · el premio combo en la tienda', () => {
       orderId: r.orderId,
     })
     expect(await filasDe(r.orderId)).toHaveLength(1)
+  })
+
+  it('con cupón y puntos: la cotización es la del folio, lo regalado sigue en $0 y cada beneficio se gasta una vez', async () => {
+    const { c, eleccion, carrito } = await conCombo(nadie, 500)
+    const cc = await cupon(nadie, 1)
+    const todo = { ...eleccion, cupon: cc.codigo, puntos: 500 }
+    // A mano: $295 − Pan $90 − Latte $60 = $145; el 10 % del cupón sobre eso, −$14.50; 500 puntos a $0.01, −$5 ⇒ $125.50.
+    const q = await cotizar(nadie, c, todo, carrito)
+    expect([PESOS(q.totalConBeneficios!), q.descartados]).toEqual(['125.50', []])
+
+    const r = await pedir(nadie, { c, beneficios: todo, expectedTotal: '125.50', items: carrito })
+    expect(r).toMatchObject({ total: '125.50' })
+    expect(await premio(c.premioId)).toMatchObject({ status: 'REDEEMED' })
+    expect(await puntos(c.id)).toBe(0)
+    // El uso del cupón lo aparta su fila; el contador sube al cobrar.
+    expect(await prisma.orderDiscount.count({ where: { orderId: r.orderId, couponCodeId: cc.couponCodeId } })).toBe(1)
   })
 
   it('le falta la bebida: no lo ofrece, dice qué agregar, y si llega igual no se gasta (PRICE_CHANGED con [PREMIO])', async () => {
