@@ -72,8 +72,9 @@ export const registrarInicioDeComida = (q: Quien, v: InicioDeComidaBody, ahora =
     })
     if (!e) throw new NotFoundError('No encontramos esa entrada.', 'ENTRADA_NO_ENCONTRADA')
     if (toque.hora < e.clockInTime) throw new ValidationError('La comida es antes que la entrada.', 'COMIDA_FUERA_DE_TURNO')
-    const llaves = e.breaks.flatMap(b => b.llaveInicio ?? [])
-    const otra = await tx.toqueDeDescanso.findFirst({ where: { ...q, llave: { in: llaves }, tope: { not: null } }, select: { id: true } })
+    // Desde su entrada: la que el gerente corrió de un turno anterior a la hora de éste también está aquí, y no es la de este turno.
+    const suyas = { llave: { in: e.breaks.flatMap(b => b.llaveInicio ?? []) }, tope: { not: null }, hora: { gte: e.clockInTime } }
+    const otra = await tx.toqueDeDescanso.findFirst({ where: { ...q, ...suyas }, select: { id: true } })
     if (otra) throw new ConflictError('Ya registraste tu comida en este turno.', 'COMIDA_YA_REGISTRADA', { timeEntryId: e.id })
 
     const tope = new Date(+toque.hora + TOPE_DE_COMIDA_MS)

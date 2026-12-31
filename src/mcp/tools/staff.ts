@@ -298,7 +298,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'venue_attendance',
-    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. clockInFromDeviceClock / clockOutFromDeviceClock / breaksFromDeviceClock = recorded offline with the device\u2019s own clock, so the time is unconfirmed. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
+    'Attendance (time clock) of ONE venue you can access: who is clocked in RIGHT NOW, and the clock-in/clock-out records for a date range with hours worked, break minutes and whether a manager already approved or rejected each one. Answers "\u00bfqui\u00e9n est\u00e1 trabajando ahora?", "\u00bfa qu\u00e9 hora lleg\u00f3 Ana?", "\u00bfqu\u00e9 checadas faltan por aprobar?". Staff clock in on the venue terminal or app \u2014 this tool only READS. clockInFromDeviceClock / clockOutFromDeviceClock / breaksFromDeviceClock = recorded offline with the device\u2019s own clock, so the time is unconfirmed. In breaks, meal = the shift\u2019s meal (45 minutes at most); mealClosedItself = its end was never marked. Pass venueId; omit dates for today. For an ORGANIZATION-wide roll-up with late/absent status, white-label operators have staff_attendance instead.',
     {
       venueId: z.string().describe('Venue whose attendance to read (must be in your scope)'),
       onlyActive: z.boolean().optional().describe('Only who is clocked in right now (ignores the date range)'),
@@ -360,7 +360,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           agregadaAMano: true,
           notes: true,
           breaks: {
-            select: { id: true, startTime: true, endTime: true, corregidoAt: true, llaveFin: true },
+            select: { id: true, startTime: true, endTime: true, corregidoAt: true, llaveInicio: true, llaveFin: true },
             orderBy: { startTime: 'asc' },
             take: 50,
           },
@@ -371,7 +371,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       })
 
       const { descansoQuitado } = await import('../../services/dashboard/descansoCorregido.service')
-      const { sinRegreso } = await import('../../services/shared/toquesDeDescanso')
+      const { queComidaEs, sinRegreso } = await import('../../services/shared/toquesDeDescanso')
+      const deComida = await queComidaEs(
+        prisma,
+        rows.flatMap(r => r.breaks),
+      )
       return text({
         venueId,
         // A qué hora se da por olvidada una salida en esta sucursal (la elige en Equipo → Asistencia; de fábrica, 04:00).
@@ -384,10 +388,20 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           clockOut: r.clockOutTime,
           hours: r.totalHours == null ? null : Number(r.totalHours),
           breakMinutes: r.breakMinutes ?? 0,
+          // meal = su comida del turno (45 minutos a lo más); mealClosedItself = no marcó el fin y se cerró sola a los 45.
           // end null = sin terminar. noReturnMarked = lo inició, no marcó su regreso y luego marcó otra cosa: no se descontó y falta corregirlo.
           breaks: r.breaks
             .filter(b => !descansoQuitado(b))
-            .map(b => ({ breakId: b.id, start: b.startTime, end: b.endTime, ...(sinRegreso(b) && { noReturnMarked: true }) })),
+            .map(b => {
+              const { comida, seCerroSola } = deComida(b)
+              return {
+                breakId: b.id,
+                start: b.startTime,
+                end: b.endTime,
+                ...(sinRegreso(b) && { noReturnMarked: true }),
+                ...(comida && { meal: true, mealClosedItself: seCerroSola }),
+              }
+            }),
           stillIn: r.clockOutTime === null,
           autoClosedBySystem: r.autoClockOut,
           // «Salida olvidada · revisar»: no marcó salida y el sistema la cerró (con la salida de su horario o en 0 h).

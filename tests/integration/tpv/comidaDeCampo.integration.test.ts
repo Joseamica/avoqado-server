@@ -6,6 +6,7 @@
  */
 import type { Server } from 'http'
 import { randomUUID } from 'crypto'
+import { formatInTimeZone } from 'date-fns-tz'
 import request from 'supertest'
 import app from '@/app'
 import { AutoClockOutJob } from '@/jobs/auto-clockout.job'
@@ -14,7 +15,7 @@ import { clockOut as salirEnElPos, startBreak } from '@/services/mobile/time-ent
 import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 import { aplicarEnvio, efectoYaHecho } from '@/services/tpv/campo/celular/envioDeCampo'
 import { registrarInicioDeComida } from '@/services/tpv/campo/comidaDeCampo.service'
-import { clockOut as salirEnLaPax } from '@/services/tpv/time-entry.tpv.service'
+import { clockOut as salirEnLaPax, getTimeEntries } from '@/services/tpv/time-entry.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { crearCelularConSesion } from '../../helpers/celularDeCampo'
 
@@ -81,11 +82,12 @@ beforeAll(async () => {
   await new Promise<void>(listo => server.once('listening', () => listo()))
 })
 
-beforeEach(async () => {
+const sinChecadas = async () => {
   if (!staffId) throw new Error('La preparación no creó al promotor de prueba')
   await prisma.timeEntry.deleteMany({ where: { staffId } })
   await prisma.toqueDeDescanso.deleteMany({ where: { staffId } })
-})
+}
+beforeEach(sinChecadas)
 
 afterAll(async () => {
   await new Promise<void>(listo => server.close(() => listo()))
@@ -254,6 +256,27 @@ describe('otro aparato mientras come', () => {
   })
 })
 
+describe('una por turno', () => {
+  it('la que el gerente corrió a la hora del turno siguiente no le quita la de ese turno', async () => {
+    const id = await entrar(a(0))
+    await comer(id, a(3))
+    const b = await prisma.timeEntryBreak.findFirstOrThrow({ where: { timeEntryId: id } })
+    await corregirDescanso({
+      venueId,
+      timeEntryId: id,
+      breakId: b.id,
+      visto: b.updatedAt,
+      despues: { startTime: a(8), endTime: a(8, 30) },
+      motivo: 'Comió después',
+      actorStaffId: gerenteId,
+    })
+    await mandar('salida', a(5), { timeEntryId: id })
+    const otro = await entrar(a(6))
+    expect((await comer(otro, a(10))).status).toBe(201)
+    expect((await comer(otro, a(11))).body.code).toBe('COMIDA_YA_REGISTRADA')
+  })
+})
+
 describe('lo que contesta', () => {
   it('🔴 la misma llave otra vez es la misma comida, también después de salir', async () => {
     const id = await entrar(a(0))
@@ -314,6 +337,61 @@ describe('lo que contesta', () => {
     await expect(registrarInicioDeComida({ venueId: otraId, staffId }, { llave, timeEntryId: id })).rejects.toMatchObject({
       code: 'LLAVE_REUSADA',
     })
+  })
+})
+
+describe('cómo se lee', () => {
+  it('Asistencia y la Bitácora: comiendo, cerrada sola, terminada, corregida y quitada; un descanso normal no es comida', async () => {
+    const lee = async (id: string) => {
+      const dia = formatInTimeZone(
+        (await prisma.timeEntry.findUniqueOrThrow({ where: { id } })).clockInTime,
+        'America/Mexico_City',
+        'yyyy-MM-dd',
+      )
+      const { timeEntries } = await getTimeEntries({ venueId } as never)
+      const persona = (await organizationDashboardService.getStaffAttendance(orgId, dia, venueId)).staff.find(
+        (s: any) => s.id === staffId,
+      ) as any
+      return {
+        lista: timeEntries.find(e => e.id === id)!.breaks.map(b => [b.comida, b.seCerroSola]),
+        bitacora: persona.allTimeEntries.find((e: any) => e.id === id).comida,
+      }
+    }
+    const abierto = await entrar(hace(60))
+    const llaveInicio = randomUUID()
+    const inicio = hace(10)
+    await comer(abierto, inicio, llaveInicio)
+    expect(await lee(abierto)).toEqual({
+      lista: [[true, false]],
+      bitacora: { inicio: inicio.toISOString(), fin: null, seCerroSola: false },
+    })
+    const fin = hace(2)
+    await mandar('comida/fin', fin, { llaveInicio })
+    await startBreak(venueId, PIN)
+    expect(await lee(abierto)).toEqual({
+      lista: [
+        [true, false],
+        [false, false],
+      ],
+      bitacora: { inicio: inicio.toISOString(), fin: fin.toISOString(), seCerroSola: false },
+    })
+
+    await sinChecadas()
+    const id = await entrar(a(0))
+    await comer(id, a(5))
+    expect(await lee(id)).toEqual({
+      lista: [[true, true]],
+      bitacora: { inicio: a(5).toISOString(), fin: a(5, 45).toISOString(), seCerroSola: true },
+    })
+    const corrige = async (despues: { startTime: Date; endTime: Date } | null) => {
+      const b = await prisma.timeEntryBreak.findFirstOrThrow({ where: { timeEntryId: id } })
+      const comun = { venueId, timeEntryId: id, breakId: b.id, visto: b.updatedAt, motivo: 'Comió otra cosa', actorStaffId: gerenteId }
+      await corregirDescanso({ ...comun, despues })
+    }
+    await corrige({ startTime: a(5), endTime: a(6) })
+    expect((await lee(id)).bitacora).toEqual({ inicio: a(5).toISOString(), fin: a(6).toISOString(), seCerroSola: false })
+    await corrige(null)
+    expect((await lee(id)).bitacora).toBeNull()
   })
 })
 

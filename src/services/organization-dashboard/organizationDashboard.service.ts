@@ -51,6 +51,8 @@ import { enmascararCorreo, enviarEnlaceDeRestablecimiento } from '../dashboard/e
 import { sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
 import { asegurarQueNoSeReemplazo } from '../dashboard/checadaAgregada.service'
 import { notasDeSalidasNoUsadas } from '../shared/salidaOlvidada'
+import { queComidaEs } from '../shared/toquesDeDescanso'
+import { descansoQuitado } from '../dashboard/descansoCorregido.service'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { getContext } from '@/observability/executionContext'
 import { minutosDeDescansoDeLaPersona } from './descansoDeLaPersona'
@@ -2362,7 +2364,7 @@ class OrganizationDashboardService {
             clockInOrigenHora: true,
             clockOutOrigenHora: true,
             _count: { select: { breaks: { where: { horaDelAparato: true } } } },
-            breaks: { select: { startTime: true, endTime: true } },
+            breaks: { select: { startTime: true, endTime: true, llaveInicio: true, llaveFin: true, corregidoAt: true } },
           },
         })
 
@@ -2419,6 +2421,10 @@ class OrganizationDashboardService {
     const zonaDeSucursal = new Map(staffVenues.map(sv => [sv.venueId, sv.venue.timezone]))
     const notasOlvidadas = await notasDeSalidasNoUsadas(
       timeEntries.filter(te => te.salidaOlvidada).map(te => ({ id: te.id, venueId: te.venueId, timezone: zonaDeSucursal.get(te.venueId) })),
+    )
+    const deComida = await queComidaEs(
+      prisma,
+      timeEntries.flatMap(te => te.breaks),
     )
     const ventasPorLlegada = new Map(salesData.map(s => [`${s.processedById}:${s.venueId}`, Number(s.amountAtArrival) || 0]))
 
@@ -2493,6 +2499,9 @@ class OrganizationDashboardService {
         const clockInMin = localClockIn.getHours() * 60 + localClockIn.getMinutes()
         const isLate = clockInMin > deadlineMin
 
+        // La comida de ese turno (hz:c2377907). `fin` null = está comiendo.
+        const comida = te.breaks.find(b => deComida(b).comida && !descansoQuitado(b))
+
         return {
           id: te.id,
           clockInTime: te.clockInTime.toISOString(),
@@ -2517,6 +2526,13 @@ class OrganizationDashboardService {
           clockInFromDeviceClock: te.clockInOrigenHora === 'RELOJ_DEL_CELULAR',
           clockOutFromDeviceClock: te.clockOutOrigenHora === 'RELOJ_DEL_CELULAR',
           breaksFromDeviceClock: te._count.breaks > 0,
+          comida: comida
+            ? {
+                inicio: comida.startTime.toISOString(),
+                fin: comida.endTime && comida.endTime <= new Date() ? comida.endTime.toISOString() : null,
+                seCerroSola: deComida(comida).seCerroSola,
+              }
+            : null,
         }
       })
 

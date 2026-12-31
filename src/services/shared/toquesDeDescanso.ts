@@ -62,8 +62,25 @@ export const sinRegreso = (b: { startTime: Date; endTime: Date | null; llaveFin:
   +b.startTime === +(b.endTime ?? 0) && !b.llaveFin && !b.corregidoAt
 
 /** ¿Esa comida llegó a su tope sin que nadie la terminara? `tope` = el de su inicio; un descanso normal no tiene. */
-export const seCerroSola = (b: { endTime: Date | null; llaveFin: string | null }, tope: Date | null | undefined) =>
-  !!tope && !b.llaveFin && +(b.endTime ?? 0) === +tope
+export const seCerroSola = (b: { endTime: Date | null; llaveFin: string | null }, tope: Date | null | undefined, ahora = new Date()) =>
+  !!tope && tope <= ahora && !b.llaveFin && +(b.endTime ?? 0) === +tope
+
+/** Cómo se enseña cada descanso: ¿es la comida del turno?, y ¿se cerró sola? Una lectura para todos; ninguna si no hay descansos con llave. */
+export async function queComidaEs(db: Tx, descansos: { llaveInicio: string | null }[]) {
+  const llaves = descansos.flatMap(b => b.llaveInicio ?? [])
+  const comidas = llaves.length
+    ? await db.toqueDeDescanso.findMany({
+        where: { llave: { in: llaves }, tope: { not: null } },
+        select: { llave: true, tope: true },
+        take: llaves.length,
+      })
+    : []
+  const topes = new Map(comidas.map(t => [t.llave, t.tope]))
+  return (b: Pick<Descanso, 'llaveInicio' | 'llaveFin' | 'endTime' | 'corregidoAt'>) => {
+    const tope = topes.get(b.llaveInicio ?? '')
+    return { comida: !!tope, seCerroSola: !b.corregidoAt && seCerroSola(b, tope) }
+  }
+}
 
 /** Los descansos de un turno, sin los que tocó el gerente. `hasta` = donde ya no recoge toques: su salida o la entrada siguiente. */
 export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, delGerente: ReadonlySet<string>): Renglon[] {
