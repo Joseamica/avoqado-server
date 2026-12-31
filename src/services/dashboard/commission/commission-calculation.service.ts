@@ -32,6 +32,7 @@ import {
   CommissionPayoutStatus,
   CommissionSummaryStatus,
   PaymentType,
+  TierPeriod,
 } from '@prisma/client'
 import { NotFoundError, BadRequestError } from '../../../errors/AppError'
 import {
@@ -63,6 +64,7 @@ import {
   validateStaffForCommission,
   commissionExistsForPayment,
   decimalToNumber,
+  getPeriodDateRange,
   getVenueTimezone,
   CommissionConfigWithRelations,
   cobroDeLaOrden,
@@ -165,14 +167,16 @@ async function createCalcForConfig(
   const override = await findActiveOverride(config.id, recipientStaffId, payment.createdAt, db)
   if (override?.excludeFromCommissions) return null
 
+  // El periodo de los niveles y de la meta es el de la fecha con que ESTA comisión se guarda (hz:15ec4b14:D21).
+  const calculatedAt = options.sink ? payment.createdAt : new Date()
   let tierLevel: number | undefined
   let tierName: string | undefined
   let tierRate: number | null = null
 
   if (config.useGoalAsTier && config.goalBonusRate) {
     const timezone = await getVenueTimezone(payment.venueId, db)
-    const monthStart = fromZonedTime(startOfMonth(toZonedTime(new Date(), timezone)), timezone)
-    const periodBase = (await committedAndPendingCommissionProgress(db, payment.venueId, recipientStaffId, monthStart)).amount
+    const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, calculatedAt, timezone)
+    const periodBase = (await committedAndPendingCommissionProgress(db, payment.venueId, recipientStaffId, start, end)).amount
     const goalTierInfo = await resolveGoalBasedTier(recipientStaffId, payment.venueId, config, periodBase, db)
     if (goalTierInfo) {
       tierLevel = goalTierInfo.tierLevel
@@ -180,7 +184,7 @@ async function createCalcForConfig(
       tierRate = goalTierInfo.rate
     }
   } else if (config.calcType === CommissionCalcType.TIERED) {
-    const tierInfo = await getApplicableTierRate(config.id, recipientStaffId, payment.venueId, db)
+    const tierInfo = await getApplicableTierRate(config.id, recipientStaffId, payment.venueId, db, calculatedAt)
     if (tierInfo) {
       tierLevel = tierInfo.tierLevel
       tierName = tierInfo.tierName
@@ -230,7 +234,7 @@ async function createCalcForConfig(
     tierName,
     attendancePenaltyRate,
     status: CommissionCalcStatus.CALCULATED,
-    calculatedAt: options.sink ? payment.createdAt : new Date(),
+    calculatedAt,
   }
   const calculation = options.sink ? await options.sink(calculationData) : await db.commissionCalculation.create({ data: calculationData })
 

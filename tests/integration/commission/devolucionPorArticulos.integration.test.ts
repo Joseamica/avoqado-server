@@ -1057,7 +1057,7 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
       ],
     })
     await cobrar(orderId, 100)
-    await prisma.commissionConfig.update({ where: { id: delPostre }, data: { categoryIds: [] } })
+    await prisma.commissionConfig.update({ where: { id: delPostre }, data: { categoryIds: [await categoria(m)] } })
     await prisma.commissionConfig.update({ where: { id: delPan }, data: { categoryIds: [pan, postre] } })
     await cobrar(orderId, 100)
     expect(await netoVivo({ venueId: m.venueId, orderId })).toBe('20.00')

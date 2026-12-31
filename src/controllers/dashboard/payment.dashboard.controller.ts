@@ -3,6 +3,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as paymentDashboardService from '../../services/dashboard/payment.dashboard.service'
 import { cobroConAfiliacionPublica } from '../../utils/afiliacionPublica'
+import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
 import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
@@ -75,10 +76,11 @@ export async function getPaymentsData(req: Request<{ venueId: string }>, res: Re
     const pageSize = boundedResponse ? clampPageSize(q.pageSize) : clampLegacyPageSize(q.pageSize)
 
     const paymentsData = await paymentDashboardService.getPaymentsData(venueId, page, pageSize, filtrosDeLaLista(q))
+    const superadmin = await esSuperadminDeLaSesion(req.authContext)
 
     res.status(200).json({
       ...paymentsData,
-      data: paymentsData.data.map(cobroConAfiliacionPublica), // afiliación sin secretos y CLABE ****1234 (hz:9ec1f8a5:D5)
+      data: paymentsData.data.map(cobro => cobroConAfiliacionPublica(cobro, superadmin)), // afiliación sin secretos y CLABE ****1234 (hz:9ec1f8a5:D5)
       meta: { ...paymentsData.meta, ...(boundedResponse ? { maxPageSize: LIST_PAGE_SIZE_MAX, responseMode: 'paginated-v1' } : {}) },
     })
   } catch (error) {
@@ -118,7 +120,10 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
       : undefined
     // hz:866db0a4:D5: si es de una liga de Stripe, si puede regresar a la tarjeta y cómo van sus reembolsos.
     const cardRefund = payment.processor === 'stripe' ? await cardRefundDelPago(venueId, paymentId) : undefined
-    res.status(200).json({ ...cobroConAfiliacionPublica(payment), ...(exchange && { exchange }), ...(cardRefund && { cardRefund }) })
+    const superadmin = await esSuperadminDeLaSesion(req.authContext)
+    res
+      .status(200)
+      .json({ ...cobroConAfiliacionPublica(payment, superadmin), ...(exchange && { exchange }), ...(cardRefund && { cardRefund }) })
   } catch (error) {
     next(error)
   }
@@ -241,7 +246,7 @@ export async function updatePayment(
 
     const updatedPayment = await paymentDashboardService.updatePayment(venueId, paymentId, updateData)
 
-    res.status(200).json(cobroConAfiliacionPublica(updatedPayment))
+    res.status(200).json(cobroConAfiliacionPublica(updatedPayment, await esSuperadminDeLaSesion(req.authContext)))
   } catch (error) {
     logger.error('Error updating payment', {
       paymentId: req.params.paymentId,

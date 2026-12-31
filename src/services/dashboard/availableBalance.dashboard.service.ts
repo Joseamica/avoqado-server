@@ -4,6 +4,7 @@ import { Prisma, TransactionCardType, SettlementStatus, SimulationType, PaymentM
 import { NotFoundError } from '../../errors/AppError'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { calculateSettlementDate, findActiveSettlementConfig, plazosDeHoy } from '../payments/settlementCalculation.service'
+import { proyectarComisionYNeto } from '../payments/proyeccionMonetaria'
 import { addDays } from 'date-fns'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { projectPaymentSettlement, type ActiveConfig } from './settlementCalendar.dashboard.service'
@@ -16,6 +17,9 @@ import {
   WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
   sqlPaymentIsNotReservationPrepayment,
 } from '../reservation/reservationPrepaymentMarks'
+
+/** `comisionDelCobro` en SQL, para un cobro con costo (`tc`). */
+const COMISION = Prisma.sql`ROUND(tc."venueChargeAmount" + tc."venueFixedFee", 2)`
 
 /** Venta + propina + redondeo de efectivo de cada cobro: el mismo dinero que el esperado del corte. */
 const EFECTIVO_FISICO = Prisma.raw(sqlEfectivoFisico('p'))
@@ -43,7 +47,7 @@ export type ExtendedCardType = TransactionCardType | 'CASH'
  * AVOQADO_PROCESSED`, o un comercio en línea de antes de `fundsFlow`, Codex r6), la que trae el propio `Payment` (Codex r4 H1: Stripe
  * de pedidos en línea, ligas, Checkout y Mercado Pago no tienen costo y su comisión vive en `feeAmount`). El resto sin costo es 0 como
  * siempre (Codex r5: SoftRestaurant y los demos traen un `feeAmount` que no se cobró). Misma regla que `SQL_COMISION_DEL_COBRO` del
- * reporte de ventas. Las devoluciones la traen negativa.
+ * reporte de ventas, también redondeada por cobro (hz:1764cda1:D2). Las devoluciones la traen negativa.
  */
 function comisionDelCobro(payment: {
   feeAmount?: Prisma.Decimal | number | null
@@ -52,7 +56,7 @@ function comisionDelCobro(payment: {
   transactionCost: { venueChargeAmount: Prisma.Decimal | number; venueFixedFee: Prisma.Decimal | number | null } | null
 }): number {
   if (payment.transactionCost) {
-    return Number(payment.transactionCost.venueChargeAmount) + Number(payment.transactionCost.venueFixedFee ?? 0)
+    return proyectarComisionYNeto(0, payment.transactionCost.venueChargeAmount, payment.transactionCost.venueFixedFee).fee
   }
   return payment.fundsFlow === 'AVOQADO_PROCESSED' || payment.ecommerceMerchantId ? Number(payment.feeAmount ?? 0) : 0
 }
@@ -421,8 +425,8 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   //    estimada ya pasada.
   //  · COALESCE(netSettlementAmount, neto calculado) replica el `|| netAmount`
   //    de siempre (un Decimal 0 almacenado se respeta; solo NULL cae al cálculo).
-  //  · El neto calculado = (monto + propina) − (cargo porcentual + fijo), la misma
-  //    fórmula del settlement engine y del Sales Summary.
+  //  · El neto calculado = (monto + propina) − (cargo porcentual + fijo, al centavo por
+  //    cobro), la misma fórmula del settlement engine y del Sales Summary.
   const now = new Date()
   const cardDateCond = dateRange
     ? Prisma.sql` AND p."createdAt" >= ${utcTs(dateRange.from)} AND p."createdAt" <= ${utcTs(dateRange.to)}`
@@ -442,19 +446,19 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
     SELECT tc."transactionType"::text AS "cardType",
            SUM(p."amount") AS "baseSales",
            SUM(COALESCE(p."tipAmount", 0)) AS "tips",
-           SUM(tc."venueChargeAmount" + tc."venueFixedFee") AS "fees",
+           SUM(${COMISION}) AS "fees",
            COALESCE(SUM(CASE
              WHEN t."paymentId" IS NOT NULL
                   AND (t."status" = 'SETTLED' OR (t."estimatedSettlementDate" IS NOT NULL AND t."estimatedSettlementDate" <= ${utcTs(now)}))
              THEN COALESCE(t."netSettlementAmount",
-                           (p."amount" + COALESCE(p."tipAmount", 0)) - (tc."venueChargeAmount" + tc."venueFixedFee"))
+                           (p."amount" + COALESCE(p."tipAmount", 0)) - ${COMISION})
              ELSE 0 END), 0) AS "settledAmount",
            COALESCE(SUM(CASE
              WHEN t."paymentId" IS NULL
-             THEN (p."amount" + COALESCE(p."tipAmount", 0)) - (tc."venueChargeAmount" + tc."venueFixedFee")
+             THEN (p."amount" + COALESCE(p."tipAmount", 0)) - ${COMISION}
              WHEN NOT (t."status" = 'SETTLED' OR (t."estimatedSettlementDate" IS NOT NULL AND t."estimatedSettlementDate" <= ${utcTs(now)}))
              THEN COALESCE(t."netSettlementAmount",
-                           (p."amount" + COALESCE(p."tipAmount", 0)) - (tc."venueChargeAmount" + tc."venueFixedFee"))
+                           (p."amount" + COALESCE(p."tipAmount", 0)) - ${COMISION})
              ELSE 0 END), 0) AS "pendingAmount",
            COUNT(*)::int AS "transactionCount",
            (ARRAY_AGG(tc."merchantAccountId" ORDER BY p."createdAt", p."id"))[1] AS "firstMerchantAccountId"

@@ -178,6 +178,18 @@ describe('Vales V7 — combos, precio rebajado y cortesías en la misma venta', 
     expect(venta.order!.remainingBalance).toBe('170.00')
   })
 
+  it('hz:afea9bc6:D8 · el combo terminó con la venta abierta y la caja dice cuándo lo agregó: conserva su precio', async () => {
+    const sesion = await valeEnLaCaja()
+    const renglon = unCombo()
+    renglon.promotionRef!.addedAt = new Date(Date.now() - 60_000).toISOString()
+    await prisma.promotion.update({ where: { id: combo.id }, data: { validUntil: new Date(Date.now() - 1_000) } })
+    const venta = await armar(sesion, [renglon]).finally(() =>
+      prisma.promotion.update({ where: { id: combo.id }, data: { validUntil: null } }),
+    )
+    expect(venta.order!.total).toBe('150.00') // 50 + 100
+    await cobrarYQuedarEnCero(venta.order!.id, 15000)
+  })
+
   it('un combo que no se puede vender (borrador) no arma la venta: no nace ninguna cuenta y el vale sigue en la caja', async () => {
     const sesion = await valeEnLaCaja()
     await prisma.promotion.update({ where: { id: combo.id }, data: { status: PromotionStatus.DRAFT } })

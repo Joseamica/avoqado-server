@@ -75,6 +75,7 @@ import {
 import { proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
 import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import {
+  SQL_COMISION_DEL_COBRO,
   sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
@@ -481,14 +482,6 @@ export type ReportType = 'summary' | 'hours' | 'days' | 'weeks' | 'months' | 'ho
 
 export type PaymentMethodFilter = 'CASH' | 'CARD' | 'QR_LEGACY' | 'OTHER'
 
-/**
- * La comisión de UN cobro (alias `p` para Payment y `tc` para su TransactionCost, 1:1): su costo (cargo + cuota fija) si lo tiene; si no,
- * y sólo si es un cobro en línea de Avoqado, la que trae el propio `Payment` (Codex r4 H1): el de Stripe de pedidos en línea, las ligas,
- * Checkout y Mercado Pago no tienen costo y su comisión vive en `feeAmount`. «En línea de Avoqado» = `fundsFlow = AVOQADO_PROCESSED` (lo
- * nuevo, y la devolución que lo copia y trae la comisión devuelta en negativo) o un comercio en línea (`ecommerceMerchantId`: lo de antes
- * de `fundsFlow`, Codex r6). El resto sin costo publica 0 como siempre: el importador de SoftRestaurant y el efectivo de los demos guardan
- * un `feeAmount` que no se cobró (Codex r5). El de terminal sin costo todavía trae 0.
- */
 /** «En línea de Avoqado» del cobro con alias `alias`: siempre true o false (nunca NULL), así se puede agrupar y negar. */
 const sqlEnLineaDeAvoqado = (alias: 'p' | 'orig') =>
   `(COALESCE(${alias}."fundsFlow" = 'AVOQADO_PROCESSED', false) OR ${alias}."ecommerceMerchantId" IS NOT NULL)`
@@ -521,7 +514,6 @@ const sqlSesionesExtranjeras = (venueId: string) => Prisma.sql`sesiones_extranje
 const SQL_UNE_SESIONES_EXTRANJERAS = `LEFT JOIN sesiones_extranjeras sx_pago ON sx_pago.tipo = 'pago' AND sx_pago.enlace = (CASE WHEN orig.id IS NOT NULL THEN orig.id ELSE p.id END)
         LEFT JOIN sesiones_extranjeras sx_cobro ON sx_cobro.tipo = 'cobro' AND sx_cobro.enlace = (CASE WHEN orig.id IS NOT NULL THEN orig."processorId" ELSE p."processorId" END)`
 const SQL_MONEDA_DEL_COBRO = `COALESCE(sx_pago.moneda, sx_cobro.moneda, 'MXN')`
-const SQL_COMISION_DEL_COBRO = `CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN ${sqlEnLineaDeAvoqado('p')} THEN COALESCE(p."feeAmount", 0) ELSE 0 END`
 
 export type CardTypeFilter = 'CREDIT' | 'DEBIT' | 'AMEX' | 'INTERNATIONAL'
 
@@ -2063,7 +2055,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             amount: string
             tips: string
             fees: string
-            feesCents: string
             chargedAmount: string
             chargedCount: number
             refundAmount: string
@@ -2087,7 +2078,6 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
                COALESCE(SUM(p."amount"), 0)::text AS "amount",
                COALESCE(SUM(p."tipAmount"), 0)::text AS "tips",
                COALESCE(SUM(${Prisma.raw(SQL_COMISION_DEL_COBRO)}), 0)::text AS "fees",
-               COALESCE(SUM(ROUND((${Prisma.raw(SQL_COMISION_DEL_COBRO)})::numeric, 2)), 0)::text AS "feesCents",
                COALESCE(SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" IS DISTINCT FROM 'REFUND'), 0)::text AS "chargedAmount",
                (COUNT(*) FILTER (WHERE p."type" IS DISTINCT FROM 'REFUND' AND NOT (p."amount" = 0 AND p."tipAmount" = 0)))::int AS "chargedCount",
                (COUNT(*) FILTER (WHERE p."amount" = 0 AND p."tipAmount" = 0))::int AS "cortesias",
@@ -2199,12 +2189,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       if (s) {
         s.chargedAmount += charged
         s.chargedCount += chargedCount
-        s.platformFeesCents += Number(row.feesCents)
+        s.platformFeesCents += fee
       }
 
-      // El estado de cuenta usa la comisión redondeada POR COBRO, como la liquidación (`proyectarComisionYNeto`): así banco, «Por
-      // comercio» y el calendario no se separan un centavo (Codex r3 #4). `platformFees` del cajón sigue siendo la suma cruda.
-      const feeCents = Number(row.feesCents)
       const destino = destinationOf({
         ...row,
         hasTender: row.tenderTypeId != null,
@@ -2214,7 +2201,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       const d = destinos[destino]
       d.collected += amt + tip
       if (destino === 'drawer') redondeoDelCajon += Number(row.cashRounding ?? 0)
-      d.platformFee += feeCents
+      d.platformFee += fee
       d.refunds += refunded
       // Un cobro de $0 (una cuenta cubierta por cortesía o descuento, en la TPV o en el POS) no es dinero: no cuenta como transacción.
       const cobros = count - Number(row.cortesias)
@@ -2222,7 +2209,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       d.transactionCount += cobros
       // «Por comercio» con los mismos conteos que su destino: un cobro de $0 no es un movimiento (Codex r5 del carril C2), pero su
       // comisión fija sí es dinero y queda en los dos (r6). Sólo un $0 sin comisión no abre un comercio.
-      if (destino === 'terminal' && row.merchantAccountId && (cobros > 0 || Math.abs(feeCents) >= 0.005)) {
+      if (destino === 'terminal' && row.merchantAccountId && (cobros > 0 || Math.abs(fee) >= 0.005)) {
         const m = porComercio.get(row.merchantAccountId) ?? {
           merchantAccountId: row.merchantAccountId,
           collected: 0,
@@ -2232,7 +2219,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           refundCount: 0,
         }
         m.collected += amt + tip
-        m.fee += feeCents
+        m.fee += fee
         m.txns += cobros
         m.refunds += refunded
         m.refundCount += count - chargedCount - Number(row.cortesias)
@@ -2250,7 +2237,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           tenderCommissions: 0,
         }
         t.collected += amt + tip
-        t.platformFee += feeCents
+        t.platformFee += fee
         t.refunds += refunded
         t.refundCount += count - chargedCount - Number(row.cortesias)
         t.transactionCount += cobros

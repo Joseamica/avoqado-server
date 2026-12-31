@@ -1,4 +1,5 @@
 import { TransactionCardType } from '@prisma/client'
+import { acotarMargen, proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
 
 /** Minimal shape of a VenuePricingStructure / ProviderCostStructure row (Decimal-or-number tolerant). */
 export interface RateStructureLike {
@@ -18,6 +19,8 @@ export interface RecomputeInput {
   transactionType: TransactionCardType
   venuePricing: RateStructureLike
   providerCost?: RateStructureLike | null
+  /** Signo de las cuotas fijas: 1 en un cobro (default), -1 en una devolución total (las regresa) y 0 en una parcial (hz:1764cda1:D3). */
+  signoCuotaFija?: 1 | 0 | -1
 }
 
 export interface RecomputeResult {
@@ -62,25 +65,26 @@ export function applyTaxIfNeeded(structure: RateStructureLike | null | undefined
 }
 
 export function recomputeEconomics(input: RecomputeInput): RecomputeResult {
-  const { amount, transactionType, venuePricing, providerCost } = input
+  const { amount, transactionType, venuePricing, providerCost, signoCuotaFija = 1 } = input
 
   const venueRate = applyTaxIfNeeded(venuePricing, getRateForTransactionType(venuePricing, transactionType))
-  const venueFixedFee = venuePricing.fixedFeePerTransaction ? parseFloat(venuePricing.fixedFeePerTransaction.toString()) : 0
+  const venueFixedFee = signoCuotaFija * Number(venuePricing.fixedFeePerTransaction ?? 0)
   const venueChargeAmount = amount * venueRate
 
   let providerRate = 0
   let providerFixedFee = 0
   if (providerCost) {
     providerRate = applyTaxIfNeeded(providerCost, getRateForTransactionType(providerCost, transactionType))
-    providerFixedFee = providerCost.fixedCostPerTransaction ? parseFloat(providerCost.fixedCostPerTransaction.toString()) : 0
+    providerFixedFee = signoCuotaFija * Number(providerCost.fixedCostPerTransaction ?? 0)
   }
   const providerCostAmount = amount * providerRate
 
-  const feeAmount = venueChargeAmount + venueFixedFee
-  const netAmount = amount - feeAmount
+  // Al centavo y juntos el importe, como los guarda `createTransactionCost`: por separado, $2.625 y $22.375 sumaban $25.01.
+  const { fee: feeAmount, net: netAmount } = proyectarComisionYNeto(amount, venueChargeAmount, venueFixedFee)
+  const cargo = venueChargeAmount + venueFixedFee
   const totalProviderCost = providerCostAmount + providerFixedFee
-  const grossProfit = feeAmount - totalProviderCost
-  const profitMargin = feeAmount > 0 ? grossProfit / feeAmount : 0
+  const grossProfit = cargo - totalProviderCost
+  const profitMargin = cargo !== 0 ? acotarMargen(grossProfit / cargo) : 0
 
   return {
     venueRate,

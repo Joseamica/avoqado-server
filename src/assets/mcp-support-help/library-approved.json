@@ -61,7 +61,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "ac7a5cb8e9af97881747a20368941ca47b345b84272048de900814270eb37bee",
+      "sha256": "4f0b91bfdb2dd8c4fa1fca3b48111bfbd9c1a6538403ac10e65443d55cfd4127",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -175,19 +175,19 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "65eeb01285c0e04200db4579b80e9767b38cc0f47897908fd46192131ca31cf4",
+      "sha256": "edc49d3cefd55a57bd4f4ab9045e41a47eee73065e47ce777fd5d2c6e42bfb83",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "2731c3104126fec1df678d6e70be68886c3d48f723a5550245f4b13210b69aee",
+      "sha256": "de8044727e3d4b733968ec13daa225f6250bac53314ce3db370a65b551607588",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/cobrar-en-efectivo": {
-      "sha256": "10c7a7230809be46d9ee3a2596a77df941a7c1228a530ecd4078a9e48d0e8cf3",
+      "sha256": "43a975d1d6a1926699dd34ecdad92a585dea0d18d7b44fb1c86605363513482c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -236,7 +236,7 @@
       ]
     },
     "android/cobro/pagar-despues": {
-      "sha256": "926d5d69c8d86614b0fa2088806fd1075809fe7799b8b599b028145098e2ae03",
+      "sha256": "abd35e0a4503c70f0035bfc11e9859ea1daf4948bc53bfbe3b12a4aedd0f11a8",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
@@ -1102,7 +1102,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "69d165cb871f88751bcc9b22dbd975a33bbdf038b46d93bbe09fe407e17639a2",
+      "sha256": "1704981b4fdddb6aed54345fb6a36c53186de25d292932af777eedbb9b848a39",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"
@@ -1111,7 +1111,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/equipo/configurar-comisiones": {
-      "sha256": "3c52fbac26e203d283d77e27c374cd8729d971e60ff7dba9ae0870c25f89dba8",
+      "sha256": "afdb5ef65166c96104f1024c6446b97c1ae1b05523cf11030e39a11fa5084014",
       "requiredPermissions": [
         "commissions:update"
       ],
@@ -1379,7 +1379,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago": {
-      "sha256": "3f9c1360bdbf021b8eb6dea3e85a41f8db82217bcc70081dd54ea9c5a427ce64",
+      "sha256": "540b0711bface9b2a5512a7c31847371f5d682f52403ce8221c771122c1fc770",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
@@ -1387,7 +1387,7 @@
       ]
     },
     "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago": {
-      "sha256": "810f719907166891c785451f8508864861e256fe2b31d61ada3f25307ac27c1a",
+      "sha256": "883bd81d5aefb7fa7278a936308402ca1f48077133b7102dafe17e36869f3633",
       "requiredPermissions": [
         "payment-link:read",
         "payment-link:create",
@@ -1860,7 +1860,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/horario-de-una-persona": {
-      "sha256": "6be07f17bb70a30058c85b900002e66fdf2634bea379d940e139b244c0f6cd43",
+      "sha256": "f135f93c5af6d6761fc382843b048c0da2856ddf5a9847e1baeb13fb92996326",
       "requiredPermissions": [
         "reservations:read",
         "teams:read",
@@ -2064,7 +2064,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "e9dfaf7b2208ecfe41759af85517097d80a648457e24c358264ddcfd438a96de",
+      "sha256": "1a4bbc2193ab76b9f9e04900edd0dc4dd3f93d19289c50f3ae56ca7278f85e6a",
       "requiredPermissions": []
     },
     "general/se-puede": {
@@ -2072,7 +2072,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "3f987e544425785412de2b487900fbb4e052b56e1015eceb9bec8ae773f72933",
+      "sha256": "6cf62740c18cf436e63ab7bc6b4edf70550bec087d47f238e5021962c76a880b",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
@@ -2096,7 +2096,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "fccb2c179531b20f02953762ad1db13a8950dd5a933e67d43ccdeab6748a3af2",
+      "sha256": "e496e9b4ee7273b2c59842d0e58fb8f1178b96bce5594c6d3110883ca5acf3cc",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -2154,7 +2154,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "46a6dbc18ea5b5faf0e60b4c7b34149f117519463bdc63c1d77714cbecb6a945",
+      "sha256": "1229def2d2a9e1fffb475b76af232a5932900366bd3cb6a20d7829e363f2519b",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2272,7 +2272,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "f681473c588c4a7ad7ded2da8aa00049178b1f77c6eac763957e44cc69ca4088",
+      "sha256": "9bb4ab88e9ffddec26b0801ce1c647372ce5af710ec30da70dffdfe4e7713a42",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2464,7 +2464,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "c44ab357fe9434481ccf56fea56e3b4d97d23b7f366016053716912fdc1a50c7",
+      "sha256": "c345705e3617be3fa37e21e46726adf40e877d23e6967c4ebdd5415b6fd42471",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2570,7 +2570,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "7b5e787c49b1626b21c19ce275cf7fafa7ddcc87cc8f39a31bae6ba22e6563f0",
+      "sha256": "baee046124b3067893f0de080233a1eed06af9bc2d4e4c1576d6c6514c681648",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2582,13 +2582,13 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "d53a66e037cf1135249ccfb4be9cfe062baa096f81898b0b2994f17c8b8361ae",
+      "sha256": "ff77a348135f520715651a62037d5873d4264569c0b9793646452273d5b6fc67",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/cobrar-en-efectivo": {
-      "sha256": "f250330bd3bf6dae83dc427a149fb2dd77dad8a5c22251f657d655cf879974eb",
+      "sha256": "88b27b5ec1ea7362c6a239d5b2a29296b32f158244a47eb073a1fe1fddd2ab59",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2637,7 +2637,7 @@
       ]
     },
     "windows/cobro/pagar-despues": {
-      "sha256": "a40c2b6fa74e912afb4dc718a17180261d6f2f5ac3213a0b5779436a8ca192e2",
+      "sha256": "861f80b568aff2ea02f249fe618ae47cf6c220655a73b61248bc98364f84b163",
       "requiredPermissions": [
         "orders:create",
         "orders:read",

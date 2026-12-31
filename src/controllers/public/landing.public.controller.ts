@@ -73,6 +73,7 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
     label: 'Propinas',
     beneficio: 'La propina se registra por mesero y sale sola en el corte, sin repartirla a mano al cierre.',
   },
+  // El kiosko de autoservicio se queda aunque todavía no exista: se construye después, no se quita (founder, 30-dic-2026): hz:957077e6:D1.
   kiosko: {
     label: 'Kiosko de autoservicio',
     beneficio: 'El cliente ordena y paga solo en la pantalla; tu gente atiende en vez de capturar.',
@@ -91,6 +92,7 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
   },
   delivery: {
     label: 'Apps de delivery',
+    // Anunciar Uber Eats y DiDi se queda aunque todavía no exista: se construye después, no se quita (founder, 30-dic-2026): hz:957077e6:D1.
     beneficio: 'Rappi, Uber Eats y DiDi Food entran al mismo lugar vía Deliverect; dejas de capturar la orden dos veces.',
   },
   lealtad: {
@@ -814,13 +816,18 @@ export async function submitLabsBrief(req: Request, res: Response, next: NextFun
     })
 
     if (!internalSent) {
-      // Always log the brief so we can recover the lead manually if email fails
-      logger.error('[LABS_SUBMIT_FAILED]', {
-        sessionId: payload.sessionId,
-        contact: payload.fields.contact,
-        projectType: payload.fields.projectType,
-        coreFunctionality: payload.fields.coreFunctionality,
-      })
+      // El respaldo es una fila, no el registro: ahí el contacto sale tapado (hz:aadb4841:D3). `appliedAt` puesto = el barrido del CRM no la toca.
+      const entrada = await prisma.crmInboundEntry
+        .create({
+          data: { source: 'labs', externalKey: payload.sessionId, payload: payload as object, appliedAt: new Date() },
+          select: { id: true },
+        })
+        .catch(error => {
+          logger.error('[LABS_SUBMIT_FAILED] tampoco se pudo guardar', { sessionId: payload.sessionId, error })
+          return null
+        })
+      if (!entrada) return res.status(502).json({ success: false, message: 'Tu brief NO se envió. Intenta de nuevo en unos minutos.' })
+      logger.error('[LABS_SUBMIT_FAILED] El contacto está en CrmInboundEntry', { sessionId: payload.sessionId, entryId: entrada.id })
       return res.status(502).json({
         success: false,
         message: 'El correo no se pudo enviar. Tu brief quedó registrado; Avoqado lo recupera manualmente.',

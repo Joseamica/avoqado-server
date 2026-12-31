@@ -115,6 +115,21 @@ describe('applyRateCorrection', () => {
     expect(prisma.rateCorrectionBatch.create).not.toHaveBeenCalled()
   })
 
+  it('sin cuota fija en la petición, lo pasado se recalcula con la que sigue vigente (no con $0)', async () => {
+    ;(getActivePricingStructure as jest.Mock).mockResolvedValue({ ...activeVenue, fixedFeePerTransaction: 2 })
+    await applyRateCorrection(
+      {
+        venueId: 'v1',
+        accountType: 'PRIMARY',
+        newVenueRates: { ...newVenueRates, fixedFeePerTransaction: null },
+        missingCostMode: 'FIX_PAYMENT_ONLY',
+      },
+      { staffId: 's1' },
+    )
+    expect((updateVenuePricingStructure as jest.Mock).mock.calls[0][1].fixedFeePerTransaction).toBeUndefined()
+    expect(tx.payment.update.mock.calls[0][0].data.feeAmount).toBe(57)
+  })
+
   it('applies, writes 3 tables, records entry, logs, marks APPLIED', async () => {
     const batch = await applyRateCorrection(
       { venueId: 'v1', accountType: 'PRIMARY', newVenueRates, missingCostMode: 'FIX_PAYMENT_ONLY' },

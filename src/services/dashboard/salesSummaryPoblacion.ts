@@ -147,3 +147,16 @@ export function sqlCobroDeCuentaSinCobrar(p: string): string {
   const a = p ? `${p}.` : `"Payment".`
   return `EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}"orderId" AND o.status NOT IN ('CANCELLED', 'DELETED') AND o."paymentStatus" IN ('PENDING', 'PARTIAL', 'PAID') AND NOT (CASE WHEN o."paymentStatus" = 'PAID' AND o.status <> 'PENDING' THEN TRUE ELSE ${sqlEsCuenta('o')} AND ${sqlCuentaCobrada('o')} END))`
 }
+
+/**
+ * La comisión de UN cobro (alias `p` para Payment y `tc` para su TransactionCost, 1:1): su costo (cargo + cuota fija) si lo tiene; si no,
+ * y sólo si es un cobro en línea de Avoqado, la que trae el propio `Payment` (Codex r4 H1): el de Stripe de pedidos en línea, las ligas,
+ * Checkout y Mercado Pago no tienen costo y su comisión vive en `feeAmount`. «En línea de Avoqado» = `fundsFlow = AVOQADO_PROCESSED` (lo
+ * nuevo, y la devolución que lo copia y trae la comisión devuelta en negativo) o un comercio en línea (`ecommerceMerchantId`: lo de antes
+ * de `fundsFlow`, Codex r6). El resto sin costo publica 0 como siempre: el importador de SoftRestaurant y el efectivo de los demos guardan
+ * un `feeAmount` que no se cobró (Codex r5). El de terminal sin costo todavía trae 0.
+ *
+ * Redondeada al centavo POR COBRO, como se descuenta en la liquidación (`proyectarComisionYNeto`): dos cobros de $25 al 3.5 % son $1.76, no
+ * $1.75. Así cabecera, periodos, formas de pago, canales, comercios y Saldo Disponible suman lo mismo (hz:1764cda1:D2).
+ */
+export const SQL_COMISION_DEL_COBRO = `ROUND((CASE WHEN tc."id" IS NOT NULL THEN COALESCE(tc."venueChargeAmount", 0) + COALESCE(tc."venueFixedFee", 0) WHEN p."fundsFlow" = 'AVOQADO_PROCESSED' OR p."ecommerceMerchantId" IS NOT NULL THEN COALESCE(p."feeAmount", 0) ELSE 0 END)::numeric, 2)`
