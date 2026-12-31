@@ -130,6 +130,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
   /** Ajuste del founder (7-oct): `fueraDeTerminal` = «Incluir en la global las ventas cobradas fuera de la terminal» (apagado de fábrica). */
   const emisorDe = (invoiceCashSales = true, fueraDeTerminal = false) => ({
     id: fiscalEmisorId,
+    venueId,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal: fueraDeTerminal,
   })
