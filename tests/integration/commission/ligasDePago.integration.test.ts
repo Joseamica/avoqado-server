@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { finalizePaymentLinkCheckout } from '@/services/dashboard/paymentLink.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { createSalesGoal } from '@/services/dashboard/commission/sales-goal.service'
 import { enqueuePaymentCommissionInTx, enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import {
   asegurarBaseDePrueba,
@@ -42,7 +43,7 @@ afterEach(() => borrarMundoComisiones(m))
 afterAll(() => prisma.paymentProvider.deleteMany({ where: { code: PROVEEDOR } }))
 
 /** Una liga atribuida a estas personas, pagada por Stripe (webhook). Devuelve el cobro que creó. */
-async function ligaPagada(staffIds: string[], monto = 200) {
+async function ligaPagada(staffIds: string[], monto = 200, antesDePagar: () => Promise<void> = async () => {}) {
   const proveedor = await prisma.paymentProvider.upsert({
     where: { code: PROVEEDOR },
     create: { code: PROVEEDOR, name: 'Pago F3 (prueba)', type: 'PAYMENT_PROCESSOR' },
@@ -82,6 +83,7 @@ async function ligaPagada(staffIds: string[], monto = 200) {
       metadata: { tipAmount: 0 },
     },
   })
+  await antesDePagar()
   await finalizePaymentLinkCheckout({ stripeSessionId: sessionId, paymentIntentId: `pi_${m.key}` })
   return prisma.payment.findFirstOrThrow({ where: { venueId: m.venueId, processor: 'stripe' } })
 }
@@ -147,11 +149,156 @@ describe('A5 · la comisión de una liga de pago se congela con el cobro (spec �
     }
   })
 
+  it('dividida entre dos sin niveles: aunque la fila de una esté ocupada, las dos comisiones quedan en cola sin esperar', async () => {
+    const fila = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.bea }, select: { id: true } })
+    const barrera = await barreraDeFila('StaffVenue', fila.id)
+    try {
+      const pago = await ligaPagada([m.ana, m.bea])
+      const efectos = await prisma.paymentEffect.findMany({
+        where: { venueId: m.venueId, paymentId: pago.id, kind: 'COMMISSION' },
+        take: 10,
+      })
+      expect(efectos.map(e => e.lastError)).toEqual([null, null])
+    } finally {
+      await barrera.soltar()
+    }
+  })
+
   it('🔴 venta devuelta ANTES de que se materialice su comisión: el neto queda en $0', async () => {
     const pago = await ligaPagada([m.ana, m.bea])
     await issueRefund({ venueId: m.venueId, paymentId: pago.id, amount: 20_000, reason: 'RETURNED_GOODS', staffId: m.owner })
     await procesarEfectos(m)
     expect(await netoVivo({ venueId: m.venueId, orderId: pago.orderId! })).toBe('0.00')
+  })
+})
+
+describe('hz:db4e970e:D5 · la liga repartida paga a cada persona con SU nivel', () => {
+  const hoy = () => new Date()
+  /** La regla del mundo pasa a ser por niveles: base 1 %, Bronce 2 % y, desde $100 vendidos en el mes, Oro 4 %. */
+  const porNiveles = (extra: Prisma.CommissionConfigUpdateInput = {}) =>
+    prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: {
+        calcType: 'TIERED',
+        defaultRate: new Prisma.Decimal(0.01),
+        tiers: {
+          create: [
+            {
+              tierLevel: 1,
+              tierName: 'Bronce',
+              tierType: 'BY_AMOUNT',
+              tierPeriod: 'MONTHLY',
+              minThreshold: 0,
+              maxThreshold: 100,
+              rate: 0.02,
+            },
+            {
+              tierLevel: 2,
+              tierName: 'Oro',
+              tierType: 'BY_AMOUNT',
+              tierPeriod: 'MONTHLY',
+              minThreshold: 100,
+              maxThreshold: null,
+              rate: 0.04,
+            },
+          ],
+        },
+        ...extra,
+      },
+    })
+  /** Lo que la persona ya llevaba vendido este mes. */
+  const yaVendio = async (staffId: string, monto: number) => {
+    await planear(await cobro(m, await orden(m, { subtotal: monto }), monto, { createdAt: hoy(), staffId }))
+    await procesarEfectos(m)
+  }
+  const pagadoPor = async (paymentId: string) => {
+    await procesarEfectos(m)
+    const filas = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, paymentId }, take: 10 })
+    return Object.fromEntries(filas.map(f => [f.staffId, [Number(f.effectiveRate), f.netCommission.toFixed(2), f.tier, f.tierName]]))
+  }
+
+  it('🔴 Ana ya va en Oro y Bea en Bronce: a cada una se le paga la tasa de su nivel, no la base', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    expect(await pagadoPor(pago.id)).toEqual({ [m.ana]: [0.04, '4.00', 2, 'Oro'], [m.bea]: [0.02, '2.00', 1, 'Bronce'] })
+  })
+
+  it('su parte de la liga cuenta para su avance: con $100 de una liga de $200, las dos suben a Oro en la siguiente venta', async () => {
+    await porNiveles()
+    await ligaPagada([m.ana, m.bea])
+    // Sin procesar: lo que sigue en cola también cuenta, como en una venta de una sola persona.
+    const siguiente = await cobro(m, await orden(m, { subtotal: 100 }), 100, { createdAt: hoy(), staffId: m.bea })
+    await planear(siguiente)
+    expect((await pagadoPor(siguiente))[m.bea]).toEqual([0.04, '4.00', 2, 'Oro'])
+  })
+
+  it('🔴 «Meta como escalón»: quien ya pasó su meta del mes cobra la tasa alta y la otra la base', async () => {
+    await prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: { useGoalAsTier: true, goalBonusRate: new Prisma.Decimal(0.2) },
+    })
+    for (const staffId of [m.ana, m.bea]) await createSalesGoal(m.venueId, { staffId, goal: 100, period: 'MONTHLY', goalType: 'AMOUNT' })
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    expect(await pagadoPor(pago.id)).toEqual({
+      [m.ana]: [0.2, '20.00', 2, 'Meta superada'],
+      [m.bea]: [0.1, '10.00', 1, 'Base (bajo meta)'],
+    })
+  })
+
+  it('devuelta completa: a cada persona se le resta lo que cobró con su nivel y el neto queda en $0', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    await procesarEfectos(m)
+    await issueRefund({ venueId: m.venueId, paymentId: pago.id, amount: 20_000, reason: 'RETURNED_GOODS', staffId: m.owner })
+    await procesarEfectos(m)
+    const filas = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, orderId: pago.orderId! }, take: 10 })
+    expect(filas.map(f => f.netCommission.toFixed(2)).sort()).toEqual(['-2.00', '-4.00', '2.00', '4.00'])
+  })
+
+  it('🔴 la liga y una venta suya se pagan a la vez, justo al cruzar a Oro: una de las dos ya cuenta para la otra (Opus r1)', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 90)
+    const venta = await cobro(m, await orden(m, { subtotal: 50 }), 50, { createdAt: hoy(), staffId: m.ana })
+    const fila = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: m.venueId, staffId: m.ana }, select: { id: true } })
+    const barrera = await barreraDeFila('StaffVenue', fila.id)
+    try {
+      // La venta llega primero a la fila de Ana; la liga, un instante después.
+      let laVenta: Promise<void> | undefined
+      const laLiga = ligaPagada([m.ana, m.bea], 100, async () => {
+        laVenta = planear(venta)
+        await barrera.esperarA(1)
+      })
+      await barrera.esperarA(2)
+      await barrera.soltar()
+      await Promise.all([laLiga, laVenta])
+    } finally {
+      await barrera.soltar()
+    }
+    await procesarEfectos(m)
+    const deAna = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, staffId: m.ana }, take: 10 })
+    expect(deAna.map(f => f.tierName).sort()).toEqual(['Bronce', 'Bronce', 'Oro'])
+  })
+
+  it('la excepción de una persona sigue mandando sobre su nivel, y la otra cobra el suyo', async () => {
+    await porNiveles()
+    await prisma.commissionOverride.create({
+      data: {
+        configId: m.configId,
+        venueId: m.venueId,
+        staffId: m.ana,
+        customRate: 0.5,
+        effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+        createdById: m.owner,
+      },
+    })
+    const pagado = await pagadoPor((await ligaPagada([m.ana, m.bea])).id)
+    expect([pagado[m.ana].slice(0, 2), pagado[m.bea].slice(0, 2)]).toEqual([
+      [0.5, '50.00'],
+      [0.02, '2.00'],
+    ])
   })
 })
 
