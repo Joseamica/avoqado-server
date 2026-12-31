@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { finalizePaymentLinkCheckout } from '@/services/dashboard/paymentLink.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { createSalesGoal } from '@/services/dashboard/commission/sales-goal.service'
 import { enqueuePaymentCommissionInTx, enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import {
   asegurarBaseDePrueba,
@@ -152,6 +153,112 @@ describe('A5 · la comisión de una liga de pago se congela con el cobro (spec �
     await issueRefund({ venueId: m.venueId, paymentId: pago.id, amount: 20_000, reason: 'RETURNED_GOODS', staffId: m.owner })
     await procesarEfectos(m)
     expect(await netoVivo({ venueId: m.venueId, orderId: pago.orderId! })).toBe('0.00')
+  })
+})
+
+describe('hz:db4e970e:D5 · la liga repartida paga a cada persona con SU nivel', () => {
+  const hoy = () => new Date()
+  /** La regla del mundo pasa a ser por niveles: base 1 %, Bronce 2 % y, desde $100 vendidos en el mes, Oro 4 %. */
+  const porNiveles = (extra: Prisma.CommissionConfigUpdateInput = {}) =>
+    prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: {
+        calcType: 'TIERED',
+        defaultRate: new Prisma.Decimal(0.01),
+        tiers: {
+          create: [
+            {
+              tierLevel: 1,
+              tierName: 'Bronce',
+              tierType: 'BY_AMOUNT',
+              tierPeriod: 'MONTHLY',
+              minThreshold: 0,
+              maxThreshold: 100,
+              rate: 0.02,
+            },
+            {
+              tierLevel: 2,
+              tierName: 'Oro',
+              tierType: 'BY_AMOUNT',
+              tierPeriod: 'MONTHLY',
+              minThreshold: 100,
+              maxThreshold: null,
+              rate: 0.04,
+            },
+          ],
+        },
+        ...extra,
+      },
+    })
+  /** Lo que la persona ya llevaba vendido este mes. */
+  const yaVendio = async (staffId: string, monto: number) => {
+    await planear(await cobro(m, await orden(m, { subtotal: monto }), monto, { createdAt: hoy(), staffId }))
+    await procesarEfectos(m)
+  }
+  const pagadoPor = async (paymentId: string) => {
+    await procesarEfectos(m)
+    const filas = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, paymentId }, take: 10 })
+    return Object.fromEntries(filas.map(f => [f.staffId, [Number(f.effectiveRate), f.netCommission.toFixed(2), f.tier, f.tierName]]))
+  }
+
+  it('🔴 Ana ya va en Oro y Bea en Bronce: a cada una se le paga la tasa de su nivel, no la base', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    expect(await pagadoPor(pago.id)).toEqual({ [m.ana]: [0.04, '4.00', 2, 'Oro'], [m.bea]: [0.02, '2.00', 1, 'Bronce'] })
+  })
+
+  it('su parte de la liga cuenta para su avance: con $100 de una liga de $200, las dos suben a Oro en la siguiente venta', async () => {
+    await porNiveles()
+    await ligaPagada([m.ana, m.bea])
+    // Sin procesar: lo que sigue en cola también cuenta, como en una venta de una sola persona.
+    const siguiente = await cobro(m, await orden(m, { subtotal: 100 }), 100, { createdAt: hoy(), staffId: m.bea })
+    await planear(siguiente)
+    expect((await pagadoPor(siguiente))[m.bea]).toEqual([0.04, '4.00', 2, 'Oro'])
+  })
+
+  it('🔴 «Meta como escalón»: quien ya pasó su meta del mes cobra la tasa alta y la otra la base', async () => {
+    await prisma.commissionConfig.update({
+      where: { id: m.configId },
+      data: { useGoalAsTier: true, goalBonusRate: new Prisma.Decimal(0.2) },
+    })
+    for (const staffId of [m.ana, m.bea]) await createSalesGoal(m.venueId, { staffId, goal: 100, period: 'MONTHLY', goalType: 'AMOUNT' })
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    expect(await pagadoPor(pago.id)).toEqual({
+      [m.ana]: [0.2, '20.00', 2, 'Meta superada'],
+      [m.bea]: [0.1, '10.00', 1, 'Base (bajo meta)'],
+    })
+  })
+
+  it('devuelta completa: a cada persona se le resta lo que cobró con su nivel y el neto queda en $0', async () => {
+    await porNiveles()
+    await yaVendio(m.ana, 150)
+    const pago = await ligaPagada([m.ana, m.bea])
+    await procesarEfectos(m)
+    await issueRefund({ venueId: m.venueId, paymentId: pago.id, amount: 20_000, reason: 'RETURNED_GOODS', staffId: m.owner })
+    await procesarEfectos(m)
+    const filas = await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, orderId: pago.orderId! }, take: 10 })
+    expect(filas.map(f => f.netCommission.toFixed(2)).sort()).toEqual(['-2.00', '-4.00', '2.00', '4.00'])
+  })
+
+  it('la excepción de una persona sigue mandando sobre su nivel, y la otra cobra el suyo', async () => {
+    await porNiveles()
+    await prisma.commissionOverride.create({
+      data: {
+        configId: m.configId,
+        venueId: m.venueId,
+        staffId: m.ana,
+        customRate: 0.5,
+        effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+        createdById: m.owner,
+      },
+    })
+    const pagado = await pagadoPor((await ligaPagada([m.ana, m.bea])).id)
+    expect([pagado[m.ana].slice(0, 2), pagado[m.bea].slice(0, 2)]).toEqual([
+      [0.5, '50.00'],
+      [0.02, '2.00'],
+    ])
   })
 })
 

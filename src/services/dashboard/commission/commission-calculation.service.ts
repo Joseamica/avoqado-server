@@ -122,6 +122,26 @@ type LoadedPayment = {
 /** Un monto al centavo, ½↑ en decimal: lo que guarda una columna `Decimal(10,2)`. */
 const alCentavo = (n: number) => new Prisma.Decimal(n).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toNumber()
 
+/**
+ * El nivel en que va la persona, por lo que ELLA lleva vendido en el periodo de `at`; `null` si la regla no paga por niveles.
+ * Es el mismo para una venta suya y para su parte de una liga repartida: no depende del tamaño del cobro (hz:db4e970e:D5).
+ */
+async function nivelDeLaPersona(
+  config: CommissionConfigWithRelations,
+  staffId: string,
+  venueId: string,
+  at: Date,
+  db: Prisma.TransactionClient,
+): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
+  if (config.useGoalAsTier && config.goalBonusRate) {
+    const timezone = await getVenueTimezone(venueId, db)
+    const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, at, timezone)
+    const periodBase = (await committedAndPendingCommissionProgress(db, venueId, staffId, start, end)).amount
+    return resolveGoalBasedTier(staffId, venueId, config, periodBase, db)
+  }
+  return config.calcType === CommissionCalcType.TIERED ? getApplicableTierRate(config.id, staffId, venueId, db, at) : null
+}
+
 async function createCalcForConfig(
   payment: LoadedPayment,
   config: CommissionConfigWithRelations,
@@ -169,30 +189,8 @@ async function createCalcForConfig(
 
   // El periodo de los niveles y de la meta es el de la fecha con que ESTA comisión se guarda (hz:15ec4b14:D21).
   const calculatedAt = options.sink ? payment.createdAt : new Date()
-  let tierLevel: number | undefined
-  let tierName: string | undefined
-  let tierRate: number | null = null
-
-  if (config.useGoalAsTier && config.goalBonusRate) {
-    const timezone = await getVenueTimezone(payment.venueId, db)
-    const { start, end } = getPeriodDateRange(TierPeriod.MONTHLY, calculatedAt, timezone)
-    const periodBase = (await committedAndPendingCommissionProgress(db, payment.venueId, recipientStaffId, start, end)).amount
-    const goalTierInfo = await resolveGoalBasedTier(recipientStaffId, payment.venueId, config, periodBase, db)
-    if (goalTierInfo) {
-      tierLevel = goalTierInfo.tierLevel
-      tierName = goalTierInfo.tierName
-      tierRate = goalTierInfo.rate
-    }
-  } else if (config.calcType === CommissionCalcType.TIERED) {
-    const tierInfo = await getApplicableTierRate(config.id, recipientStaffId, payment.venueId, db, calculatedAt)
-    if (tierInfo) {
-      tierLevel = tierInfo.tierLevel
-      tierName = tierInfo.tierName
-      tierRate = tierInfo.rate
-    }
-  }
-
-  const effectiveRate = calculateFinalRate(config, override, staffInfo.role, tierRate)
+  const nivel = await nivelDeLaPersona(config, recipientStaffId, payment.venueId, calculatedAt, db)
+  const effectiveRate = calculateFinalRate(config, override, staffInfo.role, nivel?.rate ?? null)
 
   let grossCommission =
     config.calcType === CommissionCalcType.FIXED
@@ -230,8 +228,8 @@ async function createCalcForConfig(
     grossCommission,
     netCommission,
     calcType: config.calcType,
-    tier: tierLevel,
-    tierName,
+    tier: nivel?.tierLevel,
+    tierName: nivel?.tierName,
     attendancePenaltyRate,
     status: CommissionCalcStatus.CALCULATED,
     calculatedAt,
@@ -246,8 +244,8 @@ async function createCalcForConfig(
     effectiveRate,
     grossCommission,
     netCommission,
-    tierLevel,
-    tierName,
+    tierLevel: nivel?.tierLevel,
+    tierName: nivel?.tierName,
   }
 }
 
@@ -1341,10 +1339,9 @@ export async function getCommissionByPaymentId(paymentId: string, venueId: strin
  * Each row is computed independently:
  *   1. Validate the staff is still active in the venue.
  *   2. Apply any staff-level override (custom rate / exclusion).
- *   3. Use the staff's role-based rate from `config.roleRates` if set,
- *      otherwise the config defaultRate. (Tiered rates are intentionally
- *      NOT applied for splits — the per-staff base is artificially small,
- *      which would force everyone into the lowest tier.)
+ *   3. Use the rate of the tier the staff member is in (their own sales in
+ *      the period, not the size of this payment), then `config.roleRates`,
+ *      then the config defaultRate — same cascade as a single-staff payment.
  *   4. Apply min/max bounds AFTER splitting.
  *   5. Round to cents.
  *
@@ -1489,7 +1486,9 @@ export async function createSplitCommissionForPayment(
   const impuestos = enPartes(totalTaxAmount)
 
   // 1) Quién cobra y con qué tasa: las reglas de cada persona que deciden SI cobra.
-  const elegibles: Array<{ i: number; staffId: string; effectiveRate: number }> = []
+  // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal; el nivel es el del periodo de esa fecha.
+  const calculatedAt = options.sink ? payment.createdAt : new Date()
+  const elegibles: Array<{ i: number; staffId: string; nivel: Awaited<ReturnType<typeof nivelDeLaPersona>>; effectiveRate: number }> = []
   for (const [i, staffId] of orden.entries()) {
     // D-ELEGIDOS (fase 3): en un esquema de «sólo personas elegidas», quien no está en la lista no recibe su parte (como una
     // excepción que excluye: la parte de los demás no cambia).
@@ -1520,10 +1519,8 @@ export async function createSplitCommissionForPayment(
       continue
     }
 
-    // Splits intentionally skip TIERED rate calculation — see function-level
-    // docstring. Pass tierRate=null so the cascade falls back to override →
-    // role-based → default.
-    elegibles.push({ i, staffId, effectiveRate: calculateFinalRate(config, override, staffInfo.role, null) })
+    const nivel = await nivelDeLaPersona(config, staffId, payment.venueId, calculatedAt, db)
+    elegibles.push({ i, staffId, nivel, effectiveRate: calculateFinalRate(config, override, staffInfo.role, nivel?.rate ?? null) })
   }
 
   // 2) 🔴 MONEY (Codex plan r1-4): la comisión de cada una sobre SU parte, con los centavos repartidos sobre el total exacto:
@@ -1565,9 +1562,10 @@ export async function createSplitCommissionForPayment(
       grossCommission,
       netCommission,
       calcType: config.calcType,
+      tier: e.nivel?.tierLevel,
+      tierName: e.nivel?.tierName,
       status: CommissionCalcStatus.CALCULATED,
-      // Congelada como efecto (A5) la fila lleva la fecha del cobro, como la de la terminal.
-      calculatedAt: options.sink ? payment.createdAt : new Date(),
+      calculatedAt,
     }
     const calc = options.sink ? await options.sink(data) : await db.commissionCalculation.create({ data })
 
@@ -1581,6 +1579,8 @@ export async function createSplitCommissionForPayment(
       effectiveRate: e.effectiveRate,
       grossCommission,
       netCommission,
+      tierLevel: e.nivel?.tierLevel,
+      tierName: e.nivel?.tierName,
     })
   }
 
