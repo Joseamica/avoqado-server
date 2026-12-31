@@ -1733,6 +1733,16 @@ const yaNoSeReintenta = (
   period: ClosedPeriod,
   fila: { enviadoAt?: Date | null; falloDefinitivo?: boolean | null },
 ): boolean => cerroAntesDePrenderla(emisor, period) && (!fila.enviadoAt || fila.falloDefinitivo === true)
+/**
+ * La semana en curso empezó en un mes que ya había terminado cuando estas ventas entraron a la global: el contador casi siempre factura por mes
+ * y pudo ya declarar esos días. El panel lo advierte mientras corre la semana, venga de la puerta que venga (Codex código r2 #2). La bimestral
+ * también cruza de mes, pero ese régimen declara por bimestre.
+ */
+const empezoEnMesCerrado = (emisor: Pick<GlobalEmisor, 'globalDesde' | 'globalPeriodicity' | 'zona'>, enCurso: ClosedPeriod): boolean => {
+  const mes = (d: Date) => aaaammddEn(d, zonaValida(emisor.zona)).slice(0, 6)
+  const desde = emisor.globalDesde
+  return emisor.globalPeriodicity === 'SEMANAL' && !!desde && desde >= enCurso.periodStart && mes(desde) !== mes(enCurso.periodStart)
+}
 const YA_NO_SE_REINTENTA = 'Ya no se reintenta sola, porque después cambiaste qué ventas entran a tu factura global.'
 /** Lo que falta por corregir (si se sabe) y, detrás, que ya no sale sola. Un aviso «lo reintentaremos» de antes ya no es cierto: no se repite. */
 const conAvisoDeQueNoSale = (lastError: string | null | undefined, queHacer: string): string =>
@@ -1753,7 +1763,7 @@ export async function periodosDeLaGlobal(
   /** Ola final de C1: `estaApagadaLaGlobal` (aditivo; el dashboard muestra «apagada» en vez de periodos con «Emitir»). */
   globalApagada: boolean
   /** hz:9d7aece9:D3 (aditivo): el periodo que está corriendo, para decir con fechas cuál es la primera global que sale sola. */
-  enCurso: Pick<PeriodoDeLaGlobal, 'desde' | 'hasta' | 'meses' | 'anio'> | null
+  enCurso: (Pick<PeriodoDeLaGlobal, 'desde' | 'hasta' | 'meses' | 'anio'> & { empezoEnMesCerrado?: true }) | null
 }> {
   const deps = { ...defaultDeps, ...overrides }
   const emisor = await deps.loadEmisor(p.emisorId)
@@ -1880,7 +1890,10 @@ export async function periodosDeLaGlobal(
   const corriendo = periodoQueEmpiezaEn(emisor.globalPeriodicity, ultimoCierre, cuandoYaCerro, emisor.zona)
   return {
     periodos,
-    enCurso: corriendo && periodoVisible(corriendo),
+    enCurso: corriendo && {
+      ...periodoVisible(corriendo),
+      ...(!globalApagada && empezoEnMesCerrado(emisor, corriendo) ? { empezoEnMesCerrado: true as const } : {}),
+    },
     otrasPeriodicidades: { globales, completo: validas.length <= MAX_OTRAS_PERIODICIDADES && agotada },
     globalApagada,
   }

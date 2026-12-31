@@ -1810,6 +1810,26 @@ describe('hz:9d7aece9:D3 — el interruptor del negocio enciende la global, y la
     // El que está corriendo: del 1 de octubre al 1 de noviembre, hora de México.
     expect(enCurso).toMatchObject({ desde: sep.periodEnd.toISOString(), hasta: '2026-11-01T06:00:00.000Z', meses: '10', anio: 2026 })
   })
+  // Semana del lunes 28-sep al domingo 4-oct, hora de México; hoy es jueves 1-oct.
+  it.each([
+    ['🔴 prendida el 1-oct: el 28, 29 y 30 de septiembre pudieron ir en la del contador', { globalDesde: '2026-10-01T16:00:00Z' }, true],
+    ['control — prendida el 29-sep, con septiembre todavía corriendo', { globalDesde: '2026-09-29T16:00:00Z' }, undefined],
+    ['control — prendida desde antes de esa semana', { globalDesde: '2026-09-20T16:00:00Z' }, undefined],
+    ['control — apagada', { globalDesde: '2026-10-01T16:00:00Z', globalDelNegocio: false }, undefined],
+    [
+      'control — bimestral: ese régimen declara por bimestre',
+      { globalDesde: '2026-10-01T16:00:00Z', globalPeriodicity: 'BIMESTRAL' },
+      undefined,
+    ],
+  ])('semana que cruza de mes · %s', async (_n, { globalDesde, ...o }, avisa) => {
+    const d = deps({
+      loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalPeriodicity: 'SEMANAL', ...o, globalDesde: new Date(globalDesde) }),
+      findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+      comercioEnLaGlobal: jest.fn().mockResolvedValue(false),
+    })
+    const { enCurso } = await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: new Date('2026-10-01T18:00:00Z') }, d)
+    expect(enCurso?.empezoEnMesCerrado).toBe(avisa)
+  })
   it('🔴 un aviso «lo reintentaremos» de ANTES ya no es cierto; el de un intento a mano posterior sí se dice', async () => {
     const con = async (createdAt: Date) => {
       const d = deps({

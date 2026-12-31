@@ -332,6 +332,14 @@ describe('cfdi_status — autofactura del ticket: el interruptor del negocio', (
     ],
     ['🔴 con varios RFC la del negocio no aplica', { globalDelNegocio: true }, 2, false, [false, false], /Apagada/],
     ['🔴 prendida sin sello', { globalDelNegocio: true, csdStatus: 'NONE' }, 1, false, [true, true], /no se emite hasta subirlo/],
+    [
+      '🔴 prendida con el sello «activo» pero vencido',
+      { globalDelNegocio: true, csdExpiresAt: new Date(Date.now() - 60_000) },
+      1,
+      false,
+      [true, true],
+      /no se emite hasta subirlo/,
+    ],
   ])('facturaGlobal · %s', async (_n, o, cuantosRfc, comercioEnLaGlobal, [laEmiteAvoqado, entranLasTerminalesNuevas], texto) => {
     rfcs([fila(o)])
     conteoMock().mockResolvedValue([{ venueId: 'v1', _count: { _all: cuantosRfc } }])

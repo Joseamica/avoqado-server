@@ -454,8 +454,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             entranLasTerminalesNuevas: entranLasNuevas,
             texto: !laEmiteAvoqado
               ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
-              : e.csdStatus !== 'ACTIVE'
-                ? 'Prendida, pero el sello digital (CSD) del RFC no está activo: no se emite hasta subirlo.'
+              : e.csdStatus !== 'ACTIVE' || (e.csdExpiresAt && e.csdExpiresAt <= ahora)
+                ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: no se emite hasta subirlo.'
                 : entranLasNuevas
                   ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
                   : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.',
