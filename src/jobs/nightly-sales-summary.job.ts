@@ -19,8 +19,9 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlCargosDeLaCuenta, sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
+import { sqlDevueltoDeLoCobradoDeMas } from '../services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
@@ -547,9 +548,27 @@ export async function getCategoryBreakdown(
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
   const categories = await repartirPorCategoria(prisma, {
     nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled, which is when the order went down.
+    // `removedAt` alone comes earlier, and stays if the adjustment waits for a person: the order still charges the line and its money
+    // would land on the other categories. NO_DELTA is also a removal that never happened (the app closed the order with the product
+    // inside): the reconciliation leaves those ids in its ActivityLog row.
+    renglones: Prisma.sql`(oi."removedAt" IS NULL OR NOT EXISTS (
+      SELECT 1 FROM "DeliveryLineAction" a
+      WHERE a."orderId" = oi."orderId" AND a."orderItemId" = oi.id AND (a.settlement = 'REFUNDED' OR (
+        a.settlement = 'NO_DELTA' AND NOT EXISTS (
+          SELECT 1 FROM "ActivityLog" l
+          WHERE l.entity = 'Order' AND l."entityId" = a."orderId" AND l.action = 'DELIVERY_LINE_ACTIONS_CLOSED_BY_PROVIDER'
+            AND l.data->'sinDelta' @> to_jsonb(a.id)
+        )
+      ))
+    ))`,
+    // The app can swap the product for one we have no line for. The order then says more than the lines that stayed: that part is nobody's
+    // category here, and the breakdown shows it as «Ventas sin producto».
+    vendido: Prisma.sql`cu.vendido`,
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
+        CASE WHEN EXISTS (SELECT 1 FROM "OrderItem" r WHERE r."orderId" = o.id AND r."removedAt" IS NOT NULL) THEN o.subtotal ELSE 0 END AS vendido,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
@@ -667,7 +686,8 @@ export async function getOrderSourcesBreakdown(
       -- added outside the clamp like computeStoredOrderTotal does.
       + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))}
       -- D2 (21-nov-2026): the service charge is a sale in the headline too (taxable, it adds to the account total).
-      + o."serviceChargeAmount"), 0) as net_sales
+      -- hz:0a8a6dbd:D1: and so are the store's own charges on a delivery-app order (bag, delivery).
+      + ${Prisma.raw(sqlCargosDeLaCuenta('o'))}), 0) as net_sales
     FROM "Order" o
     WHERE o."venueId" = ${venueId}
       AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D93: la hora real, la misma del resumen de arriba
@@ -691,7 +711,8 @@ export async function getOrderSourcesBreakdown(
       COALESCE(o.source::text, 'TPV') as source,
       -- Refund rows are negative; −SUM keeps Σ groups = |Σ all| like the summary.
       -- D6 (Codex r1 #2): minus what only returned a down payment, owed again (reopenedAmount), like the headline.
-      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0)), 0) as refunds
+      -- hz:89d0c1e8:D2: and minus what only returned money charged twice, like the headline.
+      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0) + ${Prisma.raw(sqlDevueltoDeLoCobradoDeMas('p'))}), 0) as refunds
     FROM "Payment" p
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}

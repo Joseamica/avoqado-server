@@ -31,6 +31,7 @@ const t = (hhmm: string, dia = 3) => new Date(`2026-11-0${dia}T${hhmm}:00-06:00`
 type Fila = Record<string, any>
 let entradas: Fila[]
 let descansos: Fila[]
+let toques: Fila[]
 let consecutivo: number
 /** Se corre antes del primer `updateMany` de la entrada: simula a otro escritor (el cierre automático) en medio. */
 let antesDeActualizar: (() => void) | null
@@ -45,12 +46,13 @@ const igual = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Dat
 const OPERADORES: Record<string, (valor: any, x: any) => boolean> = {
   in: (valor, x) => x.includes(valor),
   gt: (valor, x) => valor != null && valor > x,
+  gte: (valor, x) => valor != null && valor >= x,
   lt: (valor, x) => valor != null && valor < x,
   lte: (valor, x) => valor != null && valor <= x,
   not: (valor, x) => !igual(valor, x),
 }
 /**
- * El `where` de Prisma que usa el servicio: igualdad, `in`/`gt`/`lt`/`lte`/`not`, llaves compuestas (`staffId_llaveEntrada`),
+ * El `where` de Prisma que usa el servicio: igualdad, `in`/`gt`/`gte`/`lt`/`lte`/`not`, llaves compuestas (`staffId_llaveEntrada`),
  * `OR`, `NOT` y el filtro por los ajustes de la sucursal (`venue: { settings: … }`, contra [ajustes]).
  */
 function coincide(f: Fila, where: Fila): boolean {
@@ -106,12 +108,17 @@ function armarBase() {
           autoClockOut: false,
           notes: null,
           totalHours: null,
+          agregadaAMano: false,
+          editedBy: null,
+          limiteOlvidada: null,
           validationStatus: 'PENDING',
           ...data,
         }
         entradas.push(fila)
         return { ...fila }
       }),
+      findUniqueOrThrow: jest.fn(async ({ where }) => (await tiempo(), { ...entradas.find(f => f.id === where.id)! })),
+      update: jest.fn(async ({ where, data }) => (await tiempo(), Object.assign(entradas.find(f => f.id === where.id)!, data))),
       updateMany: jest.fn(async ({ where, data }) => {
         await tiempo()
         if (antesDeActualizar) {
@@ -133,7 +140,12 @@ function armarBase() {
     },
     // El asiento de la salida tardía va dentro de la transacción de la nota (hz:0433f0cb:D4).
     activityLog: { create: jest.fn(async ({ data }) => ({ id: `al-${++consecutivo}`, ...data })) },
+    toqueDeDescanso: {
+      findMany: jest.fn(async ({ where }) => (await tiempo(), toques.filter(x => coincide(x, where)).map(x => ({ ...x })))),
+      createMany: jest.fn(async ({ data }) => (await tiempo(), toques.push(...data))),
+    },
     timeEntryBreak: {
+      findMany: jest.fn(async ({ where }) => (await tiempo(), descansos.filter(d => coincide(d, where)).map(d => ({ ...d })))),
       updateMany: jest.fn(async ({ where, data }) => {
         await tiempo()
         const cuales = descansos.filter(d => coincide(d, where))
@@ -185,6 +197,9 @@ const entrada = (extra: Fila = {}) => {
     totalHours: null,
     llaveEntrada: null,
     llaveSalida: null,
+    agregadaAMano: false,
+    editedBy: null,
+    limiteOlvidada: null,
     validationStatus: 'PENDING',
     validatedBy: null,
     validatedAt: null,
@@ -195,7 +210,10 @@ const entrada = (extra: Fila = {}) => {
   return fila
 }
 const descanso = (timeEntryId: string, startTime: Date, endTime: Date | null) => {
-  const b = { id: `br-${++consecutivo}`, timeEntryId, startTime, endTime }
+  const b: Fila = {
+    ...{ id: `br-${++consecutivo}`, timeEntryId, startTime, endTime, llaveInicio: null, llaveFin: null },
+    ...{ horaDelAparato: false, corregidoAt: null, createdAt: startTime, updatedAt: startTime },
+  }
   descansos.push(b)
   return b
 }
@@ -204,6 +222,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   entradas = []
   descansos = []
+  toques = []
   consecutivo = 0
   antesDeActualizar = null
   cola = Promise.resolve()
@@ -661,15 +680,17 @@ describe('registrarSalidaDeCampo', () => {
     expect(r.totalHours).toBe(8)
   })
 
-  it('las horas nunca salen negativas (descansos encimados)', async () => {
+  it('dos descansos encimados se descuentan una vez: las horas nunca salen negativas', async () => {
     const e = entrada()
-    descanso(e.id, t('10:00'), t('16:00'))
-    descanso(e.id, t('10:30'), t('16:30'))
+    // Sólo el gerente podría dejarlos así: entre los que marcó ella, cada inicio acaba donde empieza el siguiente.
+    descanso(e.id, t('10:00'), t('16:00')).corregidoAt = t('16:50')
+    descanso(e.id, t('10:30'), t('16:30')).corregidoAt = t('16:50')
 
     const r = await registrarSalidaDeCampo(q, { llave: LLAVE, timeEntryId: e.id, ocurrioAt: t('17:00').toISOString() }, t('17:00'))
 
-    expect(r.totalHours).toBe(0)
-    expect(entradas[0].totalHours).toBe(0)
+    // Ocho horas menos lo que abarcan los dos, de 10:00 a 16:30.
+    expect(r.totalHours).toBe(1.5)
+    expect(entradas[0].totalHours).toBe(1.5)
   })
 
   it('una entrada vieja abierta ya no se estira a 999.99 h: se cierra como salida olvidada y la salida de hoy se anota (D3)', async () => {

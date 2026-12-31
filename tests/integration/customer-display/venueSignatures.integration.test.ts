@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getDeviceReceiptPayload } from '@/services/dashboard/receiptLayout/devicePayload.service'
 import { ORDEN_DE_EMISORES, readVenueSignatures, venueSignaturesSql } from '@/services/customer-display/venueSignatures'
+import { updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { retener } from './barrera'
 
 /**
@@ -117,6 +118,23 @@ describe('readVenueSignatures', () => {
     const antes = await firma()
     await prisma.venueSettings.update({ where: { venueId }, data: { promotionsPanelCustomer: 'HIDDEN' } })
     expect((await firma()).settingsAt).not.toBe(antes.settingsAt)
+  })
+
+  it('«Calendario en la caja» sólo mueve la firma cuando alguien lo decide: tener ajustes de reservas sin decidirlo da la de siempre', async () => {
+    const antes = await firma()
+    await prisma.reservationSettings.create({ data: { venueId } })
+    expect(await firma()).toEqual(antes)
+    const vistas: Array<string | undefined> = []
+    for (const calendarInPos of [false, true, false]) {
+      await updateReservationSettings(venueId, { calendarInPos })
+      const despues = await firma()
+      expect({ ...despues, calendarAt: undefined }).toEqual({ ...antes, calendarAt: undefined })
+      vistas.push(despues?.calendarAt)
+    }
+    // Los dos «apagado» no son el mismo: una caja que leyó en medio se quedaba con el Calendario prendido (Codex código r1 #2).
+    expect(new Set(vistas).size).toBe(3)
+    expect(vistas).not.toContain(undefined)
+    await prisma.reservationSettings.delete({ where: { venueId } })
   })
 
   it('el ticket: la revisión cambia la firma, y restablecerlo (fila nueva, revisión 1 otra vez) también', async () => {

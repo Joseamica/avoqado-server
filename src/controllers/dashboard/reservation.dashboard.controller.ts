@@ -22,6 +22,7 @@ import {
   deriveCheckInSource,
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
+import { calendarioEnLaCaja } from '../../services/reservation/calendarioEnLaCaja'
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
@@ -799,6 +800,8 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const specialDates = fechasDe(settings.operatingHours)
     // hz:15ec4b14:D14: para que Ajustes diga cuáles faltan antes de que el guardado los rechace.
     const servicesWithoutStaff = await serviciosSinNadie(prisma, venueId)
+    // hz:d3f49dab:D1: lo que hoy ven las cajas, lo haya decidido alguien o no.
+    const calendarInPos = (await calendarioEnLaCaja(venueId)) ?? false
     res.json({
       ...settings,
       operatingHours,
@@ -806,6 +809,7 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
       canChargeOnline,
       depositRequestsOffered,
       servicesWithoutStaff,
+      calendarInPos,
       ...(mesasEnLinea ? { mesasEnLinea } : {}),
     })
   } catch (error) {

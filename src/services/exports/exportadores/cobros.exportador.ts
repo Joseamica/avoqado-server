@@ -70,7 +70,12 @@ export const COBROS_COLUMNAS: ExportColumnDef<FilaCobro>[] = [
   { id: 'amount', label: 'Subtotal', value: r => Number(r.amount) || 0 },
   { id: 'tipAmount', label: 'Propina', value: r => Number(r.tipAmount) || 0 },
   { id: 'totalAmount', label: 'Total', value: r => new Prisma.Decimal(r.amount ?? 0).plus(r.tipAmount ?? 0).toNumber() },
-  { id: 'status', label: 'Estatus', value: r => (pestanaDeLaFila(r) === 'refunded' ? 'Reembolsado' : NOMBRE_DEL_ESTATUS[r.status]) },
+  // Un reembolso dice «Reembolsado» sólo si se completó: uno que falló o sigue en proceso no devolvió nada (hz:2949dded:D4).
+  {
+    id: 'status',
+    label: 'Estatus',
+    value: r => (r.status === 'COMPLETED' && pestanaDeLaFila(r) === 'refunded' ? 'Reembolsado' : NOMBRE_DEL_ESTATUS[r.status]),
+  },
 ]
 
 /** Sin `columns`, el GET viejo sigue dando sus 13 columnas de siempre: «Aparato» (30-nov) sólo sale si se pide. */

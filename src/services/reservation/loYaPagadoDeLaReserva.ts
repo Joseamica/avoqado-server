@@ -22,9 +22,73 @@
  */
 import { Prisma } from '@prisma/client'
 import { clasesDe, OTRAS_IDS } from '@/services/credits/coberturaDelSaldo'
-import { reservaDeSuMarca } from './reservationPrepaymentPredicates'
+import { MARCA_DE_RESERVA, reservaDeSuMarca } from './reservationPrepaymentPredicates'
 
 export const NOTA_PAGADA_CON_PAQUETE = 'Pagada con paquete'
+
+/**
+ * hz:15ec4b14:D22 · La cuenta de una cita que su paquete pagó completa y a la que nadie le agregó nada. Sigue abierta en $0 a propósito
+ * (arriba), pero no le falta nada: la caja no la enseña entre las «Abiertas», no frena el «Cierre del día» y nadie la tiene que cerrar a mano,
+ * igual que «Cuentas por cobrar» de la terminal. Con un producto agregado (se reconoce por su marca: la nota también la escribe quien
+ * atiende), un extra (también gratis), un servicio que descuenta inventario (sale de las existencias al cerrarla), un pago o una mesa que
+ * liberar, es una cuenta como cualquier otra. 🔴 Su gemela en SQL es [SQL_NO_ES_CITA_YA_PAGADA]: se cambian juntas y una prueba las compara.
+ */
+export const ES_CITA_YA_PAGADA = {
+  AND: [
+    { reservationId: { not: null }, tableId: null, status: 'PENDING', paymentStatus: 'PENDING', total: 0 },
+    { payments: { none: {} } },
+    { items: { some: { removedAt: null } } },
+    {
+      items: {
+        none: {
+          removedAt: null,
+          OR: [
+            { notes: null },
+            { notes: { not: NOTA_PAGADA_CON_PAQUETE } },
+            { externalId: null },
+            { externalId: { not: { startsWith: MARCA_DE_RESERVA } } },
+            { product: { trackInventory: true } },
+            { modifiers: { some: {} } },
+          ],
+        },
+      },
+    },
+  ],
+} satisfies Prisma.OrderWhereInput
+
+/** Lo contrario. Trae la llave `NOT`: con otro `NOT` al lado, va dentro de `AND`. */
+export const NO_ES_CITA_YA_PAGADA = { NOT: ES_CITA_YA_PAGADA } satisfies Prisma.OrderWhereInput
+
+/** De estas cuentas, las de una cita ya pagada con su paquete. No consulta si ninguna puede serlo. */
+export async function citasYaPagadas(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  cuentas: { id: string; reservationId?: string | null; total: Prisma.Decimal | number }[],
+): Promise<Set<string>> {
+  const ids = cuentas.filter(c => c.reservationId && Number(c.total) === 0).map(c => c.id)
+  if (ids.length === 0) return new Set()
+  const pagadas = await db.order.findMany({
+    where: { id: { in: ids }, venueId, ...ES_CITA_YA_PAGADA },
+    select: { id: true },
+    take: ids.length,
+  })
+  return new Set(pagadas.map(o => o.id))
+}
+
+/** ¿La cuenta que se abrió al llegar a esta cita ya la pagó su paquete? */
+export const laPagoSuPaquete = async (db: Prisma.TransactionClient, venueId: string, reservationId: string): Promise<boolean> =>
+  (await db.order.count({ where: { venueId, reservationId, ...ES_CITA_YA_PAGADA } })) > 0
+
+/** [NO_ES_CITA_YA_PAGADA] para una consulta con el alias `o` sobre "Order": la baja de la clienta y los casos de dinero. */
+export const SQL_NO_ES_CITA_YA_PAGADA = Prisma.sql`NOT (
+  o."reservationId" IS NOT NULL AND o."tableId" IS NULL AND o."status" = 'PENDING' AND o."paymentStatus" = 'PENDING' AND o."total" = 0
+  AND NOT EXISTS (SELECT 1 FROM "Payment" pg WHERE pg."orderId" = o.id)
+  AND EXISTS (SELECT 1 FROM "OrderItem" oi WHERE oi."orderId" = o.id AND oi."removedAt" IS NULL)
+  AND NOT EXISTS (
+    SELECT 1 FROM "OrderItem" oi LEFT JOIN "Product" pr ON pr.id = oi."productId"
+    WHERE oi."orderId" = o.id AND oi."removedAt" IS NULL
+      AND (oi."notes" IS DISTINCT FROM ${NOTA_PAGADA_CON_PAQUETE} OR oi."externalId" IS NULL OR NOT starts_with(oi."externalId", ${MARCA_DE_RESERVA})
+        OR pr."trackInventory" OR EXISTS (SELECT 1 FROM "OrderItemModifier" oim WHERE oim."orderItemId" = oi.id))))`
 
 /** Una reserva tiene pocos movimientos (uno por servicio y lugar, más su devolución); el tope sólo cuida la consulta. */
 const TOPE_DE_MOVIMIENTOS = 200

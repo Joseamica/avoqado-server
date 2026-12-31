@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Si puedes ver el pago, puedes mandar su ticket: basta el permiso «Ver pagos y transacciones». No necesitas poder reembolsar.
+Si puedes ver un pago que sí se completó, puedes mandar su ticket: basta el permiso «Ver pagos y transacciones». No necesitas poder reembolsar.
 
 ## Pasos
 
@@ -29,6 +29,7 @@ Si puedes ver el pago, puedes mandar su ticket: basta el permiso «Ver pagos y t
 
 ## Problemas frecuentes
 
+- Si *Enviar ticket digital* sale apagado y arriba dice «Cobro fallido de…» o «Reembolso fallido de…», no se completó: no hay ticket que mandar y no cuenta en tus ventas.
 - *Enviar* se prende hasta que escribes un correo.
 - Si el correo está incompleto, al tocar *Enviar* sale «Escribe un correo válido» junto al campo y no se manda nada. Corrígelo y toca *Enviar* otra vez.
 - «Ticket enviado» quiere decir que el correo ya salió. Si el cliente no lo recibe, revisa con él que el correo esté bien escrito y mándalo otra vez.

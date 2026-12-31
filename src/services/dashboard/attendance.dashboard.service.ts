@@ -348,6 +348,15 @@ export interface AttendanceWorkedTotals {
   breakMinutes: number
 }
 
+/** Los descansos de una checada, sólo lo que cae dentro de ella: lo que se pasa no es de la siguiente, y uno en cero no cambió ningún minuto. */
+function descansosDentro(e: { clockInTime: Date; clockOutTime: Date | null; breaks: DescansoDelDia[] }): DescansoDelDia[] {
+  return (e.breaks ?? []).flatMap(b => {
+    const startTime = b.startTime < e.clockInTime ? e.clockInTime : b.startTime
+    const endTime = b.endTime && e.clockOutTime && b.endTime > e.clockOutTime ? e.clockOutTime : b.endTime
+    return endTime && endTime <= startTime ? [] : [{ startTime, endTime }]
+  })
+}
+
 export async function buildAttendanceGrid(
   venueId: string,
   startDate: string,
@@ -475,7 +484,7 @@ export async function buildAttendanceGrid(
       clockOutTime: entry.clockOutTime,
       totalHours: Number(entry.totalHours ?? 0),
       breakMinutes: entry.breakMinutes ?? 0,
-      breaks: entry.breaks ?? [],
+      breaks: descansosDentro(entry),
       localDate,
       localTime: local.toFormat('HH:mm'),
     })

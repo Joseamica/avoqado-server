@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 2526d01edb9fa6939f6c91cbed80a907f3d6a835
+sourceRef: 90510562962c883f994c07f13b4536f281499e29
 deviceTested: 2026-12-28
 keywords:
   - cancelar cita
@@ -52,7 +52,7 @@ keywords:
 
 ## Antes de empezar
 
-*Calendario* sólo sale cuando en esta computadora se activaron las reservas (en *Más*, *Reservaciones* y luego *Activar reservas*) y el plan las incluye.
+*Calendario* sólo sale si el plan incluye las reservas y están activadas: en *Más*, *Reservaciones*, toca *Activar reservas*. Desde la versión 2.25.88 basta activarlas una vez para todas las cajas de la sucursal; antes, en cada una.
 
 ## Pasos
 

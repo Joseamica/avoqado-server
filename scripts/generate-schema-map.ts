@@ -222,6 +222,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   CodigoDeCelular: 'Staff, Auth, Permissions & Time',
   EnvioRetenidoDeCampo: 'Staff, Auth, Permissions & Time',
   TimeEntryBreak: 'Staff, Auth, Permissions & Time',
+  ToqueDeDescanso: 'Staff, Auth, Permissions & Time',
   PromoterLocationPing: 'Staff, Auth, Permissions & Time',
 
   // 4. Onboarding & Training

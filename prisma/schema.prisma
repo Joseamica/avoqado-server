@@ -457,6 +457,7 @@ model Venue {
   floorPlanPublications FloorPlanPublication[]
   shifts                Shift[]
   timeEntries           TimeEntry[]
+  toquesDeDescanso      ToqueDeDescanso[]
   overtimeApprovals     OvertimeApproval[]
   promoterLocationPings PromoterLocationPing[]
   orders                Order[]
@@ -1603,6 +1604,7 @@ model Staff {
 
   // Time tracking
   timeEntries            TimeEntry[]
+  toquesDeDescanso       ToqueDeDescanso[]
   overtimeApprovalsGiven OvertimeApproval[] @relation("OvertimeApprovedBy")
 
   // Field-promoter geolocation ("cambaceo" tracking)
@@ -4809,6 +4811,40 @@ model TimeEntryBreak {
 
   @@index([timeEntryId])
   @@map("time_entry_breaks")
+}
+
+enum TipoDeToqueDeDescanso {
+  INICIO
+  REGRESO
+  GERENTE // el hecho de una corrección, con la hora que tenía el renglón o la que le puso
+}
+
+/// Lo que se marcó en el reloj checador sobre los descansos, tal cual (hz:47a60776:D7). Aquí no se borra ni se mueve nada: los renglones de
+/// `time_entry_breaks` que no tocó el gerente se calculan de esto, y por eso da lo mismo en qué orden suban dos aparatos. Un toque puede llegar
+/// antes que su entrada. Quién lo escribe y la cuenta: `src/services/shared/toquesDeDescanso.ts`.
+model ToqueDeDescanso {
+  id      String @id @default(cuid())
+  /// La del toque en el aparato (UUID): la misma dos veces es el mismo toque.
+  llave   String @unique
+  staffId String
+  staff   Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  tipo           TipoDeToqueDeDescanso
+  hora           DateTime
+  /// Su hora la dijo el reloj del aparato, que se pudo mover.
+  horaDelAparato Boolean               @default(false)
+  /// En un regreso, la llave del inicio que dice terminar.
+  nombra         String?
+  /// `false` = un inicio que ya no puede quitar horas: el gerente corrigió ese turno viéndolo en cero, o lo recortó un SERVIDOR anterior.
+  cuenta         Boolean               @default(true)
+
+  createdAt DateTime @default(now())
+
+  @@index([staffId, venueId, hora])
+  @@index([venueId])
+  @@map("toques_de_descanso")
 }
 
 /// Periodic geolocation pings for field promoters selling without a fixed store
@@ -17022,6 +17058,10 @@ model ReservationSettings {
   waitlistMaxSize      Int     @default(50)
   waitlistPriorityMode String  @default("fifo") // fifo | party_size | broadcast
   waitlistNotifyWindow Int     @default(30) // minutes
+
+  /// ¿Sale el Calendario en las cajas de esta sucursal? (hz:d3f49dab:D1). `null` = nadie decidió: lo deduce `calendarioEnLaCaja`.
+  /// Lo escriben «Activar reservas» de la caja y DASHBOARD › Reservaciones › Ajustes.
+  calendarInPos Boolean?
 
   // Public booking
   publicBookingEnabled              Boolean     @default(false)

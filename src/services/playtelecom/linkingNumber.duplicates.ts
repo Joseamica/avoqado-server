@@ -11,9 +11,11 @@ import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 // El número PORTADO puede repetirse (pedido del back-office, 26-nov: el mismo cliente puede portar su número en
 // dos ventas): nunca se marca repetido ni se busca; sólo cuenta cuando otra venta lo trae como vinculación.
 
-export type NumberMatch =
+/** `iccid` = la SIM con la que choca (la primera de la venta), para rastrearla; null si esa venta no tiene SIM. */
+export type NumberMatch = { iccid: string | null } & (
   | { kind: 'SALE'; verificationId: string; status: SaleVerificationStatus; date: Date; staffName: string; venueName: string }
   | { kind: 'HISTORICAL'; date: Date | null }
+)
 /** `total` = todas las otras llaves con el número; `matches` = las 3 más recientes. */
 export interface NumberMatchSummary {
   total: number
@@ -43,6 +45,7 @@ type MatchRow = {
   first_name: string | null
   last_name: string | null
   venue_name: string | null
+  iccid: string | null
 }
 
 const SHOWN = 3
@@ -65,21 +68,23 @@ export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]
     prisma.$queryRaw<MatchRow[]>(Prisma.sql`
       WITH cand AS (
         SELECT sv."linkingNumber" AS n, 'sv:' || sv.id AS k, p."createdAt" AS d, sv.id AS sv_id, sv.status,
-               st."firstName" AS first_name, st."lastName" AS last_name, v.name AS venue_name
+               st."firstName" AS first_name, st."lastName" AS last_name, v.name AS venue_name,
+               sv."serialNumbers"[1] AS iccid
         FROM "SaleVerification" sv
         JOIN "Venue" v ON v.id = sv."venueId"
         JOIN "Payment" p ON p.id = sv."paymentId"
         JOIN "Staff" st ON st.id = sv."staffId"
         WHERE v."organizationId" = ${orgId} AND sv."linkingNumber" = ANY(${nums}::text[])
         UNION
-        SELECT sv."portedNumber", 'sv:' || sv.id, p."createdAt", sv.id, sv.status, st."firstName", st."lastName", v.name
+        SELECT sv."portedNumber", 'sv:' || sv.id, p."createdAt", sv.id, sv.status, st."firstName", st."lastName", v.name,
+               sv."serialNumbers"[1]
         FROM "SaleVerification" sv
         JOIN "Venue" v ON v.id = sv."venueId"
         JOIN "Payment" p ON p.id = sv."paymentId"
         JOIN "Staff" st ON st.id = sv."staffId"
         WHERE v."organizationId" = ${orgId} AND sv."portedNumber" = ANY(${nums}::text[])
         UNION
-        SELECT h.number, 'h:' || h.iccid, h."saleDate", NULL, NULL, NULL, NULL, NULL
+        SELECT h.number, 'h:' || h.iccid, h."saleDate", NULL, NULL, NULL, NULL, NULL, h.iccid
         FROM "HistoricalLinkingNumber" h
         WHERE h."organizationId" = ${orgId} AND h.number = ANY(${nums}::text[])
       ),
@@ -88,7 +93,7 @@ export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]
                row_number() OVER (PARTITION BY n ORDER BY d DESC NULLS LAST, k DESC) AS rn
         FROM cand
       )
-      SELECT n, k, total, d, sv_id, status, first_name, last_name, venue_name
+      SELECT n, k, total, d, sv_id, status, first_name, last_name, venue_name, iccid
       FROM ranked WHERE rn <= 5 ORDER BY n, rn`),
     // ¿Cada venta tiene en el histórico su propio ICCID con ese número? (no es repetido; se descuenta del total)
     ownPairs.length
@@ -122,19 +127,20 @@ export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]
     const matches = found
       .filter(r => r.k !== selfKey && r.k !== ownKey)
       .slice(0, SHOWN)
-      .map(
-        (r): NumberMatch =>
-          r.sv_id
-            ? {
-                kind: 'SALE',
-                verificationId: r.sv_id,
-                status: r.status as SaleVerificationStatus,
-                date: r.d as Date,
-                staffName: `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim(),
-                venueName: r.venue_name ?? '',
-              }
-            : { kind: 'HISTORICAL', date: r.d },
-      )
+      .map((r): NumberMatch => {
+        const iccid = r.iccid?.trim() || null
+        return r.sv_id
+          ? {
+              kind: 'SALE',
+              iccid,
+              verificationId: r.sv_id,
+              status: r.status as SaleVerificationStatus,
+              date: r.d as Date,
+              staffName: `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim(),
+              venueName: r.venue_name ?? '',
+            }
+          : { kind: 'HISTORICAL', iccid, date: r.d }
+      })
     return { total: others, matches }
   }
 

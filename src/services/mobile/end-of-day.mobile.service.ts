@@ -25,6 +25,7 @@ import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../u
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
+import { NO_ES_CITA_YA_PAGADA } from '../reservation/loYaPagadoDeLaReserva'
 import { NO_ES_PAGAR_DESPUES } from '../shared/porCobrar'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
@@ -287,6 +288,8 @@ export async function getEndOfDaySummary(
         // La que espera a que ella llegue (hz:be9ff982:D1) no es cuenta abierta, tampoco mientras el banco confirma: nadie la puede cerrar.
         ...NO_ESPERA_LLEGADA,
         ...NO_ES_PAGAR_DESPUES,
+        // hz:15ec4b14:D22: la cita que su paquete ya pagó no debe nada ni espera a nadie.
+        AND: NO_ES_CITA_YA_PAGADA,
       },
       select: { total: true },
     }),

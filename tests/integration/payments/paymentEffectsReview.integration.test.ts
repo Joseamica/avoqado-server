@@ -275,7 +275,11 @@ it('goal policy lookup does not run report sales aggregates for unrelated active
   expect(await prisma.paymentEffect.count({ where: { venueId, paymentId, kind: 'COMMISSION' } })).toBe(1)
   // A6 F5: lo prohibido es un agregado de REPORTE sobre Payment (por sede y fechas). El reparto por cobro suma los otros
   // cobros de UNA orden (`otros_de_la_orden`, acotada por `"orderId" = $n`) y eso sí debe pasar.
-  const agregadoDeReporte = (sql: string) => /SUM\(/i.test(sql) && sql.includes('"Payment"') && !/"orderId"\s*=\s*\$\d+/.test(sql)
+  // El avance de los niveles (hz:99f43982:D1) sólo busca por su id el pago de cada renglón ya comisionado, para saber si es una devolución:
+  // esa unión no suma ventas, y se quita antes de mirar.
+  const pagoPorSuId = /LEFT JOIN "Payment" (\w+) ON \1\.id = \w+\."paymentId"/g
+  const agregadoDeReporte = (sql: string) =>
+    /SUM\(/i.test(sql) && sql.replace(pagoPorSuId, '').includes('"Payment"') && !/"orderId"\s*=\s*\$\d+/.test(sql)
   expect(agregadoDeReporte('SELECT SUM(p.amount) FROM "Payment" p WHERE p."venueId" = $1 AND p."createdAt" >= $2')).toBe(true)
   expect(statements.filter(agregadoDeReporte)).toHaveLength(0)
 })
