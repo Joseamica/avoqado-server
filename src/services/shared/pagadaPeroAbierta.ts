@@ -77,8 +77,12 @@ export function pagadoQueCubreSql(alias = 'o'): string {
 export function baseQueDebeCubrirseSql(alias = 'o'): string {
   const o = alias
   const deColumnas = `GREATEST(0, ${o}.subtotal - COALESCE(${o}."discountAmount", 0)) + COALESCE(${o}."serviceChargeAmount", 0) + GREATEST(0, COALESCE(${o}."taxAmount", 0))`
-  const liquidadoPorLaPlataforma = `(SELECT COALESCE(SUM(CASE WHEN pl.type = 'REFUND' THEN -ABS(pl.amount) ELSE pl.amount END), 0) FROM "Payment" pl WHERE pl."orderId" = ${o}.id AND pl.status = 'COMPLETED' AND (CASE WHEN pl.type = 'REFUND' THEN pl."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' ELSE pl.source = 'DELIVERY_PLATFORM' END))`
-  return `(CASE WHEN ${esDeUnaPlataformaSql(o)} THEN GREATEST(${deColumnas}, ${liquidadoPorLaPlataforma}) ELSE ${deColumnas} END)`
+  return `(CASE WHEN ${esDeUnaPlataformaSql(o)} THEN GREATEST(${deColumnas}, ${liquidadoPorLaPlataformaSql(o)}) ELSE ${deColumnas} END)`
+}
+
+/** Lo que la PLATAFORMA liquidó de su pedido (comida + cargos del negocio − promoción): su cobro menos sus ajustes. 0 en las demás cuentas. */
+export function liquidadoPorLaPlataformaSql(o: string): string {
+  return `(SELECT COALESCE(SUM(CASE WHEN pl.type = 'REFUND' THEN -ABS(pl.amount) ELSE pl.amount END), 0) FROM "Payment" pl WHERE pl."orderId" = ${o}.id AND pl.status = 'COMPLETED' AND (CASE WHEN pl.type = 'REFUND' THEN pl."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' ELSE pl.source = 'DELIVERY_PLATFORM' END))`
 }
 
 /**

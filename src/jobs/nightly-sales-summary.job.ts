@@ -21,6 +21,7 @@ import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
 import { sqlCargosDeLaCuenta, sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
+import { sqlDevueltoDeLoCobradoDeMas } from '../services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
@@ -692,7 +693,8 @@ export async function getOrderSourcesBreakdown(
       COALESCE(o.source::text, 'TPV') as source,
       -- Refund rows are negative; −SUM keeps Σ groups = |Σ all| like the summary.
       -- D6 (Codex r1 #2): minus what only returned a down payment, owed again (reopenedAmount), like the headline.
-      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0)), 0) as refunds
+      -- hz:89d0c1e8:D2: and minus what only returned money charged twice, like the headline.
+      COALESCE(-SUM(p.amount + COALESCE(p."reopenedAmount", 0) + ${Prisma.raw(sqlDevueltoDeLoCobradoDeMas('p'))}), 0) as refunds
     FROM "Payment" p
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}

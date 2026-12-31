@@ -25,6 +25,7 @@ import {
   sqlLateralDeLaCuenta,
   sqlNoEsAjusteDeLaApp,
 } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
@@ -225,7 +226,8 @@ export function repartirCentavos(crudos: number[], totalEnCentavos: number, llav
     .sort((a, b) => b.resto - a.resto || (llaves[a.i] < llaves[b.i] ? -1 : llaves[a.i] > llaves[b.i] ? 1 : 0))
   const out = [...pisos]
   // Normalmente 0 ≤ faltan < renglones (sólo redondeo). Más que eso lo detiene `cerrar` antes de llegar aquí.
-  for (let k = 0; faltan !== 0 && orden.length > 0; k = (k + 1) % orden.length) {
+  // `Math.abs(…) > 0` y no `!== 0`: con un total que no es número, `!== 0` giraba para siempre (hz:89d0c1e8:D2).
+  for (let k = 0; Math.abs(faltan) > 0 && orden.length > 0; k = (k + 1) % orden.length) {
     const paso = faltan > 0 ? 1 : -1
     out[orden[k].i] += paso
     faltan -= paso
@@ -305,6 +307,7 @@ type FilaDeCobros = Marcas & {
   terceros: string
   devuelto: string
   reabierto: string
+  de_mas: string
   devoluciones: number
   devoluciones_sin_venta: number
 }
@@ -391,8 +394,9 @@ export async function computeSalesByChannel(
              -- hz:nube0000:naa0573a: sólo la venta devuelta, como la cabecera; la propina devuelta ya baja la columna propinas.
              COALESCE(SUM(p.amount) FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
              COALESCE(SUM(p."reopenedAmount") FILTER (WHERE devolucion.cuenta), 0)::text AS reabierto,
+             COALESCE(SUM(sobrante.de_mas), 0)::text AS de_mas,
              (COUNT(*) FILTER (WHERE devolucion.cuenta))::int AS devoluciones,
-             (COUNT(*) FILTER (WHERE devolucion.cuenta AND (p."reopenedAmount" > 0 OR p.amount = 0)))::int AS devoluciones_sin_venta
+             (COUNT(*) FILTER (WHERE devolucion.cuenta AND (p."reopenedAmount" > 0 OR ABS(p.amount) = sobrante.de_mas)))::int AS devoluciones_sin_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       ${marcasDe('o')}
@@ -404,6 +408,8 @@ export async function computeSalesByChannel(
         SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
           AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}) AS cuenta
       ) devolucion
+      -- hz:89d0c1e8:D2: lo que sólo regresó lo cobrado de más; la misma regla que la cabecera.
+      CROSS JOIN LATERAL (SELECT (CASE WHEN devolucion.cuenta THEN ${sqlDevueltoDeLoCobradoDeMas('p')} ELSE 0 END) AS de_mas OFFSET 0) sobrante
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
         -- Sólo los cobros que alguna métrica cuenta (Codex r2 #12): así las marcas no se calculan para intentos que no aportan nada.
@@ -449,7 +455,8 @@ export async function computeSalesByChannel(
     acc.platformFees += Number(f.comision)
     acc.tenderCommissions += Number(f.terceros)
     // La cabecera: |Σ devoluciones| menos lo que sólo regresó un abono (vuelve a deberse en «Sin cobrar»).
-    acc.refunds += -Number(f.devuelto) - Number(f.reabierto)
+    // hz:89d0c1e8:D2: y menos lo que sólo regresó lo cobrado de más.
+    acc.refunds += -Number(f.devuelto) - Number(f.reabierto) - Number(f.de_mas)
     acc.refundCount += Number(f.devoluciones) - Number(f.devoluciones_sin_venta)
   }
 

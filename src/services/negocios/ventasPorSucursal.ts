@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client'
 import { foldGiveawaysIntoSummary } from '@/services/dashboard/salesGiveaways'
 import { sqlCargosDeLaCuenta, sqlLateralDeLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
 import { sqlPaymentIsNotExchangeCredit } from '@/services/exchanges/exchangeMarks'
+import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { MARGEN_DE_LECTURA_ANTES_MS, MARGEN_DE_LECTURA_MS, sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
@@ -102,7 +103,7 @@ export async function ventasPorSucursal(
     prisma.$queryRawUnsafe<Array<Llave & { reembolsos: Suma }>>(
       `
       SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta,
-             SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0)) AS reembolsos
+             SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')}) AS reembolsos
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       WHERE p."venueId" = ANY($1::text[])
