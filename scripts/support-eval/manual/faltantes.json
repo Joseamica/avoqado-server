@@ -148,7 +148,6 @@
     "dashboard accion:ruta:/organizations/:orgId/master-catalog/publications/preparar-publicacion: sin página",
     "dashboard accion:ruta:/organizations/:orgId/settings/eliminar-configuracion-de-comision: sin página",
     "dashboard accion:ruta:/organizations/:orgId/settings/guardar-cambios: sin página",
-    "dashboard accion:ruta:/organizations/:orgId/settings/guardar-configuracion-de-pago: sin página",
     "dashboard accion:ruta:/organizations/:orgId/settings/guardar-y-aplicar-tpv: sin página",
     "dashboard accion:ruta:/organizations/:orgId/settings/nueva-configuracion-de-comision: sin página",
     "dashboard accion:ruta:/organizations/:orgId/settings/service-courses/agregar-tiempo: sin página",

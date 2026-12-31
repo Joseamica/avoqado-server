@@ -71,8 +71,8 @@ function inicioDelPeriodo(periodo: TierPeriod, pared: Prisma.Sql): Prisma.Sql {
       return Prisma.sql`date_trunc('day', ${pared})`
     case TierPeriod.WEEKLY: // lunes, como `startOfWeek(…, { weekStartsOn: 1 })`
       return Prisma.sql`date_trunc('week', ${pared})`
-    case TierPeriod.BIWEEKLY: // bloques de 14 días contados desde el 1 de enero
-      return Prisma.sql`(date_trunc('year', ${pared}) + floor(extract(epoch FROM (${pared} - date_trunc('year', ${pared}))) / 1209600) * interval '14 days')`
+    case TierPeriod.BIWEEKLY: // el 1 o el 16
+      return Prisma.sql`(date_trunc('month', ${pared}) + CASE WHEN extract(day FROM ${pared}) > 15 THEN interval '15 days' ELSE interval '0' END)`
     case TierPeriod.QUARTERLY:
       return Prisma.sql`date_trunc('quarter', ${pared})`
     case TierPeriod.YEARLY:
@@ -82,13 +82,20 @@ function inicioDelPeriodo(periodo: TierPeriod, pared: Prisma.Sql): Prisma.Sql {
   }
 }
 
-const PASO: Record<TierPeriod, string> = {
+const PASO: Record<Exclude<TierPeriod, 'BIWEEKLY'>, string> = {
   DAILY: '1 day',
   WEEKLY: '7 days',
-  BIWEEKLY: '14 days',
   MONTHLY: '1 month',
   QUARTERLY: '3 months',
   YEARLY: '1 year',
+}
+
+/** Inicio del periodo que sigue al que empieza en `b` (reloj de pared). */
+function inicioDelSiguiente(periodo: TierPeriod, b: Prisma.Sql): Prisma.Sql {
+  // La segunda quincena dura de 13 a 16 días: termina con el mes.
+  if (periodo === TierPeriod.BIWEEKLY)
+    return Prisma.sql`(CASE WHEN extract(day FROM ${b}) = 1 THEN ${b} + interval '15 days' ELSE date_trunc('month', ${b}) + interval '1 month' END)`
+  return Prisma.sql`(${b} + ${PASO[periodo]}::interval)`
 }
 
 interface Fila {
@@ -159,7 +166,7 @@ export async function resumenesCalculados(venueId: string, f: FiltrosDeResumen =
     ),
     p AS (
       SELECT g.*, ((g.b AT TIME ZONE ${tz}) AT TIME ZONE 'UTC') AS "periodStart",
-             (((g.b + ${PASO[periodo]}::interval - interval '1 millisecond') AT TIME ZONE ${tz}) AT TIME ZONE 'UTC') AS "periodEnd"
+             (((${inicioDelSiguiente(periodo, Prisma.raw('g.b'))} - interval '1 millisecond') AT TIME ZONE ${tz}) AT TIME ZONE 'UTC') AS "periodEnd"
       FROM grupos g
     )
     SELECT p."staffId", p."periodStart", p."periodEnd", p.comisiones, p.ventas, p.n, p.ordenes, p.primera, p.ultima,
