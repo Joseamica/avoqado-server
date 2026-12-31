@@ -25,7 +25,7 @@ import * as automatico from '@/services/shared/decidirAutomatico'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
-import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
+import { apagarIvaPorProducto, encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets', () => ({
@@ -695,6 +695,7 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
         },
       })
     })
+    afterEach(() => apagarIvaPorProducto(venueId))
     /** Vende y cobra esos renglones, y lee lo que sale después. */
     const loQueSale = async (lineas: object[]) => {
       const startDate = new Date().toISOString()
@@ -734,8 +735,8 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
 
     // El pan de $8 queda en $0.00: no va en la factura y no cambia el total.
     it.each([
-      ['solos', false, { bruto: 150, rebaja: 30, veces: 1, clase: 'TODO_16' }],
-      ['con un pan de $8 sin IVA que quedó en $0.00', true, { bruto: 158, rebaja: 38, veces: 2, clase: 'MIXTA' }],
+      ['solos', false, { bruto: 150, rebaja: 30, cadaUno: [30], clase: 'TODO_16' }],
+      ['con un pan de $8 sin IVA que quedó en $0.00', true, { bruto: 158, rebaja: 38, cadaUno: [30, 8], clase: 'MIXTA' }],
     ])('🔴 hz:2eb4740a:D14 · tres cafés de $50 con «$10 menos» que el dueño ya subió a $15, %s', async (_n, conPan, sale) => {
       await ponerMonto()
       const lineas = [renglon((await producto()).id, menos10(), { quantity: 3 })]
@@ -749,16 +750,19 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
         const [{ totales }, { totalSaved }] = [await listarDescuentosAplicados(venueId), await getDiscountStats(venueId)]
         return [totales.count, totales.amount, totalSaved]
       }
+      const veces = sale.cadaUno.length
       const antes = await losDescuentos()
       const { resumen, factura, comisiones } = await loQueSale(lineas)
 
       expect(resumen).toMatchObject({ grossSales: sale.bruto, discounts: sale.rebaja, netSales: 120, totalCollected: 120 })
       expect(factura).toMatchObject({ conceptos: [[3, 50, 30]], no: undefined, clasificacion: sale.clase })
-      expect(factura.importes.slice(1)).toEqual([12000, 12000])
+      // $129.31 − $25.86 = $103.45 antes de IVA, y $16.55 de IVA: los $120.
+      expect(factura.importes).toEqual([10345, 12000, 12000])
       expect(comisiones).toEqual([[120, 12]])
-      expect((await losDescuentos()).map((n, i) => Math.round((n - antes[i]) * 100) / 100)).toEqual([sale.veces, sale.rebaja, sale.rebaja])
-      expect((await listarDescuentosAplicados(venueId)).rows.slice(0, sale.veces).map(r => [r.name, r.type, r.isAutomatic])).toEqual(
-        Array(sale.veces).fill(['Tardes', 'FIXED_AMOUNT', true]),
+      expect((await losDescuentos()).map((n, i) => Math.round((n - antes[i]) * 100) / 100)).toEqual([veces, sale.rebaja, sale.rebaja])
+      const renglones = (await listarDescuentosAplicados(venueId)).rows.slice(0, veces)
+      expect(renglones.map(r => [r.name, r.type, r.isAutomatic, r.amount]).sort((a, b) => Number(b[3]) - Number(a[3]))).toEqual(
+        sale.cadaUno.map(pesos => ['Tardes', 'FIXED_AMOUNT', true, pesos]),
       )
     })
   })

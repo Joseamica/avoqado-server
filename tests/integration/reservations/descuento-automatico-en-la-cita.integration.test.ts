@@ -321,6 +321,7 @@ describe('🔴 hz:2eb4740a:D14 · «$50 menos» en cada servicio de la cita', ()
       ['FIXED_AMOUNT', '50.00', '50.00', id],
       ['FIXED_AMOUNT', '50.00', '50.00', id],
     ])
+    expect(cuenta.orderDiscounts.map(d => d.appliedToItemIds.length)).toEqual([1, 1])
     expect(cuenta.orderDiscounts.flatMap(d => d.appliedToItemIds).sort()).toEqual(cuenta.items.map(i => i.id).sort())
     expect(await usos(id)).toBe(2)
   })

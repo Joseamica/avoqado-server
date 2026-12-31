@@ -408,7 +408,9 @@ describe('🔴 todos los caminos de una venta dan los mismos centavos', () => {
     renglones: venta.items
       .map(i => [Number(i.total), Number(i.discountAmount), i.appliedDiscountId === descuento.id] as const)
       .sort((a, b) => b[0] - a[0]),
-    filas: venta.orderDiscounts.map(f => [f.type, Number(f.value), Number(f.amount), f.isAutomatic] as const).sort((a, b) => b[2] - a[2]),
+    filas: venta.orderDiscounts
+      .map(f => [f.type, Number(f.value), Number(f.amount), f.isAutomatic, f.discountId === descuento.id] as const)
+      .sort((a, b) => b[2] - a[2]),
     usos: await usos(),
     rastros: await rastros(venta.id),
   })
@@ -430,7 +432,7 @@ describe('🔴 todos los caminos de una venta dan los mismos centavos', () => {
     const igual = {
       cuenta: [bruto, rebaja, total],
       renglones: [[bruto, rebaja, rebaja > 0]],
-      filas: rebaja > 0 ? [[type, value, rebaja, true]] : [], // una rebaja de $0.00 no deja fila ni uso
+      filas: rebaja > 0 ? [[type, value, rebaja, true, true]] : [], // una rebaja de $0.00 no deja fila ni uso
       usos: rebaja > 0 ? 1 : 0,
       rastros: [],
     }
@@ -479,8 +481,8 @@ describe('🔴 todos los caminos de una venta dan los mismos centavos', () => {
         [20, 10, true],
       ],
       filas: [
-        ['FIXED_AMOUNT', 10, 30, true],
-        ['FIXED_AMOUNT', 10, 10, true],
+        ['FIXED_AMOUNT', 10, 30, true, true],
+        ['FIXED_AMOUNT', 10, 10, true, true],
       ],
     }
     const rastro = (enLaCola: boolean, terminalId?: string) => [{ enLaCola, terminalId, motivos: ['DESCUENTO_CAMBIO', 'DESCUENTO_CAMBIO'] }]

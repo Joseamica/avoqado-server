@@ -172,6 +172,8 @@ const motivos = async (orderId: string) => (await rastros(orderId)).map(r => (r.
 const conDescuento = (o: Cuenta) => o.items.find(i => i.appliedDiscountId)!
 const anular = (o: Cuenta, itemId: string) =>
   voidOrderItem({ venueId, orderId: o.id, itemId, reason: 'Se pidió por error', actorId: staffId })
+const anularEnLaTerminal = (o: Cuenta, itemId: string) =>
+  voidItems(venueId, o.id, { itemIds: [itemId], reason: 'Se pidió por error', staffId, expectedVersion: o.version })
 
 beforeAll(async () => {
   ;({ organizationId, venueId, staffId } = await crearNegocioDePrueba('automatico-mesas'))
@@ -590,14 +592,17 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
       expect(await usos()).toBe(1)
     })
 
-    it('anular el pan no toca los cafés; anular los cafés baja los $150 y sus $30, y devuelve su uso', async () => {
+    it.each([
+      ['la tableta', anular],
+      ['la terminal', anularEnLaTerminal],
+    ])('en %s, anular el pan no toca los cafés; anular los cafés baja los $150 y sus $30, y devuelve su uso', async (_donde, anula) => {
       const una = await laCuenta()
-      await anular(una.cuenta, una.elDelPan)
+      await anula(una.cuenta, una.elDelPan)
       expect([loGuardado(await guardada(una.cuenta.id)), await usos()]).toEqual([soloElCafe(), 1])
 
       descuento = await crearDescuento({ type: 'FIXED_AMOUNT', value: D(10) })
       const otra = await laCuenta()
-      await anular(otra.cuenta, otra.elDelCafe)
+      await anula(otra.cuenta, otra.elDelCafe)
       expect([loGuardado(await guardada(otra.cuenta.id)), await usos()]).toEqual([soloElPan, 0])
     })
   })

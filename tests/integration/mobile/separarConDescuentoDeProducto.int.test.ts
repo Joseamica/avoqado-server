@@ -230,7 +230,7 @@ describe('Separar', () => {
     expect(await total(m.orderId)).toBe(vale.antes)
     const antes = await deProducto(m.orderId)
     expect([antes.Café.type, Number(antes.Café.value), Number(antes.Café.amount)]).toEqual([fila.type, fila.pieza, fila.rebaja])
-    expect(antes.Café.reparto).toMatchObject({ renglones: { [m.cafe]: fila.rebaja * 100 } })
+    expect(antes.Café).toMatchObject({ discountId: m.tardes, reparto: { renglones: { [m.cafe]: fila.rebaja * 100 } } })
     const usosAntes = await usos(m.venueId)
     // Lo que la app enseña antes de separar: se puede, y cuánto vale cada producto en su cuenta.
     const leida = JSON.parse(JSON.stringify(await getOrder(m.venueId, m.orderId)))
