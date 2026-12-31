@@ -8,7 +8,7 @@
  *   - upsertEmisor (update): verifies the stored emisor.venueId === input.venueId.
  *   - upsertMerchantFiscalConfig: verifies that the venue charges with that merchant AND the emisor's venue
  *     match the caller's venueId before any write. Mismatch → throw "…not found" → 404.
- *   - MerchantAccount has NO direct venueId and may be shared: `cuentasConQueCobra` says which ones this venue uses.
+ *   - MerchantAccount has NO direct venueId and may be shared: `cuentasConQueCobra` and `conLasQueCobroVentas` say which ones are this venue's.
  *   - EcommerceMerchant HAS a direct venueId — simpler path.
  *   - Each MerchantFiscalConfig belongs to ONE venue (hz:9d7aece9:D2); a composite FK keeps it on an RFC of that venue.
  *
@@ -101,7 +101,7 @@ export interface FiscalConfigDeps {
   listEmisores: (venueId: string) => Promise<any[]>
   /** List all merchant fiscal configs whose emisor belongs to the venue. */
   listMerchantConfigs: (venueId: string) => Promise<any[]>
-  /** hz:0e700fcf:D1: los comercios activos con que cobra el negocio y que nadie ha agregado AQUÍ en Facturación. */
+  /** hz:0e700fcf:D1: los comercios con que cobra o cobró ventas este año el negocio y que nadie ha agregado AQUÍ en Facturación. */
   listComerciosSinLigar: (venueId: string) => Promise<ComercioSinLigar[]>
 }
 
@@ -259,6 +259,23 @@ export async function getFiscalConfig(
 /** Muy por encima de lo que cabe en una sucursal: sólo evita leer sin límite. */
 const TOPE_POR_SUCURSAL = 500
 
+const UN_ANIO_MS = 366 * 24 * 60 * 60 * 1000
+
+/**
+ * Las cuentas y canales con que la sucursal cobró ventas en el último año. Sin esto, la cuenta de una terminal que ya cambiaron no se podría
+ * volver a agregar tras regresarla a «Igual que tu negocio», y sus ventas del mes se quedarían fuera de la factura global.
+ */
+async function conLasQueCobroVentas(venueId: string): Promise<{ cuentas: string[]; canales: string[] }> {
+  const filas = await prisma.payment.groupBy({
+    by: ['merchantAccountId', 'ecommerceMerchantId'],
+    where: { venueId, status: 'COMPLETED', createdAt: { gte: new Date(Date.now() - UN_ANIO_MS) } },
+  })
+  return {
+    cuentas: filas.flatMap(f => f.merchantAccountId ?? []),
+    canales: filas.flatMap(f => f.ecommerceMerchantId ?? []),
+  }
+}
+
 /** Las cuentas con que puede cobrar HOY la sucursal: lo asignado a sus terminales, y las suyas o las de su organización. */
 async function cuentasConQueCobra(venueId: string): Promise<string[]> {
   const [efectiva, terminales] = await Promise.all([
@@ -275,22 +292,22 @@ async function cuentasConQueCobra(venueId: string): Promise<string[]> {
 }
 
 async function listComerciosSinLigar(venueId: string): Promise<ComercioSinLigar[]> {
-  const sinFila = { active: true, fiscalConfigs: { none: { venueId } } }
-  const [ids, canales] = await Promise.all([
-    cuentasConQueCobra(venueId),
+  const sinFila = { fiscalConfigs: { none: { venueId } } }
+  const [deHoy, cobraron] = await Promise.all([cuentasConQueCobra(venueId), conLasQueCobroVentas(venueId)])
+  const [cuentas, canales] = await Promise.all([
+    prisma.merchantAccount.findMany({
+      where: { ...sinFila, OR: [{ id: { in: deHoy }, active: true }, { id: { in: cobraron.cuentas } }] },
+      select: { id: true, displayName: true, alias: true, externalMerchantId: true },
+      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+      take: TOPE_POR_SUCURSAL,
+    }),
     prisma.ecommerceMerchant.findMany({
-      where: { venueId, ...sinFila },
+      where: { venueId, ...sinFila, OR: [{ active: true }, { id: { in: cobraron.canales } }] },
       select: { id: true, channelName: true },
       orderBy: { createdAt: 'asc' },
       take: TOPE_POR_SUCURSAL,
     }),
   ])
-  const cuentas = await prisma.merchantAccount.findMany({
-    where: { id: { in: ids }, ...sinFila },
-    select: { id: true, displayName: true, alias: true, externalMerchantId: true },
-    orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-    take: ids.length,
-  })
   return [
     ...cuentas.map(m => ({
       kind: 'merchantAccount' as const,
@@ -320,13 +337,14 @@ const defaultDeps: FiscalConfigDeps = {
    * Confirm a merchant belongs to the caller's venue; never returns another venue's id.
    *
    * MerchantAccount path: it has NO direct venueId and may be shared. It is this venue's if the venue already added it (it stays editable
-   * after the terminal stops using it) or can charge with it today.
+   * after the terminal stops using it), can charge with it today, or charged sales with it in the last year.
    * EcommerceMerchant path: has a direct venueId column.
    */
   findMerchantVenue: async (venueId: string, merchantAccountId?: string, ecommerceMerchantId?: string) => {
     if (merchantAccountId) {
       const yaAgregado = await prisma.merchantFiscalConfig.count({ where: { venueId, merchantAccountId } })
-      return yaAgregado > 0 || (await cuentasConQueCobra(venueId)).includes(merchantAccountId) ? venueId : null
+      if (yaAgregado > 0 || (await cuentasConQueCobra(venueId)).includes(merchantAccountId)) return venueId
+      return (await conLasQueCobroVentas(venueId)).cuentas.includes(merchantAccountId) ? venueId : null
     }
     if (ecommerceMerchantId) {
       const merchant = await prisma.ecommerceMerchant.findUnique({

@@ -47,7 +47,16 @@ describe('agregar un comercio en Facturación (base real)', () => {
     for (const s of ['A', 'B'] as const)
       await prisma.venue.create({ data: { id: venue[s], organizationId: f, name: venue[s], slug: venue[s], seatCapExempt: true } })
   })
+  const SIN_COMISION = { feePercentage: 0, feeAmount: 0, netAmount: 100 }
+  const LLAVES = (id: string) => ({ publicKey: `pk_${id}`, secretKeyHash: id, providerCredentials: {} })
+  const borrarCobros = async () => {
+    await prisma.order.deleteMany({ where: { venue: { organizationId: f } } })
+    await prisma.ecommerceMerchant.deleteMany({ where: { venue: { organizationId: f } } })
+  }
+
   beforeEach(async () => {
+    await borrarCobros()
+    await prisma.merchantAccount.updateMany({ where: { providerId: f }, data: { active: true } })
     await prisma.merchantFiscalConfig.deleteMany({ where: { merchantAccount: { providerId: f } } })
     await prisma.fiscalEmisor.deleteMany({ where: { venue: { organizationId: f } } })
     await prisma.venuePaymentConfig.deleteMany({ where: { venue: { organizationId: f } } })
@@ -58,6 +67,7 @@ describe('agregar un comercio en Facturación (base real)', () => {
     }
   })
   afterAll(async () => {
+    await borrarCobros()
     await prisma.merchantFiscalConfig.deleteMany({ where: { merchantAccount: { providerId: f } } })
     await prisma.fiscalEmisor.deleteMany({ where: { venue: { organizationId: f } } })
     await prisma.venuePaymentConfig.deleteMany({ where: { venue: { organizationId: f } } })
@@ -137,6 +147,55 @@ describe('agregar un comercio en Facturación (base real)', () => {
     await agregar('A')
     await prisma.venuePaymentConfig.deleteMany({ where: { venueId: venue.A } })
     expect(await agregar('A', { autofacturaEnabled: false })).toMatchObject({ autofacturaEnabled: false })
+  })
+
+  /** Una venta de `s` cobrada con esa cuenta (o canal). */
+  const cobrada = (s: 'A' | 'B', con: { merchantAccountId: string } | { ecommerceMerchantId: string }, createdAt = new Date()) =>
+    prisma.order.create({
+      data: {
+        venueId: venue[s],
+        orderNumber: randomUUID(),
+        subtotal: 100,
+        taxAmount: 0,
+        total: 100,
+        payments: {
+          create: { venueId: venue[s], ...con, amount: 100, method: 'CREDIT_CARD', status: 'COMPLETED', createdAt, ...SIN_COMISION },
+        },
+      },
+    })
+
+  it('🔴 la cuenta que ya no se usa pero cobró ventas aquí se regresa y se puede volver a agregar, aunque la hayan desactivado', async () => {
+    await cobrada('A', { merchantAccountId: cuenta })
+    const deA = await agregar('A', { includeInGlobal: true })
+    await prisma.venuePaymentConfig.update({ where: { venueId: venue.A }, data: { primaryAccountId: deLaTerminal } })
+    await prisma.merchantAccount.update({ where: { id: cuenta }, data: { active: false } })
+    await quitarComercio({ venueId: venue.A, configId: deA.id })
+    expect(await sinLigar('A')).toEqual(expect.arrayContaining([unComercio(cuenta), unComercio(deLaTerminal)]))
+    expect(await agregar('A', { includeInGlobal: true })).toMatchObject({ venueId: venue.A, includeInGlobal: true })
+  })
+
+  it('🔴 y el canal en línea que desactivaron, también', async () => {
+    const canal = await prisma.ecommerceMerchant.create({
+      data: {
+        venueId: venue.A,
+        providerId: f,
+        channelName: f,
+        businessName: f,
+        contactEmail: `${f}@example.test`,
+        active: false,
+        ...LLAVES(f),
+      },
+    })
+    expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
+    await cobrada('A', { ecommerceMerchantId: canal.id })
+    expect(await sinLigar('A')).toEqual([unComercio(cuenta), { kind: 'ecommerceMerchant', id: canal.id, nombre: f, seAgrega: true }])
+  })
+
+  it('control — lo que cobró OTRA sucursal con esa cuenta, o ésta hace más de un año, no la trae', async () => {
+    await cobrada('B', { merchantAccountId: deLaTerminal })
+    await cobrada('A', { merchantAccountId: deLaTerminal }, new Date(Date.now() - 400 * 24 * 60 * 60 * 1000))
+    expect(await sinLigar('A')).toEqual([unComercio(cuenta)])
+    await expect(agregar('A', { merchantAccountId: deLaTerminal })).rejects.toThrow('Merchant not found')
   })
 
   describe('regresarlo a «Igual que tu negocio»', () => {

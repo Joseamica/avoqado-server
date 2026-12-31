@@ -393,19 +393,29 @@ describe('getFiscalConfig', () => {
         cuenta('de-la-terminal', { displayName: null }),
       ])
       prismaMock.ecommerceMerchant.findMany.mockResolvedValue([{ id: 'web', channelName: 'Web Principal' }])
+      prismaMock.payment.groupBy.mockResolvedValue([
+        { merchantAccountId: 'cobro-este-anio', ecommerceMerchantId: null },
+        { merchantAccountId: null, ecommerceMerchantId: 'web-vieja' },
+        { merchantAccountId: null, ecommerceMerchantId: null },
+      ])
       const r = await getFiscalConfig({ venueId: 'v1' })
       expect(r.comerciosSinLigar).toEqual([
         { kind: 'merchantAccount', id: 'nueva', nombre: 'Caja 2', seAgrega: true },
         { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'x', seAgrega: true },
         { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal', seAgrega: true },
       ])
-      const sinFilaAqui = { active: true, fiscalConfigs: { none: { venueId: 'v1' } } }
+      const sinFilaAqui = { fiscalConfigs: { none: { venueId: 'v1' } } }
       expect(prismaMock.merchantAccount.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: { in: ['agregada', 'nueva', 'de-la-terminal'] }, ...sinFilaAqui } }),
+        expect.objectContaining({
+          where: {
+            ...sinFilaAqui,
+            OR: [{ id: { in: ['agregada', 'nueva', 'de-la-terminal'] }, active: true }, { id: { in: ['cobro-este-anio'] } }],
+          },
+        }),
       )
       expect(JSON.stringify(r)).not.toContain('SECRETO')
       expect(prismaMock.ecommerceMerchant.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'v1', ...sinFilaAqui } }),
+        expect.objectContaining({ where: { venueId: 'v1', ...sinFilaAqui, OR: [{ active: true }, { id: { in: ['web-vieja'] } }] } }),
       )
     })
   })
