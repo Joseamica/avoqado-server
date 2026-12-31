@@ -24,17 +24,25 @@ jest.mock('../../../../src/services/tpv/digitalReceipt.tpv.service', () => ({
   generateDigitalReceipt: (...args: unknown[]) => mockGenerateDigitalReceipt(...args),
 }))
 
+const mockLoadOrderForCfdiFromDb = jest.fn()
+
+jest.mock('../../../../src/services/fiscal/cfdi.service', () => ({
+  loadOrderForCfdiFromDb: (...args: unknown[]) => mockLoadOrderForCfdiFromDb(...args),
+  ventaConDevolucion: jest.fn().mockResolvedValue(false),
+}))
+
 import { ensureDigitalReceiptResponse, mapDigitalReceiptResponse } from '../../../../src/services/tpv/payment.tpv.service'
 
 describe('ensureDigitalReceiptResponse — respuesta idempotente sin recibo', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockLoadOrderForCfdiFromDb.mockResolvedValue(null)
   })
 
   it('🔴 REGRESIÓN: genera el recibo faltante en vez de devolver null', async () => {
     mockGenerateDigitalReceipt.mockResolvedValue({ id: 'rcp_nuevo', accessKey: 'llave_nueva' })
 
-    const result = await ensureDigitalReceiptResponse('pmt_sin_recibo', undefined)
+    const result = await ensureDigitalReceiptResponse({ id: 'pmt_sin_recibo', orderId: 'ord_1', status: 'COMPLETED' }, undefined)
 
     // Lo que importa: NO es null. Un null aquí es lo que tiraba la NPE en el TPV.
     expect(result).not.toBeNull()
@@ -44,7 +52,10 @@ describe('ensureDigitalReceiptResponse — respuesta idempotente sin recibo', ()
   })
 
   it('no genera nada si el pago YA tiene recibo (no duplica recibos)', async () => {
-    const result = await ensureDigitalReceiptResponse('pmt_con_recibo', { accessKey: 'llave_existente' })
+    const result = await ensureDigitalReceiptResponse(
+      { id: 'pmt_con_recibo', orderId: 'ord_1', status: 'COMPLETED' },
+      { accessKey: 'llave_existente' },
+    )
 
     expect(result?.accessKey).toBe('llave_existente')
     expect(result?.receiptUrl).toContain('/receipts/public/llave_existente')
@@ -55,17 +66,36 @@ describe('ensureDigitalReceiptResponse — respuesta idempotente sin recibo', ()
     // Un recibo faltante jamás puede tumbar la respuesta de un cobro que ya ocurrió.
     mockGenerateDigitalReceipt.mockRejectedValue(new Error('PAC caído'))
 
-    await expect(ensureDigitalReceiptResponse('pmt_x', null)).resolves.toBeNull()
+    await expect(ensureDigitalReceiptResponse({ id: 'pmt_x', orderId: 'ord_1', status: 'COMPLETED' }, null)).resolves.toBeNull()
   })
 
-  it('propaga autofacturaAvailable en ambos caminos', async () => {
+  // hz:9d7aece9:D1: el cobro repetido decía siempre que la venta no se puede facturar, y la terminal imprimía «ticket digital».
+  it.each([true, false])('contesta si la venta se puede facturar (%s), con recibo guardado o recién generado', async autofacturaEnabled => {
     mockGenerateDigitalReceipt.mockResolvedValue({ id: 'r1', accessKey: 'k1' })
+    mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled })
 
-    const generado = await ensureDigitalReceiptResponse('pmt_1', null, true)
-    const existente = await ensureDigitalReceiptResponse('pmt_2', { accessKey: 'k2' }, true)
+    const generado = await ensureDigitalReceiptResponse({ id: 'pmt_1', orderId: 'ord_1', status: 'COMPLETED' }, null)
+    const existente = await ensureDigitalReceiptResponse({ id: 'pmt_2', orderId: 'ord_2', status: 'COMPLETED' }, { accessKey: 'k2' })
 
-    expect(generado?.autofacturaAvailable).toBe(true)
-    expect(existente?.autofacturaAvailable).toBe(true)
+    expect(generado?.autofacturaAvailable).toBe(autofacturaEnabled)
+    expect(existente?.autofacturaAvailable).toBe(autofacturaEnabled)
+    expect(mockLoadOrderForCfdiFromDb.mock.calls).toEqual([['ord_1'], ['ord_2']])
+  })
+
+  it('un cobro guardado sólo como evidencia (PENDING) no promete factura: su venta puede ser de otro cobro', async () => {
+    mockLoadOrderForCfdiFromDb.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true })
+
+    const result = await ensureDigitalReceiptResponse({ id: 'pmt_3', orderId: 'ord_ajena', status: 'PENDING' }, { accessKey: 'k3' })
+
+    expect(result).toMatchObject({ accessKey: 'k3', autofacturaAvailable: false })
+  })
+
+  it('si falla la consulta fiscal, el cobro se responde igual con su recibo y sin prometer factura', async () => {
+    mockLoadOrderForCfdiFromDb.mockRejectedValue(new Error('base caída'))
+
+    const result = await ensureDigitalReceiptResponse({ id: 'pmt_2', orderId: 'ord_2', status: 'COMPLETED' }, { accessKey: 'k2' })
+
+    expect(result).toMatchObject({ accessKey: 'k2', autofacturaAvailable: false })
   })
 
   // Regresión del mapeador base: sigue devolviendo null cuando no hay recibo. Es correcto como
