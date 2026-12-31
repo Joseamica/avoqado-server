@@ -268,7 +268,7 @@ describe('Separar', () => {
   it.each([
     ['20 %', {}, 234.32, 92.8],
     ['$10 menos', { monto: true }, 280.72, 139.2],
-  ])('con IVA aparte y %s, cada cuenta se lleva el IVA y el descuento de sus productos', async (_forma, o, antes, cafe) => {
+  ])('con IVA aparte, cada cuenta se lleva el IVA y el descuento de sus productos (%s)', async (_forma, o, antes, cafe) => {
     const m = await laMesa({ ...o, ivaAparte: true })
     expect(await total(m.orderId)).toBe(antes)
     const nueva = await separar(m, [m.cafe])

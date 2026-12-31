@@ -1131,7 +1131,10 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D16 — lo que pasa entre dar la cortes
  * cortesía vuelve lo que vio el cliente, no lo que el catálogo dice hoy: aquí el dueño siempre lo cambió, lo apagó o lo borró antes.
  */
 describe.each(CAMINOS)('🔴 hz:2eb4740a:D14 — «$10 menos» por pieza, puesto solo, y una cortesía encima, por %s', camino => {
-  async function mesa(otros: string[], { p = 'C', quantity = 3, enProductos = [p] } = {}) {
+  async function mesa(
+    otros: string[],
+    { p = 'C', quantity = 3, enProductos = [p] }: { p?: string; quantity?: number; enProductos?: string[] } = {},
+  ) {
     const targetItemIds = enProductos.map(x => productos[x])
     const d = await catalogo({ type: 'FIXED_AMOUNT', value: 10, targetItemIds, autoApplyInPos: true })
     const orderId = await cuenta(otros)
