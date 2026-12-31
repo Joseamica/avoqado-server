@@ -217,6 +217,8 @@ const LECTORES: Record<string, Decision> = {
     'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts':
+    'IGUAL: ¿la cuenta se cobró de más?; el anticipo es pago de la cuenta y su reverso lo quita completo',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
   'services/dashboard/manualPayment.service.ts': 'IGUAL: cobros de la cuenta para su saldo; llaves de idempotencia',
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',

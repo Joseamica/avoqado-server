@@ -10,12 +10,14 @@
  * Aparte de `salesSummaryPoblacion.ts` sólo porque no decide quién cuenta, sino cuánto de una devolución cuenta.
  */
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
+import { liquidadoPorLaPlataformaSql } from '@/services/shared/pagadaPeroAbierta'
 import { sqlLoQueCobraLaCuenta, sqlNoEsAjusteDeLaApp } from './salesSummaryPoblacion'
 
 /**
  * Cuánto de la devolución `p` sólo regresó lo cobrado de más, en pesos y nunca negativo. Se resta de |importe| − `reopenedAmount`.
  *  - De más = cobros − lo que ya bajó la cuenta por otro lado (el ajuste de la app de reparto y el reverso del anticipo, completos; de las
  *    demás, el abono que volvió a deberse) − lo que cobra la cuenta. Un centavo es redondeo y no cuenta.
+ *    Lo que liquidó la app de reparto nunca sobra: trae la bolsa y el envío del negocio, que las columnas de la venta no suman.
  *  - Lo consumen las devoluciones en el orden en que se guardaron, para que cada una caiga en su día y juntas den el neto de arriba.
  *  - No pide dos cobros: si a una cuenta pagada le bajaron el precio y devolvieron la diferencia, es lo mismo.
  * `p` es el alias de la devolución, que ya pasó los filtros de su lectura. Texto de confianza (código propio), nunca entrada de usuario.
@@ -26,7 +28,7 @@ export function sqlDevueltoDeLoCobradoDeMas(p: 'p' | '"Payment"'): string {
   return `COALESCE((SELECT GREATEST(0, LEAST(ABS(${p}.amount) - ${reabierto(p)}, libro.de_mas - libro.antes))
     FROM "Order" o CROSS JOIN LATERAL (
       SELECT SUM(CASE WHEN r.type IS DISTINCT FROM 'REFUND' THEN r.amount WHEN ${bajaLaVenta} THEN -${reabierto('r')} ELSE -ABS(r.amount) END)
-               - ${sqlLoQueCobraLaCuenta('o')} AS de_mas,
+               - GREATEST(${sqlLoQueCobraLaCuenta('o')}, ${liquidadoPorLaPlataformaSql('o')}) AS de_mas,
              COALESCE(SUM(ABS(r.amount) - ${reabierto('r')}) FILTER (WHERE ${bajaLaVenta} AND (r."createdAt", r.id) < (${p}."createdAt", ${p}.id)), 0) AS antes
       FROM "Payment" r WHERE r."orderId" = o.id AND r.status = 'COMPLETED'
     ) libro

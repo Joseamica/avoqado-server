@@ -225,7 +225,8 @@ export function repartirCentavos(crudos: number[], totalEnCentavos: number, llav
     .sort((a, b) => b.resto - a.resto || (llaves[a.i] < llaves[b.i] ? -1 : llaves[a.i] > llaves[b.i] ? 1 : 0))
   const out = [...pisos]
   // Normalmente 0 ≤ faltan < renglones (sólo redondeo). Más que eso lo detiene `cerrar` antes de llegar aquí.
-  for (let k = 0; faltan !== 0 && orden.length > 0; k = (k + 1) % orden.length) {
+  // `Math.abs(…) > 0` y no `!== 0`: con un total que no es número, `!== 0` giraba para siempre (hz:89d0c1e8:D2).
+  for (let k = 0; Math.abs(faltan) > 0 && orden.length > 0; k = (k + 1) % orden.length) {
     const paso = faltan > 0 ? 1 : -1
     out[orden[k].i] += paso
     faltan -= paso
