@@ -915,19 +915,17 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
   // hz:0a8a6dbd:D2: el reparto del correo cobraba a la categoría del producto retirado una parte de lo que ya sólo pagaron las demás.
   describe('correo de la noche: la categoría del producto que la app retiró', () => {
     /** Un pedido con un producto de cada categoría, solo en su propia hora para que el desglose sea nada más suyo. */
-    async function pedidoDeDosCategorias(antes: NormalizedDeliveryPayment, tasaDelRefresco?: number) {
+    async function pedidoPorCategorias(
+      antes: NormalizedDeliveryPayment,
+      renglones: Renglon[] = [
+        { linea: 'a', nombre: 'Tacos', precio: '80.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00' },
+      ],
+    ) {
       const cuantos = ++n
-      const { order, item, foto } = await sembrar(
-        [
-          { linea: 'a', nombre: 'Taco', precio: '80.00' },
-          { linea: 'b', nombre: 'Refresco', precio: '20.00', tasa: tasaDelRefresco },
-        ],
-        antes,
-      )
-      for (const [linea, name] of [
-        ['a', `Tacos ${cuantos}`],
-        ['b', `Bebidas ${cuantos}`],
-      ]) {
+      const { order, item, foto } = await sembrar(renglones, antes)
+      for (const { linea, nombre } of renglones) {
+        const name = `${nombre} ${cuantos}`
         const categoria = await prisma.menuCategory.create({ data: { venueId, name, slug: `c${linea}-${cuantos}-${Date.now()}` } })
         await prisma.product.update({ where: { id: item[linea].productId! }, data: { categoryId: categoria.id } })
       }
@@ -946,7 +944,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     }
 
     it('mientras la cuenta no baja, el refresco conserva sus $20 (sin piezas); al bajar a $80, todo es de los tacos', async () => {
-      const { order, item, foto, desglose } = await pedidoDeDosCategorias(pago('100.00', '0.00'))
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
       await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
       expect(await desglose()).toEqual([
         ['Tacos', 1, 80],
@@ -959,14 +957,14 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     })
 
     it('la app quita el producto y su promoción por el mismo importe (sin reembolso): los $80 son de los tacos', async () => {
-      const { order, foto, desglose } = await pedidoDeDosCategorias(pago('100.00', '20.00'))
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'))
       proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
       expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('NO_DELTA')
       expect(await desglose()).toEqual([['Tacos', 1, 80]])
     })
 
     it('la app cierra el pedido con el producto adentro y lo cobra: la cuenta sigue en $100 y el refresco conserva sus $20', async () => {
-      const { order, item, foto, desglose } = await pedidoDeDosCategorias(pago('100.00', '0.00'))
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
       await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
       proveedorDevuelve(foto(['a', 'b'], pago('100.00', '0.00'), { providerClosed: true }))
       await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
@@ -977,8 +975,47 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       ])
     })
 
+    it('dos retiros con finales distintos (Codex r1 #1): sale el que la app quitó y se queda el que cobró', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '60.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00' },
+        { linea: 'c', nombre: 'Postres', precio: '20.00' },
+      ])
+      // Se van el postre y su promoción: la cuenta baja a $80 sin reembolso.
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('NO_DELTA')
+      // La cocina también pide quitar la bebida, pero la app cierra el pedido con ella adentro.
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00'), { providerClosed: true }))
+      await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'JOB' })
+      expect((await accionDe(order.id, 'b')).settlement).toBe('NO_DELTA')
+      expect((await accionDe(order.id, 'c')).settlement).toBe('NO_DELTA')
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 60],
+        ['Bebidas', 0, 20],
+      ])
+    })
+
+    it('un retiro ya ajustado y otro que viene en camino: sale sólo el ajustado', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '50.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '30.00' },
+        { linea: 'c', nombre: 'Postres', precio: '20.00' },
+      ])
+      proveedorDevuelve(foto(['a', 'b'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.$transaction(tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: item.b.id, origin: 'STAFF' }))
+      expect(await desglose()).toEqual([
+        ['Tacos', 1, 50],
+        ['Bebidas', 0, 30],
+      ])
+    })
+
     it('el ajuste se queda esperando a una persona: la cuenta sigue en $100 y los $20 no se le pasan a los tacos', async () => {
-      const { order, foto, desglose } = await pedidoDeDosCategorias(pago('100.00', '20.00'), 0)
+      const { order, foto, desglose } = await pedidoPorCategorias(pago('100.00', '20.00'), [
+        { linea: 'a', nombre: 'Tacos', precio: '80.00' },
+        { linea: 'b', nombre: 'Bebidas', precio: '20.00', tasa: 0 },
+      ])
       proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
       expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('FISCAL_PENDING')
       expect(await desglose()).toEqual([

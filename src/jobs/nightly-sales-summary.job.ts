@@ -546,18 +546,23 @@ export async function getCategoryBreakdown(
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
   const categories = await repartirPorCategoria(prisma, {
     nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
-    // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled AND the order did go down. `removedAt`
-    // alone comes earlier (and stays if the adjustment waits for a person), and NO_DELTA is also an order the app closed with the
-    // product inside: there the order still charges it, and its money would land on the other categories.
-    renglones: Prisma.sql`(oi."removedAt" IS NULL OR NOT (
-      cu.subtotal < (SELECT SUM(x.total) FROM "OrderItem" x WHERE x."orderId" = oi."orderId")
-      AND EXISTS (SELECT 1 FROM "DeliveryLineAction" a
-        WHERE a."orderId" = oi."orderId" AND a."orderItemId" = oi.id AND a.settlement IN ('REFUNDED', 'NO_DELTA'))
+    // hz:0a8a6dbd:D2: a line the delivery app removed stops sharing once its removal is settled, which is when the order went down.
+    // `removedAt` alone comes earlier, and stays if the adjustment waits for a person: the order still charges the line and its money
+    // would land on the other categories. NO_DELTA is also a removal that never happened (the app closed the order with the product
+    // inside): the reconciliation leaves those ids in its ActivityLog row.
+    renglones: Prisma.sql`(oi."removedAt" IS NULL OR NOT EXISTS (
+      SELECT 1 FROM "DeliveryLineAction" a
+      WHERE a."orderId" = oi."orderId" AND a."orderItemId" = oi.id AND (a.settlement = 'REFUNDED' OR (
+        a.settlement = 'NO_DELTA' AND NOT EXISTS (
+          SELECT 1 FROM "ActivityLog" l
+          WHERE l.entity = 'Order' AND l."entityId" = a."orderId" AND l.action = 'DELIVERY_LINE_ACTIONS_CLOSED_BY_PROVIDER'
+            AND l.data->'sinDelta' @> to_jsonb(a.id)
+        )
+      ))
     ))`,
     cuentas: Prisma.sql`
       SELECT
         o.id AS order_id,
-        o.subtotal,
         o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
       FROM "Order" o
       WHERE o."venueId" = ${venueId}
