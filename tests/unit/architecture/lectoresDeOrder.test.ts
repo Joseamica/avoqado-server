@@ -80,6 +80,7 @@ const LECTORES: Inventario = {
   'services/dashboard/commission/idsDelNegocio.ts': 'NO-APLICA: comprueba ids del negocio',
   'services/dashboard/commission/sales-goal.service.ts': 'FINANCIERO: metas de venta',
   'services/dashboard/descuentosAplicados.service.ts': 'FINANCIERO: descuentos aplicados del periodo',
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts': 'FINANCIERO: lo que una devolución regresó de más, por id de la cuenta',
   'services/dashboard/discount.dashboard.service.ts': 'FINANCIERO: usos y ahorro de un descuento',
   'services/dashboard/discountEngine.service.ts': 'FINANCIERO: usos de un descuento',
   'services/dashboard/exchange.dashboard.service.ts': 'FINANCIERO: cambios de producto',

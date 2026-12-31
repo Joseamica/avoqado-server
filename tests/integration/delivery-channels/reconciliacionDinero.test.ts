@@ -902,6 +902,18 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       expect(await porDia()).toEqual(new Map(diasAntes).set(diaDeLaVenta, [0, 15_000]))
     })
 
+    it('🔴 hz:89d0c1e8:D2 · con $5 de bolsa, el cobro de $205 no trae dinero de más: devolver $20 es un reembolso de $20', async () => {
+      const antes = await leer()
+      const { order } = await sembrar(dosProductos, pago('200.00', '0.00', '0.00', '5.00'))
+      await manual(order.id, 2_000)
+
+      const r = cambio(await leer(), antes) as Record<string, number[]>
+      expect([r.cabecera, r.porPeriodo, r.porCanal, r.porTipo, r.porSucursal].map(([reembolsos]) => reembolsos)).toEqual(
+        Array(5).fill(2_000),
+      )
+      expect([r.cuantos, r.cuantosPorCanal]).toEqual([1, 1])
+    })
+
     it('las devoluciones que NO bajan la cuenta se siguen restando: la del panel y el contracargo de la app (sin `processorData`)', async () => {
       const antes = await leer()
       const { order } = await sembrar(dosProductos, pago('200.00', '0.00'))
