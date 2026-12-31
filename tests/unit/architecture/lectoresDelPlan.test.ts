@@ -99,6 +99,7 @@ const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'mcp/tools/help.ts': { veces: 1, porque: 'guía general para el modelo' },
   'mcp/tools/hybridBilling.ts': { veces: 1, porque: 'descripción de la herramienta' },
   'mcp/tools/promotions.ts': { veces: 1, porque: 'descripción de la herramienta' },
+  'mcp/tools/saleVerifications.ts': { veces: 1, porque: 'no es un plan: la forma de pago de una venta de $0, como en el Excel del panel' },
   'mcp/tools/upsell.ts': { veces: 1, porque: 'descripción de la herramienta' },
   'services/billing/cotizacionDeLaOferta.ts': { veces: 1, porque: 'Plan Básico clásico (v1)' },
   'services/billing/nombresDeLosPlanes.ts': { veces: 1, porque: 'la fuente de los nombres' },

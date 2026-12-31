@@ -282,6 +282,7 @@ const LECTORES: Record<string, Decision> = {
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
   'services/payments/comisionPorCalcular.ts': 'IGUAL: el anticipo nunca lleva costo pendiente',
   'services/payments/deferredTransactionCost.service.ts': 'IGUAL: EXTERNAL_RECORDED ya no genera obligación',
+  'services/payments/devolucionesQueCompletan.ts': 'IGUAL: sólo decide la cuota fija de una comisión; el anticipo no tiene ninguna',
   'services/payments/transactionCost.service.ts':
     'IGUAL: costo de UN cobro por id; EXTERNAL_RECORDED no genera costo ni, sin él, su reverso',
   'services/payments/reclamoDeVenta.ts': 'NO-SUMA: busca de qué venta es un cobro de Stripe, por su PaymentIntent',

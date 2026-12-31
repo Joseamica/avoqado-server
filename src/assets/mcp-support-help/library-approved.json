@@ -634,7 +634,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "04a952bb3fc34e20179deb99792cb3a602ed7a73b3b7bedb1e432266b7a23409",
+      "sha256": "9481a0672b6eb353f045a6fe136abf9b737c9079588d08203c9ab48648983eb8",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1110,7 +1110,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "3f772026134b0c7ceb7679e80ff0158002db485d098073b4e9aac01bb0c04860",
+      "sha256": "b965863a5f129563b83d98c7bd67baf1ab4e59db51f85fa2d920e7fb46bd3ee3",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"
@@ -1748,7 +1748,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "a709dff494c3fba2344255bb51370c9140a7fa00ba466e509cd0eef92acc0072",
+      "sha256": "13052bef60b21e9e8c633bab188503c5d52156421e7f4ff2c3b9355f4a4df41c",
       "requiredPermissions": [
         "settlements:read"
       ],
@@ -3075,7 +3075,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "7cc76070e10b6d78181305fee12e7f8d4e0f259f64b1f43bac1e77e6b855b495",
+      "sha256": "188bee50ff2d18dd418efeeacf72398b3e41bc3d7e5cd0ace8f7e2fc1dbdd46d",
       "requiredPermissions": [
         "payments:read"
       ]

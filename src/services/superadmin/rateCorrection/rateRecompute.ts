@@ -19,7 +19,7 @@ export interface RecomputeInput {
   transactionType: TransactionCardType
   venuePricing: RateStructureLike
   providerCost?: RateStructureLike | null
-  /** Signo de las cuotas fijas: 1 en un cobro (default), -1 en una devolución total (las regresa) y 0 en una parcial (hz:1764cda1:D3). */
+  /** Signo de las cuotas fijas: 1 en un cobro (default), -1 en la devolución que lo completa (las regresa) y 0 en las demás (hz:1764cda1:D3). */
   signoCuotaFija?: 1 | 0 | -1
 }
 

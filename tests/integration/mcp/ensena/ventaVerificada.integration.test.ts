@@ -645,3 +645,29 @@ describe('cambia mientras se lee', () => {
     ).rejects.toMatchObject({ code: 'LO_VISTO_CAMBIO' })
   })
 })
+
+describe('🔴 cargar un periodo en una hoja de cálculo: página por página están todas, una vez, y ninguna de otro día', () => {
+  it('del 19 al 30 de diciembre, en la hora de México y con muchas ventas a la misma hora', async () => {
+    const el = (createdAt: string) => venta({ ...aprobada(), createdAt: new Date(createdAt) }, { pago: { createdAt: new Date(createdAt) } })
+    const dentro: string[] = []
+    for (const t of ['2026-12-19T06:00:00.000Z', '2026-12-31T05:59:59.500Z', ...Array(40).fill('2026-12-24T18:00:00.000Z')])
+      dentro.push((await el(t)).sv.id)
+    for (const t of ['2026-12-19T05:59:59.999Z', '2026-12-31T06:00:00.000Z']) await el(t)
+    await venta({ createdAt: new Date('2026-12-24T18:00:00Z') }, { pago: { createdAt: new Date('2026-12-24T18:00:00Z') } }) // en revisión
+
+    const pide = { status: 'COMPLETED', fromDate: '2026-12-19', toDate: '2026-12-30', compact: true, pageSize: 15 }
+    const paginas = []
+    let totalPages = 1
+    for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) {
+      const p = await mundo.c.call('list_sale_verifications', { ...pide, pageNumber })
+      totalPages = p.pagination.totalPages
+      expect(p.pagination.totalCount).toBe(dentro.length)
+      paginas.push(p)
+    }
+    const { columns } = paginas[0]
+    const filas = paginas.flatMap(p => p.rows)
+    expect(paginas).toHaveLength(3)
+    expect(filas.map(f => f[columns.indexOf('ID Venta')]).sort()).toEqual([...dentro].sort())
+    expect(new Set(filas.map(f => f[columns.indexOf('Fecha')]))).toEqual(new Set(['2026-12-19', '2026-12-24', '2026-12-30']))
+  })
+})

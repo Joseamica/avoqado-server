@@ -764,7 +764,7 @@ describe('refund.dashboard.service', () => {
       )
       expect(prismaMock.venueTransaction.findUnique).toHaveBeenCalledWith({
         where: { paymentId: 'payment-original' },
-        select: { id: true },
+        select: { status: true, estimatedSettlementDate: true },
       })
       expect(prismaMock.venueTransaction.create).not.toHaveBeenCalled()
     })

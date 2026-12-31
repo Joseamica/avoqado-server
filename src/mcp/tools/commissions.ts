@@ -5,6 +5,7 @@ import { hasPermission } from '@/services/access/access.service'
 import { venuesWithCommissionsAccess } from '@/services/access/basePlan.service'
 import { getCalendarMonth, venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { resolveCommissionBase } from '@/services/dashboard/commission/commission-base'
+import { estadoDeVigencia } from '@/services/dashboard/commission/vigencia'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { fraseDelCandado } from '../planGate'
@@ -66,6 +67,8 @@ interface SchemeRow {
   goalBonusRate: { toString(): string } | null
   attendanceLinked: boolean
   attendanceLatePenaltyRate: { toString(): string } | null
+  effectiveFrom: Date
+  effectiveTo: Date | null
   tiers: TierRow[]
 }
 
@@ -90,6 +93,10 @@ export function formatScheme(config: SchemeRow, categoryName: Map<string, string
     venueId: config.venueId,
     name: config.name,
     priority: config.priority,
+    // Prendida pero fuera de sus fechas no paga: SCHEDULED todavía no empieza, EXPIRED ya venció (hz:523de63d:D2).
+    status: estadoDeVigencia(config),
+    effectiveFrom: config.effectiveFrom,
+    effectiveTo: config.effectiveTo,
     paidTo: config.recipient,
     calcType: config.calcType,
     defaultRate: Number(config.defaultRate),
@@ -284,7 +291,7 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_commission_schemes',
-    'List active staff commission schemes for your venues — the CONFIG only (rates, tiers, categories), NOT what anyone earned. Each scheme shows how commission is calculated (flat %, tiered, or fixed amount — with calcType FIXED, `defaultRate` is the fixed amount in PESOS paid per sale, not a rate), which product categories it applies to (multiple schemes can run per venue, each on its own categories), who earns from it (`appliesToStaff`: "ALL_STAFF" or the names of the only people the scheme pays), and its tiers. `commissionBase` says what the commission is calculated ON: "LO_COBRADO" (default — net of order AND line discounts/promotions, i.e. what the customer actually paid; tips never count) or "PRECIO_DE_LISTA" (the catalog price, ignoring discounts). `taxBase` says whether IVA counts: "SIN_IVA" (default — the sale without IVA, exactly the net sale of the accounting entry: each line at its own rate — 16 %, 8 %, nothing for 0 % or exempt — after line-targeted discounts and courtesies, with non-taxable service charges carrying no IVA) or "CON_IVA" (what the customer paid, IVA included). With "PRECIO_DE_LISTA" the base is the list price of the order lines plus the service charge. A tier boundary can be a fixed amount or "EMPLOYEE_GOAL" — the staff member\'s own sales goal. ⚠️ Do NOT use these rates to hand-compute a person\'s commission by multiplying their sales — that is wrong (only some categories carry a scheme, commission is attributed to the SERVER not the order creator, and tiers are monthly-cumulative). To answer "¿cuánto de comisión ganó X?" use the staff_commission tool, which reads the real engine. Requires commissions:read.',
+    'List active staff commission schemes for your venues — the CONFIG only (rates, tiers, categories), NOT what anyone earned. Each scheme shows how commission is calculated (flat %, tiered, or fixed amount — with calcType FIXED, `defaultRate` is the fixed amount in PESOS paid per sale, not a rate), which product categories it applies to (multiple schemes can run per venue, each on its own categories), whether it is paying today (`status`: "ACTIVE", "SCHEDULED" — starts on `effectiveFrom` — or "EXPIRED" — ended on `effectiveTo`; only ACTIVE ones pay), who earns from it (`appliesToStaff`: "ALL_STAFF" or the names of the only people the scheme pays), and its tiers. `commissionBase` says what the commission is calculated ON: "LO_COBRADO" (default — net of order AND line discounts/promotions, i.e. what the customer actually paid; tips never count) or "PRECIO_DE_LISTA" (the catalog price, ignoring discounts). `taxBase` says whether IVA counts: "SIN_IVA" (default — the sale without IVA, exactly the net sale of the accounting entry: each line at its own rate — 16 %, 8 %, nothing for 0 % or exempt — after line-targeted discounts and courtesies, with non-taxable service charges carrying no IVA) or "CON_IVA" (what the customer paid, IVA included). With "PRECIO_DE_LISTA" the base is the list price of the order lines plus the service charge. A tier boundary can be a fixed amount or "EMPLOYEE_GOAL" — the staff member\'s own sales goal. ⚠️ Do NOT use these rates to hand-compute a person\'s commission by multiplying their sales — that is wrong (only some categories carry a scheme, commission is attributed to the SERVER not the order creator, and tiers are monthly-cumulative). To answer "¿cuánto de comisión ganó X?" use the staff_commission tool, which reads the real engine. Requires commissions:read.',
     { venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues') },
     async ({ venueId }) => {
       const venueIds = await readableVenues(venueId)
@@ -306,8 +313,8 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
         },
         orderBy: [{ priority: 'desc' }],
       })
-      // La del negocio sólo aplica en las sucursales sin comisión propia (`getEffectiveCommissionConfigs`, hz:db4e970e:D2).
-      const conPropia = new Set(leidas.map(c => c.venueId))
+      // La del negocio sólo aplica en las sucursales sin comisión propia vigente (`getEffectiveCommissionConfigs`, hz:db4e970e:D2).
+      const conPropia = new Set(leidas.filter(c => estadoDeVigencia(c) === 'ACTIVE').map(c => c.venueId))
       const heredanLa = new Map(
         leidas.filter(c => !c.venueId).map(c => [c.id, c.org!.venues.map(v => v.id).filter(id => !conPropia.has(id))]),
       )

@@ -9,9 +9,9 @@ requiredPermissions:
   - commissions:create
 featureCode: COMMISSIONS
 gateKind: FEATURE
-browserTested: 2026-12-30
+browserTested: 2026-12-31
 sourceRepo: avoqado-web-dashboard
-sourceRef: cf61117c8ea306e97a8aee5e48dce87e42fb5a6c
+sourceRef: aec1b8e614483efb2a12db24805f9c6aae1c2f3d
 keywords:
   - como le pongo comision a las muchachas por cada servicio
   - comisión por servicio
@@ -28,6 +28,8 @@ keywords:
   - nueva comisión
   - misma comisión para todas mis sucursales
   - no me deja cambiar la comisión del negocio
+  - mi comisión dice vencida
+  - se venció la comisión y ya no paga
 ---
 
 ## Antes de empezar
@@ -47,7 +49,7 @@ En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula
 
 Al crearla, ponlo en el paso 5. Si dejas vacío su porcentaje, le toca lo normal de esta comisión.
 
-¿Ya la creaste? En la lista, toca *Ver Detalles* › *Agregar Excepción*, elige a la persona, escribe su *Tasa Personalizada* y toca *Crear*. Para cambiarla después, toca el lápiz en *Excepciones por Empleado*. Cuenta para lo que se cobre desde ese momento.
+¿Ya la creaste? En la lista, toca *Ver Detalles* › *Agregar Excepción*, elige a la persona, escribe su *Tasa Personalizada* y toca *Crear*. Para cambiarla después, toca el lápiz en *Excepciones por Empleado*. Cuenta desde ese momento.
 
 ## Lo que tienes que saber
 
@@ -58,7 +60,7 @@ Al crearla, ponlo en el paso 5. Si dejas vacío su porcentaje, le toca lo normal
 
 ## Para ver cuánto le toca a cada una
 
-En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sale cada persona, el periodo y su comisión. Va por mes, salvo que al crearla hayas elegido otro en *Período de Resumen*.
+En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sale cada persona, el periodo y su comisión. Va por mes.
 
 ## Problemas frecuentes
 
@@ -67,4 +69,5 @@ En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sa
 - ¿Sale «No se creó el esquema: no se guardó nada»? Lee abajo la razón, corrígela y vuelve a tocar *Crear Configuración*.
 - ¿A alguien no le sale comisión? Revisa a nombre de quién quedó la venta: con *Quien atendió*, si nadie quedó como quien atendió, va para quien la capturó o la cobró.
 - ¿Ya no te deja cambiar la tasa? Cuando ya calculó comisiones queda bloqueada: usa *Duplicar con cambios*.
-- ¿Dice «Es de todo el negocio: la usan las sucursales que no tienen una comisión propia.»? Lo que cambies ahí cambia en todas ellas, y sólo la cambia el dueño o quien administra la organización. Para que una sucursal pague distinto, créale la suya.
+- ¿Dice «Vencida» o «Empieza el…»? Hoy no paga; paga la que dice «Activa». Para que una vencida vuelva a pagar, entra a *Ver Detalles* › *Editar Configuración* y cambia o apaga *Fecha de fin personalizada*.
+- ¿Dice «Es de todo el negocio»? La usan las sucursales sin una comisión propia vigente. Lo que cambies ahí cambia en todas ellas, y sólo la cambia el dueño o quien administra la organización. Para que una sucursal pague distinto, créale la suya.
