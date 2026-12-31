@@ -153,6 +153,8 @@ const segunLaTabla = (dias: string[]) => {
       yaRecibido,
       neto: total + propinas - propinasDeAbonos - yaRecibido,
       numeroDeVentas: ventas.length,
+      // Las ventas normales de esta tabla se pagan en el momento, y lo que debe un encargo no sale aquí, ni entregado debiendo.
+      sinCobrar: { importe: 0, cuentas: 0 },
     },
     // Inicio enseña lo cobrado sin restar devoluciones: así es con cualquier venta.
     inicio: {
@@ -325,6 +327,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         yaRecibido: s.workOrderPaymentsApplied,
         neto: s.totalCollected,
         numeroDeVentas: s.orderCount,
+        sinCobrar: { importe: s.unpaidSales, cuentas: s.unpaidOrders },
       },
       inicio: {
         cobrado: summary.totalAmount,
@@ -361,11 +364,14 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     ),
   })
 
-  const turno = async (id: string) => {
+  const guardado = async (id: string) => {
     const { totalSales, totalTips, totalOrders } = await prisma.shift.findUniqueOrThrow({ where: { id } })
+    return { dinero: Number(totalSales), propinas: Number(totalTips), ventas: totalOrders }
+  }
+  const turno = async (id: string) => {
     const detalle = await getShiftById(v, id)
     return {
-      guardado: { dinero: Number(totalSales), propinas: Number(totalTips), ventas: totalOrders },
+      guardado: await guardado(id),
       detalle: { dinero: detalle.totalSales, propinas: detalle.totalTips, ventas: detalle.totalOrders },
       cuentas: detalle.orders.map((o: any) => nombreDe(o.orderNumber)).sort(),
       formas: Object.fromEntries(detalle.paymentMethodBreakdown.map((f: any) => [f.method, { dinero: f.total, propinas: f.tips }])),
@@ -395,6 +401,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       iva: await Promise.all(fechas.map(async f => [f, await ivaDelDia(f)])),
     }
   }
+  /** El turno de cada día justo antes de cerrarlo: lo que cada cobro le fue sumando. El cierre lo vuelve a contar y taparía un error. */
+  const sinCerrar: Record<string, unknown> = {}
   /** Lo que se leyó al cierre de cada día y de cada mes, con lo que se sabía entonces. */
   const alCierre: Record<string, unknown> = {}
   const debian: Record<string, unknown> = {}
@@ -419,6 +427,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       const quien = { venueId: v, staffId: personas.ana, staffName: 'Persona Prueba' }
       await aLas(`${dia} 09:00`, () => openSession({ ...quien, startingAmount: FONDO, deviceName: 'Caja' }))
       for (const h of hechos) await aLas(h.hora, () => hacer(h))
+      const { id: abierto } = await prisma.shift.findFirstOrThrow({ where: { venueId: v, endTime: null } })
+      sinCerrar[dia] = await guardado(abierto)
       const contado =
         FONDO +
         suma(
@@ -457,6 +467,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     })
     const quienes = [...new Set(hechos.flatMap(h => h.quien ?? []))]
     const formas = [...new Set(hechos.flatMap(h => h.forma ?? []))]
+    expect(sinCerrar[dia]).toEqual(enElTurno(hechos))
     expect(alCierre[dia]).toEqual({
       ...segunLaTabla([dia]),
       caja: { esperado: FONDO + enEfectivo, diferencia: 0 },
