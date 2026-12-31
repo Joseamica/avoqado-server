@@ -8,6 +8,7 @@ import { abrirComodines } from '@/lib/permisosDelRol'
 import { devolverONo, sigueParaDevolver } from '@/services/reservation/decisionDelDeposito'
 import * as permissionSets from '@/services/dashboard/permissionSet.service'
 import { assignPermissionSet } from '@/services/dashboard/team.dashboard.service'
+import { detectMissingSettlements } from '@/services/dashboard/settlementIncident.service'
 import { getMappings } from '@/services/fiscal/accountMapping.service'
 import prisma from '@/utils/prismaClient'
 
@@ -31,6 +32,10 @@ describe('versión de regreso del 31-dic sobre la base nueva', () => {
   })
   afterAll(async () => {
     await prisma.accountMapping.deleteMany({ where: { organizationId } })
+    await prisma.settlementIncident.deleteMany({ where: { venueId: V } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId: V } })
+    await prisma.payment.deleteMany({ where: { venueId: V } })
+    await prisma.order.deleteMany({ where: { venueId: V } })
     await prisma.reservation.deleteMany({ where: { venueId: V } })
     await prisma.staffVenue.deleteMany({ where: { venueId: V } })
     await prisma.permissionSet.deleteMany({ where: { venueId: V } })
@@ -80,6 +85,31 @@ describe('versión de regreso del 31-dic sobre la base nueva', () => {
       VALUES ('cregreso31mapeo00000000001', ${organizationId}, ${RFC}, 'LOCAL_TAX_WITHHELD', now())`
     const { mappings } = await getMappings(V)
     expect(mappings.length).toBeGreaterThan(0)
+  })
+
+  it('una devolución que la versión nueva dejó «por descontar» no se reporta como un depósito que no llegó', async () => {
+    const ayer = new Date(Date.now() - 24 * 3_600_000)
+    const { id: orderId } = await prisma.order.create({
+      data: { venueId: V, orderNumber: 'R31-1', subtotal: 100, taxAmount: 0, total: 100 },
+    })
+    for (const type of ['PAYMENT', 'REFUND'] as const) {
+      const monto = type === 'REFUND' ? -100 : 100
+      const { id: paymentId } = await prisma.payment.create({
+        data: {
+          ...{ venueId: V, orderId, amount: monto, tipAmount: 0, method: 'CREDIT_CARD', status: 'COMPLETED', splitType: 'FULLPAYMENT' },
+          ...{ type: type === 'REFUND' ? 'REFUND' : 'REGULAR', feePercentage: 0, feeAmount: 0, netAmount: monto },
+        },
+      })
+      await prisma.venueTransaction.create({
+        data: {
+          ...{ venueId: V, paymentId, type, grossAmount: monto, feeAmount: 0, netAmount: monto },
+          ...{ status: 'PENDING', estimatedSettlementDate: ayer },
+        },
+      })
+    }
+    await detectMissingSettlements()
+    const avisos = await prisma.settlementIncident.findMany({ where: { venueId: V }, include: { transaction: true } })
+    expect(avisos.map(a => a.transaction.type)).toEqual(['PAYMENT'])
   })
 
   it('un anticipo dejado en la caja nunca se intenta devolver por Stripe', async () => {

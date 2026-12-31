@@ -47,6 +47,8 @@ export async function detectMissingSettlements(): Promise<{
             },
             actualSettlementDate: null,
             status: SettlementStatus.PENDING,
+            // VERSIÓN DE REGRESO: la versión nueva deja «por descontar» las devoluciones con tarjeta; no son un depósito que falte
+            type: { not: 'REFUND' },
             // Don't create duplicate incidents
             incidents: {
               none: {
