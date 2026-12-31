@@ -895,6 +895,8 @@ export interface OrderDetailResponse {
    * detalle lo lee quien tiene `orders:read`, no `customers:read`. null sin clienta o si no tiene nombre.
    */
   customerDisplayName?: string | null
+  /** Aditivo (hz:2eb4740a:D14): el grupo de la clienta ligada. null sin clienta, sin grupo o con el grupo eliminado. */
+  customerGroup?: { id: string; name: string } | null
   specialRequests: string | null
   /** TABLE_SERVICE: comensales — editable from the check panel. */
   covers: number | null
@@ -4390,8 +4392,11 @@ export async function getOrder(
       servedBy: {
         select: { firstName: true, lastName: true },
       },
-      // hz:d8f737a3:D6: el panel «Cliente» enseña a la clienta ligada, no la etiqueta. Sólo su nombre (Codex r1 #1).
-      customer: { select: { firstName: true, lastName: true } },
+      // hz:d8f737a3:D6: el panel «Cliente» enseña a la clienta ligada, no la etiqueta. Sólo su nombre (Codex r1 #1) y,
+      // hz:2eb4740a:D14, su grupo si no está eliminado.
+      customer: {
+        select: { firstName: true, lastName: true, customerGroup: { where: { active: true }, select: { id: true, name: true } } },
+      },
       serviceCharges: true,
       items: {
         include: {
@@ -4565,6 +4570,7 @@ export async function getOrder(
     customerId: flattenedOrder.customerId ?? null,
     // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
     customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
+    customerGroup: flattenedOrder.customer?.customerGroup ?? null,
     specialRequests: flattenedOrder.specialRequests,
     covers: comensalesParaLaApp(flattenedOrder.covers),
     orderType: flattenedOrder.type,

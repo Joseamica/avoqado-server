@@ -310,6 +310,30 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     await expect(leer()).rejects.toThrow('se cayó la base')
   })
 
+  // hz:2eb4740a:D14: la terminal pone sola la rebaja de un grupo si la cuenta le dice de cuál es su clienta.
+  it('🔴 D14: dice de qué grupo es la clienta, y su ficha no viaja (una terminal instalada espera otra forma en `customer`)', async () => {
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ customerId: 'lupita', customer: { customerGroup: { id: 'g1', name: 'VIP' } } }))
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.customerGroup).toEqual({ id: 'g1', name: 'VIP' })
+    expect(result).not.toHaveProperty('customer')
+    expect(result).not.toHaveProperty('orderCustomers')
+    // Sólo su grupo, y sólo si no está eliminado.
+    expect(findUniqueMock.mock.calls[0][0].include.customer).toEqual({
+      select: { customerGroup: { where: { active: true }, select: { id: true, name: true } } },
+    })
+  })
+
+  it('D14: sin clienta, sin grupo o con el grupo eliminado (la consulta no lo trae) dice null, no ausente', async () => {
+    for (const customer of [null, { customerGroup: null }]) {
+      findUniqueMock.mockResolvedValue(buildOrderFixture({ customer }))
+      const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      expect(result.customerGroup).toBeNull()
+      expect(result).not.toHaveProperty('customer')
+    }
+  })
+
   // REGRESSION TESTS — existing shape must survive untouched ────────────────
 
   it('still computes amount_left, tableName, lastSplitType and paidItemIds', async () => {

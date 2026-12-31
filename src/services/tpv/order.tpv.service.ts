@@ -368,6 +368,8 @@ export async function getOrder(
     noSePuedeSeparar?: string | null
     separadaDe?: Awaited<ReturnType<typeof separadaDe>>
     juntadaCon?: Awaited<ReturnType<typeof juntadaCon>>
+    /** hz:2eb4740a:D14: el grupo de la clienta de la cuenta. null sin clienta, sin grupo o con el grupo eliminado. */
+    customerGroup?: { id: string; name: string } | null
   }
 > {
   const order = await prisma.order.findUnique({
@@ -449,6 +451,8 @@ export async function getOrder(
       serviceCharges: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       areaTicketCheckoutSession: { select: { id: true } },
+      // hz:2eb4740a:D14: sólo para decir su grupo; la ficha no viaja.
+      customer: { select: { customerGroup: { where: { active: true }, select: { id: true, name: true } } } },
     },
   })
 
@@ -479,8 +483,9 @@ export async function getOrder(
   // Construct table name for display in Android app
   const tableName = etiquetaDeCuenta(order)
 
-  // `orderCustomers` no puede viajar así: una terminal instalada espera ahí la ficha de cada cliente y, sin ella, no abre la cuenta.
-  const { orderCustomers, areaTicketCheckoutSession, ...flattenedOrder } = flattenOrderModifiers(order)
+  // `orderCustomers` y `customer` no pueden viajar así: una terminal instalada espera ahí la ficha de cada cliente y, sin ella, no abre la
+  // cuenta.
+  const { orderCustomers, areaTicketCheckoutSession, customer, ...flattenedOrder } = flattenOrderModifiers(order)
 
   // 🐛 DEBUG: Log flattened response to verify flattening worked
   logger.info(`🔍 [GET ORDER] After flattening - Items count: ${flattenedOrder.items.length}`)
@@ -534,6 +539,7 @@ export async function getOrder(
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
     juntadaCon: quedoEn,
+    customerGroup: customer?.customerGroup ?? null,
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     // hz:2eb4740a:D13: y de qué renglón es, como en el POS: el que se puso solo sale junto a su producto.
     orderDiscounts: (order.orderDiscounts ?? []).map(fila => {
