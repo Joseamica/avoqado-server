@@ -396,10 +396,12 @@ describe('fase 2 — el reembolso se ata al turno del NEGOCIO, no al que manda l
     const original = armar()
     Object.assign(original, {
       orderId: 'order-1',
+      amount: 200,
       order: { id: 'order-1', total: 200, tipAmount: 0 },
     })
     ;(prismaMock as any).$queryRaw.mockResolvedValueOnce([{ id: 'order-1' }]).mockResolvedValueOnce([original])
     ;(prismaMock as any).payment.findMany.mockResolvedValueOnce([]).mockResolvedValue([{ amount: -200 }])
+    ;(prismaMock as any).payment.aggregate = jest.fn().mockResolvedValue({ _sum: { amount: 200 } }) // cobrada una sola vez
     // «Regresa lo que salió menos lo que ya regresó» (28-oct): la venta queda toda devuelta y su renglón se anota dentro de la tx.
     ;(prismaMock as any).order.findUnique = jest.fn().mockResolvedValue({ id: 'order-1', venueId: VENUE, total: 200, tipAmount: 0 })
     prismaMock.orderItem.findMany.mockResolvedValueOnce([{ id: 'oi-1', productId: 'prod-1', quantity: 1, areaTicketLineId: null }])

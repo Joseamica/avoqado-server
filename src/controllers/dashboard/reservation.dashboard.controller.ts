@@ -14,6 +14,7 @@ import {
 } from '../../services/reservation/anticipoDelPersonal.service'
 import { formatEvent } from '../../services/mobile/cash-drawer.mobile.service'
 import { comoQuedoEsteToque, DEVUELTO, RECIBIDO } from '../../services/reservation/anticipoEnLaCaja'
+import { cambiarLugarEnLaClase } from '../../services/reservation/cambiarLugar.service'
 import { recibirAnticipo } from '../../services/reservation/recibirAnticipo.service'
 import {
   abrirCuentaDelAnticipo,
@@ -711,6 +712,28 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
       llaveDelCambio: changeKey,
     })
     res.json(reservation)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/spots — cambia de lugar en la MISMA clase: sigue siendo la misma reserva, con su código, su pago y
+ * su clase del paquete (hz:02940462:D1). Mismo permiso que «Reagendar».
+ */
+export async function changeReservationSpots(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = (req as any).authContext
+    const { spotIds, previousSpotIds } = req.body
+    res.json(
+      await cambiarLugarEnLaClase({
+        venueId: resolveVenueId(req),
+        reservationId: req.params.id,
+        spotIds,
+        previousSpotIds,
+        staffId: userId,
+      }),
+    )
   } catch (error) {
     next(error)
   }

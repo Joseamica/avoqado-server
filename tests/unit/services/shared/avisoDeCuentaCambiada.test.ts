@@ -285,7 +285,8 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
   })
 
   it('quitar el descuento de mesa avisa', async () => {
-    retryMock.mockResolvedValueOnce({ row: { name: 'Promo', taxReduction: 0 }, refund: null, stampRefund: null, totals: { total: 100 } })
+    const quitado = { row: { name: 'Promo', taxReduction: 0 }, refund: null, stampRefund: null, totals: { total: 100 }, regresaron: [] }
+    retryMock.mockResolvedValueOnce(quitado)
     await removeOrderDiscount(VENUE, ORDEN, 'cod', 'cstaff')
     expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
   })

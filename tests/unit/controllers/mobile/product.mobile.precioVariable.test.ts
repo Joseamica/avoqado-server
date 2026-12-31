@@ -106,3 +106,14 @@ describe('nombre en blanco desde el POS (hz:e8fc64b1:D6)', () => {
     expect(db.product.update).toHaveBeenCalled()
   })
 })
+
+it('el mapa de lugares del alta se valida como en el panel: una casilla que no se ve daría cupo (hz:02940462:D2)', async () => {
+  const lugar = { id: 'a', row: 0, col: 0, label: '1', enabled: true }
+  const alta = (spots: object[]) =>
+    llamar(createProduct, { name: 'Clase', categoryId: 'c1', type: 'CLASS', layoutConfig: { iconType: 'mat', rows: 1, cols: 1, spots } })
+  const { res } = await alta([lugar, { ...lugar, id: 'b', row: 1 }])
+  expect(res.status).toHaveBeenCalledWith(400)
+  expect(db.product.create).not.toHaveBeenCalled()
+  await alta([lugar])
+  expect(db.product.create).toHaveBeenCalledTimes(1)
+})

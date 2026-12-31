@@ -17,7 +17,7 @@ import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia, soloCamposDelEsquema } from './cambiosConComisiones'
 import { validateAttendanceRule } from './commission-config.service'
-import { asegurarIdsDelNegocio } from './idsDelNegocio'
+import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { ORDEN_DE_ESQUEMAS } from './duenoDeCategorias'
 import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar } from './nivelesDelEsquema'
 import { conReemplazadoPor } from './reemplazadoPor'
@@ -107,6 +107,7 @@ export async function createOrgCommissionConfig(venueId: string, cuerpo: unknown
   const niveles = nivelesAlCrear(data.calcType, (cuerpo as { tiers?: unknown } | null)?.tiers, data.useGoalAsTier)
   const organizationId = await getOrgIdFromVenue(venueId)
   // D-ELEGIDOS: sólo personas del equipo de la ORGANIZACIÓN (alguna de sus sedes), sin repetidos.
+  exigirCategorias(data)
   const elegidos = await personasElegidasAGuardar(data, { organizationId })
   await asegurarIdsDelNegocio({ organizationId }, { categoryIds: data.categoryIds }) // de alguna de SUS sedes (T1-hermanos)
 
@@ -156,6 +157,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
   rechazarCambiosConComisiones(data, existing, existing._count.calculations)
   validateAttendanceRule(data)
   validarTasasDelEsquema(data, existing) // lo que QUEDA (final-fijo-niveles, fase 3)
+  exigirCategorias(data, existing)
   const elegidos = await personasElegidasAGuardar(data, { organizationId }, existing)
   await asegurarIdsDelNegocio({ organizationId }, { categoryIds: data.categoryIds }) // de alguna de SUS sedes (T1-hermanos)
   const nivelesNuevos = nivelesAlPasarANiveles(

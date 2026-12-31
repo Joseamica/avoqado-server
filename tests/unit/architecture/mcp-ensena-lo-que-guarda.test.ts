@@ -32,7 +32,12 @@ const LES_FALTA: Record<string, string[]> = {
   confirm_catalog_publication: [],
   // hz:dfe25992:D22: su primer caso es el de un ajuste nuevo; lo que ya existía sigue sin prueba, completo.
   configure_reservations: (deAntes as Datos).configure_reservations.filter(dato => dato !== 'venueId'),
+  // hz:37752219:D8: sus primeros casos son los de la moneda; lo demás que ya existía sigue sin prueba.
+  create_customer_payment_link: (deAntes as Datos).create_customer_payment_link.filter(
+    dato => !['amount', 'currency', 'customerId', 'title', 'venueId'].includes(dato),
+  ),
   create_discount: ['automatic=false'],
+  create_payment_link: (deAntes as Datos).create_payment_link.filter(dato => !['amount', 'currency', 'title', 'venueId'].includes(dato)),
   // Por qué se va: no cambia nada de lo que se guarda en la base; llega a Stripe y a la bitácora.
   downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
   edit_sale_verification: [],
