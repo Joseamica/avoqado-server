@@ -128,6 +128,8 @@ export async function guardarAjustes(
   if (!sinRepetir(input.stages.map(e => comparable(e.name)))) throw new BadRequestError('Hay dos etapas con el mismo nombre.')
   const contactPhone = input.contactPhone ? canonicalPhoneE164(input.contactPhone) : null
   if (input.contactPhone && !contactPhone) throw new BadRequestError('Escribe un teléfono de 10 dígitos.')
+  if (!input.satProductKey !== !input.satUnitKey)
+    throw new BadRequestError('Pon la clave de producto y la clave de unidad del SAT, o deja las dos vacías.')
 
   return prisma.$transaction(async tx => {
     // El candado cubre el primer guardado, cuando todavía no hay fila que tomar.

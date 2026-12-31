@@ -27,7 +27,7 @@ import { uploadFileToStorage } from '../storage.service'
 import { resolveFiscalProvider } from './fiscalProvider.factory'
 import { buildCreateInvoiceParams } from './cfdiPayloadBuilder'
 import { SIN_CONCEPTOS, validateBeforeStamp } from './cfdiValidation'
-import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
+import { assembleSaleInput, clavesDelPaquete, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
 import { splitIvaIncluded } from './ivaMath'
 import { clasificarOrden, hayBloqueados, impuestosSatDe, resolverTratamiento } from './ivaDeRenglon'
 import { IvaTratamiento, tuplaDesdeTratamiento } from './ivaTratamiento'
@@ -52,7 +52,7 @@ import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
 import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
-import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
+import { clavesSatCompletas, isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
 
 // ─── List CFDIs ───────────────────────────────────────────────────────────────
@@ -519,6 +519,8 @@ export interface LoadedOrderBundle {
    * camino aplican la regla del mes y del CSD vencido por fecha (`autofacturaDelTicket.ts`): con comercio todo queda como antes.
    */
   rfcSinComercio?: boolean
+  /** La venta es de un encargo (`validateBeforeStamp`: a dónde mandar a quien le falta su clave SAT). */
+  esEncargo?: boolean
   order: LoadedOrderForCfdiResuelto
 }
 
@@ -1141,6 +1143,7 @@ export async function emitirConEntrada(
         expectedTaxCents: e.montos.taxCents,
         expectedTotalCents: e.montos.totalCents,
         isGlobal: false,
+        esEncargo: bundle.esEncargo,
       }).reasons
     let entrada: EntradaDocumentalV1
     let reasons: string[]
@@ -2682,6 +2685,17 @@ export async function loadOrderForCfdiFromDb(
   // propina jamás va en el CFDI.
   const orderDiscounts = await filasDeDescuentoCompletas(db, orderId, order.orderDiscounts)
   const sinRenglones = order.items.length === 0
+  // El renglón de un encargo sin claves SAT toma las de Ajustes de HOY: ponerlas ahí destraba la cuenta que nació sin ellas.
+  const sinClaves = order.workOrderId
+    ? order.items.filter(it => !clavesSatCompletas(it) && !it.product && !clavesDelPaquete(it).satProductKey)
+    : []
+  if (sinClaves.length > 0) {
+    const ajustes = await db.workOrderSettings.findUnique({
+      where: { venueId: order.venueId },
+      select: { satProductKey: true, satUnitKey: true },
+    })
+    for (const it of sinClaves) Object.assign(it, clavesSatCompletas(ajustes))
+  }
   const renglones = order.items.map(renglonConTratamiento)
   const {
     items: itemsReconstruidos,
@@ -2844,6 +2858,7 @@ export async function loadOrderForCfdiFromDb(
     ...(unsupportedReasons.length > 0 ? { unsupportedReasons } : {}),
     orderCreatedAt: order.createdAt,
     ...(rfcSinComercio ? { rfcSinComercio } : {}),
+    ...(order.workOrderId ? { esEncargo: true } : {}),
     order: {
       venueType: order.venue.type,
       tipAmount: order.tipAmount,
