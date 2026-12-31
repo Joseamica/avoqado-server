@@ -1161,7 +1161,7 @@
       ]
     },
     "dashboard/facturas/autofactura-con-qr-sin-terminal": {
-      "sha256": "bd0f717b2d14641cd7c9c1d8dc12d6c2dcabe45c481ecf0d22da11b75e25d6ee",
+      "sha256": "fd4b3d4d48cfea72f22c744d273821d3dbe1c2873a4b46887c4bd363ddfd2e65",
       "requiredPermissions": [
         "cfdi:configure"
       ],
