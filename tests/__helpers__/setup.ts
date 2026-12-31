@@ -564,6 +564,8 @@ const prismaMock: any = {
   aggregatorOutbox: createMockModel(),
   reservationGoogleEventMapping: createMockModel(),
   reservationSettings: createMockModel(),
+  // Los ajustes de reservas la leen siempre; sin fechas especiales salvo que la prueba diga otra cosa.
+  reservationDateOverride: { ...createMockModel(), findMany: async () => [] },
   // Slot holds (booking + reschedule countdown)
   slotHold: createMockModel(),
   // hz:ea4f509b:D7: la cita por pagar (anticipo en línea) mientras la clienta paga.

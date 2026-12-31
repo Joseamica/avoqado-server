@@ -10,6 +10,8 @@ import { getUserAccess, hasPermission } from '../../services/access/access.servi
 import { overrideDeImpersonacion } from './rh.dashboard.controller'
 import { LUGARES_RESERVADOS } from '../../services/reservation/lugaresReservados'
 import { Prisma } from '@prisma/client'
+import { taparCostos } from '../../lib/costosOcultos'
+import { veLosCostos } from '../../middlewares/ocultarCostos.middleware'
 import {
   catalogoMovilCacheado,
   guardarCatalogoMovil,
@@ -78,7 +80,9 @@ export const listadoConCopia = async (
 ): Promise<{ dataJson: string } | { body: Awaited<ReturnType<typeof buildProductsListResponse>> }> => {
   const { venueId } = req.params
   // Nunca choca con la llave del POS (el venueId suelto).
-  const llave = JSON.stringify(['lista', venueId, opcionesDelListadoDeProductos(req)])
+  // Sale sin pasar por `res.json`: quien no ve costos tiene su propia copia, y se decide ANTES de leer ninguna (hz:e255fb63:D1).
+  const conCostos = await veLosCostos(req)
+  const llave = JSON.stringify(['lista', venueId, opcionesDelListadoDeProductos(req), ...(conCostos ? [] : ['sin-costos'])])
   const version = await versionDelCatalogoMovil(venueId)
   const cacheado = version ? catalogoMovilCacheado(llave, version) : undefined
   if (cacheado !== undefined) return { dataJson: cacheado }
@@ -87,7 +91,8 @@ export const listadoConCopia = async (
     ? await leerConSuVersion(venueId, db => buildProductsListResponse(req, db))
     : { version: null, valor: await buildProductsListResponse(req) }
   if (!deLaFoto) return { body }
-  const dataJson = JSON.stringify(body.data, req.app?.get('json replacer'))
+  const data = conCostos ? body.data : taparCostos(body.data, req.originalUrl)
+  const dataJson = JSON.stringify(data, req.app?.get('json replacer'))
   guardarCatalogoMovil(llave, deLaFoto, dataJson)
   return { dataJson }
 }
@@ -228,6 +233,8 @@ export const updateProductHandler = async (req: Request, res: Response, next: Ne
       productId,
       productData,
       resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating)),
+      undefined,
+      { veCostos: await veLosCostos(req) },
     )
 
     res.status(200).json({

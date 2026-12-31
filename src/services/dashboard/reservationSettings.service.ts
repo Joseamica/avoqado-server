@@ -8,6 +8,7 @@ import { PIDE_PROFESIONISTA, PROFESIONISTA_ACTIVO } from './productStaff.service
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
 import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
+import { exigirNochesSinEncimar, otroDia } from '@/services/reservation/ratoAbierto'
 
 export { isStaffAware } from '@/services/reservation/reservationStaffMode'
 
@@ -29,6 +30,11 @@ export interface OperatingHours {
   friday: DaySchedule
   saturday: DaySchedule
   sunday: DaySchedule
+  /**
+   * hz:nube0000:na2e9b25: el horario de UNA fecha («2027-01-01»), que le gana al de su día. Lo cuelga `getReservationSettings` desde
+   * `ReservationDateOverride`; nunca se guarda en `ReservationSettings.operatingHours` ni sale a las apps (`soloLaSemana`).
+   */
+  fechas?: Record<string, DaySchedule>
 }
 
 export function getDefaultOperatingHours(): OperatingHours {
@@ -221,6 +227,23 @@ const cancelacionDe = (settings: ReservationSettings): ReservationConfig['cancel
   allowCustomerReschedule: settings.allowCustomerReschedule,
 })
 
+/** Las fechas con horario propio que todavía cuentan. Desde dos días antes en UTC: en cualquier zona, eso incluye la noche de ayer. */
+async function fechasConHorario(
+  venueId: string,
+  client: Prisma.TransactionClient | typeof prisma,
+): Promise<Pick<OperatingHours, 'fechas'>> {
+  const filas = await client.reservationDateOverride.findMany({
+    where: { venueId, date: { gte: otroDia(new Date().toISOString().slice(0, 10), -2) } },
+    select: { date: true, enabled: true, ranges: true },
+    orderBy: { date: 'asc' },
+    take: 400, // más que las 366 futuras que se dejan guardar: nunca corta una
+  })
+  if (filas.length === 0) return {}
+  return {
+    fechas: Object.fromEntries(filas.map(({ date, enabled, ranges }) => [date, { enabled, ranges: ranges as DaySchedule['ranges'] }])),
+  }
+}
+
 /**
  * Get reservation settings for a venue, creating defaults if not found.
  * Returns a config object compatible with the previous moduleConfig shape.
@@ -239,10 +262,16 @@ export async function getReservationSettings(
   const settings = await client.reservationSettings.findUnique({
     where: { venueId },
   })
+  const fechas = await fechasConHorario(venueId, client)
 
   if (!settings) {
     // Return defaults (same as DB defaults in the model)
-    return { ...(conHistorial && { politicasAnteriores: null }), ...getDefaultConfig() }
+    const deFabrica = getDefaultConfig()
+    return {
+      ...(conHistorial && { politicasAnteriores: null }),
+      ...deFabrica,
+      operatingHours: { ...deFabrica.operatingHours, ...fechas },
+    }
   }
 
   return {
@@ -306,7 +335,10 @@ export async function getReservationSettings(
       removeCancelled: settings.googleCalendarRemoveCancelled,
       classRosterInDescription: settings.googleCalendarClassRosterInDescription,
     },
-    operatingHours: settings.operatingHours ? (settings.operatingHours as unknown as OperatingHours) : getDefaultOperatingHours(),
+    operatingHours: {
+      ...(settings.operatingHours ? (settings.operatingHours as unknown as OperatingHours) : getDefaultOperatingHours()),
+      ...fechas,
+    },
   }
 }
 
@@ -520,6 +552,16 @@ export async function updateReservationSettings(venueId: string, data: Reservati
       })
       if (nullStaffHolds.some(hold => isLiveSlotHold(hold, checkedAt))) {
         throw new ConflictError('Hay clientes reservando en este momento; intenta de nuevo en unos minutos.')
+      }
+    }
+
+    // Una semana nueva no se puede encimar con la noche de una fecha que ya tiene su horario (ni al revés: `fechasEspeciales`).
+    if (data.operatingHours) {
+      const { fechas } = await fechasConHorario(venueId, tx)
+      const semana = data.operatingHours === Prisma.DbNull ? getDefaultOperatingHours() : (data.operatingHours as unknown as OperatingHours)
+      if (fechas) {
+        const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+        exigirNochesSinEncimar({ ...semana, fechas }, Object.keys(fechas), timezone)
       }
     }
 

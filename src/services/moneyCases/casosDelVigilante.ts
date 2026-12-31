@@ -30,6 +30,7 @@ import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
 import { abrirCasosDePagadosSinLlegada } from './pagadosSinLlegada'
 import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
 import { abrirCasosDeDoblesDevoluciones } from './dobleDevolucion'
+import { abrirCasosDeVentasCobradasDosVeces } from './ventaCobradaDosVeces'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
 /**
@@ -730,6 +731,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['pagadosSinLlegada', 'pagados sin llegada', () => abrirCasosDePagadosSinLlegada()],
   // hz:dbbb9a75:D5: la terminal registró un reembolso y esa compra ya tenía otro por otro medio (dobleDevolucion.ts).
   ['doblesDevoluciones', 'dobles devoluciones con la terminal', () => abrirCasosDeDoblesDevoluciones()],
+  // hz:15ec4b14:D11: la tarjeta que la caja no supo si pasó y el otro cobro de esa venta entraron los dos (ventaCobradaDosVeces.ts).
+  ['ventasCobradasDosVeces', 'ventas cobradas dos veces', () => abrirCasosDeVentasCobradasDosVeces()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

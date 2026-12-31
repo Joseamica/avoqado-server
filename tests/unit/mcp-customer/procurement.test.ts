@@ -467,7 +467,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     expect(prismaMock.purchaseOrder.findFirst).toHaveBeenCalledTimes(1)
     expect(mockDatosDelCorreo).toHaveBeenCalledWith(orden, null)
     expect(mockRequirePermission).toHaveBeenCalledWith('inventory:update', 'v1')
-    expect(mockRequirePermission).toHaveBeenCalledWith('mcp:write', 'v1')
+    expect(mockRequirePermission).not.toHaveBeenCalledWith('mcp:write', 'v1') // es de la conexión, ningún puesto lo trae (hz:20bf198f:D13)
     expect(mockMandarCorreo).not.toHaveBeenCalled()
   })
 

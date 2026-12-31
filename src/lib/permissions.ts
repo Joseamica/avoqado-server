@@ -1,12 +1,16 @@
 import { StaffRole } from '@prisma/client'
 
+/** Lo que conserva un puesto que nadie personalizó cuando algo que ya tenía se separa en su propia casilla: UNA lista por marca (hz:e255fb63:D1). */
+export const CON_CONTACTO: readonly string[] = ['customers:view-contact', 'panel:access']
+export const CON_COSTOS: readonly string[] = ['inventory:view-costs']
+
 /**
- * Los dos permisos que se prenden el mismo día (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
+ * Los permisos que todavía no se prenden (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
  * traiga (publicación a medias, regreso de versión), pero no son casillas ni los da la fábrica.
  *
  * 🔴 Van escritos aquí: `npm run check:permissions` del DASHBOARD lee SÓLO este archivo, así que no puede importar otro del servidor.
  */
-export const PERMISOS_SIN_PRENDER: readonly string[] = ['customers:view-contact', 'panel:access']
+export const PERMISOS_SIN_PRENDER: readonly string[] = ['customers:view-contact', 'panel:access', 'inventory:view-costs']
 
 /**
  * Default permissions matrix by role

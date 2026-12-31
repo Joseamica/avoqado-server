@@ -23,6 +23,8 @@ import { laFila, mundoDelAsistente, porDentro } from './_mundo'
 const SERIE = `AVQD-TARJETA${process.pid}`
 const stripe = stripeEnMemoria(`${Date.now()}`)
 const mandados: Array<Record<string, unknown>> = []
+/** Una versión anterior de la terminal no lee el importe: abre con todo y no lo repite (hz:15ec4b14:D7). */
+let terminalVieja = false
 
 // Antes que la limpieza del mundo: todo esto apunta a la sucursal.
 afterAll(async () => {
@@ -63,9 +65,10 @@ beforeAll(async () => {
   terminalRegistry.register(SERIE, 'el-socket', venueId)
   jest.spyOn(socketManager, 'getServer').mockReturnValue({
     to: () => ({
-      emit: (_evento: string, pedido: { requestId: string }) => {
+      emit: (_evento: string, pedido: { requestId: string; amountCents?: number }) => {
         mandados.push({ ...pedido })
-        setImmediate(() => terminalPaymentService.handleRefundRequestResult({ requestId: pedido.requestId, status: 'opened' }))
+        const amountCents = terminalVieja ? undefined : pedido.amountCents
+        setImmediate(() => terminalPaymentService.handleRefundRequestResult({ requestId: pedido.requestId, status: 'opened', amountCents }))
       },
     }),
   } as never)
@@ -73,6 +76,7 @@ beforeAll(async () => {
 beforeEach(() => {
   stripe.normal()
   mandados.length = 0
+  terminalVieja = false
 })
 
 const BAJA = 'Lo que esa venta haya dado de comisión, puntos, sellos o referidos se ajusta después y aparte, en la parte que le toque.'
@@ -345,41 +349,61 @@ ensena(
   },
 )
 
-const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & { c: typeof mundo.c }> => {
+const enLaTerminal = async (excepcion?: string, porque?: string, parte?: number): Promise<Caso & { c: typeof mundo.c }> => {
+  const cuanto = parte ? `$${parte}.00` : 'hasta $110.00'
   const l = await pagadoPorAna(10_000, {
     ...{ source: 'TPV', tipAmount: 10, processor: 'blumon', ecommerceMerchantId: null },
     maskedPan: '411111******4242',
   })
   return {
     c: mundo.c,
-    conocidos: ['$110.00'],
+    conocidos: [parte ? cuanto : '$110.00'],
     mandado: {
       leer: () =>
-        mandados.map(({ paymentId, terminalId, maxRefundableCents, reason }) => ({ paymentId, terminalId, maxRefundableCents, reason })),
-      es: [{ paymentId: l.paymentId, terminalId: SERIE, maxRefundableCents: 11_000, reason: 'Salió roto' }],
+        mandados.map(({ paymentId, terminalId, maxRefundableCents, amountCents, reason }) => ({
+          ...{ paymentId, terminalId, maxRefundableCents, reason },
+          ...(amountCents !== undefined && { amountCents }),
+        })),
+      es: [
+        {
+          ...{ paymentId: l.paymentId, terminalId: SERIE, maxRefundableCents: 11_000, reason: 'Salió roto' },
+          ...(parte && { amountCents: parte * 100 }),
+        },
+      ],
     },
     pedir: {
       ...{ venueId: mundo.m.venueId, paymentId: l.paymentId, terminalId: SERIE },
-      ...{ reason: 'Salió roto', storeCreditOnlyException: excepcion },
+      ...{ reason: 'Salió roto', ...(excepcion && { storeCreditOnlyException: excepcion }), ...(parte && { amount: parte }) },
     },
     mensaje: [
       {
-        dice: `Esto ABRIRÁ en la terminal Caja 1 la devolución de la cuenta ${l.folio} de Ana Prueba, pagada con la tarjeta que termina en 4242, de hasta $110.00.`,
+        dice: `Esto ABRIRÁ en la terminal Caja 1 la devolución de la cuenta ${l.folio} de Ana Prueba, pagada con la tarjeta que termina en 4242, de ${cuanto}.`,
         regla: 'se le manda a la terminal: aquí no se guarda nada',
       },
       {
         dice: 'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
         sigueIgual: { tabla: 'Order', es: { id: l.orderId, paymentStatus: 'PAID' } },
       },
-      {
-        dice: `Sale a la tarjeta y no como saldo a favor porque ${porque}.`,
-        regla: 'es la excepción que se eligió: el servicio la vuelve a exigir al mandarla',
-      },
+      ...(porque
+        ? [
+            {
+              dice: `Sale a la tarjeta y no como saldo a favor porque ${porque}.`,
+              regla: 'es la excepción que se eligió: el servicio la vuelve a exigir al mandarla',
+            },
+          ]
+        : []),
       { dice: BAJA, regla: 'pasa cuando alguien la confirma en la terminal' },
     ],
     datos: {
       preview: {
-        ...{ paymentId: l.paymentId, terminalId: SERIE, maxRefundable: 110, reason: 'Salió roto', excepcionSoloSaldo: excepcion },
+        ...{
+          paymentId: l.paymentId,
+          terminalId: SERIE,
+          amount: parte ?? null,
+          maxRefundable: 110,
+          reason: 'Salió roto',
+          excepcionSoloSaldo: excepcion ?? null,
+        },
         tarjetaUltimos4: '4242',
       },
     },
@@ -387,8 +411,7 @@ const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & {
       ok: true,
       status: 'opened',
       requestId: mandados[0].requestId,
-      message:
-        'La terminal Caja 1 ya tiene abierta la devolución, de hasta $110.00. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
+      message: `La terminal Caja 1 ya tiene abierta la devolución, de ${cuanto}. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.`,
     }),
   }
 }
@@ -416,6 +439,21 @@ ensena(
   ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=CANCELLED_ORDER'],
   () => enLaTerminal('CANCELLED_ORDER', 'la cuenta se canceló'),
 )
+
+ensena('refund_card_on_terminal', 'sólo una parte', ['venueId', 'paymentId', 'terminalId', 'amount', 'reason'], () =>
+  enLaTerminal(undefined, undefined, 40),
+)
+
+it('🔴 hz:15ec4b14:D7 · una terminal de una versión anterior abre con el total: lo dice, no «de $40.00»', async () => {
+  terminalVieja = true
+  const { pedir } = await enLaTerminal(undefined, undefined, 40)
+  const vista = await mundo.c.call('refund_card_on_terminal', pedir)
+  const hecho = await mundo.c.call('refund_card_on_terminal', {
+    ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
+  })
+  expect(hecho.message).toContain('no confirmó los $40.00: su app es de una versión anterior.')
+  expect(hecho.message).toContain('encender «Reembolso parcial» y escribir ese importe')
+})
 
 it('🔴 entre leer y confirmar ya se devolvió una parte en la terminal: dice lo que de verdad queda', async () => {
   const l = await pagadoPorAna(10_000, {

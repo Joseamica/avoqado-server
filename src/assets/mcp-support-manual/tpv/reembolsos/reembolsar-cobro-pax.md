@@ -11,12 +11,13 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: c293c69c9979a3965b2c62d650a8cd28e9ef8936
+sourceRef: 244fa6018443e4cfd102dd112ba5b8c5ae3e3cb6
 keywords:
   - reembolso
   - devolver un cobro
   - devolución con tarjeta
   - reembolso parcial
+  - elegir otro importe
   - cancelar un cobro
   - procesar reembolso
   - devolución
@@ -33,7 +34,8 @@ keywords:
 
 ## Problemas frecuentes
 
-- Si quitas *Incluir propina en el reembolso*, no escribas en *Monto* más que el *Monto total* de ese cobro menos su *Propina incluida*: el botón diría una cantidad y se devolvería menos.
+- Si dice «Es el importe que se eligió en la caja», ya viene puesto: revísalo. Para devolver otro, toca *Elegir otro importe*.
+- En la versión 2.25.3 o anterior, si quitas *Incluir propina en el reembolso*, no escribas en *Monto* más que el *Monto total* de ese cobro menos su *Propina incluida*: el botón diría una cantidad y se devolvería menos.
 - «Solo administradores pueden procesar reembolsos»: tu usuario no tiene el permiso de reembolsos.
 - «Los pagos en efectivo no pueden reembolsarse con tarjeta»: un cobro en efectivo no se devuelve desde aquí.
 - «Este pago pertenece a otro dispositivo (…). Reembolsa desde ese equipo.»: hazlo en la terminal que cobró.

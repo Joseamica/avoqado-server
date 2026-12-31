@@ -34,6 +34,7 @@ jest.mock('../../../../src/security', () => ({
   generateAccessToken: jest.fn(),
   generateRefreshToken: jest.fn(),
   firmarAutorTpv: jest.fn(() => 'firma-de-autor'),
+  firmarChecador: jest.fn((de: unknown) => `checador ${JSON.stringify(de)}`),
   StaffRole: jest.requireActual('@prisma/client').StaffRole,
 }))
 
@@ -153,6 +154,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
         expiresIn: 2592000,
         tokenType: 'Bearer',
         firmaDeAutor: 'firma-de-autor',
+        firmaChecador: `checador ${JSON.stringify({ staffId: 'staff-1', venueId: 'venue-1', deviceUid: 'SERIAL-001', origen: 'PAX' })}`,
 
         // hz:5930cb52:D1: con ella la terminal sabe, antes de una caída, que el PIN que recuerda ya cambió.
         pinVersion: 'staff-venue-1:3',

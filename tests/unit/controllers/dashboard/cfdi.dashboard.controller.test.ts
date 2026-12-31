@@ -1438,6 +1438,23 @@ describe('upsertMerchantFiscalConfigController', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringMatching(/merchant/i) }))
   })
 
+  // hz:0e700fcf:D1: el comercio ya lo configuró otra sucursal que sigue cobrando con él: el panel enseña ese texto.
+  it('🔴 409 con su texto cuando el comercio está configurado en otra sucursal', async () => {
+    mockUpsertMerchantFiscalConfig.mockRejectedValue(new ConflictError('Texto para la dueña'))
+    const res = mockRes()
+    await upsertMerchantFiscalConfigController(merchantConfigReq(), res)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Texto para la dueña' })
+    expect(mockLogAction).not.toHaveBeenCalled()
+  })
+
+  it('la bitácora guarda la autofactura que quedó, también si el panel no la mandó', async () => {
+    mockUpsertMerchantFiscalConfig.mockResolvedValue({ id: 'mc1', autofacturaEnabled: true })
+    const body = { ...merchantConfigReq().body, autofacturaEnabled: undefined }
+    await upsertMerchantFiscalConfigController(merchantConfigReq({ body }), mockRes())
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ autofacturaEnabled: true }) }))
+  })
+
   it('returns 404 when the service throws merchant not found (tenant mismatch)', async () => {
     mockUpsertMerchantFiscalConfig.mockRejectedValue(new Error('Merchant not found'))
 

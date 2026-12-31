@@ -991,7 +991,7 @@ async function acreditarPuntosTrasElSello(ctx: {
               ` y ${promo.bonusPoints} de la promoción «${promo.decision.name}» (${regla(promo.decision)})`
             : bono > 0
               ? `Ganó ${pointsEarned} puntos por compra de $${amount.toFixed(2)} (incluye ${bono} de bono por visita)`
-              : `Earned ${pointsEarned} points for purchase of $${amount.toFixed(2)}`,
+              : `Ganó ${pointsEarned} puntos por compra de $${amount.toFixed(2)}`,
           ...(bonoPorVisita > 0 ? { visitBonusPoints: bonoPorVisita } : {}),
           // Regla 12: qué promo dio el bono y cuánto; editar o terminar la promo después no toca esto.
           ...(promo ? { promotionId: promo.decision.promotionId, bonusPoints: promo.bonusPoints } : {}),

@@ -503,7 +503,8 @@ describe('un solo destino por cobro (tenderSemantics), leído con los cajones', 
     expect(a?.unprojectedNet).toBe(0)
     // El detalle por tipo de tarjeta trae la misma base (Codex r6 #2): crédito = los dos de $21 (lo demás de crédito no cobra comisión).
     const credito = bucket(r.byPaymentMethodDetailed, 'CARD')?.subBuckets?.find(x => x.type === 'CREDIT')
-    expect([c(credito?.platformFees), credito?.platformFeesCents]).toEqual([1.07, 1.08])
+    // Y desde hz:1764cda1:D2 «Formas de pago» dice lo mismo: antes sumaba sin redondear y salía 1.07.
+    expect([c(credito?.platformFees), credito?.platformFeesCents]).toEqual([1.08, 1.08])
   })
 
   it('el aplanador del exporte (lo usa la MCP) arma el estado del periodo («statement»): «Te queda» = suma de sus renglones', async () => {

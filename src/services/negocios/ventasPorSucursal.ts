@@ -7,7 +7,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { foldGiveawaysIntoSummary } from '@/services/dashboard/salesGiveaways'
-import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlLateralDeLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
 import { sqlPaymentIsNotExchangeCredit } from '@/services/exchanges/exchangeMarks'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
@@ -112,6 +112,7 @@ export async function ventasPorSucursal(
         AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
+        AND ${sqlNoEsAjusteDeLaApp('p').sql}
       GROUP BY 1, 2
     `,
       venueIds,
