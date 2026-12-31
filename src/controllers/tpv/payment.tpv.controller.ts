@@ -35,6 +35,7 @@ export async function getPayments(req: Request, res: Response, next: NextFunctio
       fromDate: req.body?.fromDate,
       toDate: req.body?.toDate,
       staffId: req.body?.staffId,
+      paymentId: req.body?.paymentId,
       alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
     }
 
