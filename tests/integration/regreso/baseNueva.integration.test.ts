@@ -109,7 +109,7 @@ describe('versión de regreso del 31-dic sobre la base nueva', () => {
     }
     await detectMissingSettlements()
     const avisos = await prisma.settlementIncident.findMany({ where: { venueId: V }, include: { transaction: true } })
-    expect(avisos.map(a => a.transaction.type)).toEqual(['PAYMENT'])
+    expect(avisos.map(a => a.transaction?.type)).toEqual(['PAYMENT'])
   })
 
   it('un anticipo dejado en la caja nunca se intenta devolver por Stripe', async () => {
