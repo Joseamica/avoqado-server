@@ -663,6 +663,11 @@ export function buildPaymentsSummary(groups: PaymentStatusGroup[]): PaymentsSumm
     // line and a synthetic 'REFUND' byStatus bucket — never into `completed` (that was the bug).
     // El redondeo cuenta en los mismos renglones que la fórmula del efectivo (cobros completados y reembolsos), nunca en un fallido.
     const esReembolso = g.type === PaymentType.REFUND || g.status === TransactionStatus.REFUNDED
+    // Un reembolso que falló o sigue en proceso no devolvió nada: su propio renglón, sin restarle a los cobros fallidos (hz:2949dded:D3).
+    if (g.type === PaymentType.REFUND && g.status !== TransactionStatus.COMPLETED && g.status !== TransactionStatus.REFUNDED) {
+      bump(`REFUND_${g.status}`, g._count._all, amount, tips)
+      continue
+    }
     if (esReembolso || g.status === TransactionStatus.COMPLETED) {
       out.cashRounding = round2(out.cashRounding + num(g._sum.cashRoundingAmount ?? null))
     }
@@ -734,7 +739,10 @@ function statusWhere(status?: string) {
   // Two refund representations coexist in production:
   // - current: status=COMPLETED + type=REFUND
   // - legacy/mobile: status=REFUNDED + type=REGULAR
-  if (status === 'refunded') return { OR: [{ type: PaymentType.REFUND }, { status: TransactionStatus.REFUNDED }] }
+  // Un reembolso que falló no reembolsó nada: sale con `failed` y con `all`, no aquí (hz:2949dded:D3).
+  if (status === 'refunded') {
+    return { OR: [{ type: PaymentType.REFUND, status: TransactionStatus.COMPLETED }, { status: TransactionStatus.REFUNDED }] }
+  }
   // A current refund is technically COMPLETED, but callers asking for completed payments mean sales.
   if (status === 'completed') return { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND } }
   return { status: STATUS_MAP[status] }
@@ -1157,7 +1165,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       const where = {
         ...base,
         type: PaymentType.REFUND,
-        status: { not: TransactionStatus.PENDING },
+        status: TransactionStatus.COMPLETED, // como el reporte «Reembolsos»: el que falló no devolvió nada (hz:2949dded:D3)
         createdAt: { gte: start, lte: end },
         // hz:fa9494ad:D14: como el reporte «Reembolsos», sin el reverso del anticipo «Pagado en línea» («Deshacer llegada»): no le
         // devolvió nada al cliente (el dinero sigue en la reserva).
