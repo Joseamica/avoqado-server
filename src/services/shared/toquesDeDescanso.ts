@@ -8,6 +8,8 @@
  * 2. Un regreso nunca queda antes del inicio que nombra: lo que tarda la red los puede voltear.
  * 3. Lo que escribe el gerente queda fijo y no mueve ningún otro renglón. Desde ahí, un inicio de ese turno que llega después, o cualquiera que
  *    él haya visto en cero, se queda en cero, y ningún descanso cuenta más de lo que él vio (salvo los segundos que la regla 2 mueve un regreso).
+ * 4. El inicio de una COMIDA trae `tope` (hz:c2377907): acaba en lo primero, eso siguiente, su salida o el tope. Pasado el tope ya acabó: su
+ *    regreso no termina nada más.
  * En la duda se descuenta de menos y se ve; nunca se le quitan horas a quien sí trabajó.
  *
  * Por qué así, y los días al azar con que se comprobó: workspace `docs/audit/2026-12-29-descanso-sin-internet/promesa.md`.
@@ -41,6 +43,7 @@ const DEL_TOQUE = {
   nombra: true,
   cuenta: true,
   createdAt: true,
+  tope: true,
 } as const satisfies Prisma.ToqueDeDescansoSelect
 export type Toque = Prisma.ToqueDeDescansoGetPayload<{ select: typeof DEL_TOQUE }>
 
@@ -58,16 +61,38 @@ export interface Renglon {
 export const sinRegreso = (b: { startTime: Date; endTime: Date | null; llaveFin: string | null; corregidoAt: Date | null }) =>
   +b.startTime === +(b.endTime ?? 0) && !b.llaveFin && !b.corregidoAt
 
+/** ¿Esa comida llegó a su tope sin que nadie la terminara? `tope` = el de su inicio; un descanso normal no tiene. */
+export const seCerroSola = (b: { endTime: Date | null; llaveFin: string | null }, tope: Date | null | undefined, ahora = new Date()) =>
+  !!tope && tope <= ahora && !b.llaveFin && +(b.endTime ?? 0) === +tope
+
+/** Cómo se enseña cada descanso: ¿es la comida del turno?, y ¿se cerró sola? Una lectura para todos; ninguna si no hay descansos con llave. */
+export async function queComidaEs(db: Tx, descansos: { llaveInicio: string | null }[]) {
+  const llaves = descansos.flatMap(b => b.llaveInicio ?? [])
+  const comidas = llaves.length
+    ? await db.toqueDeDescanso.findMany({
+        where: { llave: { in: llaves }, tope: { not: null } },
+        select: { llave: true, tope: true },
+        take: llaves.length,
+      })
+    : []
+  const topes = new Map(comidas.map(t => [t.llave, t.tope]))
+  return (b: Pick<Descanso, 'llaveInicio' | 'llaveFin' | 'endTime' | 'corregidoAt'>) => {
+    const tope = topes.get(b.llaveInicio ?? '')
+    return { comida: !!tope, seCerroSola: !b.corregidoAt && seCerroSola(b, tope) }
+  }
+}
+
 /** Los descansos de un turno, sin los que tocó el gerente. `hasta` = donde ya no recoge toques: su salida o la entrada siguiente. */
 export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, delGerente: ReadonlySet<string>): Renglon[] {
-  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO').map(t => [t.llave, +t.hora]))
+  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO').map(t => [t.llave, t]))
   const enOrden = toques
     .filter(t => t.tipo !== 'GERENTE')
-    .map(t => {
+    .flatMap(t => {
       const suyo = t.tipo === 'REGRESO' && t.nombra ? inicios.get(t.nombra) : undefined
-      const hora = Math.max(+t.hora, suyo ?? 0)
+      if (suyo?.tope && t.hora >= suyo.tope) return []
+      const hora = Math.max(+t.hora, +(suyo?.hora ?? 0))
       // A la misma hora: el regreso de otro, el inicio y su regreso. No depende de cuál llegó antes.
-      return { t, hora, lugar: t.tipo === 'INICIO' ? 1 : suyo === hora ? 2 : 0 }
+      return [{ t, hora, lugar: t.tipo === 'INICIO' ? 1 : suyo && +suyo.hora === hora ? 2 : 0 }]
     })
     .filter(x => x.hora >= +desde && (!hasta || x.hora < +hasta))
     .sort((a, b) => a.hora - b.hora || a.lugar - b.lugar || (a.t.llave < b.t.llave ? -1 : 1))
@@ -79,7 +104,11 @@ export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, de
     if (t.tipo !== 'INICIO' || delGerente.has(t.llave)) return []
     const sigue = enOrden[i + 1]
     const suyo = { llave: t.llave, inicio: t.hora, llaveFin: null, horaDelAparato: t.horaDelAparato }
-    if (!t.cuenta || llegoTarde(t) || sigue?.t.tipo === 'INICIO') return [{ ...suyo, fin: t.hora }]
+    if (!t.cuenta || llegoTarde(t)) return [{ ...suyo, fin: t.hora }]
+    if (t.tope && !(sigue?.t.tipo === 'REGRESO' && sigue.hora < +t.tope)) {
+      return [{ ...suyo, fin: new Date(Math.min(+t.tope, sigue?.hora ?? Infinity, +(hasta ?? Infinity))) }]
+    }
+    if (sigue?.t.tipo === 'INICIO') return [{ ...suyo, fin: t.hora }]
     if (!sigue) return [{ ...suyo, fin: null }]
     return [{ ...suyo, fin: new Date(sigue.hora), llaveFin: sigue.t.llave, horaDelAparato: t.horaDelAparato || sigue.t.horaDelAparato }]
   })
@@ -175,14 +204,16 @@ function elMasCercano(turnos: Turno[], hora: number): Turno | null {
  * Lo que dicen los renglones que escribió otro (`break/start` y `break/end`, un SERVIDOR anterior, los de antes) y no está en los toques. El fin
  * que puso el sistema o la salida al cerrar no es un regreso, y el del gerente no es de nadie que marcó: sólo deja el hecho de su corrección.
  */
-function toquesQueFaltan(t: Turno, hay: ReadonlySet<string>): Toque[] {
-  const base = { horaDelAparato: false, nombra: null, cuenta: true }
+function toquesQueFaltan(t: Turno, hay: ReadonlyMap<string, Toque>): Toque[] {
+  const base = { horaDelAparato: false, nombra: null, cuenta: true, tope: null }
   return t.breaks
     .flatMap((b): Toque[] => {
       if (b.corregidoAt) {
         return [{ ...base, tipo: 'GERENTE', llave: `gerente:${b.id}:${+b.corregidoAt}`, hora: b.startTime, createdAt: b.corregidoAt }]
       }
       const llave = llaveDe(b)
+      // Una comida sin `llaveFin` acabó en su tope, en su salida o en lo siguiente que marcó: nadie marcó ese fin.
+      if (hay.get(llave)?.tope && !b.llaveFin) return []
       // En cero y sin que lo cerrara el sistema: un SERVIDOR anterior lo recortó, y ya no se sabe a qué hora regresó. No se vuelve a abrir.
       const cuenta = t.autoClockOut || !sinRegreso(b)
       // Se inició con internet: llegó a su hora.
@@ -216,7 +247,7 @@ async function toquesDe(tx: Tx, q: Quien, turnos: Turno[], horas: Date[], yaGuar
     if (pagina.length < POR_PAGINA) break
     cursor = pagina[pagina.length - 1].llave
   }
-  const hay = new Set(toques.map(t => t.llave))
+  const hay = new Map(toques.map(t => [t.llave, t]))
   const faltan = turnos.filter(t => t.id !== yaGuardados).flatMap(t => toquesQueFaltan(t, hay))
   if (faltan.length) await tx.toqueDeDescanso.createMany({ data: faltan.map(t => ({ ...q, ...t })), skipDuplicates: true })
   return [...toques, ...faltan]
@@ -241,6 +272,12 @@ export interface ToqueNuevo {
   horaDelAparato: boolean
   /** En un regreso, el descanso que la caja conoce: la llave de su inicio o el id de su renglón. */
   nombra: string | null
+  /** Sólo el inicio de una comida. */
+  tope?: Date
+  latitude?: number
+  longitude?: number
+  accuracy?: number
+  ubicacionFalsa?: boolean
 }
 
 /**
@@ -314,7 +351,7 @@ export async function rehacerDescansos(
 
   let hora = 0
   if (nuevo) {
-    const toque: Toque = { ...nuevo, cuenta: true, createdAt: new Date() }
+    const toque: Toque = { tope: null, ...nuevo, cuenta: true, createdAt: new Date() }
     await tx.toqueDeDescanso.create({ data: { ...q, ...toque } })
     toques.push(toque)
     hora = Math.max(+nuevo.hora, ...toques.filter(t => t.tipo === 'INICIO' && t.llave === nuevo.nombra).map(t => +t.hora))

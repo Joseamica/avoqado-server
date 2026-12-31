@@ -3,6 +3,7 @@ import type { McpScope } from '@/mcp/scope'
 
 const mockVenueFindUnique = jest.fn()
 const mockTimeEntryFindMany = jest.fn()
+const mockToques = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -15,6 +16,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     venue: { findUnique: (...args: unknown[]) => mockVenueFindUnique(...(args as [])) },
     timeEntry: { findMany: (...args: unknown[]) => mockTimeEntryFindMany(...(args as [])) },
+    toqueDeDescanso: { findMany: (...args: unknown[]) => mockToques(...(args as [])) },
   },
 }))
 
@@ -58,5 +60,32 @@ it('hz:45c542ef:D4 · dice cuándo la hora es la del reloj de la caja (sin inter
   ).toEqual([
     [true, false, false],
     [false, true, true],
+  ])
+})
+
+it('hz:c2377907 · dice cuál descanso es la comida y si se cerró sola; al normal no le agrega nada', async () => {
+  const [inicio, tope] = [new Date('2026-12-28T20:00:00Z'), new Date('2026-12-28T20:45:00Z')]
+  const b = { startTime: inicio, corregidoAt: null }
+  mockTimeEntryFindMany.mockResolvedValue([
+    {
+      id: 'te-1',
+      clockInTime: inicio,
+      clockOutTime: tope,
+      _count: { breaks: 0 },
+      staff: { firstName: 'Ana', lastName: 'Checadora' },
+      breaks: [
+        { ...b, id: 'b1', llaveInicio: 'comida', llaveFin: null, endTime: tope },
+        { ...b, id: 'b2', llaveInicio: 'normal', llaveFin: 'fin', endTime: tope },
+      ],
+    },
+  ])
+  mockToques.mockResolvedValue([{ llave: 'comida', tope }])
+
+  const r = await handlers.get('venue_attendance')!({ venueId: 'v1' }, {})
+
+  const tramo = { start: inicio.toISOString(), end: tope.toISOString() }
+  expect(JSON.parse(r.content[0].text).entries[0].breaks).toEqual([
+    { breakId: 'b1', ...tramo, meal: true, mealClosedItself: true },
+    { breakId: 'b2', ...tramo },
   ])
 })

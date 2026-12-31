@@ -683,11 +683,21 @@ describe('listarRetenidos', () => {
         rechazo: { code: 'SIM_YA_VENDIDA', message: 'ya', detalle: { x: 1 } },
         cuerpoJson: 'no es json',
       }),
+      retenido({ id: 'f', tipo: 'COMIDA_INICIO', cuerpoJson: JSON.stringify({ llave: 'x', ocurrioAt: hora }) }),
+      retenido({ id: 'g', tipo: 'COMIDA_FIN', cuerpoJson: JSON.stringify({ llave: 'x', ocurrioAt: hora }) }),
     ]
     db.envioRetenidoDeCampo.findMany.mockResolvedValue(filasDeTipo)
-    db.envioRetenidoDeCampo.count.mockResolvedValue(5)
+    db.envioRetenidoDeCampo.count.mockResolvedValue(7)
     const { items } = await listarRetenidos('org1', { page: 1, pageSize: 50 })
-    expect(items.map(i => i.resumen)).toEqual(['Entrada a las 09:05 del 9-nov', 'SIMs A, B', 'SIM C', '2 fotos', ''])
+    expect(items.map(i => i.resumen)).toEqual([
+      'Entrada a las 09:05 del 9-nov',
+      'SIMs A, B',
+      'SIM C',
+      '2 fotos',
+      '',
+      'Inicio de comida a las 09:05 del 9-nov',
+      'Fin de comida a las 09:05 del 9-nov',
+    ])
     expect(items[4].rechazo).toEqual({ code: 'SIM_YA_VENDIDA', message: 'ya', detalle: { x: 1 } })
     expect(items[0].rechazo).toBeNull()
   })

@@ -8,6 +8,7 @@ import { generarCodigos } from '@/services/tpv/campo/celular/codigoDeCelular.ser
 import { loQueSeAutoriza } from '@/mcp/envioRetenido'
 import { revisarRetenido, VENTANA_EN_VUELO_MS } from '@/services/tpv/campo/celular/graciaDelCelular.service'
 import type { TipoDeEnvio } from '@/services/tpv/campo/celular/envioDeCampo'
+import { registrarInicioDeComida } from '@/services/tpv/campo/comidaDeCampo.service'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { type Caso, comprobarQueSeDetiene, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
 import { crearCelularConSesion } from '../../../helpers/celularDeCampo'
@@ -53,6 +54,7 @@ afterAll(async () => {
   await prisma.serializedItem.deleteMany(suyo)
   await prisma.itemCategory.deleteMany(suyo)
   await prisma.timeEntry.deleteMany(suyo)
+  await prisma.toqueDeDescanso.deleteMany(suyo)
   await prisma.organizationModule.deleteMany(deLaOrg)
 })
 
@@ -534,6 +536,101 @@ ensena('manage_promoter_phone', 'aplicar una salida', ['venueId', 'accion=APLICA
       repetida: false,
       hora: salio.toISOString(),
       totalHours: 4,
+    }),
+  }
+})
+
+/** A las 10 entró y a las 14 empezó a comer, el mismo día del negocio. */
+async function comiendo() {
+  await prisma.timeEntry.deleteMany({ where: { staffId: mundo.m.ana } })
+  await prisma.toqueDeDescanso.deleteMany({ where: { staffId: mundo.m.ana } })
+  const dia = formatInTimeZone(AYER, 'America/Mexico_City', 'yyyy-MM-dd')
+  const [entro, come, termina, tope] = ['10:00', '14:00', '14:30', '14:45'].map(h => new Date(`${dia}T${h}:00-06:00`))
+  return { e: await turno(entro), entro, come, termina, tope }
+}
+
+ensena('manage_promoter_phone', 'aplicar un fin de comida', ['venueId', 'accion=APLICAR_RETENIDO', 'retenidoId'], async () => {
+  const { e, come, termina } = await comiendo()
+  const q = { staffId: mundo.m.ana, venueId: mundo.m.venueId }
+  const inicio = { llave: randomUUID(), timeEntryId: e.id, ocurrioAt: come.toISOString(), origenHora: 'RELOJ_ANCLADO' as const }
+  await registrarInicioDeComida(q, inicio)
+  const llave = randomUUID()
+  const r = await retenido('COMIDA_FIN', {
+    llave,
+    llaveInicio: inicio.llave,
+    ocurrioAt: termina.toISOString(),
+    origenHora: 'RELOJ_ANCLADO',
+  })
+  return {
+    ...deLoRetenido(r, 'APLICAR_RETENIDO'),
+    interno: {
+      ...DE_LA_CHECADA(),
+      ...porDentro('toques_de_descanso', ['cuenta', 'horaDelAparato', 'nombra'], 'cómo se calcula el descanso'),
+      ...porDentro('time_entry_breaks', ['llaveFin'], 'cómo se reconoce el descanso'),
+    },
+    mensaje: [
+      {
+        dice: `Se registra el fin de la comida de ana QA en ${tienda}, a ${aLas(termina)}.`,
+        guarda: [
+          queda(r, 'APLICADO'),
+          { tabla: 'toques_de_descanso', es: { ...q, llave }, a: { tipo: 'REGRESO', hora: comoBase(termina) } },
+          {
+            tabla: 'time_entry_breaks',
+            es: { timeEntryId: e.id },
+            de: { endTime: comoBase(new Date(+come + 45 * 60_000)) },
+            a: { endTime: comoBase(termina) },
+          },
+        ],
+      },
+      {
+        dice: 'Si a esa hora ya habían pasado los 45 minutos o ya había salido, sólo se anota y la comida no cambia.',
+        regla: 'tests/integration/tpv/comidaDeCampo',
+      },
+    ],
+    contesta: aplicado(`Quedó registrado el fin de la comida de ana QA a ${aLas(termina)}.`, {
+      timeEntryId: e.id,
+      repetida: false,
+      hora: termina.toISOString(),
+    }),
+  }
+})
+
+ensena('manage_promoter_phone', 'aplicar un inicio de comida', ['venueId', 'accion=APLICAR_RETENIDO', 'retenidoId'], async () => {
+  const { e, entro, come, tope } = await comiendo()
+  const llave = randomUUID()
+  const r = await retenido('COMIDA_INICIO', { llave, timeEntryId: e.id, ocurrioAt: come.toISOString(), origenHora: 'RELOJ_ANCLADO' })
+  const suya = { staffId: mundo.m.ana, venueId: mundo.m.venueId }
+  return {
+    ...deLoRetenido(r, 'APLICAR_RETENIDO'),
+    interno: {
+      ...DE_LA_CHECADA(),
+      ...porDentro('toques_de_descanso', ['cuenta', 'horaDelAparato'], 'cómo se calcula el descanso'),
+      ...porDentro('time_entry_breaks', ['llaveInicio', 'horaDelAparato'], 'cómo se reconoce el descanso'),
+    },
+    mensaje: [
+      {
+        dice: `Se registra el inicio de la comida de ana QA en ${tienda}, a ${aLas(come)}, de su entrada de ${aLas(entro)}.`,
+        guarda: [
+          queda(r, 'APLICADO'),
+          { tabla: 'toques_de_descanso', es: { ...suya, llave }, a: { tipo: 'INICIO', hora: comoBase(come) } },
+        ],
+      },
+      {
+        dice: 'Acaba a los 45 minutos, si no marcó antes su fin o su salida.',
+        guarda: [
+          { tabla: 'toques_de_descanso', es: { llave }, a: { tope: comoBase(tope) } },
+          { tabla: 'time_entry_breaks', es: { timeEntryId: e.id }, a: { startTime: comoBase(come), endTime: comoBase(tope) } },
+        ],
+      },
+      {
+        dice: 'Si ya registró otra comida en ese turno, o a esa hora ya había salido, no se registra y sigue en Por revisar.',
+        regla: 'tests/integration/tpv/comidaDeCampo',
+      },
+    ],
+    contesta: aplicado(`Quedó registrado el inicio de la comida de ana QA a ${aLas(come)}.`, {
+      timeEntryId: e.id,
+      repetida: false,
+      hora: come.toISOString(),
     }),
   }
 })

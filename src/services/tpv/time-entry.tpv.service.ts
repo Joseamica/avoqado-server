@@ -4,7 +4,7 @@ import { assertFotoNoPrivada } from '../dashboard/fotoDeEntrada'
 import { conCandadoDeEntrada } from './candadoDeEntrada'
 import { cerrarEntrada } from '../mobile/time-entry.mobile.service'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
-import { alEntrar, sinRegreso } from '../shared/toquesDeDescanso'
+import { alEntrar, queComidaEs, sinRegreso } from '../shared/toquesDeDescanso'
 import { TimeEntryStatus } from '@prisma/client'
 import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
 
@@ -501,8 +501,12 @@ export async function getTimeEntries(params: TimeEntriesQueryParams) {
     prisma.timeEntry.count({ where }),
   ])
 
+  const deComida = await queComidaEs(
+    prisma,
+    timeEntries.flatMap(e => e.breaks),
+  )
   return {
-    timeEntries: timeEntries.map(e => ({ ...e, breaks: e.breaks.map(b => ({ ...b, sinRegreso: sinRegreso(b) })) })),
+    timeEntries: timeEntries.map(e => ({ ...e, breaks: e.breaks.map(b => ({ ...b, sinRegreso: sinRegreso(b), ...deComida(b) })) })),
     total,
     limit,
     offset,

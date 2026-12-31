@@ -54,11 +54,31 @@ export const salidaDeCampoBodySchema = z
     params: { code: 'SALIDA_SIN_ENTRADA' }, // `validateRequest` responde el 400 con este código
   })
 
+/** La comida (hz:c2377907), sin foto. El inicio nombra su entrada como la salida; el fin, la llave de su inicio. */
+export const inicioDeComidaBodySchema = z
+  .object({
+    ...checadaBase,
+    timeEntryId: z.string().min(1).max(64).optional(),
+    llaveEntrada: z.string().uuid({ message: 'La llave de la entrada debe ser un UUID.' }).optional(),
+  })
+  .refine(b => (b.timeEntryId === undefined) !== (b.llaveEntrada === undefined), {
+    message: 'La comida nombra su entrada: manda timeEntryId o llaveEntrada, sólo uno.',
+    params: { code: 'COMIDA_SIN_ENTRADA' },
+  })
+export const finDeComidaBodySchema = z.object({
+  ...checadaBase,
+  llaveInicio: z.string().uuid({ message: 'La llave del inicio de la comida debe ser un UUID.' }),
+})
+
 export const entradaDeCampoSchema = z.object({ body: entradaDeCampoBodySchema })
 export const salidaDeCampoSchema = z.object({ body: salidaDeCampoBodySchema })
+export const inicioDeComidaSchema = z.object({ body: inicioDeComidaBodySchema })
+export const finDeComidaSchema = z.object({ body: finDeComidaBodySchema })
 
 export type EntradaDeCampoBody = z.infer<typeof entradaDeCampoBodySchema>
 export type SalidaDeCampoBody = z.infer<typeof salidaDeCampoBodySchema>
+export type InicioDeComidaBody = z.infer<typeof inicioDeComidaBodySchema>
+export type FinDeComidaBody = z.infer<typeof finDeComidaBodySchema>
 
 /**
  * Custodia del celular: aceptar varias SIMs (tope 50) o rechazar UNA. Cada SIM lleva la `custodyVersion` de la asignación que
@@ -138,7 +158,16 @@ export const latidoSchema = z.object({
 export const desvincularSchema = z.object({ body: z.object({ porSubir: cuantos }).strict() })
 
 /** Lo que el celular puede mandar por la gracia (bloque 1, Tarea 7): cada tipo es una ruta normal del celular. */
-export const TIPOS_DE_ENVIO = ['VENTA', 'ENTRADA', 'SALIDA', 'CUSTODIA_ACEPTAR', 'CUSTODIA_RECHAZAR', 'EVIDENCIA'] as const
+export const TIPOS_DE_ENVIO = [
+  'VENTA',
+  'ENTRADA',
+  'SALIDA',
+  'COMIDA_INICIO',
+  'COMIDA_FIN',
+  'CUSTODIA_ACEPTAR',
+  'CUSTODIA_RECHAZAR',
+  'EVIDENCIA',
+] as const
 
 /**
  * POST /tpv/campo/gracia: el cuerpo viaja como TEXTO, exacto como lo llevaría la ruta normal, porque su huella se calcula

@@ -22,7 +22,9 @@ import {
   desvincularSchema,
   entradaDeCampoSchema,
   entrarConPinSchema,
+  finDeComidaSchema,
   graciaSchema,
+  inicioDeComidaSchema,
   latidoSchema,
   rechazarCustodiaSchema,
   renovarSesionSchema,
@@ -36,6 +38,7 @@ import { entrarConPin, renovarSesionDeCelular } from '@/services/tpv/campo/celul
 import { recibirEnGracia } from '@/services/tpv/campo/celular/graciaDelCelular.service'
 import { registrarLatido } from '@/services/tpv/campo/celular/latidoDelCelular.service'
 import { registrarEntradaDeCampo, registrarSalidaDeCampo } from '@/services/tpv/campo/checadaDeCampo.service'
+import { registrarFinDeComida, registrarInicioDeComida } from '@/services/tpv/campo/comidaDeCampo.service'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { recordPromoterPing } from '@/services/promoters/promoterLocation.service'
 import prisma from '@/utils/prismaClient'
@@ -259,7 +262,7 @@ router.post(
  * reintentable: 409 CHECADA_EN_PROCESO y cualquier 5xx.
  */
 const checada =
-  (registrar: typeof registrarEntradaDeCampo | typeof registrarSalidaDeCampo, nueva: number) =>
+  (registrar: (q: { venueId: string; staffId: string }, v: any) => Promise<{ repetida: boolean }>, nueva: number) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const r = await registrar({ venueId: req.params.venueId, staffId: req.authContext!.userId }, req.body)
@@ -287,6 +290,27 @@ router.post(
   requireVenueMembership,
   validateRequest(salidaDeCampoSchema),
   checada(registrarSalidaDeCampo, 200),
+)
+
+/**
+ * La comida (hz:c2377907): 201 nueva, 200 repetida. Rechazos: 404 ENTRADA_NO_ENCONTRADA y COMIDA_NO_ENCONTRADA, 409 COMIDA_YA_REGISTRADA
+ * (una por turno), YA_TIENE_SALIDA y LLAVE_REUSADA, 422 COMIDA_FUERA_DE_TURNO.
+ */
+router.post(
+  '/venues/:venueId/checadas/comida/inicio',
+  autenticarSesionDeCampo,
+  porPersona(),
+  requireVenueMembership,
+  validateRequest(inicioDeComidaSchema),
+  checada(registrarInicioDeComida, 201),
+)
+router.post(
+  '/venues/:venueId/checadas/comida/fin',
+  autenticarSesionDeCampo,
+  porPersona(),
+  requireVenueMembership,
+  validateRequest(finDeComidaSchema),
+  checada(registrarFinDeComida, 201),
 )
 
 /**
