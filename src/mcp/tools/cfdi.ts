@@ -14,7 +14,7 @@ import { hasPermission } from '@/services/access/access.service'
 import { emitRefundCreditNote, getRefundCreditNoteStatus, type RefundCreditNoteStatus } from '@/services/fiscal/cfdiCreditNote.service'
 import { operationHash } from '@/utils/operationHash'
 import { correoDelReceptor, sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.service'
-import { estadoDeCancelacion, extraccionesPendientes, type EstadoDeCancelacion } from '@/services/fiscal/cfdi.service'
+import { estadoDeCancelacion, extraccionesPendientes, listCfdisForVenue, type EstadoDeCancelacion } from '@/services/fiscal/cfdi.service'
 import { vistaPreviaContrato, confirmarContratoIvaIncluido } from '@/services/fiscal/confirmarContratoDePrecio.service'
 import {
   emitirGlobalComplementaria,
@@ -288,7 +288,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'cfdi_status',
-    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid only WITHOUT a card terminal, or with a merchant nobody has added in Facturación — `clienteSeFacturaSolo` true/false, or null when it does not apply (the venue has several RFCs). A merchant added there is an exception with its own switch and does not change this; `texto` explains it and where to change it.",
+    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, `orderNumber` of the sale it bills, UUID, receptor, amount); for the full list use `list_invoices`. STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid only WITHOUT a card terminal, or with a merchant nobody has added in Facturación — `clienteSeFacturaSolo` true/false, or null when it does not apply (the venue has several RFCs). A merchant added there is an exception with its own switch and does not change this; `texto` explains it and where to change it.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       limit: z
@@ -370,6 +370,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           // Una factura SUSTITUIDA sigue STAMPED hasta que el SAT confirme su cancelación. Sin esto
           // el operador ve la equivocada y la corregida como dos ventas distintas.
           replacedBy: { select: { serie: true, folio: true, uuid: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+          order: { select: { orderNumber: true } },
         },
         orderBy: { stampedAt: 'desc' },
         take: limit,
@@ -482,6 +483,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           id: r.id,
           venueId: r.venueId,
           folio: `${r.serie ?? ''}${r.folio ?? ''}` || null,
+          orderNumber: r.order?.orderNumber ?? null, // de qué venta es (null en una global)
           uuid: r.uuid,
           totalMxn: r.totalCents / 100,
           receptor: r.receptorNombre,
@@ -705,6 +707,85 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
                 : {}),
             }
           : null,
+      })
+    },
+  )
+
+  // ─── Las facturas con su ticket (hz:eebc2dd4:D1) ────────────────────────────────────────────────────────────────────────────
+  //
+  // Lectura. La misma lista de Facturas del dashboard: sirve para restar de la global de un contador externo lo que ya tiene factura.
+  server.tool(
+    'list_invoices',
+    "Page through ONE venue's invoices (CFDI) with the sale each one bills: `orderNumber` and `ticket` (its last digits, as printed), `saleDate`, invoice folio, UUID, recipient, amounts in pesos and status. Use it for «which tickets are already invoiced?», e.g. when an outside accountant issues the global invoice and must subtract them. 🔴 `from`/`to` filter by the date the INVOICE was stamped, not by the sale: a December sale may be invoiced in January, so to subtract a month's sales ask up to today and look at `saleDate`. Only type `factura` with status STAMPED covers a sale: `nota_de_credito` and `global` rows are not customer invoices, and a CANCELLED one no longer covers it. `total` is exact; ask for the next `page` while `hasMore`. To check a single sale use `order_invoice_status`.",
+    {
+      venueId: z.string().optional().describe('The venue (must be in your scope); only needed when you have several'),
+      search: z.string().trim().max(100).optional().describe('Ticket or order number, customer name, RFC, invoice folio or UUID'),
+      status: z.enum(['STAMPED', 'CANCELLED']).optional().describe('Omit for every status'),
+      from: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('First day the invoice was stamped, YYYY-MM-DD in the venue timezone'),
+      to: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('Last day the invoice was stamped, YYYY-MM-DD in the venue timezone'),
+      page: z.number().int().min(1).default(1),
+      pageSize: z.number().int().min(1).max(50).default(25),
+    },
+    async ({ venueId, search, status, from, to, page, pageSize }) => {
+      guard.venueFilter(venueId)
+      if (venueId) guard.requirePermission('cfdi:view', venueId)
+      // Igual que `cfdi_status`: la facturación es de paga y el MCP no la salta.
+      const entitled = await venuesWithFeatureAccess(scope.allowedVenueIds, 'CFDI')
+      const venueIds = (venueId ? [venueId] : scope.allowedVenueIds).filter(v => {
+        const access = scope.perVenueAccess.get(v)
+        return entitled.has(v) && (venueId || (access && hasPermission(access, 'cfdi:view')))
+      })
+      if (venueIds.length === 0) {
+        return text({ ok: false, planRequired: true, feature: 'CFDI', error: 'CFDI (facturación) no está activo en este local.' })
+      }
+      const venues = await prisma.venue.findMany({
+        where: { id: { in: venueIds } },
+        select: { id: true, name: true, timezone: true },
+        orderBy: { name: 'asc' },
+        take: 50,
+      })
+      if (venues.length !== 1) {
+        return text({
+          ok: false,
+          needsInput: true,
+          field: 'venueId',
+          question: '¿De qué sucursal quieres las facturas?',
+          candidates: venues,
+        })
+      }
+      const [venue] = venues
+      const fecha = (d: Date | null) => (d ? formatInTimeZone(d, venue.timezone ?? DEFAULT_TIMEZONE, 'yyyy-MM-dd HH:mm') : null)
+      const lista = await listCfdisForVenue({ venueId: venue.id, search, status, from, to, page, pageSize })
+      return text({
+        venueId: venue.id,
+        venueName: venue.name,
+        total: lista.total,
+        page,
+        hasMore: page * pageSize < lista.total,
+        invoices: lista.cfdis.map(f => ({
+          ticket: f.orderNumber?.slice(-6) ?? null,
+          orderNumber: f.orderNumber,
+          saleDate: fecha(f.saleDate),
+          type: f.type === 'EGRESO' ? 'nota_de_credito' : f.isGlobal ? 'global' : 'factura',
+          status: f.status,
+          cancelacion: f.estadoCancelacion,
+          folio: [f.serie, f.folio].filter(Boolean).join('-') || null,
+          uuid: f.uuid,
+          stampedAt: fecha(f.stampedAt),
+          receptorNombre: f.receptorNombre,
+          receptorRfc: f.receptorRfc,
+          subtotalMxn: f.subtotalCents / 100,
+          taxMxn: f.taxCents / 100,
+          totalMxn: f.totalCents / 100,
+        })),
       })
     },
   )
