@@ -142,6 +142,11 @@ describe('previewRateCorrection', () => {
         { id: 'o1', amount: '900', tipAmount: '100' },
         { id: 'o2', amount: '1000', tipAmount: '0' },
       ])
+    // Primero la partición del protocolo; luego lo devuelto de cada original (`devolucionesQueCompletan`).
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: 'total', originalPaymentId: 'o1', devuelto: '1000' },
+      { id: 'parcial', originalPaymentId: 'o2', devuelto: '400' },
+    ])
     ;(prisma.transactionCost.findMany as jest.Mock).mockResolvedValue([])
     ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValue(null)
     const r = await previewRateCorrection({

@@ -2002,6 +2002,8 @@ model VenueRolePermission {
   fabricaConContacto Boolean @default(false)
   /// Lo mismo para «Ver costos y márgenes», que se separó después: van aparte porque un negocio creado entre los dos cambios nunca tuvo lo primero.
   fabricaConCostos   Boolean @default(false)
+  /// Lo mismo para «Ver todas las ventas en Inicio» (`analytics:read`), que dejará de venir de fábrica en los puestos de piso.
+  fabricaConVentas   Boolean @default(false)
 
   /// 🔴 Las tres columnas del cálculo viejo (hz:a3cf9914:D29, fase 6 paso 1): nadie las lee ni las escribe. Siguen aquí con
   /// `@ignore` y no borradas para que el cliente de Prisma no las nombre (el servidor de este paso atiende mientras una
@@ -4839,6 +4841,13 @@ model ToqueDeDescanso {
   nombra         String?
   /// `false` = un inicio que ya no puede quitar horas: el gerente corrigió ese turno viéndolo en cero, o lo recortó un SERVIDOR anterior.
   cuenta         Boolean               @default(true)
+  /// Sólo en el inicio de una comida (hz:c2377907): su hora más 45 minutos. Acaba ahí si antes no marcó otra cosa.
+  tope           DateTime?
+  /// Dónde estaba al marcarla (sólo la app de campo).
+  latitude       Float?
+  longitude      Float?
+  accuracy       Float?
+  ubicacionFalsa Boolean?
 
   createdAt DateTime @default(now())
 
@@ -15829,6 +15838,8 @@ model OrganizationAttendanceConfig {
   // Capture-window org defaults — cascade to VenueSettings on save, same as the flag.
   promoterLocationStartHour Int     @default(11)
   promoterLocationEndHour   Int     @default(18)
+  // Meal registration in the field app (45 min max, one per shift). Read from here only: it does NOT cascade to venues.
+  registrarComida           Boolean @default(false)
 
   // Full TPV terminal settings (all 35 fields as JSON)
   // Source of truth for org-level defaults. Individual columns above kept for backward compat.
@@ -20363,6 +20374,12 @@ model FiscalEmisor {
   // (hz:b0c28cec:D3 y hz:9d7aece9:D2). Sólo con UN RFC. El efectivo además pide invoiceCashSales. El nombre es de cuando sólo valía para
   // un RFC sin comercios.
   autofacturaSinComercio          Boolean           @default(false)
+  // OPT-IN (default false; hz:9d7aece9:D3): el interruptor del NEGOCIO para la factura global. Vale para todo comercio sin fila propia en
+  // MerchantFiscalConfig (una terminal nueva); uno con fila es una excepción que no lo cambia. Sólo con UN RFC.
+  globalDelNegocio                Boolean           @default(false)
+  // La última vez que se prendió la factura global de Avoqado para este RFC, se le agregaron ventas o se subió su primer sello (null: desde
+  // antes de esta columna). Un periodo que cerró antes no se timbra solo: lo pudo facturar ya el contador.
+  globalDesde                     DateTime?
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
   // full total; this flag only governs whether cash reaches the fiscal books. Off by default → cash is
@@ -24486,7 +24503,7 @@ model EnvioRetenidoDeCampo {
   celularId      String
   staffId        String
   venueId        String
-  /// VENTA | ENTRADA | SALIDA | CUSTODIA_ACEPTAR | CUSTODIA_RECHAZAR | EVIDENCIA
+  /// VENTA | ENTRADA | SALIDA | COMIDA_INICIO | COMIDA_FIN | CUSTODIA_ACEPTAR | CUSTODIA_RECHAZAR | EVIDENCIA
   tipo           String
   huella         String
   /// El cuerpo tal como llegó (texto exacto: su huella se calcula sobre él).

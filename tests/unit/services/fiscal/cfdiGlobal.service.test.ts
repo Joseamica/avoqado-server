@@ -13,6 +13,7 @@ const emisor: GlobalEmisor = {
   provider: 'FACTURAPI',
   invoiceCashSales: false,
   includeOffTerminalSalesInGlobal: false, // ajuste del founder (7-oct): apagado de fábrica
+  globalDelNegocio: false, // hz:9d7aece9:D3: apagado de fábrica
 }
 const params = { emisorId: 'e1', now: new Date('2026-06-03T17:00:00Z'), sandbox: true }
 function deps(over: Partial<IssueGlobalDeps> = {}): Partial<IssueGlobalDeps> {
@@ -1337,6 +1338,7 @@ import {
   emitirGlobalesPendientes,
   esLlaveViejaCorta,
   estaApagadaLaGlobal,
+  MOTIVO_CERRO_ANTES_DE_PRENDERLA,
   periodoDeLaFila,
   periodosDeLaGlobal,
 } from '../../../../src/services/fiscal/cfdiGlobal.service'
@@ -1686,7 +1688,12 @@ describe('ola final — `globalApagada`: la global de Avoqado apagada para el RF
       comercioEnLaGlobal: jest.fn().mockResolvedValue(comercio),
       contarEmisores: jest.fn().mockResolvedValue(rfcs),
     })
-    const e = (interruptor: boolean) => ({ id: 'e1', venueId: 'v1', includeOffTerminalSalesInGlobal: interruptor })
+    const e = (interruptor: boolean) => ({
+      id: 'e1',
+      venueId: 'v1',
+      includeOffTerminalSalesInGlobal: interruptor,
+      globalDelNegocio: false,
+    })
     expect(await estaApagadaLaGlobal(e(false), con(false))).toBe(true)
     expect(await estaApagadaLaGlobal(e(false), con(true))).toBe(false)
     expect(await estaApagadaLaGlobal(e(true), con(false))).toBe(false)
@@ -1714,6 +1721,183 @@ describe('ola final — `globalApagada`: la global de Avoqado apagada para el RF
       comercioEnLaGlobal: jest.fn().mockResolvedValue(true),
     })
     expect((await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).globalApagada).toBe(false)
+  })
+})
+
+describe('hz:9d7aece9:D3 — el interruptor del negocio enciende la global, y la global empieza cuando se prende', () => {
+  const ahora = new Date('2026-10-05T15:00:00Z')
+  const [sep, ago] = periodosCerradosRecientes('MENSUAL', ahora)
+  const encendida = { ...emisor, globalDelNegocio: true }
+  /** Lo que timbra el trabajo de las 4:00 con ese RFC, sin ninguna global previa. */
+  const timbra = async (over: Record<string, unknown>, extra: Partial<IssueGlobalDeps> = {}) => {
+    const emitidos: string[] = []
+    const d = deps({
+      loadEmisor: jest.fn().mockResolvedValue({ ...encendida, ...over }),
+      loadGlobalesSinTimbrar: jest.fn().mockResolvedValue([]),
+      findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+      emitirPeriodo: jest.fn(async ({ period }: any) => (emitidos.push(period.meses), { status: 'STAMPED', period }) as any),
+      ...extra,
+    })
+    await emitirGlobalesPendientes({ emisorId: 'e1', now: ahora, sandbox: true }, d)
+    return { emitidos, d }
+  }
+
+  it('🔴 `estaApagadaLaGlobal`: con el interruptor del negocio y un RFC está encendida, sin comercios; con dos RFC, no', async () => {
+    const con = (rfcs: number) => ({
+      comercioEnLaGlobal: jest.fn().mockResolvedValue(false),
+      contarEmisores: jest.fn().mockResolvedValue(rfcs),
+    })
+    expect(await estaApagadaLaGlobal(encendida, con(1))).toBe(false)
+    expect(await estaApagadaLaGlobal(encendida, con(2))).toBe(true)
+  })
+  it('🔴 prendida el 5 de octubre: agosto y septiembre ya habían cerrado ⇒ no se timbran solos (los pudo hacer el contador)', async () => {
+    expect((await timbra({ globalDesde: new Date('2026-10-05T14:00:00Z') })).emitidos).toEqual([])
+  })
+  it('🔴 prendida el 15 de septiembre: septiembre cerró ya prendida ⇒ se timbra; agosto no', async () => {
+    expect((await timbra({ globalDesde: new Date('2026-09-15T14:00:00Z') })).emitidos).toEqual([sep.meses])
+  })
+  it('🔴 prendida un instante antes de que cierre el mes ⇒ ese mes se timbra; en el instante en que cierra, ya no', async () => {
+    expect((await timbra({ globalDesde: new Date(sep.periodEnd.getTime() - 1) })).emitidos).toEqual([sep.meses])
+    expect((await timbra({ globalDesde: sep.periodEnd })).emitidos).toEqual([])
+  })
+  it('control — prendida desde antes de guardar la fecha (null) ⇒ como siempre: los dos, del más viejo al más nuevo', async () => {
+    expect((await timbra({ globalDesde: null })).emitidos).toEqual([ago.meses, sep.meses])
+  })
+  it('🔴 un periodo que cerró antes de prenderla tampoco avisa «salió de la ventana, pídelo a soporte»', async () => {
+    const { d } = await timbra({ globalDesde: new Date('2026-10-05T14:00:00Z') }, { tieneCandidatos: jest.fn().mockResolvedValue(true) })
+    expect(d.registrarAvisoDelPeriodo).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['🔴 la que ya se envió y no contestó sí se termina', { enviadoAt: new Date('2026-09-01T10:00:00Z') }, true],
+    ['🔴 la que nunca se envió no se retoma: recapturarla metería lo que se agregó después', { enviadoAt: null }, false],
+    [
+      '🔴 la que el SAT rechazó, tampoco',
+      { enviadoAt: new Date('2026-09-01T10:00:00Z'), falloDefinitivo: true, status: 'STAMP_FAILED' },
+      false,
+    ],
+  ])('de un periodo que cerró antes: %s', async (_caso, over, seRetoma) => {
+    const fila = {
+      id: 'f1',
+      fiscalEmisorId: 'e1',
+      status: 'STAMPING',
+      idempotencyKey: 'k-f1',
+      updatedAt: new Date('2026-10-01T00:00:00Z'),
+      entrada: { version: 2, periodo: { desde: ago.periodStart.toISOString(), hasta: ago.periodEnd.toISOString() } },
+      globalPeriod: { periodicidad: ago.satPeriodicidad, meses: ago.meses, anio: ago.anio },
+      ...over,
+    }
+    const pendiente = { loadGlobalesSinTimbrar: jest.fn().mockResolvedValue([fila]) }
+    const { d } = await timbra({ globalDesde: new Date('2026-10-05T14:00:00Z') }, pendiente)
+    expect((d.emitirPeriodo as jest.Mock).mock.calls.map(c => c[0].key)).toEqual(seRetoma ? ['k-f1'] : [])
+    // Se va al final de la cola para no tapar a las demás, y no deja aviso: el panel ya lo dice.
+    expect(d.tocarPendiente).toHaveBeenCalledWith(fila)
+    if (!seRetoma) expect(d.registrarAvisoDelPeriodo).not.toHaveBeenCalled()
+    // Control: con la global prendida desde antes, se retoma como siempre.
+    const control = await timbra({ globalDesde: null }, pendiente)
+    expect((control.d.emitirPeriodo as jest.Mock).mock.calls[0][0].key).toBe('k-f1')
+  })
+  it('🔴 el panel dice por qué esos periodos no salen solos, y deja emitirlos a mano (siguen SIN_GLOBAL)', async () => {
+    const d = deps({
+      loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde: new Date('2026-09-15T14:00:00Z') }),
+      findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+    })
+    const { periodos, globalApagada, enCurso } = await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)
+    expect(globalApagada).toBe(false)
+    expect(periodos.map(p => [p.meses, p.estado, p.motivo, p.cerroAntesDePrenderla])).toEqual([
+      [sep.meses, 'SIN_GLOBAL', null, undefined],
+      [ago.meses, 'SIN_GLOBAL', MOTIVO_CERRO_ANTES_DE_PRENDERLA, true],
+    ])
+    expect(MOTIVO_CERRO_ANTES_DE_PRENDERLA).toMatch(/contador/)
+    // El que está corriendo: del 1 de octubre al 1 de noviembre, hora de México.
+    expect(enCurso).toMatchObject({ desde: sep.periodEnd.toISOString(), hasta: '2026-11-01T06:00:00.000Z', meses: '10', anio: 2026 })
+  })
+  // Semana del lunes 28-sep al domingo 4-oct, hora de México; hoy es jueves 1-oct.
+  it.each([
+    ['🔴 prendida el 1-oct: el 28, 29 y 30 de septiembre pudieron ir en la del contador', { globalDesde: '2026-10-01T16:00:00Z' }, true],
+    ['control — prendida el 29-sep, con septiembre todavía corriendo', { globalDesde: '2026-09-29T16:00:00Z' }, undefined],
+    ['control — prendida desde antes de esa semana', { globalDesde: '2026-09-20T16:00:00Z' }, undefined],
+    ['control — apagada', { globalDesde: '2026-10-01T16:00:00Z', globalDelNegocio: false }, undefined],
+    [
+      'control — bimestral: ese régimen declara por bimestre',
+      { globalDesde: '2026-10-01T16:00:00Z', globalPeriodicity: 'BIMESTRAL' },
+      undefined,
+    ],
+  ])('semana que cruza de mes · %s', async (_n, { globalDesde, ...o }, avisa) => {
+    const d = deps({
+      loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalPeriodicity: 'SEMANAL', ...o, globalDesde: new Date(globalDesde) }),
+      findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+      comercioEnLaGlobal: jest.fn().mockResolvedValue(false),
+    })
+    const { enCurso } = await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: new Date('2026-10-01T18:00:00Z') }, d)
+    expect(enCurso?.empezoEnMesCerrado).toBe(avisa)
+  })
+  it('🔴 un aviso «lo reintentaremos» de ANTES ya no es cierto; el de un intento a mano posterior sí se dice', async () => {
+    const con = async (createdAt: Date) => {
+      const d = deps({
+        loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde: new Date('2026-10-05T14:00:00Z') }),
+        findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+        ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue({ action: 'CFDI_GLOBAL_PERIODO_DETENIDO', motivo: 'Falló', createdAt }),
+      })
+      return (await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).periodos[0].motivo
+    }
+    expect(await con(new Date('2026-10-02T10:00:00Z'))).toBe(MOTIVO_CERRO_ANTES_DE_PRENDERLA)
+    expect(await con(new Date('2026-10-05T14:30:00Z'))).toBe('Falló')
+  })
+  it('🔴 una rechazada que ya no se reintenta lo dice, junto con lo que contestó el SAT; la que se sigue confirmando sola, no', async () => {
+    const con = async (fila: object, globalDesde: Date | null = new Date('2026-10-05T14:00:00Z')) => {
+      const d = deps({
+        loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde }),
+        findGlobalDelPeriodo: jest.fn().mockResolvedValue({
+          id: 'f1',
+          fiscalEmisorId: 'e1',
+          status: 'STAMP_FAILED',
+          falloDefinitivo: true,
+          enviadoAt: ahora,
+          lastError: 'Tu código postal no coincide',
+          updatedAt: ahora,
+          ...fila,
+        }),
+        ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
+      })
+      return (await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).periodos[0].motivo
+    }
+    const dicho = await con({})
+    expect(dicho).toMatch(/^Tu código postal no coincide\. Ya no se reintenta sola.*«Emitir»/)
+    // Sin motivo guardado, no se queda callada.
+    expect(await con({ lastError: null })).toMatch(/^Ya no se reintenta sola/)
+    // Reservada y nunca enviada: tampoco la retoma el trabajo.
+    expect(await con({ status: 'STAMPING', falloDefinitivo: false, enviadoAt: null, lastError: null })).toMatch(/^Ya no se reintenta sola/)
+    // En duda (se envió y no contestó claro): ésa sí la confirma el trabajo.
+    expect(await con({ falloDefinitivo: false })).not.toMatch(/Ya no se reintenta/)
+    // Control: sin cambio en lo que entra, como siempre.
+    expect(await con({}, null)).toBe('Tu código postal no coincide')
+  })
+  it('🔴 la de otra periodicidad que ya no se reintenta también lo dice, y manda a soporte (ahí no hay «Emitir»)', async () => {
+    const con = async (globalDesde: Date | null) => {
+      const d = deps({
+        loadEmisor: jest.fn().mockResolvedValue({ ...encendida, globalDesde }),
+        findGlobalDelPeriodo: jest.fn().mockResolvedValue(null),
+        ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
+        globalesDeOtraPeriodicidad: jest.fn().mockResolvedValueOnce([
+          {
+            id: 'v1',
+            fiscalEmisorId: 'e1',
+            status: 'STAMP_FAILED',
+            falloDefinitivo: true,
+            enviadoAt: ahora,
+            lastError: 'Rechazada',
+            createdAt: ahora,
+            updatedAt: ahora,
+            idempotencyKey: 'vieja',
+            globalPeriod: { periodicidad: '05', meses: '16', anio: 2026 }, // julio y agosto
+            entrada: null,
+          },
+        ]),
+      })
+      return (await periodosDeLaGlobal({ venueId: 'v1', emisorId: 'e1', now: ahora }, d)).otrasPeriodicidades.globales[0]?.motivo
+    }
+    expect(await con(new Date('2026-10-05T14:00:00Z'))).toMatch(/^Rechazada\. Ya no se reintenta sola.*soporte/)
+    expect(await con(null)).toBe('Rechazada')
   })
 })
 
@@ -3145,6 +3329,16 @@ describe('C1 · Tarea 10, ronda 2', () => {
     const d = deps({ globalApartadaQueCubre: jest.fn().mockResolvedValue({ id: 'g-bim' }) })
     const v = await vistaPreviaComplementaria({ venueId: 'v1', emisorId: 'e1', principalId: 'g-may', now: ahoraJunio }, d)
     expect(v.motivo).toBe(MOTIVO_PERIODO_CUBIERTO)
+    // hz:9d7aece9:D3: y si mayo cerró antes de prender la global o de agregarle ventas.
+    expect(v).not.toHaveProperty('cerroAntesDePrenderla')
+    for (const [globalDesde, antes] of [
+      ['2026-06-02T12:00:00Z', true],
+      ['2026-05-20T12:00:00Z', undefined],
+    ] as const) {
+      const conFecha = deps({ loadEmisor: jest.fn().mockResolvedValue({ ...emisor, globalDesde: new Date(globalDesde) }) })
+      const vista = await vistaPreviaComplementaria({ venueId: 'v1', emisorId: 'e1', principalId: 'g-may', now: ahoraJunio }, conFecha)
+      expect(vista.cerroAntesDePrenderla).toBe(antes)
+    }
   })
 
   it('🔴 N2: una fila de la COLA que se detiene deja ver su motivo en el panel (la cola la mueve ANTES del aviso)', async () => {

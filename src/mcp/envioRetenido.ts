@@ -32,6 +32,10 @@ function queMando(v: RetenidoRevisado): string {
       return `la entrada de ${persona} ${en}${hora}`
     case 'SALIDA':
       return `la salida de ${persona} ${en}${hora}${v.entrada ? `, de su entrada de ${aLas(v.entrada, sucursal.timezone)}` : ''}`
+    case 'COMIDA_INICIO':
+      return `el inicio de la comida de ${persona} ${en}${hora}${v.entrada ? `, de su entrada de ${aLas(v.entrada, sucursal.timezone)}` : ''}`
+    case 'COMIDA_FIN':
+      return `el fin de la comida de ${persona} ${en}${hora}`
     case 'CUSTODIA_ACEPTAR':
       return `la respuesta de ${persona}: acepta ${cuantas(b.sims.length, 'SIM')} (${b.sims.map((s: { serialNumber: string }) => s.serialNumber).join(', ')})`
     case 'CUSTODIA_RECHAZAR':
@@ -100,6 +104,13 @@ function queMas(v: RetenidoRevisado): string[] {
       return ['Si ya tiene otra entrada a esa hora, no se registra y sigue en Por revisar.']
     case 'SALIDA':
       return ['Si esa hora ya no es del mismo turno, o el gerente ya corrigió esa salida, sólo se anota y no cambia sus horas.']
+    case 'COMIDA_INICIO':
+      return [
+        'Acaba a los 45 minutos, si no marcó antes su fin o su salida.',
+        'Si ya registró otra comida en ese turno, o a esa hora ya había salido, no se registra y sigue en Por revisar.',
+      ]
+    case 'COMIDA_FIN':
+      return ['Si a esa hora ya habían pasado los 45 minutos o ya había salido, sólo se anota y la comida no cambia.']
     case 'CUSTODIA_ACEPTAR':
       return ['Quedan en sus manos; las que ya no estén asignadas a su nombre no se aceptan.']
     case 'CUSTODIA_RECHAZAR':
@@ -129,7 +140,7 @@ export function loQueSeAutoriza(v: RetenidoRevisado, accion: 'APLICAR' | 'DESCAR
       ...conNota,
     ].join(' ')
   if (v.tipo === 'EVIDENCIA') return [...laEvidencia(v), ...conNota].join(' ')
-  const conHora = ['VENTA', 'ENTRADA', 'SALIDA'].includes(v.tipo)
+  const conHora = ['VENTA', 'ENTRADA', 'SALIDA', 'COMIDA_INICIO', 'COMIDA_FIN'].includes(v.tipo)
   return [
     `Se ${v.aMedias ? 'termina de registrar' : 'registra'} ${que}.`,
     ...(conHora && !seAceptaSuHora(v) ? ['La hora de su celular ya no se acepta: queda con la hora en que confirmes.'] : []),
@@ -173,6 +184,10 @@ export function loQuePaso(v: RetenidoRevisado, r: Awaited<ReturnType<typeof reso
       return hecho.salidaNoUsada
         ? `La salida de ${v.persona} sólo quedó anotada para revisarla: no cuenta para sus horas.`
         : `Quedó registrada la salida de ${v.persona} a ${aLas(hecho.hora, tz)}: ${hecho.totalHours} horas trabajadas.`
+    case 'COMIDA_INICIO':
+      return `Quedó registrado el inicio de la comida de ${v.persona} a ${aLas(hecho.hora, tz)}.`
+    case 'COMIDA_FIN':
+      return `Quedó registrado el fin de la comida de ${v.persona} a ${aLas(hecho.hora, tz)}.`
     case 'CUSTODIA_ACEPTAR': {
       const no = ((hecho.fallidas ?? []) as Array<{ serialNumber: string; message?: string }>).map(f => `${f.serialNumber} (${f.message})`)
       const si = `Quedaron en manos de ${v.persona} ${cuantas(hecho.summary.succeeded, 'SIM')}.`

@@ -4,6 +4,7 @@ import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
+import { tipoYValor } from '@/services/shared/descuentoSoloEnLaCaja'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import { computeOrderBalance, PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
@@ -437,7 +438,7 @@ export async function createOrderFromReservation(
       const fila = buildItemDiscountRow({
         orderId: created.id,
         itemId: item.id,
-        discount: { id: regla.id, type: 'PERCENTAGE', name: regla.name, value: regla.value },
+        discount: { id: regla.id, name: regla.name, ...tipoYValor(regla) },
         discountAmountPesos: pesos,
         appliedById: null,
         automatico: true,

@@ -1,6 +1,7 @@
 /**
  * 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso SOLA en un renglón (`autoDiscount`). La firma es la regla que entregó el SERVIDOR:
- * si es de este negocio, la venta registra ESE nombre y ESE %, que es lo que vio el cliente, aunque el dueño ya lo haya cambiado o borrado.
+ * si es de este negocio, la venta registra ESE nombre y ESA rebaja (% o monto por pieza, hz:2eb4740a:D14), que es lo que vio el cliente,
+ * aunque el dueño ya lo haya cambiado o borrado.
  * Lo que hoy no cuadra sólo deja rastro. Una sola regla para Cobrar, las rondas de Mesas y los vales.
  */
 import { isDeepStrictEqual } from 'node:util'
@@ -8,7 +9,15 @@ import { Prisma } from '@prisma/client'
 import { leerFirmaDeReglaDeCaja } from '@/security'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { CAMPOS_PARA_ENTRAR_SOLO, CAMPOS_QUE_SE_FIRMAN, loQueSeFirma, motivoNoEntraSolo } from './descuentoSoloEnLaCaja'
+import {
+  CAMPOS_PARA_ENTRAR_SOLO,
+  CAMPOS_QUE_SE_FIRMAN,
+  esMonto,
+  loQueSeFirma,
+  motivoNoEntraSolo,
+  tipoYValor,
+  type Rebaja,
+} from './descuentoSoloEnLaCaja'
 import { buildItemDiscountRow } from './discount.service'
 import { enSuHora } from './reglasDeCaja'
 
@@ -24,7 +33,7 @@ export type DecisionAutomatica =
       entra: true
       discountId: string | null
       name: string
-      value: number
+      rebaja: Rebaja
       sinComprobar: MotivoSinComprobar | null
       rastro: Record<string, unknown>
     }
@@ -63,6 +72,14 @@ function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string
   return true // otro alcance ya no se pone solo: es DESCUENTO_CAMBIO
 }
 
+/** Para el rastro. Entre dos % sobra decir el tipo; si alguno es un monto, sin él un `value: 10` no dice si son pesos o por ciento. */
+const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja) => ({
+  name: hoy.name,
+  value: Number(hoy.value),
+  active: hoy.active,
+  ...(esMonto(firmada) || hoy.type === 'FIXED_AMOUNT' ? { type: hoy.type } : {}),
+})
+
 /** Decide todos los renglones con UNA lectura de `Discount`. La llave es de quien llama. */
 export async function decidirAutomaticos(
   db: Db,
@@ -97,23 +114,24 @@ export async function decidirAutomaticos(
             : !hoy.autoApplyInPos || motivoNoEntraSolo(hoy) !== null || !isDeepStrictEqual(firmado, loQueSeFirma(hoy))
               ? 'DESCUENTO_CAMBIO'
               : null
-      const { id: discountId, name, value } = regla
+      const { id: discountId, name } = regla
+      const rebaja: Rebaja = esMonto(regla) ? { montoCents: regla.montoCents } : { value: regla.value }
       return [
         llave,
         {
           entra: true,
           discountId: hoy ? discountId : null,
           name,
-          value,
+          rebaja,
           sinComprobar,
           rastro: {
             motivo: sinComprobar,
             discountId,
             name,
-            value,
+            ...rebaja,
             addedAt: hora.toISOString(),
             emitidaEn: emitidaEn.toISOString(),
-            ...(hoy ? { hoy: { name: hoy.name, value: Number(hoy.value), active: hoy.active } } : {}),
+            ...(hoy ? { hoy: comoEstaHoy(hoy, rebaja) } : {}),
           },
         },
       ]
@@ -128,11 +146,11 @@ export function filaDelAutomatico(p: {
   decision: Extract<DecisionAutomatica, { entra: true }>
   pesos: number
 }): Prisma.OrderDiscountUncheckedCreateInput {
-  const { discountId, name, value, rastro } = p.decision
+  const { discountId, name, rebaja, rastro } = p.decision
   return buildItemDiscountRow({
     orderId: p.orderId,
     itemId: p.itemId,
-    discount: { id: rastro.discountId, borrado: discountId === null, type: 'PERCENTAGE', name, value },
+    discount: { id: rastro.discountId, borrado: discountId === null, name, ...tipoYValor(rebaja) },
     discountAmountPesos: p.pesos,
     appliedById: null,
     automatico: true,

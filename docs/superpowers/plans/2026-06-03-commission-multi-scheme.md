@@ -974,7 +974,9 @@ git commit -m "test(commissions): multi-scheme engine + regression coverage"
 - [ ] **Step 2:** Run `npm run pre-deploy` — Expected: PASS.
 - [ ] **Step 3:** Commit any formatting: `git add -A && git commit -m "chore(commissions): format & lint"`
 
-> **Known limitation (documented, deferred — YAGNI):** `createSplitCommissionForPayment` (payment-link multi-staff) still uses a single
+> **Cerrado el 30-dic-2026 (hz:db4e970e:D9):** la liga para varias personas ya recorre las mismas reglas que la venta de una.
+>
+> **Known limitation at the time (documented, deferred — YAGNI):** `createSplitCommissionForPayment` (payment-link multi-staff) still uses a single
 > config. Multi-scheme + payment-link splits is an edge-of-edge case (Mindform uses TPV card payments, not payment-link splits, for these
 > services). Updating it mirrors Task 4's partition; defer until a venue needs it. Note this in the PR description.
 

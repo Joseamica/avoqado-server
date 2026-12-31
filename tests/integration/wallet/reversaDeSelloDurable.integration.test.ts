@@ -66,6 +66,29 @@ async function ventaSellada() {
   return { orderId: order.id, paymentId: pago.id, customerId: customer.id }
 }
 
+/** El mismo importe registrado otra vez sobre la venta ya pagada (la tarjeta pasó dos veces). */
+async function segundoCobro(orderId: string) {
+  const { id } = await prisma.payment.create({
+    data: {
+      venueId,
+      orderId,
+      amount: 100,
+      tipAmount: 0,
+      netAmount: 100,
+      feePercentage: 0,
+      feeAmount: 0,
+      method: 'CASH',
+      status: 'COMPLETED',
+      type: 'REGULAR',
+      splitType: 'FULLPAYMENT',
+      source: 'TPV',
+      fundsFlow: 'CASH_DRAWER',
+      processedById: staffId,
+    },
+  })
+  return id
+}
+
 async function reembolsarSinViaRapida(paymentId: string, amount: number, key = cuid()) {
   const fast = jest.spyOn(stamps, 'reverseStampForOrder').mockResolvedValue({ reversed: false })
   try {
@@ -127,6 +150,30 @@ describe('reversa de sello durable · Postgres', () => {
     await trabajador(r2.refundId)
     expect(await prisma.stampEvent.count({ where: { orderId: s.orderId, type: 'REVERSAL' } })).toBe(1)
     expect((await prisma.stampCard.findFirstOrThrow({ where: { venueId, customerId: s.customerId } })).stampsEarned).toBe(0)
+  })
+
+  // hz:89d0c1e8:D1: lo primero que regresa es el dinero que sobró; la clienta se llevó su compra y conserva su sello.
+  it('venta cobrada dos veces: devolver el que sobró deja el sello; devolver también el bueno lo quita una vez', async () => {
+    const s = await ventaSellada()
+    const otro = await segundoCobro(s.orderId)
+    const r1 = await reembolsarSinViaRapida(otro, 10000)
+    await trabajador(r1.refundId)
+    expect(await prisma.stampEvent.count({ where: { orderId: s.orderId, type: 'REVERSAL' } })).toBe(0)
+    expect((await prisma.stampCard.findFirstOrThrow({ where: { venueId, customerId: s.customerId } })).stampsEarned).toBe(1)
+
+    const r2 = await reembolsarSinViaRapida(s.paymentId, 10000)
+    await trabajador(r2.refundId)
+    expect(await prisma.stampEvent.count({ where: { orderId: s.orderId, type: 'REVERSAL' } })).toBe(1)
+    expect((await prisma.stampCard.findFirstOrThrow({ where: { venueId, customerId: s.customerId } })).stampsEarned).toBe(0)
+  })
+
+  it('la clienta se liga después de devolver el que sobró: la venta sí le da su sello', async () => {
+    const customer = await prisma.customer.create({ data: { venueId, firstName: 'Ana tarde' } })
+    const { order } = await sembrarCobro({ venueId, staffId, saleCents: 10000, commissionPercent: null })
+    const otro = await segundoCobro(order.id)
+    await reembolsarSinViaRapida(otro, 10000)
+    await prisma.order.update({ where: { id: order.id }, data: { customerId: customer.id } })
+    expect((await stamps.grantStamp(venueId, customer.id, order.id)).granted).toBe(true)
   })
 
   it('un fallo DESPUÉS de escribir las dos obligaciones revierte también el dinero; sin refund no queda obligación', async () => {

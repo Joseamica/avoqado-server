@@ -10,13 +10,17 @@ import {
   isValidPermission,
   permisosDeFabrica,
   permissionListGrants,
+  CON_VENTAS,
 } from '@/lib/permissions'
-import { efectivosDeFila, esDeFabrica, permisosConocidos, SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { efectivosDeFila, esDeFabrica, permisosConocidos, SELECT_FILA_DE_ROL, YA_NO_ES_DE_FABRICA } from '@/lib/permisosDelRol'
 import { versionDeFabrica, versionDelPuesto } from '@/services/dashboard/rolePermission.service'
 
 const { WAITER } = StaffRole
 const CONTACTO_Y_PANEL = ['customers:view-contact', 'panel:access']
-const fila = (marcas: { fabricaConContacto?: boolean; fabricaConCostos?: boolean }) => ({ exactPermissions: ['menu:read'], ...marcas })
+const fila = (marcas: { fabricaConContacto?: boolean; fabricaConCostos?: boolean; fabricaConVentas?: boolean }) => ({
+  exactPermissions: ['menu:read'],
+  ...marcas,
+})
 
 it('apagado: se acepta en una lista que ya lo traiga, pero no es casilla, ni conocido, ni de fábrica', () => {
   expect(isValidPermission(PERMISO_VER_COSTOS)).toBe(true)
@@ -43,12 +47,19 @@ it('🔴 cada marca da SÓLO lo suyo, y juntas dan las dos (Codex plan r1 #7)', 
   expect(efectivosDeFila(WAITER, fila({}))).toEqual(['menu:read'])
 })
 
-it('con cualquiera de las dos marcas el puesto no está personalizado, y su versión lleva la huella de la fábrica', () => {
+it('con cualquiera de las tres marcas el puesto no está personalizado, y su versión lleva la huella de la fábrica', () => {
   expect(esDeFabrica(null)).toBe(false)
   expect(esDeFabrica(fila({}))).toBe(false)
   const updatedAt = new Date('2026-12-30T10:00:00Z')
-  for (const marcas of [{ fabricaConContacto: true }, { fabricaConCostos: true }]) {
+  for (const marcas of [{ fabricaConContacto: true }, { fabricaConCostos: true }, { fabricaConVentas: true }]) {
     expect(esDeFabrica(fila(marcas))).toBe(true)
     expect(versionDelPuesto({ updatedAt, ...marcas }, WAITER)).toBe(`${updatedAt.toISOString()}|${versionDeFabrica(WAITER)}`)
   }
+})
+
+it('la marca de ventas conserva `analytics:read` aunque la fábrica lo deje de traer, y guardar el puesto la apaga', () => {
+  expect(CON_VENTAS).toEqual(['analytics:read'])
+  expect(efectivosDeFila(WAITER, fila({ fabricaConVentas: true }))).toContain('analytics:read')
+  expect(SELECT_FILA_DE_ROL).toMatchObject({ fabricaConVentas: true })
+  expect(YA_NO_ES_DE_FABRICA).toEqual({ fabricaConContacto: false, fabricaConCostos: false, fabricaConVentas: false })
 })

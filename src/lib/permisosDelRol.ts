@@ -3,6 +3,7 @@ import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   CON_CONTACTO,
   CON_COSTOS,
+  CON_VENTAS,
   DEFAULT_PERMISSIONS,
   SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   expandWildcards,
@@ -25,7 +26,12 @@ export { SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION }
  * Quien lea la tabla lo hace con `SELECT_FILA_DE_ROL` y evalúa con `efectivosDeFila`/`filaConcede`.
  * `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si alguien lee la tabla por fuera.
  */
-export const SELECT_FILA_DE_ROL = { exactPermissions: true, fabricaConContacto: true, fabricaConCostos: true } as const
+export const SELECT_FILA_DE_ROL = {
+  exactPermissions: true,
+  fabricaConContacto: true,
+  fabricaConCostos: true,
+  fabricaConVentas: true,
+} as const
 
 export interface FilaDeRol {
   exactPermissions: string[]
@@ -33,14 +39,17 @@ export interface FilaDeRol {
   fabricaConContacto?: boolean
   /** La fábrica de hoy más «Ver costos y márgenes»: igual, para lo que se separó después. Las dos marcas se suman. */
   fabricaConCostos?: boolean
+  /** La fábrica de hoy más «Ver todas las ventas en Inicio», cuando deje de venir de fábrica en los puestos de piso. */
+  fabricaConVentas?: boolean
 }
 
 /** ¿La fila es otra lista de FÁBRICA y no la que alguien marcó? */
-export const esDeFabrica = (fila: Pick<FilaDeRol, 'fabricaConContacto' | 'fabricaConCostos'> | null | undefined): boolean =>
-  !!fila && (!!fila.fabricaConContacto || !!fila.fabricaConCostos)
+export const esDeFabrica = (
+  fila: Pick<FilaDeRol, 'fabricaConContacto' | 'fabricaConCostos' | 'fabricaConVentas'> | null | undefined,
+): boolean => !!fila && (!!fila.fabricaConContacto || !!fila.fabricaConCostos || !!fila.fabricaConVentas)
 
 /** Lo que escribe quien guarda o restablece un puesto: desde ahí manda la lista. */
-export const YA_NO_ES_DE_FABRICA = { fabricaConContacto: false, fabricaConCostos: false } as const
+export const YA_NO_ES_DE_FABRICA = { fabricaConContacto: false, fabricaConCostos: false, fabricaConVentas: false } as const
 
 /**
  * ¿Se puede guardar desde el editor? Sí desde que la migración de la fase 3c puso `PlatformSettings.listasExactasDesde` (marca de
@@ -138,6 +147,7 @@ export function efectivosDeFila(role: StaffRole, fila: FilaDeRol | null | undefi
         ...permisosDeFabrica(role),
         ...(fila.fabricaConContacto ? CON_CONTACTO : []),
         ...(fila.fabricaConCostos ? CON_COSTOS : []),
+        ...(fila.fabricaConVentas ? CON_VENTAS : []),
       ]),
     ]
   if (fila.exactPermissions.includes('*:*')) return ['*:*'] // «Todos los permisos»: también lo que nazca después, a propósito

@@ -449,6 +449,25 @@ describe('getPeriodDateRange', () => {
     const diffDays = (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
     expect(diffDays).toBeCloseTo(7, 0) // Approximately 7 days
   })
+
+  // hz:6f171c72:D1: contaba bloques de 14 días desde el 1 de enero; el panel y Pago al personal cortan el 15 y a fin de mes.
+  it.each([
+    // [caso, instante, inicio, fin], en Ciudad de México (UTC−6)
+    ['15-oct, 11:59 p. m.', '2026-10-16T05:59:59.999Z', '2026-10-01T06:00:00.000Z', '2026-10-16T05:59:59.999Z'],
+    ['16-oct, 12:00 a. m.', '2026-10-16T06:00:00.000Z', '2026-10-16T06:00:00.000Z', '2026-11-01T05:59:59.999Z'],
+    ['28-feb', '2026-02-28T18:00:00.000Z', '2026-02-16T06:00:00.000Z', '2026-03-01T05:59:59.999Z'],
+    ['29-feb de un bisiesto', '2028-02-29T18:00:00.000Z', '2028-02-16T06:00:00.000Z', '2028-03-01T05:59:59.999Z'],
+    ['31-dic, 11:30 p. m.', '2027-01-01T05:30:00.000Z', '2026-12-16T06:00:00.000Z', '2027-01-01T05:59:59.999Z'],
+    ['1-ene', '2027-01-01T06:00:00.000Z', '2027-01-01T06:00:00.000Z', '2027-01-16T05:59:59.999Z'],
+  ])('🔴 quincenal: del 1 al 15 y del 16 a fin de mes (%s)', (_caso, instante, inicio, fin) => {
+    const { start, end } = getPeriodDateRange(TierPeriod.BIWEEKLY, new Date(instante), 'America/Mexico_City')
+    expect([start.toISOString(), end.toISOString()]).toEqual([inicio, fin])
+  })
+
+  it('quincenal con cambio de horario a la mitad (Tijuana, 1-nov): cada orilla con la hora de ese día', () => {
+    const { start, end } = getPeriodDateRange(TierPeriod.BIWEEKLY, new Date('2026-11-10T20:00:00Z'), 'America/Tijuana')
+    expect([start.toISOString(), end.toISOString()]).toEqual(['2026-11-01T07:00:00.000Z', '2026-11-16T07:59:59.999Z'])
+  })
 })
 
 // ============================================

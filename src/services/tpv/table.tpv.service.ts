@@ -31,6 +31,19 @@ import { CUENTA_YA_EN_ESA_MESA } from '../mobile/yaEstabaHecho'
  */
 const APERTURA_EN_LINEA_TARDIA_MS = 30 * 1000
 
+/** hz:2d85d6fc:D3: los extras de un renglón, iguales en el plano y al editar una mesa. */
+const EXTRAS_DEL_RENGLON = {
+  select: { name: true, price: true, notes: true, modifier: { select: { name: true } } },
+  orderBy: { id: 'asc' },
+} satisfies Prisma.OrderItem$modifiersArgs
+
+const extrasParaLaApp = (extras: Prisma.OrderItemModifierGetPayload<typeof EXTRAS_DEL_RENGLON>[]) =>
+  extras.map(m => ({
+    name: m.name ?? m.modifier?.name ?? 'Extra',
+    price: Number(m.price),
+    ...(m.notes ? { notes: m.notes } : {}),
+  }))
+
 interface TableStatusResponse {
   id: string
   number: string
@@ -69,6 +82,8 @@ interface TableStatusResponse {
       course: string | null
       isCortesia: boolean
       cortesiaReason: string | null
+      /** hz:2d85d6fc:D3 (aditivo): los extras, para distinguir dos productos iguales al dar una cortesía. `notes` sólo si la parte la trae. */
+      modifiers: Array<{ name: string; price: number; notes?: string }>
     }>
     waiter: {
       id: string
@@ -180,6 +195,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
               product: {
                 select: { id: true, name: true },
               },
+              modifiers: EXTRAS_DEL_RENGLON,
             },
           },
           servedBy: {
@@ -233,6 +249,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
               course: item.course ?? null,
               isCortesia: item.isCortesia,
               cortesiaReason: item.cortesiaReason,
+              modifiers: extrasParaLaApp(item.modifiers),
             })),
             waiter: table.currentOrder.servedBy
               ? {
@@ -1480,6 +1497,7 @@ export async function updateTable(
                 product: {
                   select: { id: true, name: true },
                 },
+                modifiers: EXTRAS_DEL_RENGLON,
               },
             },
             servedBy: {
@@ -1523,6 +1541,7 @@ export async function updateTable(
             course: item.course ?? null,
             isCortesia: item.isCortesia,
             cortesiaReason: item.cortesiaReason,
+            modifiers: extrasParaLaApp(item.modifiers),
           })),
           waiter: updatedTable.currentOrder.servedBy
             ? {

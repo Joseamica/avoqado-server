@@ -27,7 +27,7 @@ const fila = {
 const v = (id: string, f: object = fila) => ORDENES_COLUMNAS.find(c => c.id === id)!.value(f as never)
 
 describe('exportador ordenes', () => {
-  it('las 11 columnas del exporte de hoy, en el mismo orden', () => {
+  it('las 11 columnas de siempre, en el mismo orden, y «Factura del cliente» al final', () => {
     expect(ORDENES_COLUMNAS.map(c => c.id)).toEqual([
       'createdAt',
       'orderId',
@@ -40,7 +40,10 @@ describe('exportador ordenes', () => {
       'productsCount',
       'tipAmount',
       'total',
+      'factura',
     ])
+    // Sin elegir columnas, el archivo de siempre.
+    expect(ordenes.columnasPorDefecto).toEqual(ORDENES_COLUMNAS.map(c => c.id).slice(0, 11))
     expect(ORDENES_COLUMNAS.map(c => c.label)).toEqual([
       'Fecha',
       'ID',
@@ -53,6 +56,7 @@ describe('exportador ordenes', () => {
       'Productos',
       'Propina',
       'Total',
+      'Factura del cliente',
     ])
     expect(ordenes).toMatchObject({ kind: 'ordenes', titulo: 'Órdenes', nombreArchivo: 'orders', permiso: 'orders:read' })
   })
@@ -64,6 +68,26 @@ describe('exportador ordenes', () => {
     expect(v('total')).toBe(110.5)
     expect(v('customerName')).toBe('')
     expect(v('waiterName', { ...fila, servedBy: { firstName: 'Luis', lastName: null } })).toBe('Luis')
+  })
+  it('«Factura del cliente»: la que cuenta, con su folio; vacía si no tiene (hz:eebc2dd4:D1)', () => {
+    const f = (o: object) => ({
+      id: 'a',
+      serie: 'F',
+      folio: '12',
+      uuid: 'u-1',
+      status: 'STAMPED',
+      cancelStatus: null,
+      replacesCfdiId: null,
+      ...o,
+    })
+    const con = (...cfdis: object[]) => v('factura', { ...fila, cfdis })
+    expect(v('factura')).toBe('')
+    expect(con()).toBe('')
+    expect(con(f({}))).toBe('F-12')
+    expect(con(f({ serie: null, folio: null }))).toBe('u-1')
+    expect(con(f({ status: 'CANCEL_REQUESTED' }))).toBe('F-12 (en cancelación)')
+    // Sustituida: manda la nueva, vengan en el orden que vengan.
+    expect(con(f({}), f({ id: 'b', folio: '13', replacesCfdiId: 'a' }))).toBe('F-13')
   })
   // hz:0dc01bdd:D8: el archivo decía `TAKEOUT` y `COMPLETED` donde la pantalla dice «Para llevar» y «Completado».
   it('«Tipo» y «Estatus» salen con el nombre de la pantalla, según el giro', () => {

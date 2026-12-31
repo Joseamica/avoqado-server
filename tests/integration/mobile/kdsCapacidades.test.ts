@@ -14,6 +14,7 @@ import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryO
 import type { NormalizedDeliveryOrder, NormalizedDeliveryPayment } from '@/services/delivery-channels/core/types'
 import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
 import { listKdsOrders } from '@/services/mobile/kds.mobile.service'
+import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import * as capacidadesModulo from '@/services/mobile/kdsCapacidades'
 import { anexarCapacidades, ventasDeComandas } from '@/services/mobile/kdsCapacidades'
 import * as respuestaAlProveedor from '@/services/delivery-channels/core/respondToDeliveryOrder.service'
@@ -313,6 +314,37 @@ describe('El DTO del KDS decide por las apps (Tarea 16)', () => {
 
     for (const c of CAMPOS_COMANDA) expect(comanda).not.toHaveProperty(c)
     for (const c of CAMPOS_RENGLON) expect(comanda.items[0]).not.toHaveProperty(c)
+  })
+
+  // hz:15ec4b14:D25: el mesero avisa de una alergia cuando la comanda YA está en la pantalla. La cocina la lee sin que nadie mande otra ronda.
+  it('la nota de la cuenta llega a la pantalla de cocina aunque se escriba después de enviar', async () => {
+    const sufijo = Date.now()
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Nota', slug: `nota-${sufijo}` } })).id
+    const productId = (await prisma.product.create({ data: { venueId, sku: `mole-${sufijo}`, name: 'Mole', categoryId, price: 100 } })).id
+    const orden = await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `NOTA-${sufijo}`,
+        type: 'DINE_IN',
+        status: 'CONFIRMED',
+        subtotal: 100,
+        taxAmount: 0,
+        total: 100,
+        items: { create: [{ productId, productName: 'Mole', quantity: 1, unitPrice: 100, taxAmount: 0, total: 100 }] },
+      },
+    })
+    const creada = await request(server)
+      .post(`/api/v1/mobile/venues/${venueId}/kds/orders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNumber: orden.orderNumber, orderType: 'DINE_IN', orderId: orden.id, items: [{ productName: 'Mole', quantity: 1 }] })
+    expect(creada.status).toBe(201)
+    const notaEnCocina = async () => (await tablero()).body.data.find((k: { id: string }) => k.id === creada.body.data.id)?.specialRequests
+
+    expect(await notaEnCocina()).toBeNull()
+    await updateOrderDetails(venueId, orden.id, { notes: 'alérgico a la nuez' })
+    expect(await notaEnCocina()).toBe('alérgico a la nuez')
+    await updateOrderDetails(venueId, orden.id, { notes: '' })
+    expect(await notaEnCocina()).toBeNull()
   })
 
   it('las capacidades se pegan a cada renglón por su ID, no por su posición', async () => {

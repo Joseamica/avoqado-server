@@ -7,6 +7,7 @@ import { verificarJwtFirmadoAntes } from './utils/llavesParaLeer'
 import { Request, Response, NextFunction } from 'express'
 import { IncomingHttpHeaders } from 'http'
 import logger from './config/logger'
+import type { Rebaja } from './services/shared/descuentoSoloEnLaCaja'
 import { ImpersonationActClaim, ImpersonationContext } from './types/impersonation'
 
 /**
@@ -538,7 +539,7 @@ const horaDeRegla = z
   .nullable()
 
 /** Lo que se firma de un descuento que se pone solo en la caja. Al leer deja sólo estos campos, y no pasa nada raro. */
-export const reglaDeCaja = z.object({
+const reglaEnPorcentaje = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   value: z.number().gt(0).lt(100), // %, con 2 decimales
@@ -548,17 +549,26 @@ export const reglaDeCaja = z.object({
   timeFrom: horaDeRegla,
   timeUntil: horaDeRegla,
 })
-export type ReglaDeCaja = z.infer<typeof reglaDeCaja>
+/** $999,999.99: el monto más grande que se firma, y el más grande que puede ir solo en la caja. */
+export const MONTO_MAXIMO_CENTS = 99_999_999
+/** hz:2eb4740a:D14 — la de un monto por pieza (o por kilo). Con un `value` al lado no se lee: diría dos rebajas. */
+const reglaEnMonto = reglaEnPorcentaje.extend({ value: z.never().optional(), montoCents: z.number().int().min(1).max(MONTO_MAXIMO_CENTS) })
+export type ReglaDeCaja = Omit<z.infer<typeof reglaEnPorcentaje>, 'value'> & Rebaja
+
+/** Cada forma se firma con su `type`, para que quien sólo conoce el % (una versión anterior del SERVIDOR) no lea un monto como otra cosa. */
+export const formaDeLaRegla = (regla: object) =>
+  'montoCents' in regla ? { type: 'regla-caja-monto', esquema: reglaEnMonto } : { type: 'regla-caja', esquema: reglaEnPorcentaje }
 
 /**
  * hz:3d4be3d8:D3 — la firma de un descuento que la caja pone sola. Baja con el catálogo, la caja la guarda en el renglón y la regresa con la
- * venta: así se respeta el % que vio el cliente aunque el dueño ya lo haya cambiado o borrado. Sin vencimiento: una venta sin red puede subir
- * semanas después. No abre sesión (`type` y audiencia propios, como `firmarChecador`). `iat` va hacia abajo: nunca después de la lectura.
+ * venta: así se respeta la rebaja que vio el cliente aunque el dueño ya lo haya cambiado o borrado. Sin vencimiento: una venta sin red puede
+ * subir semanas después. No abre sesión (`type` y audiencia propios, como `firmarChecador`). `iat` va hacia abajo: nunca después de la lectura.
  */
 export function firmarReglaDeCaja(venueId: string, regla: ReglaDeCaja, emitidaEn: Date): string {
   const secret = process.env.ACCESS_TOKEN_SECRET
   if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
-  return jwt.sign({ ...reglaDeCaja.parse(regla), venueId, type: 'regla-caja', iat: Math.floor(emitidaEn.getTime() / 1000) }, secret, {
+  const { type, esquema } = formaDeLaRegla(regla)
+  return jwt.sign({ ...esquema.parse(regla), venueId, type, iat: Math.floor(emitidaEn.getTime() / 1000) }, secret, {
     algorithm: 'HS256',
     issuer: 'avoqado-api',
     audience: AUDIENCIA_DE_LA_REGLA,
@@ -571,9 +581,10 @@ export function leerFirmaDeReglaDeCaja(firma: unknown, venueId: string): (ReglaD
   try {
     // hz:1122f93f:D4: también la firmada con la llave anterior: la guardó la cola sin red antes del cambio.
     const de = verificarJwtFirmadoAntes(firma, { algorithms: ['HS256'], issuer: 'avoqado-api', audience: AUDIENCIA_DE_LA_REGLA })
-    const regla = reglaDeCaja.safeParse(de)
+    const { type, esquema } = formaDeLaRegla(de)
+    const regla = esquema.safeParse(de)
     const emitidaEn = new Date(typeof de.iat === 'number' ? de.iat * 1000 : NaN)
-    const vale = de.type === 'regla-caja' && de.venueId === venueId && regla.success && !Number.isNaN(emitidaEn.getTime())
+    const vale = de.type === type && de.venueId === venueId && regla.success && !Number.isNaN(emitidaEn.getTime())
     return vale ? { ...regla.data, emitidaEn } : null
   } catch {
     return null

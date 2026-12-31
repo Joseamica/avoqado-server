@@ -62,6 +62,12 @@ export interface UberEventIdentity {
  */
 const PAUSA_MS = 60 * 60_000
 
+/**
+ * Los avisos de «este pedido cambió»; ninguno dice qué cambió, sólo a quién volver a leer. El segundo es de Uber desde el 2-jul-2026:
+ * el CLIENTE edita su pedido ya pagado (agrega, quita o cambia cantidades). Antes caía en `IGNORED` (hz:0a8a6dbd:D6).
+ */
+export const UBER_AVISOS_DE_CAMBIO = ['order.fulfillment_issues.resolved', 'orders.customer_order_edit']
+
 export const uberAdapter = {
   provider: DeliveryProvider.UBER_EATS,
   pausaConVencimiento: true,
@@ -96,8 +102,8 @@ export const uberAdapter = {
     if (eventType === 'orders.scheduled.notification') return 'SCHEDULED_ORDER'
     // "Ya es hora" de un programado (Fast Order Release: el repartidor llegó a la zona).
     if (eventType === 'orders.release') return 'RELEASE'
-    // El cliente cambió algo del pedido —quitó, sustituyó— y lo confirmó en su app.
-    if (eventType === 'order.fulfillment_issues.resolved') return 'FULFILLMENT_CHANGED'
+    // El cliente cambió algo del pedido —quitó, sustituyó, agregó— y lo confirmó en su app.
+    if (UBER_AVISOS_DE_CAMBIO.includes(eventType)) return 'FULFILLMENT_CHANGED'
     // La tienda cambió de estado del lado de Uber. `deprovisioned` es el que más duele:
     // nos quitaron el acceso y seguiríamos creyendo que el canal está vivo.
     if (eventType === 'store.provisioned' || eventType === 'store.deprovisioned' || eventType === 'store.status.changed') {

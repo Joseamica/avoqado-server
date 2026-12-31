@@ -135,6 +135,8 @@ export interface CreateInvoiceParams {
   idempotencyKey: string
   /** Stamped as `external_id` on the PAC document — enables deterministic orphan lookup in reconcile. */
   externalId?: string
+  /** Folio corto del ticket de la venta (hz:d3f83370:D1). Se imprime SÓLO en el PDF del PAC; nunca en un campo que se timbre. */
+  ticket?: string
   /**
    * CFDI relacionado (c_TipoRelacion). Hoy sólo se usa '04' = "Sustitución de los CFDI previos":
    * la factura CORREGIDA declara a cuál sustituye, y la original se cancela con motivo 01 apuntando

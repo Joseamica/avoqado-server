@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, SimRegistrationItemStatus } from '@prisma/client'
+import { Prisma, PrismaClient, SimRegistrationItemStatus, SimRegistrationRequestStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { isValidMxIccid, normalizeSerial } from './serializedInventory.service'
 
@@ -101,111 +101,159 @@ export class SimRegistrationService {
     return { requestId: request.id, submitted: toSubmit.length, duplicates, invalid }
   }
 
+  /**
+   * One write per step, never per SIM (hz:f8cb3d68:D3): at production speed, two writes per SIM ran out of the transaction's 5 s
+   * at a few hundred SIMs and nothing got approved.
+   */
   async approve(input: ApproveInput): Promise<ApproveResult> {
-    return this.db.$transaction(async (tx: any) => {
-      const request = await tx.simRegistrationRequest.findUnique({
-        where: { id: input.requestId },
-        include: { items: true },
+    return this.db.$transaction(async tx => {
+      const request = await this.lockPending(tx, input)
+      // skipDuplicates: a SIM that already exists, or that another request creates at the same time, is skipped without aborting the tx.
+      const created = await tx.serializedItem.createManyAndReturn({
+        data: request.items.map(it => ({
+          organizationId: input.organizationId,
+          categoryId: input.categoryId,
+          serialNumber: it.serialNumber,
+          createdBy: request.requestedByStaffId,
+          registeredFromVenueId: request.registeredFromVenueId,
+          status: 'AVAILABLE' as const,
+          custodyState: 'ADMIN_HELD' as const,
+        })),
+        select: { id: true, serialNumber: true },
+        skipDuplicates: true,
       })
-      if (!request || request.organizationId !== input.organizationId) throw new Error('REQUEST_NOT_FOUND')
+      const createdSerials = new Set(created.map(c => c.serialNumber))
+      const duplicateIds = request.items.filter(it => !createdSerials.has(it.serialNumber)).map(it => it.id)
 
-      const targetSet = input.serialNumbers ? new Set(input.serialNumbers.map(normalizeSerial)) : null
-      const pending = request.items.filter((it: any) => it.status === 'PENDING' && (!targetSet || targetSet.has(it.serialNumber)))
-      const serials = pending.map((it: any) => it.serialNumber)
-      const existing = serials.length
-        ? await tx.serializedItem.findMany({
-            where: { organizationId: input.organizationId, serialNumber: { in: serials } },
-            select: { serialNumber: true },
-          })
-        : []
-      const existingSet = new Set(existing.map((e: any) => e.serialNumber))
+      await tx.$executeRaw`
+        UPDATE "SimRegistrationRequestItem" AS it
+           SET "status" = 'APPROVED', "createdSerializedItemId" = s."id"
+          FROM "SerializedItem" AS s
+         WHERE it."requestId" = ${input.requestId}
+           AND s."id" = ANY(${created.map(c => c.id)})
+           AND s."serialNumber" = it."serialNumber"`
+      await tx.simRegistrationRequestItem.updateMany({ where: { id: { in: duplicateIds } }, data: { status: 'DUPLICATE' } })
 
-      let approved = 0,
-        duplicates = 0
-      for (const it of pending) {
-        if (existingSet.has(it.serialNumber)) {
-          await tx.simRegistrationRequestItem.update({ where: { id: it.id }, data: { status: 'DUPLICATE' } })
-          duplicates++
-          continue
-        }
-        let created: { id: string }
-        try {
-          created = await tx.serializedItem.create({
-            data: {
-              organizationId: input.organizationId,
-              categoryId: input.categoryId,
-              serialNumber: it.serialNumber,
-              createdBy: request.requestedByStaffId,
-              registeredFromVenueId: request.registeredFromVenueId,
-              status: 'AVAILABLE',
-              custodyState: 'ADMIN_HELD',
-            },
-            select: { id: true },
-          })
-        } catch (err) {
-          // P2002 = concurrent insert created this SIM between our re-dedup findMany and this create.
-          // A P2002 inside a Postgres interactive transaction aborts the tx; any further write in the
-          // same tx would fail. We count it as a duplicate and skip the item status update entirely —
-          // the item stays PENDING and will resolve correctly on the next approve call.
-          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-            duplicates++
-            continue
-          }
-          throw err
-        }
-        await tx.simRegistrationRequestItem.update({
-          where: { id: it.id },
-          data: { status: 'APPROVED', createdSerializedItemId: created.id },
-        })
-        approved++
-      }
-      const requestStatus = await this.recalcStatus(tx, input.requestId)
-      await tx.simRegistrationRequest.update({
-        where: { id: input.requestId },
-        data: { status: requestStatus as any, reviewedByStaffId: input.reviewedByStaffId, reviewedAt: new Date() },
-      })
-      return { approved, duplicates, requestStatus }
+      const requestStatus = await this.closeReview(tx, input)
+      return { approved: created.length, duplicates: duplicateIds.length, requestStatus }
     })
   }
 
   async reject(input: RejectInput): Promise<RejectResult> {
-    return this.db.$transaction(async (tx: any) => {
-      const request = await tx.simRegistrationRequest.findUnique({
-        where: { id: input.requestId },
-        include: { items: true },
+    return this.db.$transaction(async tx => {
+      const request = await this.lockPending(tx, input)
+      const { count } = await tx.simRegistrationRequestItem.updateMany({
+        where: { id: { in: request.items.map(it => it.id) } },
+        data: { status: 'REJECTED', rejectionReason: input.reason },
       })
-      if (!request || request.organizationId !== input.organizationId) throw new Error('REQUEST_NOT_FOUND')
-      const targetSet = input.serialNumbers ? new Set(input.serialNumbers.map(normalizeSerial)) : null
-      const pending = request.items.filter((it: any) => it.status === 'PENDING' && (!targetSet || targetSet.has(it.serialNumber)))
-      let rejected = 0
-      for (const it of pending) {
-        await tx.simRegistrationRequestItem.update({
-          where: { id: it.id },
-          data: { status: 'REJECTED', rejectionReason: input.reason },
-        })
-        rejected++
-      }
-      const requestStatus = await this.recalcStatus(tx, input.requestId)
-      await tx.simRegistrationRequest.update({
-        where: { id: input.requestId },
-        data: { status: requestStatus as any, reviewedByStaffId: input.reviewedByStaffId, reviewedAt: new Date() },
-      })
-      return { rejected, requestStatus }
+      const requestStatus = await this.closeReview(tx, input)
+      return { rejected: count, requestStatus }
     })
   }
 
-  private async recalcStatus(tx: any, requestId: string): Promise<string> {
+  /** The request with only the SIMs to review now (PENDING, and among the chosen ones). The row lock makes two simultaneous reviews go one after the other. */
+  private async lockPending(tx: Prisma.TransactionClient, input: { organizationId: string; requestId: string; serialNumbers?: string[] }) {
+    await tx.$queryRaw`SELECT "id" FROM "SimRegistrationRequest" WHERE "id" = ${input.requestId} FOR UPDATE`
+    const request = await tx.simRegistrationRequest.findUnique({
+      where: { id: input.requestId },
+      include: {
+        items: {
+          where: { status: 'PENDING', ...(input.serialNumbers ? { serialNumber: { in: input.serialNumbers.map(normalizeSerial) } } : {}) },
+          select: { id: true, serialNumber: true },
+          orderBy: { serialNumber: 'asc' }, // same order in every approval: two requests sharing SIMs can't deadlock each other
+        },
+      },
+    })
+    if (!request || request.organizationId !== input.organizationId) throw new Error('REQUEST_NOT_FOUND')
+    return request
+  }
+
+  private async closeReview(tx: Prisma.TransactionClient, input: { requestId: string; reviewedByStaffId: string }) {
+    const status = await this.recalcStatus(tx, input.requestId)
+    await tx.simRegistrationRequest.update({
+      where: { id: input.requestId },
+      data: { status, reviewedByStaffId: input.reviewedByStaffId, reviewedAt: new Date() },
+    })
+    return status
+  }
+
+  private async recalcStatus(tx: Prisma.TransactionClient, requestId: string): Promise<SimRegistrationRequestStatus> {
     const items = await tx.simRegistrationRequestItem.findMany({
       where: { requestId },
       select: { status: true },
     })
-    const hasPending = items.some((i: any) => i.status === 'PENDING')
+    const hasPending = items.some(i => i.status === 'PENDING')
     if (hasPending) return 'PENDING'
-    const approvedCount = items.filter((i: any) => i.status === 'APPROVED').length
-    const rejectedish = items.filter((i: any) => i.status === 'REJECTED' || i.status === 'DUPLICATE').length
+    const approvedCount = items.filter(i => i.status === 'APPROVED').length
+    const rejectedish = items.filter(i => i.status === 'REJECTED' || i.status === 'DUPLICATE').length
     if (approvedCount > 0 && rejectedish > 0) return 'PARTIAL'
     if (approvedCount > 0) return 'APPROVED'
     return 'REJECTED'
+  }
+
+  /**
+   * One page of the pending queue, for the assistant (MCP) and the dashboard tab. Paginated by SIM, not by request: one request
+   * can carry thousands, so this keeps the read bounded and every SIM reachable. `withReviewed` (the tab) also brings the
+   * already approved or rejected SIMs of a pending request; each request always says its `totalSims` and `pendingSims`.
+   * `listPending` stays whole for dashboards that don't ask for pages.
+   */
+  async listPendingPage(organizationId: string, opts: { cursor?: string; limit?: number; search?: string; withReviewed?: boolean } = {}) {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
+    const search = opts.search?.trim().toUpperCase()
+    const rows = await this.db.simRegistrationRequestItem.findMany({
+      where: {
+        ...(opts.withReviewed ? {} : { status: 'PENDING' as const }),
+        request: { organizationId, status: 'PENDING' },
+        ...(search ? { serialNumber: { contains: search } } : {}),
+        // Prisma ubica el cursor sólo por id: si alguien ya aprobó ese SIM, un `skip: 1` se comería el siguiente. Se excluye por id.
+        ...(opts.cursor ? { id: { not: opts.cursor } } : {}),
+      },
+      take: limit + 1,
+      ...(opts.cursor ? { cursor: { id: opts.cursor } } : {}),
+      orderBy: [{ request: { createdAt: 'asc' } }, { requestId: 'asc' }, { id: 'asc' }],
+      include: {
+        request: {
+          include: {
+            requestedBy: { select: { id: true, firstName: true, lastName: true } },
+            registeredFromVenue: { select: { id: true, name: true } },
+            proposedCategory: { select: { id: true, name: true } },
+          },
+        },
+      },
+    })
+    const items = rows.slice(0, limit)
+    // Sólo la pestaña pinta totales; el asistente los pide aparte.
+    const counts = opts.withReviewed
+      ? await this.db.simRegistrationRequestItem.groupBy({
+          by: ['requestId', 'status'],
+          where: { requestId: { in: [...new Set(items.map(i => i.requestId))] } },
+          _count: { _all: true },
+        })
+      : []
+    const totals = (requestId: string) => {
+      if (!opts.withReviewed) return {}
+      const own = counts.filter(c => c.requestId === requestId)
+      return {
+        totalSims: own.reduce((sum, c) => sum + c._count._all, 0),
+        pendingSims: own.find(c => c.status === 'PENDING')?._count._all ?? 0,
+      }
+    }
+    type Group = (typeof rows)[number]['request'] & {
+      items: Omit<(typeof rows)[number], 'request'>[]
+      totalSims?: number
+      pendingSims?: number
+    }
+    const requests = new Map<string, Group>()
+    for (const { request, ...item } of items) {
+      const group = requests.get(request.id) ?? { ...request, ...totals(request.id), items: [] }
+      group.items.push(item)
+      requests.set(request.id, group)
+    }
+    return { requests: [...requests.values()], nextCursor: rows.length > limit ? items[items.length - 1].id : null }
+  }
+
+  async countPendingSims(organizationId: string): Promise<number> {
+    return this.db.simRegistrationRequestItem.count({ where: { status: 'PENDING', request: { organizationId, status: 'PENDING' } } })
   }
 
   async listPending(organizationId: string) {
@@ -241,10 +289,11 @@ export class SimRegistrationService {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
     const where: any = { organizationId, requiresOwnerApproval: true, status: 'AVAILABLE' }
     if (opts.search) where.serialNumber = { contains: opts.search.trim().toUpperCase() }
+    // Va ordenada sólo por id: «los que siguen» no depende de que el SIM del cursor siga pendiente (hz:f8cb3d68:D2).
+    if (opts.cursor) where.id = { gt: opts.cursor }
     const rows = await this.db.serializedItem.findMany({
       where,
       take: limit + 1,
-      ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
       orderBy: { id: 'asc' },
       include: {
         category: { select: { id: true, name: true } },

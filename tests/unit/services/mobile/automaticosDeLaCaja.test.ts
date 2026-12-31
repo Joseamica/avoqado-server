@@ -77,6 +77,50 @@ it('cada regla baja con lo que la caja necesita, y su firma dice lo mismo', asyn
   expect(resto).toMatchObject(firmado)
 })
 
+// La foto de antes de los montos (hz:2eb4740a:D14): las cajas publicadas leen esto.
+it('🔴 lo que baja de un % no cambió, byte por byte', async () => {
+  const [{ firma, ...resto }] = await lista(fila({ daysOfWeek: [5, 1], timeFrom: '17:00', timeUntil: '19:00' }))
+  expect(JSON.stringify(resto)).toBe(
+    '{"id":"d1","name":"Tardes de café","value":20,"validFrom":null,"validUntil":null,"daysOfWeek":[1,5],"timeFrom":"17:00",' +
+      '"timeUntil":"19:00","priority":2,"scope":"ITEM","productIds":["p1","p2"],"categoryIds":[]}',
+  )
+  expect(Buffer.from(firma.split('.')[1], 'base64url').toString()).toBe(
+    '{"id":"d1","name":"Tardes de café","value":20,"validFrom":null,"validUntil":null,"daysOfWeek":[1,5],"timeFrom":"17:00",' +
+      '"timeUntil":"19:00","venueId":"venue-1","type":"regla-caja","iat":1798480800,"aud":"avoqado-regla-caja","iss":"avoqado-api"}',
+  )
+})
+
+it('🔴 uno de monto baja junto al de %, con `montoCents` y sin la llave `value`, y su firma dice lo mismo', async () => {
+  const reglas = await lista(fila({ id: 'monto', type: 'FIXED_AMOUNT', value: new Prisma.Decimal('1.0050') }), fila({ id: 'pct' }))
+  expect(reglas.map(r => r.id)).toEqual(['monto', 'pct'])
+  const { firma, ...resto } = reglas[0]
+  expect(resto).toEqual({
+    id: 'monto',
+    name: 'Tardes de café',
+    montoCents: 101,
+    priority: 2,
+    scope: 'ITEM',
+    productIds: ['p1', 'p2'],
+    categoryIds: [],
+    validFrom: null,
+    validUntil: null,
+    daysOfWeek: [],
+    timeFrom: null,
+    timeUntil: null,
+  })
+  expect(reglas[0]).not.toHaveProperty('value')
+  const { emitidaEn, ...firmado } = leerFirmaDeReglaDeCaja(firma, 'venue-1')!
+  expect(emitidaEn).toEqual(EMITIDA)
+  expect(firmado).not.toHaveProperty('value')
+  expect(resto).toMatchObject(firmado)
+})
+
+it('de toda la cuenta no baja, sea % o monto: las cajas publicadas no lo saben poner', async () => {
+  const deLaCuenta = { scope: 'ORDER', targetItemIds: [] }
+  const reglas = await lista(fila(deLaCuenta), fila({ ...deLaCuenta, type: 'FIXED_AMOUNT' }), fila({ id: 'bueno' }))
+  expect(reglas.map(r => r.id)).toEqual(['bueno'])
+})
+
 it('de productos o de categorías: sólo viaja la lista de su alcance (la otra puede traer restos de antes)', async () => {
   const restos = { targetItemIds: ['p1'], targetCategoryIds: ['c1'] }
   const reglas = await lista(fila({ ...restos, id: 'a' }), fila({ ...restos, id: 'b', scope: 'CATEGORY' }))
@@ -100,6 +144,7 @@ it('🔴 vuelve a preguntar si puede ir solo: un cupón o un cliente que se guar
 it.each([
   ['un % que redondeado es 100', { value: new Prisma.Decimal('99.9960') }],
   ['un % que redondeado es 0', { value: new Prisma.Decimal('0.0040') }],
+  ['un monto que redondeado es $0', { type: 'FIXED_AMOUNT', value: new Prisma.Decimal('0.0040') }],
   ['un día que no existe', { daysOfWeek: [7] }],
   ['una hora mal escrita', { timeFrom: '5 pm', timeUntil: '7 pm' }],
 ])('lo que después no se podría leer no baja, y no tira a los demás: %s', async (_n, raro) => {

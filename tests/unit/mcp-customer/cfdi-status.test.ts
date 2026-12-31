@@ -48,6 +48,7 @@ jest.mock('@/utils/prismaClient', () => ({
       count: (...a: unknown[]) => mockCfdiCount(...(a as [])),
     },
     fiscalEmisor: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+    merchantFiscalConfig: { groupBy: jest.fn().mockResolvedValue([]) },
     $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
   },
 }))
@@ -260,13 +261,17 @@ describe('cfdi_status — C3 · T8: extracciones que esperan la factura del clie
 describe('cfdi_status — autofactura del ticket: el interruptor del negocio', () => {
   const emisorMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.findMany as jest.Mock
   const conteoMock = () => jest.requireMock('@/utils/prismaClient').default.fiscalEmisor.groupBy as jest.Mock
+  const enLaGlobalMock = () => jest.requireMock('@/utils/prismaClient').default.merchantFiscalConfig.groupBy as jest.Mock
   const fila = (o: Record<string, unknown>) => ({
+    id: 'e1',
     venueId: 'v1',
     rfc: 'EKU9003173C9',
     provider: 'FACTURAPI',
     webhookId: 'wh',
     webhookConfiguredAt: T0,
     autofacturaSinComercio: false,
+    globalDelNegocio: false,
+    includeOffTerminalSalesInGlobal: false,
     csdStatus: 'ACTIVE',
     venue: { name: 'T' },
     ...o,
@@ -284,6 +289,7 @@ describe('cfdi_status — autofactura del ticket: el interruptor del negocio', (
   afterEach(() => {
     emisorMock().mockResolvedValue([])
     conteoMock().mockResolvedValue([])
+    enLaGlobalMock().mockResolvedValue([])
   })
 
   it('🔴 la consulta pide el interruptor, acotada', async () => {
@@ -308,6 +314,38 @@ describe('cfdi_status — autofactura del ticket: el interruptor del negocio', (
         clienteSeFacturaSolo: prendido,
         texto: expect.stringMatching(/Un comercio agregado en «Comercios» tiene su propio interruptor/),
       }),
+    ])
+  })
+
+  // hz:9d7aece9:D3: ¿Avoqado hace su factura global, y entra la terminal nueva?
+  it.each([
+    ['todo apagado', {}, 1, false, [false, false], /Es normal si la hace su contador/],
+    ['🔴 la del negocio prendida', { globalDelNegocio: true }, 1, false, [true, true], /también los nuevos/],
+    ['🔴 sólo un comercio agregado', {}, 1, true, [true, false], /Una terminal nueva no entra sola/],
+    [
+      'sólo lo de fuera de la terminal',
+      { includeOffTerminalSalesInGlobal: true },
+      1,
+      false,
+      [true, false],
+      /Una terminal nueva no entra sola/,
+    ],
+    ['🔴 con varios RFC la del negocio no aplica', { globalDelNegocio: true }, 2, false, [false, false], /Apagada/],
+    ['🔴 prendida sin sello', { globalDelNegocio: true, csdStatus: 'NONE' }, 1, false, [true, true], /no se emite hasta subirlo/],
+    [
+      '🔴 prendida con el sello «activo» pero vencido',
+      { globalDelNegocio: true, csdExpiresAt: new Date(Date.now() - 60_000) },
+      1,
+      false,
+      [true, true],
+      /no se emite hasta subirlo/,
+    ],
+  ])('facturaGlobal · %s', async (_n, o, cuantosRfc, comercioEnLaGlobal, [laEmiteAvoqado, entranLasTerminalesNuevas], texto) => {
+    rfcs([fila(o)])
+    conteoMock().mockResolvedValue([{ venueId: 'v1', _count: { _all: cuantosRfc } }])
+    enLaGlobalMock().mockResolvedValue(comercioEnLaGlobal ? [{ fiscalEmisorId: 'e1' }] : [])
+    expect((await leer()).facturaGlobal).toEqual([
+      expect.objectContaining({ laEmiteAvoqado, entranLasTerminalesNuevas, texto: expect.stringMatching(texto) }),
     ])
   })
 

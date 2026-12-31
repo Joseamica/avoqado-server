@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client'
 import { SimRegistrationService } from '@/services/serialized-inventory/simRegistration.service'
 
 function makeDb(overrides: any = {}) {
@@ -65,7 +64,10 @@ describe('SimRegistrationService.createRequest', () => {
 })
 
 function makeApproveDb(items: any[], orgItems: any[] = []) {
+  const yaExisten = new Set(orgItems.map((it: any) => it.serialNumber))
   const txStub = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     simRegistrationRequest: {
       findUnique: jest.fn().mockResolvedValue({
         id: 'req_1',
@@ -79,12 +81,19 @@ function makeApproveDb(items: any[], orgItems: any[] = []) {
       update: jest.fn().mockResolvedValue({}),
     },
     simRegistrationRequestItem: {
-      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockImplementation(({ where }: any) => Promise.resolve({ count: where.id.in.length })),
       findMany: jest.fn().mockResolvedValue(items.map((it: any) => ({ status: it._finalStatus ?? it.status }))),
     },
     serializedItem: {
-      findMany: jest.fn().mockResolvedValue(orgItems),
-      create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'item_new', ...data })),
+      createManyAndReturn: jest
+        .fn()
+        .mockImplementation(({ data }: any) =>
+          Promise.resolve(
+            data
+              .filter((d: any) => !yaExisten.has(d.serialNumber))
+              .map((d: any) => ({ id: `item_${d.serialNumber}`, serialNumber: d.serialNumber })),
+          ),
+        ),
     },
   }
   const db: any = { $transaction: jest.fn().mockImplementation(async (fn: any) => fn(txStub)) }
@@ -92,7 +101,7 @@ function makeApproveDb(items: any[], orgItems: any[] = []) {
 }
 
 describe('SimRegistrationService.approve', () => {
-  it('creates a SerializedItem in ADMIN_HELD per approved item and marks item APPROVED', async () => {
+  it('creates the approved SIMs in ADMIN_HELD, in a single write', async () => {
     const { db, txStub } = makeApproveDb([{ id: 'it_1', serialNumber: '8952140000001234567', status: 'PENDING', _finalStatus: 'APPROVED' }])
     const res = await new (require('@/services/serialized-inventory/simRegistration.service').SimRegistrationService)(db).approve({
       organizationId: 'org_1',
@@ -100,15 +109,15 @@ describe('SimRegistrationService.approve', () => {
       reviewedByStaffId: 'owner_1',
       categoryId: 'cat_1',
     })
-    expect(txStub.serializedItem.create).toHaveBeenCalledTimes(1)
-    const createArg = txStub.serializedItem.create.mock.calls[0][0].data
+    expect(txStub.serializedItem.createManyAndReturn).toHaveBeenCalledTimes(1)
+    const createArg = txStub.serializedItem.createManyAndReturn.mock.calls[0][0].data[0]
     expect(createArg.custodyState).toBe('ADMIN_HELD')
     expect(createArg.organizationId).toBe('org_1')
     expect(createArg.createdBy).toBe('staff_1')
     expect(res.approved).toBe(1)
   })
 
-  it('skips items that already exist as SerializedItem (marks DUPLICATE, no create)', async () => {
+  it('marks as DUPLICATE the SIMs the database skipped because they already existed', async () => {
     const { db, txStub } = makeApproveDb(
       [{ id: 'it_1', serialNumber: '8952140000001234567', status: 'PENDING', _finalStatus: 'DUPLICATE' }],
       [{ serialNumber: '8952140000001234567' }],
@@ -119,7 +128,10 @@ describe('SimRegistrationService.approve', () => {
       reviewedByStaffId: 'owner_1',
       categoryId: 'cat_1',
     })
-    expect(txStub.serializedItem.create).not.toHaveBeenCalled()
+    expect(txStub.simRegistrationRequestItem.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['it_1'] } },
+      data: { status: 'DUPLICATE' },
+    })
     expect(res.approved).toBe(0)
     expect(res.duplicates).toBe(1)
   })
@@ -128,6 +140,7 @@ describe('SimRegistrationService.approve', () => {
     const { db } = makeApproveDb([{ id: 'it_1', serialNumber: '8952140000001234567', status: 'PENDING' }])
     db.$transaction = jest.fn().mockImplementation(async (fn: any) =>
       fn({
+        $queryRaw: jest.fn(),
         simRegistrationRequest: { findUnique: jest.fn().mockResolvedValue({ id: 'req_1', organizationId: 'OTHER', items: [] }) },
       }),
     )
@@ -151,8 +164,11 @@ describe('SimRegistrationService.reject', () => {
       reviewedByStaffId: 'owner_1',
       reason: 'ICCID ilegible',
     })
-    expect(txStub.serializedItem.create).not.toHaveBeenCalled()
-    expect(txStub.simRegistrationRequestItem.update).toHaveBeenCalled()
+    expect(txStub.serializedItem.createManyAndReturn).not.toHaveBeenCalled()
+    expect(txStub.simRegistrationRequestItem.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['it_1'] } },
+      data: { status: 'REJECTED', rejectionReason: 'ICCID ilegible' },
+    })
     expect(res.rejected).toBe(1)
   })
 })
@@ -176,25 +192,39 @@ describe('SimRegistrationService.createRequest — case-insensitive dedup (Fix 1
   })
 })
 
-describe('SimRegistrationService.approve — P2002 race (Fix 2)', () => {
-  it('counts concurrent-created item as duplicate, does not reject, does not write item status', async () => {
-    const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed on (organizationId, serialNumber)', {
-      code: 'P2002',
-      clientVersion: 'test',
+describe('SimRegistrationService.listPendingPage', () => {
+  const item = (id: string, requestId: string) => ({
+    id,
+    serialNumber: `ICC-${id}`,
+    status: 'PENDING',
+    requestId,
+    request: { id: requestId, requestedByStaffId: 's1' },
+  })
+  const db = (rows: any[]) => makeDb({ simRegistrationRequestItem: { findMany: jest.fn().mockResolvedValue(rows) } })
+
+  it('pide una página de SIMs con tope aunque le pidan 100000, y dice que hay más', async () => {
+    const d = db(Array.from({ length: 201 }, (_, i) => item(`i${i}`, 'r1')))
+    const page = await new SimRegistrationService(d).listPendingPage('org_1', { limit: 100000 })
+    expect(d.simRegistrationRequestItem.findMany.mock.calls[0][0]).toMatchObject({
+      take: 201,
+      where: { status: 'PENDING', request: { organizationId: 'org_1', status: 'PENDING' } },
     })
-    const { db, txStub } = makeApproveDb([{ id: 'it_1', serialNumber: '8952140000001234567', status: 'PENDING', _finalStatus: 'APPROVED' }])
-    // Override create to throw P2002, simulating a concurrent insert race.
-    txStub.serializedItem.create = jest.fn().mockRejectedValue(p2002)
-    const res = await new SimRegistrationService(db).approve({
-      organizationId: 'org_1',
-      requestId: 'req_1',
-      reviewedByStaffId: 'owner_1',
-      categoryId: 'cat_1',
+    expect(page.requests[0].items).toHaveLength(200)
+    expect(page.nextCursor).toBe('i199')
+  })
+
+  it('agrupa por solicitud, sin repetirla, y la última página no trae cursor', async () => {
+    const d = db([item('a', 'r1'), item('b', 'r1'), item('c', 'r2')])
+    const page = await new SimRegistrationService(d).listPendingPage('org_1', { cursor: 'z', search: ' icc ' })
+    expect(page.requests.map(r => [r.id, r.items.map(i => i.id)])).toEqual([
+      ['r1', ['a', 'b']],
+      ['r2', ['c']],
+    ])
+    expect(page.nextCursor).toBeNull()
+    expect(d.simRegistrationRequestItem.findMany.mock.calls[0][0]).toMatchObject({
+      cursor: { id: 'z' },
+      take: 51,
+      where: { serialNumber: { contains: 'ICC' }, id: { not: 'z' } },
     })
-    expect(res.approved).toBe(0)
-    expect(res.duplicates).toBe(1)
-    // The item status must NOT have been updated in the same tx after the P2002
-    // (a P2002 may abort the Postgres tx; any further write in that tx would also fail).
-    expect(txStub.simRegistrationRequestItem.update).not.toHaveBeenCalled()
   })
 })

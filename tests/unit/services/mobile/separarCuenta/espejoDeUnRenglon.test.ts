@@ -24,7 +24,7 @@ const dirigido = (pesos: number, renglones: Record<string, number>, o: Parameter
   reparto: nuevoRepartoDirigido(pesos, renglones, o),
 })
 
-const decision = { entra: true as const, discountId: 'd1', name: 'Tardes', value: 20, sinComprobar: null, rastro: {} }
+const decision = { entra: true as const, discountId: 'd1', name: 'Tardes', rebaja: { value: 20 }, sinComprobar: null, rastro: {} }
 const automatico = filaDelAutomatico({ orderId: 'o1', itemId: 'cafe', decision, pesos: 20 })
 const delCatalogo = (type: string) =>
   buildItemDiscountRow({

@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/equipo/comision-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "3ebd618d2b19e36c3be6d8b20fe93e6add5f9d42",
-  "version": "develop (panel, se publica junto con el SERVIDOR)",
+  "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d",
+  "version": "develop (panel, se publica junto con el SERVIDOR). «Vencida», «Empieza el…» y sin «Período de Resumen»: panel aec1b8e61 (rama fix/comisiones-editor-y-vigencia), recorrido el 31-dic (docs/audit/2026-12-31-comisiones-editor-y-vigencia/recorrido-temprano.md). La comisión de todo el negocio: panel cf61117c8 (rama d2-regla-heredada), recorrida el 30-dic (docs/audit/2026-12-30-regla-heredada/full-testing/report.md).",
   "pasos": [
     {
       "paso": 1,
@@ -25,13 +25,13 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 185,
+      "linea": 171,
       "cita": "\"create\": \"Nueva Configuración\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
-      "linea": 174,
+      "linea": 172,
       "cita": "<RateCard state={state} dispatch={dispatch} />"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 305,
+      "linea": 304,
       "cita": "\"SERVER\": \"Quien atendió\","
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Commissions/components/setup-panel/useSetupReducer.ts",
-      "linea": 142,
+      "linea": 135,
       "cita": "return !state.categories.filterEnabled || state.categories.categoryIds.length > 0"
     },
     {
@@ -133,81 +133,93 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 535,
+      "linea": 534,
       "cita": "\"createError\": \"Error al crear\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 538,
+      "linea": 537,
       "cita": "\"uncertain\": \"Vuelve a intentar: si ya se guardó, no se duplica.\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
-      "linea": 135,
+      "linea": 133,
       "cita": "if (noSeSupo(err)) return void toast({ title: t('errors.uncertainTitle'), description: t('errors.uncertain'), variant: 'destructive' })"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx",
-      "linea": 137,
+      "linea": 135,
       "cita": "title: !esquemaCreado.current && !quedoEnDuda(err) ? t('errors.notCreated') : t('errors.createError'),"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 546,
+      "linea": 545,
       "cita": "\"configCreated\": \"Configuración creada exitosamente\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 350,
+      "linea": 349,
       "cita": "\"create\": \"Agregar Excepción\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 360,
+      "linea": 359,
       "cita": "\"customRate\": \"Tasa Personalizada\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 379,
+      "linea": 378,
       "cita": "\"title\": \"Resumen de Comisiones\","
     },
     {
       "paso": 6,
-      "archivo": "src/locales/es/commissions.json",
-      "linea": 136,
-      "cita": "\"title\": \"Período de Resumen\","
-    },
-    {
-      "paso": 6,
       "archivo": "src/pages/Commissions/components/CommissionOverrideList.tsx",
-      "linea": 230,
+      "linea": 236,
       "cita": "<TooltipContent>{t('overrides.edit')}</TooltipContent>"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 348,
+      "linea": 347,
       "cita": "\"title\": \"Excepciones por Empleado\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/commissions.json",
-      "linea": 536,
+      "linea": 535,
       "cita": "\"notCreated\": \"No se creó el esquema: no se guardó nada\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 268,
+      "cita": "\"expired\": \"Vencida\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 269,
+      "cita": "\"startsOn\": \"Empieza el {{fecha}}\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/commissions.json",
+      "linea": 668,
+      "cita": "\"validityCustom\": \"Fecha de fin personalizada\","
     }
   ],
   "permisos": [
     {
       "permiso": "commissions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 628
+      "linea": 629
     },
     {
       "permiso": "commissions:create",
@@ -242,7 +254,7 @@
     {
       "ruta": "/venues/:slug/commissions",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 627
+      "linea": 628
     }
   ],
   "aparato": {
@@ -254,7 +266,7 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "http://127.0.0.1:3416 (rama de hz:15ec4b14:D10, 777e55ab43)",
-    "fecha": "2026-12-30",
+    "fecha": "2026-12-31",
     "fotos": [
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/1-configuracion.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/10-agregar-excepcion.png",
@@ -275,7 +287,11 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/equipo/comision-por-servicio/9-detalle.png",
       "docs/audit/2026-12-30-comisiones-y-citas/fotos/spa-3-tarjeta-pendiente.png",
       "docs/audit/2026-12-30-comisiones-y-citas/fotos/spa-4-personas.png",
-      "docs/audit/2026-12-30-comisiones-y-citas/fotos/spa-5-excluido.png"
+      "docs/audit/2026-12-30-comisiones-y-citas/fotos/spa-5-excluido.png",
+      "docs/audit/2026-12-31-comisiones-editor-y-vigencia/full-testing/capturas/01-estetica-lista.png",
+      "docs/audit/2026-12-31-comisiones-editor-y-vigencia/full-testing/capturas/02-alta.png",
+      "docs/audit/2026-12-31-comisiones-editor-y-vigencia/full-testing/capturas/03-ficha-vencida.png",
+      "docs/audit/2026-12-31-comisiones-editor-y-vigencia/full-testing/capturas/07-corregida.png"
     ],
     "filasCreadas": [],
     "nota": "Los pasos 4 y 5 y los avisos cambiaron con hz:15ec4b14:D10 y D15 y se recorrieron otra vez el 30-dic, en un spa y un restaurante: docs/audit/2026-12-30-comisiones-y-citas/recorrido-temprano.md. Recorrida paso a paso el 30-dic en el panel de develop. Lo calculado se comparó con la base en tres ventas; el cálculo se corrió a mano. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md."

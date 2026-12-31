@@ -1,6 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import { env } from '../../config/env'
 import { getCatalog, resolveScopeOrNull } from './chartOfAccounts.service'
+import { MOVEMENT_TYPES } from './accountMapping.catalog'
 import { getMappings } from './accountMapping.service'
 import { FacturapiProvider } from './providers/facturapi.provider'
 
@@ -298,6 +299,9 @@ export async function getFiscalReadiness(venueId: string): Promise<FiscalReadine
     }
   }
 
+  const opcionales = new Set(MOVEMENT_TYPES.filter(m => m.opcional).map(m => m.movementType))
+  const mapeos = mappingsResult.mappings.filter(m => m.account || !opcionales.has(m.movementType))
+
   const result = assembleReadiness(
     {
       rfc: scope.rfc,
@@ -305,8 +309,8 @@ export async function getFiscalReadiness(venueId: string): Promise<FiscalReadine
       manifiestoPendingSteps,
       venueZipCode: venue?.zipCode ?? null,
       catalogSeeded: catalog.seeded,
-      mappingsTotal: mappingsResult.mappings.length,
-      mappingsAssigned: mappingsResult.mappings.filter(m => m.account).length,
+      mappingsTotal: mapeos.length,
+      mappingsAssigned: mapeos.filter(m => m.account).length,
       empleadosActivos,
     },
     new Date(),

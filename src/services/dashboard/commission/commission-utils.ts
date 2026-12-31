@@ -127,6 +127,13 @@ export function decimalToNumber(value: Decimal | null | undefined): number {
 // ============================================
 
 /**
+ * Las reglas que una sucursal puede LEER: la suya, o la de SU negocio (`venueId` null), que hereda. Escribir no lo usa: cambiar la del
+ * negocio va por `/org-configs`, con su propio permiso (hz:db4e970e:D2).
+ */
+export const suyasODelNegocio = (venueId: string) =>
+  ({ OR: [{ venueId }, { venueId: null, org: { venues: { some: { id: venueId } } } }] }) satisfies Prisma.CommissionConfigWhereInput
+
+/**
  * Find active commission config for a venue at a given date
  *
  * Rules:
@@ -758,14 +765,11 @@ export function getPeriodDateRange(
       break
 
     case TierPeriod.BIWEEKLY: {
-      // Two weeks from start of year, week 1 starts Jan 1
-      const yearStart = new Date(venueDate.getFullYear(), 0, 1)
-      const weekNumber = Math.floor((venueDate.getTime() - yearStart.getTime()) / (7 * 24 * 60 * 60 * 1000))
-      const biweekNumber = Math.floor(weekNumber / 2)
-      const biweekStart = new Date(yearStart.getTime() + biweekNumber * 2 * 7 * 24 * 60 * 60 * 1000)
-      venueStart = startOfDay(biweekStart)
-      const biweekEnd = new Date(biweekStart.getTime() + 13 * 24 * 60 * 60 * 1000)
-      venueEnd = endOfDay(biweekEnd)
+      // Quincena: 1–15 y 16–fin de mes, la misma de Pago al personal (`SEMIMONTHLY`, staffPay/periodos.ts).
+      const dia16 = new Date(venueDate.getFullYear(), venueDate.getMonth(), 16)
+      const primera = venueDate < dia16
+      venueStart = primera ? startOfMonth(venueDate) : dia16
+      venueEnd = primera ? endOfDay(new Date(venueDate.getFullYear(), venueDate.getMonth(), 15)) : endOfMonth(venueDate)
       break
     }
 

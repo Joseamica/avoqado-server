@@ -1,13 +1,20 @@
 /**
- * hz:3d4be3d8:D3: qué descuento del catálogo puede ponerse solo en la caja (fase 1: un % de productos o de categorías, sin condiciones).
+ * hz:3d4be3d8:D3: qué descuento del catálogo puede ponerse solo en la caja: un % o un monto (hz:2eb4740a:D14) de productos o de categorías, sin
+ * condiciones. Quién puede PRENDER uno de monto lo decide la puerta: `discount.autoApplyInPos.test.ts`.
  */
 import { Prisma } from '@prisma/client'
 
-import { CAMPOS_PARA_ENTRAR_SOLO, motivoNoEntraSolo, MotivoNoEntraSolo, TEXTO_NO_ENTRA_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
+import {
+  CAMPOS_PARA_ENTRAR_SOLO,
+  loQueSeFirma,
+  motivoNoEntraSolo,
+  MotivoNoEntraSolo,
+  TEXTO_NO_ENTRA_SOLO,
+} from '@/services/shared/descuentoSoloEnLaCaja'
 
 type Fila = Parameters<typeof motivoNoEntraSolo>[0]
 
-const D = (n: number) => new Prisma.Decimal(n)
+const D = (n: number | string) => new Prisma.Decimal(n)
 
 const valida: Fila = {
   active: true,
@@ -34,8 +41,9 @@ describe('motivoNoEntraSolo', () => {
 
   it.each<[Partial<Fila>, MotivoNoEntraSolo]>([
     [{ active: false }, 'APAGADO'],
-    [{ type: 'FIXED_AMOUNT' }, 'TIPO'],
     [{ type: 'COMP' }, 'TIPO'],
+    // Uno que todavía no existe no pasa como %: su valor podría ser otra cosa.
+    [{ type: 'NUEVO' as Fila['type'] }, 'TIPO'],
     [{ value: D(0) }, 'PORCENTAJE'],
     [{ value: D(100) }, 'PORCENTAJE'],
     // La caja lo recibe firmado a 2 decimales: éstos llegarían como 100 % y 0 %.
@@ -43,6 +51,12 @@ describe('motivoNoEntraSolo', () => {
     [{ value: D(0.004) }, 'PORCENTAJE'],
     [{ scope: 'ORDER' }, 'ALCANCE'],
     [{ scope: 'QUANTITY' }, 'ALCANCE'],
+    // El monto se mira como se firma, en centavos: $0.00 y $1,000,000.00.
+    [{ type: 'FIXED_AMOUNT', value: D(0) }, 'MONTO'],
+    [{ type: 'FIXED_AMOUNT', value: D('0.004') }, 'MONTO'],
+    [{ type: 'FIXED_AMOUNT', value: D('999999.995') }, 'MONTO'],
+    [{ type: 'FIXED_AMOUNT', value: D(10), scope: 'ORDER' }, 'ALCANCE'],
+    [{ type: 'FIXED_AMOUNT', value: D(10), minPurchaseAmount: D(100) }, 'COMPRA_MINIMA'],
     [{ minPurchaseAmount: D(100) }, 'COMPRA_MINIMA'],
     [{ maxDiscountAmount: D(50) }, 'TOPE_DE_PESOS'],
     [{ maxTotalUses: 10 }, 'TOPE_DE_USOS'],
@@ -66,6 +80,31 @@ describe('motivoNoEntraSolo', () => {
 
   it.each([0.01, 99.99, 99.994, 0.005])('un %s % entra solo', porcentaje => {
     expect(motivoNoEntraSolo({ ...valida, value: D(porcentaje) })).toBeNull()
+  })
+
+  // $1.005 es 1.00499… en un número flotante: se redondea desde lo que guarda la base.
+  it.each([
+    ['10', 1000],
+    ['150', 15000], // en pesos sí puede pasar de 100
+    ['0.005', 1],
+    ['1.005', 101],
+    ['999999.994', 99_999_999],
+  ])('🔴 un monto de $%s entra solo, y se firma en centavos: %i', (pesos, montoCents) => {
+    const monto = { ...valida, type: 'FIXED_AMOUNT' as const, value: D(pesos) }
+    expect(motivoNoEntraSolo(monto)).toBeNull()
+    expect(motivoNoEntraSolo({ ...monto, scope: 'CATEGORY' })).toBeNull()
+    const firmado = loQueSeFirma({
+      ...monto,
+      id: 'd1',
+      name: 'Café',
+      validFrom: null,
+      validUntil: null,
+      daysOfWeek: [],
+      timeFrom: null,
+      timeUntil: null,
+    })
+    expect(firmado).toMatchObject({ montoCents })
+    expect(firmado).not.toHaveProperty('value')
   })
 
   // Las filas como las crean de verdad: traen alcance de cuenta, topes y cupón, pero lo que hay que decir es cómo se usan.
@@ -101,7 +140,9 @@ describe('motivoNoEntraSolo', () => {
 
   it('cada motivo tiene su texto', () => {
     const textos = Object.values(TEXTO_NO_ENTRA_SOLO)
-    expect(textos).toHaveLength(13)
+    expect(textos).toHaveLength(14)
     textos.forEach(texto => expect(texto.trim()).not.toBe(''))
+    expect(TEXTO_NO_ENTRA_SOLO.MONTO).toBe('El monto debe ser mayor que $0 y menor que $1,000,000.')
+    expect(TEXTO_NO_ENTRA_SOLO.TIPO).toBe('Una cortesía no se pone sola en la caja: la escoge tu equipo al cobrar.')
   })
 })

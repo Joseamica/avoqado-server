@@ -1171,7 +1171,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
  * de UNA tienda. Ahora: la misma regla estrecha. Leer (GET) no cambia.
  */
 describe('PUT/DELETE org-attendance-config — sólo el dueño de la organización (las dos puertas)', () => {
-  const CUERPO = { attendanceTracking: true, enableCardPayments: false }
+  const CUERPO = { attendanceTracking: true, enableCardPayments: false, registrarComida: true }
   const MENSAJE =
     'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.'
   const ORG_BASE = `/dashboard/organizations/${ORG}`

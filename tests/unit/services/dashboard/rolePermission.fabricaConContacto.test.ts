@@ -171,5 +171,5 @@ it('🔴 apagada no es un permiso conocido: abrir `customers:*` no lo guarda y e
 
 it('la lista de permissions.ts son esos dos y el de costos, cada uno con su marca', () => {
   expect(CON_CONTACTO).toEqual([PERMISO_VER_CONTACTO, PERMISO_ENTRAR_AL_PANEL])
-  expect(PERMISOS_SIN_PRENDER).toEqual([...CON_CONTACTO, ...CON_COSTOS])
+  expect(PERMISOS_SIN_PRENDER).toEqual([...CON_CONTACTO, ...CON_COSTOS, 'sales:view-today'])
 })

@@ -255,7 +255,7 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     expect(await costoDe(reembolsoDelViejo.id)).not.toBeNull()
   })
 
-  it('hz:1764cda1:D3 · un reembolso viejo queda como el espejo de su cobro: total regresa la cuota fija, parcial no; y deshacer el lote lo restaura', async () => {
+  it('hz:1764cda1:D3 · un reembolso viejo queda como el espejo de su cobro: total regresa la cuota fija, parcial no salvo la que completa (hz:52f90cc6:D4); y deshacer el lote lo restaura', async () => {
     const reembolsar = (p: { id: string; orderId: string | null }, centavos: number) =>
       recordRefund(
         f.venueId,
@@ -277,10 +277,14 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     const cobro = await legacy()
     const total = await reembolsar(cobro, 10000)
     const parcial = await reembolsar(await legacy(), 4000)
-    const antes = await Promise.all([total, parcial].map(async r => Number((await pago(r.id)).feeAmount)))
+    // hz:52f90cc6:D4: $40 y $60 de otro cobro; la segunda lo completa.
+    const devueltoEnPartes = await legacy()
+    const primera = await reembolsar(devueltoEnPartes, 4000)
+    const ultima = await reembolsar(devueltoEnPartes, 6000)
+    const antes = await Promise.all([total, parcial, primera, ultima].map(async r => Number((await pago(r.id)).feeAmount)))
 
     const lote = await applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })
-    expect(lote.paymentCount).toBe(4)
+    expect(lote.paymentCount).toBe(7)
     // 8 % + $0.50 sobre $100: −8.50 y −91.50. Antes quedaba en −7.50 (la cuota fija se cobraba otra vez).
     const comision = async (id: string) => {
       const p = await pago(id)
@@ -289,6 +293,8 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     expect(await comision(cobro.id)).toEqual([8.5, 91.5])
     expect(await comision(total.id)).toEqual([-8.5, -91.5])
     expect(await comision(parcial.id)).toEqual([-3.2, -36.8])
+    expect(await comision(primera.id)).toEqual([-3.2, -36.8])
+    expect(await comision(ultima.id)).toEqual([-5.3, -54.7])
     const delCobro = await costoDe(cobro.id)
     const delTotal = await costoDe(total.id)
     for (const campo of [
@@ -305,7 +311,7 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     expect(Number((await costoDe(parcial.id))!.venueFixedFee)).toBe(0)
 
     await reverseRateCorrection(lote.id, { staffId: f.staffId })
-    expect(await Promise.all([total, parcial].map(async r => Number((await pago(r.id)).feeAmount)))).toEqual(antes)
+    expect(await Promise.all([total, parcial, primera, ultima].map(async r => Number((await pago(r.id)).feeAmount)))).toEqual(antes)
   })
 
   it('reverse DESPUÉS de converger: un cobro que entró al protocolo tras aplicarse el lote se salta (su costo y su obligación DONE no se tocan) y se explica; el legacy sí se revierte', async () => {

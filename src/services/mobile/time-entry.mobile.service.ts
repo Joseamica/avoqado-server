@@ -459,14 +459,15 @@ export async function cerrarEntrada(
   if (count !== 1) return false
   // 2. El descanso abierto en este momento termina con la salida; uno que otro POS empezó DESPUÉS de la hora de salida (y
   // antes de que esto escribiera) termina en su propio inicio: nunca un descanso que acaba antes de empezar (código r3 #28).
+  // Una comida en curso ya trae su fin, el tope (hz:c2377907): también acaba con la salida. Lo del gerente no se toca.
   const abiertos = await db.timeEntryBreak.findMany({
-    where: { timeEntryId: entrada.id, endTime: null },
-    select: { id: true, startTime: true },
+    where: { timeEntryId: entrada.id, OR: [{ endTime: null }, { endTime: { gt: clockOutTime }, llaveFin: null, corregidoAt: null }] },
+    select: { id: true, startTime: true, endTime: true },
     take: 50,
   })
   for (const b of abiertos) {
     const fin = b.startTime > clockOutTime ? b.startTime : clockOutTime
-    await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
+    await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: b.endTime }, data: { endTime: fin } })
   }
   // 3. Las horas, con TODOS los descansos como quedaron.
   await contarLaChecada(db, { id: entrada.id, clockInTime: entrada.clockInTime, clockOutTime })

@@ -17,6 +17,7 @@ import { registerVenueTools } from './tools/venues'
 import { registerVenueAdministrationTools } from './tools/venueAdministration'
 import { registerSalesTools } from './tools/sales'
 import { registerSalesByChannelTools } from './tools/salesByChannel'
+import { registerSalesTodayTools } from './tools/salesToday'
 import { registerCompareSalesPeriodsTools } from './tools/compareSalesPeriods'
 import { registerSalesPerLaborHourTools } from './tools/salesPerLaborHour'
 import { registerSettlementReportTools } from './tools/settlementReport'
@@ -147,6 +148,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerVenueAdministrationTools(server, scope)
   registerSalesTools(server, scope)
   registerSalesByChannelTools(server, scope)
+  registerSalesTodayTools(server, scope)
   registerCompareSalesPeriodsTools(server, scope)
   registerSalesPerLaborHourTools(server, scope)
   registerSettlementReportTools(server, scope)

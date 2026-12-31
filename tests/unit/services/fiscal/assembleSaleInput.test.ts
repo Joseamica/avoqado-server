@@ -173,3 +173,26 @@ describe('assembleSaleInput', () => {
     }
   })
 })
+
+// hz:d3f83370:D1 — el PDF dice de qué ticket es: las últimas 6 del folio, la misma regla que la lista y el Excel de Facturas.
+describe('el ticket en la factura', () => {
+  const opciones = {
+    receptor: { rfc: 'EKU9003173C9', razonSocial: 'ESCUELA KEMPER URGATE', regimenFiscal: '601', codigoPostal: '64000', usoCfdi: 'G03' },
+    paymentMethod: 'CASH' as const,
+    metodoPago: 'PUE' as const,
+    idempotencyKey: 'k',
+  }
+  const ticket = (orderNumber?: string | null) => buildCreateInvoiceParams(assembleSaleInput({ ...order, orderNumber }, opciones)).ticket
+
+  it('lleva las últimas 6 del folio; un folio corto va entero', () => {
+    expect(ticket('ORD-1767000234567')).toBe('234567')
+    expect(ticket('WAB2C')).toBe('WAB2C')
+  })
+
+  it('no parte un carácter a la mitad (la base rechazaría medio emoji y la venta no se podría facturar)', () => {
+    expect(ticket('ORD-😀12345')).toBe('😀12345')
+  })
+  it('sin folio no manda nada', () => {
+    expect(buildCreateInvoiceParams(assembleSaleInput(order, opciones))).not.toHaveProperty('ticket')
+  })
+})

@@ -122,6 +122,8 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
+import { PERMISOS_PARA_VENTAS_DE_HOY } from '../services/dashboard/ventasDeHoy.service'
+import * as generalStatsController from '../controllers/dashboard/generalStats.dashboard.controller'
 import { altaSinCosto, edicionSinCosto, ordenEnviadaConCostos } from '../middlewares/costoQueNoSeVe.middleware'
 import { exigirVerCostos } from '../middlewares/ocultarCostos.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
@@ -3906,6 +3908,17 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/ventas-de-hoy
+ * Lo cobrado hoy, sin fechas: el día lo pone el servidor (hz:e255fb63:D1, fase 6).
+ */
+router.get(
+  '/venues/:venueId/ventas-de-hoy',
+  authenticateTokenMiddleware,
+  checkAnyPermission(PERMISOS_PARA_VENTAS_DE_HOY),
+  generalStatsController.getVentasDeHoy,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/reports/sales-by-item
  * Get sales by item report (top products).
  * Query: { startDate: string, endDate: string }
@@ -4784,10 +4797,12 @@ export const permisoDeCerrarCambio = Object.assign(
  * POST /api/v1/mobile/venues/:venueId/payments/:paymentId/refund
  * Issue an associated refund (by amount OR by items, with optional restock).
  * Mobile wrapper that delegates to the shared dashboard refund service.
+ * `cajaDelCobro: "NINGUNA"` (hz:d412f812:D4): el aparato ya contó su caja y el cierre sigue por subir; aquí todavía sale abierta.
  */
 router.post(
   '/venues/:venueId/payments/:paymentId/refund',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   permisoDeReembolso,
   refundMobileController.issueAssociatedRefund,
 )

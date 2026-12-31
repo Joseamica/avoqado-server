@@ -81,6 +81,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   category_mix: 'read',
   cfdi_status: 'read',
   order_invoice_status: 'read',
+  list_invoices: 'read', // hz:eebc2dd4:D1: sólo modo libre
   products_with_generic_sat_key: 'read', // hz:0f68e878:D1: productos que salen con la clave genérica del SAT
   change_sim_category: 'write',
   channel_mix: 'read',
@@ -425,6 +426,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   sales_by_payment_method: 'read',
   sales_comparison: 'read',
   sales_per_labor_hour: 'read',
+  sales_today: 'read',
   sales_vs_target: 'read',
   save_hybrid_campaign: 'write',
   save_service_charge: 'write',

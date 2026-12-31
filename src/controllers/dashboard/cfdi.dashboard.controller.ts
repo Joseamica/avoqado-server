@@ -472,7 +472,7 @@ export async function listCfdisController(req: Request, res: Response): Promise<
     res.status(400).json({ error: 'Venue ID requerido' })
     return
   }
-  const { status, flow, isGlobal, receptorRfc, from, to, page, pageSize } = req.query as any
+  const { status, flow, isGlobal, receptorRfc, search, from, to, page, pageSize } = req.query as any
 
   try {
     // Fetch venue timezone so date range boundaries are correct (critical-warnings rule).
@@ -486,6 +486,7 @@ export async function listCfdisController(req: Request, res: Response): Promise<
       flow: flow as any,
       isGlobal: isGlobal as boolean | undefined,
       receptorRfc: receptorRfc as string | undefined,
+      search: search as string | undefined,
       from: from as string | undefined,
       to: to as string | undefined,
       page: Number(page ?? 1),
@@ -995,6 +996,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     globalPeriodicity,
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
+    globalDelNegocio,
     autofacturaDelNegocio,
     autofacturaSinComercio,
     includeCashInAccounting,
@@ -1021,6 +1023,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       globalPeriodicity,
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
+      globalDelNegocio,
       autofacturaDelNegocio,
       autofacturaSinComercio,
       includeCashInAccounting,
@@ -1040,6 +1043,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         lugarExpedicion,
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
+        globalDelNegocio: emisor.globalDelNegocio,
         autofacturaDelNegocio: emisor.autofacturaSinComercio, // lo que QUEDÓ: una pestaña vieja puede mandar un valor que se ignora
         includeCashInAccounting,
         isnRate,
@@ -1088,6 +1092,7 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
     facturacionEnabled,
     autofacturaEnabled,
     includeInGlobal,
+    globalDelNegocio,
     includeInAccounting,
   } = req.body
   // Venue resolved via resolveRequestVenueId (URL → x-venue-id → token), consistent with checkPermission.
@@ -1108,6 +1113,7 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
       facturacionEnabled,
       autofacturaEnabled,
       includeInGlobal,
+      globalDelNegocio,
       includeInAccounting,
     })
 
@@ -1123,7 +1129,8 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
         fiscalEmisorId,
         facturacionEnabled,
         autofacturaEnabled: config.autofacturaEnabled,
-        includeInGlobal,
+        includeInGlobal: config.includeInGlobal,
+        ...(globalDelNegocio === undefined ? {} : { globalDelNegocio }), // la casilla: también cambió la del negocio
         includeInAccounting,
       },
     })
@@ -1140,10 +1147,10 @@ export async function upsertMerchantFiscalConfigController(req: Request, res: Re
       return
     }
 
-    // Otra persona ya lo agregó distinto, o ya lo regresó a «Igual que tu negocio».
-    if (err instanceof ConflictError) {
+    // Otra persona ya lo agregó distinto o ya lo regresó a «Igual que tu negocio» (409), o hay varios RFC (400).
+    if (err instanceof AppError && err.statusCode < 500) {
       logger.warn(aviso)
-      res.status(409).json({ error: message })
+      res.status(err.statusCode).json({ error: message })
       return
     }
 

@@ -182,6 +182,8 @@ export function instanteUtcSql(d: Date): string {
  *    deja de ofrecer acciones sobre el pedido;
  *  - el «listo» al proveedor, que sale con READY o COMPLETED (`kds.mobile.service.ts#updateKdsOrderStatus`, el bump y el lote);
  *  - su reintento (`delivery-line-action-reconciler.job.ts`, `k.status IN ('READY', 'COMPLETED')`).
+ * Con una diferencia a propósito (hz:0a8a6dbd:D6): si el pedido tiene otra comanda con todo «RETIRADO» sin marcar, el «listo» al
+ * proveedor ya no la espera (hay un repartidor de por medio); el cierre de la venta sí, hasta que la toquen o acabe el día.
  * Es una fila del servidor que escriben TODOS los aparatos: el KDS de Android e iOS (estado y bump), el «listo sin red» de la
  * cola (`KDS_TICKET_MARK`) y la preparación por producto (`kitchenPreparation.service.ts`, que deriva el estado de la comanda).
  * Varias comandas (una por estación): terminadas TODAS. Sin ninguna comanda (negocio sin cocina, o un programado que aún no

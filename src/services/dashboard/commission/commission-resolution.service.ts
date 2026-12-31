@@ -2,8 +2,8 @@
  * Commission Resolution Service
  *
  * Resolves the effective commission configs for a venue using inheritance:
- * 1. If venue has its own configs → use those (venue wins entirely)
- * 2. If venue has NO configs → fall back to OrganizationCommissionConfigs (orgId set, venueId null)
+ * 1. If venue has its own configs IN FORCE → use those (venue wins entirely)
+ * 2. If venue has none in force → fall back to OrganizationCommissionConfigs (orgId set, venueId null)
  *
  * Same pattern as getEffectivePaymentConfig() — no merge, venue replaces org entirely.
  */
@@ -16,11 +16,12 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia, soloCamposDelEsquema } from './cambiosConComisiones'
-import { validateAttendanceRule } from './commission-config.service'
+import { validarVigencia, validateAttendanceRule } from './commission-config.service'
 import { asegurarIdsDelNegocio, exigirCategorias } from './idsDelNegocio'
 import { ORDEN_DE_ESQUEMAS } from './duenoDeCategorias'
 import { nivelesAlCrear, nivelesAlPasarANiveles, nivelesParaGuardar, reemplazarNiveles } from './nivelesDelEsquema'
 import { conReemplazadoPor } from './reemplazadoPor'
+import { estadoDeVigencia } from './vigencia'
 
 export type CommissionConfigSource = 'venue' | 'organization'
 
@@ -48,8 +49,9 @@ const configInclude = {
 }
 
 /**
- * Get effective commission configs for a venue.
- * Returns venue configs if any exist, otherwise falls back to org-level configs.
+ * Las comisiones que ve una sucursal: las suyas y, si NINGUNA suya está dentro de sus fechas, también las del negocio, que son las que
+ * pagan. Las suyas vencidas o por empezar se siguen mandando: sin ellas desaparecerían del panel y no habría dónde cambiarles la fecha
+ * (hz:523de63d:D2).
  */
 export async function getEffectiveCommissionConfigs(venueId: string): Promise<ResolvedCommissionConfig[]> {
   // 1. Check venue-level configs
@@ -59,9 +61,8 @@ export async function getEffectiveCommissionConfigs(venueId: string): Promise<Re
     orderBy: ORDEN_DE_ESQUEMAS,
   })
 
-  if (venueConfigs.length > 0) {
-    return venueConfigs.map(c => ({ config: c, source: 'venue' as const }))
-  }
+  const propias = venueConfigs.map(c => ({ config: c, source: 'venue' as const }))
+  if (venueConfigs.some(c => estadoDeVigencia(c) === 'ACTIVE')) return propias
 
   // 2. Fallback: org-level configs
   const organizationId = await getOrgIdFromVenue(venueId)
@@ -72,7 +73,7 @@ export async function getEffectiveCommissionConfigs(venueId: string): Promise<Re
     orderBy: ORDEN_DE_ESQUEMAS,
   })
 
-  return orgConfigs.map(c => ({ config: c, source: 'organization' as const }))
+  return [...propias, ...orgConfigs.map(c => ({ config: c, source: 'organization' as const }))]
 }
 
 // ==========================================
@@ -103,6 +104,7 @@ export async function createOrgCommissionConfig(venueId: string, cuerpo: unknown
   // Final-fijo-niveles (fase 3): esta ruta no validaba ninguna tasa — un fijo de $5 con niveles quedaba como 500 %.
   validarTasasDelEsquema(data)
   validateAttendanceRule(data)
+  validarVigencia(data)
   // S-NIVELES-ATÓMICO: un TIERED nace con sus niveles (formato de `/tiers/batch`), o no nace.
   const niveles = nivelesAlCrear(data.calcType, (cuerpo as { tiers?: unknown } | null)?.tiers, data.useGoalAsTier)
   const organizationId = await getOrgIdFromVenue(venueId)
@@ -156,6 +158,7 @@ export async function updateOrgCommissionConfig(venueId: string, configId: strin
   const data = sinLoQueNoCambia(soloCamposDelEsquema(cuerpo, { conActive: true }), existing)
   rechazarCambiosConComisiones(data, existing, existing._count.calculations)
   validateAttendanceRule(data)
+  validarVigencia(data, existing)
   validarTasasDelEsquema(data, existing) // lo que QUEDA (final-fijo-niveles, fase 3)
   exigirCategorias(data, existing)
   const elegidos = await personasElegidasAGuardar(data, { organizationId }, existing)
