@@ -35,6 +35,7 @@ import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/servi
 import { aplicarCargoConLlave } from '@/controllers/mobile/service-charge.mobile.controller'
 import { applyOrderDiscount as descuentoPorLaRuta, mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
 import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
+import { applyPredefinedDiscount as descuentoEnLaTpv } from '@/controllers/tpv/discount.tpv.controller'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
@@ -968,6 +969,82 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       await removeOrderDiscount(venueId, o.id, (await fila(o.id, topadaId)).id, staffId)
       await post(o.id, topadaId, toque)
       expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 150 })
+    })
+
+    // hz:nube0000:na12cf2a: la ruta de la TPV guarda el MISMO recibo por toque. Sin él, mandar la lista dejaba «por revisar» una cortesía que
+    // sí había entrado (la ronda de otra caja le quita parte a la fila de la TPV) y revivía la que el GERENTE ya había quitado.
+    describe('hz:nube0000:na12cf2a · el toque de la TPV', () => {
+      // Sin clienta: la del fixture trae un descuento suyo que no se acumula, y el motor de la TPV no deja encimarle otro.
+      const mesa = async () => {
+        const o = await newOrder()
+        await prisma.order.update({ where: { id: o.id }, data: { customerId: null } })
+        return o
+      }
+      const postTpv = async (orderId: string, discount: string, id = randomUUID()) => {
+        let status = 200
+        let body: any
+        const res: any = { status: (c: number) => ((status = c), res), json: (b: unknown) => ((body = b), res) }
+        const req: any = {
+          params: { venueId, orderId },
+          authContext: { userId: staffId },
+          body: { discountId: discount, httpOperation: { version: 1, id, deviceId: aparato } },
+        }
+        let error: unknown
+        await descuentoEnLaTpv(req, res, ((e: unknown) => (error = e)) as any)
+        expect(error).toBeUndefined()
+        return { id, status, body }
+      }
+
+      it.each([
+        ['10 %', () => discountId],
+        ['cortesía sin tope', () => compId],
+        ['cortesía con tope', () => topadaId],
+      ])('🔴 %s: el POST entró y otra caja agregó una ronda ⇒ el reenvío es ACKED, sin tocar la cuenta ni otro uso', async (_, cual) => {
+        const o = await mesa()
+        const antes = await usos(cual())
+        const { id, status, body } = await postTpv(o.id, cual())
+        const { total, discount } = await snapshot(o.id)
+        expect(status).toBe(200)
+        // La TPV publicada lee estos dos campos.
+        expect(body).toMatchObject({ success: true, data: { amount: Number(discount), newOrderTotal: Number(total) } })
+        await ronda(o.id)
+        const quedo = await snapshot(o.id)
+        expect(await cola(o.id, id, cual(), o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toEqual(quedo)
+        expect(await usos(cual())).toBe(antes + 1)
+        expect(await recibos(id)).toBe(1)
+      })
+
+      it('🔴 el GERENTE la quitó antes del reenvío de ESE toque ⇒ ACKED y no revive', async () => {
+        const o = await mesa()
+        const { id } = await postTpv(o.id, compId)
+        await removeOrderDiscount(venueId, o.id, (await fila(o.id, compId)).id, staffId)
+        expect(await cola(o.id, id, compId, o.items)).toMatchObject({ status: 'ACKED' })
+        expect(await snapshot(o.id)).toMatchObject({ discounts: [], total: 150 })
+      })
+
+      it('🔴 el mismo POST dos veces (la red lo repitió) ⇒ contesta lo mismo, una fila, un uso y una bitácora', async () => {
+        const o = await mesa()
+        const antes = await usos()
+        const audit = jest.spyOn(activityLog, 'logAction')
+        const desde = audit.mock.calls.length
+        const primero = await postTpv(o.id, compId)
+        expect(await postTpv(o.id, compId, primero.id)).toEqual(primero)
+        expect((await snapshot(o.id)).discounts).toHaveLength(1)
+        expect(await usos()).toBe(antes + 1)
+        expect(audit.mock.calls.slice(desde).filter(([a]) => (a as any)?.action === 'DISCOUNT_APPLIED')).toHaveLength(1)
+      })
+
+      it('el «no» sale con el texto de siempre y sin escribir; su reenvío dice lo mismo', async () => {
+        const o = await mesa()
+        await postTpv(o.id, compId)
+        const quedo = await snapshot(o.id)
+        const { id, status, body } = await postTpv(o.id, compId)
+        const message = 'Este descuento no aplica a esta cuenta'
+        expect({ status, body }).toMatchObject({ status: 400, body: { success: false, message } })
+        expect(await cola(o.id, id, compId, o.items)).toMatchObject({ status: 'REJECTED', message })
+        expect(await snapshot(o.id)).toEqual(quedo)
+      })
     })
 
     it('🔴 el POST y el reenvío del MISMO toque llegan a la vez ⇒ una cortesía, un uso, un recibo y una bitácora', async () => {

@@ -53,7 +53,7 @@ const FRENADAS: Record<string, number> = {
   'services/mobile/cortesia-pendiente.mobile.service.ts#revisarCortesiaPendiente': 1,
   // Las cortesías que entran como descuento (del catálogo, por cupón, o un % o fijo que deja los productos en $0, hz:e0b12f00:D1): la
   // segunda vuelta por la guarda, cuando ya se sabe que regala.
-  'services/dashboard/discountEngine.service.ts#applyDiscountToOrder': 1,
+  'services/dashboard/discountEngine.service.ts#applyDiscountToOrderInTx': 1,
   'services/dashboard/discountEngine.service.ts#applyManualDiscount': 1,
   'services/tpv/discount.tpv.service.ts#applyCouponCode': 1,
   'services/tpv/order.tpv.service.ts#applyDiscount': 1,

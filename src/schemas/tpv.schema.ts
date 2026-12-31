@@ -858,6 +858,8 @@ export const applyPredefinedDiscountSchema = z.object({
   body: z.object({
     discountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }),
     authorizedById: z.string().cuid({ message: 'El ID del autorizador debe ser un CUID válido.' }).optional(),
+    /** hz:nube0000:na12cf2a: la llave del toque; su forma la valida `parseHttpOperation`. */
+    httpOperation: z.unknown().optional(),
   }),
 })
 
