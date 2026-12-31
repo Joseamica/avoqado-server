@@ -926,7 +926,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "23c139f993e69266da9e2d9c003f78b33cac4d13334c48347d2f22dcc3a75d10",
+      "sha256": "a04d829c3439d58dd61b71bf16b0fd1eab671e52f5edb018c7713541eca4fe27",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
