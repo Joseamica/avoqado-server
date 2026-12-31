@@ -133,7 +133,7 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
 
   it('🔴 sin cobrar: se completa y dice cuál es y cuánto falta; la ficha lo sigue diciendo hasta que se cobra', async () => {
     const { id, orden } = await llegar()
-    const falta = { ...orden, amountDueCents: 20000, isTableOrder: false }
+    const falta = { ...orden, amountDueCents: 20000, paidCents: 0, isTableOrder: false }
 
     expect((await ficha(id)).unpaidOrder).toEqual(falta) // también en curso
     expect(await completar(id)).toMatchObject({ status: 'COMPLETED', unpaidOrder: falta })
@@ -153,7 +153,7 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
     const { id, orden } = await llegar()
     await cobrar(orden.id, 50, 10)
     const { unpaidOrder } = await completar(id)
-    expect(unpaidOrder).toEqual({ ...orden, amountDueCents: 15000, isTableOrder: false })
+    expect(unpaidOrder).toEqual({ ...orden, amountDueCents: 15000, paidCents: 5000, isTableOrder: false })
     const lista: any = await listOrders(venueId!, { page: 1, pageSize: 50, search: orden.orderNumber } as any)
     const fila = (lista.orders ?? lista.data).find((o: any) => o.id === orden.id)
     expect(fila.saldoPendienteCents).toBe(unpaidOrder.amountDueCents)
@@ -168,7 +168,7 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
         depositProcessorRef: `pi_itest_${RUN}_${++k}`,
       }) as const
     const parte = await llegar(anticipo(80))
-    expect((await completar(parte.id)).unpaidOrder).toEqual({ ...parte.orden, amountDueCents: 12000, isTableOrder: false })
+    expect((await completar(parte.id)).unpaidOrder).toEqual({ ...parte.orden, amountDueCents: 12000, paidCents: 8000, isTableOrder: false })
     const todo = await llegar(anticipo(200))
     expect((await completar(todo.id)).unpaidOrder).toBeNull()
   })
@@ -202,13 +202,19 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
     } as any)
     await mergeOrders(venueId!, otra.id, orden.id)
     const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: otra.id }, select: { orderNumber: true } })
-    expect((await completar(id)).unpaidOrder).toEqual({ id: otra.id, orderNumber, amountDueCents: 40000, isTableOrder: false })
+    expect((await completar(id)).unpaidOrder).toEqual({
+      id: otra.id,
+      orderNumber,
+      amountDueCents: 40000,
+      paidCents: 0,
+      isTableOrder: false,
+    })
   })
 
   it('la de una mesa lo dice: el POS la cobra en «Mesas», no en su ventana de cobro', async () => {
     const mesa = await prisma.table.create({ data: { venueId: venueId!, number: `M${++k}`, capacity: 2, qrCode: `qr-${RUN}-${k}` } })
     const { id, orden } = await llegar({ tableId: mesa.id })
-    expect((await completar(id)).unpaidOrder).toEqual({ ...orden, amountDueCents: 20000, isTableOrder: true })
+    expect((await completar(id)).unpaidOrder).toEqual({ ...orden, amountDueCents: 20000, paidCents: 0, isTableOrder: true })
   })
 
   it('una cita sin cuenta dice null', async () => {
