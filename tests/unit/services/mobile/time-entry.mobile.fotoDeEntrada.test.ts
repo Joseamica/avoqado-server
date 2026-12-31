@@ -15,6 +15,12 @@ jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
   getRoleDisplayName: (...a: unknown[]) => mockNombreDelPuesto(...(a as [])),
 }))
 
+// Recoge los descansos que subieron antes que la entrada: se prueba contra Postgres (`checadorSinRed.integration.test.ts`).
+jest.mock('@/services/shared/toquesDeDescanso', () => ({
+  ...jest.requireActual('@/services/shared/toquesDeDescanso'),
+  alEntrar: jest.fn(),
+}))
+
 import { prismaMock } from '@tests/__helpers__/setup'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { clockIn, identifyByPin } from '@/services/mobile/time-entry.mobile.service'
@@ -35,6 +41,7 @@ beforeEach(() => {
   prismaMock.timeEntry.findMany.mockResolvedValue([])
   prismaMock.timeEntry.create.mockImplementation((async (args: any) => ({ id: 'te-1', ...args.data, staff: {} })) as any)
   ;(savePrivateFile as jest.Mock).mockResolvedValue({ path: RUTA })
+  ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ leidoEn: 1 }]) // cuándo se leyó su turno (`turnoAbierto`)
 })
 
 describe('identifyByPin — dice si el negocio pide foto de entrada', () => {

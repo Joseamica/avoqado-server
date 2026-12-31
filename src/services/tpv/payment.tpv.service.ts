@@ -453,6 +453,7 @@ import {
 } from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 import { mesesEnElRecibo } from '../shared/nombreDelPago'
+import { tarjetaPorConfirmarParaGuardar } from '../moneyCases/ventaCobradaDosVeces'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
 import { resolveTenderForCharge, computeTenderCommission, type ResolvedTenderCharge } from '../dashboard/tenderType.dashboard.service'
@@ -2836,6 +2837,8 @@ interface PaymentFilters {
   fromDate?: string
   toDate?: string
   staffId?: string
+  /** El que una caja pidió abrir para reembolsarlo: puede no estar entre los últimos que la terminal ya bajó (hz:15ec4b14:D7). */
+  paymentId?: string
   /** «Ver el historial de ventas de todo el equipo»: sin él, sólo los cobros propios o de una cuenta propia. */
   alcance?: AlcanceDeHistorial
 }
@@ -2885,11 +2888,12 @@ export async function getPayments(
   filters: PaymentFilters = {},
   _orgId?: string,
 ): Promise<PaginationResponse<PaymentHistoryItem>> {
-  const { fromDate, toDate, staffId, alcance } = filters
+  const { fromDate, toDate, staffId, paymentId, alcance } = filters
 
   // Build the query filters
   const whereClause: any = {
     venueId: venueId,
+    ...(paymentId && { id: paymentId }),
   }
 
   // Historial de ventas de todo el equipo (`orders:read-all`): en un AND aparte, así que el `staffId` que mande la terminal sólo
@@ -3259,6 +3263,8 @@ interface PaymentCreationData {
   // Payment's creation closes the TerminalPaymentRequest row + frees the
   // terminal slot atomically. Optional/additive; old TPVs omit it.
   terminalPaymentRequestId?: string
+  /** hz:15ec4b14:D11 (sólo `/mobile/…/fast`): la tarjeta de esta misma venta que la caja no supo si pasó, sin validar. */
+  tarjetaPorConfirmar?: unknown
   /**
    * Redondeo de efectivo (sólo `/mobile/…/fast`: el esquema de la TPV lo descarta): el ajuste que calculó el POS, en centavos con
    * signo, y el modo con que lo calculó. El servidor sólo valida su forma (`esRedondeoValido`) y lo guarda en `Payment.cashRoundingAmount`.
@@ -6370,6 +6376,7 @@ export async function recordFastPayment(
               // D7: la hora del intento de una tarjeta que la TPV registró tarde (sólo tarjeta, legible); la lee el aviso de tarjeta tardía.
               ...horaDelIntentoParaGuardar({ method: paymentData.method, edadDelIntentoMs: paymentData.edadDelIntentoMs }, llegada),
               ...mesesEnElRecibo(paymentData),
+              ...tarjetaPorConfirmarParaGuardar(paymentData.tarjetaPorConfirmar),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }

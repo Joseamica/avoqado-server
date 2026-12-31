@@ -330,6 +330,53 @@ const CASOS: Caso[] = [
     esperado: { grossSales: 80, refunds: 5, transactions: 1, charged: 100 },
   },
   {
+    // hz:89d0c1e8:D2
+    nombre: 'cobrada dos veces: devolver un cobro no baja la venta, y devolver $30 más sí baja esos $30',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 100 },
+          { amount: 100 },
+          { amount: -100, type: 'REFUND', at: v.a(7) },
+          { amount: -30, type: 'REFUND', at: v.a(8) },
+        ],
+      }),
+    esperado: { grossSales: 100, refunds: 30, transactions: 2, salesCount: 1, charged: 200 },
+  },
+  {
+    nombre: 'cobrada dos veces con cargo e IVA aparte, y devueltos los dos cobros: $0',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 120,
+        discount: 20,
+        serviceCharge: 10,
+        tax: 16,
+        contrato: 'IVA_APARTE',
+        pagos: [
+          { amount: 126 },
+          { amount: 126 },
+          { amount: -126, type: 'REFUND', at: v.a(7) },
+          { amount: -126, type: 'REFUND', at: v.a(8) },
+        ],
+      }),
+    esperado: { grossSales: 146, discounts: 20, refunds: 126, transactions: 2, salesCount: 1, charged: 252 },
+  },
+  {
+    nombre: 'anticipo de una reserva que cubre parte, el resto cobrado dos veces y devuelto uno: sigue la venta',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 100,
+        pagos: [
+          { amount: 40, medio: 'RESERVATION_PREPAYMENT' },
+          { amount: 60 },
+          { amount: 60 },
+          { amount: -60, type: 'REFUND', at: v.a(7) },
+        ],
+      }),
+    esperado: { grossSales: 100, transactions: 2, salesCount: 1, charged: 120 },
+  },
+  {
     nombre: 'ni los reembolsos ni los cobros que no terminaron cuentan (PENDING y FAILED)',
     siembra: v =>
       cuenta(v, {

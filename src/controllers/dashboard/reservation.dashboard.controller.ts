@@ -22,6 +22,7 @@ import {
   deriveCheckInSource,
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
+import { calendarioEnLaCaja } from '../../services/reservation/calendarioEnLaCaja'
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
 import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
@@ -41,6 +42,8 @@ import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.mid
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { fechasDe, ponerFechasEspeciales, verFechasEspeciales } from '../../services/reservation/fechasEspeciales.service'
+import { soloLaSemana } from '../../services/reservation/ratoAbierto'
 import { recibeMesas, resumenDeMesas } from '../../services/reservation/salonDeMesas'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
@@ -793,9 +796,22 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const mesasEnLinea = recibeMesas(venue?.type) ? await resumenDeMesas(prisma, venueId) : undefined
     // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
     const depositRequestsOffered = SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline
+    const operatingHours = soloLaSemana(settings.operatingHours)
+    const specialDates = fechasDe(settings.operatingHours)
     // hz:15ec4b14:D14: para que Ajustes diga cuáles faltan antes de que el guardado los rechace.
     const servicesWithoutStaff = await serviciosSinNadie(prisma, venueId)
-    res.json({ ...settings, canChargeOnline, depositRequestsOffered, servicesWithoutStaff, ...(mesasEnLinea ? { mesasEnLinea } : {}) })
+    // hz:d3f49dab:D1: lo que hoy ven las cajas, lo haya decidido alguien o no.
+    const calendarInPos = (await calendarioEnLaCaja(venueId)) ?? false
+    res.json({
+      ...settings,
+      operatingHours,
+      specialDates,
+      canChargeOnline,
+      depositRequestsOffered,
+      servicesWithoutStaff,
+      calendarInPos,
+      ...(mesasEnLinea ? { mesasEnLinea } : {}),
+    })
   } catch (error) {
     next(error)
   }
@@ -809,6 +825,51 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
     const venueId = resolveVenueId(req)
     const updated = await updateReservationSettings(venueId, req.body)
     res.json(updated)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** GET /venues/:venueId/reservations/special-dates — las fechas con su propio horario, de hoy en adelante. */
+export async function getSpecialDates(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await verFechasEspeciales(resolveVenueId(req)))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** POST /venues/:venueId/reservations/special-dates/preview — lo que contestaría al guardar o quitar, sin guardar nada. */
+export async function previewSpecialDates(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { from, to, remove, enabled, ranges } = req.body
+    const { userId } = (req as any).authContext
+    const horario = remove ? null : { enabled, ranges }
+    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario, soloVer: true, staffId: userId }))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** PUT /venues/:venueId/reservations/special-dates — cierra esos días o les pone su propio horario. */
+export async function setSpecialDates(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { from, to, enabled, ranges, version } = req.body
+    const { userId } = (req as any).authContext
+    res.json(
+      await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: { enabled, ranges }, version, staffId: userId }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** DELETE /venues/:venueId/reservations/special-dates?from=&to= — esos días vuelven a su horario de la semana. */
+export async function removeSpecialDates(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { from, to, version } = req.query as { from: string; to?: string; version?: string }
+    const { userId } = (req as any).authContext
+    res.json(await ponerFechasEspeciales({ venueId: resolveVenueId(req), from, to, horario: null, version, staffId: userId }))
   } catch (error) {
     next(error)
   }

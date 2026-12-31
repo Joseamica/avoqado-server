@@ -67,7 +67,11 @@ beforeAll(async () => {
   await new Promise<void>(listo => server.once('listening', () => listo()))
 })
 
-beforeEach(() => prisma.timeEntry.deleteMany({ where: { staffId: promotorId } }))
+beforeEach(async () => {
+  if (!promotorId) throw new Error('La preparación no creó al promotor de prueba')
+  await prisma.timeEntry.deleteMany({ where: { staffId: promotorId } })
+  await prisma.toqueDeDescanso.deleteMany({ where: { staffId: promotorId } })
+})
 
 afterAll(async () => {
   await new Promise<void>(listo => server.close(() => listo()))

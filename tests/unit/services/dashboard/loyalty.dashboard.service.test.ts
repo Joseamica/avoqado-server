@@ -542,6 +542,7 @@ describe('Loyalty Dashboard Service', () => {
           orderId: 'order-123',
           points: 50,
           type: 'EARN',
+          reason: 'Ganó 50 puntos por compra de $50.00',
           createdById: 'staff-123',
         }),
       })

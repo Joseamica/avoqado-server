@@ -109,6 +109,23 @@ describe('la rejilla NO paga el hueco entre dos checadas', () => {
     expect(await extraDelDia()).toBe(45) // 60 trabajados − 15 de descanso
   })
 
+  // hz:47a60776:D7. El renglón que escribe el gerente no se recorta con la salida: lo que se pasa no es de la checada siguiente.
+  it('🔴 un descanso que se pasa de su salida no le quita minutos a la checada siguiente', async () => {
+    db.timeEntry.findMany.mockResolvedValue([
+      checada(mx('09'), mx('17', '10'), [{ startTime: mx('17'), endTime: mx('17', '45') }]),
+      checada(mx('17', '30'), mx('19')),
+    ])
+    expect(await extraDelDia()).toBe(90)
+  })
+
+  it('un descanso en cero («sin regreso» o quitado) no cambia la firma de lo que ya se autorizó', async () => {
+    const firma = async (breaks: unknown[]) => {
+      db.timeEntry.findMany.mockResolvedValue([checada(mx('09'), mx('19'), breaks)])
+      return (await buildAttendanceGrid(V, DIA, DIA)).cells.find(c => c.date === DIA)!.overtimeFingerprint
+    }
+    expect(await firma([{ startTime: mx('14'), endTime: mx('14') }])).toBe(await firma([]))
+  })
+
   it('una segunda checada ABIERTA no aporta ni rompe la primera', async () => {
     db.timeEntry.findMany.mockResolvedValue([checada(mx('09'), mx('19')), checada(mx('20'), null)])
     expect(await extraDelDia()).toBe(120)

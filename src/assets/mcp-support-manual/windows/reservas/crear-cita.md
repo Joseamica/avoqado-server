@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 364b021c0b0003fe5a0c4e02f0670c7e01fe56e9
+sourceRef: 90510562962c883f994c07f13b4536f281499e29
 deviceTested: 2026-12-26
 keywords:
   - crear cita
@@ -20,6 +20,11 @@ keywords:
   - reservar
   - apartar horario
   - crear cita sin internet
+  - no me sale el calendario
+  - no aparece calendario en la otra tablet
+  - se quitó el calendario al cerrar sesión
+  - activar reservas
+  - no me deja activar las reservas
   - no me deja crear la cita sin internet
   - no sabemos si se creó
   - ya se había mandado con otros datos
@@ -61,7 +66,7 @@ keywords:
 
 ## Antes de empezar
 
-*Calendario* sólo sale cuando en esta computadora se activaron las reservas (en *Más*, *Reservaciones* y luego *Activar reservas*) y el plan las incluye.
+*Calendario* sólo sale si el plan incluye las reservas y están activadas: en *Más*, *Reservaciones*, toca *Activar reservas*. Desde la versión 2.25.88 basta activarlas una vez para todas las cajas de la sucursal; antes, en cada una.
 
 ## Pasos
 
@@ -73,6 +78,8 @@ keywords:
 
 ## Problemas frecuentes
 
+- No te sale *Calendario*: desde la versión 2.25.88 sale solo en los negocios de citas (estéticas, spas, gimnasios, consultorios, veterinarias) y en los que ya tienen reservas o clases, y se queda al cerrar sesión. Si no sale, toca *Activar reservas* o prende *Calendario en la caja* en el panel, en *Reservaciones* › *Ajustes*: ahí mismo se quita. En una versión anterior hay que activarlo en cada caja y se quita al cerrar sesión: actualiza la app.
+- Al tocar *Activar reservas*: «Sin conexión…» pide internet; «Sólo quien puede cambiar los ajustes de las reservas las activa. Pídeselo a tu gerente.», que entre un gerente; «No se pudo confirmar…», tócalo otra vez: no se duplica nada.
 - No te sale alguien que sí es tu cliente: con internet, *Buscar cliente* encuentra a cualquiera del negocio por nombre, teléfono o correo. En una versión anterior a la 2.25.87 sólo busca entre los 50 clientes dados de alta más recientemente: actualiza la app; mientras, créale la cita desde el panel. No lo des de alta otra vez: quedaría repetido.
 - «No pudimos cargar los clientes.»: el internet falló; toca *Reintentar*. En una versión anterior a la 2.25.88 dice «No hay clientes registrados» aunque sí tengas: cierra el formulario y ábrelo otra vez con internet. No los des de alta de nuevo.
 - «50 de 120: escribe más para afinar»: hay más personas con ese texto. Escribe también su apellido o su teléfono.

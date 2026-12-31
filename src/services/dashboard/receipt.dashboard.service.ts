@@ -69,6 +69,8 @@ export async function generateAndStoreReceipt(
   if (!payment) {
     throw new NotFoundError(venueId ? 'Payment not found in this venue' : 'Payment not found')
   }
+  // Diría «Total pagado» de un dinero que no se movió. Aquí pasan el panel, la tablet y la terminal (hz:2949dded:D4).
+  if (payment.status === 'FAILED') throw new BadRequestError('Este pago no se completó, así que no tiene ticket.')
 
   // Check if a digital receipt already exists for this payment
   // r4 R4-A1: el recibo canónico (el más viejo por (createdAt, id)), el mismo que el TPV, el POS y el móvil.
@@ -300,8 +302,11 @@ export async function generateAndStoreReceipt(
   return digitalReceipt
 }
 
-// Function to send the receipt via email
-export async function sendReceiptByEmail(receiptId: string): Promise<DigitalReceipt> {
+/**
+ * Manda el recibo a `para`, el correo de ESTA petición. Nunca al `recipientEmail` guardado: el recibo es uno por cobro y otro aparato
+ * pudo cambiárselo en ese mismo segundo (hz:20bf198f:D15).
+ */
+export async function sendReceiptByEmail(receiptId: string, para: string): Promise<DigitalReceipt> {
   const receipt = await prisma.digitalReceipt.findUnique({
     where: { id: receiptId },
     include: { payment: true },
@@ -311,7 +316,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     throw new BadRequestError('Receipt not found')
   }
 
-  if (!receipt.recipientEmail) {
+  if (!para) {
     throw new BadRequestError('No recipient email provided')
   }
 
@@ -343,7 +348,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     const totales = totalesConLaCopia(congelados ?? ticketTotalsSinDesglose({ amount: 0, tipAmount: 0 }), dataSnapshot)
 
     // Send actual email using the email service with full receipt data
-    const emailSent = await emailService.sendReceiptEmail(receipt.recipientEmail, {
+    const emailSent = await emailService.sendReceiptEmail(para, {
       // Venue info
       venueName: venue.name || 'Sucursal',
       venueLogoUrl: venue.logo || undefined,
@@ -389,7 +394,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       throw new Error('Email service failed to send receipt')
     }
 
-    logger.info(`Receipt email sent successfully to ${receipt.recipientEmail}`, {
+    logger.info(`Receipt email sent successfully to ${para}`, {
       receiptId: receipt.id,
       accessKey: receipt.accessKey,
       venueName: venue.name,
@@ -401,6 +406,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       data: {
         status: ReceiptStatus.SENT,
         sentAt: new Date(),
+        recipientEmail: para, // a quién salió de verdad el último
       },
     })
   } catch (error) {

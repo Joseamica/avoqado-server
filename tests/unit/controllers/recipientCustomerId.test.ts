@@ -31,7 +31,7 @@ import { addAttendee } from '@/controllers/dashboard/classSession.dashboard.cont
 import { createReservation as guardarReserva } from '@/services/dashboard/reservation.dashboard.service'
 import { addAttendee as inscribir } from '@/services/dashboard/classSession.dashboard.service'
 import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
-import { generateAndStoreReceipt } from '@/services/dashboard/receipt.dashboard.service'
+import { generateAndStoreReceipt, sendReceiptByEmail } from '@/services/dashboard/receipt.dashboard.service'
 import { sendReceiptWhatsApp } from '@/services/whatsapp.service'
 import { sendReceiptBodySchema, sendWhatsAppReceiptBodySchema } from '@/schemas/tpv.schema'
 import prisma from '@/utils/prismaClient'
@@ -51,6 +51,8 @@ beforeEach(() => {
 
 const correoGenerado = () => (generateAndStoreReceipt as jest.Mock).mock.calls[0].at(-1)
 const correoGuardado = () => recibos.update.mock.calls[0][0].data.recipientEmail
+// Al mandar va el de la petición, no el que haya quedado guardado en el recibo (hz:20bf198f:D15).
+const correoMandado = () => (sendReceiptByEmail as jest.Mock).mock.calls[0]?.[1]
 const whatsapp = () => (sendReceiptWhatsApp as jest.Mock).mock.calls[0][0]
 
 describe.each([
@@ -63,10 +65,12 @@ describe.each([
   it('con recipientCustomerId sale al de la ficha', async () => {
     await llamar(controlador, { receiptAccessKey: 'k1', recipientCustomerId: 'c1' })
     expect(destino()).toBe(deLaFicha)
+    if (destino !== whatsapp) expect(correoMandado()).toBe(deLaFicha)
   })
   it('lo tecleado manda, como hoy: no se busca ninguna ficha', async () => {
     await llamar(controlador, { receiptAccessKey: 'k1', [campo]: escrito })
     expect(destino()).toBe(escrito)
+    if (destino !== whatsapp) expect(correoMandado()).toBe(escrito)
     expect(contactoParaElRecibo).not.toHaveBeenCalled()
   })
 })

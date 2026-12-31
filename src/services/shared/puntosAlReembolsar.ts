@@ -33,7 +33,7 @@ export function puntosPerdidos(a: { ganados: number; bono: number; cobrado: Pris
 
 const pesos = (d: Prisma.Decimal) => `$${d.toFixed(2)}`
 
-/** El importe que dio los puntos de un EARN de antes de D6: lo escribe su motivo desde que existe la lealtad (nov-2025). */
+/** El importe que dio los puntos de un EARN de antes de D6: lo dice su motivo, que hasta dic-2026 iba en inglés; los de hoy traen `baseAmount`. */
 function baseDelMotivo(reason: string | null): Prisma.Decimal | null {
   const importe = reason?.match(/for purchase of \$(\d+(?:\.\d+)?)$/)?.[1]
   return importe ? new Prisma.Decimal(importe) : null

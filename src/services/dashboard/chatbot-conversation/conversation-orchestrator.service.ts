@@ -2,7 +2,9 @@ import OpenAI from 'openai'
 import { StaffRole } from '@prisma/client'
 import { getUserAccess } from '@/services/access/access.service'
 import { permissionListGrants } from '@/lib/permissions'
+import { taparCostos } from '@/lib/costosOcultos'
 import { personaVeElContacto } from '@/services/customers/contactoOculto'
+import { NO_VE_COSTOS, personaVeLosCostos } from '@/services/inventory/verCostos'
 import { DEFAULT_TIMEZONE, type RelativeDateRange } from '@/utils/datetime'
 import { SharedQueryService, type DateRangeSpec } from '../shared-query.service'
 import { SecurityResponseService, SecurityViolationType } from '../security-response.service'
@@ -476,7 +478,7 @@ export class ConversationOrchestratorService {
         const more = recipes.hasMore ? `\nHay ${recipes.totalRecipes - recipes.recipes.length} más.` : ''
         return this.queryResult(
           step.tool,
-          recipes,
+          (await personaVeLosCostos(userId, venueId)) ? recipes : taparCostos(recipes, ''),
           recipes.recipes.length > 0
             ? `Tienes ${recipes.totalRecipes} recetas activas:\n${list}${more}`
             : 'No encontré recetas activas en tu inventario.',
@@ -537,6 +539,7 @@ export class ConversationOrchestratorService {
         )
       }
       case 'profitAnalysis': {
+        if (!(await personaVeLosCostos(userId, venueId))) return this.queryResult(step.tool, null, NO_VE_COSTOS)
         const profit = await SharedQueryService.getProfitAnalysis(venueId, dateRange, this.limit(step, 5))
         return this.queryResult(
           step.tool,

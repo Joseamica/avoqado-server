@@ -75,6 +75,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockCount.mockResolvedValue(0)
   mockAggregate.mockResolvedValue({ _sum: { amount: null }, _count: { _all: 0 } }) // sin ventas de tarjetas de regalo
+  mockQueryRaw.mockResolvedValue([])
 })
 
 describe('buildPaymentsSummary (pure)', () => {
@@ -483,8 +484,10 @@ describe('list_payments', () => {
 
     await call({ venueId: 'v1', status: 'completed' })
 
-    expect(mockGroupBy.mock.calls[0][0].where).toMatchObject({ status: 'COMPLETED', type: { not: 'REFUND' } })
-    expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ status: 'COMPLETED', type: { not: 'REFUND' } })
+    // Un cobro viejo sin tipo (NULL) también es venta: `not` a secas lo escondía (hz:2949dded:D5).
+    const ventas = { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] }
+    expect(mockGroupBy.mock.calls[0][0].where).toMatchObject(ventas)
+    expect(mockFindMany.mock.calls[0][0].where).toMatchObject(ventas)
   })
 })
 
@@ -510,14 +513,13 @@ describe('Codex R1 · P2: el costo PENDIENTE (Payment nacido del webhook) se dec
     const r = parse(await call({ venueId: 'v1', from: '2026-09-01', to: '2026-09-13' }))
 
     expect(mockCount).toHaveBeenCalledTimes(1)
-    const countWhere = mockCount.mock.calls[0][0].where
-    expect(countWhere).toMatchObject({
-      venueId: { in: ['v1'] },
-      status: 'COMPLETED',
-      processorData: { path: ['costPending'], equals: true },
-    })
-    // El conteo acota por la MISMA ventana que el listado: sin eso contaría pendientes de otros días.
-    expect(countWhere.createdAt).toEqual(mockGroupBy.mock.calls[0][0].where.createdAt)
+    // El MISMO filtro que el resumen (en `AND`, no encima): con `status=failed` no anuncia pendientes que la respuesta no trae, y sin la
+    // misma ventana contaría los de otros días (hz:2949dded:D5).
+    expect(mockCount.mock.calls[0][0].where.AND).toEqual([
+      mockGroupBy.mock.calls[0][0].where,
+      { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
+      { processorData: { path: ['costPending'], equals: true } },
+    ])
     expect(r.summary.completed).toMatchObject({ count: 3, net: 300, costPendingCount: 2, netProvisional: true })
   })
 
@@ -608,11 +610,10 @@ describe('list_payments · tarjetas de regalo vendidas dentro del bruto', () => 
     expect(r.summary.completed.gross).toBe(1000)
     const { where } = mockAggregate.mock.calls[0][0]
     expect(where.AND[0]).toEqual(mockGroupBy.mock.calls[0][0].where) // el mismo filtro que el resumen
-    expect(where.AND[1]).toEqual({
-      status: 'COMPLETED',
-      type: { not: 'REFUND' },
-      order: { items: { some: { giftCardId: { not: null } } } },
-    })
+    expect(where.AND.slice(1)).toEqual([
+      { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
+      { order: { items: { some: { giftCardId: { not: null } } } } },
+    ])
   })
 })
 
@@ -958,6 +959,62 @@ describe('list_payments y list_refunds — «Pagado en línea» no es dinero que
     mockFindMany.mockResolvedValue([])
     await handlers.get('list_refunds')!({ venueId: 'v1' }, {})
     expect(mockFindMany.mock.calls[0][0].where).toMatchObject({ type: 'REFUND', status: 'COMPLETED' })
+  })
+})
+
+describe('list_refunds — el resumen es de TODO el periodo, no de los renglones listados (hz:2949dded:D5)', () => {
+  const reembolso = (id: string) => ({
+    id,
+    status: 'COMPLETED',
+    method: 'CASH',
+    amount: -10,
+    tipAmount: -1,
+    createdAt: new Date('2026-12-05T18:00:00Z'),
+    processorData: { refundReason: 'OTHER' },
+    processedBy: null,
+    order: null,
+  })
+  const pedir = async (args: Record<string, unknown> = {}) => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    return parse(await handlers.get('list_refunds')!({ venueId: 'v1', ...args }, {}))
+  }
+
+  it('🔴 con 40 reembolsos y 2 en la lista, dice 40 y su total, y avisa que la lista viene cortada', async () => {
+    mockFindMany.mockResolvedValue([reembolso('r1'), reembolso('r2')])
+    mockQueryRaw.mockResolvedValue([
+      { reason: 'RETURNED_GOODS', count: 30, amount: '300.10' },
+      { reason: 'UNKNOWN', count: 10, amount: '140.25' },
+    ])
+    const out = await pedir({ limit: 2 })
+    expect(out.summary).toMatchObject({
+      count: 40,
+      totalRefunded: 440.35,
+      byReason: { RETURNED_GOODS: { count: 30, amount: 300.1 }, UNKNOWN: { count: 10, amount: 140.25 } },
+    })
+    expect(out.count).toBe(2) // los renglones de la lista, como siempre
+    expect(out.refunds).toHaveLength(2)
+    expect(out.summary.note).toContain('2 más recientes de 40')
+    expect(out.summary.note).toContain('limit mayor')
+  })
+
+  it('🔴 con 100 en la lista ya no sugiere un limit mayor: no se puede', async () => {
+    mockFindMany.mockResolvedValue(Array.from({ length: 100 }, (_, i) => reembolso(`r${i}`)))
+    mockQueryRaw.mockResolvedValue([{ reason: 'OTHER', count: 130, amount: '1430' }])
+    const out = await pedir({ limit: 100 })
+    expect(out.summary.note).toContain('100 más recientes de 130')
+    expect(out.summary.note).toContain('rango de fechas más corto')
+    expect(out.summary.note).not.toContain('limit')
+  })
+
+  it('regresión — si caben todos no hay aviso, y sin reembolsos el resumen queda en cero', async () => {
+    mockFindMany.mockResolvedValue([reembolso('r1')])
+    mockQueryRaw.mockResolvedValue([{ reason: 'OTHER', count: 1, amount: '11' }])
+    const uno = await pedir()
+    expect(uno.summary).toEqual({ count: 1, totalRefunded: 11, byReason: { OTHER: { count: 1, amount: 11 } } })
+
+    mockFindMany.mockResolvedValue([])
+    mockQueryRaw.mockResolvedValue([])
+    expect((await pedir()).summary).toEqual({ count: 0, totalRefunded: 0, byReason: {} })
   })
 })
 

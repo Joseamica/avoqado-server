@@ -10,7 +10,14 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { postJournalEntry } from './journalEntry.service'
 import { splitPaymentIvaByOrderRates, mezclaDesdeTasas } from './ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, type OrdenParaIva, type RenglonParaIva } from './ivaDeOrden'
-import { esDevolucionASaldoAFavor, paymentInFiscalScope, metodoParaAlcanceFiscal } from './fiscalScope'
+import {
+  type ConInterruptorDeLibros,
+  esDevolucionASaldoAFavor,
+  interruptorDeLibros,
+  metodoParaAlcanceFiscal,
+  paymentInFiscalScope,
+  selectInterruptorDeLibros,
+} from './fiscalScope'
 import { generateCogsPolicyForVenue } from './cogs.service'
 import { ivaDeDevolucion, processorDataDeDevoluciones } from './deliveryFiscalDelta'
 import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } from './exclusionContable'
@@ -96,7 +103,7 @@ export interface GenerateResult {
 
 export type OrderItemRow = RenglonParaIva
 
-interface PaymentRow {
+interface PaymentRow extends ConInterruptorDeLibros {
   id: string
   amount: Prisma.Decimal
   tipAmount: Prisma.Decimal
@@ -107,8 +114,6 @@ interface PaymentRow {
   method: PaymentMethod
   type: PaymentType | null
   createdAt: Date
-  merchantAccount: { fiscalConfig: { includeInAccounting: boolean } | null } | null
-  ecommerceMerchant: { fiscalConfig: { includeInAccounting: boolean } | null } | null
   /** Tarjetas de regalo: la marca del tender de sistema (un REFUND la hereda del cobro). */
   tenderType?: { systemKind: string | null } | null
   order:
@@ -250,10 +255,6 @@ export function esPendienteDeRevisionContable(p: {
   return (p.order?.items ?? []).some(it => !!it.giftCardId)
 }
 
-/** El interruptor «En contabilidad» del comercio que trae la fila; sin comercio o sin configurar, `undefined`. */
-const incluirDe = (p?: Pick<PaymentRow, 'merchantAccount' | 'ecommerceMerchant'>) =>
-  p?.merchantAccount?.fiscalConfig?.includeInAccounting ?? p?.ecommerceMerchant?.fiscalConfig?.includeInAccounting
-
 /**
  * De cada devolución: su cobro, si fue por Mercado Pago (hz:42319dbd:D2), y su venta —la raíz de la cadena o el cobro devuelto, como en
  * `sqlDeLasDevoluciones`— con el interruptor de su comercio (hz:42319dbd:D4: la fila de una liga devuelta no dice de qué comercio es).
@@ -273,8 +274,7 @@ async function ventasDeLasDevoluciones(
     select: {
       id: true,
       processor: true,
-      merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-      ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+      ...selectInterruptorDeLibros(venueId),
     },
     take: ids.length,
     orderBy: { id: 'asc' },
@@ -283,7 +283,7 @@ async function ventasDeLasDevoluciones(
   return new Map(
     refs.map(({ id, cobro, venta }) => [
       id,
-      { cobroMp: porId.get(cobro)?.processor === 'mercadopago' ? cobro : undefined, venta, incluir: incluirDe(porId.get(venta)) },
+      { cobroMp: porId.get(cobro)?.processor === 'mercadopago' ? cobro : undefined, venta, incluir: interruptorDeLibros(porId.get(venta)) },
     ]),
   )
 }
@@ -410,8 +410,7 @@ export async function generatePoliciesForVenue(
         type: true,
         createdAt: true,
         // Toggle por-merchant: excluir un merchant de los libros fiscales (no del gerencial).
-        merchantAccount: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
-        ecommerceMerchant: { select: { fiscalConfig: { select: { includeInAccounting: true } } } },
+        ...selectInterruptorDeLibros(venueId),
         // Tarjetas de regalo: la marca del tender de sistema.
         tenderType: { select: { systemKind: true } },
         order: {
@@ -473,7 +472,7 @@ export async function generatePoliciesForVenue(
       const isRefund = toCents(p.amount) < 0 || p.type === PaymentType.REFUND
       // Una devolución sigue el alcance de su VENTA (`originalMethod`), no el medio con que salió el dinero.
       const metodoAlcance = isRefund ? metodoParaAlcanceFiscal(p.method, processorDataDeAjustes.get(p.id)) : p.method
-      const propio = incluirDe(p)
+      const propio = interruptorDeLibros(p)
       const venta = ventas.get(p.id)
       const enAlcance = paymentInFiscalScope(metodoAlcance, propio ?? venta?.incluir, includeCashInAccounting)
       // hz:42319dbd:D4: la devolución que no dice de qué comercio es entraba siempre. Si el de su venta está excluido, ahora sólo entra a

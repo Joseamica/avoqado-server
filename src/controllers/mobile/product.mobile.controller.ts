@@ -16,6 +16,8 @@ import {
 } from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
+import { taparCostos } from '../../lib/costosOcultos'
+import { veLosCostos } from '../../middlewares/ocultarCostos.middleware'
 import { ClassLayoutConfigSchema } from '../../schemas/dashboard/menu.schema'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
@@ -25,6 +27,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoGuardadoError,
   costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
@@ -156,7 +159,10 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
     // versión no cambió, se reutiliza el JSON ya armado. La versión se lee ANTES que los productos: un cambio a media lectura
     // deja guardado algo más nuevo que su versión, y la siguiente bajada lo vuelve a armar.
     const [version, automaticos] = await Promise.all([versionDelCatalogoMovil(venueId), automaticosDeLaCaja(venueId, new Date(catalogAt))])
-    let dataJson = version ? catalogoMovilCacheado(venueId, version) : undefined
+    // Sale sin pasar por `res.json`: quien no ve costos tiene su propia copia, y se decide ANTES de leer ninguna (hz:e255fb63:D1).
+    const conCostos = await veLosCostos(req)
+    const llave = conCostos ? venueId : JSON.stringify([venueId, 'sin-costos'])
+    let dataJson = version ? catalogoMovilCacheado(llave, version) : undefined
     if (dataJson === undefined) {
       const leer = (db: Prisma.TransactionClient) =>
         db.product.findMany({
@@ -172,12 +178,13 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
       const { version: deLaFoto, valor: products } = version
         ? await leerConSuVersion(venueId, leer)
         : { version: null, valor: await leer(prisma) }
-      const data = products.map(withAvailableQuantity)
+      const todo = products.map(withAvailableQuantity)
+      const data = conCostos ? todo : taparCostos(todo, req.originalUrl)
       // `catalogAt` y `automaticos` son aditivos y sólo viven en la raíz: `data` no cambia para las apps viejas.
       if (!deLaFoto) return res.json({ success: true, data, catalogAt, automaticos })
       // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte.
       dataJson = JSON.stringify(data, req.app?.get('json replacer'))
-      guardarCatalogoMovil(venueId, deLaFoto, dataJson)
+      guardarCatalogoMovil(llave, deLaFoto, dataJson)
     }
 
     // Lo mismo que escribiría `res.json({ success: true, data, catalogAt, automaticos })`, sin volver a convertir `data`.
@@ -500,6 +507,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
+    const veCostos = await veLosCostos(req)
     const edicion = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
@@ -558,6 +566,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // hz:fadcb147:D29: cambiar pieza ↔ peso sin el costo nuevo dejaría el de la pieza como el del kilo: se vacía (misma regla que
       // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
       if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
+        if (!veCostos) throw costoGuardadoError()
         updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
         cambios.costCleared = { from: Number(actual.cost), reason: 'SOLD_BY_WEIGHT_CHANGED' }
       }

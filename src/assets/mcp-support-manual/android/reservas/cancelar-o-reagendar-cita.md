@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 2526d01edb9fa6939f6c91cbed80a907f3d6a835
+sourceRef: 90510562962c883f994c07f13b4536f281499e29
 deviceTested: 2026-12-28
 keywords:
   - cancelar cita
@@ -52,7 +52,7 @@ keywords:
 
 ## Antes de empezar
 
-*Calendario* sólo sale cuando en este aparato se activaron las reservas (en *Más*, *Reservaciones* y luego *Activar reservas*) y el plan las incluye.
+*Calendario* sólo sale si el plan incluye las reservas y están activadas: en *Más*, *Reservaciones*, toca *Activar reservas*. Desde la versión 2.25.88 basta activarlas una vez para todas las cajas de la sucursal; antes, en cada una.
 
 ## Pasos
 
@@ -65,7 +65,7 @@ keywords:
 
 - Desde la versión 2.25.88, *Reagendar* abre con la fecha y la hora que ya tiene la cita: si mueves el *Inicio*, el *Fin* se mueve igual, y *Continuar* se prende cuando cambias algo. Si termina después de la medianoche, el *Fin* dice «(día siguiente)». En una versión anterior abre con la fecha de hoy de 10:00 a 11:00: pon la hora y también cuánto dura.
 - Para alargar o acortar sólo esa cita, cambia el *Fin* (desde la versión 2.25.88). El precio no cambia. Si el *Fin* sale apagado y dice «Al reagendar, la cita dura lo mismo», o lo cambias y no se guarda, tu versión es anterior: actualiza la app.
-- Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
+- Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. También cuenta el tiempo de limpieza que lleva el servicio. Elige otra hora o una cita más corta.
 - Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra tablet o la computadora) le cambió la hora mientras la tenías abierta. La cita ya se ve con su hora de hoy: si todavía quieres moverla, elige la hora otra vez. También sale al arrastrarla en *Calendario*.
 - Si sale «Ya estaba en ese horario: …», la cita ya tenía justo esa hora: otra persona eligió la misma, o tu primer intento sí se guardó. Esta vez no se le mandó otro aviso al cliente.
 - *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.

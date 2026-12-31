@@ -33,6 +33,7 @@ import {
   limiteYSalidaDeSuHorario,
   type SalidaOlvidadaCerrada,
 } from '../shared/salidaOlvidada'
+import { alEntrar } from '../shared/toquesDeDescanso'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { cerrarEntrada } from './time-entry.mobile.service'
 
@@ -367,6 +368,7 @@ export async function checarCoachEnKiosco(args: {
             data: { staffId, venueId, clockInTime: ahora, status: TimeEntryStatus.CLOCKED_IN },
             select: { id: true },
           })
+          await alEntrar(tx, { venueId, staffId }, ahora)
           resultado = { result: 'CLOCKED_IN', firstName, at }
         }
       }

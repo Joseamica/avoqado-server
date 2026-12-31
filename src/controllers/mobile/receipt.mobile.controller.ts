@@ -14,6 +14,7 @@ import { ticketTotalsDelSnapshot } from '../../services/shared/ticketTotals'
 import { sendReceiptWhatsApp } from '../../services/whatsapp.service'
 import { contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 import logger from '@/config/logger'
+import { BadRequestError } from '@/errors/AppError'
 import { telefonoTapado } from '@/observability/contactosTapados'
 
 /**
@@ -26,7 +27,7 @@ async function findOrCreateReceipt(venueId: string, receiptAccessKey?: string, p
       where: { accessKey: receiptAccessKey },
       include: {
         payment: {
-          select: { venueId: true },
+          select: { venueId: true, status: true },
         },
       },
     })
@@ -34,16 +35,17 @@ async function findOrCreateReceipt(venueId: string, receiptAccessKey?: string, p
     if (!receipt || receipt.payment?.venueId !== venueId) {
       return null
     }
+    if (receipt.payment.status === 'FAILED') throw new BadRequestError('Este pago no se completó, así que no tiene ticket.')
 
     return receipt
   }
 
   if (paymentId) {
     // Look for existing receipt: el canónico del cobro (r4 R4-A1), el mismo que el TPV y el dashboard.
-    const existing = await reciboCanonicoDelPago(prisma, paymentId, { where: { payment: { venueId } } })
+    const existing = await reciboCanonicoDelPago(prisma, paymentId, { where: { payment: { venueId, status: { not: 'FAILED' } } } })
     if (existing) return existing
 
-    // Generate receipt on-the-fly
+    // Generate receipt on-the-fly (niega el de un pago que falló, hz:2949dded:D4)
     return receiptService.generateAndStoreReceipt(venueId, paymentId)
   }
 
@@ -89,7 +91,7 @@ export async function sendReceiptEmail(req: Request, res: Response, next: NextFu
     })
 
     // Send email using existing service
-    await receiptService.sendReceiptByEmail(receipt.id)
+    await receiptService.sendReceiptByEmail(receipt.id, email)
 
     logger.info(`Receipt email sent via mobile`, {
       receiptId: receipt.id,

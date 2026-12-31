@@ -6,15 +6,19 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 jest.mock('@/services/whatsapp.service', () => ({ __esModule: true, sendReceiptWhatsApp: jest.fn().mockResolvedValue(undefined) }))
-jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ __esModule: true, generateAndStoreReceipt: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({
+  __esModule: true,
+  generateAndStoreReceipt: jest.fn(),
+  sendReceiptByEmail: jest.fn(),
+}))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 
-import { sendReceiptWhatsapp } from '@/controllers/mobile/receipt.mobile.controller'
+import { sendReceiptEmail, sendReceiptWhatsapp } from '@/controllers/mobile/receipt.mobile.controller'
 import { sendPaymentReceiptWhatsApp } from '@/controllers/tpv/payment.tpv.controller'
-import { generateAndStoreReceipt } from '@/services/dashboard/receipt.dashboard.service'
+import { generateAndStoreReceipt, sendReceiptByEmail } from '@/services/dashboard/receipt.dashboard.service'
 import { sendReceiptWhatsApp } from '@/services/whatsapp.service'
 import prisma from '@/utils/prismaClient'
 
@@ -91,5 +95,30 @@ describe('WhatsApp del recibo (terminal)', () => {
   })
   it('control — snapshot sin cobro: el respaldo de siempre ($0.00)', async () => {
     expect(await porTpv({ venue: { name: 'Testarudo' } })).toBe('$0.00')
+  })
+})
+
+/** hz:2949dded:D4: el recibo ya existía cuando el pago pasó a fallido; mandarlo diría «Total pagado» de un dinero que no se movió. */
+describe('Ticket de un pago que falló (POS móvil)', () => {
+  const recibo = { id: 'r1', accessKey: 'k1', dataSnapshot: primerCobroDeCuatro }
+  it.each([
+    ['correo', sendReceiptEmail, { email: 'cliente@example.test' }],
+    ['WhatsApp', sendReceiptWhatsapp, { phone: '5512345678' }],
+  ])('🔴 %s: no sale, ni por la llave del recibo ni por el pago', async (_, enviar, destino) => {
+    const sinTicket = new Error('Este pago no se completó, así que no tiene ticket.')
+    ;(generateAndStoreReceipt as jest.Mock).mockRejectedValue(sinTicket)
+    prismaMock.digitalReceipt.findUnique.mockResolvedValue({ ...recibo, payment: { venueId: 'v1', status: 'FAILED' } })
+    // Como la base: con el filtro no aparece el de un pago fallido.
+    prismaMock.digitalReceipt.findFirst.mockImplementation(async ({ where }: any) =>
+      where.payment?.status?.not === 'FAILED' ? null : { ...recibo, payment: { venueId: 'v1' } },
+    )
+    for (const cual of [{ receiptAccessKey: 'k1' }, { paymentId: 'pay_1' }]) {
+      const next = jest.fn()
+      await enviar({ params: { venueId: 'v1' }, body: { ...cual, ...destino } } as any, res(), next)
+      expect(next.mock.calls[0][0].message).toBe(sinTicket.message)
+    }
+    expect(sendReceiptWhatsApp).not.toHaveBeenCalled()
+    expect(sendReceiptByEmail).not.toHaveBeenCalled()
+    expect(prismaMock.digitalReceipt.update).not.toHaveBeenCalled()
   })
 })

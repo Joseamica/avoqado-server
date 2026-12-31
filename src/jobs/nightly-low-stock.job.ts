@@ -30,6 +30,7 @@ import { zonaDelCalculo } from '../utils/sanitizeTimezone'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { ConflictError } from '../errors/AppError'
+import { costosSePuedenOcultar, PERMISO_VER_COSTOS } from '../lib/costosOcultos'
 
 async function purchaseNoticeCandidates(venueId: string, organizationId: string) {
   const candidates: { id: string; email: string }[] = []
@@ -77,11 +78,20 @@ async function canReceivePurchaseNotice(venueId: string, staffId: string) {
   )
 }
 
+/** El total de una compra es un costo (hz:e255fb63:D1): sin la casilla el correo lleva folio y cantidades, sin importe. */
+const veLosCostos = (venueId: string, staffId: string) =>
+  !costosSePuedenOcultar() || staffHasPermissionInVenue({ venueId, staffId, permission: PERMISO_VER_COSTOS })
+
 function pendingPurchasePath(purchaseUrl: string, count: number, id?: string | null) {
   return count === 1 && id ? `${purchaseUrl}/${id}` : `${purchaseUrl}?pendientes=1`
 }
 
-async function readPendingOrdersForEmail(where: Prisma.PurchaseOrderWhereInput, purchaseUrl: string, startOfToday: Date) {
+async function readPendingOrdersForEmail(
+  where: Prisma.PurchaseOrderWhereInput,
+  purchaseUrl: string,
+  startOfToday: Date,
+  conCostos: boolean,
+) {
   // Count, folios and line details must describe the same snapshot.
   const [count, rows] = await prisma.$transaction(
     [
@@ -113,7 +123,7 @@ async function readPendingOrdersForEmail(where: Prisma.PurchaseOrderWhereInput, 
     orders: rows.map(order => ({
       url: `${FRONTEND_URL}${purchaseUrl}/${order.id}`,
       orderNumber: order.orderNumber,
-      total: order.total.toFixed(2),
+      total: conCostos ? order.total.toFixed(2) : null,
       overdue: order.orderDate < startOfToday,
       items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
       moreItems: order._count.items - order.items.length,
@@ -356,7 +366,7 @@ export class NightlyLowStockJob {
               if (!recipient.email || !(await acceptsChannel(venue.id, recipient.id, NotificationChannel.EMAIL))) continue
               const pending =
                 hasPending && (await canReceivePurchaseNotice(venue.id, recipient.id))
-                  ? await readPendingOrdersForEmail(where, purchaseUrl, startOfToday)
+                  ? await readPendingOrdersForEmail(where, purchaseUrl, startOfToday, await veLosCostos(venue.id, recipient.id))
                   : undefined
               const items = digestStaff.has(recipient.id) ? emailItems : []
               if (!pending && items.length === 0) continue

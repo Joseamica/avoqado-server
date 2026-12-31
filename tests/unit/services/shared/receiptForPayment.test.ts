@@ -73,6 +73,13 @@ describe('getReceiptForPayment — la liga del recibo para reimprimir', () => {
     expect(resultado.autofacturaAvailable).toBe(true)
   })
 
+  it('🔴 hz:2949dded:D4: un pago que falló no da liga: su recibo diría «Total pagado»', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue({ id: PAYMENT_ID, orderId: ORDER_ID, status: 'FAILED' } as never)
+
+    await expect(getReceiptForPayment(VENUE_ID, PAYMENT_ID)).rejects.toThrow('Este pago no se completó, así que no tiene ticket.')
+    expect(mockGenerateDigitalReceipt).not.toHaveBeenCalled()
+  })
+
   it('🔴 el pago de OTRO negocio no existe para este venue', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(null as never)
 

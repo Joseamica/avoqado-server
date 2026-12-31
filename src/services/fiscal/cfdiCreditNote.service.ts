@@ -2424,8 +2424,9 @@ function desgloseDe(parcial: NotaPorTratamiento['entradaParcial']) {
 /**
  * C2 T7 (G6): ¿la facturación está apagada? Sólo para avisar en la vista previa; la nota manual nunca se bloquea por esto (corrige un
  * documento que ya existe ante el SAT). C2 · OF-2 (M3): manda la configuración del COMERCIO del cobro original (el founder decide por RFC
- * Y por comercio); sin comercio en el cobro (efectivo, transferencia), el criterio de siempre: ningún comercio del emisor la tiene
- * encendida. Acotada: un cobro, una configuración, o hasta 50 del emisor.
+ * Y por comercio); sin comercio en el cobro (efectivo, transferencia), o con uno que nadie ha agregado aquí en Facturación (hz:0e700fcf:D1),
+ * la del negocio: con un RFC nunca está apagada; con varios, el criterio de siempre (ningún comercio del emisor la tiene encendida).
+ * Acotada: un cobro, una configuración, o hasta 50 del emisor.
  */
 async function facturacionApagada(fiscalEmisorId: string, venueId: string, processorData: unknown): Promise<boolean> {
   const originalPaymentId = (processorData as { originalPaymentId?: unknown } | null | undefined)?.originalPaymentId
@@ -2438,11 +2439,15 @@ async function facturacionApagada(fiscalEmisorId: string, venueId: string, proce
       : null
   if (cobro?.merchantAccountId || cobro?.ecommerceMerchantId) {
     const suya = await prisma.merchantFiscalConfig.findUnique({
-      where: cobro.merchantAccountId ? { merchantAccountId: cobro.merchantAccountId } : { ecommerceMerchantId: cobro.ecommerceMerchantId! },
+      where: cobro.merchantAccountId
+        ? { venueId_merchantAccountId: { venueId, merchantAccountId: cobro.merchantAccountId } }
+        : { venueId_ecommerceMerchantId: { venueId, ecommerceMerchantId: cobro.ecommerceMerchantId! } },
       select: { facturacionEnabled: true },
     })
-    return !suya?.facturacionEnabled
+    if (suya) return !suya.facturacionEnabled
   }
+  // Con UN RFC, el RFC basta (D11 opción A): lo que se le apague a un comercio es sólo de ese comercio (hz:9d7aece9:D2).
+  if ((await prisma.fiscalEmisor.count({ where: { venueId } })) === 1) return false
   const configs = await prisma.merchantFiscalConfig.findMany({
     where: { fiscalEmisorId },
     select: { facturacionEnabled: true },

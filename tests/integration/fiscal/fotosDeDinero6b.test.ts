@@ -363,7 +363,7 @@ async function sembrar() {
   await prisma.paymentProvider.create({ data: { id: m.key, code: m.key, name: m.key, type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] } })
   await prisma.merchantAccount.create({ data: { id: m.key, providerId: m.key, externalMerchantId: m.key, credentialsEncrypted: {} } })
   await prisma.merchantFiscalConfig.create({
-    data: { merchantAccountId: m.key, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
+    data: { venueId, merchantAccountId: m.key, fiscalEmisorId, facturacionEnabled: true, autofacturaEnabled: true, includeInGlobal: true },
   })
 
   // 2 · lealtad: programa activo y un cliente con puntos.

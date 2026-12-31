@@ -70,6 +70,7 @@ import {
 import { cubiertasDeLaPeticion } from '@/services/shared/repartirDevolucion'
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
+import { utcTs } from '@/utils/sqlDates'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
 import {
   sqlPaymentIsNotReservationPrepayment,
@@ -734,6 +735,12 @@ const STATUS_MAP: Record<string, TransactionStatus> = {
   processing: TransactionStatus.PROCESSING,
 }
 
+/** Los cobros que suma `summary.completed`. `type` puede ser NULL en uno viejo y un `not` a secas lo escondía (hz:2949dded:D5). */
+const COBRO_COMPLETADO = {
+  status: TransactionStatus.COMPLETED,
+  OR: [{ type: null }, { type: { not: PaymentType.REFUND } }],
+} satisfies Prisma.PaymentWhereInput
+
 function statusWhere(status?: string) {
   if (!status || status === 'all') return {}
   // Two refund representations coexist in production:
@@ -744,7 +751,7 @@ function statusWhere(status?: string) {
     return { OR: [{ type: PaymentType.REFUND, status: TransactionStatus.COMPLETED }, { status: TransactionStatus.REFUNDED }] }
   }
   // A current refund is technically COMPLETED, but callers asking for completed payments mean sales.
-  if (status === 'completed') return { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND } }
+  if (status === 'completed') return COBRO_COMPLETADO
   return { status: STATUS_MAP[status] }
 }
 const METHOD_MAP: Record<string, PaymentMethod> = {
@@ -830,7 +837,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'payments_by_device',
-    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
+    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A failed payment or refund is included in `count` but adds no money. A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
     {
       venueId: z.string().describe('Venue whose payments to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -855,8 +862,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                     WHEN p."status"::text IN ('PENDING', 'PROCESSING') THEN 'pending'
                     ELSE 'other' END AS "tab",
                COUNT(*)::int AS "count",
-               COALESCE(SUM(p."amount"), 0) AS "amount",
-               COALESCE(SUM(p."tipAmount"), 0) AS "tips"
+               -- Lo que falló se cuenta, pero no suma ni resta: no se completó (hz:2949dded:D4; igual en paymentCardsForTab del DASHBOARD).
+               COALESCE(SUM(p."amount") FILTER (WHERE p."status"::text <> 'FAILED'), 0) AS "amount",
+               COALESCE(SUM(p."tipAmount") FILTER (WHERE p."status"::text <> 'FAILED'), 0) AS "tips"
         FROM "Payment" p
         LEFT JOIN "Terminal" t ON t."venueId" = p."venueId" AND t."deviceUid" = p."createdByDeviceUid"
         WHERE ${paymentsSqlScope(venueId, { startDate: start.toISOString(), endDate: end.toISOString() })}
@@ -893,7 +901,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         const f = porAparato.get(r.deviceId) ?? vacia()
         const amount = Number(r.amount) || 0
         const tips = Number(r.tips) || 0
-        f.all = sumar(f.all, r.count, amount, tips) // «Todos» lo cuenta todo, como la pestaña (FAILED incluido)
+        f.all = sumar(f.all, r.count, amount, tips) // «Todos» lo cuenta todo, como la pestaña (lo FAILED, sin importe)
         if (r.tab !== 'other') f[r.tab as keyof PorPestana] = sumar(f[r.tab as keyof PorPestana], r.count, amount, tips)
         porAparato.set(r.deviceId, f)
       }
@@ -955,6 +963,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta) y su reverso no movieron dinero ese día:
       // fuera del resumen, dentro de la lista (marcados). En `AND`: `statusWhere` ya puede traer un `OR`.
       const whereDinero = { ...where, AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] }
+      // Fuera del `count({…})` y con su tipo: escrito adentro, TypeScript 5.8 (el del build) no lo acepta aunque el 7 sí.
+      const cobrosEnEspera: Prisma.PaymentWhereInput = {
+        AND: [whereDinero, COBRO_COMPLETADO, { processorData: { path: ['costPending'], equals: true } }],
+      }
 
       const [groups, payments, costPendingCount, cargasDeTarjetas] = await Promise.all([
         prisma.payment.groupBy({
@@ -998,16 +1010,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           take: limit ?? 25,
         }),
         // Codex R1 (P2): un Payment nacido del webhook lleva el costo PENDIENTE (S2). Su comisión 0 / neto bruto son
-        // PROVISIONALES y así se dice: se cuentan aparte para no publicarlos como definitivos.
+        // PROVISIONALES y así se dice: se cuentan aparte para no publicarlos como definitivos. Los mismos cobros que `completed` y el MISMO
+        // filtro del listado (AND, no un spread: con `status=failed` el resumen no trae cobros completados y éste tampoco).
         prisma.payment.count({
-          where: { ...where, status: TransactionStatus.COMPLETED, processorData: { path: ['costPending'], equals: true } },
+          where: cobrosEnEspera,
         }),
-        // Lo que hay de venta de tarjetas de regalo en `completed.gross`: los mismos cobros que ese renglón (COMPLETED, no reembolsos) y el
-        // MISMO filtro del listado (AND, no un spread: con `status=failed` el resumen no trae cobros completados y ésta tampoco).
+        // Lo que hay de venta de tarjetas de regalo en `completed.gross`: igual, los mismos cobros que ese renglón.
         prisma.payment.aggregate({
-          where: {
-            AND: [whereDinero, { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND }, order: WHERE_ORDEN_DE_TARJETAS }],
-          },
+          where: { AND: [whereDinero, COBRO_COMPLETADO, { order: WHERE_ORDEN_DE_TARJETAS }] },
           _sum: { amount: true },
           _count: { _all: true },
         }),
@@ -1172,35 +1182,48 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       }
 
-      const rows = await prisma.payment.findMany({
-        where,
-        select: {
-          id: true,
-          amount: true,
-          tipAmount: true,
-          status: true,
-          method: true,
-          createdAt: true,
-          processorData: true,
-          processedBy: { select: { firstName: true, lastName: true } },
-          order: {
-            select: {
-              orderNumber: true,
-              // Needed by summarizeRefunds below to report the SALE's refund state.
-              // 🔴 Sólo los COMPLETED: un cobro o un reembolso PENDING/FAILED no movió dinero,
-              // y contarlo desplaza el estado (diría PARTIAL una venta ya devuelta por completo).
-              // Mismo filtro y mismos campos que order.mobile.service.ts — si divergen, el MCP
-              // y la app reportan estados distintos para la misma venta.
-              payments: {
-                where: { status: TransactionStatus.COMPLETED },
-                select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+      const [rows, porMotivo] = await Promise.all([
+        prisma.payment.findMany({
+          where,
+          select: {
+            id: true,
+            amount: true,
+            tipAmount: true,
+            status: true,
+            method: true,
+            createdAt: true,
+            processorData: true,
+            processedBy: { select: { firstName: true, lastName: true } },
+            order: {
+              select: {
+                orderNumber: true,
+                // Needed by summarizeRefunds below to report the SALE's refund state.
+                // 🔴 Sólo los COMPLETED: un cobro o un reembolso PENDING/FAILED no movió dinero,
+                // y contarlo desplaza el estado (diría PARTIAL una venta ya devuelta por completo).
+                // Mismo filtro y mismos campos que order.mobile.service.ts — si divergen, el MCP
+                // y la app reportan estados distintos para la misma venta.
+                payments: {
+                  where: { status: TransactionStatus.COMPLETED },
+                  select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+                },
               },
             },
           },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: limit ?? 25,
-      })
+          orderBy: { createdAt: 'desc' },
+          take: limit ?? 25,
+        }),
+        // El resumen es de TODO el periodo, no de los renglones listados: con 40 reembolsos y 25 en la lista, el asistente contestaba la
+        // suma de 25 como si fuera lo devuelto (hz:2949dded:D5). Mismo filtro que `where`; en SQL porque Prisma no agrupa por un campo JSON.
+        prisma.$queryRaw<Array<{ reason: string; count: number; amount: unknown }>>`
+          SELECT CASE WHEN jsonb_typeof(p."processorData"->'refundReason') = 'string' THEN p."processorData"->>'refundReason' ELSE 'UNKNOWN' END AS "reason",
+                 COUNT(*)::int AS "count",
+                 SUM(ABS(p."amount") + ABS(COALESCE(p."tipAmount", 0))) AS "amount"
+          FROM "Payment" p
+          WHERE p."venueId" = ${venueId} AND p."type" = 'REFUND' AND p."status" = 'COMPLETED'
+            AND p."createdAt" >= ${utcTs(start)} AND p."createdAt" <= ${utcTs(end)}
+            AND ${sqlPaymentIsNotReservationPrepayment('p')}
+          GROUP BY 1 ORDER BY 3 DESC`,
+      ])
 
       const refunds = rows.map(r => {
         const pd = (r.processorData as Record<string, unknown> | null) || {}
@@ -1228,21 +1251,25 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         }
       })
 
-      const byReason: Record<string, { count: number; amount: number }> = {}
-      let totalRefunded = 0
-      for (const r of refunds) {
-        totalRefunded += r.totalAmount
-        const key = r.reason ?? 'UNKNOWN'
-        byReason[key] = byReason[key] || { count: 0, amount: 0 }
-        byReason[key].count += 1
-        byReason[key].amount = round2(byReason[key].amount + r.totalAmount)
-      }
+      const byReason = Object.fromEntries(porMotivo.map(m => [m.reason, { count: m.count, amount: round2(Number(m.amount)) }]))
+      const total = porMotivo.reduce((n, m) => n + m.count, 0)
+      const totalRefunded = round2(porMotivo.reduce((suma, m) => suma + Number(m.amount), 0))
 
       return text({
         venueId,
         window: { start: start.toISOString(), end: end.toISOString() },
         timezone: tz,
-        summary: { count: refunds.length, totalRefunded: round2(totalRefunded), byReason },
+        summary: {
+          count: total,
+          totalRefunded,
+          byReason,
+          // La descripción certificada no lo dice: la nota explica por qué `count` (los renglones) es menor que `summary.count`.
+          ...(total > refunds.length
+            ? {
+                note: `La lista trae los ${refunds.length} más recientes de ${total} reembolsos; summary ya cuenta los ${total}. Para ver los demás, pide un rango de fechas más corto${refunds.length < 100 ? ' o un limit mayor (hasta 100)' : ''}.`,
+              }
+            : {}),
+        },
         count: refunds.length,
         refunds,
       })

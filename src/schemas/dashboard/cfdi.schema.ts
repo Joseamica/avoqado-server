@@ -161,7 +161,8 @@ const upsertEmisorBodyShape = z.object({
   invoiceCashSales: z.boolean().optional(),
   // Opt-in (ajuste del founder, 7-oct): incluir en la factura global las ventas cobradas fuera de la terminal. Default false.
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
-  // hz:b0c28cec:D3: autofactura con el QR del ticket de un RFC sin comercios (sólo forma; la regla vive en el cargador).
+  // hz:9d7aece9:D2: el interruptor del negocio para el QR del ticket. `autofacturaSinComercio` = su nombre en los paneles anteriores.
+  autofacturaDelNegocio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   // Opt-in: que el efectivo cuente en los libros fiscales (IVA/ISR/pólizas). Default false.
   includeCashInAccounting: z.boolean().optional(),
@@ -183,11 +184,14 @@ export const upsertEmisorSchema = z.object({
 // Zod is shape-only per critical-warnings rule.
 
 const upsertMerchantConfigBodyShape = z.object({
+  // hz:9d7aece9:D2: la fila que se edita; sin él, es un alta o un panel anterior.
+  configId: z.string().min(1, 'La configuración del comercio no es válida').optional(),
   merchantAccountId: z.string().min(1, 'El ID de la cuenta de comercio no puede estar vacío').optional(),
   ecommerceMerchantId: z.string().min(1, 'El ID del comercio e-commerce no puede estar vacío').optional(),
   fiscalEmisorId: z.string({ required_error: 'El emisor fiscal es requerido' }).min(1, 'El emisor fiscal es requerido'),
   facturacionEnabled: z.boolean({ required_error: 'El campo facturacionEnabled es requerido' }),
-  autofacturaEnabled: z.boolean({ required_error: 'El campo autofacturaEnabled es requerido' }),
+  // hz:0e700fcf:D1: opcional. Sin él es un ALTA: nace como la tenían las ventas de ese comercio, y si ya estaba agregado no lo pisa.
+  autofacturaEnabled: z.boolean().optional(),
   includeInGlobal: z.boolean({ required_error: 'El campo includeInGlobal es requerido' }),
   // Opt-out: excluir este merchant de los libros fiscales. Default true en el servicio.
   includeInAccounting: z.boolean().optional(),

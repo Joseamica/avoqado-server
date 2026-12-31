@@ -14,7 +14,10 @@ jest.mock('@/services/terminal-payment.service', () => ({
   },
 }))
 // A2 del cierre (r1): la regla de la terminal para ventas de tarjetas de regalo; aquí se decide por prueba.
-jest.mock('@/services/giftCards/giftCardCancel.service', () => ({ exigirCancelacionParaDevolverEnTerminal: jest.fn() }))
+jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
+  exigirCancelacionParaDevolverEnTerminal: jest.fn(),
+  sobresDeLaCuenta: jest.fn(async () => ['gc-1']),
+}))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn(async () => null) }))
 
 const NOW = new Date('2026-08-30T12:00:00.000Z')
@@ -311,6 +314,7 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
           customerDisplayInvertible: true,
           displayModeProtocolVersion: true,
           capabilitiesObservedAt: true,
+          brand: true,
         },
       }),
     )
@@ -433,6 +437,51 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
     })
     expect(parseBody(response)).toMatchObject({ ok: true, status: 'opened', requestId: 'refund-request-1' })
   })
+
+  // hz:15ec4b14:D7: «devuélvele $50» abría la terminal con el cobro completo.
+  describe('con un importe', () => {
+    const pedir = (extra: Record<string, unknown> = {}) =>
+      captureRefundHandler()({ venueId: 'venue-1', paymentId: 'payment-1', terminalId: 'device-row-1', amount: 50, ...extra }).then(
+        parseBody,
+      )
+
+    it('la vista previa dice ese importe y al confirmar viaja en centavos', async () => {
+      expect((await pedir()).message).toContain('de $50.00.')
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500, openedAmountCents: 5000 })
+      expect((await pedir({ confirm: true })).message).toContain('la devolución, de $50.00.')
+      expect(requestRefundOnTerminal).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000 }))
+    })
+
+    it('🔴 si la terminal es de una versión vieja y no confirmó el importe, lo dice y no afirma que abrió', async () => {
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 13500 })
+      const { message } = await pedir({ confirm: true })
+      expect(message).toContain('no confirmó los $50.00')
+      expect(message).toContain('encender «Reembolso parcial»')
+      expect(message).not.toContain('ya tiene abierta')
+      // Si justo es todo lo que queda, no hay nada que escribir: la vieja lo abre así, o no abrió nada.
+      requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'r', maxRefundableCents: 5000 })
+      const completo = (await pedir({ confirm: true })).message
+      expect(completo).toContain('Si ahí se ve el cobro y el reembolso dice ese importe, se puede confirmar.')
+      expect(completo).not.toMatch(/ya tiene abierta|Reembolso parcial/)
+    })
+
+    it('🔴 si la terminal no contestó, dice con qué importe se puede confirmar: una vieja pudo abrir con todo', async () => {
+      requestRefundOnTerminal.mockResolvedValue({ status: 'timeout', requestId: 'r', errorMessage: 'La terminal no respondió.' })
+      expect((await pedir({ confirm: true })).message).toContain('Si ahí está abierta, que la confirmen sólo si dice $50.00.')
+      expect((await pedir({ amount: undefined, confirm: true })).message).not.toContain('sólo si dice')
+    })
+
+    it.each([
+      ['más de lo que queda', { amount: 200 }, 'PAX', 'le quedan $135.00'],
+      ['una parte en una terminal que sólo devuelve completo', {}, 'NEXGO', 'sólo reembolsa el cobro completo'],
+    ])('🔴 %s: ni la vista previa lo promete', async (_caso, extra, brand, dice) => {
+      prismaMock.terminal.findFirst.mockResolvedValue({ ...targetDevice(TerminalType.TPV_ANDROID), brand })
+      const r = await pedir({ ...extra, confirm: true })
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain(dice)
+      expect(requestRefundOnTerminal).not.toHaveBeenCalled()
+    })
+  })
 })
 
 /**
@@ -544,6 +593,19 @@ describe('🔴 A2 del cierre (r1): refund_card_on_terminal y las ventas de tarje
     expect(regla).toHaveBeenCalledWith('venue-1', 'order-gc')
     expect(body).toEqual({ ok: false, code: 'GIFT_CARD_CANCEL_NOT_STARTED', error: SIN_INICIAR.message })
     expect(requestRefundOnTerminal).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con la cancelación en curso sólo se devuelve completo: una parte se rechaza desde la vista previa', async () => {
+    regla.mockResolvedValue('IN_PROGRESS')
+    prismaMock.giftCard.aggregate.mockResolvedValue({ _count: 1, _sum: { balance: 500 } })
+    const pedir = (extra: object) =>
+      captureRefundHandler()({ venueId: 'venue-1', paymentId: 'payment-1', terminalId: 'device-row-1', ...extra }).then(parseBody)
+    expect(await pedir({ amount: 50 })).toEqual({
+      ok: false,
+      code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
+      error: 'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.',
+    })
+    expect(await pedir({})).toMatchObject({ ok: false, requiresConfirmation: true })
   })
 
   it('con la cancelación iniciada la vista previa sigue como siempre', async () => {

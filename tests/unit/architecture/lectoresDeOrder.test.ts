@@ -80,6 +80,7 @@ const LECTORES: Inventario = {
   'services/dashboard/commission/idsDelNegocio.ts': 'NO-APLICA: comprueba ids del negocio',
   'services/dashboard/commission/sales-goal.service.ts': 'FINANCIERO: metas de venta',
   'services/dashboard/descuentosAplicados.service.ts': 'FINANCIERO: descuentos aplicados del periodo',
+  'services/dashboard/devueltoDeLoCobradoDeMas.ts': 'FINANCIERO: lo que una devolución regresó de más, por id de la cuenta',
   'services/dashboard/discount.dashboard.service.ts': 'FINANCIERO: usos y ahorro de un descuento',
   'services/dashboard/discountEngine.service.ts': 'FINANCIERO: usos de un descuento',
   'services/dashboard/exchange.dashboard.service.ts': 'FINANCIERO: cambios de producto',
@@ -149,6 +150,7 @@ const LECTORES: Inventario = {
   'services/mobile/kdsOutOfStock.mobile.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
   'services/mobile/order.mobile.service.ts': {
     listOrders: 'OPERATIVO: «Pedidos», con reimpresión; se le esconde a la caja que no la conoce y a las demás se les marca',
+    getOrder: 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
     cancelOrderInTransaction: 'NO-APLICA: una cuenta por id, para cancelarla',
   },
   'services/mobile/separarCuenta/juntarLoQueNoVio.ts': 'NO-APLICA: cuentas que salieron de una separación, por id',
@@ -166,6 +168,7 @@ const LECTORES: Inventario = {
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/dobleDevolucion.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',
+  'services/moneyCases/ventaCobradaDosVeces.ts': 'FINANCIERO: casos de dinero',
   'services/negocios/avisosDelPanel.ts': 'FINANCIERO: ¿llegó o se movió una cuenta desde el último cobro?; la pagada ya es venta',
   'services/negocios/productosDelPanel.ts':
     'FINANCIERO: lo más vendido de varias sucursales, con el importe de «Ventas por artículo», sólo de cuentas cobradas',
@@ -188,6 +191,7 @@ const LECTORES: Inventario = {
   'services/reservation/checkIn.service.ts': 'NO-APLICA: cuentas de una reserva',
   'services/reservation/conQueEntro.ts': 'NO-APLICA: la cuenta de una reserva, por id; sólo dice con qué pagó su clase',
   'services/reservation/cuantosSon.ts': 'NO-APLICA: cuántos hay sentados, en la cuenta original de la comida, por id',
+  'services/reservation/loYaPagadoDeLaReserva.ts': 'NO-APLICA: la cuenta de $0 de una reserva que su paquete ya pagó',
   'services/reservation/salonDeMesas.ts': 'NO-APLICA: cuentas con mesa',
   'services/shared/aplicacionDelDescuento.ts': 'FINANCIERO: usos de un descuento o cupón y su ahorro',
   'services/shared/cashDrawerPosting.ts': 'FINANCIERO: efectivo de la caja',
@@ -233,7 +237,6 @@ const A_MANO: Record<string, Decision> = {
     'OPERATIVO: la definición de «cuenta abierta»; listOpenOrdersBrief sólo la llama',
   'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta':
     'FINANCIERO: qué cuenta es venta o está «Sin cobrar»; mientras el banco confirma, ninguna de las dos',
-  'services/mobile/order.mobile.service.ts#getOrder': 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
   'services/tpv/order.tpv.service.ts#getOrder': 'OPERATIVO: el detalle de la terminal, con reimpresión',
   'services/mobile/transaction.mobile.service.ts#getTransactions':
     'FINANCIERO: Ventas del POS; el cobro cuenta desde que se pagó y aquí no se reimprimen comandas',

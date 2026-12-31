@@ -10,7 +10,7 @@ import { z } from 'zod'
 import logger from '../../config/logger'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { readDeviceIdentityFromRequest } from '../../middlewares/registerDevice.middleware'
-import { firmaParaLaCaja, registrarChecadaDelPos } from '../../services/mobile/checadorDelPos.service'
+import { firmaParaLaCaja, registrarChecadaDelPos, registrarChecadasDelPos } from '../../services/mobile/checadorDelPos.service'
 import * as timeEntryService from '../../services/mobile/time-entry.mobile.service'
 import { esCuid, huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
@@ -64,6 +64,18 @@ export const registrar = async (req: Request, res: Response, next: NextFunction)
   try {
     const checada = await registrarChecadaDelPos(req.params.venueId, req.body)
     res.status(checada.repetida ? 200 : 201).json({ success: true, ...checada })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Lo que la caja tiene por subir de una persona, junto (hz:47a60776:D7): qué pasó con cada checada y, en la última, cómo quedó ella.
+ * @route POST /api/v1/mobile/venues/:venueId/time-clock/registrar-juntas
+ */
+export const registrarJuntas = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, checadas: await registrarChecadasDelPos(req.params.venueId, req.body.checadas) })
   } catch (error) {
     next(error)
   }

@@ -1274,14 +1274,16 @@ async function seedFiscalEmisor(bp: VenueBlueprint, venueId: string, ecommerceMe
       providerKeyEnc,
       csdStatus: 'ACTIVE',
       defaultUsoCfdi: 'G03',
+      autofacturaSinComercio: true, // el QR de lo cobrado sin terminal: ya no lo hereda de su comercio (hz:9d7aece9:D2)
     },
   })
 
   // Fiscally enable the EcommerceMerchant (the payment-link channel) so the
   // order's payment resolves facturacionEnabled=true. Cascades with the merchant
-  // (the venue is brand new every night), so create fresh. Unique on ecommerceMerchantId.
+  // (the venue is brand new every night), so create fresh. Unique per venue.
   await prisma.merchantFiscalConfig.create({
     data: {
+      venueId: emisor.venueId,
       ecommerceMerchantId,
       fiscalEmisorId: emisor.id,
       facturacionEnabled: true,
