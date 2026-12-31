@@ -1,8 +1,6 @@
 import { randomUUID } from 'crypto'
-import { Prisma, type Order, type PaymentMethod } from '@prisma/client'
-import { processWebhook } from '@/services/b4bit/b4bit.service'
+import { Prisma, type Order } from '@prisma/client'
 import { settleCustomerBalance } from '@/services/dashboard/customer.dashboard.service'
-import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import {
   cancelarCuentaSinCobrar,
   deleteOrder,
@@ -17,7 +15,6 @@ import {
   applyOrderDiscount,
   cancelOrder,
   mergeOrders,
-  payCashOrder,
   payGiftCardBalanceOnOrder,
   removeOrderDiscount,
   returnGiftBalanceAndCancelOrder,
@@ -45,11 +42,11 @@ import {
   updateGuestInfo,
   voidItems,
 } from '@/services/tpv/order.tpv.service'
-import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { assignOrderWaiter, moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import prisma from '@/utils/prismaClient'
+import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
 import { alta, cuentaDeEncargo, escenarioDeEncargos } from '../../__helpers__/encargos'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -391,15 +388,10 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
   })
 
   /** Dinero que ya entró: rechazarlo lo dejaría sin registrar. Cada uno cobra los $60 que faltan de una cuenta de $100. */
-  describe.each<[nombre: string, metodo: PaymentMethod, cobra: (orderId: string) => Promise<unknown>]>([
-    ['el pago manual del panel', 'BANK_TRANSFER', orderId => createManualPayment(v, staffId, pagoDelPanel(orderId))],
-    ['la tarjeta que cobró la terminal', 'CREDIT_CARD', orderId => recordOrderPayment(v, orderId, deLaTerminal(), staffId)],
-    ['el efectivo del POS', 'CASH', orderId => payCashOrder(v, orderId, { amount: 6000, staffId, idempotencyKey: randomUUID() })],
-    ['el aviso de un pago en cripto', 'CRYPTOCURRENCY', orderId => cripto(orderId)],
-  ])('NO se frena: %s', (_nombre, method, cobra) => {
+  describe.each(COBROS_DE_60)('NO se frena: %s', (_nombre, method, cobra) => {
     it('la cuenta del encargo queda pagada', async () => {
       const { id, workOrderId } = await enCurso()
-      await cobra(id)
+      await cobra({ venueId: v, staffId, orderId: id })
       const cuenta = await prisma.order.findUniqueOrThrow({ where: { id }, include: { payments: { orderBy: { createdAt: 'asc' } } } })
       expect(cuenta).toMatchObject({ workOrderId, paymentStatus: 'PAID', status: 'COMPLETED' })
       expect(cuenta.payments.map(p => [p.method, p.status, Number(p.amount)])).toEqual([
@@ -409,32 +401,6 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
     })
   })
 
-  const pagoDelPanel = (orderId: string) => ({
-    orderId,
-    amount: '60',
-    tipAmount: '0',
-    taxAmount: '0',
-    discountAmount: '0',
-    method: 'BANK_TRANSFER' as const,
-    source: 'OTHER' as const,
-  })
-  const deLaTerminal = () =>
-    ({
-      venueId: v,
-      amount: 6000,
-      tip: 0,
-      status: 'COMPLETED',
-      method: 'CREDIT_CARD',
-      source: 'TPV',
-      splitType: 'FULLPAYMENT',
-      staffId,
-      authorizationNumber: '123456',
-      referenceNumber: randomUUID(),
-      idempotencyKey: randomUUID(),
-      paidProductsId: [],
-      currency: 'MXN',
-      isInternational: false,
-    }) as unknown as Parameters<typeof recordOrderPayment>[2]
   /** Con $60, y su código. */
   const tarjetaDeRegalo = async ({ venueId, organizationId }: { venueId: string; organizationId: string }) => {
     const codigo = generateGiftCardCode()
@@ -456,33 +422,5 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
       },
     })
     return codigo.display
-  }
-  const cripto = async (orderId: string) => {
-    const { id } = await prisma.payment.create({
-      data: {
-        venueId: v,
-        orderId,
-        amount: 60,
-        netAmount: 60,
-        feePercentage: 0,
-        feeAmount: 0,
-        method: 'CRYPTOCURRENCY',
-        status: 'PENDING',
-        source: 'TPV',
-        processor: 'B4BIT',
-        processedById: staffId,
-      },
-    })
-    return processWebhook({
-      identifier: randomUUID(),
-      reference: id,
-      fiat_amount: 60,
-      fiat_currency: 'MXN',
-      crypto_amount: '0.0010',
-      currency: 'BTC',
-      status: 'CO',
-      tx_hash: randomUUID(),
-      confirmations: 3,
-    })
   }
 })
