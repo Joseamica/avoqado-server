@@ -12469,6 +12469,16 @@
         "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/tpv/refund.tpv.service.ts": [
+      {
+        "pagina": "android/reembolsos/reembolsar-venta",
+        "sourceRef": "47370de614b7b633f72a993cbb69b37137c57c1b"
+      },
+      {
+        "pagina": "windows/reembolsos/reembolsar-venta",
+        "sourceRef": "47370de614b7b633f72a993cbb69b37137c57c1b"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/tpv/table.tpv.service.ts": [
       {
         "pagina": "android/mesas/mesa-pagada-que-sigue-abierta",
