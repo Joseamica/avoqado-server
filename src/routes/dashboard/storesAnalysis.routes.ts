@@ -1671,6 +1671,7 @@ router.put('/org-attendance-config', orgAttendanceWriteAccess, async (req: Reque
       trackPromoterLocation,
       promoterLocationStartHour,
       promoterLocationEndHour,
+      registrarComida,
     } = req.body
     const datos = {
       ...(expectedCheckInTime !== undefined && { expectedCheckInTime }),
@@ -1685,6 +1686,7 @@ router.put('/org-attendance-config', orgAttendanceWriteAccess, async (req: Reque
       ...(trackPromoterLocation !== undefined && { trackPromoterLocation: Boolean(trackPromoterLocation) }),
       ...(promoterLocationStartHour !== undefined && { promoterLocationStartHour: Number(promoterLocationStartHour) }),
       ...(promoterLocationEndHour !== undefined && { promoterLocationEndHour: Number(promoterLocationEndHour) }),
+      ...(registrarComida !== undefined && { registrarComida: Boolean(registrarComida) }),
     }
     const config = await organizationDashboardService.upsertOrgAttendanceConfig(orgId, datos, (req as any).authContext?.userId, venueId)
     res.json({ success: true, data: config })

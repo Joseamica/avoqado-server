@@ -385,6 +385,7 @@ const CAMPOS_DE_LA_CONFIG_DE_ASISTENCIA = [
   'trackPromoterLocation',
   'promoterLocationStartHour',
   'promoterLocationEndHour',
+  'registrarComida',
 ]
 
 /**
@@ -3635,6 +3636,7 @@ class OrganizationDashboardService {
       trackPromoterLocation?: boolean
       promoterLocationStartHour?: number
       promoterLocationEndHour?: number
+      registrarComida?: boolean
     },
     performedBy?: string,
     venueId?: string,

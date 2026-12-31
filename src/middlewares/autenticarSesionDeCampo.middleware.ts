@@ -33,6 +33,8 @@ const TIPO_POR_RUTA: Record<string, TipoDeEnvio> = {
   '/venues/:venueId/custodia/rechazar': 'CUSTODIA_RECHAZAR',
   '/venues/:venueId/checadas/entrada': 'ENTRADA',
   '/venues/:venueId/checadas/salida': 'SALIDA',
+  '/venues/:venueId/checadas/comida/inicio': 'COMIDA_INICIO',
+  '/venues/:venueId/checadas/comida/fin': 'COMIDA_FIN',
 }
 
 /**

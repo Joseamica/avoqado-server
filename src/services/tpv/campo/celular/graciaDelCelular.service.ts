@@ -591,12 +591,15 @@ function resumenDe(r: EnvioRetenidoDeCampo, zona: string): string {
     case 'VENTA':
       return `SIM ${c.serialNumber ?? '?'} · $${Number(c.precioVisto ?? 0).toFixed(2)}`
     case 'ENTRADA':
-    case 'SALIDA': {
+    case 'SALIDA':
+    case 'COMIDA_INICIO':
+    case 'COMIDA_FIN': {
+      const que = { ENTRADA: 'Entrada', SALIDA: 'Salida', COMIDA_INICIO: 'Inicio de comida', COMIDA_FIN: 'Fin de comida' }[r.tipo]
       const hora = c.ocurrioAt ? new Date(c.ocurrioAt) : r.createdAt
-      if (isNaN(hora.getTime())) return r.tipo === 'ENTRADA' ? 'Entrada' : 'Salida'
+      if (isNaN(hora.getTime())) return que
       const [hhmm, dia, mes] = formatInTimeZone(hora, zona, 'HH:mm|d|M').split('|')
       const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
-      return `${r.tipo === 'ENTRADA' ? 'Entrada' : 'Salida'} a las ${hhmm} del ${dia}-${MESES[Number(mes) - 1]}`
+      return `${que} a las ${hhmm} del ${dia}-${MESES[Number(mes) - 1]}`
     }
     case 'CUSTODIA_ACEPTAR':
       return `SIMs ${(Array.isArray(c.sims) ? c.sims : []).map((s: any) => s?.serialNumber).join(', ')}`
@@ -745,7 +748,7 @@ export async function revisarRetenido(p: {
   const ya = await efectoYaHecho(tipo, ctx, cuerpo, r.createdAt)
   const venta = tipo === 'EVIDENCIA' ? await ventaDeLaEvidencia(ctx, cuerpo) : null
   const entrada =
-    tipo === 'SALIDA' && mando
+    (tipo === 'SALIDA' || tipo === 'COMIDA_INICIO') && mando
       ? await prisma.timeEntry.findFirst({
           where: {
             staffId: r.staffId,
@@ -777,7 +780,7 @@ export async function revisarRetenido(p: {
         ? { code: 'CUERPO_INVALIDO', message: 'Lo que mandó el celular no es válido para esta acción.' }
         : tipo === 'EVIDENCIA' && !venta
           ? { code: 'VENTA_PENDIENTE', message: 'La venta de esta evidencia todavía no está completa.' }
-          : tipo === 'SALIDA' && !entrada
+          : (tipo === 'SALIDA' || tipo === 'COMIDA_INICIO') && !entrada
             ? { code: 'ENTRADA_NO_ENCONTRADA', message: 'No encontramos esa entrada.' }
             : (venta?.revision?.rechazo ?? null)
       if (rechazo) throw noSePudo({ rechazo })

@@ -24482,7 +24482,7 @@ model EnvioRetenidoDeCampo {
   celularId      String
   staffId        String
   venueId        String
-  /// VENTA | ENTRADA | SALIDA | CUSTODIA_ACEPTAR | CUSTODIA_RECHAZAR | EVIDENCIA
+  /// VENTA | ENTRADA | SALIDA | COMIDA_INICIO | COMIDA_FIN | CUSTODIA_ACEPTAR | CUSTODIA_RECHAZAR | EVIDENCIA
   tipo           String
   huella         String
   /// El cuerpo tal como llegó (texto exacto: su huella se calcula sobre él).

@@ -44,7 +44,16 @@ app.get('/venues/:venueId/x', autenticarSesionDeCampo, (req: Request, res: Respo
 // Las rutas del bloque 0 (R5-1): lo que contesta el controlador lo decide la prueba.
 let respuesta = { status: 201, body: { ok: true } as object }
 const campo = express.Router()
-for (const ruta of ['ventas', 'custodia/aceptar', 'custodia/rechazar', 'checadas/entrada', 'checadas/salida', 'evidencia']) {
+for (const ruta of [
+  'ventas',
+  'custodia/aceptar',
+  'custodia/rechazar',
+  'checadas/entrada',
+  'checadas/salida',
+  'checadas/comida/inicio',
+  'checadas/comida/fin',
+  'evidencia',
+]) {
   campo.post(`/venues/:venueId/${ruta}`, autenticarSesionDeCampo, (_req: Request, res: Response) =>
     res.status(respuesta.status).json(respuesta.body),
   )
@@ -201,6 +210,8 @@ describe('R5-1 · el que aplicó gana también por la ruta normal: al terminar e
     ['custodia/rechazar', 'CUSTODIA_RECHAZAR'],
     ['checadas/entrada', 'ENTRADA'],
     ['checadas/salida', 'SALIDA'],
+    ['checadas/comida/inicio', 'COMIDA_INICIO'],
+    ['checadas/comida/fin', 'COMIDA_FIN'],
   ])('POST %s en 2xx → reconciliar(celular, sucursal, %s, el texto EXACTO del cuerpo) DESPUÉS de contestar', async (ruta, tipo) => {
     const r = await mandar(ruta)
     expect(r.status).toBe(201)
