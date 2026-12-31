@@ -447,7 +447,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "505af570475739e700283c973e7a3f36288e78934ba4c149b6b4e5ffcdc622ae",
+      "sha256": "87bdb56999a29e242ff8c8f3c17428ae722b2a4f656d104703f84537b55e9eca",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -2904,7 +2904,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/anular-producto-enviado": {
-      "sha256": "aa305f2e2d9af861ef9b6fa1fec44455e49022dfdda8e2c6d2d5ed32d054119e",
+      "sha256": "b11726228c8797c07161ce7f25a8109dc9d34fee3f3744eaaa63d3d1c53d0c6b",
       "requiredPermissions": [
         "orders:void"
       ],
