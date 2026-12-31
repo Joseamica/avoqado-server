@@ -16,7 +16,7 @@ import * as productos from '@/services/negocios/productosDelPanel'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import prisma from '@/utils/prismaClient'
-import { cobrosLegacy, MINDFORM, puenteContesta, PUENTE_CAIDO } from '@tests/__helpers__/puenteQrLegacy'
+import { cobrosLegacy, MINDFORM, puenteConCobros } from '@tests/__helpers__/puenteQrLegacy'
 import { clienteQueCuenta } from '../exchanges/contarConsultas'
 
 jest.mock('@/services/legacy/legacyPool', () => require('@tests/__helpers__/puenteQrLegacy').moduloLegacyPool)
@@ -533,7 +533,7 @@ describe('el QR anterior', () => {
     await venta(vecina, '2025-06-13T09:00', 30)
     const noTermino = { ...qr('2025-06-13T09:40')[0], status: 'PENDING' }
 
-    puenteContesta([...qr('2025-06-13T09:15', '2025-06-13T09:45', '2025-06-13T13:00'), noTermino], qr('2025-06-06T13:30'))
+    puenteConCobros([...qr('2025-06-13T09:15', '2025-06-13T09:45', '2025-06-13T13:00', '2025-06-06T13:30'), noTermino])
     const panel = await armarPanel([conQr, vecina], HOY, T)
     expect(renglon(panel, conQr)).toMatchObject({
       state: 'open', // vendió, aunque no haya un solo cobro en esta base
@@ -543,27 +543,38 @@ describe('el QR anterior', () => {
     expect(barra(panel, '09')).toEqual({ key: '09', current: 230, compare: 0 })
     expect(barra(panel, '13')).toEqual({ key: '13', current: 100, compare: 100 })
     cuadra(panel)
+    // No dice a qué cuenta entró: va en «Otros», con su propina de $10 y sólo lo del periodo actual.
+    expect(panel.accounts).toMatchObject({ accounts: [], cash: 30, other: 330, total: 360 })
 
     // Por día, la madrugada es del día anterior.
-    puenteContesta(qr('2025-06-13T01:00', '2025-06-13T10:00'))
+    puenteConCobros(qr('2025-06-13T01:00', '2025-06-13T10:00'))
     const semana = await armarPanel([conQr], custom('2025-06-09', '2025-06-13'), T)
     expect(barra(semana, '2025-06-12').current).toBe(100)
     expect(barra(semana, '2025-06-13').current).toBe(100)
     cuadra(semana)
 
     // Sin movimientos y sin cobros en esta base tampoco se afirma que nunca ha vendido.
-    puenteContesta()
+    puenteConCobros([])
     const quieta = renglon(await armarPanel([conQr], HOY, T), conQr)
     expect(quieta).toMatchObject({ state: 'open', current: EN_CERO })
     expect(quieta).not.toHaveProperty('lastSaleAt')
 
     // El puente se cae al principio, a media lectura (lo leído es una suma corta) o en el periodo comparado.
-    for (const paginas of [[PUENTE_CAIDO], [cobrosLegacy(500), PUENTE_CAIDO], [qr('2025-06-13T09:15'), PUENTE_CAIDO]]) {
-      puenteContesta(...paginas)
+    const unaPagina = cobrosLegacy(500).map((c, i) => ({ ...c, createdAt: new Date(reloj('2025-06-13T09:15').getTime() - i * 1000) }))
+    const caidas: [typeof unaPagina, Parameters<typeof puenteConCobros>[1], object | null][] = [
+      [[], () => true, null],
+      [unaPagina, (_desde, primeraPagina) => !primeraPagina, null],
+      // Las cuentas no leen el periodo comparado: salen.
+      [qr('2025-06-13T09:15'), desde => desde < reloj('2025-06-13T00:00'), { cash: 30, other: 110, total: 140 }],
+    ]
+    for (const [cobros, cae, cuentas] of caidas) {
+      puenteConCobros(cobros, cae)
       const aMedias = await armarPanel([conQr, vecina], HOY, T)
       expect(renglon(aMedias, conQr)).toMatchObject({ current: null, compare: null })
       expect(aMedias.incomplete).toEqual([MINDFORM])
       expect(aMedias.totals[0].current!.netSales).toBe(30)
+      if (cuentas) expect(aMedias.accounts).toMatchObject(cuentas)
+      else expect(aMedias.accounts).toBeNull()
     }
   })
 })
