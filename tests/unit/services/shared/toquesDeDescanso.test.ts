@@ -47,9 +47,39 @@ describe('cuentaDelTurno: lo que se descuenta al cerrar', () => {
   ])('%s', (_, descansos, minutos) => {
     expect(cuentaDelTurno(descansos, ENTRADA, SALIDA)).toEqual({ breakMinutes: minutos, totalHours: Number((9 - minutos / 60).toFixed(2)) })
   })
+  // En minutos con decimales, 7.205 horas salían 7.20 o 7.21 según cómo se sumaran (Codex, código r16 #1).
+  it('las mismas horas dan lo mismo, se sumen como se sumen', () => {
+    const descansos = [b(m(120), m(133, 2)), b(m(300), m(334, 41))]
+    expect(cuentaDelTurno(descansos, ENTRADA, m(480, 1))).toEqual({ breakMinutes: 48, totalHours: 7.21 })
+    expect(cuentaDelTurno([b(m(0), m(20, 38)), b(m(60), m(77, 43)), b(m(120), m(139, 9))], ENTRADA, m(240)).breakMinutes).toBe(58)
+  })
   it('nunca negativas ni más de lo que cabe en la columna', () => {
     expect(cuentaDelTurno([], m(10), m(0))).toEqual({ breakMinutes: 0, totalHours: 0 })
     expect(cuentaDelTurno([], m(0), m(60 * 2000))).toEqual({ breakMinutes: 0, totalHours: 999.99 })
+  })
+})
+
+describe('después de que el gerente corrige, lo marcado antes sólo puede bajar', () => {
+  // El inicio que ya no cuenta empujaba el regreso que lo nombra, y el descanso de antes se quedaba con el siguiente (Codex, código r16 #2).
+  it('el inicio que sube después no mueve el regreso que lo nombra', () => {
+    const marcas = [I(m(180, 42), 'a'), R(m(200, 10), 'x', 'b'), R(m(200, 14), 'y', 'a')]
+    expect(queda(marcas)).toEqual(['a: 180.7-200.17'])
+    expect(queda([...marcas, I(m(200, 15), 'b', { cuenta: false })])).toEqual(['a: 180.7-200.17', 'b: 200.25 en cero'])
+  })
+
+  it('al azar: nada de lo que llega después alarga un descanso', () => {
+    let semilla = 7
+    const azar = (n: number) => (semilla = (semilla * 48271) % 2147483647) % n
+    for (let dia = 0; dia < 3000; dia++) {
+      const hora = () => m(azar(12), azar(60))
+      const llaves = ['a', 'b', 'c', 'nuevo']
+      const marcas = llaves.slice(0, 3).flatMap(l => [I(hora(), l), ...(azar(4) ? [R(hora(), `r${l}`, llaves[azar(4)])] : [])])
+      const duran = (t: Toque[]) => new Map(renglonesDe(t, ENTRADA, SALIDA, new Set()).map(r => [r.llave, +(r.fin ?? SALIDA) - +r.inicio]))
+      const antes = duran(marcas)
+      const congelados = marcas.map(t => (antes.get(t.llave) === 0 ? { ...t, cuenta: false } : t))
+      const llega = azar(2) ? I(hora(), 'nuevo', { cuenta: false }) : R(hora(), 'rn', llaves[azar(4)])
+      for (const [l, d] of duran([...congelados, llega])) expect(d).toBeLessThanOrEqual(antes.get(l) ?? 0)
+    }
   })
 })
 

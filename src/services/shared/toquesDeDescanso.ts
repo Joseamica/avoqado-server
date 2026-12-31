@@ -60,7 +60,8 @@ export const sinRegreso = (b: { startTime: Date; endTime: Date | null; llaveFin:
 
 /** Los descansos de un turno, sin los que tocó el gerente. `hasta` = donde ya no recoge toques: su salida o la entrada siguiente. */
 export function renglonesDe(toques: Toque[], desde: Date, hasta: Date | null, delGerente: ReadonlySet<string>): Renglon[] {
-  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO').map(t => [t.llave, +t.hora]))
+  // El inicio que ya no cuenta no empuja a su regreso: si lo moviera después de la corrección, alargaría el descanso de antes.
+  const inicios = new Map(toques.filter(t => t.tipo === 'INICIO' && t.cuenta).map(t => [t.llave, +t.hora]))
   const enOrden = toques
     .filter(t => t.tipo !== 'GERENTE')
     .map(t => {
@@ -396,9 +397,10 @@ export const alEntrar = (tx: Tx, q: Quien, entrada: Date) => rehacerDescansos(tx
  */
 export function cuentaDelTurno(descansos: { startTime: Date; endTime: Date | null }[], entrada: Date, salida: Date) {
   const tramos = descansos.map((b): [number, number] => [Math.max(+b.startTime, +entrada), Math.min(+(b.endTime ?? salida), +salida)])
-  const minutos = minutosDeLaUnion(tramos.filter(([de, a]) => a > de))
-  const horas = ((+salida - +entrada) / MINUTO - minutos) / 60
-  return { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) }
+  // En milisegundos enteros y con una sola división: sumando minutos con decimales, las mismas horas salían 7.20 o 7.21 según el orden.
+  const ms = Math.round(minutosDeLaUnion(tramos.filter(([de, a]) => a > de)) * MINUTO)
+  const horas = Number(((+salida - +entrada - ms) / (60 * MINUTO)).toFixed(2))
+  return { breakMinutes: Math.round(ms / MINUTO), totalHours: Math.min(Math.max(0, horas), MAX_HORAS) }
 }
 
 /** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas. */

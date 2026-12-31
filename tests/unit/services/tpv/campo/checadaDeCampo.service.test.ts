@@ -680,7 +680,7 @@ describe('registrarSalidaDeCampo', () => {
     expect(r.totalHours).toBe(8)
   })
 
-  it('las horas nunca salen negativas (descansos encimados)', async () => {
+  it('dos descansos encimados se descuentan una vez: las horas nunca salen negativas', async () => {
     const e = entrada()
     // Sólo el gerente podría dejarlos así: entre los que marcó ella, cada inicio acaba donde empieza el siguiente.
     descanso(e.id, t('10:00'), t('16:00')).corregidoAt = t('16:50')
@@ -688,8 +688,9 @@ describe('registrarSalidaDeCampo', () => {
 
     const r = await registrarSalidaDeCampo(q, { llave: LLAVE, timeEntryId: e.id, ocurrioAt: t('17:00').toISOString() }, t('17:00'))
 
-    expect(r.totalHours).toBe(0)
-    expect(entradas[0].totalHours).toBe(0)
+    // Ocho horas menos lo que abarcan los dos, de 10:00 a 16:30.
+    expect(r.totalHours).toBe(1.5)
+    expect(entradas[0].totalHours).toBe(1.5)
   })
 
   it('una entrada vieja abierta ya no se estira a 999.99 h: se cierra como salida olvidada y la salida de hoy se anota (D3)', async () => {
