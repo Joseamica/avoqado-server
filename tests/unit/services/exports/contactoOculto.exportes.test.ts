@@ -61,7 +61,15 @@ const pedirVentas = async () => {
   return (exportRunService.pedir as jest.Mock).mock.calls[0][0].filtros
 }
 const descargar = async (params: object) => {
-  const run = { id: 'run1', venueId: 'v1', kind: 'ordenes', status: 'READY', filePath: 'x.csv', fileName: 'x.csv' }
+  const run = {
+    id: 'run1',
+    venueId: 'v1',
+    kind: 'ordenes',
+    status: 'READY',
+    filePath: 'x.csv',
+    fileName: 'x.csv',
+    columns: ['customerName'],
+  }
   prismaMock.exportRun.findFirst.mockResolvedValue({ ...run, params, expiresAt: new Date(Date.now() + 3600_000) })
   const r = respuesta()
   await descargarExporte(peticion(), r, jest.fn())

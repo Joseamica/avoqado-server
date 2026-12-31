@@ -154,7 +154,7 @@ function buscarFactura(texto: string): Prisma.CfdiWhereInput {
 
 type VentaDeLaFactura = { orderNumber: string; createdAt: Date; clientCreatedAt: Date | null }
 
-/** El folio y la fecha de la venta (la de los reportes: `clientCreatedAt ?? createdAt`, para cruzarla con el Excel de ventas); una global no tiene una sola venta: los dos en null. */
+/** El folio y la fecha de la venta (la de los reportes: `clientCreatedAt ?? createdAt`, no la del pago); una global no tiene una sola venta: los dos en null. */
 function conSuTicket<T extends { order?: VentaDeLaFactura | null }>({ order, ...fila }: T) {
   return {
     ...fila,

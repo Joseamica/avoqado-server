@@ -8,6 +8,7 @@ import {
   fetchOrdersExportPage,
   type OrderFilters,
 } from '@/services/dashboard/order.dashboard.service'
+import { facturaDeLaVenta } from '@/services/fiscal/facturaDeLaVenta'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import type { BusinessCategory } from '@/utils/businessCategory'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
@@ -60,6 +61,15 @@ const NOMBRE_DEL_ESTATUS: Record<string, string> = {
   CANCELLED: 'Cancelado',
 }
 
+/** La factura que cuenta de la venta (la misma regla de «Ya facturada»), como la enseña Facturas; la global no cuenta. hz:eebc2dd4:D1 */
+function facturaParaExportar(r: FilaOrden): string {
+  const actual = facturaDeLaVenta(r.cfdis)
+  if (!actual) return ''
+  const { serie, folio, uuid } = actual.factura
+  const nombre = [serie, folio].filter(Boolean).join('-') || uuid || 'Sí'
+  return actual.estado === 'EN_CANCELACION' ? `${nombre} (en cancelación)` : nombre
+}
+
 // Mismo registro que el GET viejo (`order.dashboard.controller.ts`, `exportOrdersData`); ahora vive aquí y el controller lo importa.
 export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
   { id: 'createdAt', label: 'Fecha', value: r => fechaEnElArchivo(r.createdAt, r.zona), pdfAncho: 1.5 },
@@ -80,7 +90,10 @@ export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
   { id: 'productsCount', label: 'Productos', value: r => r._count?.items ?? 0 },
   { id: 'tipAmount', label: 'Propina', value: r => Number(r.tipAmount) || 0 },
   { id: 'total', label: 'Total', value: r => Number(r.total) || 0 },
+  { id: 'factura', label: 'Factura del cliente', value: facturaParaExportar, factura: true },
 ]
+/** Sin `columns`, el archivo de siempre: «Factura del cliente» sólo sale si se pide. */
+export const ORDENES_COLUMNAS_POR_DEFECTO = ORDENES_COLUMNAS.filter(c => !c.factura).map(c => c.id)
 
 /**
  * hz:e255fb63:D1: `sinContacto` lo pone el controlador al pedirlo, según quien pide, y viaja guardado con los demás filtros: el archivo
@@ -123,6 +136,7 @@ export const ordenes: Exportador<FiltrosDelExporte, FilaOrden> = {
     }
   },
   columnas: ORDENES_COLUMNAS,
+  columnasPorDefecto: ORDENES_COLUMNAS_POR_DEFECTO,
   contar: async (venueId, f, corte) => countOrdersForExportHasta(venueId, await buscados(venueId, f), corte),
   async pagina(venueId, f, corte, despuesDe, limite) {
     const filas = await fetchOrdersExportPage(venueId, await buscados(venueId, f), corte, construirWhereKeyset(despuesDe), limite)

@@ -25,7 +25,7 @@ import {
   type IssueGlobalResult,
   type LoQueSeTimbraria,
 } from '@/services/fiscal/cfdiGlobal.service'
-import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
@@ -762,7 +762,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         })
       }
       const [venue] = venues
-      const tz = venue.timezone ?? DEFAULT_TIMEZONE
+      const tz = zonaValida(venue.timezone)
       const fecha = (d: Date | null) => (d ? formatInTimeZone(d, tz, 'yyyy-MM-dd HH:mm') : null)
       const lista = await listCfdisForVenue({ venueId: venue.id, search, status, from, to, page, pageSize, venueTimezone: tz })
       return text({
