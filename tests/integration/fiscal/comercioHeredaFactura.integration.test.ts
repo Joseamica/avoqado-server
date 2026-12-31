@@ -5,7 +5,6 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-
 import {
   COMERCIO_YA_AGREGADO,
   COMERCIO_YA_QUITADO,
