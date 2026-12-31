@@ -44,7 +44,7 @@ beforeAll(async () => {
     },
   })
   await prisma.merchantFiscalConfig.create({
-    data: { merchantAccountId, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
+    data: { venueId, merchantAccountId, fiscalEmisorId: emisor.id, facturacionEnabled: true, autofacturaEnabled: true },
   })
 })
 
