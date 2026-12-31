@@ -736,7 +736,7 @@ describe('upsertOrgAttendanceConfig / deleteOrgAttendanceConfig — bitácora y 
   })
 
   it('borrar deja asiento con autor, org y sucursal', async () => {
-    prismaMock.organizationAttendanceConfig.deleteMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.$transaction.mockResolvedValueOnce([{ count: 1 }, { count: 2 }] as any)
 
     await organizationDashboardService.deleteOrgAttendanceConfig(orgId, 'staff-dueno', 'venue-a')
 
@@ -747,12 +747,12 @@ describe('upsertOrgAttendanceConfig / deleteOrgAttendanceConfig — bitácora y 
       action: 'ORG_ATTENDANCE_CONFIG_DELETED',
       entity: 'OrganizationAttendanceConfig',
       entityId: orgId,
-      data: { deleted: 1 },
+      data: { deleted: 1, sucursalesRestablecidas: 2 },
     })
   })
 
   it('borrar lo que no existe no deja asiento (no-op)', async () => {
-    prismaMock.organizationAttendanceConfig.deleteMany.mockResolvedValue({ count: 0 } as any)
+    prismaMock.$transaction.mockResolvedValueOnce([{ count: 0 }, { count: 0 }] as any)
 
     await organizationDashboardService.deleteOrgAttendanceConfig(orgId, 'staff-dueno')
 

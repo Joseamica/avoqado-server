@@ -1110,7 +1110,7 @@
       ]
     },
     "dashboard/equipo/comision-por-servicio": {
-      "sha256": "3f772026134b0c7ceb7679e80ff0158002db485d098073b4e9aac01bb0c04860",
+      "sha256": "b965863a5f129563b83d98c7bd67baf1ab4e59db51f85fa2d920e7fb46bd3ee3",
       "requiredPermissions": [
         "commissions:read",
         "commissions:create"

@@ -26,6 +26,8 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!orgId) return
   await prisma.simRegistrationRequest.deleteMany({ where: { organizationId: orgId } })
+  await prisma.serializedItem.deleteMany({ where: { organizationId: orgId } })
+  await prisma.itemCategory.deleteMany({ where: { organizationId: orgId } })
   await prisma.staff.deleteMany({ where: { id: staffId } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
 })
@@ -58,4 +60,24 @@ it('si aprueban el SIM del cursor entre dos páginas, la siguiente no se brinca 
   const salen = dos.requests.flatMap(r => r.items.map(i => i.serialNumber))
   expect(salen.map(s => s[0])).toEqual(['1', '1', '2', '2'])
   await prisma.simRegistrationRequestItem.update({ where: { id: uno.nextCursor! }, data: { status: 'PENDING' } })
+})
+
+// hz:f8cb3d68:D2 — la cola «stock» (visto bueno del dueño) tiene el mismo borde.
+it('cola stock: si aprueban el SIM del cursor entre dos páginas, la siguiente no se brinca ninguno', async () => {
+  const category = await prisma.itemCategory.create({ data: { organizationId: orgId, name: id } })
+  await prisma.serializedItem.createMany({
+    data: ['S1', 'S2', 'S3', 'S4'].map(n => ({
+      id: `${id}-${n}`,
+      organizationId: orgId,
+      categoryId: category.id,
+      serialNumber: n,
+      createdBy: staffId,
+      requiresOwnerApproval: true,
+    })),
+  })
+  const uno = await simRegistrationService.listPendingStockApprovals(orgId, { limit: 2 })
+  await prisma.serializedItem.update({ where: { id: uno.nextCursor! }, data: { requiresOwnerApproval: false } })
+  const dos = await simRegistrationService.listPendingStockApprovals(orgId, { cursor: uno.nextCursor!, limit: 10 })
+  expect(dos.items.map(i => i.serialNumber)).toEqual(['S3', 'S4'])
+  expect(dos.nextCursor).toBeNull()
 })
