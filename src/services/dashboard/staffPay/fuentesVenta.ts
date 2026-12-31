@@ -31,7 +31,7 @@ export interface DescriptorVenta {
   tasa: string | null
   /**
    * Final-fix G6 (guía E6c): una VENTA por porcentaje cuyo monto no es su tasa × base porque el esquema la subió a su mínimo
-   * (`MINIMO`) o la bajó a su tope (`TOPE`); el recibo lo dice («base $1.00 → mínimo $5.00»). Null en todo lo demás, también
+   * (`MINIMO`) o la bajó a su tope (`TOPE`); el recibo lo dice («base $1.00 → $5.00 por el mínimo»). Null en todo lo demás, también
    * con castigo por retardo (ahí el monto ya no es el mínimo ni el tope). Una foto anterior no lo trae y se lee como null.
    */
   limite: 'MINIMO' | 'TOPE' | null

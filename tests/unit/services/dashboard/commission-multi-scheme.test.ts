@@ -358,8 +358,7 @@ describe('split commission: order-level base with per-payment trigger', () => {
   }
 
   beforeEach(() => {
-    // La ruta dividida resuelve el config con findFirst (singular), no findMany.
-    prismaMock.commissionConfig.findFirst.mockResolvedValue(LAGREE)
+    prismaMock.commissionConfig.findMany.mockResolvedValue([LAGREE])
   })
 
   it('MONEY: un segundo cobro sobre la MISMA orden no vuelve a repartir la venta completa', async () => {
@@ -411,7 +410,7 @@ describe('split commission: order-level base with per-payment trigger', () => {
 
   it('REGRESSION: un config catch-all reparte el COBRO y no consulta cálculos previos de la orden', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(payment(500))
-    prismaMock.commissionConfig.findFirst.mockResolvedValue(GENERAL)
+    prismaMock.commissionConfig.findMany.mockResolvedValue([GENERAL])
 
     const results = await createSplitCommissionForPayment('pay-1', TWO_STAFF)
 
@@ -466,7 +465,7 @@ describe('la propina guardada es la que ENTRÓ a la base', () => {
 
   it('MONEY: comisión dividida con config SIN propinas guarda tipAmount 0 en cada fila', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(conPropina(100, 10))
-    prismaMock.commissionConfig.findFirst.mockResolvedValue(GENERAL)
+    prismaMock.commissionConfig.findMany.mockResolvedValue([GENERAL])
 
     await createSplitCommissionForPayment('pay-1', ['staff-1', 'staff-2'])
 
@@ -509,7 +508,7 @@ describe('precio de lista con la cabecera de descuento mayor que el subtotal', (
 
   it('MONEY: comisión dividida reparte $17 (8.50 c/u), no $18', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(cuentaRegalada())
-    prismaMock.commissionConfig.findFirst.mockResolvedValue(LISTA_10)
+    prismaMock.commissionConfig.findMany.mockResolvedValue([LISTA_10])
 
     const results = await createSplitCommissionForPayment('pay-1', ['staff-1', 'staff-2'])
 
@@ -543,7 +542,7 @@ describe('🔴 comisión dividida entre tres: los centavos no se pierden (Codex 
 
   it('$100 al 10 %: bases 33.34/33.33/33.33 y comisiones 3.34/3.33/3.33 — suman $100 y $10, no $9.99', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(payment(100))
-    prismaMock.commissionConfig.findFirst.mockResolvedValue({ ...GENERAL, defaultRate: new Decimal(0.1) })
+    prismaMock.commissionConfig.findMany.mockResolvedValue([{ ...GENERAL, defaultRate: new Decimal(0.1) }])
 
     const results = await createSplitCommissionForPayment('pay-1', TRES)
 
@@ -557,7 +556,7 @@ describe('🔴 comisión dividida entre tres: los centavos no se pierden (Codex 
 
   it('un fijo de $1 entre tres: 0.34/0.33/0.33', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(payment(100))
-    prismaMock.commissionConfig.findFirst.mockResolvedValue({ ...GENERAL, calcType: 'FIXED', defaultRate: new Decimal(1) })
+    prismaMock.commissionConfig.findMany.mockResolvedValue([{ ...GENERAL, calcType: 'FIXED', defaultRate: new Decimal(1) }])
 
     await createSplitCommissionForPayment('pay-1', TRES)
 
@@ -567,7 +566,7 @@ describe('🔴 comisión dividida entre tres: los centavos no se pierden (Codex 
   it('🔴 base + propina en binario (225.1 + 0.2 = 225.29999999999998) se reparte al centavo, sin reventar', async () => {
     // `redondearRepartido` exige un total que sus partes de centavos puedan sumar exacto; la base llega como `number`.
     prismaMock.payment.findUnique.mockResolvedValue({ ...payment(225.1), tipAmount: new Decimal(0.2) })
-    prismaMock.commissionConfig.findFirst.mockResolvedValue({ ...GENERAL, defaultRate: new Decimal(0.1), includeTips: true })
+    prismaMock.commissionConfig.findMany.mockResolvedValue([{ ...GENERAL, defaultRate: new Decimal(0.1), includeTips: true }])
 
     const results = await createSplitCommissionForPayment('pay-1', ['staff-2', 'staff-1'])
 
@@ -581,7 +580,7 @@ describe('🔴 comisión dividida entre tres: los centavos no se pierden (Codex 
 
   it('🔴 una persona repetida en la liga es UNA persona: [A, B, A] con $100 son dos filas de $50, no tres', async () => {
     prismaMock.payment.findUnique.mockResolvedValue(payment(100))
-    prismaMock.commissionConfig.findFirst.mockResolvedValue({ ...GENERAL, defaultRate: new Decimal(0.1) })
+    prismaMock.commissionConfig.findMany.mockResolvedValue([{ ...GENERAL, defaultRate: new Decimal(0.1) }])
 
     const results = await createSplitCommissionForPayment('pay-1', ['staff-a', 'staff-b', 'staff-a'])
 
@@ -595,7 +594,7 @@ describe('🔴 comisión dividida entre tres: los centavos no se pierden (Codex 
   it('🔴 una base de basura binaria (~3e-14) no crea filas de $0.00: se decide sobre el total al centavo', async () => {
     // La propina de 3e-14 hace las veces del residuo binario que llega a `totalBaseAmount` (0 + 3e-14 pasa un `<= 0`).
     prismaMock.payment.findUnique.mockResolvedValue({ ...payment(0), tipAmount: new Decimal('3e-14') })
-    prismaMock.commissionConfig.findFirst.mockResolvedValue({ ...GENERAL, defaultRate: new Decimal(0.1), includeTips: true })
+    prismaMock.commissionConfig.findMany.mockResolvedValue([{ ...GENERAL, defaultRate: new Decimal(0.1), includeTips: true }])
 
     const results = await createSplitCommissionForPayment('pay-1', ['staff-a', 'staff-b'])
 
