@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import type { IvaTratamiento, PaymentMethod } from '@prisma/client'
+import type { PaymentMethod } from '@prisma/client'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { getIndicadoresDelTablero } from '@/services/dashboard/indicadoresDelTablero.service'
@@ -18,6 +18,7 @@ import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
 import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
+import type { TasaDeEncargo } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 import { alta, borrador, cerrar, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -45,7 +46,7 @@ const DESFASE = '-08:00'
 const FONDO = 1000
 
 /** `encargo`: trabajo a la medida, por lo acordado. Sin él, una venta de mostrador que se paga en el momento. */
-const CUENTAS: Record<string, { total: number; iva: IvaTratamiento; encargo?: true }> = {
+const CUENTAS: Record<string, { total: number; iva: TasaDeEncargo; encargo?: true }> = {
   collar: { total: 116, iva: 'IVA_16' },
   libro: { total: 50, iva: 'IVA_0' },
   aretes: { total: 58, iva: 'IVA_16' },
@@ -126,7 +127,7 @@ const esAbono = ({ cuenta, dia, importe }: Hecho) => Boolean(importe && CUENTAS[
 
 /** El IVA de lo que entró esos días DE CALENDARIO, en centavos: lo fiscal no corta a las 4:00. */
 const ivaDe = (cuando: (fecha: string) => boolean) => {
-  const de = (iva: IvaTratamiento, parte: number) =>
+  const de = (iva: TasaDeEncargo, parte: number) =>
     suma(
       QUE_PASO.filter(h => CUENTAS[h.cuenta].iva === iva && cuando(h.hora.slice(0, 10))),
       h => Math.round((h.importe ?? 0) * 100 * parte),
@@ -425,10 +426,10 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         return accion()
       }
       const quien = { venueId: v, staffId: personas.ana, staffName: 'Persona Prueba' }
-      await aLas(`${dia} 09:00`, () => openSession({ ...quien, startingAmount: FONDO, deviceName: 'Caja' }))
+      const { id: caja } = await aLas(`${dia} 09:00`, () => openSession({ ...quien, startingAmount: FONDO, deviceName: 'Caja' }))
       for (const h of hechos) await aLas(h.hora, () => hacer(h))
-      const { id: abierto } = await prisma.shift.findFirstOrThrow({ where: { venueId: v, endTime: null } })
-      sinCerrar[dia] = await guardado(abierto)
+      const { id: turno } = await prisma.shift.findFirstOrThrow({ where: { venueId: v, endTime: null } })
+      sinCerrar[dia] = await guardado(turno)
       const contado =
         FONDO +
         suma(
@@ -436,10 +437,10 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
           h => h.importe! + (h.propina ?? 0),
         )
       const ultima = hechos[hechos.length - 1].hora
-      const caja = await aLas(`${ultima.slice(0, -2)}50`, () => closeSession({ ...quien, actualAmount: contado }))
+      await aLas(`${ultima.slice(0, -2)}50`, () => closeSession({ ...quien, actualAmount: contado }))
       await ponerSuHora(hechas)
 
-      cerrados.set(dia, { caja: caja.id, turno: caja.shiftId! })
+      cerrados.set(dia, { caja, turno })
       alCierre[dia] = await elDia(dia)
       debian[dia] = await porCobrar()
       if (dia === ENERO[ENERO.length - 1]) alCierre.enero = await pantallas(['2026-01-01', '2026-01-31'])
