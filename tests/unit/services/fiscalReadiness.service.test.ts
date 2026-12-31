@@ -162,4 +162,25 @@ describe('getFiscalReadiness (orquestación)', () => {
     expect(find(r, 'mapeos').status).toBe('warn')
     expect(find(r, 'nomina').detail).toBe('2 empleado(s) activos.')
   })
+
+  // La cuenta de impuestos locales retenidos (216.12) nació después: quien ya tenía todas asignadas no puede pasar a «falta 1» sin haber hecho nada.
+  it('la retención local sin cuenta no cuenta como faltante; otra sin cuenta, sí', async () => {
+    const venta = { movementType: 'SALES_REVENUE', account: { id: 'a1' } }
+    const local = { movementType: 'LOCAL_TAX_WITHHELD', account: null }
+    mCatalog.mockResolvedValue({ seeded: true })
+
+    mMappings.mockResolvedValue({ mappings: [venta, local] })
+    let r = await getFiscalReadiness('v1')
+    expect(find(r, 'mapeos')).toMatchObject({ status: 'ok', detail: 'Los 1 movimientos tienen cuenta asignada.' })
+    expect(r.capabilities.contabilidadElectronicaLista).toBe(true)
+
+    mMappings.mockResolvedValue({ mappings: [venta, { ...local, account: { id: 'a2' } }] })
+    r = await getFiscalReadiness('v1')
+    expect(find(r, 'mapeos').detail).toBe('Los 2 movimientos tienen cuenta asignada.')
+
+    mMappings.mockResolvedValue({ mappings: [{ ...venta, account: null }, local] })
+    r = await getFiscalReadiness('v1')
+    expect(find(r, 'mapeos')).toMatchObject({ status: 'warn', detail: expect.stringContaining('faltan 1') })
+    expect(r.capabilities.contabilidadElectronicaLista).toBe(false)
+  })
 })
