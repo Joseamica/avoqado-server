@@ -1175,9 +1175,10 @@ export function getAllValidPermissions(): string[] {
 /**
  * VERSIÓN DE REGRESO (31-dic): nombres que la versión nueva y sus migraciones dejan guardados en puestos y conjuntos. Aquí no abren nada
  * (ninguna ruta los pide), pero la lista se guarda y se asigna completa: sin esto, cambiar cualquier casilla de un conjunto daba 400, y
- * asignárselo a alguien, 403. Sólo se ACEPTAN; no son casillas ni los da la fábrica, así que el catálogo del editor no cambia.
+ * asignárselo a alguien, 403. Son conocidos y no son casillas (`PERMISOS_FUERA_DEL_CATALOGO`): así, abrir `cash-drawer:*` para quitarle
+ * una pieza a un puesto no se los lleva, y siguen ahí al volver a la versión nueva.
  */
-const DE_LA_VERSION_NUEVA: readonly string[] = [
+export const DE_LA_VERSION_NUEVA: readonly string[] = [
   'cash-drawer:open-no-sale',
   'reservations:configure',
   'work-orders:read',

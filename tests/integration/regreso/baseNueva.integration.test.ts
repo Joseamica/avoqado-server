@@ -3,7 +3,8 @@
  * Lo fiscal por sucursal lo prueban `fiscal/comercioHeredaFactura` y `fiscal/comercioFiscalPorSucursal.migracion`.
  */
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, ungrantablePermissions } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, DE_LA_VERSION_NUEVA, ungrantablePermissions } from '@/lib/permissions'
+import { abrirComodines } from '@/lib/permisosDelRol'
 import { devolverONo, sigueParaDevolver } from '@/services/reservation/decisionDelDeposito'
 import * as permissionSets from '@/services/dashboard/permissionSet.service'
 import { assignPermissionSet } from '@/services/dashboard/team.dashboard.service'
@@ -60,6 +61,10 @@ describe('versión de regreso del 31-dic sobre la base nueva', () => {
       await assignPermissionSet(V, staffVenueId, copia.id, StaffRole.ADMIN, staffId)
       await expect(prisma.staffVenue.findUnique({ where: { id: staffVenueId } })).resolves.toMatchObject({ permissionSetId: copia.id })
     })
+    it('abrir un comodín para quitarle una pieza a un puesto no se los lleva', () => {
+      expect(abrirComodines(['cash-drawer:*', 'reservations:*', 'work-orders:*'])).toEqual(expect.arrayContaining([...DE_LA_VERSION_NUEVA]))
+    })
+
     it('regresión: un nombre inventado sigue siendo 400 y nadie da lo que su puesto no tiene', async () => {
       const { id, permissions } = await conjunto()
       const con = (p: string) =>

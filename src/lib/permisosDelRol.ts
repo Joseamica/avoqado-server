@@ -2,6 +2,7 @@ import { type Prisma, type PrismaClient, StaffRole } from '@prisma/client'
 import { loQueNecesita, losQueLoNecesitan } from './dependenciasDelEditor'
 import {
   DEFAULT_PERMISSIONS,
+  DE_LA_VERSION_NUEVA,
   SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
   expandWildcards,
   getAllIndividualPermissions,
@@ -72,6 +73,7 @@ export const PERMISOS_FUERA_DEL_CATALOGO = [
   'tpv-commands:schedule',
   'tpv-commands:geofence',
   ...SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION,
+  ...DE_LA_VERSION_NUEVA,
   'delivery-channels:connect',
   // Los pide una ruta y sólo llegan por fábrica o comodín (Codex v6-r2 #12).
   'venues:manage',
