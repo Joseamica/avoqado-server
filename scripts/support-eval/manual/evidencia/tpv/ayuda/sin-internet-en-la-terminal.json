@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/ayuda/sin-internet-en-la-terminal",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a",
   "version": "2.25.1",
   "pasos": [
     {
@@ -13,37 +13,37 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 626,
+      "linea": 629,
       "cita": "val message: String get() = \"Sin internet\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 623,
+      "linea": 626,
       "cita": "* terminal también usa su chip."
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 658,
+      "linea": 661,
       "cita": "val message: String get() = \"El WiFi de esta terminal no está pasando datos\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 660,
+      "linea": 663,
       "cita": "if (reiniciando) \"Reiniciando el WiFi…\" else \"Apaga y prende el WiFi de la terminal, o usa el chip\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 649,
+      "linea": 652,
       "cita": "val message: String get() = \"Sin conexión con Avoqado\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 366,
+      "linea": 368,
       "cita": "if (connectionState.hasInternet && !connectionState.hasServer) {"
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 601,
+      "linea": 604,
       "cita": "get() = this is NoInternet || this is ServerDown || this is PendingPayments"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 632,
+      "linea": 635,
       "cita": "val message: String get() = \"Conectado\""
     },
     {
@@ -82,12 +82,12 @@
     {
       "afirmacion": "Lo cobrado se guarda y se envía solo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 590
+      "linea": 593
     },
     {
-      "afirmacion": "Entrar con el PIN le pregunta al servidor: sin internet no se entra",
+      "afirmacion": "Sin internet entra quien ya entró con su PIN en esa terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 147
+      "linea": 182
     },
     {
       "afirmacion": "Lo que sale al entrar sin internet",
@@ -104,32 +104,32 @@
     {
       "ruta": "«Internet lento»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 677
+      "linea": 680
     },
     {
       "ruta": "«Los cobros pueden tardar más»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 678
+      "linea": 681
     },
     {
       "ruta": "«Señal WiFi débil»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 746
+      "linea": 749
     },
     {
       "ruta": "«Señal celular débil»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 745
+      "linea": 748
     },
     {
       "ruta": "«Preparando sistema de pagos...» en la PAX",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 392
+      "linea": 402
     },
     {
       "ruta": "«Esto está tomando más de lo normal…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 400
+      "linea": 410
     }
   ],
   "aparato": {
