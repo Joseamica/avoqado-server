@@ -1194,7 +1194,7 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D14 — «$10 menos» por pieza, puesto
       280,
     ],
     [
-      'intentan separarla, y con la cortesía no se deja',
+      'intentan separarla, y no se deja,',
       async orderId => {
         const b = (await renglonDe(orderId, 'B')).id
         await expect(splitOrderItems(venueId, orderId, [b], staffId, { newLocalOrderId: randomUUID() })).rejects.toMatchObject({
@@ -1204,7 +1204,7 @@ describe.each(CAMINOS)('🔴 hz:2eb4740a:D14 — «$10 menos» por pieza, puesto
       },
       280,
     ],
-  ])('%s con la cortesía puesta: al quitarla vuelven los $30, y ya se pueden separar con ellos', async (_, pasa, debe) => {
+  ])('%s con la cortesía puesta: al quitarla vuelven los $30, y ya se separan con ellos', async (_, pasa, debe) => {
     const { orderId, d } = await mesa(['A', 'B'])
     await elDueno(d, { value: 15, active: false })
     await regalar(orderId, 'C')
