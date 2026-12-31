@@ -249,6 +249,9 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   let uncostedCount = 0
   let uncostedAmount = 0
   const settlementsByDate = new Map<string, { date: Date; amount: number }>()
+  // Lo que ya cayó, por día: para saber si una devolución vieja sigue sin descontarse de ningún depósito.
+  const landedByDate = new Map<string, number>()
+  const todayKey = formatInTimeZone(now, venueTimezone, 'yyyy-MM-dd')
   const settlementConfigs: ActiveConfig[] = []
   const loadedMerchantIds = new Set<string>()
   let cursorId: string | undefined
@@ -344,11 +347,18 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
 
       if (payment.transaction) {
         const { status, estimatedSettlementDate, netSettlementAmount } = payment.transaction
+        const landed = (net: number) => {
+          availableNow += net
+          const dateKey =
+            projected?.settlementDateKey ?? formatInTimeZone(estimatedSettlementDate ?? payment.createdAt, venueTimezone, 'yyyy-MM-dd')
+          const dia = dateKey < todayKey ? dateKey : todayKey
+          landedByDate.set(dia, (landedByDate.get(dia) ?? 0) + net)
+        }
 
         if (status === SettlementStatus.SETTLED) {
           // Already landed and confirmed — authoritative; never rewrite money that
           // already moved, even if a rate correction happened afterward.
-          availableNow += Number(netSettlementAmount || netAmount)
+          landed(Number(netSettlementAmount || netAmount))
           continue
         }
 
@@ -356,7 +366,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
         const effectiveNet = projected ? projected.net : Number(netSettlementAmount || netAmount)
 
         if (hasSettlementLanded(status, effectiveDate, now)) {
-          availableNow += effectiveNet
+          landed(effectiveNet)
         } else {
           pendingSettlement += effectiveNet
           if (effectiveDate) {
@@ -407,6 +417,18 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   // Cash has 0 fees, so no totalFees increment
   availableNow += cashTotal // Cash is immediately available
 
+  // Si un día que ya pasó se devolvió más de lo que cayó y ningún depósito posterior lo cubrió, el procesador todavía lo va a descontar:
+  // sigue «En camino», no baja lo que ya está en el banco (hz:52f90cc6:D12). Con un rango de fechas no se sabe qué otros depósitos hubo.
+  // ponytail: se junta por sucursal, igual que el próximo depósito; por afiliación si un negocio con dos procesadores lo necesita.
+  let faltante = 0
+  if (!dateRange) {
+    for (const [, neto] of [...landedByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      faltante = Math.min(0, Math.round((faltante + neto) * 100) / 100)
+    }
+    availableNow -= faltante
+    pendingSettlement += faltante
+  }
+
   // Las devoluciones restan de lo pendiente: al centavo, para que una venta devuelta completa deje $0.00 y no un residuo de la suma.
   pendingSettlement = Math.round(pendingSettlement * 100) / 100 || 0 // nunca -0
 
@@ -417,7 +439,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
     amount: 0,
   }
 
-  let acumulado = 0
+  let acumulado = faltante
   for (const [, dia] of [...settlementsByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
     acumulado = Math.round((acumulado + dia.amount) * 100) / 100
     if (acumulado > 0) {

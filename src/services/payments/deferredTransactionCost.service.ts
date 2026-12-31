@@ -581,7 +581,10 @@ export async function convergerCostoDeTransaccion(
         }
 
         // Si nació un reembolso entre la fotografía y el candado, sigue pendiente para otra unidad; nunca se toma fuera del alcance.
-        if ((await reembolsosConTrabajoPendiente(tx, payment.venueId, paymentId, null, 1)).length > 0) {
+        // También queda así la devolución de un día que ninguna regla de depósito cubre: igual que su venta, espera a que la configuren.
+        const [sinTerminar] = await reembolsosConTrabajoPendiente(tx, payment.venueId, paymentId, null, 1)
+        if (sinTerminar) {
+          if (alcance.includes(sinTerminar.id)) await anotarEspera(paymentId, 'AWAITING_SETTLEMENT_CONFIGURATION', tx)
           await marcarCostPending(tx, paymentId, true)
           return 'PENDIENTE' as const
         }
@@ -604,7 +607,7 @@ export async function convergerCostoDeTransaccion(
 
 /**
  * Codex R13-5: la página de reembolsos del original con TRABAJO PENDIENTE — sin costo negativo, o con costo pero con proyecciones
- * (Payment.fee/net, VenueTransaction.fee/net/netSettlement) distintas de las que su costo persistido dicta. La misma regla monetaria
+ * (Payment.fee/net, VenueTransaction.fee/net/netSettlement) distintas de las que su costo persistido dicta, o sin fecha de depósito. La misma regla monetaria
  * que `proyectarComisionYNeto` (comisión = round(charge₄ + fixed₄, 2); neto = round(amount, 2) − comisión) expresada en SQL para
  * que los YA cumplidos queden fuera de la consulta (continuación durable, Codex R4 P3). Keyset sobre (createdAt, id) — el
  * corte de fecha va por `utcTs`: un `Date` crudo en `$queryRaw` llega como timestamptz y la sesión local lo corre 6 h.
@@ -654,6 +657,7 @@ function sqlReembolsosConTrabajoPendiente(
         OR vt."feeAmount" IS DISTINCT FROM esperado.fee
         OR vt."netAmount" IS DISTINCT FROM esperado.net
         OR vt."netSettlementAmount" IS DISTINCT FROM esperado.net
+        OR (vt."status" = 'PENDING' AND vt."estimatedSettlementDate" IS NULL)
       )
       ${desde}
       ${alcance ? Prisma.sql`AND r.id = ANY(${alcance}::text[])` : Prisma.empty}

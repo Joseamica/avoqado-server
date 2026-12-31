@@ -1519,9 +1519,13 @@ export async function writeRefundInTx(
   // que su cobro y se anulan. El costo diferido no la extraña: un cobro con costo siempre tiene VenueTransaction (R6 i).
   // El crédito de un cambio sí la lleva siempre: no revierte al original, se netea con el cobro de crédito de la venta nueva.
   const netaConElCobroDeCredito = input.exchangeMark?.role === EXCHANGE_REFUND_ROLE.CREDIT
-  const movimientoDelOriginal =
-    netaConElCobroDeCredito || (await tx.venueTransaction.findUnique({ where: { paymentId: original.id }, select: { id: true } }))
-  if (movimientoDelOriginal) {
+  const movimientoDelOriginal = await tx.venueTransaction.findUnique({
+    where: { paymentId: original.id },
+    select: { status: true, estimatedSettlementDate: true },
+  })
+  // Los cobros viejos con tarjeta ajena se guardaron «depositados» y sin fecha: su devolución queda del mismo lado.
+  const originalSinDeposito = movimientoDelOriginal?.status === 'SETTLED' && !movimientoDelOriginal.estimatedSettlementDate
+  if (netaConElCobroDeCredito || movimientoDelOriginal) {
     await tx.venueTransaction.create({
       data: {
         venueId: input.venueId,
@@ -1531,7 +1535,7 @@ export async function writeRefundInTx(
         feeAmount: feeRefundCents > 0 ? centsToDecimal(-feeRefundCents) : new Prisma.Decimal(0),
         netAmount: centsToDecimal(-(refundCents - feeRefundCents)),
         // La misma regla que el cobro (hz:52f90cc6:D12): si la deposita Avoqado, todavía no se descuenta de ningún depósito.
-        status: paymentIsAvoqadoSettled(refundPayment) ? 'PENDING' : 'SETTLED',
+        status: paymentIsAvoqadoSettled(refundPayment) && !originalSinDeposito ? 'PENDING' : 'SETTLED',
       },
     })
   }

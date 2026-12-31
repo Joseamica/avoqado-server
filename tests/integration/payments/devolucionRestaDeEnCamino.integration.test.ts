@@ -160,6 +160,31 @@ it('un día que sale negativo no se enseña como depósito: se descuenta del sig
   )
 })
 
+it('pasado el día negativo, lo que faltó por descontar sigue restando del siguiente depósito y de «En camino»', async () => {
+  const vieja = await cobrar(100, 10)
+  await enLaTerminal(vieja, 100, 5) // ese día no hubo ventas: el banco no pudo descontarla de ningún depósito
+  expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null })
+
+  await cobrar(300)
+  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193 })
+})
+
+it('si después del día negativo ya cayó un depósito que lo cubre, el siguiente llega completo', async () => {
+  const vieja = await cobrar(100, 10)
+  await enLaTerminal(vieja, 100, 6)
+  await cobrar(200, 5)
+  await cobrar(300)
+  expect(await saldo()).toMatchObject({ disponible: 191, enCamino: 287.5, proximo: 287.5 })
+})
+
+it('un depósito confirmado a mano también cubre lo que se devolvió ese día', async () => {
+  const cobro = await cobrar(300, 5)
+  await enLaTerminal(cobro, 100, 5)
+  await prisma.venueTransaction.update({ where: { paymentId: cobro.id }, data: { status: 'SETTLED' } })
+  await cobrar(200)
+  expect(await saldo()).toMatchObject({ enCamino: 191, proximo: 191 })
+})
+
 it('ya cayó también la devolución: sale sola de «En camino»', async () => {
   const vieja = await cobrar(100, 10)
   await enLaTerminal(vieja, 100, 10)
@@ -207,6 +232,39 @@ it('mientras su costo no llega, la devolución ya está del lado de su venta', a
   await costearYProyectarReembolso(refundId, cobro.id)
   expect(await movimiento(refundId)).toMatchObject({ estimatedSettlementDate: expect.any(Date), settlementConfigId: expect.any(String) })
   expect((await saldo()).enCamino).toBe(0)
+})
+
+it('si la regla de depósito se da de alta después, el trabajo que repara la venta también le pone fecha a su devolución', async () => {
+  await f.sinLiquidacion()
+  const cobro = await cobrar(100)
+  const refundId = await enLaTerminal(cobro, 100)
+  expect((await movimiento(refundId)).estimatedSettlementDate).toBeNull()
+
+  await f.conLiquidacion()
+  await asegurarCostoSincrono(cobro.id)
+
+  expect(await movimiento(cobro.id)).toMatchObject({ estimatedSettlementDate: expect.any(Date) })
+  expect(await movimiento(refundId)).toMatchObject({ estimatedSettlementDate: expect.any(Date), settlementConfigId: expect.any(String) })
+  expect(await guardado()).toEqual([0])
+})
+
+it('un cobro viejo que Avoqado no deposita (guardado depositado y sin fecha): su devolución queda del mismo lado', async () => {
+  const cobro = await cobrar(100)
+  await prisma.transactionCost.delete({ where: { paymentId: cobro.id } })
+  await prisma.venueTransaction.update({
+    where: { paymentId: cobro.id },
+    data: { status: 'SETTLED', estimatedSettlementDate: null, netSettlementAmount: null, settlementConfigId: null },
+  })
+  await prisma.payment.update({ where: { id: cobro.id }, data: { fundsFlow: null } })
+  const { refundId } = await issueRefund({
+    venueId: f.venueId,
+    paymentId: cobro.id,
+    amount: 10000,
+    reason: 'OTHER',
+    staffId: f.staffId,
+    idempotencyKey: `panel-${randomUUID().slice(0, 12)}`,
+  })
+  expect(await movimiento(refundId)).toMatchObject({ status: 'SETTLED' })
 })
 
 it('una devolución que ya debió descontarse no abre la incidencia «no llegó tu depósito»; la venta sí', async () => {
