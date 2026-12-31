@@ -183,6 +183,9 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
   const tool = async (nombre: string, args: object = {}) => JSON.parse((await tools.get(nombre)!({ venueId: v, ...args })).content[0].text)
   const grafica = (tipo: string) => (r: Rango) => getChartData(v, tipo, { fromDate: iso(r).startDate, toDate: iso(r).endDate })
   const metrica = (tipo: string) => (r: Rango) => getExtendedMetrics(v, tipo, { fromDate: iso(r).startDate, toDate: iso(r).endDate })
+  // Se apartan de la comparación porque suman o cuentan COBROS, no cuentas: ahí cada abono sale el día en que entró, antes de ser venta.
+  // `averageTicket*` divide ese dinero entre las cuentas: el de la organización y el de «¿Cuánto vendí?» los cierra la tarea 10.
+  // `CRECE` son los porcentajes contra el periodo anterior de esos mismos importes. El número de ventas no se aparta nunca.
   const DE_COBROS = ['revenue', 'totalRevenue', 'paymentCount', 'payments', 'totalPayments', 'averageTicketSize', 'averageTicket']
   const CRECE = ['growth', 'revenueChange', 'paymentsChange', 'ticketSizeChange']
 
@@ -363,8 +366,8 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
       sinPeriodo: true,
     },
     'L20 · ficha del cliente': {
-      lee: async () => (await getCustomerById(v, customerId)).orders,
-      dice: ventas => [ventas.length, suma(ventas, 'total')],
+      lee: () => getCustomerById(v, customerId),
+      dice: ({ orders }) => [orders.length, suma(orders, 'total')],
       sube: [1, 100],
       sinPeriodo: true,
     },
