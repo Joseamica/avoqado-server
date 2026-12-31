@@ -1780,6 +1780,8 @@ async function updateOrderTotalsForStandalonePayment(
   if (!order) {
     throw new Error(`Order ${orderId} not found for total update`)
   }
+  // El barrido (el único que pide `outcome`) la eligió pagada, y mientras tanto el encargo se canceló en $0: ya no hay venta que cerrar.
+  if (options?.outcome && order.workOrderId && order.paymentStatus === 'REFUNDED') return null
   const isAreaTicketOrder = order.items.some(esRenglonDeVale)
 
   // 🔴 UN REEMBOLSO NO REABRE SALDO (founder, 2026-08-18).
