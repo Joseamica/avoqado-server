@@ -7,7 +7,7 @@ task: corregir-descanso
 requiredPermissions:
   - attendance:manage
 sourceRepo: avoqado-web-dashboard
-sourceRef: 21e78f802283b5ecdce97e5600dad2ba2588e197
+sourceRef: 6c501076aa6d03ef950aef3ea85bfadfe14c5b58
 keywords:
   - olvidó terminar su descanso
   - se le olvidó regresar del descanso
@@ -55,6 +55,7 @@ En *Checadas* queda escrito quién lo cambió o lo agregó, qué día, a qué ho
 - «Ese descanso ya se había guardado…»: tu intento anterior sí entró. Revisa la lista antes de agregarlo otra vez.
 - «No puedes corregir tu propio descanso» o «No puedes agregar…»: pídeselo a otra persona con ese permiso.
 - «No hubo respuesta.»: vuelve a tocar el botón. Si ya se había guardado, no se repite.
+- Un descanso dice «sin regreso · no se descontó»: lo inició y no marcó cuándo regresó. No le quitó horas. Toca *Corregir* y pon a qué hora regresó, o quítalo si no hubo descanso.
 - No sale *Corregir* ni *Agregar descanso*: tu puesto no administra la asistencia, o la checada tiene una «Salida olvidada» y primero se corrige ésa. Si sólo falta *Corregir*, esa persona no marcó ningún descanso: usa *Agregar descanso*.
 - La checada es de hace más de 30 días: la lista ya no la enseña, así que su descanso no se puede corregir ahí. Si tiene una «Salida olvidada», sale en *Por revisar* hasta que la corriges.
 - Sus horas extra piden revisión otra vez: es normal, porque cambiaron sus horas trabajadas.
