@@ -11,13 +11,11 @@ import { DateTime } from 'luxon'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
-import { antesDeCorregir } from '../shared/toquesDeDescanso'
+import { antesDeCorregir, cuentaDelTurno } from '../shared/toquesDeDescanso'
 import { candadosDeSusChecadas } from './checadaAgregada.service'
 
 const MINUTO = 60_000
 const alMinuto = (d: Date) => new Date(Math.floor(+d / MINUTO) * MINUTO)
-/** `TimeEntry.totalHours` es Decimal(5,2). */
-const MAX_HORAS = 999.99
 
 interface Tramo {
   startTime: Date
@@ -151,16 +149,8 @@ export async function revisarDescanso(
     const encima = otros.find(b => Math.min(+nuevo.endTime, +(b.endTime ?? hasta)) > Math.max(+nuevo.startTime, +b.startTime))
     if (encima) throw new ConflictError(`Se encima con otro descanso, de ${texto(encima)}.`, 'DESCANSO_SE_ENCIMA')
   }
-  // Con el turno cerrado, la cuenta de `cerrarEntrada`: cada descanso cuenta sólo lo que cae dentro del turno. Abierto, la hace
-  // su salida.
-  const minutos = [...otros, ...(nuevo ? [nuevo] : [])].reduce(
-    (t, b) => t + Math.max(0, Math.min(+(b.endTime ?? hasta), +hasta) - Math.max(+b.startTime, +e.clockInTime)) / MINUTO,
-    0,
-  )
-  const cerrada = e.clockOutTime && {
-    breakMinutes: Math.round(minutos),
-    totalHours: Math.min(Math.max(0, Number((((+hasta - +e.clockInTime) / MINUTO - minutos) / 60).toFixed(2))), MAX_HORAS),
-  }
+  // Con el turno cerrado, la misma cuenta que la salida. Abierto, la hace su salida.
+  const cerrada = e.clockOutTime && cuentaDelTurno([...otros, ...(nuevo ? [nuevo] : [])], e.clockInTime, e.clockOutTime)
   return { staffId: duena.staffId, e, horas, actual, nuevo, cerrada, rechazada, local, texto }
 }
 

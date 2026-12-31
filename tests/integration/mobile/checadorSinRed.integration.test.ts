@@ -840,6 +840,23 @@ describe('iniciar un descanso sin internet', () => {
     expect([renglones(ana), ana.breakMinutes, Number(ana.totalHours)]).toEqual(['240-270 242 sin regreso', 30, 8.5])
   })
 
+  // El inicio que sube al final empuja el regreso que lo nombra, y el primer descanso acaba 4 segundos después: ya dentro del que puso el
+  // gerente. Esos segundos se restaban dos veces (Codex, código r15 #1).
+  it('dos descansos que se enciman por unos segundos no se descuentan dos veces', async () => {
+    const e = await turno({ clockInTime: alas(9), clockOutTime: alas(17), status: 'CLOCKED_OUT', totalHours: 8, breakMinutes: 0 })
+    const [uno, dos] = [inicia(alas(12, 0, 31)), inicia(alas(12, 20, 15))]
+    for (const x of [uno, regresa(alas(12, 20, 10), dos.llave), regresa(alas(12, 20, 14), uno.llave)])
+      expect((await registrar(x)).status).toBe(201)
+    await agregarDescanso({
+      ...{ venueId, timeEntryId: e.id, motivo: 'No lo marcó', actorStaffId, llave: randomUUID() },
+      despues: { startTime: alas(12, 20), endTime: alas(12, 35) },
+    })
+    const cuenta = async () => (await lasDeAna()).map(x => [x.breakMinutes, Number(x.totalHours)])
+    expect(await cuenta()).toEqual([[34, 7.43]])
+    expect((await registrar(dos)).status).toBe(201)
+    expect(await cuenta()).toEqual([[34, 7.43]])
+  })
+
   it('lo que corrigió el gerente no lo mueven ni sus toques atrasados ni la salida, y otro descanso sigue contando', async () => {
     const e = await turno({ clockInTime: alas(9) })
     const [uno, dos] = [inicia(alas(13)), inicia(alas(16))]

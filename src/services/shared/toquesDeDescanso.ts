@@ -15,6 +15,7 @@
 import { randomUUID } from 'crypto'
 import { Prisma, TimeEntryStatus } from '@prisma/client'
 
+import { minutosDeLaUnion } from '../dashboard/overtime'
 import { llaveReusada, MAX_HORAS, yaTieneSalida } from '../tpv/campo/checadaDeCampo.service'
 import { limiteDeUnCierre } from './salidaOlvidada'
 
@@ -388,12 +389,22 @@ export async function rehacerDescansos(
  */
 export const alEntrar = (tx: Tx, q: Quien, entrada: Date) => rehacerDescansos(tx, q, [new Date(+entrada - 1), entrada])
 
-/** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas (de cada descanso, sólo lo que cae dentro). */
-async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {
-  const salida = t.clockOutTime
-  let abierto = false
-  let minutos = 0
-  // Por páginas, como al cerrar con internet: ninguno se pierde en silencio.
+/**
+ * Lo que se descuenta al cerrar un turno, y sus horas: la ÚNICA cuenta. De cada descanso, sólo lo que cae dentro del turno; uno sin terminar llega
+ * a la salida. Lo que dos comparten se descuenta una vez: el que puso el gerente no lo mueve nada, y el de ella puede acabar unos segundos dentro
+ * de él. Las horas nunca son negativas (un celular de campo puede mandar su entrada un poco adelantada) ni más de lo que cabe en la columna.
+ */
+export function cuentaDelTurno(descansos: { startTime: Date; endTime: Date | null }[], entrada: Date, salida: Date) {
+  const tramos = descansos.map((b): [number, number] => [Math.max(+b.startTime, +entrada), Math.min(+(b.endTime ?? salida), +salida)])
+  const minutos = minutosDeLaUnion(tramos.filter(([de, a]) => a > de))
+  const horas = ((+salida - +entrada) / MINUTO - minutos) / 60
+  return { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) }
+}
+
+/** El turno abierto dice si está en descanso; el que ya se cerró recalcula sus horas. */
+export async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clockOutTime: Date | null }) {
+  const descansos: { id: string; startTime: Date; endTime: Date | null }[] = []
+  // Por páginas: ninguno se pierde en silencio.
   for (let cursor: string | undefined; ; ) {
     const pagina = await tx.timeEntryBreak.findMany({
       where: { timeEntryId: t.id },
@@ -402,23 +413,14 @@ async function contarLaChecada(tx: Tx, t: { id: string; clockInTime: Date; clock
       take: POR_PAGINA,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     })
-    for (const b of pagina) {
-      if (salida) minutos += Math.max(0, Math.min(+(b.endTime ?? salida), +salida) - Math.max(+b.startTime, +t.clockInTime)) / MINUTO
-      else abierto ||= b.endTime === null
-    }
+    descansos.push(...pagina)
     if (pagina.length < POR_PAGINA) break
     cursor = pagina[pagina.length - 1].id
   }
-  if (!salida) {
-    const status = abierto ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN
-    await tx.timeEntry.update({ where: { id: t.id }, data: { status } })
-    return
-  }
-  const horas = ((+salida - +t.clockInTime) / MINUTO - minutos) / 60
-  await tx.timeEntry.update({
-    where: { id: t.id },
-    data: { breakMinutes: Math.round(minutos), totalHours: Math.min(Math.max(0, Number(horas.toFixed(2))), MAX_HORAS) },
-  })
+  const data = t.clockOutTime
+    ? cuentaDelTurno(descansos, t.clockInTime, t.clockOutTime)
+    : { status: descansos.some(b => !b.endTime) ? TimeEntryStatus.ON_BREAK : TimeEntryStatus.CLOCKED_IN }
+  await tx.timeEntry.update({ where: { id: t.id }, data })
 }
 
 /**

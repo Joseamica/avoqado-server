@@ -2,7 +2,7 @@
  * La cuenta de los descansos (hz:47a60776:D7): un renglón por cada inicio. Los casos salen de las diez rondas del plan; los repartos al azar
  * viven en `docs/audit/2026-12-29-descanso-sin-internet/simulador-v11.py` (workspace).
  */
-import { correccionQueLoTapa, renglonesDe, type Toque } from '@/services/shared/toquesDeDescanso'
+import { correccionQueLoTapa, cuentaDelTurno, renglonesDe, type Toque } from '@/services/shared/toquesDeDescanso'
 
 /** Minutos desde las 9:00 (la entrada); los segundos, con decimales de 1/60. */
 const m = (min: number, seg = 0) => new Date(Date.UTC(2026, 11, 28, 15, min, seg))
@@ -32,6 +32,26 @@ const queda = (toques: Toque[], hasta: Date | null = SALIDA, delGerente: string[
     const min = (d: Date) => Math.round(((+d - +ENTRADA) / 60_000) * 100) / 100
     return `${r.llave}: ${min(r.inicio)}${r.fin === null ? ' abierto' : +r.fin === +r.inicio ? ' en cero' : `-${min(r.fin)}`}`
   })
+
+describe('cuentaDelTurno: lo que se descuenta al cerrar', () => {
+  const b = (startTime: Date, endTime: Date | null = null) => ({ startTime, endTime })
+  it.each<[string, ReturnType<typeof b>[], number]>([
+    ['sin descansos', [], 0],
+    ['dos sueltos, en cualquier orden', [b(m(400), m(410)), b(m(300), m(330))], 40],
+    ['lo que dos comparten, una vez', [b(m(300), m(330, 30)), b(m(330), m(345))], 45],
+    ['uno dentro de otro', [b(m(300), m(360)), b(m(310), m(320))], 60],
+    ['lo anterior a la entrada no', [b(m(-10), m(20))], 20],
+    ['lo posterior a la salida no', [b(m(530), m(600)), b(m(545), m(550))], 10],
+    ['uno sin terminar llega a la salida', [b(m(510))], 30],
+    ['uno en cero no resta', [b(m(300), m(300))], 0],
+  ])('%s', (_, descansos, minutos) => {
+    expect(cuentaDelTurno(descansos, ENTRADA, SALIDA)).toEqual({ breakMinutes: minutos, totalHours: Number((9 - minutos / 60).toFixed(2)) })
+  })
+  it('nunca negativas ni más de lo que cabe en la columna', () => {
+    expect(cuentaDelTurno([], m(10), m(0))).toEqual({ breakMinutes: 0, totalHours: 0 })
+    expect(cuentaDelTurno([], m(0), m(60 * 2000))).toEqual({ breakMinutes: 0, totalHours: 999.99 })
+  })
+})
 
 describe('renglonesDe: cada inicio acaba en lo siguiente que ella marcó', () => {
   it.each<[string, Toque[], string[]]>([

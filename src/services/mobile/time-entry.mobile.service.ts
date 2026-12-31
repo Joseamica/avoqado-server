@@ -14,7 +14,7 @@ import { assertFotoNoPrivada, decodificarSelfie, guardarSelfieDeEntrada, negocio
 import { deletePrivateFile } from '../privateStorage.service'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
-import { alEntrar } from '../shared/toquesDeDescanso'
+import { alEntrar, contarLaChecada } from '../shared/toquesDeDescanso'
 import { logAction } from '../dashboard/activity-log.service'
 import { getRoleDisplayName } from '../dashboard/venueRoleConfig.dashboard.service'
 import logger from '../../config/logger'
@@ -415,10 +415,6 @@ export async function clockOut(params: ClockOutParams) {
   return updatedEntry
 }
 
-/** `TimeEntry.totalHours` es Decimal(5,2). */
-const MAX_HORAS = 999.99
-const DESCANSOS_POR_PAGINA = 1000
-
 /** Lo que se necesita de una entrada abierta para cerrarla. */
 export interface EntradaPorCerrar {
   id: string
@@ -472,31 +468,8 @@ export async function cerrarEntrada(
     const fin = b.startTime > clockOutTime ? b.startTime : clockOutTime
     await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
   }
-  // 3. Las horas, con TODOS los descansos como quedaron (por páginas: ninguno se pierde en silencio). Cada uno cuenta sólo lo que cae
-  // dentro del turno: ni lo que otro POS escribió después de la hora de salida (código r4 #31) ni lo anterior a una entrada que un
-  // celular adelantado dejó más tarde (hz:47a60776:D1).
-  let breakMinutes = 0
-  for (let cursor: string | undefined; ; ) {
-    const pagina = await db.timeEntryBreak.findMany({
-      where: { timeEntryId: entrada.id },
-      select: { id: true, startTime: true, endTime: true },
-      orderBy: { id: 'asc' },
-      take: DESCANSOS_POR_PAGINA,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
-    for (const brk of pagina) {
-      const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
-      const inicio = Math.max(brk.startTime.getTime(), entrada.clockInTime.getTime())
-      breakMinutes += Math.max(0, fin - inicio) / 60_000
-    }
-    if (pagina.length < DESCANSOS_POR_PAGINA) break
-    cursor = pagina[pagina.length - 1].id
-  }
-  const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
-  // Nunca negativas (un celular de campo puede mandar su entrada un poco adelantada) ni más de lo que cabe en la columna: un turno
-  // abierto hace más de 41 días también se tiene que poder cerrar.
-  const totalHours = Math.min(MAX_HORAS, Math.max(0, Number(((totalMinutes - breakMinutes) / 60).toFixed(2))))
-  await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })
+  // 3. Las horas, con TODOS los descansos como quedaron.
+  await contarLaChecada(db, { id: entrada.id, clockInTime: entrada.clockInTime, clockOutTime })
   return true
 }
 

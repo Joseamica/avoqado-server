@@ -40,7 +40,7 @@ import defaultPrisma from '../../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { tomarCandadoDeEntrada } from '../tpv/candadoDeEntrada'
-import { guardarLoQueDicen, rehacerDescansos } from './toquesDeDescanso'
+import { cuentaDelTurno, guardarLoQueDicen, rehacerDescansos } from './toquesDeDescanso'
 
 /**
  * Para buscar las checadas que ESTORBAN a otra: una agregada a mano y rechazada ya no cuenta, así que no impide guardar la que la
@@ -70,7 +70,6 @@ const puedenHaberVencido = (ahora: Date): Prisma.TimeEntryWhereInput => ({
 })
 /** Llegar hasta 4 h antes de la entrada de su horario todavía es ese turno. */
 const LLEGADA_ANTICIPADA_MIN = 4 * 60
-const MAX_HORAS = 999.99 // Decimal(5,2)
 /** Por pasada del job: lo viejo se va cerrando en tandas, nunca una lectura sin tope. */
 export const TOPE_POR_PASADA = 500
 /**
@@ -424,17 +423,8 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
   if (ahora < limite) return null // un nocturno largo con horario, o el corte se movió más tarde: todavía es su turno
 
   const salida = deSuHorario ?? e.clockInTime
-  // Descansos: los terminados antes de la salida cuentan; uno abierto (o que pasa de la salida) termina en la salida.
-  const descansos = e.breaks.map(b => {
-    const fin = b.endTime === null || b.endTime > salida ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime
-    return { id: b.id, abierto: b.endTime === null, inicio: b.startTime, fin }
-  })
-  const minutosDescanso = descansos.reduce(
-    (t, b) => t + Math.max(0, Math.min(b.fin.getTime(), salida.getTime()) - b.inicio.getTime()) / 60_000,
-    0,
-  )
-  const minutos = (salida.getTime() - e.clockInTime.getTime()) / 60_000 - minutosDescanso
-  const totalHours = deSuHorario ? Math.min(Math.max(0, Number((minutos / 60).toFixed(2))), MAX_HORAS) : 0
+  // Sin horario, la salida es la entrada: cero horas y cero descanso.
+  const cuenta = cuentaDelTurno(e.breaks, e.clockInTime, salida)
   const motivo = deSuHorario ? 'HORARIO' : 'SIN_HORARIO'
   const nota = deSuHorario
     ? `${NOTA_SALIDA_OLVIDADA}: no marcó salida; se cerró con la salida de su horario.`
@@ -448,8 +438,7 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,
-      totalHours,
-      breakMinutes: deSuHorario ? Math.round(minutosDescanso) : 0,
+      ...cuenta,
       autoClockOut: true,
       salidaOlvidada: true,
       limiteOlvidada: limite,
@@ -462,8 +451,11 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     const deAhora = await db.timeEntry.findFirst({ where: { id: e.id, clockOutTime: null, status: ABIERTA }, select: ENTRADA_SELECT })
     return deAhora ? cerrarSiOlvidada(db, deAhora, ahora, disparador) : null
   }
-  for (const b of descansos) {
-    if (b.abierto) await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: b.fin } })
+  // El descanso abierto termina en la salida, o en su propio inicio si empezó después.
+  for (const b of e.breaks) {
+    if (b.endTime) continue
+    const endTime = new Date(Math.max(b.startTime.getTime(), salida.getTime()))
+    await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime } })
   }
   return {
     timeEntryId: e.id,
@@ -471,7 +463,7 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     venueId: e.venueId,
     clockInTime: e.clockInTime,
     clockOutTime: salida,
-    totalHours,
+    totalHours: cuenta.totalHours,
     motivo,
     disparador,
   }
