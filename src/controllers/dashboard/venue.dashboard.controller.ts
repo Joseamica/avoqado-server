@@ -29,6 +29,7 @@ import { cotizacionDeTuPlanSinRomper, versionDeTuPlanSinRomper } from '../../ser
 import { LECTURA_ACOTADA } from '../../services/billing/tarjetaQueCobraria'
 import { conElPlanDeLaV2 } from '../../services/billing/planOfferV2'
 import { getVenuePlanInfo } from '../../services/access/basePlan.service'
+import { MODULE_CODES, moduleService } from '../../services/modules/module.service'
 import * as seatReconciliationService from '../../services/dashboard/seatReconciliation.service'
 import { quienSeQuedaAlComprar } from '../../services/planesLibres/compraDePlan.service'
 import type { CancellationInput } from '@/services/shared/cancellationReason'
@@ -644,6 +645,15 @@ export async function getVenuePlanTier(req: Request<{ venueId: string }>, res: R
     const { venueId } = req.params
     // `grantedFeatureCodes` es ADITIVO: un dashboard viejo lo ignora. Sólo códigos (#10, 21-sep).
     const [plan, basico] = await Promise.all([getVenuePlanInfo(venueId), planStateService.basicPlanActive(venueId)])
+    // Comisiones también se da por módulo (`venueHasCommissionsAccess`, la puerta de sus rutas): sin esto el panel le ponía candado a
+    // quien sí las tiene. Sólo aquí, que es lo que lee el panel: las apps y el MCP no cierran Comisiones con esta lista (hz:8b989ab1:D2).
+    if (
+      !plan.exempt &&
+      !plan.grantedFeatureCodes.includes('COMMISSIONS') &&
+      (await moduleService.isModuleEnabled(venueId, MODULE_CODES.COMMISSIONS))
+    ) {
+      plan.grantedFeatureCodes = [...plan.grantedFeatureCodes, 'COMMISSIONS'].sort()
+    }
     // Plan Básico: el chip del negocio dice «Básico» y no «Free». ADITIVO y sólo cuando es verdad: sin Básico, la respuesta de siempre.
     res.status(200).json({ success: true, data: basico ? { ...plan, basicPlanActive: true } : plan })
   } catch (error) {
