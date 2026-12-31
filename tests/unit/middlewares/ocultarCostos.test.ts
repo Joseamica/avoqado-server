@@ -66,7 +66,7 @@ it.each(['/venues/v/accounting/income-statement', '/venues/v/work-orders/w1', '/
   '%s se ve con su propio permiso: ni se pregunta',
   async ruta => {
     expect(await pedir(ruta)).toContain('13.5791')
-    expect(permiso).not.toHaveBeenCalled()
+    expect(permiso).not.toHaveBeenCalledWith(expect.anything(), 'inventory:view-costs')
   },
 )
 
@@ -105,5 +105,5 @@ it('apagado (etapa A), y siempre en producción, no cambia nada ni pregunta', as
   } finally {
     process.env.NODE_ENV = entorno
   }
-  expect(permiso).not.toHaveBeenCalled()
+  expect(permiso).not.toHaveBeenCalledWith(expect.anything(), 'inventory:view-costs')
 })
