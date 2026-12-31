@@ -922,6 +922,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           date: summary.estimatedNextSettlement.date ? summary.estimatedNextSettlement.date.toISOString() : null,
           amount: summary.estimatedNextSettlement.amount,
         },
+        pendingDeduction: summary.pendingDeduction, // de devoluciones: ya restado del próximo depósito o, si no hay fecha, por restar
         totalSales: summary.totalSales,
         totalFees: summary.totalFees,
         // Card money counted but not cost (no TransactionCost). byCardType excludes

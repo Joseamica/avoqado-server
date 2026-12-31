@@ -66,6 +66,7 @@ beforeEach(() => {
     availableNow: 1093.1,
     pendingSettlement: 107543.36,
     estimatedNextSettlement: { date: new Date('2026-06-18T06:00:00Z'), amount: 46651.27 },
+    pendingDeduction: 94.5,
   })
   mockByCard.mockResolvedValue([
     {
@@ -91,6 +92,7 @@ describe('available_balance — faithful mapping', () => {
     expect(out.totalFees).toBe(2947.6)
     expect(out.estimatedNextSettlement.amount).toBe(46651.27)
     expect(out.estimatedNextSettlement.date).toBe('2026-06-18T06:00:00.000Z')
+    expect(out.pendingDeduction).toBe(94.5)
     expect(out.window).toBe('all-time') // no dates → all time
   })
 

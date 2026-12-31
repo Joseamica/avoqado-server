@@ -98,6 +98,7 @@ const saldo = async () => {
     enCamino: s.pendingSettlement,
     proximo: s.estimatedNextSettlement.amount,
     dia: s.estimatedNextSettlement.date,
+    faltaDescontar: s.pendingDeduction,
   }
 }
 /** Lo que «Cuándo cae» dice de cada día, sin los días en $0. */
@@ -118,7 +119,7 @@ it('venta de $100 devuelta completa el mismo día: no hay próximo depósito ni 
 
   await enLaTerminal(cobro, 100)
 
-  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null })
+  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null, faltaDescontar: 0 })
   expect(await semana()).toEqual([])
   expect(await credito()).toEqual({ acreditado: 0, enCamino: 0 })
   expect(await guardado()).toEqual([0])
@@ -133,7 +134,7 @@ it('devuelta en parte con otra venta ese día: el próximo depósito es el mismo
 
   const s = await saldo()
   expect(s.proximo).toBe((await semana())[0])
-  expect(s).toMatchObject({ disponible: 0, enCamino: s.proximo })
+  expect(s).toMatchObject({ disponible: 0, enCamino: s.proximo, faltaDescontar: 0 })
   expect(await credito()).toEqual({ acreditado: 0, enCamino: s.enCamino })
   expect(await guardado()).toEqual([s.proximo])
 })
@@ -141,10 +142,10 @@ it('devuelta en parte con otra venta ese día: el próximo depósito es el mismo
 it('la venta ya cayó y se devuelve después: resta del siguiente depósito, no de lo que ya está en el banco', async () => {
   const vieja = await cobrar(100, 10)
   await enLaTerminal(vieja, 100)
-  expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null })
+  expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null, faltaDescontar: 94.5 })
 
   await cobrar(300)
-  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193 })
+  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193, faltaDescontar: 94.5 })
 })
 
 it('un día que sale negativo no se enseña como depósito: se descuenta del siguiente que sí trae dinero', async () => {
@@ -154,7 +155,7 @@ it('un día que sale negativo no se enseña como depósito: se descuenta del sig
 
   const s = await saldo()
   expect(await semana()).toEqual([94.5, -94.5, 287.5])
-  expect(s).toMatchObject({ enCamino: 193, proximo: 193 })
+  expect(s).toMatchObject({ enCamino: 193, proximo: 193, faltaDescontar: 94.5 }) // 287.50 − 94.50: lo que separa a los dos números
   expect(s.dia!.toLocaleDateString('en-CA', { timeZone: TZ })).toBe(
     addDays(new Date(), PLAZO).toLocaleDateString('en-CA', { timeZone: TZ }),
   )
@@ -163,10 +164,10 @@ it('un día que sale negativo no se enseña como depósito: se descuenta del sig
 it('pasado el día negativo, lo que faltó por descontar sigue restando del siguiente depósito y de «En camino»', async () => {
   const vieja = await cobrar(100, 10)
   await enLaTerminal(vieja, 100, 5) // ese día no hubo ventas: el banco no pudo descontarla de ningún depósito
-  expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null })
+  expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null, faltaDescontar: 94.5 })
 
   await cobrar(300)
-  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193 })
+  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193, faltaDescontar: 94.5 })
 })
 
 it('si después del día negativo ya cayó un depósito que lo cubre, el siguiente llega completo', async () => {
@@ -174,7 +175,7 @@ it('si después del día negativo ya cayó un depósito que lo cubre, el siguien
   await enLaTerminal(vieja, 100, 6)
   await cobrar(200, 5)
   await cobrar(300)
-  expect(await saldo()).toMatchObject({ disponible: 191, enCamino: 287.5, proximo: 287.5 })
+  expect(await saldo()).toMatchObject({ disponible: 191, enCamino: 287.5, proximo: 287.5, faltaDescontar: 0 })
 })
 
 it('un depósito confirmado a mano también cubre lo que se devolvió ese día', async () => {
@@ -188,7 +189,7 @@ it('un depósito confirmado a mano también cubre lo que se devolvió ese día',
 it('ya cayó también la devolución: sale sola de «En camino»', async () => {
   const vieja = await cobrar(100, 10)
   await enLaTerminal(vieja, 100, 10)
-  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null })
+  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null, faltaDescontar: 0 })
 })
 
 it('desde el panel a la misma tarjeta es igual; la de una venta en efectivo no baja ningún depósito', async () => {
@@ -265,7 +266,7 @@ it('un cobro viejo que Avoqado no deposita (guardado depositado y sin fecha): su
     idempotencyKey: `panel-${randomUUID().slice(0, 12)}`,
   })
   expect(await movimiento(refundId)).toMatchObject({ status: 'SETTLED' })
-  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null }) // nadie le debe nada al procesador
+  expect(await saldo()).toEqual({ disponible: 0, enCamino: 0, proximo: 0, dia: null, faltaDescontar: 0 }) // nadie le debe nada al procesador
 })
 
 it('una devolución que ya debió descontarse no abre la incidencia «no llegó tu depósito»; la venta sí', async () => {

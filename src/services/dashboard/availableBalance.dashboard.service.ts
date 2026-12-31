@@ -109,6 +109,8 @@ export interface AvailableBalanceSummary {
     date: Date | null
     amount: number
   }
+  /** Pesos de devoluciones que rebasaron el depósito de su día: ya van restados de `estimatedNextSettlement` o, si no hay, se restarán. */
+  pendingDeduction: number
   // Card money we counted but could NOT cost (no TransactionCost — e.g. a merchant
   // account with no VenuePricingStructure). Surfaced so the UI can explain why the
   // per-card-type breakdown (which excludes these) doesn't sum to the summary:
@@ -442,12 +444,14 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   }
 
   let acumulado = faltante
+  let porDescontar = faltante // lo último que se debía antes del día que ya trae dinero
   for (const [, dia] of [...settlementsByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
     acumulado = Math.round((acumulado + dia.amount) * 100) / 100
     if (acumulado > 0) {
       estimatedNextSettlement = { date: dia.date, amount: acumulado }
       break
     }
+    porDescontar = acumulado
   }
 
   logger.info('Available balance calculated', {
@@ -466,6 +470,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
     availableNow,
     pendingSettlement,
     estimatedNextSettlement,
+    pendingDeduction: Math.abs(porDescontar), // nunca -0
     uncostedCount,
     uncostedAmount,
   }
