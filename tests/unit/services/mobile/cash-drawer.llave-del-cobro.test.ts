@@ -313,6 +313,49 @@ describe('hora del cobro · cada venta del servidor dice a qué hora se cobró',
   })
 })
 
+// hz:054be7fb:D1: 20 cajas cerradas juntaban 2,309 cobros en una sola lectura.
+describe('muchos cobros · los pagos se leen de 1,000 en 1,000', () => {
+  const ids = Array.from({ length: 2309 }, (_, i) => `p${i}`)
+  const cajas = () => {
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest.fn().mockResolvedValue(
+        [0, 1].map(n => ({
+          ...sesion({ id: `session-${n}`, status: 'CLOSED' }),
+          events: ids
+            .filter((_, i) => i % 2 === n)
+            .map(id => row({ id: `ev-${id}`, type: 'CASH_SALE', amount: 40, localId: `srv-cash-sale:${id}` })),
+        })),
+      ),
+      count: jest.fn().mockResolvedValue(2),
+    }
+    nadaLlegoDespues()
+  }
+  const contesta = (args: any) =>
+    Promise.resolve(args.where.id.in.map((id: string) => ({ id, idempotencyKey: `K-${id}`, horaDelCobro: null })))
+
+  it('🔴 ninguna lectura pasa de 1,000 y cada venta sale con SU llave', async () => {
+    cajas()
+    const findMany = sembrarPagos(jest.fn().mockImplementation(contesta))
+
+    const h = await getHistory(VENUE, 1, 20)
+
+    const paginas = findMany.mock.calls.map(([a]) => a)
+    expect(paginas.map(a => a.where.id.in.length)).toEqual([1000, 1000, 309])
+    expect(paginas.every(a => a.where.venueId === VENUE && a.take === a.where.id.in.length)).toBe(true)
+    expect(new Set(paginas.flatMap(a => a.where.id.in)).size).toBe(2309)
+    const eventos = h.sessions.flatMap(s => s.events as any[])
+    expect(eventos).toHaveLength(2309)
+    expect(eventos.every(e => e.paymentIdempotencyKey === `K-${e.id.slice(3)}`)).toBe(true)
+  })
+
+  it('🔴 si falla la segunda página, el historial FALLA entero (nunca media lista sin llaves)', async () => {
+    cajas()
+    sembrarPagos(jest.fn().mockImplementationOnce(contesta).mockRejectedValue(new Error('se cayó la base')))
+
+    await expect(getHistory(VENUE, 1, 20)).rejects.toThrow('se cayó la base')
+  })
+})
+
 // Varias cajas (Task 13, aditivo): cada sesión dice de qué caja es, para que la tablet no guarde como de la principal una sesión de
 // otra caja que le llega sólo por /history.
 describe('varias cajas · la sesión trae su cashRegisterId', () => {
