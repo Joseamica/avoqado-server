@@ -1020,10 +1020,7 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
       const conSustituto = foto(['a'], pago(venta, '0.00'))
       proveedorDevuelve({
         ...conSustituto,
-        items: [
-          ...conSustituto.items,
-          { ...conSustituto.items[0], externalLineId: 'sustituto', name: 'Agua', unitPrice: precio, total: precio },
-        ],
+        items: [...conSustituto.items, { ...conSustituto.items[0], lineId: 'sustituto', name: 'Agua', unitPrice: precio, total: precio }],
       })
       expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe(final)
       expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).subtotal.toFixed(2)).toBe(venta)
@@ -1032,6 +1029,14 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
         ['Tacos', 1, 80],
         ['Ventas', null, Number(precio)],
       ])
+    })
+
+    it('el producto que se quedó trae un descuento en su renglón: la cuenta va en bruto y no aparece una venta sin producto', async () => {
+      const { order, item, foto, desglose } = await pedidoPorCategorias(pago('100.00', '0.00'))
+      proveedorDevuelve(foto(['a'], pago('80.00', '0.00')))
+      expect((await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })).outcome).toBe('REFUNDED')
+      await prisma.orderItem.update({ where: { id: item.a.id }, data: { discountAmount: new Prisma.Decimal(8) } })
+      expect(await desglose()).toEqual([['Tacos', 1, 80]])
     })
 
     it('todos los renglones retirados y la app cobró uno: lo cobrado se queda en su categoría', async () => {

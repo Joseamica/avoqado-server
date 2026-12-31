@@ -36,8 +36,8 @@ export async function repartirPorCategoria(
     /** Qué renglones entran al reparto. Sin él, todos. */
     renglones?: Prisma.Sql
     /**
-     * Lo que la cuenta dice que vendió (pesos). Si es más de lo que suman sus renglones, la diferencia no es de ninguna categoría y no se
-     * reparte. Sin él, los renglones se llevan todo el importe.
+     * Lo que la cuenta dice que vendió antes de descuentos (pesos). Si es más de lo que valen sus renglones, también antes de descuentos, la
+     * diferencia no es de ninguna categoría y no se reparte. Sin él, los renglones se llevan todo el importe.
      */
     vendido?: Prisma.Sql
     /** De cuáles se cuentan las piezas. Sin él, de todos. */
@@ -55,6 +55,7 @@ export async function repartirPorCategoria(
         CASE WHEN ${o.piezas ?? Prisma.sql`TRUE`} THEN ${Prisma.raw(lineUnitsCountSql)} ELSE 0 END AS quantity,
         CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineRevenueAsChargedSql())} END AS revenue,
         CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineListValueSql)} END AS list_value,
+        ${Prisma.raw(lineListValueSql)} AS gross,
         cu.importe AS order_net,
         ${o.vendido ?? Prisma.sql`0`} AS order_sold
       FROM cuentas cu
@@ -66,7 +67,7 @@ export async function repartirPorCategoria(
     shared AS (
       SELECT
         name, quantity, revenue, list_value, order_net,
-        GREATEST(SUM(revenue) OVER (PARTITION BY order_id), order_sold) AS order_revenue,
+        SUM(revenue) OVER (PARTITION BY order_id) + GREATEST(order_sold - SUM(gross) OVER (PARTITION BY order_id), 0) AS order_revenue,
         SUM(list_value) OVER (PARTITION BY order_id) AS order_list_value
       FROM lines
     )
