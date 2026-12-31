@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 30e3156f46876a261c710cfde28d38742ba94a99
+sourceRef: 37cc517115841518413c43fc5660ebc81050b2bb
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -41,6 +41,10 @@ keywords:
   - por sincronizar en caja
   - retiro falta sincronizarlo
   - caja abierta sin conexión
+  - comprobante de apertura de caja
+  - ticket del monto inicial
+  - firmar el fondo de caja
+  - no salió el comprobante del monto inicial
 ---
 
 ## Antes de empezar
@@ -55,6 +59,17 @@ keywords:
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Comprobante del monto inicial para firmar
+
+Desde la versión 2.25.88, al tocar *Abrir caja* puedes prender *Imprimir comprobante para firmar*. Al abrir sale un papel con el negocio, la fecha y la hora, quién abrió, el monto inicial y la línea para la firma. Si contaste con billetes y monedas, también salen cuántos de cada uno; si después cambiaste el monto a mano, no. Viene apagado, y la computadora recuerda cómo lo dejaste.
+
+- **No salió:** la caja sí quedó abierta. Arriba dice «No salió el comprobante del monto inicial. Revisa la impresora.»: revisa el papel y que esté encendida, y toca *Volver a imprimir*. No abras la caja otra vez.
+- **«No hay impresora de tickets para el comprobante del monto inicial.»:** elige una en *Más*, *Impresoras y cajón*, y toca *Volver a imprimir*.
+- **Sacarlo otra vez:** en *Caja*, toca el icono de impresora junto a quién abrió. Dice «REIMPRESIÓN».
+- **Al cerrar** no sale este papel: usa *Imprimir corte*.
+
+Sale igual sin internet.
 
 ## Si dice «Cargando la caja…»
 

@@ -307,10 +307,20 @@
         "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/AperturaTicketBuilder.kt": [
+      {
+        "pagina": "android/caja/abrir-y-cerrar-caja",
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
+      },
+      {
+        "pagina": "windows/caja/abrir-y-cerrar-caja",
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -330,7 +340,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -362,11 +372,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -388,7 +398,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -396,7 +406,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -406,7 +416,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -422,7 +432,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -462,7 +472,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -470,7 +480,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -480,7 +490,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -508,7 +518,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -542,7 +552,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -574,7 +584,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -618,7 +628,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -630,7 +640,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -654,7 +664,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -674,7 +684,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -732,7 +742,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -744,7 +754,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -753,6 +763,16 @@
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PapelDeAperturaUi.kt": [
+      {
+        "pagina": "android/caja/abrir-y-cerrar-caja",
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
+      },
+      {
+        "pagina": "windows/caja/abrir-y-cerrar-caja",
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt": [
@@ -1274,7 +1294,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -1434,7 +1454,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -3758,7 +3778,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -3970,7 +3990,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -4932,7 +4952,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -4952,7 +4972,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -8214,7 +8234,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -8394,7 +8414,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -10610,7 +10630,7 @@
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -10878,7 +10898,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -13074,7 +13094,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -13134,7 +13154,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -13200,7 +13220,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "30e3156f46876a261c710cfde28d38742ba94a99"
+        "sourceRef": "37cc517115841518413c43fc5660ebc81050b2bb"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
