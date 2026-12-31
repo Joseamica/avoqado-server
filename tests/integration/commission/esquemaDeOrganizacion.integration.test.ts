@@ -154,6 +154,27 @@ describe('T1 · el cuerpo no puede mover ni inyectar nada en un esquema de la or
     expect([e.defaultRate.toFixed(4), e.includeTax, e.active]).toEqual(['0.0700', false, false])
   })
 
+  it('🔴 una vigencia que termina antes de empezar no se guarda, ni al crear ni al editar: dejaría de pagar en todas las sucursales', async () => {
+    const cfg = await esquemaDeOrg()
+    const alReves = { effectiveFrom: '2027-01-10T00:00:00.000Z', effectiveTo: '2026-01-10T00:00:00.000Z' }
+    for (const r of [
+      await put(`/org-configs/${cfg.id}`, alReves),
+      await put(`/org-configs/${cfg.id}`, { effectiveTo: '2019-01-01T00:00:00.000Z' }), // contra el inicio que ya tenía (2020)
+      await post('/org-configs', { name: 'Al revés', defaultRate: 0.05, ...alReves }),
+    ]) {
+      expect(r.status).toBe(400)
+      expect(r.body.message).toBe('La fecha de fin debe ser posterior a la de inicio.')
+    }
+    expect(await prisma.commissionConfig.findUniqueOrThrow({ where: { id: cfg.id } })).toMatchObject({ effectiveTo: null })
+    expect(await prisma.commissionConfig.count({ where: { orgId: m.orgId, name: 'Al revés' } })).toBe(0)
+  })
+
+  it('una que ya quedó al revés se puede desactivar o corregir', async () => {
+    const cfg = await esquemaDeOrg({ effectiveTo: new Date('2019-01-01T00:00:00Z') })
+    expect((await put(`/org-configs/${cfg.id}`, { active: false })).status).toBe(200)
+    expect((await put(`/org-configs/${cfg.id}`, { active: true, effectiveTo: null })).status).toBe(200)
+  })
+
   it('un esquema de OTRA organización no se edita desde esta sede (404)', async () => {
     const otro = await prisma.commissionConfig.create({
       data: { orgId: ajeno.orgId, venueId: null, name: 'Ajeno', createdById: ajeno.owner, defaultRate: 0.1, categoryIds: [] },

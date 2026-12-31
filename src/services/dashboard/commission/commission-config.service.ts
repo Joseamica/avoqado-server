@@ -30,6 +30,21 @@ import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 // Type Definitions
 // ============================================
 
+type Vigencia = { effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null }
+
+/**
+ * La vigencia que QUEDA no puede terminar antes de empezar: la comisión saldría «Activa» sin pagar nada. La usan crear y editar, la de la
+ * sucursal y la del negocio (hz:db4e970e:D2). Si no se tocan las fechas no se revisan: una que ya quedó al revés se puede desactivar.
+ */
+export function validarVigencia(data: Vigencia, existing?: Vigencia): void {
+  if (data.effectiveFrom === undefined && data.effectiveTo === undefined) return
+  const desde = data.effectiveFrom ?? existing?.effectiveFrom
+  const hasta = data.effectiveTo === undefined ? existing?.effectiveTo : data.effectiveTo
+  if (desde && hasta && new Date(hasta) <= new Date(desde)) {
+    throw new BadRequestError('La fecha de fin debe ser posterior a la de inicio.')
+  }
+}
+
 /**
  * Asistencia → comisiones: el porcentaje de castigo vive en (0, 1] — 0.25 = pierde el 25% del
  * día con retardo. Prender la regla sin porcentaje sería un interruptor que no hace nada.
@@ -244,12 +259,7 @@ export async function createCommissionConfig(venueId: string, data: CreateCommis
   await asegurarIdsDelNegocio({ venueId }, { categoryIds: data.categoryIds }) // las categorías, de ESTA sede (T1-hermanos)
   const crearExcepciones = await excepcionesAlCrear(data.overrides, venueId, createdById)
 
-  // Validate date range
-  if (data.effectiveTo && data.effectiveFrom) {
-    if (new Date(data.effectiveTo) <= new Date(data.effectiveFrom)) {
-      throw new BadRequestError('effectiveTo must be after effectiveFrom')
-    }
-  }
+  validarVigencia(data)
 
   // Validate min/max
   if (data.minAmount !== undefined && data.maxAmount !== undefined) {
@@ -380,15 +390,7 @@ export async function updateCommissionConfig(
     data.useGoalAsTier ?? existing.useGoalAsTier,
   )
 
-  // Validate date range
-  const effectiveFrom = data.effectiveFrom ?? existing.effectiveFrom
-  const effectiveTo = data.effectiveTo === undefined ? existing.effectiveTo : data.effectiveTo
-
-  if (effectiveTo && effectiveFrom) {
-    if (new Date(effectiveTo) <= new Date(effectiveFrom)) {
-      throw new BadRequestError('effectiveTo must be after effectiveFrom')
-    }
-  }
+  validarVigencia(data, existing)
 
   // Build update data
   const updateData: Prisma.CommissionConfigUpdateInput = {}
