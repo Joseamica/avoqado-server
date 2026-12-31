@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/cerrar-un-dia-por-vacaciones",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "01a0136997f368b2fa464ce3318443dff48c8f23",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 50e9632100",
+  "sourceRef": "fda549849fd57c55958bb43971df133aa273cdcb",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c63f9773b0",
   "pasos": [
     {
       "paso": 1,
@@ -87,6 +87,12 @@
       "archivo": "avoqado-server/src/services/reservation/ratoAbierto.ts",
       "linea": 42,
       "cita": "export const horarioDelDia = (hours: OperatingHours, fecha: string): DaySchedule => hours.fechas?.[fecha] ?? hours[diaDeLaSemana(fecha)]"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/reservation/fechasEspeciales.service.ts",
+      "linea": 134,
+      "cita": "'Mientras lo revisabas cambió una reserva de esos días. Mira quién queda fuera y confírmalo otra vez.',"
     }
   ],
   "permisos": [
@@ -118,7 +124,7 @@
     {
       "ruta": "Guardar, quitar y contar un solo día",
       "archivo": "avoqado-server/src/services/reservation/fechasEspeciales.service.ts",
-      "linea": 58
+      "linea": 64
     }
   ],
   "aparato": {

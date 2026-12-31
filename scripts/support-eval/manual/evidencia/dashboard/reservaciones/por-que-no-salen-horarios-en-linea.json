@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "eaa615283bb310b228fdcf5876c077aeec73ed85",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 50e9632100",
+  "sourceRef": "f31542d15f5d9920d1e132fa9ef71a629f0447ed",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c63f9773b0",
   "pasos": [
     {
       "paso": 1,
@@ -225,24 +225,6 @@
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
       "linea": 1475,
       "cita": "{t('calendar.createClase', { defaultValue: 'Clase' })}"
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 434,
-      "cita": "\"recurringSchedule\": \"Calendario recurrente\""
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 433,
-      "cita": "\"singleChange\": \"Cambio único\""
-    },
-    {
-      "paso": 2,
-      "archivo": "src/locales/es/reservations.json",
-      "linea": 452,
-      "cita": "\"savedDays\": \"Días con su propio horario\""
     },
     {
       "paso": 2,

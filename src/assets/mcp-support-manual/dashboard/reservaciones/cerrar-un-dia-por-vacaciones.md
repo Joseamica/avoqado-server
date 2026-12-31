@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 01a0136997f368b2fa464ce3318443dff48c8f23
+sourceRef: fda549849fd57c55958bb43971df133aa273cdcb
 keywords:
   - cómo cierro un día por vacaciones para que no agenden
   - cerrar un día
@@ -45,6 +45,7 @@ En *Reservaciones* › *Ajustes* › *General*, pestaña *Citas*, busca *Horario
 ## Problemas frecuentes
 
 - *Guardar* está gris y dice «Revisando si alguna reserva queda fuera…»: espera a que termine de contar. Si dice «No pudimos revisar si alguna reserva queda fuera.», toca *Reintentar*.
+- «Mientras lo revisabas cambió una reserva de esos días.»: alguien reservó, canceló o se movió en ese momento y no se guardó nada. Mira *Ver reservas* y toca *Guardar* otra vez.
 - ¿Ya vas a abrir ese día? En *Días con su propio horario*, toca *Quitar* y otra vez *Quitar*: vuelve a tu horario de la semana.
 - ¿Quieres cerrar ese día todas las semanas? Eso va en la otra pestaña, *Calendario recurrente*: desmarca el día y toca *Listo*.
 - Abriste un domingo y una persona no sale para reservar: tiene su propio horario y no trabaja domingos. Agrégale un *Horario especial* donde pones sus ausencias.
