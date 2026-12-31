@@ -16595,6 +16595,10 @@
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      },
+      {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
       },
@@ -17653,6 +17657,12 @@
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/archivoDelContador.service.ts": [
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -17684,6 +17694,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
@@ -18863,6 +18877,10 @@
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      },
+      {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
         "sourceRef": "83c73708c522a13bc8e44e35f4a5e7d0c2cb77e4"
       },
@@ -19565,6 +19583,10 @@
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+      },
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -20893,6 +20915,10 @@
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       },
       {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      },
+      {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
         "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
       }
@@ -20919,10 +20945,22 @@
         "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Cfdi/archivoDelContador.ts": [
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Cfdi/cfdiListFilters.ts": [
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx": [
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/CancelCfdiDialog.tsx": [
@@ -22997,6 +23035,10 @@
       {
         "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
+      },
+      {
+        "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",

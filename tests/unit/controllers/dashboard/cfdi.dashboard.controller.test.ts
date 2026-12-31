@@ -86,6 +86,10 @@ const mockPeriodosDeLaGlobal = jest.fn()
 const mockVistaPreviaComplementaria = jest.fn()
 const mockEmitirComplementaria = jest.fn()
 const mockListarExcluidas = jest.fn()
+const mockPaginaDelContador = jest.fn()
+jest.mock('../../../../src/services/fiscal/archivoDelContador.service', () => ({
+  paginaDelContador: (...a: any[]) => mockPaginaDelContador(...a),
+}))
 jest.mock('../../../../src/services/fiscal/cfdiGlobal.service', () => ({
   listarExcluidasDeLaGlobal: (...a: any[]) => mockListarExcluidas(...a),
   issueGlobalForEmisor: (...a: any[]) => mockIssueGlobal(...a),
@@ -160,6 +164,7 @@ import {
   triggerGlobalCfdiController,
   listGlobalPeriodosController,
   listGlobalExcluidasController,
+  paraElContadorController,
   previewGlobalComplementariaController,
   emitGlobalComplementariaController,
   searchSatCatalogController,
@@ -2194,6 +2199,46 @@ describe('listGlobalPeriodosController', () => {
     await listGlobalPeriodosController(req(), res)
     expect(res.status).toHaveBeenCalledWith(500)
     expect(res.json).toHaveBeenCalledWith({ error: 'Error interno al consultar los periodos de la factura global' })
+  })
+})
+
+// ==========================================
+// paraElContadorController (hz:eebc2dd4:D1)
+// ==========================================
+
+describe('paraElContadorController', () => {
+  const req = (): any => ({
+    params: { venueId: 'v1', emisorId: 'e1' },
+    query: { mes: '2026-12', corte: '2027-01-01T00:00:00.000Z', cursor: 'o9' },
+    authContext: { venueId: 'v1', userId: 'u1' },
+  })
+
+  it('200 con la página tal cual, para la sucursal de la dirección', async () => {
+    mockPaginaDelContador.mockResolvedValue({ mes: '2026-12', ventas: [] })
+    const res = mockRes()
+    await paraElContadorController(req(), res)
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith({ mes: '2026-12', ventas: [] })
+    expect(mockPaginaDelContador).toHaveBeenCalledWith({
+      venueId: 'v1',
+      emisorId: 'e1',
+      mes: '2026-12',
+      corte: '2027-01-01T00:00:00.000Z',
+      cursor: 'o9',
+      now: expect.any(Date),
+    })
+  })
+
+  it.each([
+    [new BadRequestError('Ese mes todavía no empieza.'), 400, 'Ese mes todavía no empieza.'],
+    [new Error('Emisor fiscal not found'), 404, 'Emisor fiscal no encontrado'],
+    [new Error('db down'), 500, 'Error interno al juntar las ventas del mes'],
+  ])('%s ⇒ %i con su texto', async (err, status, error) => {
+    mockPaginaDelContador.mockRejectedValue(err)
+    const res = mockRes()
+    await paraElContadorController(req(), res)
+    expect(res.status).toHaveBeenCalledWith(status)
+    expect(res.json).toHaveBeenCalledWith({ error })
   })
 })
 

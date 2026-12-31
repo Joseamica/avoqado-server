@@ -268,6 +268,18 @@ export const emitGlobalComplementariaSchema = z.object({
     .default({}),
 })
 
+/** hz:eebc2dd4:D1: una página del archivo del mes para el contador. */
+export const paraElContadorSchema = z.object({
+  query: z.object({
+    mes: z
+      .string({ required_error: 'Falta el mes', invalid_type_error: 'El mes no es válido' })
+      .regex(/^20[2-9]\d-(0[1-9]|1[0-2])$/, 'El mes debe ir como 2026-12'),
+    /** El `corte` y el `siguiente` de la página anterior: todas las páginas de una descarga ven lo cobrado hasta el mismo momento. */
+    corte: z.string({ invalid_type_error: 'El corte no es válido' }).datetime({ message: 'El corte no es válido' }).optional(),
+    cursor: z.string({ invalid_type_error: 'El cursor no es válido' }).min(1, 'El cursor no es válido.').optional(),
+  }),
+})
+
 /**
  * C1 (Tarea 12): `GET /venues/:venueId/fiscal/emisores/:emisorId/global/excluidas?principalId=&desde=&cursor=&limite=` — las ventas de un
  * periodo que no entraron a la global.
