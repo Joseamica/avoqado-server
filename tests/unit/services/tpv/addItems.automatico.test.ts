@@ -288,6 +288,91 @@ describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda: qué le quitaron a mano y cuándo se agregó', () => {
+  const hace = (minutos: number) => new Date(Date.now() - minutos * 60_000)
+  const [seis58, seis59] = [hace(3), hace(2)]
+  const cafeDe = (extra: object = {}) => ({ productId: 'cafe', quantity: 1, ...extra }) as any
+  const recuerdan = () => renglones.map(r => [r.automaticosQuitados ?? [], r.agregadoEn ?? null])
+
+  it.each([
+    ['con llave', { externalId: 'sync:r1:0' }],
+    ['sin ella', {}],
+  ])('%s: guarda los dos, lleve o no descuento', async (_n, llave) => {
+    await mandar([cafeDe({ ...llave, addedAt: seis58.toISOString(), removedAutoDiscounts: ['HF'] })])
+    await mandar([cafeDe({ ...llave, notes: 'con', addedAt: seis59.toISOString(), autoDiscount: auto() })])
+    expect(recuerdan()).toEqual([
+      [['HF'], seis58],
+      [[], seis59],
+    ])
+  })
+
+  it('si no manda la hora, la de su descuento; basura o nada: `null`, y la ronda entra', async () => {
+    const deSuDescuento = auto()
+    await mandar([
+      cafeDe({ externalId: 'a', autoDiscount: deSuDescuento }),
+      cafeDe({ externalId: 'b', addedAt: 'ayer', removedAutoDiscounts: 5 }),
+      cafeDe({ externalId: 'c' }),
+    ])
+    expect(recuerdan()).toEqual([
+      [[], new Date(deSuDescuento.addedAt)],
+      [[], null],
+      [[], null],
+    ])
+  })
+
+  it('una del futuro queda en la llegada; en la cola, la llegada es la de la petición', async () => {
+    const [llegada, antes] = [hace(10), Date.now()]
+    const futura = { addedAt: new Date(antes + 3_600_000).toISOString() }
+    await mandar([cafeDe(futura)])
+    await addItemsToOrder(VENUE, ORDEN, [cafeDe({ ...futura, externalId: 'sync:r1:0' })], 1, true, undefined, undefined, {
+      precioMostrado: { horaDeLaVenta: hace(60), llegada, staffId: null },
+    } as any)
+    expect(renglones[0].agregadoEn.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(renglones[0].agregadoEn.getTime()).toBeLessThanOrEqual(Date.now())
+    expect(renglones[1].agregadoEn).toEqual(llegada)
+  })
+
+  it('el importe libre también guarda su hora', async () => {
+    tx.product.findMany.mockResolvedValue([])
+    await mandar([{ customName: 'Descorche', customUnitPriceCents: 2000, quantity: 1, addedAt: seis58.toISOString() } as any])
+    expect(recuerdan()).toEqual([[[], seis58]])
+  })
+
+  it('dos iguales sin llave se juntan y conservan la más vieja, en cualquier orden', () => {
+    const [a, b, sinHora] = [cafeDe({ addedAt: seis59.toISOString() }), cafeDe({ addedAt: seis58.toISOString() }), cafeDe()]
+    for (const juntos of [
+      [a, b, sinHora],
+      [sinHora, b, a],
+    ])
+      expect(normalizeAddItems(juntos)).toMatchObject([{ quantity: 3, recuerda: { agregadoEn: seis58 } }])
+  })
+
+  it('con otro quitado, cada quien en su renglón; el mismo en otro orden sí se junta, y la basura cuenta como ninguno', () => {
+    const quitado = (removedAutoDiscounts: unknown) => cafeDe({ removedAutoDiscounts })
+    const r = normalizeAddItems([quitado(['HF', 'B']), quitado(['B', 'HF']), quitado(['HF']), quitado(5), quitado([]), cafeDe()])
+    expect(r.map(x => [x.quantity, x.recuerda.automaticosQuitados])).toEqual([
+      [2, ['B', 'HF']],
+      [1, ['HF']],
+      [3, undefined],
+    ])
+  })
+
+  // La misma llave es el mismo renglón: aparte, en el carrito de la terminal el segundo reemplazaría la cantidad del primero.
+  it('con la MISMA llave se suman como siempre, recuerden lo que recuerden', () => {
+    const conLlave = (removedAutoDiscounts?: string[]) => cafeDe({ externalId: 'e1', removedAutoDiscounts })
+    expect(normalizeAddItems([conLlave(['HF']), conLlave()]).map(x => x.quantity)).toEqual([2])
+  })
+
+  it('la misma ronda otra vez no le cambia nada al que ya estaba', async () => {
+    const yaEstaba = { id: 'oi-9', externalId: 'sync:r1:0', product: cafe, modifiers: [] }
+    tx.orderItem.findMany.mockImplementation(async ({ where }: any) => (where.externalId ? [yaEstaba] : renglones))
+    tx.orderItem.findFirst.mockResolvedValue(yaEstaba)
+    tx.orderItem.update = jest.fn()
+    await mandar([cafeDe({ externalId: 'sync:r1:0', addedAt: seis58.toISOString(), removedAutoDiscounts: ['HF'] })])
+    expect([tx.orderItem.create, tx.orderItem.update].map(f => f.mock.calls.length)).toEqual([0, 0])
+  })
+})
+
 describe('lo que no cambia', () => {
   it('una ronda sin `autoDiscount` no pregunta por descuentos y escribe el renglón de siempre', async () => {
     tx.order.findUnique.mockResolvedValue({ ...cuenta, customerId: 'cliente-1' })
@@ -298,6 +383,8 @@ describe('lo que no cambia', () => {
     expect(pasos).toEqual(['renglón'])
     expect(renglones[0]).toMatchObject({ discountAmount: 0 })
     expect(renglones[0]).not.toHaveProperty('appliedDiscountId')
+    expect(renglones[0]).not.toHaveProperty('automaticosQuitados')
+    expect(renglones[0]).not.toHaveProperty('agregadoEn')
     expect(totales()).toEqual([100, 0, 100])
   })
 })
@@ -346,6 +433,20 @@ describe('🔴 la ronda con internet de la terminal (`PATCH /tpv/…/items`)', (
     expect(dinero()).toEqual([[3, 300, 0]])
     expect(pasos).toEqual(['renglón'])
     expect(tx.discount.findMany).not.toHaveBeenCalled()
+  })
+
+  it('hz:2eb4740a:D14 · guarda lo que le quitaron y su hora: el esquema los deja pasar', async () => {
+    const addedAt = new Date(Date.now() - 180_000)
+    const r = await enviar([{ ...nuevo(0), addedAt: addedAt.toISOString(), removedAutoDiscounts: ['HF'] }])
+    expect(r.status).toBe(200)
+    expect(renglones).toMatchObject([{ automaticosQuitados: ['HF'], agregadoEn: addedAt }])
+  })
+
+  // Sin llave, sobre el que ya está en la cuenta cada uno reemplaza la cantidad del otro: separados se cobraría de menos.
+  it('hz:2eb4740a:D14 · sin llave, lo que quitaron no los separa', async () => {
+    const sinLlave = (removedAutoDiscounts: unknown) => ({ productId: 'cafe', quantity: 1, removedAutoDiscounts })
+    expect((await enviar([sinLlave(['HF']), sinLlave(undefined)])).status).toBe(200)
+    expect(dinero()).toEqual([[2, 200, 0]])
   })
 
   it.each([

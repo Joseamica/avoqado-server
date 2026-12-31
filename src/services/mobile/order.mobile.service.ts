@@ -68,6 +68,7 @@ import {
   COLUMNAS_DEL_ESPEJO,
   mudarDeCuentaEnTx,
   noRebajarDosVecesEnTx,
+  recordarQueSeQuitoEnTx,
   renglonDelEspejo,
   sinDescuentosDeCuenta,
 } from './separarCuenta/espejoDeUnRenglon'
@@ -179,8 +180,10 @@ import {
   filaDelAutomatico,
   grupoDelCliente,
   idsDeAutomaticos,
+  loQueRecuerda,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
+  type LoQueDiceElRenglon,
 } from '../shared/decidirAutomatico'
 import { rebajaDelAutomaticoCents } from '../shared/descuentoSoloEnLaCaja'
 import { zonaDelNegocio } from '../exports/horaDelNegocio'
@@ -432,7 +435,7 @@ function edadConfiableDeLaVenta(edadDeLaVentaMs: unknown): number | null {
 
 // MARK: - Types
 
-export interface CreateOrderItemInput {
+export interface CreateOrderItemInput extends LoQueDiceElRenglon {
   serviceCourse?: ServiceCourseSnapshot | null
   externalId?: string | null
   // Product items set productId; custom items (e.g. "Otro importe") set name + unitPrice.
@@ -2118,6 +2121,7 @@ export async function buildOrderItemsData(
       weightUnit: porPeso ? ('KILOGRAM' as const) : null,
       discountAmount: new Prisma.Decimal(discountAmount),
       appliedDiscountId: borrado ? null : appliedDiscount?.id || (quedaElAutomatico && automatico.entra ? automatico.discountId : null),
+      ...loQueRecuerda(item, llegada),
       taxAmount: new Prisma.Decimal(0),
       total: new Prisma.Decimal(itemTotal),
       notes: item.notes || null,
@@ -2175,6 +2179,7 @@ export async function buildOrderItemsData(
       unitPrice: new Prisma.Decimal(unitPrice),
       discountAmount: new Prisma.Decimal(lineDiscount),
       appliedDiscountId: borrado ? null : appliedDiscount?.id || null,
+      ...loQueRecuerda(item, llegada),
       taxAmount: new Prisma.Decimal(0),
       total: new Prisma.Decimal(itemTotal),
       notes: item.notes || null,
@@ -5618,6 +5623,7 @@ export async function removeOrderDiscountInTransaction(
   const stamp = await refundStampRewardForOrderDiscount(tx, venueId, row)
   // R3-2: si la fila era espejo, su renglón deja de traer el descuento; el recálculo de abajo sincroniza los repartos.
   await revertirDescuentoDelRenglon(tx, orderId, row)
+  await recordarQueSeQuitoEnTx(tx, row)
   // D16 (Codex r1 #3): quitar una fila devuelve el impuesto que restó, igual que el motor. Una fila vieja del 16 % deja así
   // de dejar la orden en impuesto negativo; una nueva IVA_APARTE recupera su impuesto. El recálculo de abajo no toca
   // `taxAmount`; su sincronización mueve lo que cambie al re-repartir otras filas.

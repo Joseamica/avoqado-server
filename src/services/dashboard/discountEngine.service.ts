@@ -53,6 +53,7 @@ import {
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
 } from '../shared/repartoDescuentoTx'
+import { recordarQueSeQuitoEnTx } from '../mobile/separarCuenta/espejoDeUnRenglon'
 import { repartirProporcional } from '../fiscal/ivaMath'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
@@ -1711,6 +1712,7 @@ export async function removeDiscountFromOrder(
         const premio = await refundStampRewardForOrderDiscount(tx, order.venueId, orderDiscount)
         // R3-2: si la fila era espejo, su renglón deja de traer el descuento.
         await revertirDescuentoDelRenglon(tx, orderId, orderDiscount)
+        await recordarQueSeQuitoEnTx(tx, orderDiscount)
         await tx.orderDiscount.delete({ where: { id: orderDiscountId } })
         const { regresaron } = await reponerLoTapadoEnTx(tx, {
           venueId: order.venueId,

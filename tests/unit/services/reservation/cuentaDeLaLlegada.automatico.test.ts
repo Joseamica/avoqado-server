@@ -106,6 +106,14 @@ it('la clienta es del grupo: su cuenta nace con el 30 % de su grupo, y el total 
   expect(suGrupo.mock.calls[0][0].where).toEqual({ id: 'cliente-1', venueId: 'venue-1' })
 })
 
+it('hz:2eb4740a:D14 · su producto se agregó a la hora de la cita, tenga o no descuento, llegue cuando llegue', async () => {
+  const seAgrego = () => (prismaMock.orderItem.create as jest.Mock).mock.calls.map(([c]) => c.data.agregadoEn)
+  await llega()
+  prismaMock.discount.findMany.mockResolvedValue([])
+  await llega()
+  expect(seAgrego()).toEqual([new Date('2026-12-29T18:00:00.000Z'), new Date('2026-12-29T18:00:00.000Z')])
+})
+
 it('con un monto: «$12 menos» del grupo contra el 10 % para todos', async () => {
   prismaMock.discount.findMany.mockResolvedValue([PARA_TODOS, { ...DEL_GRUPO, type: 'FIXED_AMOUNT', value: D(12) }] as any)
   expect(await llega()).toEqual({ previsto: 38, nace: [38, 12], filas: [['Clientas frecuentes', 'FIXED_AMOUNT', 12]] })

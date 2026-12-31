@@ -418,6 +418,7 @@ export async function createOrderFromReservation(
         total: line.total,
         ...(line.automatico ? { discountAmount: line.automatico.pesos, appliedDiscountId: line.automatico.regla.id } : {}),
         sequence: i,
+        agregadoEn: reservation.startsAt, // la hora con la que se decidió su descuento (hz:2eb4740a:D14)
         ...(line.notes ? { notes: line.notes } : {}),
       },
       select: { id: true },

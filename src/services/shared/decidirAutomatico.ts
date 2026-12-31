@@ -29,6 +29,14 @@ export interface AutoDiscountDelRenglon {
   /** Cuándo se agregó el producto (ISO), con el reloj del aparato. */
   addedAt?: string
 }
+/** Lo que el aparato dice de un renglón, lleve o no descuento (hz:2eb4740a:D14). */
+export interface LoQueDiceElRenglon {
+  /** Los automáticos que le quitaron a mano antes de enviarlo (ids de descuento). */
+  removedAutoDiscounts?: string[] | null
+  /** Cuándo se agregó (ISO), con el reloj del aparato. */
+  addedAt?: string | null
+  autoDiscount?: AutoDiscountDelRenglon | null
+}
 export type MotivoSinComprobar = 'HORA' | 'PRODUCTO_NO_PARTICIPA' | 'CLIENTE_NO_ES_DEL_GRUPO' | 'DESCUENTO_CAMBIO' | 'DESCUENTO_BORRADO'
 export type DecisionAutomatica =
   | {
@@ -66,6 +74,28 @@ const noEsFecha = (hora: unknown) => typeof hora !== 'string' || Number.isNaN(Da
 /** Sin una hora que sirva, vale la de la venta: quien llama la pone antes de decidir. Una firma nuestra nunca se descarta por su hora. */
 export const conHoraDeLaVenta = (a: AutoDiscountDelRenglon, horaDeLaVenta: Date): AutoDiscountDelRenglon =>
   noEsFecha(a.addedAt) ? { ...a, addedAt: horaDeLaVenta.toISOString() } : a
+
+const UN_MES_MS = 30 * 86_400_000
+
+/**
+ * hz:2eb4740a:D14 · lo que se guarda en el renglón para poder decidir otra vez su descuento si cambia el cliente. Lo que no cuadre se ignora y
+ * nunca tira la venta. La hora no pasa de la llegada, y una de hace más de un mes es un reloj sin poner: vale como si no la hubiera mandado.
+ */
+export function loQueRecuerda(r: LoQueDiceElRenglon, llegada: Date): { automaticosQuitados?: string[]; agregadoEn?: Date } {
+  const quitados: unknown = r.removedAutoDiscounts
+  const cuadra =
+    Array.isArray(quitados) &&
+    quitados.length > 0 &&
+    quitados.length <= 20 &&
+    quitados.every(id => typeof id === 'string' && /^[\w-]{1,40}$/.test(id))
+  const hora = [r.addedAt, r.autoDiscount?.addedAt]
+    .map(h => (noEsFecha(h) ? NaN : Date.parse(h!)))
+    .find(ms => ms > llegada.getTime() - UN_MES_MS)
+  return {
+    ...(cuadra ? { automaticosQuitados: [...new Set<string>(quitados)].sort() } : {}),
+    ...(hora !== undefined ? { agregadoEn: new Date(Math.min(hora, llegada.getTime())) } : {}),
+  }
+}
 
 function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string | null }): boolean {
   if (d.scope === 'ITEM') return d.targetItemIds.length === 0 || d.targetItemIds.includes(producto.id)

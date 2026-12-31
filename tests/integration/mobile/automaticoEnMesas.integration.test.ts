@@ -29,7 +29,7 @@ import {
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
-import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
+import { applyPredefinedDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder, createOrderWithItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable, moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -1143,6 +1143,70 @@ describe('🔴 lo que se quita devuelve su uso', () => {
       sin(p.id, { externalId: `${cuenta.items[0].externalId!.replace(/\d+$/, '')}9` }),
     ])
     expect([dinero(despues), despues.orderDiscounts.length, await usos()]).toEqual([[400, 20, 380], 1, 1])
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda: qué le quitaron a mano y cuándo se agregó', () => {
+  const recuerdan = async (orderId: string) =>
+    (
+      await prisma.orderItem.findMany({
+        where: { orderId },
+        orderBy: enSuOrden,
+        select: { automaticosQuitados: true, agregadoEn: true },
+        take: 10,
+      })
+    ).map(r => [r.automaticosQuitados, r.agregadoEn])
+
+  it.each<[string, (orderId: string, items: object[], id: string) => Promise<Cuenta>]>([
+    ['con internet', enviar],
+    ['de la cola', (orderId, items, id) => deLaCola(orderId, items, { id }).then(() => guardada(orderId))],
+    ['de la terminal', (orderId, items) => deLaTerminal(orderId, items)],
+  ])('%s: se guarda, no sale en la cuenta, y la misma ronda otra vez no lo cambia', async (_n, mandar) => {
+    const p = await producto()
+    const id = randomUUID()
+    const seis58 = hace(3)
+    const ronda = (addedAt: Date, removedAutoDiscounts: string[]) => [
+      sin(p.id, { externalId: `sync:${id}:0`, addedAt: addedAt.toISOString(), removedAutoDiscounts }),
+      renglon(p.id, firmada({}, venueId, seis58.getTime()), { externalId: `sync:${id}:1` }),
+      sin(p.id, { externalId: `sync:${id}:2`, addedAt: 'ayer', removedAutoDiscounts: 5 }),
+    ]
+    const cuenta = await mandar(await mesa(), ronda(seis58, ['HF']), id)
+    const esperado = [
+      [['HF'], seis58],
+      [[], seis58],
+      [[], null],
+    ]
+    expect([dinero(cuenta), await recuerdan(cuenta.id)]).toEqual([[300, 20, 280], esperado])
+    expect(JSON.stringify(cuenta)).not.toMatch(/automaticosQuitados|agregadoEn/)
+
+    await mandar(cuenta.id, ronda(hace(1), ['OTRO']), id)
+    await deLaCola(cuenta.id, ronda(hace(1), ['OTRO']), { id })
+    expect(await recuerdan(cuenta.id)).toEqual(esperado)
+  })
+
+  it.each([
+    ['la tableta', (o: Cuenta, fila: string) => removeOrderDiscount(venueId, o.id, fila, staffId)],
+    ['la terminal', (o: Cuenta, fila: string) => removeDiscount(venueId, o.id, fila, staffId)],
+  ])('«Quitar» en %s: cada producto recuerda el suyo, una sola vez, y se lo lleva a la cuenta separada', async (_n, quitar) => {
+    const p = await producto()
+    const deLaCuenta = await crearDescuento({ name: 'A mano', scope: 'ORDER', autoApplyInPos: false })
+    const { id } = await enviar(await mesa(), [
+      renglon(p.id),
+      renglon(p.id, firmada(), { removedAutoDiscounts: [descuento.id] }), // ya lo decía
+      sin(p.id),
+    ])
+    await applyOrderDiscount(venueId, id, deLaCuenta.id, staffId)
+    const cuenta = await guardada(id)
+    expect(cuenta.orderDiscounts).toHaveLength(3)
+    for (const fila of cuenta.orderDiscounts) await quitar(cuenta, fila.id)
+
+    const suyos = async (orderId: string) => (await recuerdan(orderId)).map(([quitados]) => quitados)
+    expect([dinero(await guardada(id)), await suyos(id)]).toEqual([
+      [300, 0, 300],
+      [[descuento.id], [descuento.id], []],
+    ])
+    const { created } = await splitOrderItems(venueId, id, [cuenta.items[0].id], staffId)
+    expect([await suyos(id), await suyos(created.id)]).toEqual([[[descuento.id], []], [[descuento.id]]])
   })
 })
 

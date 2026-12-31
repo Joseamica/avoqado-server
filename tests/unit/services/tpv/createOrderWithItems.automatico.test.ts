@@ -309,6 +309,49 @@ describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda: qué le quitaron a mano y cuándo se agregó', () => {
+  const recuerdan = () => datos('renglón').map(r => [r.automaticosQuitados ?? [], r.agregadoEn ?? null])
+
+  it('«Pagar después» desde Cobrar guarda los dos, lleve o no descuento; sin hora, la de su descuento', async () => {
+    const seis58 = new Date(Date.now() - 180_000)
+    const suyo = auto()
+    await vender([cafe(undefined, { addedAt: seis58.toISOString(), removedAutoDiscounts: ['HF', 'HF'] }), cafe(suyo)], 100, 90)
+    expect(recuerdan()).toEqual([
+      [['HF'], seis58],
+      [[], new Date(suyo.addedAt)],
+    ])
+  })
+
+  it('basura: la venta entra completa y sin nada; una hora del futuro queda en la llegada', async () => {
+    const antes = Date.now()
+    await vender(
+      [
+        cafe(undefined, { addedAt: 'ayer', removedAutoDiscounts: Array.from({ length: 21 }, (_, i) => `d${i}`) }),
+        cafe(undefined, { addedAt: new Date(antes + 3_600_000).toISOString(), removedAutoDiscounts: ['x'.repeat(41)] }),
+      ],
+      100,
+      100,
+    )
+    const [[deBasura, sinHora], [largo, llegada]] = recuerdan()
+    expect([deBasura, sinHora, largo]).toEqual([[], null, []])
+    expect(llegada.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(llegada.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('los dos campos no cambian cuál venta es: la misma llave regresa la que ya estaba', async () => {
+    prismaMock.order.findUnique.mockResolvedValue({ id: 'la-que-ya-estaba' } as any)
+    prismaMock.order.findUniqueOrThrow.mockImplementation((async ({ where }: any) => ({
+      ...where,
+      table: null,
+      items: [],
+      payments: [],
+    })) as any)
+    const conCampos = cafe(undefined, { addedAt: new Date().toISOString(), removedAutoDiscounts: ['HF'] })
+    for (const item of [cafe(), conCampos]) expect((await vender([item], 50, 50, { externalId: 'llave-1' })).id).toBe('la-que-ya-estaba')
+    expect(escrito).toEqual([])
+  })
+})
+
 describe('🔴 lo que hoy no cuadra', () => {
   it.each([
     ['lo cambió', { value: D(10), name: 'Otro' }],

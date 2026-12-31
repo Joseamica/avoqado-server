@@ -354,6 +354,9 @@
   "services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx": {
     "clase": "AYUDANTE_HISTORICO"
   },
+  "services/mobile/separarCuenta/espejoDeUnRenglon.ts#recordarQueSeQuitoEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
   "services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx": {
     "clase": "AYUDANTE_HISTORICO"
   },

@@ -370,6 +370,52 @@ describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda: qué le quitaron a mano y cuándo se agregó', () => {
+  const recuerdan = () => renglones().map((r: any) => [r.automaticosQuitados ?? [], r.agregadoEn ?? null])
+  const cafe = (externalId: string, extra: object = {}) => ({ productId: 'prod-1', quantity: 1, externalId, ...extra })
+  const seis58 = new Date(Date.now() - 180_000)
+
+  it('«Pagar después» desde Cobrar guarda los dos, lleve o no descuento; sin hora, la de su descuento', async () => {
+    const suyo = auto()
+    await vender([
+      cafe('e1', { addedAt: seis58.toISOString(), removedAutoDiscounts: ['HF', 'HF'] }),
+      cafe('e2', { autoDiscount: suyo }),
+      { name: 'Otro importe', unitPrice: 2000, quantity: 1, externalId: 'e3', addedAt: seis58.toISOString() },
+    ])
+    expect(recuerdan()).toEqual([
+      [['HF'], seis58],
+      [[], new Date(suyo.addedAt)],
+      [[], seis58],
+    ])
+  })
+
+  it('de la cola, la hora no pasa de cuando llegó; basura o nada: la venta entra sin ellos', async () => {
+    const antes = Date.now()
+    await vender(
+      [
+        cafe('e1', { addedAt: new Date(antes + 3_600_000).toISOString(), removedAutoDiscounts: ['HF'] }),
+        cafe('e2', { addedAt: 5, removedAutoDiscounts: 'HF' }),
+        cafe('e3'),
+      ],
+      { isOfflineReplay: true, createdAtLocal: antes - 60_000 },
+    )
+    const [[quitado, llegada], ...sinNada] = recuerdan()
+    expect(quitado).toEqual(['HF'])
+    expect(llegada.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(llegada.getTime()).toBeLessThanOrEqual(Date.now())
+    expect(sinNada).toEqual([
+      [[], null],
+      [[], null],
+    ])
+  })
+
+  it('sin ellos, el renglón se escribe como siempre', async () => {
+    await vender([cafe('e1')])
+    expect(renglones()[0]).not.toHaveProperty('automaticosQuitados')
+    expect(renglones()[0]).not.toHaveProperty('agregadoEn')
+  })
+})
+
 describe('🔴 la firma que no es nuestra', () => {
   const ajena = () => ({ productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: auto({}, 'venue-2') })
 
@@ -444,7 +490,8 @@ describe('🔴 lo demás no cambia', () => {
     ['«Otro importe»', { name: 'Otro importe', unitPrice: 5000 }],
   ])('con %s manda lo otro: igual que sin `autoDiscount`, aunque la firma no sea nuestra', async (_n, renglon) => {
     enLaBase = [deHoy(), deHoy({ id: 'mano-1', name: 'A mano', value: D(10), autoApplyInPos: false })]
-    const item = { quantity: 1, externalId: 'e1', ...renglon }
+    // Con su hora propia: sin ella el renglón toma la de `autoDiscount` (hz:2eb4740a:D14), y aquí se compara todo lo demás.
+    const item = { quantity: 1, externalId: 'e1', addedAt: new Date().toISOString(), ...renglon }
     const sin = await construir([item])
     expect(sinIds(await construir([{ ...item, autoDiscount: auto() }]))).toEqual(sinIds(sin))
     expect(sinIds(await construir([{ ...item, autoDiscount: 'x' }]))).toEqual(sinIds(sin))

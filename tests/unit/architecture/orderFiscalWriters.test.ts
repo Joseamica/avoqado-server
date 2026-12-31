@@ -620,6 +620,15 @@ const WRITERS: Record<string, Writer> = {
       ...proof(EN_MESAS, 'addItemsToOrder', 'la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo'),
     ],
   },
+  // hz:2eb4740a:D14: los dos «Quitar» anotan en el producto cuál le quitaron. No mueve dinero.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#recordarQueSeQuitoEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
+      'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+    ],
+    proof: proof(EN_MESAS, 'removeOrderDiscount', 'cada producto recuerda el suyo, una sola vez, y se lo lleva a la cuenta separada'),
+  },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',
     callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],

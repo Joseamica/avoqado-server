@@ -13,6 +13,7 @@ import {
   desligarBorradosEnTx,
   filaDelAutomatico,
   grupoDelCliente,
+  loQueRecuerda,
   soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
   type DecisionAutomatica,
@@ -380,6 +381,60 @@ describe('la hora en que se agregó, en la zona del negocio', () => {
     }
     const buena = { firma: 'f', addedAt: '2026-12-28T19:00:00.000Z' }
     expect(conHoraDeLaVenta(buena, venta)).toBe(buena)
+  })
+})
+
+describe('`loQueRecuerda`: qué se le quitó a mano y cuándo se agregó (hz:2eb4740a:D14)', () => {
+  const antes = (ms: number) => new Date(LLEGADA.getTime() - ms).toISOString()
+  const recuerda = (r: object) => loQueRecuerda(r, LLEGADA)
+
+  it('hasta 20 ids, sin repetir y siempre en el mismo orden', () => {
+    expect(recuerda({ removedAutoDiscounts: ['HF', 'auto-1', 'HF'] })).toEqual({ automaticosQuitados: ['HF', 'auto-1'] })
+    const veinte = Array.from({ length: 20 }, (_, i) => `d${i}`)
+    expect(recuerda({ removedAutoDiscounts: veinte }).automaticosQuitados).toHaveLength(20)
+    expect(recuerda({ removedAutoDiscounts: ['x'.repeat(40)] })).toEqual({ automaticosQuitados: ['x'.repeat(40)] })
+  })
+
+  it.each<[string, unknown]>([
+    ['no es una lista', 5],
+    ['un texto suelto', 'HF'],
+    ['ninguno', []],
+    ['21', Array.from({ length: 21 }, (_, i) => `d${i}`)],
+    ['uno de 41 letras', ['HF', 'x'.repeat(41)]],
+    ['uno vacío', ['']],
+    ['uno que no es texto', ['HF', 5]],
+    // Postgres no guarda un NUL: tumbaría la venta.
+    ['uno que no parece un id', ['HF\u0000']],
+  ])('%s: ninguno', (_n, removedAutoDiscounts) => {
+    expect(recuerda({ removedAutoDiscounts })).toEqual({})
+  })
+
+  it('la hora que dice la caja; si falta, la de su descuento automático', () => {
+    const [seis58, siete] = [antes(180_000), antes(60_000)]
+    expect(recuerda({ addedAt: seis58 })).toEqual({ agregadoEn: new Date(seis58) })
+    expect(recuerda({ addedAt: seis58, autoDiscount: { firma: 'x', addedAt: siete } })).toEqual({ agregadoEn: new Date(seis58) })
+    expect(recuerda({ addedAt: null, autoDiscount: { firma: 'x', addedAt: siete } })).toEqual({ agregadoEn: new Date(siete) })
+  })
+
+  it('nunca después de la llegada: el reloj del aparato puede ir adelantado', () => {
+    expect(recuerda({ addedAt: antes(-3_600_000) })).toEqual({ agregadoEn: LLEGADA })
+    expect(recuerda({ addedAt: '+275760-09-13T00:00:00.000Z' })).toEqual({ agregadoEn: LLEGADA })
+  })
+
+  it.each<[string, unknown]>([
+    ['no es texto', 123],
+    ['no es una fecha', 'ayer'],
+    // `Date.parse('5')` es mayo de 2001, y el año −1 lo rechaza la base: tumbaría la venta.
+    ['un número en texto', '5'],
+    ['de antes de Cristo', '-000001-01-01T00:00:00.000Z'],
+    ['un reloj sin poner', '1970-01-01T00:00:00.000Z'],
+    ['ausente', undefined],
+  ])('%s: ninguna', (_n, addedAt) => {
+    expect(recuerda({ addedAt })).toEqual({})
+  })
+
+  it('una ronda que esperó días sin internet conserva la suya', () => {
+    expect(recuerda({ addedAt: antes(20 * 86_400_000) })).toEqual({ agregadoEn: new Date(antes(20 * 86_400_000)) })
   })
 })
 
