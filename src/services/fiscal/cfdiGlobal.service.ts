@@ -59,7 +59,15 @@ import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
 import { liberarSellosDe, sellarRenglones } from './sellosIva'
-import { CFDI_VIVO, EXTRAIDO, esLlaveComplementaria, formaDeLaLlave, llavePrincipalDe } from './exclusionGlobal'
+import {
+  CFDI_VIVO,
+  EXTRAIDO,
+  esLlaveComplementaria,
+  formaDeLaLlave,
+  llaveDeLaForma,
+  llavePrincipalDe,
+  llavesPorForma,
+} from './exclusionGlobal'
 import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 import {
   aplicarAjustes,
@@ -122,7 +130,11 @@ export interface IssueGlobalResult {
   complementariaDe?: string
   /** Ronda 1 de la T11 (m4): la llave ya estaba timbrada; no se emitió nada ahora (no se audita ni se dice «emitida»). */
   yaTimbrada?: boolean
+  /** hz:eebc2dd4:D2: el periodo sale en una factura por forma de pago: el desenlace de cada una. `status` es el de la primera que no salió. */
+  porForma?: ResultadoPorForma[]
 }
+/** El desenlace de la factura de UNA forma de pago (`forma` = su clave del SAT). */
+export type ResultadoPorForma = IssueGlobalResult & { forma: string }
 export interface GlobalEmisor {
   id: string
   venueId: string
@@ -139,6 +151,8 @@ export interface GlobalEmisor {
   includeOffTerminalSalesInGlobal: boolean
   /** hz:9d7aece9:D3: ¿entran los comercios que nadie ha agregado aquí (una terminal nueva)? El interruptor del negocio, apagado de fábrica. */
   globalDelNegocio: boolean
+  /** hz:eebc2dd4:D2: una factura por cada forma de pago en vez de una sola; decide sólo en un periodo que no ha empezado a emitirse. */
+  globalPorFormaDePago: boolean
   /** hz:9d7aece9:D3: la última vez que se prendió o creció; un periodo que cerró antes no se timbra solo (`cerroAntesDePrenderla`). */
   globalDesde?: Date | null
   /** D10 (hz:117e7d39:D10): la zona del negocio (`Venue.timezone`) con la que se cortan sus periodos; sin una válida, CDMX. */
@@ -147,6 +161,14 @@ export interface GlobalEmisor {
 export interface IssueGlobalDeps {
   loadEmisor: (id: string) => Promise<GlobalEmisor | null>
   findExistingGlobal: (key: string) => Promise<any | null>
+  /** hz:eebc2dd4:D2: las globales por forma de un periodo (sin sus complementarias), por la llave del periodo; vacía si no salió así. */
+  globalesPorForma: (emisorId: string, llaveDelPeriodo: string) => Promise<any[]>
+  /** hz:eebc2dd4:D2: con qué formas se pagaron las ventas del periodo que hoy entrarían, y lo que queda fuera (contado una vez). */
+  formasPorFacturar: (
+    emisor: GlobalEmisor,
+    period: ClosedPeriod,
+    unSoloEmisor: boolean,
+  ) => Promise<{ formas: string[]; excluidas: ExcluidasPorMotivo }>
   /**
    * Sólo ids; páginas completas y ordenadas, la elegibilidad se relee en la reserva. `self`: la reserva que se retoma (sus propios
    * tickets siguen siendo candidatos, Codex C1-13).
@@ -179,6 +201,8 @@ export interface IssueGlobalDeps {
     emisor: GlobalEmisor,
     period: ClosedPeriod,
     acciones: string[],
+    /** hz:eebc2dd4:D2: sólo los de esa forma de pago (sin ella, los del periodo entero). */
+    forma?: string | null,
   ) => Promise<{ action: string; motivo: string | null; createdAt?: Date } | null>
   /** Ronda 1 de la T8 (I1): deja un aviso del periodo en `ActivityLog`. */
   registrarAvisoDelPeriodo: (emisor: GlobalEmisor, period: ClosedPeriod, action: string, data: Record<string, unknown>) => Promise<void>
@@ -696,10 +720,10 @@ export async function issueGlobalForEmisor(
     if (!elegido) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
     period = elegido
   }
-  return issueGlobalForPeriod(
-    { emisorId: params.emisorId, now: params.now, sandbox: params.sandbox, period, key: llaveDeLaGlobal(emisor.id, period) },
-    overrides,
-  )
+  const key = llaveDeLaGlobal(emisor.id, period)
+  if (!(await deps.findExistingGlobal(key)) && (emisor.globalPorFormaDePago || (await deps.globalesPorForma(emisor.id, key)).length))
+    return emitirPorForma(emisor, deps, overrides, { period, llave: key, now: params.now, sandbox: params.sandbox })
+  return issueGlobalForPeriod({ emisorId: params.emisorId, now: params.now, sandbox: params.sandbox, period, key }, overrides)
 }
 
 /** C1: la global de UN periodo con su llave (las calcula quien llama: el envoltorio, los pendientes del job o la complementaria). */
@@ -720,6 +744,131 @@ export async function issueGlobalForPeriod(
     now: params.now,
     complementariaDe: params.complementariaDe,
   })
+}
+
+// ── hz:eebc2dd4:D2 (founder, 31-dic-2026: «que sea opcional»): una factura global por cada forma de pago ──
+// Un periodo sale en UNA factura o en una por forma, y eso lo dicen sus filas: con principal, una sola; con alguna `-f<clave>`, por forma; sin
+// ninguna, la opción del RFC. Que una venta no salga dos veces lo sigue garantizando el manifiesto, no el modo.
+/** Una forma apuntada cuyo intento no llegó a escribirse (el proceso murió en medio). */
+export const MOTIVO_FORMA_EN_ESPERA = 'Se quedó a medias y no se timbró. Toca «Emitir» para terminarla.'
+
+export async function globalesPorForma(emisorId: string, llaveDelPeriodo: string): Promise<any[]> {
+  return prisma.cfdi.findMany({
+    where: { fiscalEmisorId: emisorId, idempotencyKey: { in: llavesPorForma(llaveDelPeriodo) } },
+    orderBy: { idempotencyKey: 'asc' },
+    take: FORMAS_DE_PAGO_SAT.size,
+  })
+}
+/** Recorre TODAS las candidatas del periodo. Una clave que el SAT no tiene detiene el periodo, como en la global única (ronda 1, M1). */
+export async function formasPorFacturar(
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  unSoloEmisor: boolean,
+): Promise<{ formas: string[]; excluidas: ExcluidasPorMotivo }> {
+  const excluidas = await contarExcluidasPorConfiguracion(emisor, period, unSoloEmisor)
+  const { ordenes } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, Infinity, undefined, excluidas)
+  const formas = [...new Set(ordenes.map(o => o.formaPago))].sort()
+  if (formas.some(f => !FORMAS_DE_PAGO_SAT.has(f))) throw new ConflictError(REVISION_DE_SOPORTE)
+  return { formas, excluidas }
+}
+/** El turno de un periodo: quien crea su principal y quien apunta sus formas nunca lo hacen a la vez (así no nace en los dos modos). */
+const candadoDelPeriodo = (tx: Prisma.TransactionClient, llaveDelPeriodo: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`cfdi-global:${llaveDelPeriodo}`}, 0))`
+
+/**
+ * Un renglón por cada forma con ventas que todavía no lo tiene, TODOS antes de timbrar el primero: si el proceso muere en medio, el trabajo y el
+ * panel saben cuáles faltan. Es la captura vacía de siempre (diagnóstica, C1-23): no aparta ventas. `alto` = no hay formas nuevas o una guarda
+ * del motor lo impide.
+ */
+async function apuntarFormas(
+  emisor: GlobalEmisor,
+  deps: IssueGlobalDeps,
+  p: { period: ClosedPeriod; llave: string; now: Date },
+  conFila: ReadonlySet<string | null>,
+): Promise<{ alto?: IssueGlobalResult; excluidas: ExcluidasPorMotivo }> {
+  const { period } = p
+  const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
+  const { formas, excluidas } = await deps.formasPorFacturar(emisor, period, unSoloEmisor)
+  const nuevas = formas.filter(f => !conFila.has(f))
+  if (!nuevas.length) return { excluidas, alto: { status: 'NOTHING_TO_INVOICE' } }
+  const motivo =
+    motivoDePeriodicidad(period.satPeriodicidad, emisor.regimenFiscal) ?? (await motivoAntesDeEmitir(deps, emisor, period, p.now, true))
+  if (motivo)
+    return {
+      excluidas,
+      alto: motivo === MOTIVO_ANIO_FUERA ? { status: 'SKIPPED', reason: motivo } : { status: 'VALIDATION_FAILED', reasons: [motivo] },
+    }
+  await deps.runInTransaction(async tx => {
+    await candadoDelPeriodo(tx, p.llave)
+    const llaves = nuevas.map(f => llaveDeLaForma(p.llave, f))
+    const ya = await tx.cfdi.findMany({
+      where: { idempotencyKey: { in: [p.llave, ...llaves] } },
+      select: { idempotencyKey: true },
+      take: llaves.length + 1,
+    })
+    if (ya.some(c => c.idempotencyKey === p.llave)) throw new ConflictError(PROCESANDO)
+    for (const [i, key] of llaves.entries()) {
+      if (ya.some(c => c.idempotencyKey === key)) continue // otra solicitud la apuntó: es la misma
+      const { entrada } = await capturarGlobal(tx, emisor, period, [], unSoloEmisor, undefined, {}, { key })
+      await deps.reserveCfdi(
+        {
+          ...baseGlobalCfdiData(emisor, key, period, entrada),
+          formaPago: nuevas[i],
+          status: 'VALIDATION_FAILED',
+          protocoloIva: 1,
+          entrada: entrada as unknown as Prisma.InputJsonValue,
+          entradaHuella: huellaDeEntrada(entrada),
+          attempts: 0,
+          lastError: MOTIVO_FORMA_EN_ESPERA,
+        },
+        tx,
+      )
+    }
+  })
+  return { excluidas }
+}
+
+/**
+ * Las facturas por forma de un periodo, una por una con el motor de siempre y cada una aislada: la que falla no frena a las demás y la que ya
+ * salió no se repite. `sinFactura` (la complementaria de una persona): sólo las formas del periodo que siguen sin factura timbrada, tengan
+ * renglón o no: una que falló al primer intento se retoma con el mismo botón (auditoría del plan, r2).
+ */
+async function emitirPorForma(
+  emisor: GlobalEmisor,
+  deps: IssueGlobalDeps,
+  overrides: Partial<IssueGlobalDeps>,
+  p: { period: ClosedPeriod; llave: string; now: Date; sandbox: boolean; sinFactura?: boolean },
+): Promise<IssueGlobalResult> {
+  if (emisor.csdStatus !== 'ACTIVE') return { status: 'SKIPPED', reason: 'CSD inactivo' }
+  const antes = await deps.globalesPorForma(emisor.id, p.llave)
+  const period = periodoDeLaPrincipal(antes[0] ?? null, p.period)
+  const { alto, excluidas } = await apuntarFormas(
+    emisor,
+    deps,
+    { period, llave: p.llave, now: p.now },
+    new Set(antes.map(f => formaDeLaLlave(f.idempotencyKey))),
+  )
+  const porForma: ResultadoPorForma[] = []
+  for (const fila of await deps.globalesPorForma(emisor.id, p.llave)) {
+    const forma = formaDeLaLlave(fila.idempotencyKey) as string
+    if (fila.status === 'CANCELLED' || fila.status === 'CANCEL_REQUESTED' || (p.sinFactura && fila.status === 'STAMPED')) continue
+    const r = await deps
+      .emitirPeriodo({ emisorId: emisor.id, now: p.now, sandbox: p.sandbox, period, key: fila.idempotencyKey }, overrides)
+      .catch(err => desenlaceDelError(err, `emisor ${emisor.id} periodo ${period.periodStart.toISOString()} forma ${forma}`, true))
+    if (r.status !== 'NOTHING_TO_INVOICE') porForma.push({ ...r, forma })
+  }
+  // Lo que quedó fuera es del periodo, no de cada forma: se cuenta una vez.
+  const cuentas = {
+    period,
+    candidateCount: porForma.reduce((n, r) => n + (r.candidateCount ?? 0), 0),
+    excluidasPorIvaMixto: MOTIVOS_DE_IVA.reduce((n, m) => n + (excluidas[m] ?? 0), 0),
+    excluidas,
+  }
+  const detenido = alto && alto.status !== 'NOTHING_TO_INVOICE' ? alto : porForma.find(r => r.status !== 'STAMPED')
+  if (!porForma.length) return { ...(detenido ?? { status: 'NOTHING_TO_INVOICE' as const }), ...cuentas }
+  if (!detenido) return { status: 'STAMPED', ...(porForma.every(r => r.yaTimbrada) ? { yaTimbrada: true } : {}), porForma, ...cuentas }
+  const { status, reason, reasons } = detenido
+  return { status, ...(reason ? { reason } : {}), ...(reasons ? { reasons } : {}), porForma, ...cuentas }
 }
 
 // ── C1 · Tarea 11: la global COMPLEMENTARIA (C1-P7, C1-P12; Codex C1-16, C1-24, C1-25, C1-27, C1-29) ──
@@ -823,6 +972,8 @@ async function ventasQueEntranHoy(
   unSoloEmisor: boolean,
   maxRevisar: number,
   self?: string,
+  /** Aquí se suma lo que queda fuera por su contenido. */
+  excluidas: ExcluidasPorMotivo = {},
 ): Promise<{ ordenes: Array<Omit<OrdenGlobalV2, 'huella'>>; completo: boolean }> {
   const where = await candidateWhere(prisma, emisor, period, unSoloEmisor, self)
   const POR_PAGINA = 50
@@ -838,7 +989,9 @@ async function ventasQueEntranHoy(
     })
     const caben = page.slice(0, maxRevisar - revisadas)
     revisadas += caben.length
-    for (const t of await ticketsDeLaGlobal(prisma, emisor.venueId, caben)) if (t.ok) ordenes.push(t.orden)
+    for (const t of await ticketsDeLaGlobal(prisma, emisor.venueId, caben))
+      if (t.ok) ordenes.push(t.orden)
+      else sumarExcluida(excluidas, t.motivo)
     if (page.length > caben.length) return { ordenes, completo: false }
     if (page.length < POR_PAGINA) return { ordenes, completo: true }
     despues = page[page.length - 1].id
@@ -1071,14 +1224,48 @@ export async function emitirGlobalComplementaria(
   const deps = { ...defaultDeps, ...overrides }
   const { emisor, principal, period } = await principalPorId(deps, params)
   const key = siguienteComplementaria(principal.idempotencyKey, await deps.complementariasDe(principal))
-  if (!key)
-    throw new BadRequestError(`Este periodo ya tiene ${MAX_COMPLEMENTARIAS} facturas globales complementarias; pide ayuda a soporte.`)
   // (C1-33/C1-37: la guarda del año vive en el motor, después de recuperar; la misma para el job y para la persona.)
-  const r = await issueGlobalForPeriod(
-    { emisorId: emisor.id, now: params.now, sandbox: params.sandbox, period, key, complementariaDe: principal.id },
-    overrides,
-  )
-  return { ...r, complementariaDe: principal.id }
+  const suya = async (): Promise<IssueGlobalResult> => {
+    if (!key)
+      throw new BadRequestError(`Este periodo ya tiene ${MAX_COMPLEMENTARIAS} facturas globales complementarias; pide ayuda a soporte.`)
+    return issueGlobalForPeriod(
+      { emisorId: emisor.id, now: params.now, sandbox: params.sandbox, period, key, complementariaDe: principal.id },
+      overrides,
+    )
+  }
+  const forma = formaDeLaLlave(principal.idempotencyKey)
+  if (forma === null) return { ...(await suya()), complementariaDe: principal.id }
+  // hz:eebc2dd4:D2 (auditorías del plan, r1 y r2): una venta tardía cuya forma no tiene factura no es de NINGUNA complementaria, y «Emitir» sólo
+  // llega a los periodos recientes: su salida es ésta, con el periodo guardado y sin ventana. Aisladas: lo que le pase a una no calla a la otra.
+  let fallo: unknown = null
+  const r = await suya().catch((err): IssueGlobalResult => {
+    fallo = err
+    return desenlaceDelError(err, `emisor ${emisor.id} complementaria de ${principal.id}`, true)
+  })
+  const otras = await emitirPorForma(emisor, deps, overrides, {
+    period,
+    llave: principal.idempotencyKey.replace(/-f\d{2}$/, ''),
+    now: params.now,
+    sandbox: params.sandbox,
+    sinFactura: true,
+  }).catch((err): IssueGlobalResult => desenlaceDelError(err, `emisor ${emisor.id} formas sin factura de ${principal.id}`, true))
+  if (otras.status === 'NOTHING_TO_INVOICE') {
+    if (fallo) throw fallo
+    return { ...r, complementariaDe: principal.id }
+  }
+  if (r.status === 'NOTHING_TO_INVOICE') return { ...otras, complementariaDe: principal.id }
+  const { status, reason, reasons } = r.status === 'STAMPED' ? otras : r
+  return {
+    status,
+    ...(reason ? { reason } : {}),
+    ...(reasons ? { reasons } : {}),
+    period,
+    candidateCount: (r.candidateCount ?? 0) + (otras.candidateCount ?? 0),
+    excluidasPorIvaMixto: otras.excluidasPorIvaMixto,
+    excluidas: otras.excluidas,
+    porForma: [{ ...r, forma }, ...(otras.porForma ?? [])],
+    complementariaDe: principal.id,
+  }
 }
 
 export const MOTIVO_FILA_VIEJA_ANULADA =
@@ -1421,23 +1608,29 @@ export async function emitirGlobalesPendientes(
    * aviso si es más nuevo que la fila, y sin esto, desde la 2.ª pasada con el mismo desenlace, volvía a `motivo: null` (o al `lastError` viejo).
    * Si la fila ya lo dice, el panel lo lee de ella: no se repite. Acotado: a lo más uno por fila de la página (10) y por pasada.
    */
-  const avisarDetenido = async (period: ClosedPeriod, motivo: string, status: IssueGlobalStatus, movida: FilaMovida | null = null) => {
+  const avisarDetenido = async (
+    period: ClosedPeriod,
+    motivo: string,
+    status: IssueGlobalStatus,
+    movida: FilaMovida | null,
+    forma: string | null,
+  ) => {
     try {
-      const ultimo = await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
+      const ultimo = await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO], forma)
       const vigente =
         !movida || movida.lastError === motivo || (!!ultimo?.createdAt && new Date(ultimo.createdAt).getTime() >= movida.en.getTime())
       if (ultimo?.action === AVISO_PERIODO_DETENIDO && ultimo.motivo === motivo && vigente) return
-      await deps.registrarAvisoDelPeriodo(emisor, period, AVISO_PERIODO_DETENIDO, { motivo, status })
+      await deps.registrarAvisoDelPeriodo(emisor, period, AVISO_PERIODO_DETENIDO, { motivo, status, ...(forma ? { forma } : {}) })
     } catch (err) {
       logger.error(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)}: no se pudo dejar el aviso de periodo detenido: ${String(err)}`)
     }
   }
   /** Un periodo que estuvo detenido y ya no tiene nada que facturar: el panel deja de mostrar el motivo viejo. */
-  const avisarReanudado = async (period: ClosedPeriod) => {
+  const avisarReanudado = async (period: ClosedPeriod, forma: string | null) => {
     try {
-      const ultimo = await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
+      const ultimo = await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO], forma)
       if (ultimo?.action === AVISO_PERIODO_DETENIDO)
-        await deps.registrarAvisoDelPeriodo(emisor, period, AVISO_PERIODO_REANUDADO, { motivo: null })
+        await deps.registrarAvisoDelPeriodo(emisor, period, AVISO_PERIODO_REANUDADO, { motivo: null, ...(forma ? { forma } : {}) })
     } catch (err) {
       logger.error(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)}: no se pudo dejar el aviso de periodo reanudado: ${String(err)}`)
     }
@@ -1459,6 +1652,8 @@ export async function emitirGlobalesPendientes(
     // y el panel (`motivoDeLaFila`: aviso más nuevo que la fila ⇒ manda) muestra el motivo de la fila detenida. Ola final (N2-bis): devuelve la
     // fila movida (su marca y su `lastError`), o null, que decide si el aviso de ayer todavía vale.
     antesDelAviso?: () => Promise<FilaMovida | null>,
+    /** hz:eebc2dd4:D2: la forma de pago de la fila: el aviso de una no tapa ni borra el de otra. */
+    forma: string | null = null,
   ) => {
     let tocadaEn: FilaMovida | null = null
     try {
@@ -1475,28 +1670,18 @@ export async function emitirGlobalesPendientes(
       // Ronda 1 (I2): la captura diagnóstica (fila `VALIDATION_FAILED` con su motivo en `lastError`) ya lo dice en su fila; cualquier otro
       // `VALIDATION_FAILED` (sin fila, o una guarda sobre una fila que conserva su estado) deja el aviso.
       if (r.status === 'VALIDATION_FAILED' && (!r.cfdi || r.cfdi.status !== 'VALIDATION_FAILED' || r.cfdi.lastError !== motivo))
-        await avisarDetenido(period, motivo, r.status, tocadaEn)
+        await avisarDetenido(period, motivo, r.status, tocadaEn, forma)
       else if (r.status === 'STAMP_FAILED' && r.cfdi?.falloDefinitivo === true) {
         // T11 (decisión A): el PAC volvió a rechazar el reintento en definitiva. Se reintenta en la siguiente pasada (una por día); mientras, el
         // periodo queda DETENIDO con el motivo del PAC, visible en el panel.
         const delPac = r.cfdi.lastError ?? 'El PAC rechazó la factura global.'
         logger.error(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)}: el PAC rechazó la global ${r.cfdi.id}: ${delPac}`)
-        await avisarDetenido(period, delPac, r.status, tocadaEn)
-      } else if (r.status !== 'SKIPPED') await avisarReanudado(period)
+        await avisarDetenido(period, delPac, r.status, tocadaEn, forma)
+      } else if (r.status !== 'SKIPPED') await avisarReanudado(period, forma)
     } catch (err) {
-      const crudo = err instanceof Error ? err.message : String(err)
-      if (esEnProceso(err)) {
-        logger.warn(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)}: ${crudo}`)
-        resultados.push({ status: 'SKIPPED', reason: crudo, ...(period ? { period } : {}) })
-        return
-      }
-      const status: IssueGlobalStatus = err instanceof ConflictError ? 'DETENIDO' : 'ERROR'
-      logger.error(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)} ${status}: ${crudo}`)
-      // Un `ConflictError` es un texto nuestro, en español; cualquier otro error puede ser un texto técnico: nunca sale al panel.
-      // Ronda 1 (m4): sin periodo (la página de pendientes, una fila vieja) el texto no habla «de este periodo».
-      const reason = status === 'ERROR' ? (period ? MOTIVO_ERROR_DEL_PERIODO : MOTIVO_ERROR_DE_LA_PASADA) : crudo
+      const { status, reason } = desenlaceDelError(err, `emisor ${emisor.id}${etiqueta(period)}`, !!period)
       resultados.push({ status, reason, ...(period ? { period } : {}) })
-      if (avisar && period) await avisarDetenido(period, reason, status, tocadaEn)
+      if (status !== 'SKIPPED' && avisar && period) await avisarDetenido(period, reason, status, tocadaEn, forma)
     }
   }
   const base = { emisorId: emisor.id, now: params.now, sandbox: params.sandbox }
@@ -1524,7 +1709,14 @@ export async function emitirGlobalesPendientes(
     }
     if (period && yaNoSeReintenta(emisor, period, fila))
       await aislado(async () => ({ status: 'SKIPPED', cfdi: fila, reason: MOTIVO_CERRO_ANTES_DE_PRENDERLA }), period, false, tocar)
-    else if (period) await aislado(() => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides), period, true, tocar)
+    else if (period)
+      await aislado(
+        () => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides),
+        period,
+        true,
+        tocar,
+        formaDeLaLlave(fila.idempotencyKey),
+      )
     else if (esLlaveViejaCorta(fila)) await aislado(() => resolverFilaVieja(fila, emisor, params, deps), undefined, false, tocar)
     else
       await aislado(
@@ -1534,18 +1726,37 @@ export async function emitirGlobalesPendientes(
         tocar,
       )
   }
+  const yaEmpezo = async (period: ClosedPeriod) =>
+    !!(await deps.findGlobalDelPeriodo(emisor.id, period)) ||
+    (await deps.globalesPorForma(emisor.id, llaveDeLaGlobal(emisor.id, period))).length > 0
   const n = PERIODOS_A_REVISAR[emisor.globalPeriodicity as GlobalPeriodicity]
   const vigilados = periodosCerradosRecientes(emisor.globalPeriodicity, params.now, n + PERIODOS_QUE_SALEN_A_VIGILAR, emisor.zona)
   for (const period of vigilados.slice(0, n).reverse()) {
     if (cerroAntesDePrenderla(emisor, period) || resultados.some(r => r.period && mismoPeriodo(r.period, period))) continue
+    let apuntadas: any[] = []
     await aislado(
       async () => {
-        if (await deps.findGlobalDelPeriodo(emisor.id, period)) return null // ya tiene principal (timbrada, cancelada o en proceso)
-        return deps.emitirPeriodo({ ...base, period, key: llaveDeLaGlobal(emisor.id, period) }, overrides)
+        // Ya empezó (timbrada, cancelada o en proceso, en una factura o por forma): lo pendiente es del bucle 1; una forma nueva, de una persona.
+        if (await yaEmpezo(period)) return null
+        const key = llaveDeLaGlobal(emisor.id, period)
+        if (!emisor.globalPorFormaDePago) return deps.emitirPeriodo({ ...base, period, key }, overrides)
+        const { alto, excluidas } = await apuntarFormas(emisor, deps, { period, llave: key, now: params.now }, new Set())
+        if (alto) return { ...alto, excluidas }
+        apuntadas = await deps.globalesPorForma(emisor.id, key)
+        return null
       },
       period,
       true,
     )
+    // hz:eebc2dd4:D2: cada forma aislada, con su propio renglón y su propio aviso.
+    for (const fila of apuntadas)
+      await aislado(
+        () => deps.emitirPeriodo({ ...base, period, key: fila.idempotencyKey }, overrides),
+        period,
+        true,
+        undefined,
+        formaDeLaLlave(fila.idempotencyKey),
+      )
   }
   // I1 (c): los periodos que acaban de salir de la ventana. Sin principal y con ventas por facturar ⇒ se avisa UNA vez («pídelo a soporte»);
   // nunca se emiten desde aquí (C1-P16 = B).
@@ -1554,7 +1765,7 @@ export async function emitirGlobalesPendientes(
     if (cerroAntesDePrenderla(emisor, period)) continue
     await aislado(async () => {
       if (await deps.ultimoAvisoDelPeriodo(emisor, period, [AVISO_PERIODO_FUERA_DE_VENTANA])) return null
-      if (await deps.findGlobalDelPeriodo(emisor.id, period)) return null
+      if (await yaEmpezo(period)) return null
       unSoloEmisor ??= (await deps.contarEmisores(emisor.venueId)) === 1
       if (!(await deps.tieneCandidatos(emisor, period, unSoloEmisor))) return null
       logger.error(`[cfdiGlobal] emisor ${emisor.id}${etiqueta(period)}: ${MOTIVO_PERIODO_FUERA_DE_VENTANA}`)
@@ -1573,6 +1784,20 @@ export async function emitirGlobalesPendientes(
 const PERIODOS_QUE_SALEN_A_VIGILAR = 3
 /** Ronda 1 (I1 a): «otra solicitud lo tiene en proceso» = el `ConflictError` con el texto EXACTO del motor; nada más. */
 export const esEnProceso = (err: unknown): boolean => err instanceof ConflictError && err.message === PROCESANDO
+/**
+ * El desenlace de un error aislado (una fila, un periodo o una forma de pago). Un `ConflictError` es un texto nuestro, en español; cualquier otro
+ * error puede ser un texto técnico: sólo va al log. Ronda 1 (m4): sin periodo, el texto no habla «de este periodo».
+ */
+function desenlaceDelError(err: unknown, donde: string, conPeriodo: boolean): { status: IssueGlobalStatus; reason: string } {
+  const crudo = err instanceof Error ? err.message : String(err)
+  if (esEnProceso(err)) {
+    logger.warn(`[cfdiGlobal] ${donde}: ${crudo}`)
+    return { status: 'SKIPPED', reason: crudo }
+  }
+  const status = err instanceof ConflictError ? 'DETENIDO' : 'ERROR'
+  logger.error(`[cfdiGlobal] ${donde} ${status}: ${crudo}`)
+  return { status, reason: status === 'DETENIDO' ? crudo : conPeriodo ? MOTIVO_ERROR_DEL_PERIODO : MOTIVO_ERROR_DE_LA_PASADA }
+}
 
 /**
  * C1-14/C1-22: una fila vieja corta (llave del mes, sin día). Enviada: sólo se consulta al PAC por su identidad (`consultarIntentoCapturado`);
@@ -2364,6 +2589,12 @@ async function emitirGlobalDelPeriodo(
       // sin enviar conserva sus tickets aunque la lista leída fuera de la transacción no los traiga).
       const ids = [...new Set([...oldIds, ...candidateIds])].sort()
       await bloquearOrdenesParaFacturar(tx, ids, emisor.venueId)
+      // hz:eebc2dd4:D2: va a nacer la principal de un periodo: si otra solicitud ya apuntó sus formas, sale por forma. Siempre después de las órdenes.
+      if (!previous && !complementariaDe && formaDeLaLlave(key) === null) {
+        await candadoDelPeriodo(tx, key)
+        if (await tx.cfdi.findFirst({ where: { idempotencyKey: { in: llavesPorForma(key) } }, select: { id: true } }))
+          throw new ConflictError(PROCESANDO)
+      }
       const current = await tx.cfdi.findUnique({ where: { idempotencyKey: key } })
       if (!previous && current) return { cfdi: current, fresh: false, reasons: [] as string[], empty: false, excluded: 0, excluidas: {} }
       if (previous) {
@@ -2403,7 +2634,11 @@ async function emitirGlobalDelPeriodo(
         key,
         complementariaDe,
       })
-      if (!captured.entrada.ordenes.length && !previous)
+      // hz:eebc2dd4:D2: sin ventas de una forma no sale su factura: su renglón, que nunca llegó a ser documento, se quita (un intento rechazado ya
+      // dejó su rastro arriba). Si se quedara, el periodo diría «Sin timbrar» para siempre.
+      const formaSinVentas = previous && !complementariaDe && formaDeLaLlave(key) !== null && !captured.entrada.ordenes.length
+      if (formaSinVentas) await tx.cfdi.delete({ where: { id: previous.id } })
+      if (!captured.entrada.ordenes.length && (!previous || formaSinVentas))
         return {
           cfdi: null,
           fresh: true,
@@ -3071,6 +3306,8 @@ const defaultDeps: IssueGlobalDeps = {
     return e && { ...e, zona: e.venue.timezone }
   },
   findExistingGlobal: idempotencyKey => prisma.cfdi.findUnique({ where: { idempotencyKey } }),
+  globalesPorForma: (emisorId, llaveDelPeriodo) => globalesPorForma(emisorId, llaveDelPeriodo),
+  formasPorFacturar: (emisor, period, unSoloEmisor) => formasPorFacturar(emisor, period, unSoloEmisor),
   loadGlobalCandidates: (emisor, period, unSoloEmisor, self) => loadGlobalCandidates(emisor, period, unSoloEmisor, self),
   complementariasDe: principal => complementariasDe(principal),
   contarCorregidasPendientes: (emisor, period, unSoloEmisor, self) => contarCorregidasPendientes(emisor, period, unSoloEmisor, 200, self),
@@ -3099,7 +3336,7 @@ const defaultDeps: IssueGlobalDeps = {
   findGlobalDelPeriodo: (emisorId, period) => globalPrincipalDelPeriodo(emisorId, period),
   emitirPeriodo: (params, overrides) => issueGlobalForPeriod(params, overrides),
   // Ronda 1 de la T8 (I1): los avisos de un periodo viven en `ActivityLog` del emisor (índice `entity, entityId`), por su inicio y periodicidad.
-  ultimoAvisoDelPeriodo: async (emisor, period, acciones) => {
+  ultimoAvisoDelPeriodo: async (emisor, period, acciones, forma) => {
     const a = await prisma.activityLog.findFirst({
       where: {
         venueId: emisor.venueId,
@@ -3109,6 +3346,7 @@ const defaultDeps: IssueGlobalDeps = {
         AND: [
           { data: { path: ['desde'], equals: period.periodStart.toISOString() } },
           { data: { path: ['periodicidad'], equals: period.satPeriodicidad } },
+          ...(forma ? [{ data: { path: ['forma'], equals: forma } }] : []),
         ],
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

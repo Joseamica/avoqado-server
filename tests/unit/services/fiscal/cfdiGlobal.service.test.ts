@@ -14,12 +14,15 @@ const emisor: GlobalEmisor = {
   invoiceCashSales: false,
   includeOffTerminalSalesInGlobal: false, // ajuste del founder (7-oct): apagado de fábrica
   globalDelNegocio: false, // hz:9d7aece9:D3: apagado de fábrica
+  globalPorFormaDePago: false, // hz:eebc2dd4:D2: apagado de fábrica
 }
 const params = { emisorId: 'e1', now: new Date('2026-06-03T17:00:00Z'), sandbox: true }
 function deps(over: Partial<IssueGlobalDeps> = {}): Partial<IssueGlobalDeps> {
   return {
     loadEmisor: jest.fn().mockResolvedValue(emisor),
     findExistingGlobal: jest.fn().mockResolvedValue(null),
+    // hz:eebc2dd4:D2: el periodo no salió por forma de pago.
+    globalesPorForma: jest.fn().mockResolvedValue([]),
     loadGlobalCandidates: jest.fn().mockResolvedValue([]),
     resolveProvider: jest.fn(),
     // Ronda 1 de la T8: avisos, candidatos fuera de ventana y la cola, en dobles (sin base).
@@ -2463,7 +2466,7 @@ describe('C1 · Tarea 10 — `excluidas` por configuración en el resultado y el
       $queryRaw: jest.fn().mockResolvedValue([]),
       $executeRaw: jest.fn().mockResolvedValue(0),
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org1' }) },
-      cfdi: { findUnique: jest.fn().mockResolvedValue(null) },
+      cfdi: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
       order: { findMany: jest.fn().mockResolvedValue([]) },
     }
     return jest.fn(async (fn: any) => fn(tx)) as any
