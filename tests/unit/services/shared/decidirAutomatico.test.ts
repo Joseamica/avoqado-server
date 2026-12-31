@@ -301,6 +301,15 @@ describe('🔴 la regla de un grupo de clientes (hz:2eb4740a:D14)', () => {
     findMany.mockResolvedValue([hoy()])
     expect(await decidir({ grupoId: 'grupo-b' })).toMatchObject(LIMPIO)
   })
+
+  it.each<[string, () => Promise<DecisionAutomatica>, string | null, string | null]>([
+    ['a otro grupo', () => decidirDeGrupo('grupo-a'), 'grupo-b', 'grupo-b'],
+    ['a todos', () => decidirDeGrupo('grupo-a'), null, null],
+    ['de todos a un grupo', () => decidir(), 'grupo-b', 'grupo-b'],
+  ])('el dueño lo pasó %s ⇒ el rastro dice de qué grupo es hoy', async (_n, venta, customerGroupId, esHoy) => {
+    findMany.mockResolvedValue([hoy({ customerGroupId })])
+    expect((await venta()).rastro).toMatchObject({ hoy: { customerGroupId: esHoy } })
+  })
 })
 
 describe('`grupoDelCliente`: el grupo de hoy (hz:2eb4740a:D14)', () => {

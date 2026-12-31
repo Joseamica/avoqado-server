@@ -104,12 +104,16 @@ function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string
   return true // otro alcance ya no se pone solo: es DESCUENTO_CAMBIO
 }
 
-/** Para el rastro. Entre dos % sobra decir el tipo; si alguno es un monto, sin él un `value: 10` no dice si son pesos o por ciento. */
-const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja) => ({
+/**
+ * Para el rastro. Entre dos % sobra decir el tipo; si alguno es un monto, sin él un `value: 10` no dice si son pesos o por ciento. El grupo,
+ * sólo si la firmada o la de hoy tienen uno.
+ */
+const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja, grupoFirmado: string | null) => ({
   name: hoy.name,
   value: Number(hoy.value),
   active: hoy.active,
   ...(esMonto(firmada) || hoy.type === 'FIXED_AMOUNT' ? { type: hoy.type } : {}),
+  ...(grupoFirmado || hoy.customerGroupId ? { customerGroupId: hoy.customerGroupId } : {}),
 })
 
 /**
@@ -184,7 +188,7 @@ export async function decidirAutomaticos(
             ...rebaja,
             addedAt: hora.toISOString(),
             emitidaEn: emitidaEn.toISOString(),
-            ...(hoy ? { hoy: comoEstaHoy(hoy, rebaja) } : {}),
+            ...(hoy ? { hoy: comoEstaHoy(hoy, rebaja, grupoDe(regla)) } : {}),
           },
         },
       ]
