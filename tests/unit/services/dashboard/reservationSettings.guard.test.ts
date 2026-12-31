@@ -178,6 +178,7 @@ describe('reservation staff-aware settings', () => {
   it('keeps legacy-safe defaults and accepts a transaction client', async () => {
     const client = {
       reservationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+      reservationDateOverride: { findMany: jest.fn().mockResolvedValue([]) },
     }
 
     const result = await getReservationSettings(VENUE, client as never)
