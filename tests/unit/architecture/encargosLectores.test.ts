@@ -39,6 +39,9 @@ const SOLO_COMPLETED = 'COMPLETED: filtra status COMPLETED, y la de un encargo l
 const SOLO_PAGADAS = 'COMPLETED: filtra paymentStatus PAID'
 const POR_SU_TURNO = 'COMPLETED: por el turno de la cuenta, que la de un encargo sólo recibe al quedar pagada (ventaDeEncargoEnSuTurnoTx)'
 
+const PARA_EL_MODELO =
+  'NO-APLICA: ejemplos de SQL del asistente; los que suman ventas dejan fuera la que no está pagada (text-to-sql-encargos.test.ts)'
+
 const CUENTAS: Lista = {
   // Carpetas: leídas todas sus consultas el 30-dic.
   'services/delivery-channels/': EN_LINEA,
@@ -48,8 +51,8 @@ const CUENTAS: Lista = {
   'config/chatbot/schema-context-generator.ts': {
     generateExamplesSection: 'COMPLETED: su consulta de ejemplo de ventas filtra status COMPLETED',
   },
-  'config/chatbot/tables/order.table.ts': { ORDER_TABLE: 'PENDIENTE: T11 · L64' },
-  'config/chatbot/tables/staff.table.ts': { STAFF_TABLE: 'PENDIENTE: T11 · L64' },
+  'config/chatbot/tables/order.table.ts': { 'ORDER_TABLE ORDER_ITEM_TABLE': PARA_EL_MODELO },
+  'config/chatbot/tables/staff.table.ts': { STAFF_TABLE: PARA_EL_MODELO },
   'jobs/abandoned-orders-cleanup.job.ts': {
     runOnce: 'NO-APLICA: borra ventas vacías, sin renglones ni cobros; la de un encargo nace con su renglón',
     consultaDelCombo: 'NO-APLICA: sólo cuentas con un premio de combo canjeado',
@@ -68,7 +71,7 @@ const CUENTAS: Lista = {
   },
   'jobs/nightly-sales-summary.job.ts': {
     getCategoryBreakdown: 'NO-VENTA: la mezcla de categorías del correo diario',
-    getOrderSourcesBreakdown: 'PENDIENTE: T11 · L57',
+    getOrderSourcesBreakdown: 'NO-VENTA: de dónde vino cada venta en el correo diario, y lo que se le devolvió',
     warnOnClampedOrders: 'NO-VENTA: avisa de las cuentas dañadas que suma el correo diario',
   },
   'jobs/nightly-upsell-rules.job.ts': { findBasketPairs: SOLO_PAGADAS },
@@ -162,8 +165,7 @@ const CUENTAS: Lista = {
     getOrgSalesSummary: 'NO-APLICA: suma todos los cobros de la organización, no sólo los de SIM; la cuenta sólo da su sucursal',
   },
   'services/dashboard/sales-by-item.dashboard.service.ts': {
-    getSalesByItem: 'PENDIENTE: T11 · L57',
-    'getPromotionAttribution getUnitsInsidePackages calculateTimePeriodItemMetrics':
+    'getSalesByItem getPromotionAttribution getUnitsInsidePackages calculateTimePeriodItemMetrics':
       'NO-VENTA: las ventas por artículo, con ordenesDelReporte',
   },
   'services/dashboard/sales-summary.dashboard.service.ts': {
@@ -171,7 +173,9 @@ const CUENTAS: Lista = {
     calculateTimePeriodMetrics: 'NO-VENTA: la cabecera del Resumen de ventas, por barra',
     computeGiftCardFigures: CON_TARJETAS,
   },
-  'services/dashboard/salesSummaryCanales.ts': { computeSalesByChannel: 'PENDIENTE: T11 · L57' },
+  'services/dashboard/salesSummaryCanales.ts': {
+    computeSalesByChannel: 'NO-VENTA: las ventas de la cabecera por canal y por tipo, con sqlLateralDeLaCuenta',
+  },
   'services/dashboard/salesSummaryCobradoPorAdelantado.ts': {
     encargosPorCubeta: 'NO-VENTA: sólo encargos: los que ya son venta con sqlCuentaQueEsVenta, y aparte lo que recibieron antes',
   },
@@ -198,9 +202,9 @@ const CUENTAS: Lista = {
   'services/dashboard/superadmin.service.ts': { getRevenueByPeriod: 'NO-APLICA: suma cobros; la cuenta sólo dice de qué sucursal son' },
   'services/dashboard/team.dashboard.service.ts': { 'getTeamMembers getTeamMember': SOLO_COMPLETED },
   'services/dashboard/text-to-sql-assistant.service.ts': {
-    'MODEL_ANNOTATIONS RULES_AND_PATTERNS': 'PENDIENTE: T11 · L64',
+    'MODEL_ANNOTATIONS RULES_AND_PATTERNS': PARA_EL_MODELO,
     validateTopDayResult: SOLO_COMPLETED,
-    crossValidateTipPercentage: 'PENDIENTE: T11 · el mapa no la vio: si la pregunta no dice «completed», suma todas las cuentas del mes',
+    crossValidateTipPercentage: 'NO-VENTA: propinas entre ventas del mes, para revisar lo que contestó el modelo',
   },
   'services/dashboard/tpv.dashboard.service.ts': { deleteTpv: 'NO-APLICA: sólo pregunta si la terminal tiene historial, para no borrarla' },
   'services/dashboard/venue.dashboard.service.ts': { deleteVenue: 'NO-APLICA: junta las cuentas del negocio para borrarlas con él' },
@@ -232,7 +236,9 @@ const CUENTAS: Lista = {
   'services/kds/kitchenTicketAuthoring.service.ts': { filasFueraDeSuCuenta: CON_COMANDA },
   'services/mobile/areaTicket.mobile.service.ts': CON_VALES,
   'services/mobile/areaTicketV7.mobile.service.ts': CON_VALES,
-  'services/mobile/categoriasDelCorte.service.ts': { getCategoriasDelCorte: 'PENDIENTE: T11 · L53' },
+  'services/mobile/categoriasDelCorte.service.ts': {
+    getCategoriasDelCorte: 'POR-ID: las cuentas de los cobros de la caja; lo cobrado de encargos va entero a su renglón',
+  },
   'services/mobile/comandaCancelada.mobile.service.ts': CON_COMANDA,
   'services/mobile/end-of-day.mobile.service.ts': { getEndOfDaySummary: 'EN-CURSO: las cuentas por cerrar antes de cerrar el día' },
   'services/mobile/kdsOutOfStock.mobile.service.ts': EN_LINEA,
@@ -346,17 +352,17 @@ const CUENTAS: Lista = {
  * única lista en que una función que ya no existe la pone roja: con otro nombre, nadie más la encontraría.
  */
 const A_MANO: Record<string, string> = {
-  'config/chatbot/tables/order.table.ts#ORDER_ITEM_TABLE':
-    'PENDIENTE: T11 · L64, el mapa no vio éste: su ejemplo suma renglones de todas las cuentas',
   'controllers/public/cfdi.public.controller.ts#autofacturaController':
     'POR-ID: la cuenta de UN recibo; la de un encargo sin pagar contesta 400 (porQueNoSeFactura)',
-  'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta': 'PENDIENTE: T11 · L57',
-  'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'PENDIENTE: T11 · L57',
+  'services/dashboard/salesSummaryCanales.ts#canalDeLaCuenta':
+    'POR-ID: el canal de UNA cuenta; la de un encargo es «Encargos» antes que cualquier otro',
+  'services/dashboard/salesSummaryCanales.ts#sqlCanalDeLaCuenta': 'POR-ID: canalDeLaCuenta en SQL, con el mismo orden',
   'services/dashboard/shift.dashboard.service.ts#getShiftById': POR_SU_TURNO,
   'services/organization/organization.service.ts#getTopItems': 'NO-VENTA: suma los renglones de ORDENES_QUE_CUENTAN',
   'services/shared/paymentShiftClaim.ts#claimShiftForCapturedPayment':
     'NO-APLICA: no cuenta la de un encargo; ésa la suma ventaDeEncargoEnSuTurnoTx, y sólo ya pagada',
-  'services/shared/ventasPorCategoria.ts#repartirPorCategoria': 'PENDIENTE: T11 · L53',
+  'services/shared/ventasPorCategoria.ts#repartirPorCategoria':
+    'POR-ID: reparte sólo las cuentas que le pasan; el corte le quita antes las de encargos',
   'services/tpv/shift.tpv.service.ts#contarOrdenesCobradas': POR_SU_TURNO,
 }
 
@@ -391,13 +397,13 @@ la de un encargo, y por qué, en la lista CUENTAS de tests/unit/architecture/enc
   POR-ID: …     la cuenta llega por su id. \`where: { id }\` y \`"id" = \${id}\` se reconocen solos; esto es para lo demás
   NO-APLICA: …  la de un encargo no puede salir ahí. Es la única que también vale para un archivo entero o una carpeta ('services/x/')
 
-La razón se tiene que poder comprobar leyendo la función. PENDIENTE es sólo de quien construye Encargos.
+La razón se tiene que poder comprobar leyendo la función.
 
 Las piezas están en src/services/shared/cuentaDeEncargo.ts y van dentro de \`AND: [...]\`, nunca con \`...\`: son un OR y se pisan con el de
 una búsqueda. Si a tu función se la pone otra, apunta esa otra en YA_LA_TRAEN. Los cobros (Payment) no se clasifican: cada abono es dinero
 del día en que entró.`
 
-const ETIQUETAS = ['NO-VENTA', 'EN-CURSO', 'COMPLETED', 'POR-ID', 'NO-APLICA', 'PENDIENTE']
+const ETIQUETAS = ['NO-VENTA', 'EN-CURSO', 'COMPLETED', 'POR-ID', 'NO-APLICA']
 const PIEZAS: Record<Pieza, string[]> = {
   'NO-VENTA': ['YA_ES_VENTA', 'sqlYaEsVenta'],
   'EN-CURSO': ['NO_ESTA_EN_CURSO', 'sqlNoEstaEnCurso'],
@@ -529,8 +535,7 @@ function problemas(archivos: Archivo[], { cuentas = {}, aMano = {}, yaLaTraen = 
   }
   const revisar = (decision: string, valen: string[], ruta: string, nombre: string) => {
     const etiqueta = decision.split(':')[0]
-    const forma = etiqueta === 'PENDIENTE' ? /: T(6|7|8|10|11)((, | y )T(6|7|8|10|11))* · \S/ : /: \S.{14}/
-    if (!valen.includes(etiqueta) || !forma.test(decision))
+    if (!valen.includes(etiqueta) || !/: \S.{14}/.test(decision))
       mal.push(`${ruta} › ${nombre}: «${decision}» no es una etiqueta de aquí con su razón`)
     else if (etiqueta in PIEZAS && !trae(etiqueta as Pieza, ruta, nombre))
       mal.push(`${ruta} › ${nombre}: dice ${etiqueta} y no nombra ${PIEZAS[etiqueta as Pieza].join(' ni ')}`)
@@ -701,16 +706,9 @@ describe('la guardia, contra textos inventados', () => {
     for (const consulta of dudasEnSql) expect([consulta, de(sql(consulta)).length]).toEqual([consulta, 1])
   })
 
-  it('la razón no puede faltar, ni la etiqueta o la tarea ser de las que no existen', () => {
-    for (const mala of [
-      'NO-APLICA',
-      'NO-APLICA: no aplica',
-      'ABONO: aparta los abonos de las ventas',
-      'PENDIENTE: después',
-      'PENDIENTE: T9 · L01',
-    ])
+  it('la razón no puede faltar, ni la etiqueta ser de las que no existen', () => {
+    for (const mala of ['NO-APLICA', 'NO-APLICA: no aplica', 'ABONO: aparta los abonos de las ventas'])
       expect(de(suma('venueId'), lista(mala))).toHaveLength(1)
-    expect(de(suma('venueId'), lista('PENDIENTE: T10 y T11 · L06'))).toEqual([])
   })
 
   it('un archivo entero o una carpeta sólo pueden decir NO-APLICA, y gana lo más específico', () => {

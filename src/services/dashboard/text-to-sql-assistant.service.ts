@@ -26,6 +26,7 @@ import { esContacto } from '@/lib/contactoDelCliente'
 import { taparCostos } from '@/lib/costosOcultos'
 import { personaVeElContacto } from '@/services/customers/contactoOculto'
 import { NO_VE_COSTOS, personaVeLosCostos } from '@/services/inventory/verCostos'
+import { sqlYaEsVenta } from '@/services/shared/cuentaDeEncargo'
 import { CreateProductSchema } from '@/schemas/dashboard/menu.schema'
 import * as productService from './product.dashboard.service'
 import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
@@ -709,7 +710,7 @@ class TextToSqlAssistantService {
       },
       usageHints: [
         'Active/Open orders: status IN (PENDING, CONFIRMED, PREPARING, READY)',
-        'STAFF SALES QUERY: SELECT s.*, SUM(o."total") FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = \'{venueId}\' GROUP BY s.id',
+        'STAFF SALES QUERY: SELECT s.*, SUM(o."total") FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = \'{venueId}\' AND CASE WHEN o."workOrderId" IS NULL THEN \'PAID\' ELSE o."paymentStatus" END = \'PAID\' GROUP BY s.id',
       ],
     },
     Payment: {
@@ -927,6 +928,7 @@ ${TextToSqlAssistantService.RULES_AND_PATTERNS}
 6. Use COUNT(), SUM(), AVG() functions as needed
 7. ONLY generate SELECT queries (no INSERT/UPDATE/DELETE)
 8. Column names are camelCase and MUST be quoted: "venueId", "createdAt", "overallRating"
+9. An "Order" with "workOrderId" is paid in installments and is a sale only once fully paid: to add up sales, JOIN "Order" o and add AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' (never with OR: it is rejected)
 
 ## Date Filtering Examples (MUST MATCH DASHBOARD EXACTLY):
 **CRITICAL:** Today is ${new Date().toISOString().split('T')[0]}. Current year is ${new Date().getFullYear()}.
@@ -952,8 +954,8 @@ These match the dashboard filters: "Hoy", "Últimos 7 días", "Últimos 30 días
 
 ## Common Query Patterns:
 - Reviews by rating: SELECT COUNT(*) FROM "Review" WHERE "venueId" = '{venueId}' AND "overallRating" = 5
-- Sales totals: SELECT SUM("amount") FROM "Payment" WHERE "venueId" = '{venueId}' AND "status" = 'COMPLETED'
-- Staff sales (waiter/mesero): SELECT s."firstName", s."lastName", SUM(o."total") as total_sales FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = '{venueId}' GROUP BY s.id, s."firstName", s."lastName" ORDER BY total_sales DESC
+- Sales totals: SELECT SUM(p."amount") FROM "Payment" p JOIN "Order" o ON p."orderId" = o.id WHERE p."venueId" = '{venueId}' AND p."status" = 'COMPLETED' AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID'
+- Staff sales (waiter/mesero): SELECT s."firstName", s."lastName", SUM(o."total") as total_sales FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = '{venueId}' AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' GROUP BY s.id, s."firstName", s."lastName" ORDER BY total_sales DESC
 - Open shifts: SELECT COUNT(*) FROM "Shift" WHERE "venueId" = '{venueId}' AND "status" = 'OPEN'
 - Active orders: SELECT COUNT(*) FROM "Order" WHERE "venueId" = '{venueId}' AND "status" IN ('PENDING', 'CONFIRMED', 'PREPARING', 'READY')
 - Best customer: SELECT "firstName", "lastName", "totalSpent", "totalVisits" FROM "Customer" WHERE "venueId" = '{venueId}' AND "active" = true ORDER BY "totalSpent" DESC LIMIT 5
@@ -961,7 +963,7 @@ These match the dashboard filters: "Hoy", "Últimos 7 días", "Últimos 30 días
 - No-show rate: SELECT COUNT(*) FILTER (WHERE "status" = 'NO_SHOW') * 100.0 / NULLIF(COUNT(*), 0) as no_show_rate FROM "Reservation" WHERE "venueId" = '{venueId}'
 - Class attendance: SELECT cs.id, p."name", cs."startsAt", cs."capacity", COUNT(r.id) as reserved FROM "ClassSession" cs JOIN "Product" p ON cs."productId" = p.id LEFT JOIN "Reservation" r ON r."classSessionId" = cs.id AND r."status" IN ('PENDING', 'CONFIRMED', 'CHECKED_IN') WHERE cs."venueId" = '{venueId}' GROUP BY cs.id, p."name", cs."startsAt", cs."capacity"
 - Staff headcount: SELECT sv."role", COUNT(*) as "Total" FROM "StaffVenue" sv WHERE sv."venueId" = '{venueId}' GROUP BY sv."role" ORDER BY "Total" DESC
-- Staff with most sales AND reviews (cross-reference): WITH staff_sales AS (SELECT o."servedById" as sid, SUM(p."amount") as total FROM "Order" o JOIN "Payment" p ON p."orderId" = o.id WHERE o."venueId" = '{venueId}' AND p."status" = 'COMPLETED' GROUP BY o."servedById"), staff_reviews AS (SELECT r."staffId" as sid, AVG(r."overallRating") as avg_rating, COUNT(*) as review_count FROM "Review" r WHERE r."venueId" = '{venueId}' GROUP BY r."staffId" HAVING COUNT(*) >= 3) SELECT s."firstName", s."lastName", COALESCE(ss.total, 0) as "Ventas", COALESCE(sr.avg_rating, 0) as "Rating", COALESCE(sr.review_count, 0) as "Reseñas" FROM "Staff" s LEFT JOIN staff_sales ss ON ss.sid = s.id LEFT JOIN staff_reviews sr ON sr.sid = s.id WHERE s.id IN (SELECT "staffId" FROM "StaffVenue" WHERE "venueId" = '{venueId}') ORDER BY ss.total DESC
+- Staff with most sales AND reviews (cross-reference): WITH staff_sales AS (SELECT o."servedById" as sid, SUM(p."amount") as total FROM "Order" o JOIN "Payment" p ON p."orderId" = o.id WHERE o."venueId" = '{venueId}' AND p."status" = 'COMPLETED' AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' GROUP BY o."servedById"), staff_reviews AS (SELECT r."staffId" as sid, AVG(r."overallRating") as avg_rating, COUNT(*) as review_count FROM "Review" r WHERE r."venueId" = '{venueId}' GROUP BY r."staffId" HAVING COUNT(*) >= 3) SELECT s."firstName", s."lastName", COALESCE(ss.total, 0) as "Ventas", COALESCE(sr.avg_rating, 0) as "Rating", COALESCE(sr.review_count, 0) as "Reseñas" FROM "Staff" s LEFT JOIN staff_sales ss ON ss.sid = s.id LEFT JOIN staff_reviews sr ON sr.sid = s.id WHERE s.id IN (SELECT "staffId" FROM "StaffVenue" WHERE "venueId" = '{venueId}') ORDER BY ss.total DESC
 - Cancelled orders with who cancelled: SELECT o.id, o."confirmationCode", o.status, o."createdAt", s."firstName" || ' ' || s."lastName" as "Cancelado por" FROM "Order" o INNER JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = '{venueId}' AND o.status = 'CANCELLED'
 - Product combos (frequently ordered together): SELECT p1."name" as "Producto 1", p2."name" as "Producto 2", COUNT(*) as "Veces juntos" FROM "OrderItem" oi1 JOIN "OrderItem" oi2 ON oi1."orderId" = oi2."orderId" AND oi1."productId" < oi2."productId" JOIN "Product" p1 ON oi1."productId" = p1.id JOIN "Product" p2 ON oi2."productId" = p2.id JOIN "Order" o ON oi1."orderId" = o.id WHERE o."venueId" = '{venueId}' GROUP BY p1."name", p2."name" ORDER BY "Veces juntos" DESC LIMIT 10
 
@@ -5267,6 +5269,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
         FROM "Order"
         WHERE "venueId" = ${venueId}
           AND "createdAt" >= DATE_TRUNC('month', CURRENT_DATE)
+          AND ${Prisma.raw(sqlYaEsVenta('"Order"'))}
           ${statusFilter}
       `) as any[]
       const row = validationResult[0]

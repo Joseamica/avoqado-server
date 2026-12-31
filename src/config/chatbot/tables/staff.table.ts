@@ -137,7 +137,7 @@ export const STAFF_TABLE: TableDefinition = {
   ],
 
   commonQueries: [
-    `SELECT s."firstName", s."lastName", COUNT(o.id) as orders, SUM(o."total") as sales FROM "Staff" s JOIN "Order" o ON s.id = o."createdById" WHERE o."venueId" = $1 GROUP BY s.id ORDER BY sales DESC`,
+    `SELECT s."firstName", s."lastName", COUNT(o.id) as orders, SUM(o."total") as sales FROM "Staff" s JOIN "Order" o ON s.id = o."createdById" WHERE o."venueId" = $1 AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' GROUP BY s.id ORDER BY sales DESC`,
   ],
 
   industries: {
