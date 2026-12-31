@@ -41,7 +41,7 @@ Es en la cuenta de una mesa abierta desde *Mesas*, en la pestaña *Acciones*. La
 
 ## Problemas frecuentes
 
-- La escribí después de mandar la orden: a cada estación con impresora le sale una hoja «CAMBIÓ LA NOTA» con la nota nueva, y en la pantalla de cocina cambia sola y suena. Si la borras, la hoja dice «SE QUITÓ LA NOTA».
+- La escribí después de mandar la orden: a cada estación le sale una hoja «CAMBIÓ LA NOTA» con la nota nueva; si la estación sólo tiene pantalla, su hoja sale en la impresora de respaldo. En la pantalla de cocina la nota cambia sola y suena. Si la borras, la hoja dice «SE QUITÓ LA NOTA».
 - La nota no sale en la comanda: esa caja tiene una versión anterior a la 2.25.88. Actualízala y, mientras, avísale a la cocina de palabra.
 - La pantalla de cocina no enseña la nota: esa tablet tiene una versión anterior. Actualízala.
 - La comanda dice «NOTA: SIN CONFIRMAR. Pregunta al mesero si hay alergias»: liberaste el producto desde *Más* › *Servicio y entregas* y ese aparato no pudo leer la cuenta. Pregúntale al mesero antes de prepararlo.

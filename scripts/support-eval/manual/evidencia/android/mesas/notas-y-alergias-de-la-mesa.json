@@ -111,8 +111,14 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "D3",
+    "version": "2.25.88 (rama)",
+    "apkSha256": "fe8c7b651961185795dd3a970fcb8380ff421cf60878501cfa9e703fae6c5c7f",
+    "fecha": "2026-12-31",
+    "fotos": [
+      "docs/audit/2026-12-30-nota-de-la-cuenta-a-cocina/full-testing/fotos"
+    ],
     "filasCreadas": []
   },
   "codex": {
