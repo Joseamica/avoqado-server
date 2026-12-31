@@ -109,7 +109,7 @@ export interface AvailableBalanceSummary {
     date: Date | null
     amount: number
   }
-  /** Pesos de devoluciones que rebasaron el depósito de su día: ya van restados de `estimatedNextSettlement` o, si no hay, se restarán. */
+  /** Pesos de los días que salieron negativos (devoluciones, o comisiones mayores que el cobro): ya van restados de `estimatedNextSettlement` o, si no hay, se restarán. */
   pendingDeduction: number
   // Card money we counted but could NOT cost (no TransactionCost — e.g. a merchant
   // account with no VenuePricingStructure). Surfaced so the UI can explain why the
