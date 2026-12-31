@@ -600,6 +600,21 @@ describe('agenda por profesionista', () => {
       expect(await agenda()).toEqual(['09:45 10:45 11:00'])
     })
 
+    it('🔴 cambiarle el servicio y alargarla de una vez, sin ocupar más que antes, también revisa la agenda (Codex r4)', async () => {
+      const [de30, de15] = [await servicio(30), await servicio(15, 75)]
+      const staffId = await alta(de30)
+      await ajustar(AGENDAS[1])
+      const cita = await delPersonal('DASHBOARD', de30, '10:00', { assignedStaffId: staffId })
+      for (const ocupar of [clase, (quien: string, hora: string) => evento({ staffId: quien }, hora)]) {
+        await ocupar(staffId, '11:15')
+        const { startsAt } = enPunto('10:00')
+        const hasta1115 = { startsAt, endsAt: new Date(startsAt.getTime() + 75 * 60_000), duration: 75 }
+        expect(await editar(cita.id, { productId: de15, ...hasta1115 })).toBe(409)
+        await prisma.classSession.deleteMany({ where: { venueId } })
+      }
+      expect(await agenda()).toEqual(['10:00 11:00 11:30'])
+    })
+
     it('🔴 a quien se inscribió a una clase la atiende quien la da: no se le pone otra persona (Codex r3)', async () => {
       const [ana, bea] = [await alta(await servicio(15)), await alta(await servicio(15))]
       await clase(bea, '12:00')

@@ -2493,8 +2493,7 @@ export async function updateReservation(
     // orden en que se creaban las dos citas.
     // Con otro servicio o a otra hora es un lugar nuevo: lleva la preparación de hoy, como la página que ofrece los horarios. Si no, conserva la
     // suya, también al alargarla, acortarla o corregir su duración (hz:99f43982:D3).
-    const cambiaDeHora = reservation.startsAt.getTime() !== newStartsAt.getTime()
-    const llevaLaDeHoy = productIdentity.changed || cambiaDeHora
+    const llevaLaDeHoy = productIdentity.changed || reservation.startsAt.getTime() !== newStartsAt.getTime()
     const suPreparacion = ((reservation.blockedEndsAt ?? reservation.endsAt).getTime() - reservation.endsAt.getTime()) / 60_000
     const newBlockedEndsAt =
       windowChanged || productIdentity.changed
@@ -2510,13 +2509,15 @@ export async function updateReservation(
         : undefined
     const effectiveBlockedEndsAt = newBlockedEndsAt ?? reservation.blockedEndsAt ?? newEndsAt
     const staffChanged = reservation.assignedStaffId !== newStaffId
-    // Una nota, o acortarla, se guarda aunque el evento ya esté lleno o su preparación ya esté ocupada: no pide un rato que no tenía.
     const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
-    const ocupaHasta = cambiaDeHora || pideOtroRato || staffChanged ? effectiveBlockedEndsAt : newEndsAt
+    // Con otra hora, servicio o persona, o si se alarga, tiene que caber completa. Una nota, o acortarla, se guarda aunque su preparación ya esté
+    // ocupada: es la misma cita (hz:99f43982:D3).
+    const pideLugar = llevaLaDeHoy || staffChanged || pideOtroRato
+    const ocupaHasta = pideLugar ? effectiveBlockedEndsAt : newEndsAt
     const checkedAt = new Date()
     let overCapacity = false
 
-    if (isAppointmentReservation && staffAware && (windowChanged || staffChanged || pideOtroRato)) {
+    if (isAppointmentReservation && staffAware && (windowChanged || pideLugar)) {
       if (!newStaffId) {
         throw new ConflictError('La cita necesita un profesionista disponible para ese horario')
       }
@@ -2531,7 +2532,7 @@ export async function updateReservation(
         settings,
         excludeReservationId: reservation.id,
       })
-    } else if (newStaffId && (windowChanged || staffChanged || pideOtroRato)) {
+    } else if (newStaffId && (windowChanged || pideLugar)) {
       const membership = await validateLegacyStaffMembership(tx, venueId, newStaffId)
       await assertOrganizationStaffAvailability(tx, {
         organizationId: membership.organizationId,
