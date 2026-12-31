@@ -31,6 +31,7 @@ keywords:
   - cancelar producto
   - anular cuenta
   - producto cancelado en la pantalla de cocina
+  - papel de cancelado en la cocina
 ---
 
 ## Antes de empezar
@@ -53,8 +54,8 @@ Es para productos que ya están guardados en la cuenta de una mesa en *Mesas*: l
 - Si *Cancelar producto* sale en gris con «Es parte de una promoción y no se cancela suelto…», ese producto es una pieza de un combo: dalo de cortesía o cancela la cuenta completa.
 - Si *Cancelar producto* sale en gris con «Esta cuenta ya tiene pagos registrados…», o aparece «Esta cuenta ya está pagada…», la cuenta ya tiene un cobro: no se cancela. Si hay que devolver dinero, alguien con permiso hace un *Reembolso*.
 - En la pantalla de cocina el producto cancelado no desaparece: en unos segundos aparece con «CANCELADO» en rojo (en versiones anteriores, «ANULADO»), el producto tachado y «Cancelado», sin botones, y ya no cuenta como pendiente. Una pantalla de cocina con una versión anterior a la 2.25.55 lo muestra como «ANULADO · …» sin tachar. En una comanda sencilla la cocina la quita con *Listo*; con tiempos, sale sola cuando lo demás está listo.
-- Con tiempos, si era lo último que faltaba de esa comanda, la comanda sale de la pantalla en segundos y la cocina quizá no alcance a ver «CANCELADO»: si ya lo estaban preparando, avísales.
-- Si esa estación sale en papel (impresora), no sale papel de cancelación: avisa a cocina. Si el encabezado dice «Enviado a la cocina» pero la cocina no lo recibió, pudo guardarlo la terminal sin mandarlo: revisa con cocina.
+- Con tiempos, si era lo último que faltaba, la comanda se queda tachada hasta que la cocina toca *Enterado* (o 12 horas). En versiones anteriores se quitaba sola: si ya lo estaban preparando, avísales.
+- Si esa estación sale en papel, sale una hoja «Mesa 5 · CANCELADO» con el producto, también al cancelar la cuenta de una mesa. No sale si lo cancelas desde la terminal, el panel o *Cuentas*, ni en versiones anteriores: avisa a cocina. Con «No salió en cocina el aviso de lo cancelado…», díselo tú; la caja lo sigue intentando. Si el encabezado dice «Enviado a la cocina» pero la cocina no lo recibió, pudo guardarlo la terminal sin mandarlo: revisa con cocina.
 - Un producto que ya es cortesía no se abre al tocarlo.
 
 ## Sin internet

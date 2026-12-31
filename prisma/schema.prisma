@@ -19017,6 +19017,11 @@ model KdsOrder {
   /// aviso de «listo» a las plataformas no la toma por archivada — Codex r1 #1 y #3). Queda en la bitácora.
   archivedAt    DateTime?
 
+  /// La caja canceló lo último que le faltaba a la cocina (hz:0555ee15:D28): se queda tachada en la pantalla hasta «Enterado» o 12 h,
+  /// para que nadie prepare lo que ya no va. `null` = nada que avisar, o ya lo vieron. Índice parcial `KdsOrder_cancel_notice_idx`
+  /// (venueId, cancelNoticeAt), sólo en su migración.
+  cancelNoticeAt DateTime?
+
   /// Historial de cocina (hz:nube0000:na45839e), guardado por quien arma la comanda, cuando pasa. `sentAt`: a qué hora se MANDÓ en el
   /// aparato; sin internet, `createdAt` es cuando llegó (y sigue siendo la que ordena el tablero). `tableNumber`: la mesa de ese momento.
   sentAt      DateTime  @default(now())

@@ -25,6 +25,7 @@ keywords:
   - boton listo en cocina
   - desaparecio la comanda
   - pantalla de cocina llena
+  - boton enterado en cocina
   - que significa agregado en la comanda
   - llego otra comanda del mismo pedido de uber
 ---
@@ -46,6 +47,7 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 - La pantalla está llena de comandas viejas: *Marcar todas listas* quita las que traen el botón *Listo*, también los pedidos de Uber Eats o Rappi ya aceptados. Úsalo sólo si todos están preparados: *Deshacer* no retira el aviso que ya recibió la app. Primero pregunta cuántas son.
 - «Nada se marcó como listo en la última hora.»: ya pasó más de una hora y no se puede regresar. Busca lo que llevaba en la cuenta.
 - «La comanda cambió. Revisa el tablero.»: agregaron o quitaron algo mientras la terminabas. Léela otra vez antes de marcarla.
+- La comanda sale tachada, con «CANCELADO» y el botón *Enterado*: la caja canceló lo que faltaba. No la prepares; toca *Enterado* y se quita de todas las pantallas. Necesita internet.
 - *Terminar comanda* sale en gris con «Espera a que se sincronice»: faltan avances por subir. Espera unos segundos.
 - «… no tiene pantalla de cocina»: quien configura las impresoras (gerente, administrador o dueño) toca *Prender pantalla para …* y confirma con *Prender pantalla*. Sólo llegan las comandas desde ese momento.
 - «No hay estaciones para elegir. …»: el dueño o un administrador las crea en el panel, en *Impresoras y estaciones* › *Estaciones*.

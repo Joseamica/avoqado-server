@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "f4d8870c207026fef8e3edfae0c146f075e08dcec085bf69526d3fd2c959bb30",
+      "sha256": "113d52d959fc7fec1016501074ca46086e2b30a1c2b33f89b643d20291679543",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -447,7 +447,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "ec5cf38ec41615ed8bc39fee6d26c60429ed4777bab9c1c9b15097e911cb8a0e",
+      "sha256": "505af570475739e700283c973e7a3f36288e78934ba4c149b6b4e5ffcdc622ae",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -2689,7 +2689,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "e54d536da230bbd87ba6975176652133068747502ccbfd179407c59d0bfd25b2",
+      "sha256": "2aaa53ceed72d2d311f802e5638945b3390410386e03322d3ef9266fb2c176c8",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2904,7 +2904,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/anular-producto-enviado": {
-      "sha256": "3010f6b5407e72c2e56a0631094b0bdc136e90ba1054789461092b9355c880cb",
+      "sha256": "aa305f2e2d9af861ef9b6fa1fec44455e49022dfdda8e2c6d2d5ed32d054119e",
       "requiredPermissions": [
         "orders:void"
       ],
