@@ -1487,8 +1487,9 @@ export async function createSplitCommissionForPayment(
     const brutas = redondearRepartido(exactas)
 
     // 3) 🔴 MONEY (hz:523de63d:D1): el mínimo y el máximo son «por transacción», uno por cobro y no uno por persona. Se miden contra
-    // la suma, y lo que suben o bajan se reparte en proporción a lo de cada una. Quien no cobra se lleva su parte del tope, como la
-    // de un monto fijo: no pasa a las demás.
+    // la suma, y lo que suben o bajan se reparte en proporción a la tasa de cada una (la base es la misma para todas; repartido en
+    // centavos, el que sobra crecería con el mínimo). Quien no cobra se lleva su parte del tope, como la de un monto fijo: no pasa
+    // a las demás.
     const suParte = new Prisma.Decimal(elegibles.length).div(splitCount)
     const suma = exactas.reduce((s, x) => s.plus(x), new Prisma.Decimal(0))
     const conTopes = new Prisma.Decimal(
@@ -1497,10 +1498,12 @@ export async function createSplitCommissionForPayment(
         maxAmount: config.maxAmount && suParte.mul(config.maxAmount),
       }),
     )
+    const pesos = elegibles.map(e => (config.calcType === CommissionCalcType.FIXED || suma.isZero() ? 1 : e.effectiveRate))
+    const totalDePesos = Prisma.Decimal.sum(0, ...pesos)
     const netas = conTopes.equals(suma)
       ? brutas
       : redondearRepartido(
-          exactas.map(x => (suma.isZero() ? conTopes.div(elegibles.length) : x.mul(conTopes).div(suma))),
+          pesos.map(p => conTopes.mul(p).div(totalDePesos)),
           conTopes.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
         )
 

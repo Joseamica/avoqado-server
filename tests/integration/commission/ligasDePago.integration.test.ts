@@ -442,6 +442,7 @@ describe('hz:db4e970e:D9 · la liga repartida paga TODAS las reglas del negocio,
   it.each([
     ['mínimo de $20 en $100', { minAmount: 20 }, 100, 2, ['10.00', '10.00']],
     ['mínimo de $20 en $100, entre tres', { minAmount: 20 }, 100, 3, ['6.66', '6.67', '6.67']],
+    ['mínimo de $500 en $10, entre tres', { minAmount: 500 }, 10, 3, ['166.66', '166.67', '166.67']],
     ['máximo de $40 en $1,000', { maxAmount: 40 }, 1000, 2, ['20.00', '20.00']],
     ['ni mínimo ni máximo en juego', { minAmount: 5, maxAmount: 40 }, 100, 2, ['5.00', '5.00']],
     ['mínimo de $20 en una regla al 0 %', { defaultRate: 0, minAmount: 20 }, 100, 2, ['10.00', '10.00']],
