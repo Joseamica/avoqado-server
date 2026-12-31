@@ -15,6 +15,7 @@ import {
   esMonto,
   loQueSeFirma,
   motivoNoEntraSolo,
+  rebajaDe,
   tipoYValor,
   type Rebaja,
 } from './descuentoSoloEnLaCaja'
@@ -115,7 +116,7 @@ export async function decidirAutomaticos(
               ? 'DESCUENTO_CAMBIO'
               : null
       const { id: discountId, name } = regla
-      const rebaja: Rebaja = esMonto(regla) ? { montoCents: regla.montoCents } : { value: regla.value }
+      const rebaja = rebajaDe(regla)
       return [
         llave,
         {
