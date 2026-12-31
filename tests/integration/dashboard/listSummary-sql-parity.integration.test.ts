@@ -1226,8 +1226,9 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
     expect(de(trasladada)).toMatchObject({ name: null, movedToAnotherVenue: true, byTab: { all: { count: 1, totalCollected: 330 } } })
     // El MCP lee días de NEGOCIO (hz:117e7d39:D6): el «10 al 11 de mayo» va de las 4:00 del 10 (FROM + 4 h) a las 3:59:59.999 del 12
     // (TO + 4 h). Por eso el borde `from` (a medianoche) queda fuera y `to+1` (6:00 del 12) queda dentro.
-    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 2 + 8 − 50 + 70 + 20 + 30
-    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 80, netSales: 80 })
+    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 2 + 8 − 50 + 70 + 20. El FAILED de 30 se cuenta, no suma
+    // (hz:2949dded:D4).
+    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 50, netSales: 50 })
     expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 10, netSales: 10 })
     expect(r.noDevice.pending).toEqual({ count: 1, totalCollected: 20, netSales: 20 })
     expect(r.noDevice.refunded).toEqual({ count: 2, totalCollected: 20, netSales: 20 })
@@ -1239,7 +1240,9 @@ describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resu
       deviceIds: [SIN_APARATO],
     })
     expect(s.filteredTotal).toBe(r.noDevice.all.count)
-    expect(round2(s.filteredGroups.reduce((a, g) => a + g.amount + g.tipAmount, 0))).toBe(r.noDevice.all.totalCollected)
+    expect(round2(s.filteredGroups.filter(g => g.status !== 'FAILED').reduce((a, g) => a + g.amount + g.tipAmount, 0))).toBe(
+      r.noDevice.all.totalCollected,
+    )
   })
 
   it('los dos exportes aplican la MISMA selección que la lista (y la columna dice el aparato)', async () => {
