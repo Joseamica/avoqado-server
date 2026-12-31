@@ -34,6 +34,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'tc-r', ...data }))
   prismaMock.payment.findUnique.mockReset()
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([])
 })
 
 const reembolso = (amount: number, tip: number) => ({ id: 'ref-1', amount: D(-amount), tipAmount: D(-tip) })
@@ -94,6 +95,20 @@ it('reembolso PARCIAL con propina (−50, −5): proporcional al total devuelto 
   expect(data.amount).toBe(-55)
   expect(data.venueChargeAmount).toBeCloseTo(-1.375, 6)
   expect(data.venueFixedFee).toBe(0)
+})
+
+// hz:52f90cc6:D4: $55 + $55 de un cobro de $110. Cada una es parcial; la segunda completa y regresa el fijo, con su porcentaje de siempre.
+it.each([
+  ['completa el cobro', 110, -0.5, -0.3, -0.475],
+  ['todavía no lo completa', 109.99, 0, 0, -0.275],
+])('reembolso PARCIAL que con lo ya devuelto %s', async (_caso, devuelto, fijo, fijoDelProveedor, margen) => {
+  prismaMock.payment.findUnique.mockResolvedValue(reembolso(50, 5))
+  prismaMock.$queryRaw.mockResolvedValue([{ id: 'ref-1', originalPaymentId: 'pay-1', devuelto: D(devuelto) }])
+  await createRefundTransactionCost('ref-1', 'pay-1')
+  const data = prismaMock.transactionCost.create.mock.calls[0][0].data
+  expect(data.venueChargeAmount).toBeCloseTo(-1.375, 6)
+  expect([data.venueFixedFee, data.providerFixedFee]).toEqual([fijo, fijoDelProveedor])
+  expect(data.grossProfit).toBeCloseTo(margen, 6)
 })
 
 it('reembolso SÓLO de propina (0, −10): proporcional 10/110', async () => {
