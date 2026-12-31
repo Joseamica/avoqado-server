@@ -21,8 +21,8 @@ export interface FechaEspecial extends DaySchedule {
 
 const DIAS_POR_GUARDADO = 92
 const FECHAS_POR_SUCURSAL = 366
-/** Cuántas se enseñan por nombre; el total siempre es el exacto. */
-const RESERVAS_A_LA_VISTA = 50
+/** Cuántas se enseñan por nombre; el total siempre es el exacto. ponytail: de una vez y sin páginas; si un negocio lo rebasa, paginar. */
+const RESERVAS_A_LA_VISTA = 500
 
 export interface ReservaFuera {
   id: string
@@ -97,7 +97,7 @@ export async function ponerFechasEspeciales(a: {
       else delete quedan[fecha]
     }
     const despues: OperatingHours = { ...antes, fechas: quedan }
-    exigirNochesSinEncimar(despues, fechas)
+    exigirNochesSinEncimar(despues, fechas, timezone)
     const specialDates = fechasDe(despues, hoy)
     if (nuevo && specialDates.length > FECHAS_POR_SUCURSAL) {
       throw new BadRequestError(`Ya tienes ${FECHAS_POR_SUCURSAL} fechas con horario propio. Quita alguna antes de agregar otra.`)
@@ -244,5 +244,5 @@ export const avisoDeFuera = (total: number, from: string, to = from): string | n
   total === 0
     ? null
     : `${total === 1 ? '1 reserva queda' : `${total} reservas quedan`} fuera del horario ${
-        from === to ? `del ${enLetra(from)} y su madrugada` : `del ${enLetra(from)} al ${enLetra(to)}`
-      }. ${total === 1 ? 'Sigue' : 'Siguen'} en pie.`
+        from === to ? `del ${enLetra(from)}` : `del ${enLetra(from)} al ${enLetra(to)}`
+      } y su madrugada. ${total === 1 ? 'Sigue' : 'Siguen'} en pie.`

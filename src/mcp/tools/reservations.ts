@@ -2047,7 +2047,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
               .join(' '),
           })
         }
-        const hecho = await ponerFechasEspeciales(pedido)
+        const { specialDates, outside } = await ponerFechasEspeciales(pedido)
         await auditMcpWrite(scope, {
           action: horario ? 'RESERVATION_SPECIAL_DATES_SET' : 'RESERVATION_SPECIAL_DATES_REMOVED',
           entity: 'ReservationDateOverride',
@@ -2055,7 +2055,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           venueId,
           data: { from, to: to ?? from, action, ranges },
         })
-        return text({ ok: true, ...hecho })
+        // El total es el exacto; por nombre, las primeras 50 (las demás se leen con `reservations`).
+        return text({ ok: true, specialDates, outside: { ...outside, reservations: outside.reservations.slice(0, 50) } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

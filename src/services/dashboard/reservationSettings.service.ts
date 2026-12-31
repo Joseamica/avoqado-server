@@ -524,7 +524,10 @@ export async function updateReservationSettings(venueId: string, data: Reservati
     if (data.operatingHours) {
       const { fechas } = await fechasConHorario(venueId, tx)
       const semana = data.operatingHours === Prisma.DbNull ? getDefaultOperatingHours() : (data.operatingHours as unknown as OperatingHours)
-      if (fechas) exigirNochesSinEncimar({ ...semana, fechas }, Object.keys(fechas))
+      if (fechas) {
+        const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+        exigirNochesSinEncimar({ ...semana, fechas }, Object.keys(fechas), timezone)
+      }
     }
 
     // hz:2790c379:D2: quien ya reservó conserva la política de cancelación que regía hasta ahora (sin fila, la de fábrica).

@@ -288,7 +288,7 @@ describe('clases', () => {
 describe('las reservas que quedan fuera', () => {
   const fuera = async (...args: Parameters<typeof poner>) => {
     const { outside } = await poner(...args)
-    expect(outside.reservations.length).toBe(Math.min(outside.total, 50))
+    expect(outside.reservations.length).toBe(outside.total)
     return outside.reservations.map(r => formatInTimeZone(r.startsAt, TZ, 'dd HH:mm'))
   }
   const dia = (fecha: string) => fecha.slice(8)
@@ -365,10 +365,10 @@ describe('las reservas que quedan fuera', () => {
     ])
   })
 
-  it('más de 50: se enseñan 50 y el total es el exacto', async () => {
+  it('🔴 unas vacaciones con muchas reservas: se enseñan todas las contadas, hasta 500', async () => {
     const r = a(viernes, '12:00')
     await prisma.reservation.createMany({
-      data: Array.from({ length: 53 }, (_, i) => ({
+      data: Array.from({ length: 503 }, (_, i) => ({
         venueId,
         startsAt: r.startsAt,
         endsAt: r.endsAt,
@@ -380,7 +380,7 @@ describe('las reservas que quedan fuera', () => {
       })),
     })
     const { outside } = await poner(viernes, CERRADO)
-    expect([outside.total, outside.reservations.length]).toEqual([53, 50])
+    expect([outside.total, outside.reservations.length]).toEqual([503, 500])
   })
 })
 
@@ -413,6 +413,13 @@ describe('lo que no se deja guardar', () => {
       updateReservationSettings(venueId, { operatingHours: semana(abre(['04:00', '20:00'])) }),
       'se encima con el turno del sábado',
     )
+    // 🔴 Una noche que ya terminó no estorba: el DUEÑO ya ni la ve para quitarla.
+    await poner(viernes, null)
+    const anteayer = otroDia(new Date().toISOString().slice(0, 10), -2)
+    await prisma.reservationDateOverride.create({
+      data: { venueId, date: anteayer, enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+    })
+    await expect(updateReservationSettings(venueId, { operatingHours: semana(abre(['01:00', '20:00'])) })).resolves.toBeTruthy()
     // Otro ajuste sin tocar el horario se guarda como siempre.
     await expect(updateReservationSettings(venueId, { minNoticeMin: 30 })).resolves.toBeTruthy()
   })

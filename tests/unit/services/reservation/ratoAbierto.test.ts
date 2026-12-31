@@ -138,7 +138,8 @@ describe('una fecha con su propio horario', () => {
   })
 
   it('no deja encimar dos noches: con su víspera, con el día siguiente ni con ella misma', () => {
-    const noDeja = (fechas: Record<string, unknown>, fecha: string) => () => exigirNochesSinEncimar(bar(fechas), [fecha])
+    const noDeja = (fechas: Record<string, unknown>, fecha: string) => () =>
+      exigirNochesSinEncimar(bar(fechas), [fecha], TZ, en(VIERNES, '00:00'))
     expect(noDeja({ [VIERNES]: abre(['20:00', '19:00']) }, VIERNES)).toThrow(
       'El horario del viernes 1 de enero cierra a las 19:00 del sábado 2 de enero y se encima con el turno del sábado 2 de enero de las 18:00',
     )
@@ -146,5 +147,12 @@ describe('una fecha con su propio horario', () => {
     expect(noDeja({ [VIERNES]: abre(['18:00', '02:00'], ['23:00', '23:30']) }, VIERNES)).toThrow('se encima con el turno del viernes')
     expect(noDeja({ [VIERNES]: abre(['20:00', '04:00']) }, VIERNES)).not.toThrow()
     expect(noDeja({ [VIERNES]: CERRADO }, VIERNES)).not.toThrow()
+  })
+
+  it('🔴 una noche que ya terminó no impide cambiar la semana; una que sigue abierta, sí', () => {
+    const hours = semana({ sunday: abre(['01:00', '06:00']), fechas: { [SABADO]: abre(['18:00', '02:00']) } })
+    const domingo = otroDia(SABADO, 1)
+    expect(() => exigirNochesSinEncimar(hours, [SABADO], TZ, en(domingo, '00:30'))).toThrow('se encima con el turno del domingo')
+    expect(() => exigirNochesSinEncimar(hours, [SABADO], TZ, en(domingo, '02:00'))).not.toThrow()
   })
 })

@@ -75,9 +75,10 @@ export function nocheEncimada(dia: DaySchedule | undefined, siguiente: DaySchedu
   return undefined
 }
 
-/** Ninguna de esas fechas se encima con la noche de su víspera ni con el día que le sigue. */
-export function exigirNochesSinEncimar(hours: OperatingHours, fechas: string[]): void {
+/** Ninguna de esas fechas se encima con la noche de su víspera ni con el día que le sigue. Un día cuyos turnos ya terminaron no estorba a nadie. */
+export function exigirNochesSinEncimar(hours: OperatingHours, fechas: string[], timezone: string, ahora = new Date()): void {
   for (const dia of new Set(fechas.flatMap(fecha => [otroDia(fecha, -1), fecha]))) {
+    if (!ratosDelDia(hours, dia, timezone).some(rato => rato.endsAt > ahora)) continue
     const siguiente = otroDia(dia, 1)
     const encimada = nocheEncimada(horarioDelDia(hours, dia), horarioDelDia(hours, siguiente))
     if (!encimada) continue
