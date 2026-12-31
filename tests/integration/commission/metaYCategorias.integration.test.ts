@@ -20,6 +20,7 @@ import {
   categoria,
   cobro,
   crearMundoComisiones,
+  devolver,
   MundoComisiones,
   orden,
   planear,
@@ -484,9 +485,9 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
     { tierLevel: 2, name: 'Oro', minThreshold: 100, maxThreshold: null, rate: 0.04 },
   ]
   /** El dueño la crea en la organización, y esta sucursal no tiene una propia. Tasa base 1 %, distinta de los dos niveles. */
-  const reglaDeLaOrganizacion = async (): Promise<string> => {
+  const reglaDeLaOrganizacion = async (tiers: object[] = niveles): Promise<string> => {
     await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
-    const res = await post('/org-configs', esquema({ calcType: 'TIERED', defaultRate: 0.01, tiers: niveles }))
+    const res = await post('/org-configs', esquema({ calcType: 'TIERED', defaultRate: 0.01, tiers }))
     expect(res.status).toBe(201)
     return res.body.data.id
   }
@@ -502,6 +503,53 @@ describe('hz:99f43982:D1 · la regla por niveles de TODA la organización', () =
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.02)
     expect(await avance(configId)).toMatchObject({ currentTier: 2, currentValue: 100 })
     expect(await tasaDeLaSiguienteVenta(100)).toBe(0.04)
+  })
+
+  it('🔴 el avance cuenta también la venta que se acaba de cobrar y todavía no se procesa, como el cobro', async () => {
+    const configId = await reglaDeLaOrganizacion()
+    await planear(await cobro(m, await orden(m, { subtotal: 100 }), 100, { createdAt: new Date() }))
+    expect(await avance(configId)).toMatchObject({ currentTier: 2, currentValue: 100 })
+  })
+
+  it('🔴 un bono o un descuento a mano no es una venta: no sube de nivel', async () => {
+    const configId = await reglaDeLaOrganizacion()
+    expect(await tasaDeLaSiguienteVenta(80)).toBe(0.02)
+    for (const amount of [30, -30]) {
+      expect((await post('/calculations/manual', { staffId: m.ana, amount, reason: 'Ajuste' })).status).toBe(201)
+    }
+    expect(await avance(configId)).toMatchObject({ currentTier: 1, currentValue: 80 })
+    expect(await tasaDeLaSiguienteVenta(100)).toBe(0.02)
+  })
+
+  it('🔴 en los niveles por número de ventas, una devolución no cuenta como otra venta', async () => {
+    const porCantidad = niveles.map(n => ({
+      ...n,
+      tierType: 'BY_QUANTITY',
+      minThreshold: n.minThreshold && 2,
+      maxThreshold: n.maxThreshold && 2,
+    }))
+    const configId = await reglaDeLaOrganizacion(porCantidad)
+    const pago = await cobro(m, await orden(m, { subtotal: 100 }), 100, { createdAt: new Date() })
+    await planear(pago)
+    await procesarEfectos(m)
+    await devolver(m, pago, 40, 0, new Date())
+    await procesarEfectos(m)
+    expect(await prisma.commissionCalculation.count({ where: { venueId: m.venueId } })).toBe(2) // la venta y su devolución
+    expect(await avance(configId)).toMatchObject({ currentTier: 1, currentValue: 1 })
+  })
+
+  it('🔴 una regla no queda con niveles que se miden distinto, ni en la sucursal ni en la organización', async () => {
+    const MEDIDA = 'Todos los niveles se miden igual: mismo tipo y mismo periodo.'
+    for (const r of ['/configs', '/org-configs']) {
+      for (const distinto of [{ period: 'DAILY' }, { tierType: 'BY_QUANTITY' }]) {
+        const res = await post(r, esquema({ calcType: 'TIERED', tiers: [niveles[0], { ...niveles[1], ...distinto }] }))
+        expect([r, res.status, res.body.message]).toEqual([r, 400, MEDIDA])
+      }
+    }
+    expect(await prisma.commissionConfig.count({ where: { orgId: m.orgId, venueId: null } })).toBe(0)
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { calcType: 'TIERED' } })
+    const lote = await post(`/configs/${m.configId}/tiers/batch`, { tiers: [niveles[0], { ...niveles[1], period: 'DAILY' }] })
+    expect([lote.status, lote.body.message]).toEqual([400, MEDIDA])
   })
 
   it('cada sucursal cuenta lo suyo: lo que vendió en otra de la misma organización no la sube aquí', async () => {

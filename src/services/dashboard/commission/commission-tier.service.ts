@@ -21,6 +21,7 @@ import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
 import { conLaRegla, exigirLoQueSeVio, exigirMismaMedida } from './conLaRegla'
+import { exigirUnaSolaMedida } from './nivelesDelEsquema'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -243,6 +244,7 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     }
     tierLevels.add(tier.tierLevel)
   }
+  exigirUnaSolaMedida(tiers)
 
   // Sort by tier level for threshold validation
   const sortedTiers = [...tiers].sort((a, b) => a.tierLevel - b.tierLevel)
@@ -490,40 +492,9 @@ export async function getStaffTierProgress(
   const timezone = await getVenueTimezone(venueId, db)
   const { start, end } = getPeriodDateRange(firstTier.tierPeriod, fecha, timezone)
 
-  // Calculate current period value
-  let currentValue: number
-
-  if (db !== prisma) {
-    const progress = await committedAndPendingCommissionProgress(db, venueId, staffId, start, end, configId)
-    currentValue = firstTier.tierType === TierType.BY_QUANTITY ? progress.count : progress.amount
-  } else if (firstTier.tierType === TierType.BY_QUANTITY) {
-    // Count orders/payments
-    const count = await db.commissionCalculation.count({
-      where: {
-        staffId,
-        venueId,
-        configId,
-        status: { not: 'VOIDED' },
-        calculatedAt: { gte: start, lte: end },
-      },
-    })
-    currentValue = count
-  } else {
-    // Sum amounts
-    const sum = await db.commissionCalculation.aggregate({
-      where: {
-        staffId,
-        venueId,
-        configId,
-        status: { not: 'VOIDED' },
-        calculatedAt: { gte: start, lte: end },
-      },
-      _sum: {
-        baseAmount: true,
-      },
-    })
-    currentValue = decimalToNumber(sum._sum.baseAmount)
-  }
+  // Lo ya calculado y lo que sigue en cola: el avance que se enseña es el mismo con el que se paga.
+  const progress = await committedAndPendingCommissionProgress(db, venueId, staffId, start, end, configId)
+  const currentValue = firstTier.tierType === TierType.BY_QUANTITY ? progress.count : progress.amount
 
   // Resolve STAFF_GOAL boundaries to the staff member's active goal: la del periodo y tipo de los niveles.
   const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, {

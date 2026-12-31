@@ -1190,7 +1190,11 @@ export async function alreadyCommissionedItemBase(
   return Math.round(Math.max(0, total) * 100) / 100
 }
 
-/** One MVCC snapshot counts either the pending plan or its committed calculation, never both. */
+/**
+ * One MVCC snapshot counts either the pending plan or its committed calculation, never both.
+ *
+ * Es lo VENDIDO: un bono o descuento a mano no entra, y una devolución resta su importe sin contar como otra venta (hz:99f43982:D1).
+ */
 export async function committedAndPendingCommissionProgress(
   db: Prisma.TransactionClient,
   venueId: string,
@@ -1200,9 +1204,9 @@ export async function committedAndPendingCommissionProgress(
   configId?: string,
 ): Promise<{ amount: number; count: number }> {
   const [total] = await db.$queryRaw<Array<{ amount: Prisma.Decimal; count: bigint }>>(Prisma.sql`
-    SELECT COALESCE(SUM(base), 0) AS amount, COUNT(*) AS count FROM (
+    SELECT COALESCE(SUM(base), 0) AS amount, COUNT(*) FILTER (WHERE base >= 0) AS count FROM (
       SELECT "baseAmount" AS base FROM "CommissionCalculation"
-      WHERE "venueId" = ${venueId} AND "staffId" = ${staffId} AND status <> 'VOIDED'
+      WHERE "venueId" = ${venueId} AND "staffId" = ${staffId} AND status <> 'VOIDED' AND "calcType" <> 'MANUAL'
         AND "calculatedAt" >= ${utcTs(start)}
         ${end ? Prisma.sql`AND "calculatedAt" <= ${utcTs(end)}` : Prisma.empty}
         ${configId ? Prisma.sql`AND "configId" = ${configId}` : Prisma.empty}
