@@ -13406,7 +13406,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
@@ -13716,7 +13716,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
@@ -13834,7 +13834,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14340,7 +14340,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
@@ -14360,7 +14360,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14384,7 +14384,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14423,6 +14423,12 @@
         "sourceRef": "244fa6018443e4cfd102dd112ba5b8c5ae3e3cb6"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordPaymentUseCase.kt": [
+      {
+        "pagina": "tpv/cobro/cobrar-sin-internet",
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonRecoveryContent.kt": [
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14446,7 +14452,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14482,7 +14488,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
@@ -14514,7 +14520,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14572,7 +14578,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -14660,7 +14666,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
@@ -15408,7 +15414,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -15546,7 +15552,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "85e8709cb01645267e929f9b365c498edd2d73fd"
+        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
