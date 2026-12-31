@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 081767f95cd4d47eb80de9bb03db78e44065de6f
+sourceRef: d3c829bf95d95ccb635e5390ef8a4c181b7057f9
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -54,7 +54,8 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 
 ## Problemas frecuentes
 
-- «Caja pendiente de revisión» con «El servidor no aceptó la apertura de esta caja» (en la 2.25.1 y anteriores sale «Apertura» con un código): esa caja no se va a subir sola. NO repitas los cobros ni borres los datos de la app: el efectivo cobrado sigue guardado en la terminal. Toca *Ver detalles* y avisa a soporte con el «Código para soporte». Para seguir vendiendo, un cajero o gerente entra con su usuario, toca *Cerrar caja* y luego *Abrir nueva caja*; con el PIN de un gerente no se puede («El servidor no aceptó una caja de esta terminal y por eso el PIN no alcanza»).
+- «Caja pendiente de revisión» con «El servidor no aceptó la apertura de esta caja» (en la 2.25.1 y anteriores sale «Apertura» con un código): NO repitas los cobros ni borres los datos de la app: el efectivo cobrado sigue guardado en la terminal. Vuelve a mandarla: toca *Revisar registros pendientes* y luego *Actualizar / enviar*. Si ahora sí la acepta, sus cobros y su cierre suben solos. En la 2.25.1 y anteriores ese botón no la manda: actualiza la terminal y hazlo después. Si vuelve a salir, toca *Ver detalles* y avisa a soporte con el «Código para soporte». Para seguir vendiendo, un cajero o gerente entra con su usuario, toca *Cerrar caja* y luego *Abrir nueva caja*: la terminal manda antes la que estaba pendiente; con el PIN de un gerente no se puede («El servidor no aceptó una caja de esta terminal y por eso el PIN no alcanza»).
+- «Después de esta caja ya se abrió otra en esta terminal, así que no se puede volver a mandar desde aquí»: lo cobrado sigue guardado en la terminal. No borres los datos de la app ni repitas los cobros, y avisa a soporte.
 - «Caja pendiente de revisión» con «El servidor no aceptó el cierre de esta caja» (antes salía «Cierre» con un código): el cierre sigue guardado en la terminal, pero no se va a enviar solo. Toca *Ver detalles* y avisa a soporte con el «Código para soporte».
 - «Caja pendiente de revisión» con otro motivo: léelo y toca *Revisar registros pendientes*.
 - «Cierre pendiente» que no termina y arriba «1 reembolso rechazado» (app 2.24.2 o más nueva): toca *Ver detalles* y *Revisar registros pendientes*, y lee el motivo. El reembolso SÍ se hizo: NO lo repitas. Toca *Ya lo vi — liberar el cierre* en cada reembolso y luego *Actualizar / enviar*. Si el motivo dice «Avoqado ya abrió un caso», Avoqado ya lo está revisando con el negocio; si dice «Un gerente debe conciliarlo a mano», que el gerente guarde el *Folio* que sale ahí.
@@ -66,6 +67,7 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 - «La caja cambió. Vuelve a abrir Caja.» o «Entró otra persona después del PIN»: no se guardó nada. Sal de *Caja*, vuelve a entrar y toca otra vez *Cerrar caja*.
 - «Tu puesto no puede abrir la caja. Pide a un cajero, gerente o al dueño que entre y la abra»: el negocio tiene apagado el PIN de gerente. Que esa persona entre con su usuario, abra la caja y salga.
 - En versiones anteriores a la 2.22.4, sin permiso el botón sale en gris con «No tienes permiso para abrir la caja»: que entre alguien que sí pueda abrirla.
+- «CLOSED · envío PENDING» y otra hora en *Ver detalles* › *Historial de este aparato* (2.25.1 y anteriores): «CLOSED» es una caja cerrada y «PENDING» es que su cierre falta por confirmarse. No hay nada que corregir: al actualizar la terminal sale en español y con la hora del negocio.
 - «Caja cerrada o cerrándose en otro aparato»: la caja se cerró en otra terminal, en la tablet o en el panel. Si el negocio ya abrió otra, la terminal la usa sola en cuanto se conecta (desde la 2.22.4, también si quien entró es de Cocina). Si no hay otra abierta, toca *Abrir nueva caja*.
 
 ## Sin internet

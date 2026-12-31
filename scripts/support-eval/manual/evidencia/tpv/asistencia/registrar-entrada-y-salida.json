@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ad9563f67da06652762c120b7c2a7af59586caae",
+  "sourceRef": "a45cb5f80e104b362639b24576dba91992e7fd8a",
   "version": "2.25.1",
   "pasos": [
     {
@@ -83,26 +83,26 @@
       "linea": 205
     },
     {
-      "afirmacion": "Entrar con el PIN le pregunta al servidor",
+      "afirmacion": "Entra quien ya entró con su PIN en esa terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 127
+      "linea": 197
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: la tarjeta sale si el negocio pide la entrada o hay una abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1126
+      "linea": 1133
     },
     {
       "ruta": "Problema: «Ese turno ya se cerró…»: la salida queda anotada para el gerente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 625
+      "linea": 635
     },
     {
       "ruta": "Problema: recuadro rojo «…no se registró» con el motivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/ColaDeChecadas.kt",
-      "linea": 626
+      "linea": 636
     },
     {
       "ruta": "Problema: el recuadro se queda hasta tocar «Entendido»",
@@ -122,7 +122,7 @@
     {
       "ruta": "Problema: «Tu PIN ya cambió»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt",
-      "linea": 435
+      "linea": 563
     },
     {
       "ruta": "Problema: «Reintentar»",

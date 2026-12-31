@@ -2388,11 +2388,11 @@
       ]
     },
     "tpv/sesion/entrar-y-cambiar-usuario": {
-      "sha256": "b3d96aaa42a27257cd7a767ede32f17cdb8c65610dfd942ba6b8dc7ba37049b3",
+      "sha256": "ff8a423036184121ef18453a5fd5b06ae3dcb46ea298b923cd0ca285b777e76d",
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
-      "sha256": "8ac0b351af9df43a828bb4c29674ef96f4d493515889b26badc560ee7c0b76eb",
+      "sha256": "4833d63082bcff9151085c3fdc94dd849d7cbefa39df66cd7a53bb982f516356",
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
