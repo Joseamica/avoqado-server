@@ -211,6 +211,102 @@ describe('D6 · al reembolsar se quitan los puntos de esa venta', () => {
     expect((await reversas(orderId)).map(f => f.points)).toEqual([-34, -66])
   })
 
+  // hz:89d0c1e8:D1: la misma venta quedó cobrada dos veces. Lo primero que regresa es el dinero que sobró (la regla de hz:15ec4b14:D9).
+  describe('venta cobrada dos veces', () => {
+    it('devolver el cobro que sobró no quita puntos; devolver también el bueno los quita todos, una vez', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      const otro = await movimiento(orderId, 100)
+
+      const r1 = await reembolsar(otro.id, 10000)
+      await correrElEfecto(r1.refundId)
+      expect(await saldo(c)).toBe(100)
+      const [fila] = await reversas(orderId)
+      expect(fila.points).toBe(0)
+      expect(fila.reason).toContain('lo que se cobró de más')
+
+      const r2 = await reembolsar(pago.id, 10000)
+      await correrElEfecto(r2.refundId)
+      expect(await saldo(c)).toBe(0)
+      expect((await reversas(orderId)).map(f => f.points)).toEqual([0, -100])
+    })
+
+    it('las dos devoluciones a la vez: se quitan una sola vez', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      const otro = await movimiento(orderId, 100)
+      await adjustPoints(venueId, c, 70, 'de otras compras', (await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId } })).id)
+      const r1 = await reembolsar(otro.id, 10000)
+      const r2 = await reembolsar(pago.id, 10000)
+      await Promise.all([quitarPuntosPorReembolso(venueId, r1.refundId), quitarPuntosPorReembolso(venueId, r2.refundId)])
+      expect(await saldo(c)).toBe(70)
+    })
+
+    it('devolver el que sobró y parte del bueno: sólo cuenta la parte', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      const otro = await movimiento(orderId, 100)
+      const r1 = await reembolsar(otro.id, 10000)
+      await correrElEfecto(r1.refundId)
+      const r2 = await reembolsar(pago.id, 3000)
+      await correrElEfecto(r2.refundId)
+      expect(await saldo(c)).toBe(70)
+      expect((await reversas(orderId))[1].reason).toContain('devuelto $30.00 de $100.00')
+    })
+
+    it('el otro cobro se registró después de devolver el primero: no se quitan dos veces', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      const r1 = await reembolsar(pago.id, 10000)
+      await correrElEfecto(r1.refundId)
+      expect(await saldo(c)).toBe(0)
+      const tardio = await movimiento(orderId, 100)
+      await ventaConPuntos(c, 5000) // otra compra: ésos no se tocan
+      const r2 = await reembolsar(tardio.id, 10000)
+      await correrElEfecto(r2.refundId)
+      expect(await saldo(c)).toBe(50)
+    })
+
+    it('la clienta se ligó después de devolver el que sobró: gana sus puntos, y al devolver el bueno se van', async () => {
+      const c = await cliente()
+      const { order, pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000, commissionPercent: null })
+      const otro = await movimiento(order.id, 100)
+      const r1 = await reembolsar(otro.id, 10000)
+      await correrElEfecto(r1.refundId)
+
+      await prisma.order.update({ where: { id: order.id }, data: { customerId: c } })
+      expect((await earnPoints(venueId, c, 100, order.id)).pointsEarned).toBe(100)
+
+      const r2 = await reembolsar(pago.id, 10000)
+      await correrElEfecto(r2.refundId)
+      expect(await saldo(c)).toBe(0)
+    })
+
+    it('la clienta se ligó antes de que se procesara la devolución del que sobró: tampoco se los quita', async () => {
+      const c = await cliente()
+      const { order, pago } = await sembrarCobro({ venueId, staffId, saleCents: 10000, commissionPercent: null })
+      const otro = await movimiento(order.id, 100)
+      const r1 = await reembolsar(otro.id, 10000)
+      await prisma.order.update({ where: { id: order.id }, data: { customerId: c } })
+      await earnPoints(venueId, c, 100, order.id)
+      await correrElEfecto(r1.refundId)
+      expect(await saldo(c)).toBe(100)
+
+      const r2 = await reembolsar(pago.id, 10000)
+      await correrElEfecto(r2.refundId)
+      expect(await saldo(c)).toBe(0)
+    })
+
+    it('un solo cobro mayor que el total no es dinero que sobró (Uber quitó un producto y bajó la venta)', async () => {
+      const c = await cliente()
+      const { orderId, pago } = await ventaConPuntos(c, 10000)
+      await prisma.order.update({ where: { id: orderId }, data: { subtotal: 70, total: 70 } })
+      const r = await reembolsar(pago.id, 3000)
+      await correrElEfecto(r.refundId)
+      expect(await saldo(c)).toBe(70)
+    })
+  })
+
   it('dos parciales que corren a la vez (dos aparatos): suman igual que en fila', async () => {
     const c = await cliente()
     const { orderId, pago } = await ventaConPuntos(c, 10000)
@@ -456,6 +552,7 @@ describe('D6 · al reembolsar se quitan los puntos de esa venta', () => {
       const original = await ventaConPuntos(c, 10000)
       // La venta nueva: $130 = $100 de crédito + $30 cobrados. Sólo los $30 dieron puntos.
       const nueva = await ventaConPuntos(c, 3000)
+      await prisma.order.update({ where: { id: nueva.orderId }, data: { subtotal: 130, total: 130 } })
       const tender = await prisma.venueTenderType.create({
         data: {
           venueId,

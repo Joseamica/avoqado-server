@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import { diferenciaEnCentavos } from './orderBalance'
 
+const COBRO_COMPLETADO = { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] } satisfies Prisma.PaymentWhereInput
+
 /**
  * ¿Lo devuelto cubre toda la mercancía de la venta? En centavos exactos (hz:f90179f7:D1).
  *
@@ -21,13 +23,40 @@ export async function devolucionCubreLaVenta(
   if (diferenciaEnCentavos(devuelto, 0) <= 0) return false
   const falta = diferenciaEnCentavos(mercancia, devuelto)
   if (falta > 1) return false
-  const { _sum } = await db.payment.aggregate({
-    where: { venueId, orderId, status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] },
-    _sum: { amount: true },
-  })
+  const { _sum } = await db.payment.aggregate({ where: { venueId, orderId, ...COBRO_COMPLETADO }, _sum: { amount: true } })
   const deMas = diferenciaEnCentavos(Number(_sum.amount ?? 0) - reabierto, mercancia)
   if (falta === 1) return deMas === -1
   return deMas <= 1 || falta + deMas <= 0
+}
+
+/**
+ * Cuánto dinero sobró en una venta que se cobró dos veces, en centavos (hz:89d0c1e8:D1). Es lo primero que regresa: devolverlo no le quita a
+ * la clienta los puntos ni el sello de lo que se llevó.
+ *
+ * Sólo con dos cobros o más. Con uno solo, un total menor que lo cobrado no es dinero que sobró: Uber quitó un producto y bajó la venta, o el
+ * pedido de la app guarda su total sin la propina.
+ */
+export async function cobradoDeMasEnCentavos(
+  db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
+  venta: { venueId: string; orderId: string },
+): Promise<number> {
+  const { venueId, orderId } = venta
+  const cobros = await db.payment.aggregate({
+    where: { venueId, orderId, amount: { gt: 0 }, ...COBRO_COMPLETADO },
+    _sum: { amount: true },
+    _count: true,
+  })
+  if (cobros._count < 2) return 0
+  const orden = await db.order.findFirst({ where: { id: orderId, venueId }, select: { total: true, tipAmount: true } })
+  if (!orden) return 0
+  // Un abono devuelto que se volvió a deber no pagó la venta: su cobro y el que lo repuso no son dinero de más.
+  const reabierto = await db.payment.aggregate({
+    where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
+    _sum: { reopenedAmount: true },
+  })
+  const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
+  const deMas = diferenciaEnCentavos(Number(cobros._sum.amount ?? 0) - Number(reabierto._sum.reopenedAmount ?? 0), mercancia)
+  return deMas > 1 ? deMas : 0 // un centavo de más es redondeo
 }
 
 /** Lo devuelto de la venta, en pesos y positivo, SIN lo que se volvió a deber; y cuánto se volvió a deber. */
