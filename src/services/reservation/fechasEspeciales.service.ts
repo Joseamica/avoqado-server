@@ -38,7 +38,7 @@ export interface ReservaFuera {
 interface Fuera {
   total: number
   reservations: ReservaFuera[]
-  /** Quiénes son, a qué hora y a nombre de quién: cambia si alguien reserva, cancela, se mueve o ya es de otra persona. */
+  /** Quiénes son, a qué hora y (los de la lista) a nombre de quién: cambia si alguien reserva, cancela, se mueve o ya es de otra persona. */
   version: string
 }
 
