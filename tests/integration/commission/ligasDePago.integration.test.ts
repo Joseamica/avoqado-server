@@ -427,6 +427,55 @@ describe('hz:db4e970e:D9 · la liga repartida paga TODAS las reglas del negocio,
     expect(await netoVivo({ venueId: m.venueId, orderId: pago.orderId! })).toBe('0.00')
   })
 
+  // hz:523de63d:D1 · «Comisión mínima garantizada» y «Límite máximo», los dos «por transacción»: uno por cobro, no uno por persona.
+  const excepcion = (staffId: string, cambios: { customRate: number; excludeFromCommissions?: boolean }) =>
+    prisma.commissionOverride.create({
+      data: {
+        configId: m.configId,
+        venueId: m.venueId,
+        staffId,
+        createdById: m.owner,
+        effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+        ...cambios,
+      },
+    })
+  it.each([
+    ['mínimo de $20 en $100', { minAmount: 20 }, 100, 2, ['10.00', '10.00']],
+    ['mínimo de $20 en $100, entre tres', { minAmount: 20 }, 100, 3, ['6.66', '6.67', '6.67']],
+    ['máximo de $40 en $1,000', { maxAmount: 40 }, 1000, 2, ['20.00', '20.00']],
+    ['ni mínimo ni máximo en juego', { minAmount: 5, maxAmount: 40 }, 100, 2, ['5.00', '5.00']],
+    ['mínimo de $20 en una regla al 0 %', { defaultRate: 0, minAmount: 20 }, 100, 2, ['10.00', '10.00']],
+    ['monto fijo de $10 con mínimo de $20', { calcType: 'FIXED', defaultRate: 10, minAmount: 20 }, 100, 2, ['10.00', '10.00']],
+  ] as const)('🔴 %s: entre todas cobran lo mismo que una sola persona', async (_caso, cambios, monto, cuantas, pagado) => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: cambios })
+    const netas = async (paymentId: string) =>
+      (await prisma.commissionCalculation.findMany({ where: { venueId: m.venueId, paymentId }, take: 10 })).map(f => f.netCommission)
+    const deUna = await cobro(m, await orden(m, { subtotal: monto }), monto)
+    await planear(deUna)
+    const deVarias = await netas(await pagarLiga(await orden(m, { subtotal: monto }), monto, [m.ana, m.bea, m.owner].slice(0, cuantas)))
+    expect(deVarias.map(n => n.toFixed(2)).sort()).toEqual(pagado)
+    expect(Prisma.Decimal.sum(...deVarias).toFixed(2)).toBe((await netas(deUna))[0].toFixed(2))
+  })
+
+  it.each([
+    ['el mínimo de $30 sube $20 + $10', { minAmount: 30 }, '20.00', '10.00'],
+    ['el máximo de $6 las baja a $4 + $2', { maxAmount: 6 }, '4.00', '2.00'],
+  ])('🔴 con tasas distintas (20 %% y 10 %%), %s: cada una en proporción a lo suyo', async (_caso, cambios, deAna, deBea) => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: cambios })
+    await excepcion(m.ana, { customRate: 0.2 })
+    const pago = await pagarLiga(await orden(m, { subtotal: 100 }), 100)
+    expect(await suyo(pago, m.ana, m.configId)).toEqual([['50.00', deAna]])
+    expect(await suyo(pago, m.bea, m.configId)).toEqual([['50.00', deBea]])
+  })
+
+  it('🔴 si una de las dos no cobra comisiones, la otra lleva su mitad del mínimo, no el de las dos', async () => {
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { minAmount: 20 } })
+    await excepcion(m.ana, { customRate: 0, excludeFromCommissions: true })
+    const pago = await pagarLiga(await orden(m, { subtotal: 100 }), 100)
+    expect(await suyo(pago, m.ana, m.configId)).toEqual([])
+    expect(await suyo(pago, m.bea, m.configId)).toEqual([['50.00', '10.00']])
+  })
+
   it('🔴 dos reglas por niveles: a las personas se les espera una vez por cobro, no una por regla', async () => {
     const niveles = {
       create: [

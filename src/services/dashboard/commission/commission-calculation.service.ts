@@ -1348,7 +1348,9 @@ export async function getCommissionByPaymentId(paymentId: string, venueId: strin
  *   3. Use the rate of the tier the staff member is in (their own sales in
  *      the period, not the size of this payment), then `config.roleRates`,
  *      then the config defaultRate — same cascade as a single-staff payment.
- *   4. Apply min/max bounds AFTER splitting.
+ *   4. Min/max bounds are per TRANSACTION, not per person: they are checked
+ *      against what the scheme pays in the whole payment, and the adjustment
+ *      is shared in proportion to each one's part (hz:523de63d:D1).
  *   5. Round to cents.
  *
  * Failures for individual staff (excluded, inactive, override-excluded) are
@@ -1477,18 +1479,35 @@ export async function createSplitCommissionForPayment(
 
     // 2) 🔴 MONEY (Codex plan r1-4): la comisión de cada una sobre SU parte, con los centavos repartidos sobre el total exacto:
     // $10 entre tres son 3.34 + 3.33 + 3.33, nunca $9.99. Un FIXED se divide entre las N personas de la liga, como siempre.
-    const brutas = redondearRepartido(
-      elegibles.map(e =>
-        config.calcType === CommissionCalcType.FIXED
-          ? new Prisma.Decimal(config.defaultRate).div(splitCount)
-          : bases[e.i].mul(e.effectiveRate),
-      ),
+    const exactas = elegibles.map(e =>
+      config.calcType === CommissionCalcType.FIXED
+        ? new Prisma.Decimal(config.defaultRate).div(splitCount)
+        : bases[e.i].mul(e.effectiveRate),
     )
+    const brutas = redondearRepartido(exactas)
 
-    // 3) Las reglas de cada persona que quedan: topes y asistencia.
+    // 3) 🔴 MONEY (hz:523de63d:D1): el mínimo y el máximo son «por transacción», uno por cobro y no uno por persona. Se miden contra
+    // la suma, y lo que suben o bajan se reparte en proporción a lo de cada una. Quien no cobra se lleva su parte del tope, como la
+    // de un monto fijo: no pasa a las demás.
+    const suParte = new Prisma.Decimal(elegibles.length).div(splitCount)
+    const suma = exactas.reduce((s, x) => s.plus(x), new Prisma.Decimal(0))
+    const conTopes = new Prisma.Decimal(
+      applyCommissionBounds(suma.toNumber(), {
+        minAmount: config.minAmount && suParte.mul(config.minAmount),
+        maxAmount: config.maxAmount && suParte.mul(config.maxAmount),
+      }),
+    )
+    const netas = conTopes.equals(suma)
+      ? brutas
+      : redondearRepartido(
+          exactas.map(x => (suma.isZero() ? conTopes.div(elegibles.length) : x.mul(conTopes).div(suma))),
+          conTopes.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+        )
+
+    // 4) La asistencia, de cada quien.
     for (const [k, e] of elegibles.entries()) {
       const grossCommission = brutas[k].toNumber()
-      let netCommission = Math.round(applyCommissionBounds(grossCommission, config) * 100) / 100
+      let netCommission = netas[k].toNumber()
 
       // Cada persona del split se juzga con SU asistencia — el retardo de una no toca a la otra.
       const attendancePenaltyRate = await resolveAttendancePenaltyRate(
