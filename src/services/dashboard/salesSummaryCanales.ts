@@ -22,6 +22,7 @@ import {
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
   sqlLateralDeLaCuenta,
+  sqlNoEsAjusteDeLaApp,
 } from '@/services/dashboard/salesSummaryPoblacion'
 import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
@@ -397,13 +398,15 @@ export async function computeSalesByChannel(
       LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
       CROSS JOIN LATERAL (
         -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
-        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
+        -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
+        -- hz:2949dded:D1: sin el ajuste de la app de reparto, que ya bajó la cuenta.
+        SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
         -- Sólo los cobros que alguna métrica cuenta (Codex r2 #12): así las marcas no se calculan para intentos que no aportan nada.
-        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL OR p.type = 'REFUND')
+        AND (p.status = 'COMPLETED' OR tc."id" IS NOT NULL)
       ${AGRUPAR('o')}
       `,
       venueId,

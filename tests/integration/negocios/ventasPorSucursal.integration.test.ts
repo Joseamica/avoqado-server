@@ -80,6 +80,8 @@ type Pago = {
   medio?: Medio
   reopenedAmount?: number
   reopenedTipAmount?: number
+  /** Lo escribió la reconciliación de la app de reparto, que en la misma operación baja la cuenta. */
+  ajusteDeLaApp?: true
   at?: Date
   clientAt?: Date
 }
@@ -131,6 +133,7 @@ async function cuenta(v: Sucursal, c: Cuenta): Promise<string> {
         type: p.type === undefined ? 'REGULAR' : p.type,
         reopenedAmount: p.reopenedAmount,
         reopenedTipAmount: p.reopenedTipAmount,
+        processorData: p.ajusteDeLaApp && { provenance: 'PROVIDER_ADJUSTMENT' },
         feePercentage: 0,
         feeAmount: 0,
         netAmount: p.amount,
@@ -318,7 +321,16 @@ const CASOS: Caso[] = [
     esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   {
-    nombre: 'reembolsos PENDING y FAILED (restan igual) y cobros que no terminaron (no cuentan)',
+    nombre: 'la app de reparto retiró un producto de $20: la cuenta ya bajó a $80 y su reembolso no se resta otra vez; el de la gerente sí',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 80,
+        pagos: [{ amount: 100 }, { amount: -20, type: 'REFUND', ajusteDeLaApp: true }, { amount: -5, type: 'REFUND' }],
+      }),
+    esperado: { grossSales: 80, refunds: 5, transactions: 1, charged: 100 },
+  },
+  {
+    nombre: 'ni los reembolsos ni los cobros que no terminaron cuentan (PENDING y FAILED)',
     siembra: v =>
       cuenta(v, {
         subtotal: 100,
@@ -330,7 +342,7 @@ const CASOS: Caso[] = [
           { amount: -30, type: 'REFUND', status: 'FAILED' },
         ],
       }),
-    esperado: { grossSales: 100, refunds: 50, transactions: 1, charged: 100 },
+    esperado: { grossSales: 100, transactions: 1, charged: 100 },
   },
   { nombre: 'venta de una tarjeta de regalo', siembra: v => ventaDeTarjeta(v, [{ amount: 500 }]), esperado: {} },
   {
