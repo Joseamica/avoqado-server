@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ef95fad33002d2030d63bf0be3439777c334e439",
-  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en 7d916d5acc",
+  "sourceRef": "2cf4a6304277fb0a8a192445ad4b14ea90ef438b",
+  "version": "rama fix/comercio-hereda-factura (hz:0e700fcf:D1; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR en a050b8d672",
   "pasos": [
     {
       "paso": 1,
@@ -168,7 +168,7 @@
     {
       "ruta": "Antes: viene apagado",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 93
+      "linea": 95
     },
     {
       "ruta": "Antes: texto Apagado por defecto",
@@ -183,17 +183,17 @@
     {
       "ruta": "Problema: gris con comercios o varios RFC",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 121
+      "linea": 123
     },
     {
       "ruta": "Problema: el interruptor no se puede tocar",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 384
+      "linea": 389
     },
     {
       "ruta": "Problema: texto comercios ligados",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 376
+      "linea": 378
     },
     {
       "ruta": "Problema: texto comercios ligados (es)",
@@ -203,7 +203,7 @@
     {
       "ruta": "Problema: texto varios RFC",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 374
+      "linea": 376
     },
     {
       "ruta": "Problema: texto varios RFC (es)",
@@ -213,27 +213,27 @@
     {
       "ruta": "Problema: sección Comercios de la misma página",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 636
+      "linea": 635
     },
     {
       "ruta": "Problema: texto Comercios",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 340
+      "linea": 341
     },
     {
       "ruta": "Problema: casilla Autofactura de cada comercio",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 680
+      "linea": 679
     },
     {
       "ruta": "Problema: texto Autofactura",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 344
+      "linea": 345
     },
     {
       "ruta": "Problema: gris, guardar manda apagado",
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 137
+      "linea": 139
     },
     {
       "ruta": "Problema: Configuración sólo con el permiso",
@@ -243,7 +243,7 @@
     {
       "ruta": "Antes y problema: el RFC necesita CSD activo (insignia en Emisores)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 574
+      "linea": 573
     },
     {
       "ruta": "Antes y problema: texto CSD activo",
@@ -253,7 +253,7 @@
     {
       "ruta": "Problema: botón Subir CSD",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 610
+      "linea": 609
     },
     {
       "ruta": "Problema: texto Subir CSD",
@@ -263,12 +263,12 @@
     {
       "ruta": "Problema: botón Conectar al PAC (sólo si el RFC aún no está conectado)",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 594
+      "linea": 593
     },
     {
       "ruta": "Problema: texto Conectar al PAC",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 605
+      "linea": 604
     },
     {
       "ruta": "Problema: texto Conectar al PAC (es)",
@@ -283,7 +283,7 @@
     {
       "ruta": "Problema: fecha Vence junto a la insignia",
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 576
+      "linea": 575
     },
     {
       "ruta": "Problema: texto Vence (es)",
@@ -343,27 +343,27 @@
     {
       "ruta": "Problema: etiqueta de una terminal nueva en Comercios",
       "archivo": "src/pages/Cfdi/components/ComerciosSinLigar.tsx",
-      "linea": 37
+      "linea": 48
     },
     {
       "ruta": "Problema: texto Igual que tu negocio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 386
-    },
-    {
-      "ruta": "Problema: texto Falta elegir su RFC (es)",
-      "archivo": "src/locales/es/cfdi.json",
       "linea": 387
     },
     {
-      "ruta": "Problema: texto No factura (es)",
+      "ruta": "Problema: texto Falta elegir su RFC (es)",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 388
     },
     {
       "ruta": "Problema: texto para cambiar algo, escríbenos a soporte (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 396
+      "linea": 394
+    },
+    {
+      "ruta": "Problema: con una cuenta nueva y un solo RFC usa la configuración del negocio (es)",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 389
     }
   ],
   "aparato": {
@@ -403,7 +403,7 @@
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/facturas/autofactura-con-qr-sin-terminal/8-facturas-tras-el-intento.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: conectar al PAC, subir el CSD y timbrar de verdad (no se llamó al PAC; el CSD activo se puso a mano en la base de prueba), y el depósito pagado en línea. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. hz:0e700fcf:D1 (30-dic): la terminal nueva en Comercios («Igual que tu negocio», «Falta elegir su RFC», «No factura») y el CFDI de prueba con el QR se recorrieron aparte: docs/audit/2026-12-30-comercio-hereda-factura/recorrido-temprano.md."
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: conectar al PAC, subir el CSD y timbrar de verdad (no se llamó al PAC; el CSD activo se puso a mano en la base de prueba), y el depósito pagado en línea. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. hz:0e700fcf:D1 (30-dic): la terminal nueva en Comercios («Igual que tu negocio», «Falta elegir su RFC») y el CFDI de prueba con el QR se recorrieron aparte: docs/audit/2026-12-30-comercio-hereda-factura/recorrido-temprano.md."
   },
   "codex": {
     "lote": 3,
