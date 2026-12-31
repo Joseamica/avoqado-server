@@ -330,7 +330,8 @@ describe('aceptación acreditada, «listo» irrevocable y reserva simétrica (Ta
     const bumped = await bumpKdsOrder(venueId, kds.id)
 
     expect(bumped.status).toBe('COMPLETED')
-    // Se espera al aviso fire-and-forget por su promesa, no por un reloj.
+    // El aviso es fire-and-forget y antes cuenta si queda otra comanda del pedido (hz:0a8a6dbd:D6): se espera a que salga y luego a su promesa.
+    for (let i = 0; i < 100 && spyServicio.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 20))
     expect(spyServicio).toHaveBeenCalledTimes(1)
     const aviso = await spyServicio.mock.results[0].value
     expect(aviso.outcome).toBe('OP_IN_PROGRESS')
