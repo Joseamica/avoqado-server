@@ -1811,7 +1811,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cerrar-un-dia-por-vacaciones": {
-      "sha256": "8c64e95d6f9910a8cbd90b603bdbfc9b99c04fafdb3c2b2356299127b73c7d48",
+      "sha256": "5a2574489823d53352dbb6a83355465fd37a1361043e478891c7c14782190032",
       "requiredPermissions": [
         "reservations:configure"
       ],
@@ -1895,7 +1895,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "00418e4eb3662f15909821846e4ed632e7cc0807ec3efd598c314faa06f4a05c",
+      "sha256": "9fa13719e8164fab653e6f808fe65a26fb72e41c211ce9d2722783e39acd4311",
       "requiredPermissions": [
         "reservations:read"
       ],

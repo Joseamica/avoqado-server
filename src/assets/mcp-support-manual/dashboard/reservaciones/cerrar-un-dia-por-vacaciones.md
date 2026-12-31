@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1137a18975c4ce7fb4035029bd7241f9f355a759
+sourceRef: 21e62063bd685f17ed88bc3617b919f538cd6174
 keywords:
   - cómo cierro un día por vacaciones para que no agenden
   - cerrar un día

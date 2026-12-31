@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 79353a4b62e6f2c2ea0c8df48c4ef4743aba9053
+sourceRef: 5d9fcc4490995ea3a536ae2f040cac938e4ddbe6
 keywords:
   - no salen horarios
   - no pueden agendar en línea

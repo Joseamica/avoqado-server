@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "79353a4b62e6f2c2ea0c8df48c4ef4743aba9053",
-  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en 8a0fd04374",
+  "sourceRef": "5d9fcc4490995ea3a536ae2f040cac938e4ddbe6",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en e40bbeb10a",
   "pasos": [
     {
       "paso": 1,
