@@ -24,7 +24,7 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 import { randomUUID } from 'crypto'
-import type { Order, Prisma } from '@prisma/client'
+import type { CsdStatus, Order, Prisma } from '@prisma/client'
 import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
@@ -118,7 +118,7 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
   })
   afterEach(() => void jest.useRealTimers())
   afterAll(async () => {
-    for (const { venueId, emisorId, terminal, ajeno } of negocios) {
+    for (const { venueId, terminal, ajeno } of negocios) {
       await prisma.activityLog.deleteMany({ where: { venueId } })
       await prisma.orderItemSelloIva.deleteMany({ where: { cfdi: { venueId } } })
       await prisma.cfdiGlobalOrden.deleteMany({ where: { cfdi: { venueId } } })
@@ -126,7 +126,7 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       await prisma.digitalReceipt.deleteMany({ where: { payment: { venueId } } })
       await prisma.payment.deleteMany({ where: { venueId } })
       await prisma.merchantFiscalConfig.deleteMany({ where: { venueId } })
-      await prisma.fiscalEmisor.deleteMany({ where: { id: emisorId } })
+      await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
       await prisma.merchantAccount.deleteMany({ where: { id: { in: [terminal, ajeno] } } })
       await prisma.paymentProvider.deleteMany({ where: { id: terminal } })
     }
@@ -314,6 +314,43 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect(await porQue(aMedias)).toEqual(NO_LA_OFRECE)
       await prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { autofacturaSinComercio: true } })
       expect(await porQue(aMedias)).toEqual(FALTA_PAGAR)
+    })
+
+    it('el recibo no la promete si en línea no saldría; el de una venta normal contesta como siempre', async () => {
+      const n = await negocio()
+      const aMedias = await encargo(n, { total: 1000, abonos: [{ importe: 300, cuando: a('05-10') }] })
+      const normal = await venta(n, a('05-10'), [[300, a('05-10')]])
+      const contestan = async () => [
+        (await estadoDelQr(aMedias)).autofacturaUnavailable.kind,
+        (await estadoDelQr(normal)).autofacturaUnavailable?.kind,
+      ]
+      const sello = (csdStatus: CsdStatus, csdExpiresAt: Date | null = null) =>
+        prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { csdStatus, csdExpiresAt } })
+      const [ayer, manana] = [new Date(Date.now() - 86_400_000), new Date(Date.now() + 86_400_000)]
+
+      // Lo ofrece su terminal: lo que falta es que el sello sirva.
+      await sello('ACTIVE', manana)
+      expect(await contestan()).toEqual(['ENCARGO_SIN_PAGAR', undefined])
+      await sello('NONE')
+      expect(await contestan()).toEqual(['DISABLED', undefined])
+      await sello('ACTIVE', ayer)
+      expect(await contestan()).toEqual(['DISABLED', undefined])
+
+      // Lo ofrece sólo el negocio: además, tiene que haber un solo RFC.
+      await prisma.merchantFiscalConfig.updateMany({ where: { venueId: n.venueId }, data: { autofacturaEnabled: false } })
+      await prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { autofacturaSinComercio: true } })
+      expect(await contestan()).toEqual(['DISABLED', 'DISABLED'])
+      await sello('ACTIVE')
+      expect(await contestan()).toEqual(['ENCARGO_SIN_PAGAR', 'DISABLED'])
+      const otro = { venueId: n.venueId, rfc: 'BBB010101BBB', legalName: 'ITEST', regimenFiscal: '601', lugarExpedicion: '01000' }
+      await prisma.fiscalEmisor.create({ data: { ...otro, csdStatus: 'ACTIVE', autofacturaSinComercio: true } })
+      expect(await contestan()).toEqual(['DISABLED', 'DISABLED'])
+      // Con dos RFC, la terminal sí dice con cuál.
+      await prisma.merchantFiscalConfig.updateMany({
+        where: { merchantAccountId: n.terminal },
+        data: { autofacturaEnabled: true },
+      })
+      expect(await contestan()).toEqual(['ENCARGO_SIN_PAGAR', undefined])
     })
 
     it('de otro negocio no dice nada: la venta no existe', async () => {

@@ -14,6 +14,7 @@ import { ConflictError } from '../../errors/AppError'
 import { Request, Response } from 'express'
 import {
   fueraDelMesEnCurso,
+  motivosQueCierranElQr,
   motivosQueCierranElQrSinComercio,
   MOTIVO_QR_CSD_NO_ACTIVO,
   MOTIVO_QR_FUERA_DEL_MES,
@@ -342,16 +343,25 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
 // ─── GET /receipt/:accessKey/cfdi ────────────────────────────────────────────
 
 /**
- * ¿El negocio deja que el cliente se facture solo, en alguna de sus formas de cobrar? El recibo de un abono promete la factura para cuando
- * se pague completo, y con qué se pagará el resto todavía no se sabe. Sin esto se la prometería también quien no la ofrece.
+ * ¿El cliente se podrá facturar solo, con alguna de las formas de cobrar del negocio? El recibo de un abono promete la factura para cuando
+ * se pague completo, y con qué se pagará el resto todavía no se sabe. Igual que al facturar: lo que se cobra sin comercio usa el RFC del
+ * negocio sólo si hay uno, y sin un sello vigente no se timbra.
  */
-const ofreceAutofactura = async (venueId: string) =>
-  (await prisma.fiscalEmisor.count({
-    where: {
-      venueId,
-      OR: [{ autofacturaSinComercio: true }, { merchantConfigs: { some: { facturacionEnabled: true, autofacturaEnabled: true } } }],
+const ofreceAutofactura = async (venueId: string) => {
+  const rfcs = await prisma.fiscalEmisor.findMany({
+    where: { venueId },
+    select: {
+      autofacturaSinComercio: true,
+      csdStatus: true,
+      csdExpiresAt: true,
+      merchantConfigs: { where: { facturacionEnabled: true, autofacturaEnabled: true }, select: { id: true }, take: 1 },
     },
-  })) > 0
+    take: 50,
+  })
+  return rfcs.some(
+    r => (r.merchantConfigs.length > 0 || (r.autofacturaSinComercio && rfcs.length === 1)) && !motivosQueCierranElQr(r, null).length,
+  )
+}
 
 export async function getAutofacturaStatusController(req: Request<{ accessKey: string }>, res: Response): Promise<void> {
   const { accessKey } = req.params
