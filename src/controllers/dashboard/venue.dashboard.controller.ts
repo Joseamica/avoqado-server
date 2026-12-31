@@ -647,12 +647,9 @@ export async function getVenuePlanTier(req: Request<{ venueId: string }>, res: R
     const [plan, basico] = await Promise.all([getVenuePlanInfo(venueId), planStateService.basicPlanActive(venueId)])
     // Comisiones también se da por módulo (`venueHasCommissionsAccess`, la puerta de sus rutas): sin esto el panel le ponía candado a
     // quien sí las tiene. Sólo aquí, que es lo que lee el panel: las apps y el MCP no cierran Comisiones con esta lista (hz:8b989ab1:D2).
-    if (
-      !plan.exempt &&
-      !plan.grantedFeatureCodes.includes('COMMISSIONS') &&
-      (await moduleService.isModuleEnabled(venueId, MODULE_CODES.COMMISSIONS))
-    ) {
-      plan.grantedFeatureCodes = [...plan.grantedFeatureCodes, 'COMMISSIONS'].sort()
+    const concedidas = plan.grantedFeatureCodes ?? []
+    if (!plan.exempt && !concedidas.includes('COMMISSIONS') && (await moduleService.isModuleEnabled(venueId, MODULE_CODES.COMMISSIONS))) {
+      plan.grantedFeatureCodes = [...concedidas, 'COMMISSIONS'].sort()
     }
     // Plan Básico: el chip del negocio dice «Básico» y no «Free». ADITIVO y sólo cuando es verdad: sin Básico, la respuesta de siempre.
     res.status(200).json({ success: true, data: basico ? { ...plan, basicPlanActive: true } : plan })
