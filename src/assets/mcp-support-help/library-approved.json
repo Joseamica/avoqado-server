@@ -1740,7 +1740,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "afb53fa20bf7905283f9ff580bbcf1bc763052d00511735f6fd178add5f98792",
+      "sha256": "9fd3d1ca1a84bafdde4ae5008b3e2f3cc2b0fee16ebabd0f9e17b7d6cbba1ca3",
       "requiredPermissions": [
         "settlements:read"
       ],
