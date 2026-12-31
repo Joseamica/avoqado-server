@@ -38,6 +38,7 @@ import { registerLateStampTools } from '@/mcp/tools/lateStamp'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor, listarExcluidasDeLaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
+import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { criterioPagadaPeroAbiertaSql, findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
@@ -409,7 +410,6 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
 
     it.each(['IVA_16', 'IVA_8'] as const)('%s: cada renglón con las suyas, y las de Ajustes para el que no las trae', async tasa => {
       const o = await pagado(await negocio(), tasa, [trabajo('Oro', JOYA), trabajo('Hechura')], HECHURA)
-      expect(await prisma.orderItem.count({ where: { orderId: o.id, ...HECHURA } })).toBe(1)
       expect((await facturar(o)).http).toBe(201)
       expect(conceptos()).toEqual(
         expect.arrayContaining([
@@ -453,6 +453,23 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       await enAjustes(n, HECHURA)
       expect((await facturar(o)).http).toBe(201)
       expect(conceptos()).toEqual([{ description: 'Anillo · Hechura', ...HECHURA }])
+    })
+
+    it('si el PAC rechaza la clave de Ajustes, se corrige ahí y esa misma cuenta sale con la nueva; la que alguien escribió en el renglón no cambia', async () => {
+      const n = await negocio()
+      const o = await pagado(n, 'IVA_8', [trabajo('Oro', JOYA), trabajo('Hechura')], { satProductKey: '73151500', satUnitKey: 'HUR' })
+      const rechazo = new ProviderHttpError(400, 'invoice_stamping_validation_error', 'La clave no lleva el estímulo de la frontera')
+      provider.createInvoice.mockRejectedValueOnce(rechazo)
+      expect((await facturar(o)).http).toBe(502)
+      await enAjustes(n, HECHURA)
+      expect((await facturar(o)).http).toBe(201)
+      expect(conceptos()).toHaveLength(2)
+      expect(conceptos()).toEqual(
+        expect.arrayContaining([
+          { description: 'Anillo · Oro', ...JOYA },
+          { description: 'Anillo · Hechura', ...HECHURA },
+        ]),
+      )
     })
 
     it('sólo el renglón de un encargo sin sus claves lee Ajustes: ni el que las trae ni una venta normal hacen una consulta de más', async () => {

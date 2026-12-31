@@ -2685,7 +2685,7 @@ export async function loadOrderForCfdiFromDb(
   // propina jamás va en el CFDI.
   const orderDiscounts = await filasDeDescuentoCompletas(db, orderId, order.orderDiscounts)
   const sinRenglones = order.items.length === 0
-  // El renglón de un encargo sin claves SAT toma las de Ajustes de HOY: ponerlas ahí destraba la cuenta que nació sin ellas.
+  // El renglón de un encargo sin claves SAT toma las de Ajustes de HOY: ponerlas o corregirlas ahí destraba la cuenta que ya nació.
   const sinClaves = order.workOrderId
     ? order.items.filter(it => !clavesSatCompletas(it) && !it.product && !clavesDelPaquete(it).satProductKey)
     : []
