@@ -930,18 +930,22 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'sim_pending_approvals',
-    'Cola de aprobaciones de SIMs pendientes en tu organización. queue="registration" = solicitudes de registro de SIMs de promotores (SimRegistrationRequest PENDING); queue="stock" = SIMs ya registrados que requieren visto bueno del OWNER (requiresOwnerApproval). Responde "¿qué SIMs/stock tengo pendiente de aprobar?".',
+    'Cola de aprobaciones de SIMs pendientes en tu organización. queue="registration" = solicitudes de registro de SIMs de promotores (SimRegistrationRequest PENDING); queue="stock" = SIMs ya registrados que requieren visto bueno del OWNER (requiresOwnerApproval). Devuelve UNA página: si nextCursor no es null hay más SIMs, pídelas con cursor. Los totales son de TODA la cola (count; en "registration" count = solicitudes y pendingSims = SIMs). Responde "¿qué SIMs/stock tengo pendiente de aprobar?".',
     {
       queue: z.enum(['registration', 'stock']).describe('Which approval queue to read'),
-      limit: z.number().int().positive().max(200).optional().describe('Page size, queue="stock" only (default 50)'),
-      cursor: z.string().optional().describe('Pagination cursor, queue="stock" only (from a previous call\'s nextCursor)'),
-      search: z.string().optional().describe('Filter by serial number substring, queue="stock" only'),
+      limit: z.number().int().positive().max(200).optional().describe('SIMs per page (default 50)'),
+      cursor: z.string().optional().describe("Pagination cursor (from a previous call's nextCursor, same queue)"),
+      search: z.string().optional().describe('Filter by serial number substring'),
     },
     async ({ queue, limit, cursor, search }) => {
       const orgId = requireOrgApprovalAccess() // throws ScopeError if not permitted in the active org
       if (queue === 'registration') {
-        const [requests, count] = await Promise.all([simRegistrationService.listPending(orgId), simRegistrationService.countPending(orgId)])
-        return text({ queue, orgId, count, requests })
+        const [page, count, pendingSims] = await Promise.all([
+          simRegistrationService.listPendingPage(orgId, { cursor, limit, search }),
+          simRegistrationService.countPending(orgId),
+          simRegistrationService.countPendingSims(orgId),
+        ])
+        return text({ queue, orgId, count, pendingSims, ...page })
       }
       const [page, count] = await Promise.all([
         simRegistrationService.listPendingStockApprovals(orgId, { cursor, limit, search }),
