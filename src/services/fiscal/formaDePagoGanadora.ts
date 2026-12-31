@@ -71,6 +71,16 @@ export const formaDeclarada = (p: CobroConForma): string | null => {
 const aCentavos = (d: unknown): number => Math.round(Number(d ?? 0) * 100)
 const porClave = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+/** Lo cobrado por cada forma del SAT, en centavos, de mayor a menor. Mismos cobros y misma forma que `formaGanadoraDeCobros`. */
+export function cobradoPorForma(cobros: readonly CobroConForma[]): Array<{ forma: string; cents: number }> {
+  const suma = new Map<string, number>()
+  for (const p of cobros) {
+    const forma = mapFormaPago(p.method, formaDeclarada(p))
+    suma.set(forma, (suma.get(forma) ?? 0) + aCentavos(p.amount))
+  }
+  return [...suma].map(([forma, cents]) => ({ forma, cents })).sort((a, b) => b.cents - a.cents || porClave(a.forma, b.forma))
+}
+
 export function formaGanadoraDeCobros<T extends CobroConForma>(cobros: readonly T[]): { forma: string; pagos: T[] } {
   const grupos = new Map<string, { sumaCents: number; mayorCents: number; pagos: T[] }>()
   for (const p of cobros) {
