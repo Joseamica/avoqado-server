@@ -49,7 +49,10 @@ const desfaseDe = ([desde]: Tramo) => `(${HOY[0]} - ${desde})`
 const HORA_DEL_COBRO = sqlHoraReal('p')
 const ES_COBRO = `p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'`
 const cobroEn = ([desde, hasta]: Tramo) => `${ES_COBRO} AND ${sqlRangoHoraReal('p', desde, hasta)}`
-/** Los de la sucursal `v` que son venta: el abono de un encargo en curso no lo es, aunque la terminal que lo cobró sí esté trabajando. */
+/**
+ * Los de la sucursal `v` que son venta: el abono de un encargo en curso no lo es, aunque la terminal que lo cobró sí esté trabajando.
+ * Ya trae su `WHERE`: lo que se le agregue empieza con `AND`.
+ */
 const ventasEn = (tramo: Tramo) =>
   `"Payment" p JOIN "Order" o ON o.id = p."orderId" WHERE p."venueId" = v.id AND ${cobroEn(tramo)} AND ${sqlNoEstaEnCurso('o')}`
 

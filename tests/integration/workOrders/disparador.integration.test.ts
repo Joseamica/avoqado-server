@@ -160,7 +160,9 @@ describe('Encargos: el disparador de la cuenta', () => {
       const { id } = await enCurso()
       jest.mocked(logger.warn).mockClear()
       await expect(cambia(id)).rejects.toMatchObject(RECHAZO)
-      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[encargos\]/), expect.anything())
+      const avisos = (jest.mocked(logger.warn).mock.calls as unknown[][]).filter(([texto]) => /^\[encargos\]/.test(String(texto)))
+      // Sin datos de la cuenta: sólo qué operación fue.
+      expect(avisos.map(([, datos]) => Object.keys(datos as object).sort())).toEqual([['model', 'operation']])
     })
   })
 

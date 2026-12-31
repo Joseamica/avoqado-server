@@ -39,7 +39,7 @@ const APPROVED_CHAIN = [
   // error; no lanza consultas propias, así que una operación de un lote sigue siendo una.
   { name: 'extensionSerieRetirada', module: './serieRetirada', file: 'utils/serieRetirada.ts' },
   // hz:57ef22f9 (revisado): llama a `query(args)` UNA vez, en cualquier operación, y sólo cambia el error del disparador de la cuenta de un
-  // encargo por el 400; no lanza consultas propias, así que una operación de un lote sigue siendo una.
+  // encargo por el 400 y lo deja en el registro; no lanza consultas propias, así que una operación de un lote sigue siendo una.
   { name: 'extensionCuentaDeEncargo', module: './cuentaDeEncargoEnLaBase', file: 'utils/cuentaDeEncargoEnLaBase.ts' },
   // hz:17c2d399:D1 (revisado): llama a `query(args)` UNA vez y relanza su error; si fue una conexión muerta, limpia el juego aparte con
   // transacciones vacías del cliente base, sin extensiones (el freno no las ve ni las cuenta). Una operación de un lote sigue siendo una.
