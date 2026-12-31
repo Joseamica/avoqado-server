@@ -244,11 +244,9 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
   return rawMaterial as any
 }
 
-/** El texto del tope del ajuste que agrega; el alta (R12) dice lo mismo. */
-function textoDelTopeDelImporte(cantidad: Decimal.Value, impacto: Decimal): string {
-  return `La cantidad ingresada (${cantidad}) genera un impacto de costo de ${impacto.toFixed(
-    2,
-  )} que excede el máximo permitido. Verifica la cantidad — es posible que tenga ceros de más.`
+/** El texto del tope del ajuste que agrega; el alta (R12) dice lo mismo. Sin el importe: también lo lee quien no ve costos (hz:e255fb63:D1). */
+function textoDelTopeDelImporte(cantidad: Decimal.Value): string {
+  return `La cantidad ingresada (${cantidad}) genera un impacto de costo que excede el máximo permitido. Verifica la cantidad: es posible que tenga ceros de más.`
 }
 
 /**
@@ -294,8 +292,7 @@ export async function createRawMaterial(
       data = { ...data, currentStock: cantidadDelInventario(prendido, data.currentStock) }
       if (prendido) {
         const valor = new Decimal(data.currentStock).mul(data.costPerUnit || 0).abs()
-        if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS))
-          throw new AppError(textoDelTopeDelImporte(data.currentStock, valor), 400)
+        if (valor.greaterThanOrEqualTo(TOPE_DEL_IMPORTE_A_CENTAVOS)) throw new AppError(textoDelTopeDelImporte(data.currentStock), 400)
       }
     }
     const createdRm = await tx.rawMaterial.create({
@@ -912,7 +909,7 @@ async function ajustarUnaVez(
     const rechazarSiNoCabeElImporte = (costo: Decimal) => {
       const projectedCostImpact = costo.mul(data.quantity).abs()
       if (projectedCostImpact.greaterThanOrEqualTo(revisar ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
-        throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
+        throw new AppError(textoDelTopeDelImporte(data.quantity), 400)
       }
     }
     if (!regreso) rechazarSiNoCabeElImporte(rawMaterial.costPerUnit)

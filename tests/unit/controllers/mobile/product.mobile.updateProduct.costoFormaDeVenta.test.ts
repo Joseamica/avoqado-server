@@ -27,11 +27,13 @@ jest.mock('@/services/dashboard/product.dashboard.service', () => ({
 }))
 jest.mock('@/services/commerce-channels/shopify/shopify.store.service', () => ({ ajustarParejaAlProducto: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('@/middlewares/ocultarCostos.middleware', () => ({ veLosCostos: jest.fn().mockResolvedValue(true) }))
 
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { updateProduct } from '@/controllers/mobile/product.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { veLosCostos } from '@/middlewares/ocultarCostos.middleware'
 
 const db = prisma as any
 const mockLog = logAction as jest.Mock
@@ -82,6 +84,14 @@ describe('PATCH /mobile/venues/:venueId/products/:productId — costo al cambiar
     expect(next).not.toHaveBeenCalled()
     expect(escrituras()).toEqual([expect.objectContaining({ soldByWeight: true }), { cost: null }])
     expect(enviado(res).cost).toBeNull()
+  })
+
+  it('🔴 quien no ve costos no lo vacía, aunque el dueño lo haya guardado un instante antes (hz:e255fb63:D1)', async () => {
+    ;(veLosCostos as jest.Mock).mockResolvedValueOnce(false)
+    const { res, next } = await editar({ soldByWeight: true })
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'COSTO_GUARDADO' }))
+    expect(escrituras()).not.toContainEqual({ cost: null })
+    expect(res.json).not.toHaveBeenCalled()
   })
 
   it('un costo ilegible no cuenta como costo nuevo: también lo vacía', async () => {

@@ -5,6 +5,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
+import { costoVisible, type DiceCosto } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { noSePuede, text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
@@ -70,7 +71,15 @@ const BATCH_STATUS_LABEL = {
 const COMO_SE_ANOTA = { ADJUSTMENT: 'ajuste', PURCHASE: 'compra', COUNT: 'conteo de hoy' } as const
 
 /** hz:39ee10e9:D9 · Lo que hace un ajuste de insumo; `ya` = ya se guardó. */
-const loQueHaceElAjuste = (name: string, delta: number, h: LoQueHaceElAjuste, unidad: string, zona: string, ya: boolean): string[] => {
+const loQueHaceElAjuste = (
+  name: string,
+  delta: number,
+  h: LoQueHaceElAjuste,
+  unidad: string,
+  zona: string,
+  ya: boolean,
+  dice: DiceCosto,
+): string[] => {
   const n = Math.abs(delta)
   if (!n)
     return [ya ? `La existencia de «${name}» no cambió: hay ${h.quedan}.` : `No cambia la existencia de «${name}»: hoy hay ${h.quedan}.`]
@@ -80,7 +89,7 @@ const loQueHaceElAjuste = (name: string, delta: number, h: LoQueHaceElAjuste, un
     : verbo(n, entra ? 'Entra' : 'Sale', entra ? 'Entran' : 'Salen')
   return [
     `${mueve} ${di(n, unidad)} de «${name}»: ${deCuantoACuanto(h.habia, h.quedan, ya)}.`,
-    ...detalles(h, { unidad, zona, ya }),
+    ...detalles(h, { unidad, zona, ya, dice }),
     ...suAviso(h.aviso, h.quedan, unidad, ya),
   ]
 }
@@ -93,6 +102,7 @@ const loQueHaceConElLote = (
   unidad: string,
   zona: string,
   ya: boolean,
+  dice: DiceCosto,
 ): string[] => {
   const n = Math.abs(h.mueve)
   const retiene = h.estado === BatchStatus.QUARANTINED
@@ -103,7 +113,7 @@ const loQueHaceConElLote = (
     ...(n > 0
       ? [
           `${retiene ? verbo(n, ya ? 'Salió' : 'Sale', ya ? 'Salieron' : 'Salen') : verbo(n, ya ? 'Regresó' : 'Regresa', ya ? 'Regresaron' : 'Regresan')} ${di(n, unidad)} ${retiene ? 'de' : 'a'} existencias: ${deCuantoACuanto(h.habia, Number(new Decimal(h.habia).add(h.mueve)), ya)}.`,
-          ...detalles({ costo: h.costo, cubre: h.cubre }, { unidad, zona, ya }),
+          ...detalles({ costo: h.costo, cubre: h.cubre }, { unidad, zona, ya, dice }),
         ]
       : retiene
         ? [
@@ -466,7 +476,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
             venueId,
             change: { rawMaterialId, ingredient: ingredient.name, unit, from: va.habia, delta, to: va.quedan },
             message: [
-              ...loQueHaceElAjuste(ingredient.name, delta, va, unit, zona, false),
+              ...loQueHaceElAjuste(ingredient.name, delta, va, unit, zona, false, costoVisible(guard, venueId)),
               `Se anota como ${COMO_SE_ANOTA[type ?? 'ADJUSTMENT']}. Motivo: «${reason}».`,
             ].join(' '),
           })
@@ -479,7 +489,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         })
         return text({
           ...{ ok: true, venueId, rawMaterialId, ingredient: ingredient.name, unit, delta, newStock: Number(updated.currentStock) },
-          message: ['Listo.', ...loQueHaceElAjuste(ingredient.name, delta, hizo, unit, zona, true)].join(' '),
+          message: ['Listo.', ...loQueHaceElAjuste(ingredient.name, delta, hizo, unit, zona, true, costoVisible(guard, venueId))].join(' '),
         })
       } catch (err) {
         return text(porQueNo(err))
@@ -1274,7 +1284,10 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
               ...{ insumo: batch.rawMaterial.name, lote: batch.batchNumber, label: 'Estado del lote' },
               ...{ from: BATCH_STATUS_LABEL[batch.status], to: BATCH_STATUS_LABEL[va.estado] },
             },
-            message: [...loQueHaceConElLote(cual, batch.status, va, batch.unit, zona, false), `Motivo: «${motivo}».`].join(' '),
+            message: [
+              ...loQueHaceConElLote(cual, batch.status, va, batch.unit, zona, false, costoVisible(guard, venueId)),
+              `Motivo: «${motivo}».`,
+            ].join(' '),
           })
         }
 
@@ -1297,7 +1310,9 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           ...{ ok: true, lote: batch.batchNumber, insumo: batch.rawMaterial.name },
           estado: BATCH_STATUS_LABEL[result.status as keyof typeof BATCH_STATUS_LABEL] ?? result.status,
           ...(regreso ? { disponible: Number(result.remainingQuantity), cubrioDeuda: hizo.cubre } : {}),
-          message: ['Listo.', ...loQueHaceConElLote(cual, batch.status, hizo, batch.unit, zona, true)].join(' '),
+          message: ['Listo.', ...loQueHaceConElLote(cual, batch.status, hizo, batch.unit, zona, true, costoVisible(guard, venueId))].join(
+            ' ',
+          ),
         })
       } catch (err) {
         return text(porQueNo(err))

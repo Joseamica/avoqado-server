@@ -7,6 +7,7 @@
  */
 import { Router } from 'express'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { altaSinCosto } from '../../middlewares/costoQueNoSeVe.middleware'
 import { checkFeatureAccess } from '../../middlewares/checkFeatureAccess.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as c from '../../controllers/dashboard/productGroup.controller'
@@ -14,6 +15,7 @@ import * as s from '../../schemas/dashboard/productGroup.schema'
 
 const router = Router({ mergeParams: true })
 const gate = checkFeatureAccess('PRODUCT_VARIANTS')
+const variantesSinCosto = altaSinCosto(body => (Array.isArray(body.variants) ? body.variants : []))
 
 // Rutas fijas ANTES de «/:groupId».
 router.get('/', checkPermission('menu:read'), validateRequest(s.listGroupsSchema), c.listGroups)
@@ -51,11 +53,18 @@ router.post(
   validateRequest(s.shopifyProposalApplySchema),
   c.applyShopifyProposal,
 )
-router.post('/', checkPermission('menu:create'), gate, validateRequest(s.createGroupSchema), c.createGroup)
+router.post('/', checkPermission('menu:create'), gate, variantesSinCosto, validateRequest(s.createGroupSchema), c.createGroup)
 router.get('/:groupId', checkPermission('menu:read'), validateRequest(s.groupParamsSchema), c.getGroup)
 router.get('/:groupId/archived', checkPermission('menu:read'), validateRequest(s.archivedSchema), c.listArchived)
 router.patch('/:groupId', checkPermission('menu:update'), gate, validateRequest(s.updateGroupSchema), c.updateGroup)
-router.post('/:groupId/variants', checkPermission('menu:create'), gate, validateRequest(s.addVariantsSchema), c.addVariants)
+router.post(
+  '/:groupId/variants',
+  checkPermission('menu:create'),
+  gate,
+  variantesSinCosto,
+  validateRequest(s.addVariantsSchema),
+  c.addVariants,
+)
 router.post('/:groupId/archive', checkPermission('menu:delete'), validateRequest(s.groupParamsSchema), c.archiveGroup)
 router.post('/:groupId/ungroup', checkPermission('menu:update'), validateRequest(s.groupParamsSchema), c.ungroupGroup)
 router.post('/:groupId/variants/:productId/detach', checkPermission('menu:update'), validateRequest(s.detachSchema), c.detachVariant)

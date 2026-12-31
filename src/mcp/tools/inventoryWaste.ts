@@ -52,6 +52,7 @@ import type { McpScope } from '../scope'
 import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from '../confirmation'
 import { YA_CAMBIO } from '../loQueSeVio'
 import { haceCuanto } from '../confirmationReceipt'
+import { costoVisible, type DiceCosto } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -76,7 +77,7 @@ const STRICT_DECIMAL = /^\d+(?:\.\d+)?$/
 const LOCAL_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** Lo que sale de existencias, lo que no alcanzó y lo que cuesta; `ya` = ya se guardó. */
-function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya: boolean): string[] {
+function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya: boolean, costo: DiceCosto): string[] {
   const { deducted, unrecorded, costImpact, costState } = exacto
   const [sale, falta] = [Number(deducted), Number(unrecorded)]
   const di = (q: string | number) => cantidadLegible(new Prisma.Decimal(q), unit)
@@ -94,7 +95,9 @@ function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya
         ]
       : []),
     ...(costImpact !== null
-      ? [`En el reporte de mermas suma ${formatoPesos(Number(costImpact))}${costState === 'PARTIAL' ? '; lo demás va sin costo' : ''}.`]
+      ? [
+          `En el reporte de mermas suma ${costo(formatoPesos(Number(costImpact)))}${costState === 'PARTIAL' ? '; lo demás va sin costo' : ''}.`,
+        ]
       : sale > 0
         ? ['En el reporte de mermas va sin costo.']
         : []),
@@ -337,7 +340,7 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
             report,
             message: [
               `Listo: quedó registrada la merma de ${cantidadLegible(payload.quantity, payload.unit)} de «${hizo.articulo}».`,
-              ...(hasWastePermission(access, VER_INVENTARIO) ? loQueSale(hizo, payload.unit, true) : []),
+              ...(hasWastePermission(access, VER_INVENTARIO) ? loQueSale(hizo, payload.unit, true, costoVisible(guard, venueId)) : []),
             ].join(' '),
           })
         } catch (err) {
@@ -449,7 +452,7 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
           ...(yaHayUna ? [yaHayUna] : []),
           `Se registra una merma de ${cantidad} de «${item.name}» (${tipo.toLowerCase()}). Motivo: ${motivo}.`,
           ...(payload.note ? [`Nota: «${payload.note}».`] : []),
-          ...(va ? loQueSale(va, payload.unit, false) : [LA_REGLA]),
+          ...(va ? loQueSale(va, payload.unit, false, costoVisible(guard, venueId)) : [LA_REGLA]),
           'No se puede deshacer desde aquí.',
         ].join(' '),
         confirmationInstruction:

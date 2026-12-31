@@ -1,5 +1,6 @@
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { costosSePuedenOcultar, PERMISO_VER_COSTOS } from '@/lib/costosOcultos'
 import { permissionListGrants } from '@/lib/permissions'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { actionRegistry } from './action-registry'
@@ -37,6 +38,11 @@ const CLEANUP_INTERVAL_MS = 5 * 60 * 1000 // 5 minutes
 interface RateLimitEntry {
   timestamps: number[]
 }
+
+const PONEN_UN_COSTO: ReadonlySet<string> = new Set([
+  ...['inventory.rawMaterial.create', 'inventory.purchaseOrder.create', 'inventory.purchaseOrder.approve', 'supplier.createPricing'],
+  ...['pricing.applySuggestedPrice', 'inventory.recipe.recalculateCost'],
+])
 
 interface PendingDisambiguationSession {
   definition: ActionDefinition
@@ -195,7 +201,7 @@ export class ActionEngine {
     this.sanitizeParams(classification.params)
 
     // Permission check
-    if (!this.hasRequiredPermission(context, definition.permission)) {
+    if (!this.hasRequiredPermission(context, definition, classification.params)) {
       return { type: 'permission_denied', message: 'No tienes permiso para esta acción.' }
     }
 
@@ -284,7 +290,7 @@ export class ActionEngine {
       return { type: 'error', message: 'No tienes acceso a esta sesión.' }
     }
 
-    if (!this.hasRequiredPermission(context, session.definition.permission)) {
+    if (!this.hasRequiredPermission(context, session.definition, session.classification.params)) {
       this.pendingDisambiguations.delete(key)
       return { type: 'permission_denied', message: 'No tienes permiso para esta acción.' }
     }
@@ -343,7 +349,7 @@ export class ActionEngine {
       return { type: 'error', message: 'No tienes acceso a esta sesión.' }
     }
 
-    if (!this.hasRequiredPermission(context, session.definition.permission)) {
+    if (!this.hasRequiredPermission(context, session.definition, session.classification.params)) {
       this.pendingFieldCollections.delete(key)
       return { type: 'permission_denied', message: 'No tienes permiso para esta acción.' }
     }
@@ -501,7 +507,7 @@ export class ActionEngine {
     const currentRole = context.role
 
     // Re-validate permission with the fresh context provided by the caller.
-    if (!this.hasRequiredPermission({ ...context, role: currentRole }, session.definition.permission)) {
+    if (!this.hasRequiredPermission({ ...context, role: currentRole }, session.definition, session.params)) {
       return { type: 'permission_denied', message: 'No tienes permiso para esta acción.' }
     }
 
@@ -908,8 +914,12 @@ export class ActionEngine {
   }
 
   /** Con la misma lista y la misma regla que el panel y el MCP: `permissions` ya son los permisos efectivos de la persona aquí. */
-  private hasRequiredPermission(context: ActionContext, requiredPermission: string): boolean {
-    return context.role === 'SUPERADMIN' || permissionListGrants(context.permissions ?? [], requiredPermission)
+  private hasRequiredPermission(context: ActionContext, definition: ActionDefinition, params: Record<string, unknown>): boolean {
+    if (context.role === 'SUPERADMIN') return true
+    const tiene = (permiso: string) => permissionListGrants(context.permissions ?? [], permiso)
+    // «Ver costos y márgenes» (hz:e255fb63:D1): poner un precio de compra o calcular con él la pide, como en el panel.
+    const usaUnCosto = PONEN_UN_COSTO.has(definition.actionType) || ['costPerUnit', 'unitCost'].some(k => params[k] != null)
+    return tiene(definition.permission) && (!usaUnCosto || !costosSePuedenOcultar() || tiene(PERMISO_VER_COSTOS))
   }
 
   private buildDisambiguationMessage(candidates: EntityMatch[]): string {
