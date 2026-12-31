@@ -532,7 +532,7 @@ export async function createOrderFromReservation(
       conReintento,
       venueId,
       created.id,
-      { id: pago.id, amount: anticipo, tipAmount: sinPropina },
+      { id: pago.id, amount: anticipo, tipAmount: sinPropina, shiftId: null },
       input.createdByStaffId ?? undefined,
     )
     const { enqueuePaymentCommissionInTx } = await import('@/services/tpv/paymentEffects.service')

@@ -35,7 +35,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 jest.setTimeout(120_000)
 
 const [MEXICO, CANCUN] = ['America/Mexico_City', 'America/Cancun']
-const [LUNES, VIERNES, SABADO] = ['2026-03-02', '2026-03-06', '2026-03-07']
+const [LUNES, VIERNES, SABADO, DOMINGO] = ['2026-03-02', '2026-03-06', '2026-03-07', '2026-03-08']
 const a = (dia: string, hora = '12:00') => new Date(`${dia}T${hora}:00-06:00`)
 const centavos = (n: number) => Math.round(n * 100) / 100
 const suma = (porClave: Record<string, number>) => centavos(Object.values(porClave).reduce((t, n) => t + n, 0))
@@ -299,6 +299,15 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
     expect(todas.lunes.daily_sales).toMatchObject({ gross: 80, byMethod: { CASH: 80 }, workOrderAdvances: 720, completedCount: 1 })
   })
 
+  it('daily_sales explica lo que ya se había recibido, sólo el día en que sale', () => {
+    const nota = todas.viernes.daily_sales.workOrderNote
+    expect(nota).toMatch(/^WORK_ORDER_ADVANCES_APPLIED .*ya se había recibido en días anteriores/)
+    expect(nota).toContain('No es una forma de pago ni dinero que entró ese día')
+    expect(nota).toContain('workOrderAdvances')
+    // El lunes hubo abonos y ninguna venta de encargos.
+    expect(todas.lunes.daily_sales).not.toHaveProperty('workOrderNote')
+  })
+
   it('el dinero de cada comercio es todo el que le cayó ese día, con sus abonos y propinas', () => {
     expect(todas.lunes.daily_sales.byMerchantAccount).toEqual({ [comercio]: 420 })
     expect(todas.viernes.daily_sales.byMerchantAccount).toEqual({ [comercio]: 750 })
@@ -396,5 +405,24 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
       [0, 0],
       [300, 0],
     ])
+  })
+
+  // Va al final: agrega una venta.
+  it('con el saldo cobrado dos veces, lo ya recibido sale negativo y la nota lo dice', async () => {
+    const cuenta = await encargo(w, 100, 40, {})
+    await mover(cuenta, 60, a(DOMINGO))
+    await mover(cuenta, 60, a(DOMINGO))
+    await cerrar(cuenta.id, a(DOMINGO))
+    const dia = await tool('daily_sales', { venueId: w, date: DOMINGO })
+    expect(dia).toMatchObject({ gross: 100, byMethod: { CASH: 120, WORK_ORDER_ADVANCES_APPLIED: -20 } })
+    expect(dia.workOrderNote).toMatch(/resta lo que se cobró de más.*suma cuando se devuelve.*negativo/)
+
+    await mover(cuenta, -20, a('2026-03-09'))
+    const alDevolver = await tool('daily_sales', { venueId: w, date: '2026-03-09' })
+    expect(alDevolver).toMatchObject({
+      gross: 0,
+      byMethod: { CASH: -20, WORK_ORDER_ADVANCES_APPLIED: 20 },
+      workOrderNote: dia.workOrderNote,
+    })
   })
 })

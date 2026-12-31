@@ -41,15 +41,12 @@ function makeTx(
     },
     // El cierre que hizo una terminal, con la hora en que lo hizo: la prueba de integración lo cubre contra Postgres.
     tpvShiftOperation: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Con `OR`: ¿la cuenta es de tarjetas de regalo o de un encargo? `null` = mercancía.
     order: {
-      findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }),
+      findFirst: jest.fn(async ({ where }: any): Promise<object | null> => (where.OR ? null : { shiftId: turnoDeLaOrden })),
     },
     activityLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
-    },
-    // ¿La orden trae un renglón con tarjeta de regalo? `null` = mercancía (o sin lectura).
-    orderItem: {
-      findFirst: jest.fn().mockResolvedValue(null),
     },
     venueSettings: {
       findUnique: jest.fn().mockResolvedValue(settings),
@@ -142,7 +139,7 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
   // 🔴 Pendientes 1a (tarjetas de regalo, R3): la cuenta de tarjetas suma su dinero al turno pero no es una orden de venta.
   it('🔴 una cuenta de tarjetas (un renglón con giftCardId) suma venta y propina pero NO una orden', async () => {
     const tx = makeTx({ id: 'shift-open', status: 'OPEN' })
-    tx.orderItem.findFirst.mockResolvedValue({ id: 'renglon-tarjeta' })
+    tx.order.findFirst.mockResolvedValue({ id: 'order-tarjetas' })
 
     const claim = await claimShiftForCapturedPayment(tx as never, {
       venueId: VENUE_ID,
@@ -160,9 +157,9 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
       },
     })
     // Una sola lectura: A5 no deja mezclar tarjetas con mercancía, así que un renglón con tarjeta basta.
-    expect(tx.orderItem.findFirst).toHaveBeenCalledTimes(1)
-    expect(tx.orderItem.findFirst).toHaveBeenCalledWith({
-      where: { orderId: 'order-tarjetas', OR: [{ giftCardId: { not: null } }, { order: { workOrderId: { not: null } } }] },
+    expect(tx.order.findFirst).toHaveBeenCalledTimes(1)
+    expect(tx.order.findFirst).toHaveBeenCalledWith({
+      where: { id: 'order-tarjetas', OR: [{ workOrderId: { not: null } }, { items: { some: { giftCardId: { not: null } } } }] },
       select: { id: true },
     })
     expect(claim).toMatchObject({ shiftId: 'shift-open', pendingReason: null })
@@ -171,7 +168,7 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
   // S0.4 (tarjetas 1b): una sola definición del renglón de tarjeta; antes aquí vivía una copia local del filtro.
   it('el reclamo del turno lee la marca compartida', async () => {
     const tx = makeTx({ id: 'shift-open', status: 'OPEN' })
-    tx.orderItem.findFirst.mockResolvedValue({ id: 'renglon-tarjeta' })
+    tx.order.findFirst.mockResolvedValue({ id: 'order-tarjetas' })
 
     await claimShiftForCapturedPayment(tx as never, {
       venueId: VENUE_ID,
@@ -181,9 +178,9 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
       orderId: 'order-tarjetas',
     })
 
-    const { where } = tx.orderItem.findFirst.mock.calls[0][0]
-    expect(where.orderId).toBe('order-tarjetas')
-    expect(where.OR[0]).toBe(WHERE_RENGLON_DE_TARJETA)
+    const { where } = tx.order.findFirst.mock.calls[0][0]
+    expect(where.id).toBe('order-tarjetas')
+    expect(where.OR[1].items.some).toBe(WHERE_RENGLON_DE_TARJETA)
     expect(tx.shift.updateMany.mock.calls[0][0].data).not.toHaveProperty('totalOrders')
   })
 
@@ -199,10 +196,10 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
     })
 
     expect(tx.shift.updateMany.mock.calls[0][0].data).toMatchObject({ totalOrders: { increment: 1 } })
-    expect(tx.orderItem.findFirst).toHaveBeenCalledTimes(1)
+    expect(tx.order.findFirst).toHaveBeenCalledTimes(1)
   })
 
-  it('sin orden (venta rápida, sombra) o con un abono que no cuenta orden, no lee renglones', async () => {
+  it('sin orden (venta rápida, sombra) o con un abono que no cuenta orden, no lee la cuenta', async () => {
     const sinOrden = makeTx({ id: 'shift-open', status: 'OPEN' })
     await claimShiftForCapturedPayment(sinOrden as never, {
       venueId: VENUE_ID,
@@ -211,7 +208,7 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
       incrementTotalOrders: true,
       orderId: null,
     })
-    expect(sinOrden.orderItem.findFirst).not.toHaveBeenCalled()
+    expect(sinOrden.order.findFirst).not.toHaveBeenCalled()
     expect(sinOrden.shift.updateMany.mock.calls[0][0].data).toMatchObject({ totalOrders: { increment: 1 } })
 
     const segundoAbono = makeTx({ id: 'shift-open', status: 'OPEN' })
@@ -222,7 +219,7 @@ describe('paymentShiftClaim — claim transaccional del turno para dinero captur
       incrementTotalOrders: false,
       orderId: 'order-1',
     })
-    expect(segundoAbono.orderItem.findFirst).not.toHaveBeenCalled()
+    expect(segundoAbono.order.findFirst).not.toHaveBeenCalled()
     expect(segundoAbono.shift.updateMany.mock.calls[0][0].data).not.toHaveProperty('totalOrders')
   })
 
@@ -434,7 +431,7 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
       saleShiftId: 'turno-A',
     })
     expect(tx.shift.updateMany).not.toHaveBeenCalled()
-    expect(tx.orderItem.findFirst).not.toHaveBeenCalled()
+    expect(tx.order.findFirst).not.toHaveBeenCalled()
   })
 
   it('turno de la venta cerrado y ninguno abierto ⇒ SALE_SHIFT_CLOSED sin candidato', async () => {
@@ -658,13 +655,13 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
       expect(claim).toEqual({ shiftId: 'turno-B', candidateShiftId: 'turno-B', observedStatus: 'OPEN', pendingReason: null })
     })
 
-    it('turno de la venta inventado ⇒ se ignora entero (ni siquiera se consulta la orden): el vivo', async () => {
+    it('turno de la venta inventado ⇒ se ignora entero (ni siquiera se consulta el turno de la orden): el vivo', async () => {
       const tx = makeTx({ id: 'turno-B', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-B'], 'turno-A')
 
       const claim = await claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'NO-EXISTE' })
 
       expect(claim).toMatchObject({ shiftId: 'turno-B', pendingReason: null })
-      expect(tx.order.findFirst).not.toHaveBeenCalled()
+      expect(tx.order.findFirst).not.toHaveBeenCalledWith(expect.objectContaining({ select: { shiftId: true } }))
     })
   })
 })

@@ -143,6 +143,11 @@ const round2 = (n: number): number => Math.round(n * 100) / 100
 
 /** En `byMethod` y `byType` de `daily_sales`: la parte de la venta de un encargo que se había recibido antes. */
 const YA_RECIBIDO = 'WORK_ORDER_ADVANCES_APPLIED'
+/** Sin ella, la IA del dueño puede decir esa llave como una forma de pago o como dinero de ese día. */
+const NOTA_DE_YA_RECIBIDO =
+  `${YA_RECIBIDO} es la parte de las ventas de ese día, de encargos, que ya se había recibido en días anteriores. ` +
+  'No es una forma de pago ni dinero que entró ese día. Aquí también se resta lo que se cobró de más en un encargo, y se suma cuando se ' +
+  'devuelve: por eso puede salir negativo. Los abonos que entraron ese día, si hubo, van aparte en workOrderAdvances.'
 const sinCeros = (porClave: Record<string, number>) =>
   Object.fromEntries(
     Object.entries(porClave)
@@ -636,6 +641,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         giftCardLoads: round2([...cargasPorMoneda.values()].reduce((s, n) => s + n, 0)),
         reservationPrepaymentsApplied: round2([...anticiposPorMoneda.values()].reduce((s, n) => s + n, 0)),
         ...(mixedCurrencies ? {} : abonosDeEncargos(sumarEncargos(encargos))),
+        ...(totalsByCurrency.some(t => YA_RECIBIDO in t.byMethod) ? { workOrderNote: NOTA_DE_YA_RECIBIDO } : {}),
         currency: mixedCurrencies ? null : (totalsByCurrency[0]?.currency ?? null),
         totalsByCurrency,
         ...(mixedCurrencies

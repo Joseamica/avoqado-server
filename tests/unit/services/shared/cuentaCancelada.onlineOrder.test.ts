@@ -873,7 +873,7 @@ describe('S1 — la terminal (`settleStandalonePaymentInTx`)', () => {
       tx as any,
       VENUE,
       ORDER,
-      { id: 'cpaymenttpv0000000000001a', amount: new Decimal(150), tipAmount: new Decimal(0) },
+      { id: 'cpaymenttpv0000000000001a', amount: new Decimal(150), tipAmount: new Decimal(0), shiftId: null },
       CAJERA,
       true,
     )
@@ -962,7 +962,7 @@ describe('no kitchen tickets come back for a cancelled order reopened by capture
       tx as any,
       VENUE,
       ORDER,
-      { id: 'cpaymenttpv0000000000002a', amount: new Decimal(150), tipAmount: new Decimal(0) },
+      { id: 'cpaymenttpv0000000000002a', amount: new Decimal(150), tipAmount: new Decimal(0), shiftId: null },
       CAJERA,
       true,
     )
@@ -982,7 +982,7 @@ describe('no kitchen tickets come back for a cancelled order reopened by capture
       tx as any,
       VENUE,
       ORDER,
-      { id: 'cpaymenttpv0000000000003a', amount: new Decimal(150), tipAmount: new Decimal(0) },
+      { id: 'cpaymenttpv0000000000003a', amount: new Decimal(150), tipAmount: new Decimal(0), shiftId: null },
       CAJERA,
       true,
     )
@@ -1144,7 +1144,7 @@ describe('S9 v5 (U5) — los recálculos de la terminal: con dinero, la nota; si
       tx,
       VENUE,
       ORDER,
-      { id: 'cpaymenttpv0000000000001a', amount: new Decimal(amount), tipAmount: new Decimal(0) },
+      { id: 'cpaymenttpv0000000000001a', amount: new Decimal(amount), tipAmount: new Decimal(0), shiftId: null },
       CAJERA,
       true,
     )

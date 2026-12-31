@@ -400,8 +400,9 @@ async function main(): Promise<void> {
                       id: cobro.id,
                       amount: new Prisma.Decimal((cobro.amount ?? 0).toString()),
                       tipAmount: new Prisma.Decimal((cobro.tipAmount ?? 0).toString()),
+                      shiftId: null,
                     }
-                  : { amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(0) }
+                  : { amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(0), shiftId: null }
                 await settleStandalonePaymentInTx(tx, venueId, ordenId, pago, undefined, false, conEfectos)
               },
               fijarCompletadoEn: async (id, cuando) => {

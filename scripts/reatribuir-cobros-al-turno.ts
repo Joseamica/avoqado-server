@@ -28,6 +28,9 @@
  * contados (no se tocan)». No se toca ningún IMPORTE: reatribuir sólo cambia DÓNDE cae un cobro,
  * no cuánto vale — por eso es reversible con los ids que quedan en la bitácora.
  *
+ * 🔴 Encargos: si uno de los cobros es de la cuenta de un encargo, se niega. Su venta es del turno en que quedó pagada, no del de cada
+ * abono, y aquí se contaría por el abono.
+ *
  * ## `Order.shiftId` también se ata (ronda de corrección 1)
  *
  * `getActiveShifts` y el detalle del turno en el dashboard cuentan las ÓRDENES por
@@ -366,6 +369,23 @@ async function main(): Promise<void> {
       },
     })
     for (const t of ajenos) turnosPorId.set(t.id, t)
+  }
+
+  // Los de la ventana y los que ya cuelgan de un turno que se volvería a contar.
+  const deEncargo = await prisma.payment.findFirst({
+    where: {
+      venueId,
+      status: 'COMPLETED',
+      order: { workOrderId: { not: null } },
+      OR: [{ createdAt: ventana }, { shiftId: { in: [...turnosPorId.keys()] } }],
+    },
+    select: { order: { select: { orderNumber: true } } },
+  })
+  if (deEncargo) {
+    detener(
+      `Hay cobros de encargos en estos días o en sus turnos (cuenta ${deEncargo.order.orderNumber}), y este script no sabe repartirlos:`,
+      'la venta de un encargo es del turno en que quedó pagado, no del de cada abono. Acota --desde/--hasta o revísalos a mano.',
+    )
   }
 
   const contado = (t: TurnoLeido | undefined): boolean => !!t && t.cashDeclared != null

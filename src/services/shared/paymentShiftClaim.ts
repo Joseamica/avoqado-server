@@ -39,7 +39,7 @@ export type PendingPaymentShiftReason =
 
 type PaymentShiftTransaction = Pick<
   Prisma.TransactionClient,
-  'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment' | 'tpvShiftOperation'
+  'shift' | 'activityLog' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment' | 'tpvShiftOperation'
 >
 type PaymentShiftSettingsReader = Pick<PrismaClient, 'venueSettings'> | Pick<Prisma.TransactionClient, 'venueSettings'>
 type ExistingOrderLockTransaction = Pick<Prisma.TransactionClient, '$queryRaw'>
@@ -817,13 +817,13 @@ export async function claimShiftForCapturedPayment(
   // arreglo de ventas vive en lectura (`ventasDelTurno.ts`)— pero NO es una orden de venta del turno. Basta un renglón con
   // `giftCardId`: las cuentas de tarjetas no se mezclan con mercancía (A5, `giftCardMarks.ts`). Sólo se lee si se iba a contar.
   // La cuenta de un encargo tampoco se cuenta aquí: es venta con el cobro que la deja pagada (`ventaDeEncargoEnSuTurnoTx`), no con el
-  // primero. Una sola lectura para las dos: ninguna cuenta de encargo nace sin renglones.
+  // primero. Una sola lectura para las dos, y de la cuenta: la de un encargo no cuenta aunque se quede sin renglones.
   const noCuentaAqui =
     input.incrementTotalOrders &&
     input.orderId !== null &&
     Boolean(
-      await tx.orderItem.findFirst({
-        where: { orderId: input.orderId, OR: [WHERE_RENGLON_DE_TARJETA, { order: { workOrderId: { not: null } } }] },
+      await tx.order.findFirst({
+        where: { id: input.orderId, OR: [{ workOrderId: { not: null } }, { items: { some: WHERE_RENGLON_DE_TARJETA } }] },
         select: { id: true },
       }),
     )

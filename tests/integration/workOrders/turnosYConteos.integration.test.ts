@@ -1,4 +1,6 @@
+import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
+import { promisify } from 'util'
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
 import { SharedQueryService } from '@/services/dashboard/shared-query.service'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
@@ -6,7 +8,7 @@ import { closeShiftForVenue, getCurrentShift, getShiftsSummary } from '@/service
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import prisma from '@/utils/prismaClient'
 import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
-import { alta, cuentaDeEncargo, escenarioDeEncargos } from '../../__helpers__/encargos'
+import { alta, cuentaDeEncargo, escenarioDeEncargos, mover } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -239,6 +241,30 @@ describe('Encargos: en qué turno es venta', () => {
     expect(await enLaTerminal()).toEqual({ [ana]: { dinero: 60, ventas: 0 } })
     await manual({ venueId: v, staffId: beto, orderId })
     expect(await enLaTerminal()).toEqual({ [ana]: { dinero: 60, ventas: 0 }, [beto]: { dinero: 60, ventas: 1 } })
+  })
+
+  it('una cuenta sin renglones: el abono tampoco cuenta como venta', async () => {
+    const A = await abrir()
+    const { id: orderId } = await encargo({ total: 120 })
+    await prisma.orderItem.deleteMany({ where: { orderId } })
+    await manual({ venueId: v, staffId: ana, orderId })
+    expect(await turno(A)).toEqual({ dinero: 60, ventas: 0 })
+  })
+
+  it('reatribuir cobros a turnos se niega si hay uno de un encargo, y no toca nada', async () => {
+    const hace = (horas: number) => new Date(Date.now() - horas * HORA)
+    const correr = () =>
+      promisify(execFile)(
+        'node_modules/.bin/tsx',
+        ['scripts/reatribuir-cobros-al-turno.ts', '--venue', v, '--staff', ana, '--desde', hace(48).toISOString().slice(0, 10)],
+        { env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL } },
+      )
+    await mover(await normal(60), 60, hace(1))
+    expect((await correr()).stdout).toContain('SIMULACIÓN')
+
+    const { id: orderId } = await encargo({ total: 120, abonos: [{ importe: 60, cuando: hace(1) }] })
+    await expect(correr()).rejects.toMatchObject({ code: 2, stderr: expect.stringMatching(/No se escribió NADA[^]*encargo/) })
+    expect(await prisma.payment.findFirst({ where: { orderId } })).toMatchObject({ shiftId: null })
   })
 
   it('el pago rápido de la terminal sigue contando una venta', async () => {

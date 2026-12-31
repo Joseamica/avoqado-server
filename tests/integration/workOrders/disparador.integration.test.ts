@@ -179,7 +179,7 @@ describe('Encargos: el disparador de la cuenta', () => {
       await withDeadlockRetry(
         async tx => {
           await tx.$executeRaw`SELECT set_config('avoqado.encargo', ${permiso}, true)`
-          await settleStandalonePaymentInTx(tx, v, id, { amount: CERO, tipAmount: CERO }, staffId)
+          await settleStandalonePaymentInTx(tx, v, id, { amount: CERO, tipAmount: CERO, shiftId: null }, staffId)
         },
         { etiqueta: 'prueba' },
       )
