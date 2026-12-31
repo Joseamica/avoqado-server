@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864",
+  "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e",
   "version": "main",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx",
-      "linea": 89,
+      "linea": 90,
       "cita": "<Label htmlFor=\"mes-del-contador\">{t('paraElContador.mes')}</Label>"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx",
-      "linea": 116,
+      "linea": 117,
       "cita": "{t('paraElContador.avance', {"
     },
     {

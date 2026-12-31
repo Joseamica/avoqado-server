@@ -1177,7 +1177,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador": {
-      "sha256": "6345054f20e78b338c95f6f51b8fd712a4820dc57fe4573ec25b9b8856962b60",
+      "sha256": "1e957e65add544eead9f9417b0bec767d8915c3513a8b0ca85425396be190957",
       "requiredPermissions": [
         "cfdi:configure",
         "cfdi:view"

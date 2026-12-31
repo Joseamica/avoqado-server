@@ -11,6 +11,7 @@ import {
 import { ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { cobradoPorForma } from '@/services/fiscal/formaDePagoGanadora'
 import { mesDeCalendario } from '@/services/fiscal/globalPeriod'
+import { TEXTO_EXCLUSION_GLOBAL } from '@/services/fiscal/globalPorTratamiento'
 
 const factura = (x: Partial<FacturaDelMes> = {}): FacturaDelMes => ({
   id: 'f1',
@@ -110,6 +111,23 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
       estado: 'TARJETA_DE_REGALO',
       iva: [],
     })
+  })
+
+  it.each([0, 100])(
+    '🔴 con la global de Avoqado encendida, lo que hoy no puede entrar no se le deja al contador sin decirlo (devuelto %d)',
+    devueltoCents => {
+      const r = clasificarVenta(
+        venta({ vaALaGlobal: true, devueltoCents, ticket: { ok: false, motivo: 'FORMA_DE_PAGO_SIN_DEFINIR', detalle: 'Elige su clave.' } }),
+      )
+      expect(r).toMatchObject({ estado: 'REVISAR', motivo: `${MOTIVOS_DEL_CONTADOR.GLOBAL_ENCENDIDA} Elige su clave.` })
+    },
+  )
+
+  it('un producto con el IVA por revisar se nombra', () => {
+    const detalle = `${TEXTO_EXCLUSION_GLOBAL.PRODUCTO_POR_REVISAR} («Queso»)`
+    expect(clasificarVenta(venta({ ticket: { ok: false, motivo: 'PRODUCTO_POR_REVISAR', detalle } })).motivo).toMatch(
+      /otra vez\. \(«Queso»\)$/,
+    )
   })
 
   it('lo que la global no puede comprobar se revisa con su razón', () => {

@@ -11,7 +11,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 44137d4dca5915903c0addecd54e8af3ad50f864
+sourceRef: 21cbb54645094f4b0c2e44cb65ca9a1dba73573e
 browserTested: 2026-12-31
 keywords:
   - archivo para mi contador
@@ -41,9 +41,10 @@ Necesitas poder configurar la facturación en tu puesto (dueño o administrador)
 
 - Descárgalo cuando el mes ya terminó y el mismo día que tu contador haga la global: una venta se puede facturar después.
 - *Por revisar* trae, con su razón: devoluciones de una parte, facturas en cancelación y ventas que no se sabe de cuál de tus RFC son.
-- Si dice que entra en la factura global de Avoqado, la tienes encendida: que la emita Avoqado o tu contador, no los dos, o se declara dos veces.
+- Si dice que la factura global de Avoqado está encendida, sale sola. Si la hace tu contador, apágala antes y descarga el archivo otra vez: si no, se declara dos veces.
 - *Ya facturado* es lo que se cobró de esas ventas. Si hubo una devolución, su factura puede ser por menos: mira la columna *Devuelto* en *Ventas*.
 - Los importes llevan IVA y no llevan propina. La venta pagada de dos formas cuenta completa en la forma con más dinero; *Se pagó con* dice cuánto fue de cada una.
 - Cada venta va en el mes de su último cobro. Las cuentas que todavía deben no aparecen.
 - El archivo es de una sola sucursal y un solo RFC. Si tienes varias, descárgalo en cada una.
+- Van aparte, abajo en *Resumen*: lo devuelto completo, las tarjetas de regalo vendidas y los paquetes y depósitos cobrados en línea.
 - Este botón no timbra nada: sólo descarga el Excel.

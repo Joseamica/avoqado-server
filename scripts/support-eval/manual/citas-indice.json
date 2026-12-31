@@ -16590,7 +16590,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -17654,7 +17654,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/archivoDelContador.service.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
@@ -17690,7 +17690,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
@@ -18872,7 +18872,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -19580,7 +19580,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -20910,7 +20910,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
@@ -20942,7 +20942,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/archivoDelContador.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/cfdiListFilters.ts": [
@@ -20954,7 +20954,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/CancelCfdiDialog.tsx": [
@@ -23032,7 +23032,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "44137d4dca5915903c0addecd54e8af3ad50f864"
+        "sourceRef": "21cbb54645094f4b0c2e44cb65ca9a1dba73573e"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",

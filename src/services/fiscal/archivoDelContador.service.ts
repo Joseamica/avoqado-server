@@ -26,7 +26,7 @@ import { devueltoPorVenta } from './facturaConDevolucion'
 import { estadoDeFacturaDeLaVenta, facturaDeLaVenta } from './facturaDeLaVenta'
 import { cobradoPorForma } from './formaDePagoGanadora'
 import { closedPeriodFor, mesDeCalendario } from './globalPeriod'
-import type { MotivoExclusionGlobal, TasaDeCuadre } from './globalPorTratamiento'
+import { TEXTO_EXCLUSION_GLOBAL, type MotivoExclusionGlobal, type TasaDeCuadre } from './globalPorTratamiento'
 import { splitIvaIncluded } from './ivaMath'
 
 /**
@@ -121,6 +121,8 @@ export const MOTIVOS_DEL_CONTADOR = {
   LA_FACTURO_OTRO_RFC: 'Ya la facturó otro de tus RFC. No la sumes en éste sin revisarla.',
   VA_A_LA_GLOBAL:
     'Entra en la factura global de Avoqado, que está encendida para este RFC. Si la va a facturar tu contador, apágala primero: si no, se declara dos veces.',
+  GLOBAL_ENCENDIDA:
+    'La factura global de Avoqado está encendida para este RFC. Si la hace tu contador, apágala primero: si no, se puede declarar dos veces.',
   SIN_RFC:
     'No se sabe de cuál de tus RFC es: se cobró sin terminal o con una que no tiene RFC elegido. Sale en el archivo de cada RFC; súmala en uno solo.',
   DOS_RFC: 'Se cobró una parte con este RFC y otra con uno distinto. Sale en el archivo de cada RFC; súmala en uno solo.',
@@ -129,14 +131,20 @@ export const MOTIVOS_DEL_CONTADOR = {
 
 /** Los textos de la global le dicen al dueño cómo meter la venta en la de Avoqado; aquí la hace el contador, así que éstos cambian. */
 const TICKET_PARA_EL_CONTADOR: Partial<Record<MotivoExclusionGlobal, string>> = {
-  FORMA_DE_PAGO_SIN_DEFINIR:
-    'La mayor parte se cobró con una forma de pago sin clave del SAT. Que tu contador diga en cuál va; para las siguientes, elígela en Configuración › Formas de pago.',
+  FORMA_DE_PAGO_SIN_DEFINIR: 'La mayor parte se cobró con una forma de pago sin clave del SAT. Que tu contador diga en cuál va.',
   PRODUCTO_POR_REVISAR: 'Tiene un producto con el IVA por revisar en el catálogo. Corrígelo y descarga el archivo otra vez.',
   DESCUENTO_SIN_REPARTO:
     'Tiene un descuento de toda la cuenta y productos con IVA distinto: no se sabe cuánto descontar de cada tasa. Que tu contador lo decida.',
   CONTRATO_DESCONOCIDO:
     'Tiene productos con IVA distinto de 16 % y no consta que se cobró con IVA incluido. Que tu contador decida cómo separarlo.',
   IVA_APARTE_MIXTA: 'Se le cobró el IVA aparte y mezcla productos con IVA distinto: Avoqado no puede separarlo. Que tu contador lo haga.',
+}
+
+/** El motivo de un ticket que no se pudo sumar. `PRODUCTO_POR_REVISAR` trae al final de su detalle cuáles son. */
+function motivoDelTicket(t: Extract<TicketGlobal, { ok: false }>) {
+  const propio = TICKET_PARA_EL_CONTADOR[t.motivo]
+  const cuales = t.detalle.startsWith(TEXTO_EXCLUSION_GLOBAL[t.motivo]) ? t.detalle.slice(TEXTO_EXCLUSION_GLOBAL[t.motivo].length) : ''
+  return propio ? propio + cuales : t.detalle
 }
 
 export interface LoQueSeSabe {
@@ -177,11 +185,13 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
   if (v.pertenencia) return revisar(MOTIVOS_DEL_CONTADOR[v.pertenencia])
   // Antes que la devolución parcial: ésa también entra completa a la global de Avoqado. El 8 % no (`OCHO_SIN_REGLA`).
   if (v.vaALaGlobal && v.ticket.ok && !('IVA_8' in v.ticket.orden.porTratamiento)) return revisar(MOTIVOS_DEL_CONTADOR.VA_A_LA_GLOBAL)
+  // La que hoy no puede entrar, entrará cuando se corrija: con la de Avoqado encendida nunca se le deja al contador sin decirlo.
+  if (v.vaALaGlobal && !v.ticket.ok) return revisar(`${MOTIVOS_DEL_CONTADOR.GLOBAL_ENCENDIDA} ${v.ticket.detalle}`)
   if (v.devueltoCents > 0)
     return revisar(
       `Se cobraron ${pesos(v.cobradoCents)} y se devolvieron ${pesos(v.devueltoCents)}: quedaron ${pesos(v.cobradoCents - v.devueltoCents)}. Tu contador decide cómo restar la devolución.`,
     )
-  if (!v.ticket.ok) return revisar(TICKET_PARA_EL_CONTADOR[v.ticket.motivo] ?? v.ticket.detalle)
+  if (!v.ticket.ok) return revisar(motivoDelTicket(v.ticket))
   const iva = (Object.entries(v.ticket.orden.porTratamiento) as Array<[TasaDeCuadre, number]>)
     .filter(([, cents]) => cents !== 0)
     .map(([tasa, totalCents]) => {
