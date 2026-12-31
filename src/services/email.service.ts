@@ -378,7 +378,7 @@ export interface PlanEndedEmailData {
 }
 
 /** RFC 8058: encabezados de baja en un clic. */
-function encabezadosDeBaja(unsubscribe?: PlanNoticeUnsubscribe): Record<string, string> | undefined {
+export function encabezadosDeBaja(unsubscribe?: { url: string }): Record<string, string> | undefined {
   return unsubscribe ? { 'List-Unsubscribe': `<${unsubscribe.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined
 }
 
@@ -3467,6 +3467,7 @@ Avoqado Dashboard
       legacyUnavailable?: true
     },
     _weeklyChange: number = 0,
+    { unsubscribeUrl, idempotencyKey }: { unsubscribeUrl?: string; idempotencyKey?: string } = {},
   ): Promise<boolean> {
     const currency = data.venueCurrency || 'MXN'
 
@@ -3769,7 +3770,14 @@ Avoqado Dashboard
       </p>
       <p style="margin: 8px 0 0 0; font-size: 14px;">
         <a href="${data.dashboardUrl}/notifications/preferences" style="color: #000; text-decoration: none; font-weight: 600;">Administrar preferencias de notificaciones</a>
-      </p>
+      </p>${
+        unsubscribeUrl
+          ? `
+      <p style="margin: 8px 0 0 0; font-size: 14px;">
+        <a href="${unsubscribeUrl}" style="color: #000; text-decoration: none; font-weight: 600;">Ya no quiero este correo</a>
+      </p>`
+          : ''
+      }
     </div>
 
   </div>
@@ -3810,7 +3818,7 @@ Comisiones: ${formatCurrency(data.metrics.platformFees)}${
 Ver mas detalles en: ${data.dashboardUrl}
 
 ---
-Servicios Tecnologicos Avo S.A. de C.V.
+Servicios Tecnologicos Avo S.A. de C.V.${unsubscribeUrl ? `\nYa no quiero este correo: ${unsubscribeUrl}` : ''}
     `
 
     return this.sendEmail({
@@ -3818,6 +3826,9 @@ Servicios Tecnologicos Avo S.A. de C.V.
       subject,
       html,
       text,
+      headers: encabezadosDeBaja(unsubscribeUrl ? { url: unsubscribeUrl } : undefined),
+      idempotencyKey,
+      logSeguro: true,
     })
   }
 
