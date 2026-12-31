@@ -1,0 +1,161 @@
+{
+  "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1066,
+      "cita": "title: t('sidebar:facturacionMenu.settings'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 818,
+      "cita": "{!sinLeer && <GlobalInvoiceSection emisores={emisores} live={hasCfdi} />}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
+      "linea": 196,
+      "cita": "{t('paraElContador.boton')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 859,
+      "cita": "\"boton\": \"Descargar para mi contador\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx",
+      "linea": 90,
+      "cita": "<Label htmlFor=\"mes-del-contador\">{t('paraElContador.mes')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 865,
+      "cita": "\"descargar\": \"Descargar Excel\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx",
+      "linea": 117,
+      "cita": "{t('paraElContador.avance', {"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Cfdi/archivoDelContador.ts",
+      "linea": 103,
+      "cita": "const resumen = libro.addWorksheet(x('hojas.resumen'))"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 891,
+      "cita": "\"falta\": \"Falta facturar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Cfdi/archivoDelContador.ts",
+      "linea": 159,
+      "cita": "x('hojas.ventas'),"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Cfdi/archivoDelContador.ts",
+      "linea": 174,
+      "cita": "x('hojas.productos'),"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Cfdi/archivoDelContador.ts",
+      "linea": 187,
+      "cita": "x('hojas.revisar'),"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 878,
+      "cita": "\"revisar\": \"Por revisar\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:configure",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 773
+    },
+    {
+      "permiso": "cfdi:view",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 773
+    },
+    {
+      "permiso": "cfdi:view",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4181
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4182
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: el mes no ha terminado",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 864
+    },
+    {
+      "ruta": "Problema: por revisar",
+      "archivo": "avoqado-server/src/services/fiscal/archivoDelContador.service.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema: la global de Avoqado encendida",
+      "archivo": "avoqado-server/src/services/fiscal/archivoDelContador.service.ts",
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: propina y dos formas de pago",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 931
+    },
+    {
+      "ruta": "Problema: mes del último cobro",
+      "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
+      "linea": 2506
+    },
+    {
+      "ruta": "Problema: una sola sucursal",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 883
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base desechable",
+    "fecha": "2026-12-31",
+    "fotos": ["workspace: docs/audit/2026-12-31-facturas-world-tea/full-testing-f2/"],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 10,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

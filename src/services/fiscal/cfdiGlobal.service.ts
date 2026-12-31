@@ -2391,7 +2391,7 @@ export interface ListadoDeExcluidas {
 const PAGINA_DE_EXCLUIDAS = 50
 const MAX_REVISADAS = 200
 type MotivoDeLaVenta = { motivo: MotivoExclusionGlobal; detalle: string }
-type OrdenDelListado = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>
+export type OrdenDelListado = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>
 /** Lo que decide el predicado del listado, igual para filas y totales. */
 interface ContextoDelListado {
   emisor: GlobalEmisor
@@ -2989,18 +2989,8 @@ const { algun, ninguno } = sobreCobros(COBRO)
 /** Ninguna orden (`id IN ()`): la rama que no aplica a este emisor. */
 const NUNCA: Prisma.OrderWhereInput = { id: { in: [] } }
 
-/** Las reservas propias que no apartan sus ventas de quien pregunta: la fila que se recaptura; por forma, todas las del periodo. */
-type Propias = string | string[]
-/**
- * C1 (Codex C1-5): el ticket es del periodo de su ÚLTIMO cobro elegible (`Payment.createdAt` no cambia): ni confirmar su contrato ni
- * otra escritura en la orden lo mueven. Fuera lo que ya tiene factura individual viva y lo que ya está en una global viva (salvo la
- * del propio intento, `self`).
- */
-export function ventanaFiscal(
-  venueId: string,
-  period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
-  self?: Propias,
-): Prisma.OrderWhereInput {
+/** Las ventas pagadas cuyo ÚLTIMO cobro elegible cae en el periodo, tengan factura o no (`ventanaFiscal` les quita las ya facturadas). */
+export function cobradaEnElPeriodo(venueId: string, period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>): Prisma.OrderWhereInput {
   return {
     venueId,
     paymentStatus: 'PAID',
@@ -3014,6 +3004,27 @@ export function ventanaFiscal(
       // venta con su orden movida de fecha quedaría fuera de TODA global.
       algun({ venueId, createdAt: { gte: period.periodStart, lt: period.periodEnd } }),
       ninguno({ venueId, createdAt: { gte: period.periodEnd } }),
+    ],
+  }
+}
+
+/** Las reservas propias que no apartan sus ventas de quien pregunta: la fila que se recaptura; por forma, todas las del periodo. */
+type Propias = string | string[]
+/**
+ * C1 (Codex C1-5): el ticket es del periodo de su ÚLTIMO cobro elegible (`Payment.createdAt` no cambia): ni confirmar su contrato ni
+ * otra escritura en la orden lo mueven. Fuera lo que ya tiene factura individual viva y lo que ya está en una global viva (salvo la
+ * del propio intento, `self`).
+ */
+export function ventanaFiscal(
+  venueId: string,
+  period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
+  self?: Propias,
+): Prisma.OrderWhereInput {
+  const { AND, ...cobrada } = cobradaEnElPeriodo(venueId, period)
+  return {
+    ...cobrada,
+    AND: [
+      ...(AND as Prisma.OrderWhereInput[]),
       { cfdis: { none: { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO } } },
       { enGlobales: { none: { cfdi: { ...CFDI_VIVO, ...(self ? { id: Array.isArray(self) ? { notIn: self } : { not: self } } : {}) } } } },
     ],
@@ -3046,7 +3057,7 @@ type EmisorQueDecide = Pick<GlobalEmisor, 'id' | 'venueId' | 'invoiceCashSales' 
 export function dondePertenece(
   emisor: EmisorQueDecide,
   unSoloEmisor: boolean,
-  p: Pertenencia,
+  p: Pertenencia | 'DOS_RFC',
   vueltosADeber: string[] = [],
 ): Prisma.OrderWhereInput {
   const { algun, ninguno } = sobreCobros(vueltosADeber.length ? { AND: [COBRO, { id: { notIn: vueltosADeber } }] } : COBRO)
@@ -3108,6 +3119,9 @@ export function dondePertenece(
       return { OR: [{ AND: [algun(conComercio), ninguno(nuestro), ninguno(ajeno)] }, unSoloEmisor ? NUNCA : ninguno(conComercio)] }
     case 'COMERCIO_FUERA':
       return { AND: [algun(nuestro), algun(incompatible)] }
+    // El archivo del contador: cobrada en parte con un comercio de este RFC y en parte con uno que no es suyo.
+    case 'DOS_RFC':
+      return { AND: [algun(nuestro), algun({ AND: [conComercio, { NOT: nuestro }] })] }
     case 'EFECTIVO':
       return {
         OR: [
@@ -3259,16 +3273,17 @@ export const ORDER_SELECT = {
  * `TOTAL` en «Facturar»). La usan la captura (con `tx`, bajo `bloquearOrdenesParaFacturar`: decide con lo leído bajo el candado), el listado de
  * excluidas y el conteo de las que entrarían hoy: una sola regla. Alineada con `ordenes`.
  */
-async function ticketsDeLaGlobal(
+export async function ticketsDeLaGlobal(
   db: Pick<Prisma.TransactionClient, 'orderDiscount' | '$queryRaw'>,
   venueId: string,
   ordenes: OrdenDelListado[],
+  opciones?: OpcionesDelTicket,
 ): Promise<TicketGlobal[]> {
   if (!ordenes.length) return []
   ordenes = await sinAbonosDevueltos(db, venueId, ordenes)
   const tickets: TicketGlobal[] = []
   for (const o of ordenes)
-    tickets.push(ticketParaGlobal({ ...o, orderDiscounts: await filasDeDescuentoCompletas(db, o.id, o.orderDiscounts) }))
+    tickets.push(ticketParaGlobal({ ...o, orderDiscounts: await filasDeDescuentoCompletas(db, o.id, o.orderDiscounts) }, opciones))
   const cobrado = (o: OrdenDelListado) => o.payments.filter(p => esCobroElegible(p)).reduce((s, p) => s + aCentavos(p.amount), 0)
   const { devueltasCompletas } = await import('./facturaConDevolucion') // perezoso: ese módulo importa éste (ciclo)
   const devueltas = await devueltasCompletas(
@@ -3870,6 +3885,13 @@ function conceptosRealesDelTicket(
   return { reales, motivo: null } // con el descuento ORIGINAL: el ajuste no se congela aquí
 }
 
+/**
+ * `conOcho`: deja pasar el 8 % (`porTratamiento.IVA_8`). Sólo para el archivo del contador, que no timbra: la global de Avoqado lo deja fuera
+ * porque no está comprobado cómo lo redondea el PAC.
+ */
+export interface OpcionesDelTicket {
+  conOcho?: boolean
+}
 /** C1: un ticket entra a la global con su foto, o sale con UN motivo de la lista cerrada. */
 export type TicketGlobal =
   | { ok: true; orden: Omit<OrdenGlobalV2, 'huella'>; motivoReales: string | null }
@@ -3889,7 +3911,7 @@ export type TicketGlobal =
  * Al entrar: folio (`orderNumber ?? id`, el mismo que el `sku` de la línea), forma, renglones (uno por OrderItem: lo que se sella), lo cobrado
  * por tratamiento, sus conceptos reales (C3) y sus filas D16 congeladas (C1-43).
  */
-export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
+export function ticketParaGlobal(o: GlobalCandidateOrder, { conOcho = false }: OpcionesDelTicket = {}): TicketGlobal {
   const fuera = (motivo: MotivoExclusionGlobal, detalle: string = TEXTO_EXCLUSION_GLOBAL[motivo]): TicketGlobal => ({
     ok: false,
     motivo,
@@ -3938,7 +3960,7 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
   }
   const motivosDelCargo = motivosDeOrden(o as OrdenParaConceptos)
   if (motivosDelCargo.length > 0) return fuera('CARGO_POR_SERVICIO', motivosDelCargo.join(' '))
-  if (tratamientos.includes('IVA_8')) return fuera('OCHO_SIN_REGLA')
+  if (!conOcho && tratamientos.includes('IVA_8')) return fuera('OCHO_SIN_REGLA')
 
   // C1-43 (v7): las filas D16 del ticket, congeladas en la foto; todo lector cuenta con éstas.
   const filasD16 = filasD16DelTicket(o)

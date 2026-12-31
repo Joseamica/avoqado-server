@@ -52,6 +52,7 @@ import {
   vistaPreviaComplementaria,
   type IssueGlobalResult,
 } from '@/services/fiscal/cfdiGlobal.service'
+import { paginaDelContador } from '@/services/fiscal/archivoDelContador.service'
 import { MOTIVO_ANIO_FUERA } from '@/services/fiscal/globalPeriod'
 import { upsertEmisor, upsertMerchantFiscalConfig, quitarComercio, getFiscalConfig } from '@/services/fiscal/fiscalConfig.service'
 import { provisionEmisor, uploadEmisorCsd, syncEmisorLogo, getEmisorProviderStatus } from '@/services/fiscal/fiscalOnboarding.service'
@@ -1678,6 +1679,37 @@ export async function listGlobalPeriodosController(req: Request, res: Response):
     }
     logger.error(`[cfdi.controller] listGlobalPeriodos failed for emisor ${emisorId}: ${message}`)
     res.status(500).json({ error: 'Error interno al consultar los periodos de la factura global' })
+  }
+}
+
+/**
+ * GET /api/v1/dashboard/venues/:venueId/fiscal/emisores/:emisorId/global/para-el-contador?mes=&corte=&cursor=
+ *
+ * hz:eebc2dd4:D1: una página de las ventas del mes para el contador que hace la global por fuera. `cfdi:view` + función CFDI.
+ */
+export async function paraElContadorController(req: Request, res: Response): Promise<void> {
+  const { emisorId } = req.params
+  const venueId = resolveRequestVenueId(req, (req as any).authContext ?? {})
+  if (!venueId) {
+    res.status(400).json({ error: 'Venue ID requerido' })
+    return
+  }
+  const { mes, corte, cursor } = req.query as { mes: string; corte?: string; cursor?: string }
+  try {
+    res.status(200).json(await paginaDelContador({ venueId, emisorId, mes, corte, cursor, now: new Date() }))
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err)
+    const aviso = `[cfdi.controller] paraElContador failed for emisor ${emisorId}: ${message}`
+    if (err instanceof BadRequestError) {
+      logger.warn(aviso)
+      res.status(400).json({ error: message })
+    } else if (/not found/i.test(message)) {
+      logger.warn(aviso)
+      res.status(404).json({ error: 'Emisor fiscal no encontrado' })
+    } else {
+      logger.error(aviso)
+      res.status(500).json({ error: 'Error interno al juntar las ventas del mes' })
+    }
   }
 }
 

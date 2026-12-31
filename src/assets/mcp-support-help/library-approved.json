@@ -1176,6 +1176,15 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador": {
+      "sha256": "c949fe737fd0a93370341dd00171ed02b20b4a16f5da263dd62bf29b5acfcf2b",
+      "requiredPermissions": [
+        "cfdi:configure",
+        "cfdi:view"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app": {
       "sha256": "3f70dbf4cc38583aea4a7307a665039639a39e1fd8612c4953da75d059713f34",
       "requiredPermissions": [
@@ -1224,7 +1233,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
-      "sha256": "d0d995f2cad41fc628593152256c0f7ad42eb8e34bf26d0b6e011d68a29f265f",
+      "sha256": "ca345e571aaf5a4c0bc2ca385f735535ff137ddbd508746b02bd97f7ca704412",
       "requiredPermissions": [
         "cfdi:view",
         "orders:read"

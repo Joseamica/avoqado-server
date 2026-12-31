@@ -3,6 +3,7 @@
 // sigue valiendo (el último periodo cerrado, como siempre). Qué periodo es «reciente» lo decide el servicio; aquí sólo la forma.
 import {
   listGlobalExcluidasSchema,
+  paraElContadorSchema,
   triggerGlobalCfdiSchema,
   upsertEmisorSchema,
   upsertMerchantConfigSchema,
@@ -157,4 +158,21 @@ describe('listGlobalExcluidasSchema — `principalId`, `desde`, `cursor` y `limi
     expect(parseQuery({ principalId: '' }).success).toBe(false)
     expect(parseQuery({ cursor: '' }).success).toBe(false)
   })
+})
+
+describe('paraElContadorSchema — el mes es obligatorio y va como AAAA-MM', () => {
+  const pasa = (query: unknown) => paraElContadorSchema.safeParse({ query }).success
+  it('acepta un mes, con el corte y el cursor de la página anterior', () => {
+    expect(pasa({ mes: '2026-12' })).toBe(true)
+    expect(pasa({ mes: '2026-12', corte: '2027-01-01T00:00:00.000Z', cursor: 'o1' })).toBe(true)
+  })
+  it.each([
+    {},
+    { mes: '2026-13' },
+    { mes: '2026-1' },
+    { mes: '2019-12' },
+    { mes: ['2026-12'] },
+    { mes: '2026-12', corte: 'ayer' },
+    { mes: '2026-12', cursor: '' },
+  ])('rechaza %j', q => expect(pasa(q)).toBe(false))
 })
