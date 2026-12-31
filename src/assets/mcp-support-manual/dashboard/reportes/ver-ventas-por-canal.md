@@ -7,7 +7,7 @@ task: ver-ventas-por-canal
 requiredPermissions:
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: a125e679331d702bbb093079c2b13438a46e6944
+sourceRef: 96774286b4980dc67afd95cc987c081fd354d397
 keywords:
   - cuánto vendí por rappi
   - cuánto vendí en línea
@@ -22,6 +22,7 @@ keywords:
   - depósitos de reservas
   - no aparecen los paquetes
   - pagado en línea
+  - ya lo habías recibido
   - el neto cobrado no cuadra con las ventas
 ---
 
@@ -43,4 +44,4 @@ Necesitas permiso para ver reportes. *Ventas por canal* viene en todos los plane
 - Un cobro rápido (un monto tecleado en la terminal) sale en *Cobro de un monto*, no en *Para llevar*.
 - Un paquete que vendiste en la caja ya está en tus ventas; *Paquetes vendidos en línea* sólo cuenta los que se compraron en línea.
 - *Depósitos de reservas* junta los que pagaron en línea y los anticipos que dejaron en la caja; resta los que devolviste en el periodo y dice cuántos se cobraron.
-- Cuando la clienta llega y su cuenta se abre con el depósito ya puesto («Pagado en línea»), esa cuenta es venta de su canal ese día, pero lo pagado en línea no entra a su *Neto cobrado*: ya salió en *Depósitos de reservas* el día que se pagó.
+- Cuando la clienta llega y su cuenta se abre con el depósito ya puesto («Pagado en línea»), esa cuenta es venta de su canal ese día, pero lo pagado en línea no entra a su *Neto cobrado*: ya salió en *Depósitos de reservas* el día que se pagó. Lo dice una nota debajo de la tabla y, en el resumen de arriba, el renglón *Ya lo habías recibido*.

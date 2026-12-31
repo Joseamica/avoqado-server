@@ -1696,13 +1696,13 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
-      "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
+      "sha256": "c7f173c514cb36df6f8e73c8ac76b904452cbe79db932f1e06ee568d0a1951da",
       "requiredPermissions": [
         "reports:read"
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "0fe70b2ac50ffa0d263034ee15a4d417f25247b2d84f3c0bc92c69a4167e21b1",
+      "sha256": "8ffcf4dd8fbd02d6982b7529ba7604a42de4b6a338e802188b8aa7807fc727e8",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1795,7 +1795,7 @@
       ]
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "b43f568bf323035fc376b2277455eb90bd8f75d22b6259034968d380ffa4332d",
+      "sha256": "a4d51bd0e076a72621205ee5646fd1663a4425e6ff53e11d75e06ea1ba9c669e",
       "requiredPermissions": [
         "reports:read"
       ]
