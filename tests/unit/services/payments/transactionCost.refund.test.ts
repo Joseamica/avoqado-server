@@ -50,6 +50,43 @@ it('reembolso TOTAL con propina (−100 base, −10 propina): revierte el costo 
   expect(data.grossProfit).toBeCloseTo(-0.75, 6)
 })
 
+// hz:1764cda1:D1: 56.90 + 5.69 da 62.589999999999996 en flotante; contra 62.59 la razón salía 0.9999999999999999 y el fijo no se devolvía.
+it('reembolso TOTAL cuya suma no es exacta en flotante (−56.90, −5.69 de 62.59): también devuelve el fijo', async () => {
+  prismaMock.transactionCost.findUnique.mockResolvedValue({ ...costoOriginal, amount: D(62.59) })
+  prismaMock.payment.findUnique.mockResolvedValue(reembolso(56.9, 5.69))
+  await createRefundTransactionCost('ref-1', 'pay-1')
+  const data = prismaMock.transactionCost.create.mock.calls[0][0].data
+  expect(data.venueChargeAmount).toBe(-2.75)
+  expect(data.venueFixedFee).toBe(-0.5)
+  expect(data.providerFixedFee).toBe(-0.3)
+  expect(data.grossProfit).toBeCloseTo(-0.75, 6)
+})
+
+// Codex r2 #1: 1 % + $0.10 contra 2 % + $3 da un margen de −15; no cabe en numeric(5,4) y el dueño se quedaba sin TODA la comisión devuelta.
+it('reembolso TOTAL cuyo margen no cabe en su columna: se guarda en el tope y la comisión sí regresa', async () => {
+  prismaMock.transactionCost.findUnique.mockResolvedValue({
+    ...costoOriginal,
+    amount: D(10),
+    providerCostAmount: D(0.2),
+    providerFixedFee: D(3),
+    venueChargeAmount: D(0.1),
+    venueFixedFee: D(0.1),
+    profitMargin: D(-9.9999),
+  })
+  prismaMock.payment.findUnique.mockResolvedValue(reembolso(10, 0))
+  await createRefundTransactionCost('ref-1', 'pay-1')
+  const data = prismaMock.transactionCost.create.mock.calls[0][0].data
+  expect(data.profitMargin).toBe(-9.9999)
+  expect([data.venueChargeAmount, data.venueFixedFee]).toEqual([-0.1, -0.1])
+})
+
+it('a un centavo del total sigue siendo PARCIAL: sin el fijo', async () => {
+  prismaMock.transactionCost.findUnique.mockResolvedValue({ ...costoOriginal, amount: D(62.59) })
+  prismaMock.payment.findUnique.mockResolvedValue(reembolso(56.89, 5.69))
+  await createRefundTransactionCost('ref-1', 'pay-1')
+  expect(prismaMock.transactionCost.create.mock.calls[0][0].data.venueFixedFee).toBe(0)
+})
+
 it('reembolso PARCIAL con propina (−50, −5): proporcional al total devuelto (0.5), sin el fijo', async () => {
   prismaMock.payment.findUnique.mockResolvedValue(reembolso(50, 5))
   await createRefundTransactionCost('ref-1', 'pay-1')

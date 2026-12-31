@@ -19,7 +19,7 @@ import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
-import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion'
+import { sqlCuentaQueEsVenta, sqlNoEsAjusteDeLaApp } from '../services/dashboard/salesSummaryPoblacion'
 import emailService from '../services/email.service'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
@@ -699,6 +699,8 @@ export async function getOrderSourcesBreakdown(
       AND p.status = 'COMPLETED'
       -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
       AND ${sqlPaymentIsNotReservationPrepayment('p')}
+      -- hz:2949dded:D1: the delivery app's own adjustment already lowered the order, like the headline.
+      AND ${sqlNoEsAjusteDeLaApp('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       AND ${sqlOrdenSinTarjetas('o.id')}
