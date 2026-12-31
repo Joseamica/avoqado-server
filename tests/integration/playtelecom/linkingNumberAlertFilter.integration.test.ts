@@ -270,7 +270,7 @@ describe('el número portado puede repetirse (back-office, 26-nov)', () => {
     const res = await findDuplicatesForSales(ORG, [
       { key: 's1', verificationId: ids.s1, iccid: 'ICC1', linkingNumber: '5512345678', portedNumber: null },
     ])
-    expect(res.get('s1')?.linking?.matches).toContainEqual(expect.objectContaining({ kind: 'SALE', verificationId: ids.s2 }))
+    expect(res.get('s1')?.linking?.matches).toContainEqual(expect.objectContaining({ kind: 'SALE', verificationId: ids.s2, iccid: 'ICC2' }))
   })
 })
 
@@ -285,8 +285,8 @@ describe('findDuplicatesForSales contra Postgres', () => {
     expect(linking?.matches).toHaveLength(3)
     expect(linking?.matches[0]).toMatchObject({ kind: 'SALE', verificationId: ids.s9, staffName: 'Ana Promotora' })
     expect(linking?.matches.slice(1)).toEqual([
-      { kind: 'HISTORICAL', date: null },
-      { kind: 'HISTORICAL', date: null },
+      { kind: 'HISTORICAL', iccid: 'H5', date: null },
+      { kind: 'HISTORICAL', iccid: 'H4', date: null },
     ])
   })
 
@@ -296,7 +296,10 @@ describe('findDuplicatesForSales contra Postgres', () => {
       { key: 'b', verificationId: ids.b, iccid: 'ICC-Y', linkingNumber: '5544444444', portedNumber: null },
     ])
 
-    expect(res.get('a')?.linking).toEqual({ total: 1, matches: [expect.objectContaining({ kind: 'SALE', verificationId: ids.b })] })
+    expect(res.get('a')?.linking).toEqual({
+      total: 1,
+      matches: [expect.objectContaining({ kind: 'SALE', verificationId: ids.b, iccid: 'ICC-Y' })],
+    })
     const b = res.get('b')?.linking
     expect(b).toBeDefined()
     expect(b?.matches).toContainEqual(expect.objectContaining({ kind: 'SALE', verificationId: ids.a }))

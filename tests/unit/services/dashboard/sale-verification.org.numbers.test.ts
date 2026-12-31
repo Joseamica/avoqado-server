@@ -122,7 +122,15 @@ const whereDeLaLista = () => mockPrisma.payment.findMany.mock.calls[0][0].where
 const CHOQUE = {
   total: 2,
   matches: [
-    { kind: 'SALE', verificationId: 'cc0p2tnj3b33vb6r6i3avhzif', status: 'COMPLETED', date: T, staffName: 'Ana', venueName: 'BAE' },
+    {
+      kind: 'SALE',
+      iccid: '8952140064659819677F',
+      verificationId: 'cc0p2tnj3b33vb6r6i3avhzif',
+      status: 'COMPLETED',
+      date: T,
+      staffName: 'Ana',
+      venueName: 'BAE',
+    },
   ],
 }
 

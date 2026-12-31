@@ -271,13 +271,14 @@ describe('bulkManualSales — vista previa con el interruptor prendido', () => {
       matches: [
         {
           kind: 'SALE',
+          iccid: '8952140064659819677F',
           verificationId: 'sv-otra',
           status: 'COMPLETED',
           date: new Date('2026-11-30T18:00:00Z'),
           staffName: 'Ana López',
           venueName: 'BAE CENTRO',
         },
-        { kind: 'HISTORICAL', date: null },
+        { kind: 'HISTORICAL', iccid: '8952140061234567890F', date: null },
       ],
     }
     findDuplicatesMock.mockImplementation(async () => new Map([['0', { linking: choca }]]))
