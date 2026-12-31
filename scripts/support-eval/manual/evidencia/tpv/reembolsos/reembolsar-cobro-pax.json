@@ -158,22 +158,24 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "aparato": "PAX A910S del laboratorio del Alien (serial 2841548417, terminal AVQD-2841548417 de Avoqado Full)",
-    "version": "2.16.0-sandbox (125), copia de QA com.jaac.avoqado_tpv.sandbox.soportewa compilada en v2.16.0 (031f14db), Blumon de pruebas, contra el SERVIDOR local del 3000 (develop 94cc3d0e8)",
-    "apkSha256": "001675e37809b69d6290341cf74f3601306fc9df2072f1dc0f271436710fc401",
-    "fecha": "2026-11-18",
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "2.25.1 (d0943783a), copia de QA com.jaac.avoqado_tpv.sandbox.soporteap, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado",
+    "apkSha256": "72c3dfa77276c0623ad1e9616623379e84a2d726d22158040d6dae3fca28871a",
+    "fecha": "2026-12-30",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/1-historial-de-pagos.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/2-detalle-del-pago.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-procesar-reembolso.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/4-reembolso-parcial-monto.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/5-motivo-procesar-reembolso.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/6-procesando-reembolso-contactless-grabacion.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/tpv/reembolsos/reembolsar-cobro-pax/7-error-en-el-reembolso-tx024-sandbox.png"
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/1-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/2-detalle.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-escribir-sin-borrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-monto-5.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-reembolso-parcial-abajo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-reembolso-parcial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/3-tras-reembolsar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/5-reembolso-14s.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/tpv/reembolsos/reembolsar-cobro-pax/5-reembolso-5s.png"
     ],
     "filasCreadas": [],
-    "nota": "Se recorrieron los pasos 1-4 sobre el cobro de $10 (cmwmkf0qr00wnwayd27cr8j1e): *Pagos* → *Historial de Pagos* → *Detalle del Pago* → *Procesar Reembolso* → *Reembolso parcial* con *Monto* → *Motivo del Reembolso* → *Procesar Reembolso $10.00*. Al acercar la tarjeta de laboratorio (grabación: «Procesando reembolso contactless…»), Blumon de pruebas contesta «Error en el Reembolso — Esta transacción no puede ser cancelada.» (TX_024 conocido del sandbox, foto 7): *Reembolso Aprobado* (paso 6) no se puede alcanzar sin dinero real. No se creó reembolso: el pago sigue Completado."
+    "nota": "Pasos 1 a 4, completo y parcial: al banco de pruebas le llegó el importe correcto. La PAX de pruebas no termina reembolsos, así que los pasos 5 y 6 salen del código. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
   },
   "codex": {
     "lote": 1,

@@ -1,0 +1,244 @@
+{
+  "pagina": "dashboard/reembolsos/le-cobraron-doble",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9",
+  "version": "develop (panel, se publica junto con el SERVIDOR); lo que empieza con avoqado-server/ es develop del SERVIDOR en c1cffbb7fe; avoqado-tpv/ es v2.25.1, la publicada, en d0943783a",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 49,
+      "cita": "\"transactions\": \"Transacciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1261,
+      "cita": "<DateRangePicker"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 1266,
+      "cita": "horaDeCorte={HORA_DE_CORTE}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 6,
+      "cita": "export const HORA_DE_CORTE = 4"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 509,
+      "cita": "{ value: 'completed', label: t('statusTabs.completed'), count: statusTabCounts.completed },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 231,
+      "cita": "\"completed\": \"Completadas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Payment/Payments.tsx",
+      "linea": 753,
+      "cita": "<span className=\"text-sm text-muted-foreground dark:text-foreground\">{maskedLast4}</span>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 186,
+      "cita": "\"method\": \"Forma de pago\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 211,
+      "cita": "t('drawer.sections.payments')"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 95,
+      "cita": "\"payments\": \"Pagos\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 101,
+      "cita": "const last4 = (p as any).maskedPan?.slice(-4)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 94,
+      "cita": "const isRefund = (p as any).type === 'REFUND'"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 175,
+      "cita": "{(p as any).authorizationNumber && ("
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 95,
+      "cita": "const total = Number((p as any).amount ?? 0) + Number((p as any).tipAmount ?? 0)"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 680,
+      "cita": "\"partOfSale\": \"Parte de una venta de {{total}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 227,
+      "cita": ": t('drawer.refund.partialLabel', { defaultValue: 'Reembolso parcial' })}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/payment.json",
+      "linea": 963,
+      "cita": "Para devolvérselo, haz el reembolso en la terminal; ahí se anota solo, no lo anotes también aquí."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt",
+      "linea": 758,
+      "cita": "Hay un reembolso por confirmar. No vuelvas a reembolsar este pago."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 41,
+      "cita": "return if (local.isBefore(corteDelDia)) corteDelDia.toInstant() else corteDelDia.plusDays(1).toInstant()"
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt",
+      "linea": 25,
+      "cita": "Ya pasó el corte de AngelPay (11 pm del día de la venta). El reembolso se gestiona con soporte de AngelPay."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
+      "linea": 6030,
+      "cita": "El reembolso se hace con la MISMA tarjeta con la que se cobró."
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/tpv/refund.tpv.service.ts",
+      "linea": 1402,
+      "cita": "locked.orderId && !refundData.noRegresaAlInventario && (await quedaTodaDevueltaEnTx("
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Order/components/sections/PaymentsSection.tsx",
+      "linea": 103,
+      "cita": "? t('drawer.payments.refund')"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 152,
+      "cita": "\"refund\": \"Reembolso\","
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt",
+      "linea": 800,
+      "cita": "hecho en la terminal y todavía sin registrar en Avoqado."
+    },
+    {
+      "paso": 6,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt",
+      "linea": 205,
+      "cita": "El reembolso SÍ se hizo — NO lo repitas."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 266
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 288
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
+      "linea": 385
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "/venues/:slug/payments",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 271
+    },
+    {
+      "ruta": "/venues/:slug/orders",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 291
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3016 (develop, c1cffbb7fe)",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1b-fechas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/1c-un-dia.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/2-completadas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/2b-ficha-del-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-historial.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-doble-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/3-venta-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/5-emitir-reembolso-solo-anota.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/5-menu-del-pago.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6-un-solo-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6b-un-solo-reembolso-pagos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/6c-transacciones-con-reembolso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/1-transacciones.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/2-historial-de-ventas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3a-servicio-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3b-descuento-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3c-propina-distinta-doble.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/3d-propina-distinta-dividida.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/4a-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/4c-mostrar-mas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reembolsos/le-cobraron-doble/vuelta-2/5-detalle-del-cobro.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrida paso a paso el 30-dic en el panel de develop. Sin ver: el reembolso hecho en la terminal (se mandó por la API de la terminal; lo que deja en el panel sí se vio). Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/panel/reporte.md. Segunda vuelta el mismo día: el paso 4 dio la respuesta correcta en cuatro ventas (con cargo por servicio, con descuento y con propina distinta en cada cobro)."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

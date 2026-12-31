@@ -122,6 +122,13 @@ describe.each(CAMINOS)('%s: cobro de liga con descuento', camino => {
     expect(metadataDeSesion().tipAmount).toBe(50)
   })
 
+  // hz:37752219:D8: Mercado Pago cobraba 1000 pesos por una liga de 1000 dólares; con Stripe, la venta quedaba como $1,000 sin decir la moneda.
+  it('una liga que no está en pesos no se cobra: ni en su moneda ni como si fueran pesos', async () => {
+    prismaMock.paymentLink.findUnique.mockResolvedValue(liga(camino, { currency: 'USD' }) as any)
+    await expect(pagar(camino, {})).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('en pesos') })
+    noSeLlamoAlProveedor()
+  })
+
   it('sin expectedTotal cobra el neto 850', async () => {
     prismaMock.paymentLink.findUnique.mockResolvedValue(liga(camino, { discount: MANUAL_15 }) as any)
     await pagar(camino, {})

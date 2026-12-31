@@ -165,7 +165,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1978
+      "linea": 2543
     }
   ],
   "plan": [],
@@ -205,12 +205,12 @@
     {
       "ruta": "Antes: cobrar con la terminal pasa por /terminal-payment (payments:create)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1976
+      "linea": 2541
     },
     {
       "ruta": "Antes: declarar «no se cobró» pide payments:reconcile-uncharged (si no, PIN de gerente)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2037
+      "linea": 2600
     },
     {
       "ruta": "Antes: el permiso de declarar que conoce la app",
@@ -255,7 +255,7 @@
     {
       "ruta": "Si aparece: cancelar la orden pide orders:cancel-unpaid",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1024
+      "linea": 1262
     },
     {
       "ruta": "Si aparece: sin el permiso (403) el borrado se reintenta y queda pendiente",
@@ -411,13 +411,64 @@
       "ruta": "Problema: una venta de Pagar después que esperaba su turno vuelve a Carritos guardados con ese aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
       "linea": 370
+    },
+    {
+      "ruta": "Problema: «Puedes volver a cobrar…»: el banco todavía puede aprobarlo, y entonces se registra solo",
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 4035
+    },
+    {
+      "ruta": "Problema: dónde se mira si pasó: Pagos, en el inicio de la terminal",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
+      "linea": 964
+    },
+    {
+      "ruta": "Problema: dónde se mira si ya quedó en la caja: Ventas",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 43
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. La terminal: TPV 2.25.1 (d0943783a). apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/0-caja-cerrada-en-la-terminal.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/0-esperando-respuesta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/1-computadora-dice-no-se-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/1-terminal-dice-aprobado.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/10-computadora-sin-conexion-pregunta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/10-terminal-aprobado-con-conexion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/11-confirma-que-no-se-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/12-No-se-cobro-necesita-internet.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/13-Salir-queda-pendiente-deja-el-carrito.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/14-Revisando-el-cobro-anterior.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/15-sin-conexion-deja-cobrar-en-efectivo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/16-Quedo-un-cobro-sin-confirmar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/17-Revisar-sin-conexion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/18-doble-cobro-en-efectivo-sin-conexion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/19-El-cobro-SI-paso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/2-terminal-Pagos-sin-conexion.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/2-terminal-inicio-con-aviso.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/20-Esta-venta-ya-se-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/21-quite-el-renglon-y-quedo-vacio.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/22-con-otros-productos-sigue-diciendo-ya-se-cobro.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/23-vaciar-carrito.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/24-todavia-no-se-puede-declarar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/25-se-resolvio-sola.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/3-Cancelar-deja-el-carrito-listo.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/4-Ventas-no-lo-trae.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/5-Cobrar-otra-vez-no-avisa.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/6-Ventas-no-se-actualiza-sola.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/7-Pagos-tras-Reintentar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/7-Ventas-al-volver-a-entrar.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/8-el-carrito-sigue-lleno.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobro-sin-confirmar-en-la-terminal/9-ya-registrado-y-tampoco-avisa.png"
+    ],
     "filasCreadas": [],
-    "nota": "Sin terminal usable no se pudo provocar un cobro sin confirmar ni «Terminal ocupada»; además, provocarlo a propósito pide cortar la respuesta de la terminal a media venta, que no hay forma segura de hacer desde el Alienware. La PAX la tuvo apartada la jornada de la TPV/ANDROID de 14:50 a 15:30. Al apartarla (15:30, puede-cobrar 0, sandbox) la copia al frente era com.jaac.avoqado_tpv.sandbox.lab (2.22.0-sandbox), que habla con el puente de la nube (192.168.100.70:3020), no con el 3000: el PIN del dueño de Avoqado Full dio «Pin Incorrecto» dos veces. La copia que sí habla con el 3000 (com.jaac.avoqado_tpv.sandbox.soportewa, de la otra jornada) estaba «Sin conexión al servidor», con la caja cerrada («Abre la caja primero») y un «Cierre pendiente» en su cola: mandarle un cobro obligaba a reconectarla y abrir su caja, o sea mover el estado de prueba de la otra jornada. Se regresó la copia .lab al frente y se soltó la PAX sin cobrar. La N86 apuntaba a un servidor del 3006 sin conexión. Por la regla de las dos trabas, se detuvo."
+    "nota": "Como dueña. Vistos: la terminal y la computadora sin conexión justo al aprobar, *No se cobró*, *Salir (queda pendiente)*, «Revisando el cobro anterior…», «Quedó un cobro de…», «El cobro de… SÍ pasó», «Esta venta ya se cobró» y la pregunta que se resuelve sola. No se vieron «Terminal ocupada…» ni *Revisar ese cobro* (se vieron en la D3, con el mismo código), el PIN de gerente, *Cancelar la venta*, *Pagar después* ni *Carritos guardados*. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md, «Segunda vuelta · WINDOWS (30-dic)»."
   },
   "codex": {
     "lote": 7,

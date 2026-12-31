@@ -30,13 +30,12 @@ export async function assertVenueSalesEnabled(venueId: string, client: VenueRead
 export const ventasApagadasEn = (nombre: string) =>
   new AppError(`La sucursal "${nombre}" no está habilitada para registrar ventas`, 403, true, 'VENUE_SALES_DISABLED')
 
+export const NO_RECIBE_PAGOS = 'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.'
+
 /** 400 si la sucursal está suspendida o cerrada, para quien ya leyó su estado. Es 400 porque la página de pago sólo enseña ese mensaje. */
 export function assertVenueOperational(status: VenueStatus | undefined): void {
   if (status && NON_OPERATIONAL_VENUE_STATUSES.includes(status)) {
-    throw new BadRequestError(
-      'Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.',
-      'VENUE_NOT_OPERATIONAL',
-    )
+    throw new BadRequestError(NO_RECIBE_PAGOS, 'VENUE_NOT_OPERATIONAL')
   }
 }
 
@@ -69,6 +68,8 @@ export async function assertVenueTakesOnlinePayments(
  */
 export const VENUE_ALREADY_SOLD = 'VENUE_ALREADY_SOLD'
 export const MENSAJE_YA_VENDIO = 'Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.'
+/** Con encargos y nada más todavía no ha vendido: decirle «ya ha vendido» sería falso. */
+export const MENSAJE_YA_TIENE_ENCARGOS = 'Esta sucursal ya tiene encargos. Para convertirla en almacén, escribe a soporte de Avoqado.'
 
 type ActividadDeLaSucursal = Record<string, boolean>
 
@@ -101,11 +102,13 @@ export async function exigirSucursalSinEstrenar(client: Pick<Prisma.TransactionC
       EXISTS (SELECT 1 FROM "Reservation" WHERE "venueId" = ${venueId} AND "depositStatus" IS NOT NULL) AS "Reservation",
       EXISTS (SELECT 1 FROM "AreaTicket" WHERE "venueId" = ${venueId}) AS "AreaTicket",
       EXISTS (SELECT 1 FROM "TerminalPaymentRequest" WHERE "venueId" = ${venueId}) AS "TerminalPaymentRequest",
-      EXISTS (SELECT 1 FROM "DeliveryChannelLink" WHERE "venueId" = ${venueId}) AS "DeliveryChannelLink"`
+      EXISTS (SELECT 1 FROM "DeliveryChannelLink" WHERE "venueId" = ${venueId}) AS "DeliveryChannelLink",
+      EXISTS (SELECT 1 FROM "WorkOrder" WHERE "venueId" = ${venueId}) AS "WorkOrder"`
   const fila = filas[0] ?? {}
   const actividad = Object.keys(fila).filter(tabla => fila[tabla])
   if (actividad.length === 0) return
-  throw new ConflictError(MENSAJE_YA_VENDIO, VENUE_ALREADY_SOLD, { actividad })
+  const soloEncargos = actividad.length === 1 && actividad[0] === 'WorkOrder'
+  throw new ConflictError(soloEncargos ? MENSAJE_YA_TIENE_ENCARGOS : MENSAJE_YA_VENDIO, VENUE_ALREADY_SOLD, { actividad })
 }
 
 /** Las ventas y el papel de la sucursal tal como están, leídos con su fila tomada. */

@@ -1,0 +1,195 @@
+{
+  "pagina": "windows/cobro/pagar-despues",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "fdb98f5e7c426f20551658742477f3ebbfece111",
+  "version": "2.25.88 (por salir)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 146,
+      "cita": "SHORTCUTS(\"Atajos\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 319,
+      "cita": "name = \"Pagar después\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1525,
+      "cita": "text = \"Seleccionar cliente\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1499,
+      "cita": "text = \"Total a diferir\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1546,
+      "cita": "Text(\"Cambiar cliente\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1453,
+      "cita": "com.avoqado.pos.pos.presentation.cart.GUARDANDO_LA_CUENTA else \"Continuar\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2912,
+      "cita": "message = \"¡Venta enviada a pagar después!\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 684,
+      "cita": "label = \"Cuentas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 122,
+      "cita": "FilterOption(\"Abiertas\", OPEN_ORDERS_STATUS_FILTER),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1318,
+      "cita": "InfoRow(label = \"Cliente\", value = order.customerName)"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 175,
+      "cita": "fun cobrar(totalCents: Int) = \"Cobrar ${formatMoneyFromCents(totalCents)}\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1289,
+      "cita": "fun AccionesDeCuentaAbierta("
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 904
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 969
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 162
+    },
+    {
+      "permiso": "customers:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2103
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin internet la cuenta se guarda en el aparato y sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 851
+    },
+    {
+      "afirmacion": "Con cupón no se difiere sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 818
+    },
+    {
+      "afirmacion": "Con premio de sellos no se difiere sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 819
+    },
+    {
+      "afirmacion": "El descuento que autoriza un gerente necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 830
+    },
+    {
+      "afirmacion": "Si entra otra persona antes de que suba, sube con la sesión de quien la dejó",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
+      "linea": 205
+    },
+    {
+      "afirmacion": "La que el servidor no acepta queda en Operaciones por revisar con quién la hizo",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PayLaterQueue.kt",
+      "linea": 134
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Panel › Reportes › Cuentas por cobrar",
+      "archivo": "avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx",
+      "linea": 916
+    },
+    {
+      "ruta": "Panel › Clientes › Con Saldo Pendiente",
+      "archivo": "avoqado-web-dashboard/src/locales/es/customers.json",
+      "linea": 13
+    },
+    {
+      "ruta": "En Cuentas sólo se busca por folio",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 1088
+    },
+    {
+      "ruta": "No aparece en Más: escondida en Personalizar menú",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 217
+    },
+    {
+      "ruta": "Con un cobro parcial no se difiere",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 782
+    },
+    {
+      "ruta": "Personalizar menú sólo se aplica con Guardar",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomizeMenuSheet.kt",
+      "linea": 103
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
+    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
+    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
+    "fecha": "2026-12-30",
+    "fotos": [
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/1-atajos.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/2-cliente-elegido.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/3-enviada.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/4-abiertas.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/5-su-cuenta.png",
+      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/pagar-despues/6-cobrada.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Pasos 1 a 6 vistos y cobrada en efectivo; también el aviso de los paquetes. No se vio el pago de sólo una parte. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md. «Sin internet» y lo de la 2.25.88 se vieron el 2026-12-30 en ESCRITORIO del Alien con fdb98f5e7 (ZIP sha256 41990c25768234c95761de4c66efdbfb6ae3567c817ca75787be6c70192ce36a), con el SERVIDOR sin alcanzar: guardada, sube sola a nombre de quien la dejó aunque entre otra persona, y la rechazada en Operaciones por revisar. Reporte: docs/audit/2026-12-30-pagar-despues-sesion-de-quien-lo-hizo/full-testing/report.md."
+  },
+  "codex": {
+    "lote": 28,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

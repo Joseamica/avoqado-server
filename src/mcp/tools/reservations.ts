@@ -87,7 +87,8 @@ import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/sta
 import { getProductStaff, replaceProductStaff, profesionistasActivos } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
 import AppError, { NotFoundError } from '@/errors/AppError'
-import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
+import { cambiarLugarEnLaClase } from '@/services/reservation/cambiarLugar.service'
+import { huellaDelCambio, horaDeLaHuella, lugaresDelMapa } from '@/services/reservation/classBooking.service'
 
 export const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
 
@@ -975,6 +976,95 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // hz:02940462:D1: otro lugar en la MISMA clase (como «Cambiar lugar» del panel). Un paso: no avisa a nadie, no mueve dinero y se deshace igual.
+  server.tool(
+    'change_reservation_seat',
+    'Move a CLASS reservation to other seat(s) of the SAME class when the class has a seat map (a machine broke, or the customer asks for another one). Same reservation: code, payment and pack credits do not change, and the customer is NOT notified. Identify it by confirmationCode and pass seats as the names shown on the map (e.g. ["9"]), one per person, plus version. Call it first without version: NOTHING changes and you get currentSeats, freeSeats and version. If the reservation changed since that version, NOTHING changes and you get RESERVATION_CHANGED: tell the operator before trying again. If a seat is taken or no longer on the map, NOTHING changes and you get the free ones in freeSeats. To move it to another class use change_reservation_class. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS).',
+    {
+      venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
+      confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
+      seats: z.array(z.string().trim().min(1).max(64)).min(1).max(100).describe('New seat names as shown on the map, one per person'),
+      version: z
+        .string()
+        .max(64)
+        .optional()
+        .describe('The version this tool gave you when it read the reservation. Omit it to read it first'),
+    },
+    async ({ venueId, confirmationCode, seats, version }) => {
+      const where = guard.venueFilter(venueId)
+      guard.requirePermission('reservations:update', venueId)
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: {
+          id: true,
+          venueId: true,
+          classSessionId: true,
+          spotIds: true,
+          updatedAt: true,
+          product: { select: { layoutConfig: true } },
+        },
+      })
+      if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
+      if (!reservation.classSessionId) return text({ ok: false, error: 'Esta es una cita, no una clase: no tiene lugar en un mapa.' })
+      const mapa = [...lugaresDelMapa(reservation.product?.layoutConfig)]
+      const nombres = (ids: string[]) => ids.map(id => mapa.find(([suyo]) => suyo === id)?.[1] ?? id)
+      const libres = async () => {
+        const otras = await prisma.reservation.findMany({
+          where: { classSessionId: reservation.classSessionId, status: { in: OCCUPYING_STATUSES } },
+          select: { spotIds: true },
+          take: 500,
+        })
+        const ocupados = new Set(otras.flatMap(r => r.spotIds))
+        return mapa.filter(([id]) => !ocupados.has(id)).map(([, nombre]) => nombre)
+      }
+      if (mapa.length === 0) return text({ ok: false, code: 'CLASS_WITHOUT_MAP', error: 'Esa clase no tiene mapa de lugares.' })
+      // Dos lugares con el mismo nombre no se adivinan.
+      const elegidos = seats.map(nombre => mapa.filter(([, suyo]) => suyo.toLowerCase() === nombre.toLowerCase()))
+      const mal = seats.filter((_, i) => elegidos[i].length !== 1)
+      if (mal.length > 0) {
+        return text({
+          ok: false,
+          code: 'SEAT_NOT_FOUND',
+          error: `No hay un solo lugar con ese nombre en el mapa: ${mal.join(', ')}.`,
+          freeSeats: await libres(),
+        })
+      }
+      const spotIds = elegidos.map(([[id]]) => id)
+      // El asistente repite la llamada si se le pierde la respuesta: sin la versión que leyó, desharía lo que otra persona corrigió después,
+      // aunque la haya regresado al lugar de antes (Codex r1 #2, r2 #1). Si ya está en los lugares pedidos, el servicio contesta «listo».
+      const deAhora = reservation.updatedAt.toISOString()
+      if ([...reservation.spotIds].sort().join('|') !== [...spotIds].sort().join('|') && version !== deAhora) {
+        return text({
+          ok: false,
+          code: version ? 'RESERVATION_CHANGED' : 'VERSION_REQUIRED',
+          error: version
+            ? 'La reserva cambió desde que la leíste. No se cambió nada: revisa el lugar de ahora.'
+            : 'No se cambió nada: vuelve a llamar con version.',
+          currentSeats: nombres(reservation.spotIds),
+          version: deAhora,
+          freeSeats: await libres(),
+        })
+      }
+      try {
+        const hecho = await cambiarLugarEnLaClase({
+          venueId: reservation.venueId,
+          reservationId: reservation.id,
+          spotIds,
+          previousSpotIds: reservation.spotIds,
+          staffId: scope.staffId,
+          procedencia: await mcpProvenance(scope),
+        })
+        return text({ ok: true, confirmationCode, previousSeats: nombres(hecho.previousSpotIds), seats: nombres(hecho.spotIds) })
+      } catch (err) {
+        const deSiempre = reservationToolError(err)
+        return text((err as { code?: string }).code === 'SPOTS_TAKEN' ? { ...deSiempre, freeSeats: await libres() } : deSiempre)
+      }
+    },
+  )
+
   server.tool(
     'cancel_reservation',
     'Cancel a reservation in a venue you can access. Identify it by confirmationCode (e.g. RES-PK6JHD); optionally pass a reason. If the customer already paid a deposit online, the preview says in plain words what happens to that money. When a person has to decide it, it answers needsDepositAnswer with the options that apply and cancels NOTHING: ask the operator which one is true, never guess it, and call again with deposit. If the booking was already cancelled and nobody has decided that money yet, it asks the same and deposit only decides the money: nothing is cancelled again. This WRITES — it cancels the booking (the service handles status transition + notifications); requires reservations:cancel.',
@@ -1567,7 +1657,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_reservation',
-    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
+    'Edit the editable details of a PENDING or CONFIRMED reservation in a venue you can access, by confirmation code: party size, guest contact (name/phone/email), the assigned professional, special requests, and internal notes. Capacity is re-checked when party size changes. To change the TIME use reschedule_reservation; to cancel use cancel_reservation. This WRITES — requires reservations:update. Pass venueId + confirmationCode + only the fields you want to change.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('The reservation confirmation code'),
@@ -1577,14 +1667,28 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       guestEmail: z.string().optional().describe('Guest email'),
       specialRequests: z.string().optional().describe('Special requests / notes for staff'),
       internalNotes: z.string().optional().describe('Internal notes'),
+      staffId: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          'Exact staff id (as returned by list_staff) of the professional who will attend it; rejected if busy at that time. Not for class reservations',
+        ),
     },
-    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes }) => {
+    async ({ venueId, confirmationCode, partySize, guestName, guestPhone, guestEmail, specialRequests, internalNotes, staffId }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const reservation = await prisma.reservation.findFirst({ where: { ...where, confirmationCode }, select: { id: true, venueId: true } })
+      const reservation = await prisma.reservation.findFirst({
+        where: { ...where, confirmationCode },
+        select: { id: true, venueId: true, classSessionId: true },
+      })
       if (!reservation) return text({ ok: false, error: `No encontré una reserva con código "${confirmationCode}" en este local.` })
+      if (staffId !== undefined && reservation.classSessionId) {
+        return text({ ok: false, error: 'Esa reserva es de una clase: la atiende quien da la clase. Cambia a la persona en la clase.' })
+      }
 
       const data: UpdateReservationInput = {}
       if (partySize !== undefined) data.partySize = partySize
@@ -1593,6 +1697,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (guestEmail !== undefined) data.guestEmail = guestEmail
       if (specialRequests !== undefined) data.specialRequests = specialRequests
       if (internalNotes !== undefined) data.internalNotes = internalNotes
+      if (staffId !== undefined) data.assignedStaffId = staffId
       if (Object.keys(data).length === 0) return text({ ok: false, error: 'No pasaste ningún campo para actualizar.' })
 
       try {
@@ -1980,7 +2085,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'service_staff',
-    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. Requires menu:read and the RESERVATIONS feature.',
+    'Read the explicit professionals assigned to an appointment service. In staff-aware mode an empty mapping means nobody is eligible; in legacy mode it retains the historical all-staff behavior. requiresStaff:false means the service is off or archived, so an appointment already booked with it can go to anyone. Requires menu:read and the RESERVATIONS feature.',
     {
       venueId: z.string().describe('Venue that owns the service (must be in your scope)'),
       productId: z.string().min(1).describe('Appointment Product.id'),
@@ -2008,7 +2113,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       productId: z.string().min(1).describe('Appointment Product.id'),
       staffVenueIds: z
         .array(z.string().min(1))
-        .max(100)
+        .max(500)
         .describe('Complete replacement list of active membership ids (staffVenueId from list_staff)'),
       confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
     },

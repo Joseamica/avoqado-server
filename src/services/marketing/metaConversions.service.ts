@@ -153,6 +153,10 @@ type Vuelta = { desde: Date; now: Date; registro: Prisma.Sql; /** `now` más lo 
 
 const hace = (now: Date, ms: number) => new Date(now.getTime() - ms)
 
+/** Sin negocio demo de prospectos ni una sucursal más vieja que la organización (movida de otra: trae pagos de antes). */
+export const SIN_DEMO_NI_SUCURSAL_MOVIDA = Prisma.sql`NOT EXISTS (SELECT 1 FROM "Venue" vd WHERE vd."organizationId" = o."id"
+  AND (vd."status" = 'LIVE_DEMO' OR vd."createdAt" < o."createdAt" - interval '1 minute'))`
+
 /**
  * Un registro del alta (la regla de las altas del SUPERADMIN, `registroContableSql`, también con quien eligió la demo: alta propia
  * nacida junto con su progreso, ni la del equipo, ni oculta en el CRM, ni prueba interna) que llegó por Meta (`fbclid`, o
@@ -166,8 +170,7 @@ function candidata(event: MetaEvent, v: Vuelta): Prisma.Sql {
     AND (NULLIF(op."acquisitionUtm"->>'fbclid', '') IS NOT NULL
       OR lower(COALESCE(op."acquisitionUtm"->>'utm_source', '')) ~ '^(meta|fb|ig|facebook|instagram)([^a-z0-9]|$)')
     AND o."createdAt" >= ${utcTs(v.desde)} AND o."createdAt" >= ${utcTs(hace(v.now, MAX_AGE_MS))}
-    AND NOT EXISTS (SELECT 1 FROM "Venue" vd WHERE vd."organizationId" = o."id"
-      AND (vd."status" = 'LIVE_DEMO' OR vd."createdAt" < o."createdAt" - interval '1 minute'))
+    AND ${SIN_DEMO_NI_SUCURSAL_MOVIDA}
     AND NOT EXISTS (SELECT 1 FROM "MetaConversion" mc WHERE mc."organizationId" = o."id" AND mc."event" = ${event}
       AND (mc."sentAt" IS NOT NULL OR mc."attempts" >= ${MAX_ATTEMPTS}))`
 }
@@ -237,46 +240,63 @@ const SUCURSALES_DEL_AVISO = Prisma.sql`CROSS JOIN LATERAL (
   JOIN "Venue" v ON v."id" = r.vid`
 
 /**
- * Primer pago a Avoqado: se parte de los pagos de los últimos 7 días (pocos, y lo único que Meta acepta), se queda el más viejo
- * de cada organización candidata y se comprueba que antes no haya otro desde que nació. Así no se recorre la historia de cada
- * alta en cada vuelta.
+ * Primer pago a Avoqado: se parte de los pagos desde `desde` (pocos), se queda el más viejo de cada organización que pasa
+ * `filtro` y se comprueba que antes no haya otro desde que nació. Así no se recorre la historia de cada alta en cada vuelta.
+ * La usan este aviso y el archivo de Google Ads (`googleAdsFeed.service.ts`): «primer pago» tiene una sola definición.
+ * `filtro`, `join` y `orden` ven `o` (Organization), `op` (OnboardingProgress) y `f` (el pago).
  * ponytail: ese «antes no hubo otro» lee los avisos de factura pagada de TODOS los negocios desde que nació la candidata (índice
- * por fecha, ≤ 90 días), una vez por candidata que pagó esta semana. Con decenas de miles de facturas al mes, guardar en la
+ * por fecha, ≤ 180 días), una vez por candidata que pagó en la ventana. Con decenas de miles de facturas al mes, guardar en la
  * marca el primer pago ya visto o indexar el cliente del aviso.
  */
-async function primerosPagos(v: Vuelta): Promise<Hito[]> {
-  const ventana = hace(v.now, WINDOW_MS)
-  const rows = await prisma.$queryRaw<{ organizationId: string; eventTime: Date; cents: bigint; currency: string | null }[]>`
+export async function primerPagoPorOrganizacion(q: {
+  desde: Date
+  filtro: Prisma.Sql
+  join?: Prisma.Sql
+  orden: Prisma.Sql
+  limite: number
+}) {
+  return prisma.$queryRaw<{ organizationId: string; eventTime: Date; cents: bigint; currency: string | null; utm: Prisma.JsonValue }[]>`
     WITH pagos AS (
       SELECT v."organizationId" AS org, we."createdAt" AS at, (${OBJ}->>'amount_paid')::bigint AS cents,
         upper(${OBJ}->>'currency') AS currency
       FROM "WebhookEvent" we
       ${SUCURSALES_DEL_AVISO}
-      WHERE ${STRIPE_PAGADA} AND we."createdAt" >= ${utcTs(ventana)}
+      WHERE ${STRIPE_PAGADA} AND we."createdAt" >= ${utcTs(q.desde)}
       UNION ALL
       SELECT COALESCE(c."organizationId", cv."organizationId"), occ."paidAt", occ."totalCents"::bigint, 'MXN'
       FROM "PlatformChargeOccurrence" occ
       JOIN "PlatformCharge" c ON c."id" = occ."chargeId"
       LEFT JOIN "Venue" cv ON cv."id" = c."venueId"
-      WHERE occ."status" = 'PAID' AND occ."totalCents" > 0 AND occ."paidAt" >= ${utcTs(ventana)}
+      WHERE occ."status" = 'PAID' AND occ."totalCents" > 0 AND occ."paidAt" >= ${utcTs(q.desde)}
     ),
     primero AS (
       SELECT DISTINCT ON (org) org, at, cents, currency FROM pagos WHERE org IS NOT NULL ORDER BY org, at ASC
     )
-    SELECT o."id" AS "organizationId", f.at AS "eventTime", f.cents, f.currency
+    SELECT o."id" AS "organizationId", f.at AS "eventTime", f.cents, f.currency, op."acquisitionUtm" AS utm
     FROM primero f
     JOIN "Organization" o ON o."id" = f.org
     JOIN "OnboardingProgress" op ON op."organizationId" = o."id"
-    LEFT JOIN "MetaConversion" m ON m."organizationId" = o."id" AND m."event" = 'Subscribe'
-    WHERE ${candidata('Subscribe', v)}
+    ${q.join ?? Prisma.empty}
+    WHERE ${q.filtro}
       AND NOT EXISTS (SELECT 1 FROM "WebhookEvent" we ${SUCURSALES_DEL_AVISO}
         WHERE ${STRIPE_PAGADA} AND we."createdAt" >= o."createdAt" AND we."createdAt" < f.at AND v."organizationId" = o."id")
       AND NOT EXISTS (SELECT 1 FROM "PlatformChargeOccurrence" occ JOIN "PlatformCharge" c ON c."id" = occ."chargeId"
         LEFT JOIN "Venue" cv ON cv."id" = c."venueId"
         WHERE occ."status" = 'PAID' AND occ."totalCents" > 0 AND occ."paidAt" < f.at
           AND COALESCE(c."organizationId", cv."organizationId") = o."id")
-    ORDER BY COALESCE(m."attempts", 0), f.at, o."id"
-    LIMIT ${BATCH}`
+    ORDER BY ${q.orden}
+    LIMIT ${q.limite}`
+}
+
+/** El `Subscribe` de Meta: el primer pago de los últimos 7 días (lo único que Meta acepta). */
+async function primerosPagos(v: Vuelta): Promise<Hito[]> {
+  const rows = await primerPagoPorOrganizacion({
+    desde: hace(v.now, WINDOW_MS),
+    filtro: candidata('Subscribe', v),
+    join: Prisma.sql`LEFT JOIN "MetaConversion" m ON m."organizationId" = o."id" AND m."event" = 'Subscribe'`,
+    orden: Prisma.sql`COALESCE(m."attempts", 0), f.at, o."id"`,
+    limite: BATCH,
+  })
   return rows.map(r => ({
     organizationId: r.organizationId,
     eventTime: r.eventTime,
