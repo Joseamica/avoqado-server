@@ -16544,7 +16544,7 @@
       },
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       },
       {
         "pagina": "dashboard/equipo/corregir-descanso",
@@ -17010,7 +17010,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/access/repartoDePlanes.ts": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       },
       {
         "pagina": "dashboard/inventario/aviso-de-existencias-bajas",
@@ -17192,7 +17192,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/commission/commission-calculation.service.ts": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/coupon.dashboard.service.ts": [
@@ -19514,7 +19514,7 @@
     "avoqado-web-dashboard:src/locales/es/commissions.json": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/common.json": [
@@ -20174,7 +20174,7 @@
     "avoqado-web-dashboard:src/locales/es/rh.json": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -20896,37 +20896,37 @@
     "avoqado-web-dashboard:src/pages/Commissions/CommissionsPage.tsx": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/components/CommissionOverrideList.tsx": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/components/setup-panel/CommissionSetupPanel.tsx": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/components/setup-panel/cards/CategoriesCard.tsx": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/components/setup-panel/cards/RateCard.tsx": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/components/setup-panel/useSetupReducer.ts": [
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
@@ -22854,7 +22854,7 @@
       },
       {
         "pagina": "dashboard/equipo/comision-por-servicio",
-        "sourceRef": "cf61117c8ea306e97a8aee5e48dce87e42fb5a6c"
+        "sourceRef": "aec1b8e614483efb2a12db24805f9c6aae1c2f3d"
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
