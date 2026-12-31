@@ -47,6 +47,8 @@ export async function detectMissingSettlements(): Promise<{
             },
             actualSettlementDate: null,
             status: SettlementStatus.PENDING,
+            // Una devolución se descuenta de un depósito: no es un depósito que falte (hz:52f90cc6:D12)
+            type: { not: 'REFUND' },
             // Don't create duplicate incidents
             incidents: {
               none: {

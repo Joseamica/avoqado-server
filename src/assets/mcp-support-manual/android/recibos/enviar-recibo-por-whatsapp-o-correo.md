@@ -7,7 +7,7 @@ task: enviar-recibo-por-whatsapp-o-correo
 requiredPermissions:
   - payments:read
 sourceRepo: avoqado-android
-sourceRef: 03ba45a3463274a471a2ac0b4e0110635053d3d9
+sourceRef: 5c1b99b4682dcbfb336f676b5af6cfc92d5434c8
 keywords:
   - mandar el recibo por whatsapp
   - enviar ticket por whats
@@ -17,6 +17,7 @@ keywords:
   - el cliente quiere su ticket por whatsapp
   - enviar recibo
   - no me sale enviar por whatsapp
+  - cobre sin internet y no puedo mandar el ticket
   - reenviar el recibo
   - mandar recibo de una venta anterior
   - no le llego el recibo
@@ -38,7 +39,7 @@ Sí, por WhatsApp o por correo, al terminar el cobro o después. Hace falta inte
 
 ## Problemas frecuentes
 
-- *Enviar por WhatsApp* sale en gris: falta internet o el cobro todavía no termina de registrarse. El cobro sí se hizo: no lo repitas; espera un momento.
+- *Enviar por WhatsApp* sale en gris: falta internet o el cobro todavía no termina de registrarse («Al sincronizar»). El cobro sí se hizo: no lo repitas. Se prende solo al decir «Venta sincronizada»; si sigue en gris, mándalo como en el paso 4.
 - No salen los botones de enviar al cobrar: ese aparato tiene apagado *Ofrecer ticket* en el panel. Mándalo como en el paso 4.
 - La cuenta se pagó en partes: dice *Enviar último pago por WhatsApp* y manda sólo ese pago. Los otros pagos se mandan como en el paso 4.
 - «Sin conexión a internet» o «Tiempo de espera agotado»: revisa la conexión y vuelve a intentarlo.

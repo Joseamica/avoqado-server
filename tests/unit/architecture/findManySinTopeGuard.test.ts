@@ -435,7 +435,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/reviewSync.service.ts': 1,
   'src/services/serialized-inventory/custody.service.ts': 2,
   'src/services/serialized-inventory/serializedInventory.service.ts': 8,
-  'src/services/serialized-inventory/simRegistration.service.ts': 5,
+  'src/services/serialized-inventory/simRegistration.service.ts': 4,
   'src/services/shared/loyaltyOnPaidOrder.ts': 1,
   // B2: renglones y filas de UNA orden, bajo su candado; B2c F2: los renglones de UNA orden VIEJA que `conservarDescuentoHistorico`
   // normaliza (sólo con resto de cabecera > 0). Cortarlos con `take` dejaría un descuento de renglón sin su espejo.

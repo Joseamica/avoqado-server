@@ -3906,7 +3906,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -4126,7 +4126,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -5506,7 +5506,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/no-imprime-el-ticket",
@@ -5610,7 +5610,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/no-imprime-el-ticket",
@@ -5758,7 +5758,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -5814,7 +5814,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -10008,7 +10008,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10036,7 +10036,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -10208,7 +10208,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10232,7 +10232,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -10858,7 +10858,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -11142,7 +11142,7 @@
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -12744,11 +12744,11 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/customerDisplay.json": [
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/customers.json": [
