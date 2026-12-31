@@ -1597,6 +1597,16 @@
         "sourceRef": "7439ca8460f0b659f28fe074c753f55b96c72d58"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/NotaDeLaCuenta.kt": [
+      {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/util/DiaDeNegocio.kt": [
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -6979,8 +6989,16 @@
         "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "windows/impresoras/la-comanda-no-sale",
         "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/EntregaPorWifi.kt": [
@@ -9067,6 +9085,10 @@
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6"
       },
@@ -9093,6 +9115,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -9405,6 +9431,10 @@
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -9481,6 +9511,10 @@
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -9551,6 +9585,10 @@
         "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -9603,6 +9641,10 @@
         "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
       },
       {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -9653,6 +9695,10 @@
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -9691,6 +9737,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -10721,6 +10771,10 @@
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
       },
       {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036"
       },
@@ -10995,6 +11049,10 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -11533,6 +11591,16 @@
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "7439ca8460f0b659f28fe074c753f55b96c72d58"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/kdsCapacidades.ts": [
+      {
+        "pagina": "android/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
+      },
+      {
+        "pagina": "windows/mesas/notas-y-alergias-de-la-mesa",
+        "sourceRef": "762bc1de8ebc26c09a4c1c7a1fa4cb5dae2e0ef5"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/kioskCoachClock.service.ts": [

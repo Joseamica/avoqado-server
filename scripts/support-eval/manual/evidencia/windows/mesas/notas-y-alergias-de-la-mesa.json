@@ -81,14 +81,14 @@
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4272
+      "linea": 4273
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4271
+      "linea": 4272
     }
   ],
   "sinInternet": [
