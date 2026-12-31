@@ -1,5 +1,5 @@
 import logger from '@/config/logger'
-import { Prisma } from '@prisma/client'
+import { OrderSource, Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { getOrderSourcesBreakdown } from '@/jobs/nightly-sales-summary.job'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
@@ -107,8 +107,24 @@ describe('D46 — «Origen del pedido» resta los reembolsos de cada canal', () 
     expect(rows).toEqual([
       { source: 'Punto de venta', orders: 2, netSales: 290, avgOrder: 145 },
       { source: 'Avoqado QR', orders: 1, netSales: 50, avgOrder: 50 },
-      { source: 'WEB', orders: 0, netSales: -30, avgOrder: 0 },
+      { source: 'Web', orders: 0, netSales: -30, avgOrder: 0 },
     ])
+  })
+})
+
+describe('hz:0a8a6dbd:D5 — «Origen del pedido» se lee en llano', () => {
+  it('ninguna fuente sale con su clave del sistema', async () => {
+    prismaMock.$queryRaw
+      .mockResolvedValueOnce(Object.values(OrderSource).map(source => ({ source, orders: 1, net_sales: 100 })))
+      .mockResolvedValueOnce(NO_REFUNDS)
+      .mockResolvedValueOnce([])
+    const filas = await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+
+    const nombres = filas.map(f => f.source)
+    expect(nombres).toHaveLength(Object.values(OrderSource).length)
+    expect(nombres).toEqual(expect.arrayContaining(['Uber Eats', 'Rappi', 'DiDi Food', 'Ligas de pago', 'Avoqado Android', 'Web']))
+    // Una clave va entera en mayúsculas; un nombre («Web», «Avoqado QR») no.
+    expect(nombres.filter(n => n === n.toUpperCase())).toEqual([])
   })
 })
 
