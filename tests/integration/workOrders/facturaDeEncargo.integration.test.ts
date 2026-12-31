@@ -35,12 +35,14 @@ import { PaidOrderReconcilerJob } from '@/jobs/paid-order-reconciler.job'
 import type { McpScope } from '@/mcp/scope'
 import { registerCfdiTools } from '@/mcp/tools/cfdi'
 import { registerLateStampTools } from '@/mcp/tools/lateStamp'
+import { fetchOrdersForExport } from '@/services/dashboard/order.dashboard.service'
+import { ORDENES_COLUMNAS } from '@/services/exports/exportadores/ordenes.exportador'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor, listarExcluidasDeLaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { criterioPagadaPeroAbiertaSql, findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
-import { reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
+import { ensureDigitalReceiptResponse, reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
 import { abrirCuentaEnTx } from '@/services/workOrders/cuenta'
@@ -360,6 +362,36 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect(await quienFactura({ ...o, venueId: otro.venueId })).toMatchObject({ http: 404 })
     })
 
+    it('si la terminal repite un abono, su respuesta no promete factura; al quedar pagado, sí', async () => {
+      const n = await negocio()
+      const abonos = [{ importe: 300, cuando: a('05-10') }]
+      const repetido = async (o: Order) => {
+        const abono = await prisma.payment.findFirstOrThrow({ where: { orderId: o.id }, orderBy: { createdAt: 'asc' } })
+        return (await ensureDigitalReceiptResponse(abono, { accessKey: await recibo(o) }))!.autofacturaAvailable
+      }
+      expect(await repetido(await encargo(n, { total: 1000, abonos }))).toBe(false)
+      const ultimo = { importe: 700, cuando: a('05-15') }
+      expect(await repetido(await encargo(n, { total: 1000, abonos: [...abonos, ultimo], pagadaEn: a('05-15') }))).toBe(true)
+    })
+
+    it('el Excel de ventas dice cuál ya facturó el contador: vacía, la volvería a facturar', async () => {
+      const n = await negocio()
+      const pagada = async () => {
+        const o = await encargo(n, { total: 1000, abonos: [{ importe: 1000, cuando: a('05-10') }], pagadaEn: a('05-10') })
+        return o.id
+      }
+      const [porFueraId, sinFactura] = [await pagada(), await pagada()]
+      const normal = await venta(n, a('05-12'), [[116, a('05-12')]])
+      await porFuera(porFueraId)
+      const columna = ORDENES_COLUMNAS.find(c => c.id === 'factura')!
+      const filas = await fetchOrdersForExport(n.venueId, {}, 10)
+      expect(Object.fromEntries(filas.map(f => [f.id, columna.value({ ...f, zona: 'America/Mexico_City' } as never)]))).toEqual({
+        [porFueraId]: POR_FUERA,
+        [sinFactura]: '',
+        [normal.id]: '',
+      })
+    })
+
     it('pagado completo se factura: el panel y el recibo, por todo lo que costó', async () => {
       const abonos = [
         { importe: 300, cuando: a('04-10') },
@@ -620,6 +652,7 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
         formaPago: '04',
         metodoPago: 'PUE',
         serie: undefined,
+        ticket: o.orderNumber.slice(-6),
       })
       expect([typeof idempotencyKey, externalId]).toEqual(['string', idempotencyKey])
       const comun = {
@@ -657,6 +690,25 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect(await emitir(n, MAYO)).toEqual({ [o.id]: 1000 })
       expect(await fuera(n, MAYO)).toEqual(NADIE)
       expect(aMedias.paymentStatus).toBe('PARTIAL')
+    })
+
+    it.each([
+      ['prendido, entra una vez, en el mes de su venta', true],
+      ['apagado, se lista fuera, en el mes de su venta', false],
+    ])('abonado en una terminal que nadie agregó, con el interruptor del negocio %s', async (_como, globalDelNegocio) => {
+      const n = await negocio()
+      await prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { globalDelNegocio } })
+      await prisma.merchantFiscalConfig.deleteMany({ where: { venueId: n.venueId, merchantAccountId: n.ajeno } })
+      const abonos = [
+        { importe: 300, cuando: a('04-10'), terminal: n.ajeno },
+        { importe: 700, cuando: a('05-15') },
+      ]
+      const { id } = await encargo(n, { total: 1000, abonos, pagadaEn: a('05-15') })
+      await encargo(n, { total: 1000, abonos: abonos.slice(0, 1) })
+      expect(await emitir(n, ABRIL)).toEqual({})
+      expect(await fuera(n, ABRIL)).toEqual(NADIE)
+      expect(await emitir(n, MAYO)).toEqual(globalDelNegocio ? { [id]: 1000 } : {})
+      expect((await fuera(n, MAYO)).ventas).toEqual(globalDelNegocio ? {} : { [id]: 'COMERCIO_FUERA' })
     })
 
     it.each([
