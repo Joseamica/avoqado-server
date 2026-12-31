@@ -11,7 +11,7 @@ import {
   previewRateCorrection,
   recomputePaymentEconomics,
   partirPorProtocolo,
-  cobradoEnLosOriginales,
+  reembolsosQueCompletan,
   PreviewArgs,
   tarifaQueQueda,
 } from './rateCorrectionPreview'
@@ -184,10 +184,10 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const { corregibles: payments, excluidos: excluidosPrevios } = await partirPorProtocolo(enAlcance)
 
     const paymentIds = payments.map(p => p.id)
-    const [existingCosts, existingVts, cobrado] = await Promise.all([
+    const [existingCosts, existingVts, completan] = await Promise.all([
       prisma.transactionCost.findMany({ where: { paymentId: { in: paymentIds } } }),
       prisma.venueTransaction.findMany({ where: { paymentId: { in: paymentIds } } }),
-      cobradoEnLosOriginales(args.venueId, payments),
+      reembolsosQueCompletan(args.venueId, payments),
     ])
     const costByPayment = new Map(existingCosts.map(c => [c.paymentId, c]))
     const vtByPayment = new Map(existingVts.map(v => [v.paymentId, v]))
@@ -202,7 +202,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const costCreates: Array<Record<string, unknown>> = []
 
     for (const p of payments) {
-      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider, cobrado)
+      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider, completan)
       const beforeFee = parseFloat(p.feeAmount.toString())
       estimatedImpact += after.feeAmount - beforeFee
 

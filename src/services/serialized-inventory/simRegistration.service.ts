@@ -283,10 +283,11 @@ export class SimRegistrationService {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
     const where: any = { organizationId, requiresOwnerApproval: true, status: 'AVAILABLE' }
     if (opts.search) where.serialNumber = { contains: opts.search.trim().toUpperCase() }
+    // Va ordenada sólo por id: «los que siguen» no depende de que el SIM del cursor siga pendiente (hz:f8cb3d68:D2).
+    if (opts.cursor) where.id = { gt: opts.cursor }
     const rows = await this.db.serializedItem.findMany({
       where,
       take: limit + 1,
-      ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
       orderBy: { id: 'asc' },
       include: {
         category: { select: { id: true, name: true } },
