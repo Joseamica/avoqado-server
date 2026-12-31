@@ -23,6 +23,8 @@ export interface MovementTypeDef {
   defaultCode: string
   side: MovementSide
   group: MovementGroup
+  /** Sólo la necesita quien registre ese gasto, y su póliza la pide por su nombre. Sin cuenta no cuenta como faltante en Preparación fiscal. */
+  opcional?: true
 }
 
 /** Los 28 movimientos (operativos + impuestos). El orden define el orden en la UI. */
@@ -126,6 +128,7 @@ export const MOVEMENT_TYPES: MovementTypeDef[] = [
     defaultCode: '216.12',
     side: 'CREDIT',
     group: 'IMPUESTOS',
+    opcional: true,
   },
   // Nómina (sueldos y salarios)
   { movementType: 'PAYROLL_SALARIES', label: 'Sueldos y salarios (nómina)', defaultCode: '601.01', side: 'DEBIT', group: 'NOMINA' },
