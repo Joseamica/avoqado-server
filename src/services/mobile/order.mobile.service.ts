@@ -131,6 +131,7 @@ import {
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
 import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
+import { tarjetaPorConfirmarParaGuardar } from '../moneyCases/ventaCobradaDosVeces'
 import { cargosDeAppVigentes, NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
@@ -7133,6 +7134,8 @@ export interface CashPaymentInput {
   terminalSerialNumber?: string | null
   /** D1: la copia de los renglones que imprimió el cobro (sin validar; ver `copiaQueCuadra`). */
   lineasDelTicket?: unknown
+  /** hz:15ec4b14:D11: la tarjeta de esta misma venta que la caja no supo si pasó (sin validar; `tarjetaPorConfirmarParaGuardar`). */
+  tarjetaPorConfirmar?: unknown
   /**
    * D5 · bloque P: lo que la tablet creía que debía la cuenta ANTES de este cobro sin red (`expectedBalanceBeforeCents` del
    * `PAY_CASH`, ya validado por el reducer) y el aparato del lote. Sólo deja rastro (`COBRO_SIN_RED_CON_DIFERENCIA`) si el saldo
@@ -7527,6 +7530,8 @@ export interface AbonoEnTxEntrada {
   createdAt?: Date
   /** D1: la copia de los renglones que imprimió el cobro, sin validar. Se guarda en `processorData` sólo si cuadra con lo aplicado. */
   lineasDelTicket?: unknown
+  /** hz:15ec4b14:D11: ver `CashPaymentInput.tarjetaPorConfirmar`. */
+  tarjetaPorConfirmar?: unknown
   /** El cambio espera al último abono: la tolerancia de un centavo no puede cerrar antes. */
   cierreDiferido?: boolean
   /** Lo SOLICITADO, en centavos enteros (la frontera de `payCashOrder`). */
@@ -8180,6 +8185,10 @@ export async function registrarAbonoEnTx(
   // hz:a029cb6b:D28: el único cobro de la venta y al centavo: el comprobante enseña sus productos y descuentos, no «Pago parcial».
   const cobraLaCuentaCompleta = saldaAqui && previousPayments.length === 0 && balance.total.eq(balance.paidAmount)
   const guardarCopia = copiaDelTicket && !(cobraLaCuentaCompleta && copiaSinProductos(copiaDelTicket))
+  const datosDelCobro = {
+    ...(guardarCopia ? { lineasDelTicket: copiaDelTicket } : {}),
+    ...tarjetaPorConfirmarParaGuardar(entrada.tarjetaPorConfirmar),
+  }
 
   const horaDelAparatoDelCobro = entrada.createdAt
     ? null
@@ -8209,7 +8218,7 @@ export async function registrarAbonoEnTx(
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
       clientCreatedAt: horaDelAparatoDelCobro,
-      processorData: guardarCopia ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
+      processorData: Object.keys(datosDelCobro).length > 0 ? (datosDelCobro as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
       // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (que queda exacta).
@@ -8866,6 +8875,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalSerial: input.terminalSerialNumber ?? null,
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
+              tarjetaPorConfirmar: input.tarjetaPorConfirmar,
               expectedRemainingCents: input.expectedRemainingCents,
               reviewRating: input.reviewRating,
               trasCandadoDeOrden:

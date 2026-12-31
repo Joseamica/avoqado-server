@@ -3,6 +3,7 @@ import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import * as paymentTpvService from '../../services/tpv/payment.tpv.service'
 import { describeSaleStampForPayment } from '../../services/shared/loyaltyOnLateCustomer'
 import { customerAttributionActor, customerAttributionActorForRecordedPayment } from '../../middlewares/customerAttribution.middleware'
+import { revisarSiSeCobroDosVeces } from '../../services/moneyCases/ventaCobradaDosVeces'
 
 export async function getCashPaymentByKey(req: Request, res: Response, next: NextFunction): Promise<void> {
   res.set('Cache-Control', 'no-store')
@@ -37,6 +38,8 @@ export async function recordFastPayment(req: Request, res: Response, next: NextF
       paymentData.customerId ? await customerAttributionActorForRecordedPayment(req) : {},
       llegada,
     )
+    // hz:15ec4b14:D11: la caja no supo si la tarjeta de esta venta pasó y volvió a cobrarla. La caja no espera esta revisión.
+    if (paymentData.tarjetaPorConfirmar != null) revisarSiSeCobroDosVeces(result.id)
     res.status(201).json({
       success: true,
       data: result,

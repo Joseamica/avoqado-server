@@ -71,6 +71,7 @@ const FUENTES_EN_CERO = {
   clientesEliminadosConDinero: 0,
   pagadosSinLlegada: 0,
   doblesDevoluciones: 0,
+  ventasCobradasDosVeces: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
@@ -634,6 +635,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       clientesEliminadosConDinero: 0,
       pagadosSinLlegada: 0,
       doblesDevoluciones: 0,
+      ventasCobradasDosVeces: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
