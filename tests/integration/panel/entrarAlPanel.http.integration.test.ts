@@ -8,11 +8,9 @@ import { OrgRole, StaffRole } from '@prisma/client'
 import app from '@/app'
 import { generateAccessToken } from '@/jwt.service'
 import { generateAccessToken as firmarTerminal } from '@/security'
-import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/permisosSinPrender'
-import { PERMISOS_SIN_PRENDER } from '@/lib/permissions'
+import { PERMISO_ENTRAR_AL_PANEL } from '@/lib/panelDelNegocio'
 import { socketAuthenticationMiddleware } from '@/communication/sockets/middleware/authentication.middleware'
 import type { AuthenticatedSocket } from '@/communication/sockets/types'
-import { assignPermissionSet } from '@/services/dashboard/team.dashboard.service'
 import { DEFAULT_PERMISSIONS } from '@/lib/permissions'
 import { panelEnSucursales, primeraConPanel, puestoSinPanel } from '@/services/access/accesoAlPanel'
 import { resolveScope } from '@/mcp/scope'
@@ -21,7 +19,6 @@ import prisma from '@/utils/prismaClient'
 jest.setTimeout(300_000)
 
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-const antes = process.env.PANEL_SE_PUEDE_QUITAR
 let server: Server
 let orgId: string
 let centro: string
@@ -60,7 +57,6 @@ const pedir = (token: string, ruta: string, headers: Record<string, string> = {}
 const SIN_PANEL = (venueId: string | null) => ({ code: 'PANEL_SIN_ACCESO', venueId })
 
 beforeAll(async () => {
-  process.env.PANEL_SE_PUEDE_QUITAR = '1'
   server = app.listen(0, '127.0.0.1')
   await new Promise<void>(listo => server.once('listening', () => listo()))
   const org = await prisma.organization.create({ data: { name: RUN, email: `o-${RUN}@x.test`, phone: '5500000000', seatCapExempt: true } })
@@ -91,8 +87,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (antes === undefined) delete process.env.PANEL_SE_PUEDE_QUITAR
-  else process.env.PANEL_SE_PUEDE_QUITAR = antes
   await new Promise<void>(listo => server.close(() => listo()))
   if (!orgId) return
   const venues = { venueId: { in: [centro, norte] } }
@@ -174,9 +168,13 @@ describe('quién entra', () => {
     const t = delPanel('gerente', MANAGER)
     const abre = async () => (await pedir(t, `/me/access?venueId=${centro}`)).status
     expect(await abre()).toBe(200)
-    await guardarPuesto(centro, MANAGER, DEFAULT_PERMISSIONS[MANAGER])
+    await guardarPuesto(
+      centro,
+      MANAGER,
+      DEFAULT_PERMISSIONS[MANAGER].filter(p => p !== PERMISO_ENTRAR_AL_PANEL),
+    )
     expect(await abre()).toBe(403)
-    await guardarPuesto(centro, MANAGER, [...DEFAULT_PERMISSIONS[MANAGER], PERMISO_ENTRAR_AL_PANEL])
+    await guardarPuesto(centro, MANAGER, DEFAULT_PERMISSIONS[MANAGER])
     expect(await abre()).toBe(200)
     await prisma.venueRolePermission.delete({ where: { venueId_role: { venueId: centro, role: MANAGER } } })
   })
@@ -233,33 +231,12 @@ it('🔴 los avisos en vivo del panel siguen la misma decisión; los de la caja 
   }
 })
 
-it('un Conjunto que ya trae los permisos sin prender se puede asignar (regreso de versión)', async () => {
-  const conjunto = await prisma.permissionSet.create({
-    data: { venueId: centro, name: 'Con los dos', permissions: ['menu:read', ...PERMISOS_SIN_PRENDER], createdBy: personas.duena },
-  })
-  const ficha = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: personas.gerente, venueId: centro } })
-  await assignPermissionSet(centro, ficha.id, conjunto.id, OWNER, personas.duena)
-  expect((await prisma.staffVenue.findUniqueOrThrow({ where: { id: ficha.id } })).permissionSetId).toBe(conjunto.id)
-})
-
 it('el asistente conectado (MCP) sólo ve las sucursales a cuyo panel entra', async () => {
   // `sinPanel`: `list_my_venues` lo dice, para que «no tienes sucursales» no parezca una falla.
   expect(await resolveScope(personas.cajera, orgId)).toMatchObject({ allowedVenueIds: [], sinPanel: 1 })
   expect(await resolveScope(personas.dos, orgId)).toMatchObject({ allowedVenueIds: [norte], sinPanel: 1 })
   const duena = await resolveScope(personas.duena, orgId)
   expect([duena.allowedVenueIds.sort(), duena.sinPanel]).toEqual([[centro, norte].sort(), undefined])
-})
-
-it('apagado, nada cambia: ni una petición, ni el estado de sesión', async () => {
-  process.env.PANEL_SE_PUEDE_QUITAR = '0'
-  try {
-    const t = delPanel('cajera', CASHIER)
-    expect((await pedir(t, `/dashboard/venues/${centro}/orders`)).status).toBe(200)
-    const estado = await request(server).get('/api/v1/dashboard/auth/status').set('Cookie', `accessToken=${t}`)
-    expect(estado.body.user.venues[0]).not.toHaveProperty('panel')
-  } finally {
-    process.env.PANEL_SE_PUEDE_QUITAR = '1'
-  }
 })
 
 type Capa = {

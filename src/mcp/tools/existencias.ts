@@ -4,6 +4,7 @@ import { es } from 'date-fns/locale'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
+import type { DiceCosto } from '../costosOcultos'
 import { saleAparte } from '../loQueSeVio'
 
 /** Unidades que se dicen con abreviatura (invariable). */
@@ -76,14 +77,14 @@ export const deCuantoACuanto = (habia: number, quedan: number, ya: boolean) =>
 /** Lo que vale lo que se mueve, lo que cubre de lo que salió sin existencia y cuándo caduca. */
 export const detalles = (
   { costo, cubre = 0, caduca }: { costo: number; cubre?: number; caduca?: Date | null },
-  { unidad, zona, ya }: { unidad: string; zona: string; ya: boolean },
+  { unidad, zona, ya, dice }: { unidad: string; zona: string; ya: boolean; dice: DiceCosto },
 ): string[] => [
   ...(cubre > 0
     ? [
         `${di(cubre, unidad)} ${ya ? verbo(cubre, 'cubrió', 'cubrieron') : verbo(cubre, 'cubre', 'cubren')} lo que ya había salido sin existencia.`,
       ]
     : []),
-  ...(ya ? [] : [`Su costo es de ${formatoPesos(costo)}.`, ...(caduca ? [`Su caducidad es el ${dia(caduca, zona)}.`] : [])]),
+  ...(ya ? [] : [`Su costo es de ${dice(formatoPesos(costo))}.`, ...(caduca ? [`Su caducidad es el ${dia(caduca, zona)}.`] : [])]),
 ]
 
 /** El aviso de existencia baja: sale después de guardar. */

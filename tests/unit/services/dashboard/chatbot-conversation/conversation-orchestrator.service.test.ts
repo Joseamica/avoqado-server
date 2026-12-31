@@ -11,6 +11,11 @@ import { getUserAccess } from '@/services/access/access.service'
 jest.mock('@/services/access/access.service', () => ({
   getUserAccess: jest.fn(),
 }))
+// Quien no ve el contacto se prueba en contactoOculto.asistente.test.ts; aquí, el administrador de siempre.
+jest.mock('@/services/customers/contactoOculto', () => ({
+  ...jest.requireActual('@/services/customers/contactoOculto'),
+  personaVeElContacto: jest.fn().mockResolvedValue(true),
+}))
 
 describe('ConversationOrchestratorService', () => {
   const openai = {

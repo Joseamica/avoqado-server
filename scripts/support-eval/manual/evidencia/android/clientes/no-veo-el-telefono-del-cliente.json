@@ -1,0 +1,63 @@
+{
+  "pagina": "android/clientes/no-veo-el-telefono-del-cliente",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "e62985573b90b064a9a4dc46dc3df1b1b3f0d522",
+  "version": "2.25.88",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt",
+      "linea": 271,
+      "cita": "placeholder = { Text(\"Buscar\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 735,
+      "cita": "TEXTO_AL_CORREO_DEL_CLIENTE = \"Enviar al correo del cliente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
+      "linea": 736,
+      "cita": "TEXTO_AL_TELEFONO_DEL_CLIENTE = \"Enviar al teléfono del cliente\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/data/model/Customer.kt",
+      "linea": 17,
+      "cita": "const val TELEFONO_OCULTO = \"Teléfono oculto\""
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red sólo se busca por nombre",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 27
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: nombre repetido",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: el campo oculto al editar",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/EditCustomerView.kt",
+      "linea": 191
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -13,7 +13,11 @@ const VISTO = new Date('2026-12-15T20:00:21.123Z')
 const deRaul = { staff: { firstName: 'Raúl', lastName: 'Prueba' }, venue: { timezone: 'America/Mexico_City' } }
 
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (venueId: string) => ({ venueId: { in: [venueId] } }), requirePermission: jest.fn() }),
+  createGuard: () => ({
+    tienePermiso: () => true,
+    venueFilter: (venueId: string) => ({ venueId: { in: [venueId] } }),
+    requirePermission: jest.fn(),
+  }),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

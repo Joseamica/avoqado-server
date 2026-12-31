@@ -109,6 +109,7 @@ describe('observador de la sesión del POS sin aparato — de punta a punta', ()
   })
 
   it('token real del dashboard (como Orders.tsx → /mobile/.../tables) ⇒ no anota', async () => {
+    mockRol.mockResolvedValue({ role: StaffRole.ADMIN, source: 'staffVenue' }) // el de su token: una cajera ya no entra al panel
     await request(app()).get('/api/v1/mobile/venues/venue_A/ping').set('Authorization', `Bearer ${tokenDashboard()}`).expect(200)
     await terminar()
     expect(mockPosSinAparato).not.toHaveBeenCalled()

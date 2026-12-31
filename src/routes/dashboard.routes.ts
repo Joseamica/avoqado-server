@@ -18,6 +18,7 @@ import {
 import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
+import { altaSinCosto, edicionSinCosto, importarSinCosto } from '../middlewares/costoQueNoSeVe.middleware'
 import { checkPermission } from '../middlewares/checkPermission.middleware'
 import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
@@ -7402,6 +7403,7 @@ router.post(
   '/venues/:venueId/menu/import',
   authenticateTokenMiddleware,
   checkPermission('menu:import'),
+  importarSinCosto,
   validateRequest(ImportMenuSchema),
   menuController.importMenuHandler,
 )
@@ -8140,6 +8142,7 @@ router.post(
   '/venues/:venueId/products',
   authenticateTokenMiddleware,
   checkPermission('menu:create'),
+  altaSinCosto(),
   validateRequest(CreateProductSchema),
   productController.createProductHandler,
 )
@@ -8247,6 +8250,7 @@ router.put(
   '/venues/:venueId/products/:productId',
   authenticateTokenMiddleware,
   checkPermission('menu:update'),
+  edicionSinCosto(),
   validateRequest(UpdateProductSchema),
   productController.updateProductHandler,
 )
@@ -10624,6 +10628,12 @@ router.put(
  *         schema:
  *           type: string
  *         description: D12 (opcional). La `versionApariencia` que leyó el editor; si otra persona cambió la Apariencia, 409 EDITOR_DESACTUALIZADO.
+ *       - in: query
+ *         name: editorDePermisos
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: Con qué editor revierte el panel. Menor que el del SERVIDOR, o sin él ⇒ 409 PANEL_DESACTUALIZADO y no se escribe nada.
  *     responses:
  *       200:
  *         description: Reverted to default permissions
@@ -10634,6 +10644,7 @@ router.delete(
   '/venues/:venueId/role-permissions/:role',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   rolePermissionController.deleteRolePermissions,
 )
 

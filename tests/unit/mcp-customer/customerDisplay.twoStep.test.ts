@@ -25,7 +25,9 @@ const servicio = {
   reset: jest.fn(),
 }
 
-jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: jest.fn(), requirePermission: jest.fn() }) }))
+jest.mock('@/mcp/guard', () => ({
+  createGuard: () => ({ tienePermiso: () => true, venueFilter: jest.fn(), requirePermission: jest.fn() }),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/mcp/requireWriteScopeAlways', () => ({ requireWriteScopeAlways: jest.fn() }))
 jest.mock('@/services/customer-display/customerDisplayDesign.service', () => ({

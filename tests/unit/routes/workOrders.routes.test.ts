@@ -29,6 +29,10 @@ jest.mock('@/middlewares/permissionFlag.middleware', () => ({
 }))
 const mockLeer = jest.fn()
 const mockGuardar = jest.fn()
+jest.mock('@/middlewares/veElContacto', () => ({
+  ...jest.requireActual('@/middlewares/veElContacto'),
+  veElContacto: async () => true,
+}))
 jest.mock('@/services/workOrders/ajustes.service', () => ({
   leerAjustes: (...args: unknown[]) => mockLeer(...args),
   guardarAjustes: (...args: unknown[]) => mockGuardar(...args),

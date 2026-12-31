@@ -15,15 +15,7 @@ app.use(
     void res.status(req.path.endsWith('/nuevo') ? 201 : 200).json(req.path.includes('/customers') ? { data: [ana] } : { customer: ana }),
 )
 
-const antes = process.env.CONTACTO_SE_PUEDE_OCULTAR
-beforeEach(() => {
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
-  loVe.mockReset().mockResolvedValue(false)
-})
-afterAll(() => {
-  if (antes === undefined) delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-  else process.env.CONTACTO_SE_PUEDE_OCULTAR = antes
-})
+beforeEach(() => void loVe.mockReset().mockResolvedValue(false))
 const pedir = async (ruta: string) => JSON.stringify((await request(app).get(ruta)).body)
 
 it('sin la casilla, ni la venta ni la lista de clientes traen el contacto; con ella, sí', async () => {
@@ -54,18 +46,4 @@ it('un nombre parecido en la dirección no la exenta, tampoco si va en la búsqu
 
 it('conserva el código de la respuesta', async () => {
   expect((await request(app).get('/venues/v/orders/nuevo')).status).toBe(201)
-})
-
-it('apagado (etapa A), y siempre en producción, no cambia nada', async () => {
-  delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-  expect(await pedir('/venues/v/orders/o1')).toMatch(/5512345678/)
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
-  const entorno = process.env.NODE_ENV
-  process.env.NODE_ENV = 'production'
-  try {
-    expect(await pedir('/venues/v/orders/o1')).toMatch(/5512345678/)
-  } finally {
-    process.env.NODE_ENV = entorno
-  }
-  expect(loVe).not.toHaveBeenCalled()
 })

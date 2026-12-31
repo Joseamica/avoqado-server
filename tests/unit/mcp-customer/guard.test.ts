@@ -24,6 +24,11 @@ describe('guard', () => {
   it('venueFilter THROWS for an out-of-scope venue (the leak test)', () => {
     expect(() => createGuard(scope(['A', 'B'])).venueFilter('C')).toThrow(ScopeError)
   })
+  it('🔴 a quien le quitaron el panel de una sucursal, el rechazo le dice quién se lo activa (hz:e255fb63:D1)', () => {
+    const pedir = (s: McpScope) => () => createGuard(s).venueFilter('C')
+    expect(pedir({ ...scope(['A']), sinPanel: 1 })).toThrow('su administrador puede activarlo en Roles y permisos')
+    expect(pedir(scope(['A']))).not.toThrow('Roles y permisos')
+  })
   it('requirePermission throws when the venue lacks the permission', () => {
     expect(() => createGuard(scope(['A'])).requirePermission('payments:refund', 'A')).toThrow(ScopeError)
   })

@@ -1866,6 +1866,14 @@
       "paginas": ["android/clientes/editar-cliente"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/contacto-oculto",
+      "tipo": "accion",
+      "nombre": "«Teléfono oculto» y «Correo oculto»",
+      "origen": "app/src/main/java/com/avoqado/pos/customers/data/model/Customer.kt:17",
+      "quienLaVe": "Quien no tiene customers:view-contact (de fábrica WAITER, CASHIER y KITCHEN en negocios nuevos).",
+      "paginas": ["android/clientes/no-veo-el-telefono-del-cliente"]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/vender-paquete-a-cliente",
       "tipo": "accion",
       "nombre": "Vender paquete",

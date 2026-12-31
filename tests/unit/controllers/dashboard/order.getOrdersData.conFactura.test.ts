@@ -8,6 +8,8 @@ jest.mock('@/services/dashboard/order.dashboard.service', () => ({
 }))
 const mockPermiso = jest.fn()
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: (...a: unknown[]) => mockPermiso(...a) }))
+// Aquí sólo se mide el permiso de facturas; el del contacto del cliente tiene sus propias pruebas.
+jest.mock('@/middlewares/veElContacto', () => ({ veElContacto: async () => true }))
 const mockExento = jest.fn()
 const mockConFuncion = jest.fn()
 jest.mock('@/services/access/basePlan.service', () => ({

@@ -93,6 +93,12 @@ describe('Login Scenarios', () => {
     // La cuenta de fallos la lleva la base en una escritura (comprobarContrasena); aquí contesta los fallos que lleva.
     ;(mockPrisma as any).$queryRaw = jest.fn().mockResolvedValue([{ fallos: 0 }])
 
+    // «Entrar al panel»: aquí todas sus sucursales lo tienen de fábrica.
+    ;(mockPrisma.staffVenue as any).findMany = jest.fn(async ({ where }: any) =>
+      where.venueId.in.map((venueId: string) => ({ venueId, role: 'ADMIN', active: true, permissionSetId: null, permissionSet: null })),
+    )
+    ;(mockPrisma.venue as any).findMany = jest.fn().mockResolvedValue([])
+
     // Initialize invitation mock
     ;(mockPrisma as any).invitation = {
       findMany: jest.fn().mockResolvedValue([]),

@@ -10,6 +10,10 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   ...jest.requireActual('@/middlewares/checkPermission.middleware'),
   checkPermission: () => (_q: unknown, _s: unknown, n: () => void) => n(),
 }))
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({
+  ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
+  tienePermisoEnVenue: jest.fn().mockResolvedValue(true), // quien pide ve el contacto (hz:e255fb63:D1)
+}))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
   checkFeatureAccess: () => (_q: unknown, _s: unknown, n: () => void) => n(),

@@ -74,7 +74,7 @@ export function createGuard(scope: McpScope) {
             requestedVenueId,
           })
           throw new ScopeError(
-            `Venue ${requestedVenueId} is not in your scope. Esta conexión está limitada a tu organización activa — usa list_my_organizations para ver tus organizaciones; si el venue pertenece a otra, desconecta y vuelve a conectar eligiéndola. NO uses otro venue como sustituto.`,
+            `Venue ${requestedVenueId} is not in your scope. Esta conexión está limitada a tu organización activa — usa list_my_organizations para ver tus organizaciones; si el venue pertenece a otra, desconecta y vuelve a conectar eligiéndola. NO uses otro venue como sustituto.${scope.sinPanel ? ` Además, esta cuenta no entra al panel de ${scope.sinPanel} de sus sucursales: si es una de ésas, su administrador puede activarlo en Roles y permisos.` : ''}`,
           )
         }
         return { venueId: { in: [requestedVenueId] } }

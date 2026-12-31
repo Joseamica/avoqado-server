@@ -22,6 +22,7 @@ jest.mock('@/services/dashboard/commission/commission-utils', () => ({
 }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (v: string) => {
       if (v === 'ajeno') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: [v] } }

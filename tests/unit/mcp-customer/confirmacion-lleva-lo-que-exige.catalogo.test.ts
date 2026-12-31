@@ -13,7 +13,11 @@ const mockLink = jest.fn()
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: async () => true }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v: string) => ({ venueId: { in: [v] } }), requirePermission: () => undefined }),
+  createGuard: () => ({
+    tienePermiso: () => true,
+    venueFilter: (v: string) => ({ venueId: { in: [v] } }),
+    requirePermission: () => undefined,
+  }),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/utils/prismaClient', () => ({

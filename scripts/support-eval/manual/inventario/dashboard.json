@@ -8203,6 +8203,14 @@
       "paginas": ["dashboard/equipo/invitar-persona"]
     },
     {
+      "id": "accion:ruta:venue/sin-panel",
+      "tipo": "pantalla",
+      "nombre": "Tu cuenta está activa",
+      "origen": "src/pages/SinPanel.tsx:54",
+      "quienLaVe": "Quien no tiene panel:access en la sucursal; OWNER y ADMIN nunca.",
+      "paginas": ["dashboard/equipo/no-me-deja-entrar-al-panel"]
+    },
+    {
       "id": "accion:ruta:venue/team/reenviar-invitacion",
       "tipo": "accion",
       "nombre": "Reenviar",

@@ -44,12 +44,10 @@ const venta = {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
   puede(false)
   prismaMock.order.findMany.mockResolvedValue([venta])
   prismaMock.order.count.mockResolvedValue(1)
 })
-afterEach(() => delete process.env.CONTACTO_SE_PUEDE_OCULTAR)
 
 const nombre = (f: any) => ordenes.columnas.find(c => c.id === 'customerName')!.value(f)
 const pagina = async (raw: object) => ordenes.pagina('v1', ordenes.parsearFiltros(raw), new Date(), null, 10)
@@ -90,12 +88,8 @@ describe('exporte de ventas en segundo plano', () => {
     expect((await descargar({})).body.success).toBe(true)
   })
 
-  it('con el permiso o apagado: los mismos filtros y las mismas filas de siempre', async () => {
+  it('con el permiso: los mismos filtros y las mismas filas de siempre', async () => {
     puede(true)
-    expect(await pedirVentas()).not.toHaveProperty('sinContacto')
-    puede(false)
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-    ;(exportRunService.pedir as jest.Mock).mockClear()
     expect(await pedirVentas()).not.toHaveProperty('sinContacto')
     expect((await descargar({})).statusCode).toBe(200)
     const [fila] = await pagina({ search: '1234' })
@@ -148,12 +142,30 @@ describe('archivos que se arman en la misma petición', () => {
     expect(await bitacora()).toContain('corrección')
     expect(await tarjetas(true)).toContain('Cliente,Cliente,Luis')
   })
+})
 
-  it('apagado: los mismos archivos de siempre', async () => {
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-    expect(await ventas()).toContain(TELEFONO)
-    expect(await bitacora()).toContain(CORREO)
-    expect(await tarjetas()).toContain(TELEFONO)
-    expect(tienePermisoEnVenue).not.toHaveBeenCalled()
+describe('exporte de la bitácora sin «Ver costos y márgenes» (Codex código r6 #3)', () => {
+  const bajar = async (veCostos: boolean) => {
+    process.env.COSTOS_SE_PUEDEN_OCULTAR = '1'
+    puede(veCostos)
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro', timezone: 'America/Mexico_City' })
+    prismaMock.staffVenue.findMany.mockResolvedValue([])
+    prismaMock.activityLog.count.mockResolvedValue(2)
+    const fila = { createdAt: new Date(), entityId: 'x', staff: null }
+    prismaMock.activityLog.findMany.mockResolvedValue([
+      { ...fila, id: 'a1', action: 'CERRAR', entity: 'PurchaseOrder', data: { orderNumber: 'OC-1', totalAntes: 1160, totalDespues: 580 } },
+      { ...fila, id: 'a2', action: 'DESCUENTO', entity: 'Order', data: { total: 95 } },
+    ])
+    const r = respuesta()
+    await exportActivityLog(peticion({ query: { format: 'csv', columns: 'summary,dataJson' } }), r, jest.fn())
+    delete process.env.COSTOS_SE_PUEDEN_OCULTAR
+    return r.archivo as string
+  }
+  it('🔴 ni el detalle ni los datos traen lo que costó la compra; la venta se queda', async () => {
+    const archivo = await bajar(false)
+    expect(archivo).not.toMatch(/1160|580/)
+    expect(archivo).toContain('OC-1')
+    expect(archivo).toContain('95')
   })
+  it('quien los ve baja lo mismo de siempre', async () => expect(await bajar(true)).toMatch(/1160[\s\S]*580/))
 })

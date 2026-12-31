@@ -6,6 +6,7 @@ import { registerTerminalTools } from '@/mcp/tools/terminals'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '../../../__helpers__/listaExacta'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { mundoDelAsistente, porDentro } from './_mundo'
@@ -22,6 +23,7 @@ afterAll(async () => {
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.terminal.deleteMany({ where: { venueId } })
+  await prisma.venueRolePermission.deleteMany({ where: { venueId } })
 })
 const mundo = mundoDelAsistente('duda', registerTerminalTools)
 let terminalId = ''
@@ -31,6 +33,10 @@ beforeAll(async () => {
     await prisma.terminal.create({ data: { venueId, serialNumber: SERIE, name: 'Caja 1', type: 'TPV_ANDROID', status: 'ACTIVE' } })
   ).id
   await prisma.staffVenue.updateMany({ where: { venueId, staffId: ana }, data: { role: 'CASHIER' } })
+  // Sin panel tampoco se entra por Claude o ChatGPT, y de fábrica una cajera no lo trae (hz:e255fb63:D1): aquí el dueño se lo dio.
+  await prisma.venueRolePermission.create({
+    data: { venueId, role: 'CASHIER', modifiedBy: ana, ...listaExacta('CASHIER', ['panel:access']) },
+  })
 })
 
 /** El asistente conectado como otra persona del mismo negocio. */

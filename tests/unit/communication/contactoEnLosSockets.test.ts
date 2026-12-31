@@ -18,16 +18,10 @@ const aviso = {
   customerPhone: TELEFONO,
   customer: { id: 'c1', firstName: 'Ana', phone: TELEFONO, email: 'ana@correo.mx' },
 }
-afterEach(() => delete process.env.CONTACTO_SE_PUEDE_OCULTAR)
 
 it('ningún aviso en vivo lleva el teléfono ni el correo del cliente, y conserva sus campos', () => {
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
   const carga = emitido(aviso)
   expect(JSON.stringify(carga)).not.toMatch(/5512345678|ana@correo/)
   expect(Object.keys(carga)).toEqual(expect.arrayContaining(Object.keys(aviso)))
   expect(carga).toMatchObject({ orderId: 'o1', customerName: 'Cliente', customer: { firstName: 'Ana' }, venueId: 'v1' })
-})
-
-it('apagado: el aviso sale como siempre', () => {
-  expect(emitido(aviso)).toMatchObject(aviso)
 })

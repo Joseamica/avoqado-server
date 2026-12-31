@@ -53,11 +53,10 @@ let orgId: string
 let venueId: string
 const staffIds: string[] = []
 const ids: Record<string, string> = {}
-const antes = process.env.CONTACTO_SE_PUEDE_OCULTAR
+
 const antesEncargos = process.env.WORK_ORDERS_AVAILABLE
 
 beforeAll(async () => {
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
   process.env.WORK_ORDERS_AVAILABLE = 'true' // escondida, sus rutas dan 404 y aquí no se mirarían
   server = app.listen(0, '127.0.0.1')
   await new Promise<void>(listo => server.once('listening', () => listo()))
@@ -307,8 +306,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (antes === undefined) delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-  else process.env.CONTACTO_SE_PUEDE_OCULTAR = antes
   if (antesEncargos === undefined) delete process.env.WORK_ORDERS_AVAILABLE
   else process.env.WORK_ORDERS_AVAILABLE = antesEncargos
   await new Promise<void>(listo => server.close(() => listo()))
@@ -429,27 +426,21 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(rutas.length).toBeGreaterThan(500)
 
   await ponerPermisos(true)
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '0'
-  const apagado = await lasQueLoEnsenan(rutas)
-  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
   const con = await lasQueLoEnsenan(rutas)
   await ponerPermisos(false)
   const sin = await lasQueLoEnsenan(rutas)
-  if (process.env.VER_RUTAS) console.log(JSON.stringify({ total: rutas.length, apagado, con, sin }, null, 1))
+  if (process.env.VER_RUTAS) console.log(JSON.stringify({ total: rutas.length, con, sin }, null, 1))
 
-  // Prenderlo no cambia el resultado de ninguna, con o sin la casilla, y todas contestan.
-  const distintas = (otro: typeof con) => Object.keys(apagado.estados).filter(p => apagado.estados[p] !== otro.estados[p])
-  expect(distintas(con)).toEqual([])
-  expect(distintas(sin)).toEqual([])
+  // Quitar la casilla no cambia el resultado de ninguna, y todas contestan.
+  expect(Object.keys(con.estados).filter(p => con.estados[p] !== sin.estados[p])).toEqual([])
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
-  // Un 500 en las tres también esconde lo que la pantalla enseña (Codex código r3 #4 y r4 #4). Éstas ya lo daban: no esperan una fecha con hora o un
+  // Un 500 en las dos también esconde lo que la pantalla enseña (Codex código r3 #4 y r4 #4). Éstas ya lo daban: no esperan una fecha con hora o un
   // `limit` en texto, que ninguna app les manda.
   // `provider-status` le pregunta al PAC, que aquí no está.
   const YA_TRONABAN = /\/(activity-log\/(export)?|credit-packs\/purchases\/:customerId)\?page=1|\/emisores\/:emisorId\/provider-status/
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] >= 500 && !YA_TRONABAN.test(p))).toEqual([])
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
-  // Con la casilla se ve exactamente donde se ve hoy, petición por petición y dato por dato; y son bastantes: la siembra llegó.
-  expect(con.ensenan).toEqual(apagado.ensenan)
+  // Con la casilla se ve donde se veía, dato por dato; y son bastantes: la siembra llegó.
   const deHoy = new Set(con.ensenan.map(r => r.replace(/\?\S*/, '')))
   expect(ENSENAN.flatMap(([ruta, ...datos]) => datos.map(d => `/api/v1/${ruta} ${d}`)).filter(r => !deHoy.has(r))).toEqual([])
   // Recorre más de 500 rutas tres veces: ~158 s normales; en una máquina lenta de GitHub pasó de 300 (30-dic).

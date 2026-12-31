@@ -40,7 +40,6 @@ describe('El asistente del panel, sin «Ver teléfono y correo del cliente»', (
   const buscar = customerDashboardService.getCustomers as jest.Mock
 
   beforeEach(() => {
-    process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
     conPermisos()
     buscar.mockReset().mockResolvedValue({ data: [ficha], meta: { totalCount: 1, pageSize: 5 } })
     ;(customerDashboardService.getCustomerById as jest.Mock).mockResolvedValue(ficha)
@@ -58,7 +57,6 @@ describe('El asistente del panel, sin «Ver teléfono y correo del cliente»', (
       purchases: [{ customer: ficha, itemBalances: [], status: 'ACTIVE' }],
     })
   })
-  afterEach(() => delete process.env.CONTACTO_SE_PUEDE_OCULTAR)
 
   it('busca con la regla exacta y el nombre que es un teléfono sale «Cliente»', async () => {
     const respuesta = await preguntar('detalle del cliente Ana Perez')
@@ -81,11 +79,8 @@ describe('El asistente del panel, sin «Ver teléfono y correo del cliente»', (
     expect(await preguntar('detalle del cliente cust_123')).not.toContain(TELEFONO)
   })
 
-  it('con el permiso, o con la función apagada, todo sigue igual', async () => {
+  it('con el permiso, todo sigue igual', async () => {
     conPermisos('customers:view-contact')
-    expect(await preguntar('detalle del cliente cust_123')).toContain(TELEFONO)
-    conPermisos()
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
     expect(await preguntar('detalle del cliente cust_123')).toContain(TELEFONO)
     await preguntar('detalle del cliente Ana Perez')
     expect(buscar.mock.calls[0]).toHaveLength(10)
@@ -103,17 +98,13 @@ describe('Las consultas SQL del asistente', () => {
   const filas = [{ nombre: '55 1234 5678' }, { nombre: '+525512345678' }, { nombre: 'ana@correo.mx' }, { nombre: 'Ana' }]
 
   beforeEach(() => {
-    process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
     conPermisos()
     jest.spyOn(SqlValidationService, 'validateDryRun').mockResolvedValue({ isValid: true, errors: [], warnings: [] } as never)
     ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (f: any) =>
       f({ $executeRawUnsafe: jest.fn(), $queryRawUnsafe: jest.fn().mockResolvedValue(filas) }),
     )
   })
-  afterEach(() => {
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
-    jest.restoreAllMocks()
-  })
+  afterEach(() => jest.restoreAllMocks())
 
   it.each([UserRole.ADMIN, UserRole.MANAGER])('%s sin el permiso: ningún teléfono ni correo, escrito como sea', async rol => {
     const { result } = await correr(DE_CLIENTES, rol)
@@ -125,11 +116,8 @@ describe('Las consultas SQL del asistente', () => {
     await expect(correr(DE_TELEFONOS)).rejects.toThrow('teléfono')
   })
 
-  it('con el permiso o apagado, igual que siempre', async () => {
+  it('con el permiso, igual que siempre', async () => {
     conPermisos('customers:view-contact')
-    expect((await correr(DE_TELEFONOS)).result).toEqual(filas)
-    conPermisos()
-    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
     expect((await correr(DE_TELEFONOS)).result).toEqual(filas)
   })
 })

@@ -89,6 +89,12 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   },
 }))
 
+// Entra al panel de todas las que le dieron: eso lo prueba su propio archivo (hz:e255fb63:D1).
+jest.mock('@/services/access/accesoAlPanel', () => ({
+  ...jest.requireActual('@/services/access/accesoAlPanel'),
+  primeraConPanel: jest.fn(async (_staffId: string, fichas: unknown[]) => fichas[0]),
+}))
+
 const assertCanAddSeatsBulk = jest.fn().mockResolvedValue(undefined)
 const lockSeatCap = jest.fn().mockResolvedValue(undefined)
 jest.mock('../../../src/services/access/seatCap.service', () => ({ assertCanAddSeatsBulk, lockSeatCap }))

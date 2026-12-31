@@ -14,7 +14,11 @@ const mockAudit = jest.fn()
 
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v: string) => ({ venueId: { in: [v] } }), requirePermission: () => undefined }),
+  createGuard: () => ({
+    tienePermiso: () => true,
+    venueFilter: (v: string) => ({ venueId: { in: [v] } }),
+    requirePermission: () => undefined,
+  }),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/mobile/loyalty.mobile.service', () => {

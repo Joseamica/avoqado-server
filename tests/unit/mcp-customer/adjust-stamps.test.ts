@@ -13,6 +13,7 @@ const mockGate = jest.fn()
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockGate(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (v: string) => {
       if (v === 'foreign') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: [v] } }

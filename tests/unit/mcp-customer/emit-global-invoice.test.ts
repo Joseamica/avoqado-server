@@ -41,6 +41,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
+    tienePermiso: () => true,
     venueFilter: (...a: unknown[]) => mockVenueFilter(...(a as [string | undefined])),
     requirePermission: (...a: unknown[]) => mockRequirePermission(...(a as [])),
   }),

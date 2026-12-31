@@ -1,5 +1,6 @@
 import { resolveScope } from '../../../src/mcp/scope'
 import prisma from '@/utils/prismaClient'
+import { panelEnSucursales } from '@/services/access/accesoAlPanel'
 import { getUserAccess } from '@/services/access/access.service'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -11,6 +12,8 @@ jest.mock('@/utils/prismaClient', () => ({
     staffVenue: { findMany: jest.fn(), findFirst: jest.fn() },
   },
 }))
+// Quién entra al panel se prueba contra Postgres en tests/integration/panel; aquí, sólo qué hace el alcance con la respuesta.
+jest.mock('@/services/access/accesoAlPanel', () => ({ panelEnSucursales: jest.fn() }))
 jest.mock('@/services/access/access.service', () => ({
   getUserAccess: jest.fn(async (_s: string, venueId: string) => ({ venueId, corePermissions: ['venue:read'] })),
   createAccessCache: jest.fn(() => ({})),
@@ -29,6 +32,7 @@ describe('resolveScope', () => {
     jest.clearAllMocks()
     m.staffVenue.findFirst.mockResolvedValue(null) // default: NOT a platform superadmin
     m.staff.findUnique.mockResolvedValue({ active: true })
+    ;(panelEnSucursales as jest.Mock).mockResolvedValue(new Map())
     mockGetUserAccess.mockImplementation(async (_s: string, venueId: string) => ({ venueId, corePermissions: ['venue:read'] }))
   })
 
@@ -93,6 +97,18 @@ describe('resolveScope', () => {
     const scope = await resolveScope('owner', 'org-1')
     expect(scope.allowedVenueIds.sort()).toEqual(['A', 'B'])
     expect(m.staffVenue.findMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una sucursal a cuyo panel no entra no sale (hz:e255fb63:D1)', async () => {
+    m.staffOrganization.findUnique.mockResolvedValue({ role: 'MEMBER', isActive: true })
+    m.staffVenue.findMany.mockResolvedValue([{ venueId: 'A' }, { venueId: 'B' }])
+    ;(panelEnSucursales as jest.Mock).mockResolvedValue(
+      new Map([
+        ['A', false],
+        ['B', true],
+      ]),
+    )
+    expect((await resolveScope('gerente', 'org-1')).allowedVenueIds).toEqual(['B'])
   })
 
   it('non-OWNER -> only assigned StaffVenue venues', async () => {

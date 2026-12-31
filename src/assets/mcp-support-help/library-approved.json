@@ -142,6 +142,10 @@
         "customers:update"
       ]
     },
+    "android/clientes/no-veo-el-telefono-del-cliente": {
+      "sha256": "4821b866b9dc8124649e16764a9d0b237f0cb893f0456011902aa48329fcd849",
+      "requiredPermissions": []
+    },
     "android/clientes/pantalla-del-cliente": {
       "sha256": "61533a8a5337e0860dea37856ff54cd45f37d44aa238b2e44dcc2ab0becc4a6d",
       "requiredPermissions": []
@@ -1028,7 +1032,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "257206a3591fc2f662182c97c59fe5c5d7a52e2591ec7787d633f47f42743f48",
+      "sha256": "ae937ab7a44175b78f4170d689761da07e258e861f105640ed620fd8b839dab0",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -1149,6 +1153,10 @@
         "teams:read",
         "teams:invite"
       ]
+    },
+    "dashboard/equipo/no-me-deja-entrar-al-panel": {
+      "sha256": "99990c7c77998a0da85e3d2400924c840bb1e60a3e467def037bfff4eb60a633",
+      "requiredPermissions": []
     },
     "dashboard/equipo/quitar-huella": {
       "sha256": "1a2540f626b83637f6fc4b6c560e7cf32908dc6a41d48fa014c503e5b230d6d3",
@@ -2123,6 +2131,10 @@
       "featureCode": "REFERRAL_PROGRAM",
       "gateKind": "FEATURE"
     },
+    "tpv/clientes/no-veo-el-telefono-del-cliente": {
+      "sha256": "14e86874fe7bdac5f3ee1bac406841edcd7d3d26aca474507d8c107720f8a94f",
+      "requiredPermissions": []
+    },
     "tpv/cobro/agregar-propina": {
       "sha256": "2b322a08b077e23ef1ebf449dd0eb759ac1b5f33cad5e747dca758317c020c1d",
       "requiredPermissions": [
@@ -2536,6 +2548,10 @@
         "customers:read",
         "customers:update"
       ]
+    },
+    "windows/clientes/no-veo-el-telefono-del-cliente": {
+      "sha256": "652eb254b9f23af5e22041b3996e5ab4c4f4ab1b34d75648ee83a32d6c59ee61",
+      "requiredPermissions": []
     },
     "windows/clientes/pantalla-del-cliente": {
       "sha256": "2cfca8a3df764d756fe8fcd9f1a29b8d04d81be44bf80d8a8dccd5ef1a7d4bcd",

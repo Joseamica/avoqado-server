@@ -24,7 +24,11 @@ jest.mock('@/services/dashboard/autoReorderDispatch.service', () => ({
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: async () => null }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: () => ({ venueId: { in: ['cvenue00000000000000000001'] } }), requirePermission: mockPermiso }),
+  createGuard: () => ({
+    venueFilter: () => ({ venueId: { in: ['cvenue00000000000000000001'] } }),
+    requirePermission: mockPermiso,
+    tienePermiso: () => true,
+  }),
 }))
 
 const mockPermiso = jest.fn()

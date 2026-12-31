@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
-import { contactoSePuedeOcultar, taparContacto } from '@/lib/contactoDelCliente'
+import { taparContacto } from '@/lib/contactoDelCliente'
 import { veElContacto } from './veElContacto'
 
 /**
@@ -19,7 +19,6 @@ const DE_CLIENTES = /\/customers(\/|$)/
  * Primero se tapa y luego se pregunta: sin contacto en la respuesta, `taparContacto` devuelve el mismo cuerpo y no se consulta nada.
  */
 export function ocultarContacto(req: Request, res: Response, next: NextFunction): void {
-  if (!contactoSePuedeOcultar()) return next()
   const ruta = req.originalUrl.split('?')[0]
   if (HAY_QUE_PODER_LLAMAR.test(ruta)) return next()
 

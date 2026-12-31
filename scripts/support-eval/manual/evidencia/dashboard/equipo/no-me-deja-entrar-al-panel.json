@@ -1,0 +1,72 @@
+{
+  "pagina": "dashboard/equipo/no-me-deja-entrar-al-panel",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ea782175074c66c66a9d1b1f6695aa9f2ab484e8",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 473,
+      "cita": "\"panel_access\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 473,
+      "cita": "\"panel_access\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/superadmin.json",
+      "linea": 898,
+      "cita": "\"yaMeLoActivaron\": \"Ya me lo activaron\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/SinPanel.tsx",
+      "linea": 54,
+      "cita": "t('routeProtection.sinPanel.yaMeLoActivaron')"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: otra sucursal con panel",
+      "archivo": "src/locales/es/superadmin.json",
+      "linea": 897
+    },
+    {
+      "ruta": "Problema: Mis datos y mi PIN",
+      "archivo": "src/locales/es/superadmin.json",
+      "linea": 896
+    },
+    {
+      "ruta": "Problema: sin respuesta",
+      "archivo": "src/locales/es/superadmin.json",
+      "linea": 900
+    },
+    {
+      "ruta": "Problema: dueño y administrador siempre entran",
+      "archivo": "src/pages/Settings/components/DependenciasDelEditor.tsx",
+      "linea": 45
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { AuthenticationError } from '../../errors/AppError'
 import logger from '@/config/logger'
 import { getUserAccess, hasPermission as accesoConcede } from '../../services/access/access.service'
+import { aparatosQueEnsenanElContacto } from '../../services/customers/appsSinContactoOculto'
 
 /** Lo que manda el editor nuevo de «Roles y permisos» (hz:e255fb63:D3): SÓLO las casillas que el dueño tocó, y la versión que vio. */
 const listaDeNombres = z.array(z.string({ invalid_type_error: 'Cada permiso debe ser texto' }), {
@@ -68,11 +69,20 @@ export async function getAllRolePermissions(req: Request, res: Response, next: N
     // La Apariencia de los puestos sólo para quien puede leerla (`role-config:read`, lo que pide `/role-config`; Codex r18 #4).
     const userId = (req as unknown as { authContext?: { userId?: string } }).authContext?.userId
     const verApariencia = userId ? accesoConcede(await getUserAccess(userId, venueId), 'role-config:read') : false
-    const rolePermissions = await rolePermissionService.getAllRolePermissions(venueId, { verApariencia })
+    const [rolePermissions, aparatosQueEnsenan] = await Promise.all([
+      rolePermissionService.getAllRolePermissions(venueId, { verApariencia }),
+      // Es sólo un aviso bajo la casilla: si no se puede contar, los permisos igual se abren (`null` = no se sabe).
+      aparatosQueEnsenanElContacto(venueId).catch(error => {
+        logger.warn('No se pudo contar qué aparatos siguen enseñando el contacto', { error })
+        return null
+      }),
+    ])
 
     res.status(200).json({
       success: true,
       data: rolePermissions,
+      /** hz:e255fb63:D1: cuántas cajas y terminales sin actualizar enseñan el teléfono y el correo aunque la casilla esté apagada. */
+      aparatosQueEnsenanElContacto: aparatosQueEnsenan,
     })
   } catch (error) {
     next(error)

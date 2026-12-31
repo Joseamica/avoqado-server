@@ -1,12 +1,16 @@
 import { StaffRole } from '@prisma/client'
 
+/** Lo que conserva un puesto que nadie personalizó cuando algo que ya tenía se separa en su propia casilla: UNA lista por marca (hz:e255fb63:D1). */
+export const CON_CONTACTO: readonly string[] = ['customers:view-contact', 'panel:access']
+export const CON_COSTOS: readonly string[] = ['inventory:view-costs']
+
 /**
- * Los dos permisos que se prenden el mismo día (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
+ * Los permisos que todavía no se prenden (hz:e255fb63:D1). Hasta entonces este servidor los ACEPTA y conserva en una lista que ya los
  * traiga (publicación a medias, regreso de versión), pero no son casillas ni los da la fábrica.
  *
  * 🔴 Van escritos aquí: `npm run check:permissions` del DASHBOARD lee SÓLO este archivo, así que no puede importar otro del servidor.
  */
-export const PERMISOS_SIN_PRENDER: readonly string[] = ['customers:view-contact', 'panel:access']
+export const PERMISOS_SIN_PRENDER: readonly string[] = ['inventory:view-costs']
 
 /**
  * Default permissions matrix by role
@@ -43,6 +47,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
    * VIEWER: Read-only access to most features
    */
   [StaffRole.VIEWER]: [
+    'panel:access', // hz:e255fb63:D1: entrar al panel desde la computadora; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
+    'customers:view-contact', // hz:e255fb63:D1: ver teléfono y correo del cliente; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
     'home:read',
     'catalog-venue:read',
     'analytics:read',
@@ -68,6 +74,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
    * HOST: Seating and reservations management
    */
   [StaffRole.HOST]: [
+    'panel:access', // hz:e255fb63:D1: entrar al panel desde la computadora; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
+    'customers:view-contact', // hz:e255fb63:D1: ver teléfono y correo del cliente; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
     'class-sessions:read-assigned', // Fase 8 — su propia clase, sólo lectura
     'home:read',
     'menu:read',
@@ -326,6 +334,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
    * MANAGER: Operational management
    */
   [StaffRole.MANAGER]: [
+    'panel:access', // hz:e255fb63:D1: entrar al panel desde la computadora; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
+    'customers:view-contact', // hz:e255fb63:D1: ver teléfono y correo del cliente; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
     'inventory:log-waste', // registrar merma desde el POS (además tiene inventory:adjust)
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
@@ -543,6 +553,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
    * ADMIN: Full venue management (excluding system-level permissions)
    */
   [StaffRole.ADMIN]: [
+    'panel:access', // hz:e255fb63:D1: entrar al panel desde la computadora; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
@@ -734,6 +745,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
    * OWNER: Full organization access (excluding system-level permissions)
    */
   [StaffRole.OWNER]: [
+    'panel:access', // hz:e255fb63:D1: entrar al panel desde la computadora; de fábrica no lo traen mesero, cajera ni cocina (founder, 29-dic)
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
@@ -1292,6 +1304,8 @@ export function validatePermissionFormat(permission: string): string | null {
  * `avoqado-web-dashboard/src/lib/permissions/roleHierarchy.ts`
  */
 export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
+  // hz:e255fb63:D1: «Entrar al panel (computadora)». Dueño y administrador entran por su puesto (`panelDelNegocio.ts`).
+  panel: ['panel:access'],
   home: ['home:read'],
   'catalog-venue': ['catalog-venue:read', 'catalog-venue:request-override'],
   activity: ['activity:read'],
@@ -1413,6 +1427,7 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   venues: ['venues:read', 'venues:update', 'venues:edit-info'],
   customers: [
     'customers:read',
+    'customers:view-contact',
     'customers:create',
     'customers:update',
     'customers:delete',

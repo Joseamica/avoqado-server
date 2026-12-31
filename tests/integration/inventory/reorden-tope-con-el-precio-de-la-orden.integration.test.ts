@@ -1222,6 +1222,32 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   })
 
+  // hz:e255fb63:D1 (Codex código r7 #1)
+  it('🔴 a quien no ve costos el correo le dice qué falta mandar, sin el importe de la compra', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, { enabled: true, dailyCapMxn: 1740, minUrgency: 'LOW' }, reordenPremium)
+    await prisma.rawMaterial.update({ where: { id: n.rawMaterialId }, data: { notifyOnLowStock: false } })
+    const [ve, noVe] = [await crearPersonal(n.venueId, 'MANAGER'), await crearPersonal(n.venueId, 'CASHIER')]
+    const compras = ['inventory:read', 'inventory:update']
+    await prisma.venueRolePermission.createMany({
+      data: [
+        { venueId: n.venueId, role: 'MANAGER', modifiedBy: ve.id, ...listaExacta('MANAGER', [...compras, 'inventory:view-costs']) },
+        { venueId: n.venueId, role: 'CASHIER', modifiedBy: ve.id, ...listaExacta('CASHIER', compras) },
+      ],
+    })
+    const digest = jest.spyOn(emailService, 'sendLowStockDigestEmail').mockResolvedValue(true)
+    process.env.COSTOS_SE_PUEDEN_OCULTAR = '1'
+    try {
+      expect(await new NightlyLowStockJob().runNow(n.venueId)).toMatchObject({ errors: 0 })
+      const correo = new Map(digest.mock.calls)
+      expect(correo.get(ve.email)?.pending?.orders[0].total).toMatch(/^\d+\.\d\d$/)
+      expect(correo.get(noVe.email)?.pending?.orders[0]).toMatchObject({ orderNumber: expect.any(String), total: null })
+    } finally {
+      delete process.env.COSTOS_SE_PUEDEN_OCULTAR
+      digest.mockRestore()
+    }
+  })
+
   it.each([true, false])(
     'r13-1: an organization owner retains a read-only permission set with venue membership active=%s',
     async active => {

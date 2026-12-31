@@ -17,7 +17,7 @@ const engine = new ActionEngine()
 afterAll(() => (engine as any).cleanupTimer && clearInterval((engine as any).cleanupTimer))
 
 const tiene = (ctx: Partial<ActionContext>, permiso: string): boolean =>
-  (engine as any).hasRequiredPermission({ venueId: 'v', userId: 'u', role: StaffRole.CASHIER, ...ctx }, permiso)
+  (engine as any).hasRequiredPermission({ venueId: 'v', userId: 'u', role: StaffRole.CASHIER, ...ctx }, { permission: permiso }, {})
 
 let fila: any = null
 let conjunto: string[] | null = null

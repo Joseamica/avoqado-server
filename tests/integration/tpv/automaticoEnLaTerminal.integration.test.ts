@@ -104,7 +104,7 @@ async function vender(...venta: Parameters<typeof pedir>) {
 async function deLaCola(items: object[], externalId: string, cuando = Date.now() - 60_000) {
   const r = await request(app)
     .post(`/m/venues/${venueId}/orders`)
-    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER, undefined, { pos: true })}`)
     .send({ staffId, source: 'TPV', paymentMethod: 'CASH', externalId, isOfflineReplay: true, createdAtLocal: cuando, items })
   expect([r.status, r.body.message]).toEqual([201, undefined])
   return guardada(r.body.order.id)
