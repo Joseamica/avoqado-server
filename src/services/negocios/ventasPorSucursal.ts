@@ -95,7 +95,7 @@ export async function ventasPorSucursal(
       desde,
       hasta,
     ),
-    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: cualquier estado del pago, sin la propina devuelta); los compara
+    // Copia de `refundsResult` de `getSalesSummary` (vista de ventas: sólo lo que de verdad salió, sin la propina devuelta); los compara
     // `ventasPorSucursal.integration.test.ts`. Lo que volvió a deberse se resta en cada fila, como en su «Por periodo», para que las
     // barras sumen el total. Una excepción: un REFUND guardado en positivo aquí suma como los demás, y en la cabecera del Resumen, que
     // suma con signo, les resta. Medido en producción (26-dic-2026): 0 de 79.
@@ -108,6 +108,7 @@ export async function ventasPorSucursal(
       WHERE p."venueId" = ANY($1::text[])
         AND ${rango('p')}
         AND p.type = 'REFUND'
+        AND p.status = 'COMPLETED'
         AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}

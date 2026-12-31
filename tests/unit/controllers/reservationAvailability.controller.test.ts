@@ -128,6 +128,7 @@ describe('reservation availability controller boundaries', () => {
     expect(createSpy).toHaveBeenCalledWith('venue-1', createReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1')
     expect(updateSpy).toHaveBeenCalledWith('venue-1', 'reservation-1', updateReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1', {
       desdeLaApp: true,
+      citaVista: { expectedStartsAt: undefined, expectedStaffId: undefined, expectedProductIds: undefined }, // no dijo qué vio: no se compara
     })
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',
@@ -229,7 +230,7 @@ describe('reservation availability controller boundaries', () => {
       { guestName: 'Bea' },
       { writeOrigin: 'DASHBOARD', allowOverCapacity: true },
       'staff-1',
-      { desdeLaApp: true },
+      { desdeLaApp: true, citaVista: { expectedStartsAt: undefined, expectedStaffId: undefined, expectedProductIds: undefined } },
     )
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',

@@ -15,6 +15,7 @@ venue y a qué usuario pertenece sin que su sitio de llamada pase nada. Todo viv
 | `socketContext.ts`    | `onWithContext`: reemplazo directo de `socket.on`                         |
 | `venueNames.ts`       | `getVenueName`: cache venueId → **nombre**, síncrono y tolerante a fallos |
 | `preserveContext.ts`  | Envuelve un middleware que rompe el contexto (multer)                     |
+| `contactosTapados.ts` | Tapa teléfonos y correos en la línea ya armada, en todas las salidas      |
 
 ## 🔴 El `venueId` solo no sirve: la línea lleva el NOMBRE
 
@@ -107,6 +108,14 @@ y se sigue.
 
 **6. Usa `normalizeEntrypoint`, no la URL cruda.** Sin normalizar, cada id crea su propia etiqueta y la agrupación deja de servir; además el
 query string puede cargar datos personales.
+
+**6 bis. Los teléfonos y correos salen tapados del registro** (`hz:aadb4841:D3`). `sinContactos()` va al final de cada salida de
+`config/logger.ts` y deja `ju•••@dominio` y `…78`. También tapa el número suelto con forma de teléfono (10 dígitos) en un motivo o una nota;
+ahí es mejor esfuerzo: uno escrito con forma rara puede quedar, y no se amplía el filtro por eso (founder, 30-dic). 🔴 Se queda el que trae
+pegada su etiqueta de serie, folio, referencia, terminal o id (`ETIQUETA`): con eso se investiga un cobro, así que anota `terminalId: …`, no
+el número solo. Un teléfono que el sistema manda se anota con `telefonoTapado`. Lo tecleado en un buscador lo tapa `PARAMS_CON_CONTACTO` en la
+dirección y, si tu línea lo repite, pásalo por `taparLoEscrito`. 🔴 El registro no es respaldo de un contacto: si hay que recuperarlo, va a la
+base; y nunca anotes un formulario entero.
 
 **7. 🔴 Una ruta montada ANTES de `configureCoreMiddlewares` no tiene logger** — es donde vive. Los webhooks (raw body de las firmas)
 se quedaron así sin `X-Correlation-ID` ni `Request End` hasta el 27-sep. Monta `requestLoggerMiddleware` explícito, como

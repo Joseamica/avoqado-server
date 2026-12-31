@@ -23,6 +23,7 @@
  */
 
 import logger from '@/config/logger'
+import { telefonoTapado } from '@/observability/contactosTapados'
 import { sanitizeServiceMessage, sanitizeTemplateVar, stripWhatsappControls, isWhatsappWamid } from '@/utils/whatsappSanitize'
 import { omitirPorDemo } from './demo/candadoDemo'
 import { supportTextCap } from './support/texts'
@@ -114,7 +115,7 @@ async function sendTemplateMessage(
    * demás llamadores no lo pasan y siguen exactamente igual.
    */
   timeoutMs?: number,
-  /** Códigos de un solo uso (kiosco): los logs no llevan el teléfono completo (sólo `…65`), ni el mensaje de Meta, ni el resultado. */
+  /** Códigos de un solo uso (kiosco): los logs tampoco llevan el mensaje de Meta ni el resultado. */
   opciones: { logSeguro?: boolean } = {},
 ): Promise<{ messageId: string }> {
   const seguro = opciones.logSeguro === true
@@ -131,7 +132,7 @@ async function sendTemplateMessage(
   }
 
   const fullPhone = normalizePhone(phone)
-  const telefonoEnLog = seguro ? `…${fullPhone.slice(-2)}` : fullPhone
+  const telefonoEnLog = telefonoTapado(fullPhone)
   const url = `${WHATSAPP_API_URL}/${phoneNumberId}/messages`
 
   const components: Array<Record<string, unknown>> = [
@@ -177,7 +178,7 @@ async function sendTemplateMessage(
     if (!response.ok) {
       const errorMsg = result?.error?.message || `HTTP ${response.status}`
       if (seguro) logger.error('WhatsApp API error', { phone: telefonoEnLog, template: templateName, status: response.status })
-      else logger.error(`WhatsApp API error: ${errorMsg}`, { phone: fullPhone, template: templateName, status: response.status })
+      else logger.error(`WhatsApp API error: ${errorMsg}`, { phone: telefonoEnLog, template: templateName, status: response.status })
       // Con el código de Meta, quien llama distingue «la plantilla no existe / no está aprobada» de un fallo pasajero
       // (tarjetas de regalo, S3). El mensaje no cambia: los demás llamadores siguen leyendo «Error al enviar WhatsApp».
       throw new WhatsappCloudApiError(
@@ -189,7 +190,12 @@ async function sendTemplateMessage(
     const messageId = result?.messages?.[0]?.id
     if (!messageId) {
       if (seguro) logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: telefonoEnLog, template: templateName })
-      else logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: fullPhone, template: templateName, result })
+      else
+        logger.error('WhatsApp API returned 200 but no messages[0].id', {
+          phone: telefonoEnLog,
+          template: templateName,
+          result: { ...result, contacts: undefined },
+        })
       throw new Error('Error al enviar WhatsApp: no message id in response')
     }
 
@@ -200,7 +206,7 @@ async function sendTemplateMessage(
       throw error
     }
     if (seguro) logger.error('WhatsApp send failed', { phone: telefonoEnLog, template: templateName, error: (error as Error).name })
-    else logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: fullPhone, template: templateName })
+    else logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: telefonoEnLog, template: templateName })
     throw new Error(`No se pudo enviar el mensaje de WhatsApp: ${(error as Error).message}`)
   }
 }
@@ -614,6 +620,7 @@ export async function sendServiceMessage(
   const controller = timeoutMs ? new AbortController() : null
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined
   const recipient = `***${fullPhone.slice(-4)}`
+  const telefonoEnLog = telefonoTapado(fullPhone)
   try {
     const response = await fetch(`${WHATSAPP_API_URL}/${phoneNumberId}/messages`, {
       method: 'POST',
@@ -636,7 +643,7 @@ export async function sendServiceMessage(
         logger.error('WhatsApp support delivery rejected', { recipient, status: response.status, code: safeCode })
         throw new WhatsappCloudApiError('WhatsApp rechazó el mensaje de soporte.', safeCode, response.status)
       }
-      logger.error(`WhatsApp service msg error: ${msg}`, { phone: fullPhone, status: response.status, code })
+      logger.error(`WhatsApp service msg error: ${msg}`, { phone: telefonoEnLog, status: response.status, code })
       throw new WhatsappCloudApiError(`Error al enviar WhatsApp: ${msg}`, typeof code === 'number' ? code : undefined)
     }
 
@@ -646,12 +653,12 @@ export async function sendServiceMessage(
       throw new WhatsappCloudApiError('No se pudo confirmar el envío de soporte.')
     }
     if (!messageId) {
-      logger.error('WhatsApp service msg 200 but no messages[0].id', { phone: fullPhone, result })
+      logger.error('WhatsApp service msg 200 but no messages[0].id', { phone: telefonoEnLog, result: { ...result, contacts: undefined } })
       throw new Error('Error al enviar WhatsApp: no message id in response')
     }
 
     if (options.safeSupportLogs) logger.info('WhatsApp support message sent', { messageId, recipient, status: response.status })
-    else logger.info(`WhatsApp service message sent to ${fullPhone}`, { messageId })
+    else logger.info(`WhatsApp service message sent to ${telefonoEnLog}`, { messageId })
     return { messageId }
   } catch (err) {
     if (options.safeSupportLogs && !(err instanceof WhatsappCloudApiError))
