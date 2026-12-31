@@ -1190,7 +1190,11 @@ export async function alreadyCommissionedItemBase(
   return Math.round(Math.max(0, total) * 100) / 100
 }
 
-/** One MVCC snapshot counts either the pending plan or its committed calculation, never both. */
+/**
+ * One MVCC snapshot counts either the pending plan or its committed calculation, never both.
+ *
+ * Es lo VENDIDO: un bono o descuento a mano (sin pago) no entra, y una devolución resta su importe sin contar como otra venta (hz:99f43982:D1).
+ */
 export async function committedAndPendingCommissionProgress(
   db: Prisma.TransactionClient,
   venueId: string,
@@ -1200,21 +1204,22 @@ export async function committedAndPendingCommissionProgress(
   configId?: string,
 ): Promise<{ amount: number; count: number }> {
   const [total] = await db.$queryRaw<Array<{ amount: Prisma.Decimal; count: bigint }>>(Prisma.sql`
-    SELECT COALESCE(SUM(base), 0) AS amount, COUNT(*) AS count FROM (
-      SELECT "baseAmount" AS base FROM "CommissionCalculation"
+    SELECT COALESCE(SUM(base), 0) AS amount, COUNT(*) FILTER (WHERE pago.type IS DISTINCT FROM 'REFUND') AS count FROM (
+      SELECT "baseAmount" AS base, "paymentId" FROM "CommissionCalculation"
       WHERE "venueId" = ${venueId} AND "staffId" = ${staffId} AND status <> 'VOIDED'
+        AND ("calcType" <> 'MANUAL' OR "paymentId" IS NOT NULL)
         AND "calculatedAt" >= ${utcTs(start)}
         ${end ? Prisma.sql`AND "calculatedAt" <= ${utcTs(end)}` : Prisma.empty}
         ${configId ? Prisma.sql`AND "configId" = ${configId}` : Prisma.empty}
       UNION ALL
-      SELECT ROUND((payload->>'baseAmount')::numeric, 2) AS base FROM "PaymentEffect"
+      SELECT ROUND((payload->>'baseAmount')::numeric, 2) AS base, "paymentId" FROM "PaymentEffect"
       WHERE "venueId" = ${venueId} AND kind = 'COMMISSION'
         AND status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
         AND payload->>'staffId' = ${staffId} AND payload ? 'baseAmount'
         AND payload->>'calculatedAt' >= ${start.toISOString()}
         ${end ? Prisma.sql`AND payload->>'calculatedAt' <= ${end.toISOString()}` : Prisma.empty}
         ${configId ? Prisma.sql`AND payload->>'configId' = ${configId}` : Prisma.empty}
-    ) obligations
+    ) obligations LEFT JOIN "Payment" pago ON pago.id = obligations."paymentId"
   `)
   return { amount: decimalToNumber(total.amount), count: Number(total.count) }
 }
