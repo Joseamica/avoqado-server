@@ -15,7 +15,7 @@ import prisma from '../../../utils/prismaClient'
 import logger from '../../../config/logger'
 import { Prisma, CommissionRecipient, CommissionTrigger, CommissionCalcType } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
-import { RoleRates } from './commission-utils'
+import { RoleRates, suyasODelNegocio } from './commission-utils'
 import { validarTasasDelEsquema } from './tasasDelEsquema'
 import { personasElegidasAGuardar } from './personasElegidas'
 import { rechazarCambiosConComisiones, sinLoQueNoCambia } from './cambiosConComisiones'
@@ -182,11 +182,7 @@ export async function getCommissionConfigs(venueId: string, filters: CommissionC
  */
 export async function getCommissionConfigById(configId: string, venueId: string): Promise<any> {
   const config = await prisma.commissionConfig.findFirst({
-    where: {
-      id: configId,
-      venueId,
-      deletedAt: null,
-    },
+    where: { id: configId, deletedAt: null, ...suyasODelNegocio(venueId) },
     include: {
       createdBy: {
         select: {

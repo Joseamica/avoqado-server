@@ -127,6 +127,13 @@ export function decimalToNumber(value: Decimal | null | undefined): number {
 // ============================================
 
 /**
+ * Las reglas que una sucursal puede LEER: la suya, o la de SU negocio (`venueId` null), que hereda. Escribir no lo usa: cambiar la del
+ * negocio va por `/org-configs`, con su propio permiso (hz:db4e970e:D2).
+ */
+export const suyasODelNegocio = (venueId: string) =>
+  ({ OR: [{ venueId }, { venueId: null, org: { venues: { some: { id: venueId } } } }] }) satisfies Prisma.CommissionConfigWhereInput
+
+/**
  * Find active commission config for a venue at a given date
  *
  * Rules:

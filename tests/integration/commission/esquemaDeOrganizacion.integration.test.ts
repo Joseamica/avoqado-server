@@ -19,11 +19,13 @@ import request from 'supertest'
 import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
+import { registerCommissionTools } from '@/mcp/tools/commissions'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones, ventaConComision } from './_mundoComisiones'
 
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
   venueHasCommissionsAccess: jest.fn(async () => true),
+  venuesWithCommissionsAccess: jest.fn(async (ids: string[]) => new Set(ids)),
 }))
 
 let m: MundoComisiones
@@ -159,5 +161,65 @@ describe('T1 · el cuerpo no puede mover ni inyectar nada en un esquema de la or
     const r = await put(`/org-configs/${otro.id}`, { name: 'Robado' })
     expect(r.status).toBe(404)
     expect((await prisma.commissionConfig.findUniqueOrThrow({ where: { id: otro.id } })).name).toBe('Ajeno')
+  })
+})
+
+describe('hz:db4e970e:D2 · la comisión heredada del negocio se VE desde su sucursal, y desde ahí no se cambia', () => {
+  const get = (r: string) => request(server).get(ruta(r)).set('Authorization', `Bearer ${token()}`)
+  const porNiveles = () =>
+    esquemaDeOrg({
+      calcType: 'TIERED',
+      tiers: { create: [{ tierLevel: 1, tierName: 'Bronce', tierType: 'BY_AMOUNT', tierPeriod: 'MONTHLY', minThreshold: 0, rate: 0.01 }] },
+    })
+
+  it('🔴 la ficha, sus niveles y sus excepciones abren: antes eran tres 404 («No encontrado»)', async () => {
+    const cfg = await porNiveles()
+    const [ficha, niveles, excepciones] = await Promise.all(['', '/tiers', '/overrides'].map(r => get(`/configs/${cfg.id}${r}`)))
+    expect([ficha.status, niveles.status, excepciones.status]).toEqual([200, 200, 200])
+    expect(ficha.body).toMatchObject({ id: cfg.id, venueId: null, name: 'De la organización' })
+    expect(niveles.body.data.map((n: { tierName: string }) => n.tierName)).toEqual(['Bronce'])
+    expect(excepciones.body.data).toEqual([])
+  })
+
+  it('🔴 la de OTRO negocio, o la borrada, sigue siendo 404 en las tres lecturas', async () => {
+    const deOtro = await esquemaDeOrg({ orgId: ajeno.orgId, createdById: ajeno.owner })
+    const borrada = await esquemaDeOrg({ deletedAt: new Date() })
+    for (const cfg of [deOtro, borrada])
+      for (const r of ['', '/tiers', '/overrides']) expect((await get(`/configs/${cfg.id}${r}`)).status).toBe(404)
+  })
+
+  it('🔴 ver no da permiso de cambiar: editar, borrar, ponerle niveles o excepciones por la ruta de la sucursal sigue en 404', async () => {
+    const cfg = await porNiveles()
+    const borrar = await request(server)
+      .delete(ruta(`/configs/${cfg.id}`))
+      .set('Authorization', `Bearer ${token()}`)
+    const nivel = { tierLevel: 2, tierName: 'Oro', tierType: 'BY_AMOUNT', tierPeriod: 'MONTHLY', minThreshold: 100, rate: 0.5 }
+    const intentos = [
+      await put(`/configs/${cfg.id}`, { name: 'Desde la sucursal' }),
+      borrar,
+      await post(`/configs/${cfg.id}/tiers`, nivel),
+      await post(`/configs/${cfg.id}/overrides`, { staffId: m.ana, customRate: 0.5 }),
+    ]
+    expect(intentos.map(r => r.status)).toEqual([404, 404, 404, 404])
+    const despues = await prisma.commissionConfig.findUniqueOrThrow({ where: { id: cfg.id }, include: { tiers: true, overrides: true } })
+    expect(despues).toMatchObject({ name: 'De la organización', active: true, deletedAt: null, overrides: [] })
+    expect(despues.tiers).toHaveLength(1)
+  })
+
+  it('🔴 la IA también la ve, y sólo cuando la sucursal la hereda (con comisión propia, la del negocio no aplica)', async () => {
+    const cfg = await esquemaDeOrg()
+    await esquemaDeOrg({ orgId: ajeno.orgId, createdById: ajeno.owner, name: 'De otro negocio' })
+    const herramientas = new Map<string, (args: object) => Promise<{ content: { text: string }[] }>>()
+    const servidor = { tool: (...a: unknown[]) => herramientas.set(a[0] as string, a[a.length - 1] as never) }
+    const acceso = { corePermissions: ['*:*'], enabledFeatures: [], whiteLabelEnabled: false, role: 'OWNER' }
+    registerCommissionTools(
+      servidor as never,
+      { staffId: m.owner, activeOrgId: m.orgId, allowedVenueIds: [m.venueId], perVenueAccess: new Map([[m.venueId, acceso]]) } as never,
+    )
+    const reglas = async () => JSON.parse((await herramientas.get('list_commission_schemes')!({})).content[0].text).schemes
+    expect((await reglas()).map((r: { name: string }) => r.name)).toEqual(['Comisión 10 %'])
+
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { active: false } })
+    expect(await reglas()).toEqual([expect.objectContaining({ id: cfg.id, venueId: null, inheritedByVenueIds: [m.venueId] })])
   })
 })
