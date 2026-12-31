@@ -7,6 +7,7 @@
 
 import type { Request, Response, NextFunction } from 'express'
 import { StaffRole } from '@prisma/client'
+import { veLosCostos } from '../../middlewares/ocultarCostos.middleware'
 
 import logger from '@/config/logger'
 import { getSalesByItem, SalesByItemFilters, ReportType, GroupByOption } from '@/services/dashboard/sales-by-item.dashboard.service'
@@ -49,7 +50,7 @@ async function puedeVerCostos(req: Request, venueId: string): Promise<boolean> {
  * - endHour: 'HH:mm' format (optional, e.g. '17:00'); that whole minute is included (17:00:59). Before startHour = crosses midnight
  * - includeReportAreas: 'true' para recibir el área de reportes de cada categoría (sólo con groupBy=category). Sólo lo manda
  *   «Ventas por categoría»; si esa lectura falla, la respuesta trae `reportAreasUnavailable: true` y las ventas de siempre.
- * - includeCost: 'true' para recibir costo, ganancia y lo estimado (hz:5fad4f26:D19). Sólo si la persona tiene `inventory:read`;
+ * - includeCost: 'true' para recibir costo, ganancia y lo estimado (hz:5fad4f26:D19). Sólo si la persona tiene `inventory:read` y ve costos;
  *   si no, se ignora y la respuesta sale sin costo (sin `costIncluded`).
  *
  * @permission reports:read
@@ -129,7 +130,7 @@ export async function salesByItemReport(req: Request, res: Response, next: NextF
       incluirAreaDeReportes: includeReportAreas === 'true',
       // hz:117e7d39:D6: las barras por día/semana/mes con el día de negocio sólo si el panel manda la marca.
       diaDeNegocio: pideDiaDeNegocio(req.query),
-      incluirCosto: includeCost === 'true' && (await puedeVerCostos(req, venueId)),
+      incluirCosto: includeCost === 'true' && (await puedeVerCostos(req, venueId)) && (await veLosCostos(req)),
     }
 
     const report = await getSalesByItem(venueId, filters)

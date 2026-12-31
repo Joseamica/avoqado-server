@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
  * hz:ea4f509b:D7 — El apartado de una cita por pagar (`ReservationCheckout` ESPERANDO_PAGO) ocupa a su profesionista igual que una
  * cita pendiente, con su tiempo de preparación (su `endsAt` es el `blockedEndsAt` de la cita que nacerá al pagar).
  */
-const deUnaCitaPorPagar: Prisma.SlotHoldWhereInput = { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } }
+export const deUnaCitaPorPagar: Prisma.SlotHoldWhereInput = { reservationCheckout: { is: { status: 'ESPERANDO_PAGO' } } }
 const deOtraCitaPorPagar = (checkoutId: string): Prisma.SlotHoldWhereInput => ({
   reservationCheckout: { is: { status: 'ESPERANDO_PAGO', id: { not: checkoutId } } },
 })

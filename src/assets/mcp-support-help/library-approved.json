@@ -205,13 +205,13 @@
       ]
     },
     "android/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "c12a1eb6dd435eff7b65781d395a528340f7dc843942e7c4706462754d129dbb",
+      "sha256": "52738d3ae7d08849c39b5ad2c22c311fd61f9b8fae806d96e8fc99e483d14d9e",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/cobro/corregir-la-propina": {
-      "sha256": "7c7dc4f2d9b1d1c1a1bacb7e39a75635f4ecf1705c9a22e307802dcc67501260",
+      "sha256": "d17f44f96809876e396657622a454c4b965c447e957aceb2f1dd50469885d9ab",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -647,7 +647,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "0ff9c844085d79895151677b7d669d1f511e0aa5c369731774de022af12956d2",
+      "sha256": "b5ac731022fb4848af5901279b070df1e03b6bd2419e495370d124f319ca658d",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -678,7 +678,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "7af9372562c052c25d8dcb5567d695ce848652cfd29be5b79b7fedff72d94ab1",
+      "sha256": "96578f6050fc9046947e477a88c1c06418cf50ba6ecc7a9952befd7e150e766b",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1161,7 +1161,7 @@
       ]
     },
     "dashboard/facturas/autofactura-con-qr-sin-terminal": {
-      "sha256": "bd0f717b2d14641cd7c9c1d8dc12d6c2dcabe45c481ecf0d22da11b75e25d6ee",
+      "sha256": "fd4b3d4d48cfea72f22c744d273821d3dbe1c2873a4b46887c4bd363ddfd2e65",
       "requiredPermissions": [
         "cfdi:configure"
       ],
@@ -1448,7 +1448,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "2ad162530f648fc29133ceca032bc3fcdbbba74d1c05354beb3792648e8005d8",
+      "sha256": "e463a1dda468022f4b071be3ac29480edf25b7d5af0542bfbfce60d57ec2d183",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1740,7 +1740,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "afb53fa20bf7905283f9ff580bbcf1bc763052d00511735f6fd178add5f98792",
+      "sha256": "9fd3d1ca1a84bafdde4ae5008b3e2f3cc2b0fee16ebabd0f9e17b7d6cbba1ca3",
       "requiredPermissions": [
         "settlements:read"
       ],
@@ -1903,7 +1903,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/reagendar-cita": {
-      "sha256": "cfed6773397f3643c4aba7ef3e24effa0f7251043d301db91074f4a673ef02b0",
+      "sha256": "cec1f636b95e17d86620d88517873fdbe16783092d332c75e5ee3987fe296170",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2162,7 +2162,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "1229def2d2a9e1fffb475b76af232a5932900366bd3cb6a20d7829e363f2519b",
+      "sha256": "195db1da88644670245e57506fc753fa1c53cfed98cb59850329c6732ebe94b2",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2378,7 +2378,7 @@
       ]
     },
     "tpv/reembolsos/reembolsar-cobro-pax": {
-      "sha256": "76e7a949298c3b60ebf1ff35acd49200ff2631ffe0c5e5a6b0aee801a0d7e34d",
+      "sha256": "9e522117ebd4329fc7e75255e9c540e9631a67bdb35b79d5c2fad8ddaa19545c",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2614,13 +2614,13 @@
       ]
     },
     "windows/cobro/cobro-sin-confirmar-en-la-terminal": {
-      "sha256": "8e567b457f493065f924a25d3ae354dfe6a300e7c8866467950a54ba8ab8f1fa",
+      "sha256": "0a2aca61dd57abd88f6fb213cb7d836539d0307ab00ba690baef8335666beb64",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/cobro/corregir-la-propina": {
-      "sha256": "973afe7466e4a6a68579c98e412ea25f38c9ef15ceffe0a30312a700af6dcdfd",
+      "sha256": "97ceaa09b7c7ac279337f3e67b4a2432bcad7afb499b2ca915dc483ce4096a3d",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -3080,7 +3080,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "c37013bfbb9224830bc8e3c2ea995528adc79f9d75ffe1480a07b4f496faccc7",
+      "sha256": "32503ca1d20e08a89bccf4cb2d74818a13a76f68f75c75869e1cea2057f5e1ef",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -3110,7 +3110,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "91a1e8d5be6d202d9caaf58f4ae8e421755de61cefc1529dca0c09763a76f0cb",
+      "sha256": "85f4fee7f17dbfa486362ab53a3232fe4a0235b834feb5a151be26838a482678",
       "requiredPermissions": [
         "reservations:read"
       ],

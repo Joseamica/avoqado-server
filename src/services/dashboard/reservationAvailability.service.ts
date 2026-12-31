@@ -519,10 +519,10 @@ export async function getAvailableSlots(
           select: { startsAt: true, endsAt: true, staffId: true, venueId: true },
         })
 
-  const windows = slotStarts.map(startsAt => ({
-    startsAt,
-    endsAt: applyBufferToEndsAt(new Date(startsAt.getTime() + defaultDuration * 60000), requestedBufferAfterMin),
-  }))
+  const windows = slotStarts.map(startsAt => {
+    const serviceEndsAt = new Date(startsAt.getTime() + defaultDuration * 60000)
+    return { startsAt, serviceEndsAt, endsAt: applyBufferToEndsAt(serviceEndsAt, requestedBufferAfterMin) }
+  })
   const eligibleStaffByWindow = staffAware
     ? await findEligibleStaffForDayWindows(prisma, {
         venueId,

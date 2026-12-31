@@ -50,7 +50,7 @@ describe('POST /venues/:venueId/payments/:paymentId/send-receipt', () => {
     let contesto = false
     const respuesta = enviar().then(r => ((contesto = true), r))
     await new Promise(r => setTimeout(r, 200))
-    expect(mandar).toHaveBeenCalledWith('r1')
+    expect(mandar).toHaveBeenCalledWith('r1', 'cliente@correo.mx')
     expect(contesto).toBe(false)
 
     salio()

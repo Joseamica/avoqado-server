@@ -21,6 +21,7 @@ function deps(over: Partial<FiscalConfigDeps> = {}): FiscalConfigDeps {
     upsertMerchantConfigRow: jest.fn().mockImplementation(async d => ({ id: 'mc1', ...d })),
     listEmisores: jest.fn().mockResolvedValue([{ id: 'e1', rfc: 'EKU9003173C9', csdStatus: 'NONE' }]),
     listMerchantConfigs: jest.fn().mockResolvedValue([{ id: 'mc1', merchantAccountId: 'ma1', facturacionEnabled: true }]),
+    listComerciosSinLigar: jest.fn().mockResolvedValue([]),
     contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 0, comercios: 0 }),
     conCandadoDelNegocio: jest.fn((_venueId: string, fn: (db: any) => Promise<any>) => fn('tx')) as any,
     ...over,
@@ -257,6 +258,7 @@ describe('upsertMerchantFiscalConfig', () => {
   // después el comercio se borra o se mueve a otro RFC (antes de D3, quitar el último comercio dejaba la autofactura apagada).
   it('🔴 D3 · ligar un comercio apaga `autofacturaSinComercio` de ese RFC dentro de la misma transacción', async () => {
     prismaMock.venuePaymentConfig.findFirst.mockResolvedValue({ venueId: 'v1' })
+    prismaMock.merchantFiscalConfig.findUnique.mockResolvedValue(null)
     prismaMock.fiscalEmisor.findUnique.mockResolvedValue({ id: 'e1', venueId: 'v1' })
     prismaMock.merchantFiscalConfig.upsert.mockResolvedValue({ id: 'mc1' })
     prismaMock.fiscalEmisor.updateMany.mockResolvedValue({ count: 1 })
@@ -361,5 +363,42 @@ describe('getFiscalConfig', () => {
     const r = await getFiscalConfig({ venueId: 'v1' }, d)
     expect(r.emisores).toHaveLength(0)
     expect(r.merchantConfigs).toHaveLength(0)
+  })
+
+  // hz:0e700fcf:D1: el panel enseña los comercios que nadie ha agregado.
+  describe('comerciosSinLigar', () => {
+    it('dependencias reales: lo que cobra el negocio (también lo asignado a una terminal), cuál se puede agregar, y nada secreto', async () => {
+      const cuenta = (id: string, o = {}) => ({ id, displayName: id, alias: null, externalMerchantId: 'x', fiscalConfig: null, ...o })
+      prismaMock.fiscalEmisor.findMany.mockResolvedValue([])
+      prismaMock.merchantFiscalConfig.findMany.mockResolvedValue([])
+      prismaMock.terminal.findMany.mockResolvedValue([{ assignedMerchantIds: ['de-la-terminal'] }])
+      prismaMock.venuePaymentConfig.findUnique.mockResolvedValue({
+        primaryAccountId: 'ligada',
+        secondaryAccountId: 'nueva',
+        tertiaryAccountId: 'ajena',
+        primaryAccount: { credentialsEncrypted: 'SECRETO' },
+      })
+      prismaMock.merchantAccount.findMany.mockResolvedValue([
+        cuenta('ligada', { fiscalConfig: { fiscalEmisor: { venueId: 'v1' } } }),
+        cuenta('nueva', { displayName: null, alias: 'Caja 2' }),
+        cuenta('ajena', { fiscalConfig: { fiscalEmisor: { venueId: 'v2' } } }),
+        cuenta('de-la-terminal', { displayName: null }),
+      ])
+      prismaMock.ecommerceMerchant.findMany.mockResolvedValue([{ id: 'web', channelName: 'Web Principal' }])
+      const r = await getFiscalConfig({ venueId: 'v1' })
+      expect(r.comerciosSinLigar).toEqual([
+        { kind: 'merchantAccount', id: 'nueva', nombre: 'Caja 2', seAgrega: true },
+        { kind: 'merchantAccount', id: 'ajena', nombre: 'ajena', seAgrega: false },
+        { kind: 'merchantAccount', id: 'de-la-terminal', nombre: 'x', seAgrega: false },
+        { kind: 'ecommerceMerchant', id: 'web', nombre: 'Web Principal', seAgrega: true },
+      ])
+      expect(prismaMock.merchantAccount.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: ['ligada', 'nueva', 'ajena', 'de-la-terminal'] }, active: true } }),
+      )
+      expect(JSON.stringify(r)).not.toContain('SECRETO')
+      expect(prismaMock.ecommerceMerchant.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { venueId: 'v1', active: true, fiscalConfig: null } }),
+      )
+    })
   })
 })

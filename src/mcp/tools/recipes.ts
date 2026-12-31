@@ -5,6 +5,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
+import { costoVisible } from '../costosOcultos'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -630,7 +631,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
             .map(i => `${i.cantidad} ${i.unidad} de ${i.insumo}`)
             .join(
               ', ',
-            )}. Costo por porción $${receta.costoPorPorcion}. Vuelve a llamar con confirm:true para crearla. Crear la receta no activa el inventario; verifica get_recipe y usa enable_recipe_inventory con otra confirmación si hace falta.`,
+            )}. Costo por porción ${costoVisible(guard, venueId)(`$${receta.costoPorPorcion}`)}. Vuelve a llamar con confirm:true para crearla. Crear la receta no activa el inventario; verifica get_recipe y usa enable_recipe_inventory con otra confirmación si hace falta.`,
           receta,
         })
       }
@@ -658,7 +659,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         )
         return text({
           ok: true,
-          mensaje: `Receta de "${receta.producto}" creada. Costo por porción $${num(created.totalCost)}.`,
+          mensaje: `Receta de "${receta.producto}" creada. Costo por porción ${costoVisible(guard, venueId)(`$${num(created.totalCost)}`)}.`,
           receta: { ...receta, id: created.id, costoPorPorcion: num(created.totalCost) },
           inventoryTrackingChanged: false,
           nextStep:

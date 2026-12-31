@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ADVANCED_REPORTS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: f40f157b4e8665ca85f3cac996e3b8e850918677
 keywords:
   - cuándo me cae el dinero
   - cuándo me depositan
@@ -27,7 +27,7 @@ keywords:
 
 1. En *Reportes* › *Saldo Disponible*, mira *Tu próximo depósito*: cuánto se estima que te cae y qué día. Si sale *En camino*, es lo que todavía falta por depositarte.
 2. En *Cuándo cae (semana)* cada día dice cuánto cae en tu banco. Cambia de semana con las flechas y toca un día para ver la comisión y lo que recibes.
-3. En *Desglose por Tipo de Tarjeta*, la columna *Liquidación* dice cuántos días tarda cada tipo de tarjeta; el efectivo dice *Inmediato*.
+3. En *Desglose por Tipo de Tarjeta*, la columna *Liquidación* dice cuántos días tarda cada tipo de tarjeta; el efectivo dice *Inmediato*. En el teléfono sale debajo del nombre: «Llega en 1 día háb.».
 4. Para un cobro en particular, toca *Simular Transacción*, llena *Monto de Transacción*, *Tipo de Tarjeta* y *Fecha de Transacción*, y toca *Calcular Liquidación*.
 5. Para bajar el detalle, toca *Descargar reporte*, elige *Transacciones* o *Dispersiones* (un renglón por día de depósito), las fechas y el formato, y toca *Descargar*.
 
@@ -35,5 +35,6 @@ keywords:
 
 - El efectivo no sale en *Cuándo cae (semana)*: ya está en tu mano. Lo ves en la pestaña *Efectivo*.
 - *Tu próximo depósito* sólo cuenta cobros con tarjeta que procesó Avoqado: una venta con la terminal de otro banco o por transferencia no sale ahí.
+- Si debajo del desglose dice «No incluye … transacciones (por ejemplo, pagos en línea)…», la tabla no las reparte por tipo de tarjeta, pero sí cuentan en tu saldo.
 - Las *Comisiones Estimadas* del simulador son un porcentaje aproximado, no tu tarifa; la comisión de tus cobros sale en la columna *Comisiones* de *Desglose por Tipo de Tarjeta*, en pantalla ancha.
 - Si el simulador dice «No se encontró configuración de liquidación para este tipo de tarjeta…», no hay reglas de depósito cargadas para ese tipo de tarjeta o para el negocio.

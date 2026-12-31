@@ -89,7 +89,7 @@ export async function sendReceiptEmail(req: Request, res: Response, next: NextFu
     })
 
     // Send email using existing service
-    await receiptService.sendReceiptByEmail(receipt.id)
+    await receiptService.sendReceiptByEmail(receipt.id, email)
 
     logger.info(`Receipt email sent via mobile`, {
       receiptId: receipt.id,

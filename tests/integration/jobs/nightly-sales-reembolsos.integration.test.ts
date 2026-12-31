@@ -107,9 +107,9 @@ describe('D46 · «Origen del pedido» resta los reembolsos de cada canal', () =
 
     expect(canal(fuentes, 'Punto de venta')).toMatchObject({ orders: 1, netSales: 90, avgOrder: 90 })
     expect(canal(fuentes, 'Avoqado QR')).toMatchObject({ orders: 1, netSales: 0 })
-    expect(canal(fuentes, 'AVOQADO_ANDROID')).toMatchObject({ orders: 1, netSales: 152.38 })
+    expect(canal(fuentes, 'Avoqado Android')).toMatchObject({ orders: 1, netSales: 152.38 })
     // Lo devuelto hoy de una venta de ayer: el canal aparece aunque hoy no vendió.
-    expect(canal(fuentes, 'WEB')).toMatchObject({ orders: 0, netSales: -30, avgOrder: 0 })
+    expect(canal(fuentes, 'Web')).toMatchObject({ orders: 0, netSales: -30, avgOrder: 0 })
     // La cuenta cancelada no aparece por ningún lado.
     expect(canal(fuentes, 'Kiosco')).toBeUndefined()
     expect(fuentes.reduce((s, f) => s + f.orders, 0)).toBe(3)
