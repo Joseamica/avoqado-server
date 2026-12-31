@@ -539,7 +539,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   COMERCIO_FUERA:
     'Se cobró con un comercio que no entra a la factura global de este RFC (facturación apagada, «Incluir en la global» apagado o configurado a otro RFC). Revisa la configuración fiscal del comercio.',
   SIN_EMISOR:
-    'Se cobró con un comercio que todavía no agregas en Facturación › Configuración, o sin comercio en un negocio con varios RFC, y por eso no entra sola a la factura global. Agrega el comercio y activa «Incluir en global», o factúrala aparte.',
+    'Se cobró con un comercio que todavía no agregas en Facturación › Configuración, o sin comercio en un negocio con varios RFC, y por eso no entra sola a la factura global. Agrega el comercio y activa «Incluir en global», o factúrala aparte. Si no te deja agregarlo ahí, escríbenos a soporte.',
   // Ajuste del founder (7-oct): la configuración del dueño manda; el texto dice dónde prenderlo.
   SIN_TERMINAL:
     'Se cobró fuera de la terminal y tu configuración no incluye esas ventas en la factura global. Puedes activarlo en Facturación → tu RFC.',
