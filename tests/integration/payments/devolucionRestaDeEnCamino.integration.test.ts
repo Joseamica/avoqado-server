@@ -145,7 +145,7 @@ it('la venta ya cayó y se devuelve después: resta del siguiente depósito, no 
   expect(await saldo()).toEqual({ disponible: 94.5, enCamino: -94.5, proximo: 0, dia: null, faltaDescontar: 94.5 })
 
   await cobrar(300)
-  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193, faltaDescontar: 94.5 })
+  expect(await saldo()).toMatchObject({ disponible: 94.5, enCamino: 193, proximo: 193, faltaDescontar: 0 }) // cae el mismo día que la venta: la semana ya dice 193
 })
 
 it('un día que sale negativo no se enseña como depósito: se descuenta del siguiente que sí trae dinero', async () => {
