@@ -1,6 +1,6 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { Prisma, TransactionCardType, SettlementStatus, SimulationType, PaymentMethod } from '@prisma/client'
+import { Prisma, TransactionCardType, SettlementStatus, SimulationType, PaymentMethod, PaymentType } from '@prisma/client'
 import { NotFoundError } from '../../errors/AppError'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { calculateSettlementDate, findActiveSettlementConfig, plazosDeHoy } from '../payments/settlementCalculation.service'
@@ -13,6 +13,7 @@ import { utcTs } from '../../utils/sqlDates'
 import { getLastCloseoutDate } from './cashCloseout.dashboard.service'
 import { paymentIsAvoqadoSettled, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { sqlEfectivoFisico } from '../shared/efectivoFisico'
+import { sqlOrigenEconomico } from '../exchanges/exchangeMarks'
 import {
   WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
   sqlPaymentIsNotReservationPrepayment,
@@ -58,7 +59,45 @@ function comisionDelCobro(payment: {
   if (payment.transactionCost) {
     return proyectarComisionYNeto(0, payment.transactionCost.venueChargeAmount, payment.transactionCost.venueFixedFee).fee
   }
-  return payment.fundsFlow === 'AVOQADO_PROCESSED' || payment.ecommerceMerchantId ? Number(payment.feeAmount ?? 0) : 0
+  return loProcesoAvoqado(payment) ? Number(payment.feeAmount ?? 0) : 0
+}
+
+/** Un cobro que pasó por Avoqado: lo dice `fundsFlow` o, en los de antes de ese campo, su comercio en línea. */
+function loProcesoAvoqado(payment: { fundsFlow?: string | null; ecommerceMerchantId?: string | null }): boolean {
+  return payment.fundsFlow === 'AVOQADO_PROCESSED' || !!payment.ecommerceMerchantId
+}
+
+/**
+ * Días que un cobro en línea cuenta «En camino» (hz:52f90cc6:D11). Stripe y Mercado Pago le depositan directo al negocio y Avoqado no
+ * recibe aviso, así que sin un plazo se quedaba «En camino» para siempre. Stripe en México tarda 7 días naturales al inicio y 3 hábiles
+ * después (docs.stripe.com/payouts, 30-dic-2026): 7 cubren los dos, con fin de semana y puente.
+ * ponytail: un plazo fijo y prudente; si hace falta el día exacto, se le pregunta el saldo a la cuenta de Stripe del negocio.
+ */
+const DIAS_EN_CAMINO_EN_LINEA = 7
+
+/** ¿Ya cayó un cobro sin `VenueTransaction`? Sólo los en línea tienen plazo; el resto (importados, cripto) se queda como siempre. */
+function yaCayoSinMovimiento(cobro: CobroSinMovimiento, now: Date): boolean {
+  return loProcesoAvoqado(cobro) && addDays(cobro.createdAt, DIAS_EN_CAMINO_EN_LINEA) <= now
+}
+
+interface CobroSinMovimiento {
+  createdAt: Date
+  fundsFlow: string | null
+  ecommerceMerchantId: string | null
+}
+
+/**
+ * El cobro de cada devolución sin movimiento. Va del mismo lado que él para que se anulen (`refund.dashboard.service.ts`), y la fila de la
+ * devolución no trae el comercio en línea ni la fecha del cobro.
+ */
+async function cobrosDeSusDevoluciones(refundIds: string[]): Promise<Map<string, CobroSinMovimiento>> {
+  if (refundIds.length === 0) return new Map()
+  const filas = await prisma.$queryRaw<Array<CobroSinMovimiento & { refundId: string }>>`
+    SELECT r."id" AS "refundId", p."createdAt", p."fundsFlow"::text AS "fundsFlow", p."ecommerceMerchantId"
+    FROM "Payment" r
+    JOIN "Payment" p ON p."id" = ${sqlOrigenEconomico('r')} AND p."venueId" = r."venueId"
+    WHERE r."id" IN (${Prisma.join(refundIds)})`
+  return new Map(filas.map(fila => [fila.refundId, fila]))
 }
 
 export interface AvailableBalanceSummary {
@@ -227,6 +266,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
       },
       select: {
         id: true,
+        type: true,
         amount: true,
         tipAmount: true,
         feeAmount: true,
@@ -268,6 +308,9 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
       cardPayments.map(payment => payment.merchantAccountId),
       loadedMerchantIds,
       settlementConfigs,
+    )
+    const cobroDe = await cobrosDeSusDevoluciones(
+      cardPayments.filter(payment => payment.type === PaymentType.REFUND && !payment.transaction).map(payment => payment.id),
     )
 
     for (const payment of cardPayments) {
@@ -325,6 +368,8 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
             }
           }
         }
+      } else if (yaCayoSinMovimiento(cobroDe.get(payment.id) ?? payment, now)) {
+        availableNow += netAmount
       } else {
         // No transaction record → no settlement date to project → treat as pending.
         pendingSettlement += netAmount
