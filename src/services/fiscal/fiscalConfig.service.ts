@@ -249,6 +249,53 @@ export async function getFiscalConfig(
   return { emisores, merchantConfigs, comerciosSinLigar }
 }
 
+/** Muy por encima de lo que cabe en una sucursal: sólo evita leer sin límite. */
+const TOPE_POR_SUCURSAL = 500
+
+/** Con qué puede cobrar HOY la sucursal (lo asignado a sus terminales, sus cuentas o las de su organización, y sus canales en línea). */
+async function listComerciosSinLigar(venueId: string): Promise<ComercioSinLigar[]> {
+  const [efectiva, terminales, canales] = await Promise.all([
+    getEffectivePaymentConfig(venueId),
+    prisma.terminal.findMany({
+      where: { venueId, status: { not: 'RETIRED' }, assignedMerchantIds: { isEmpty: false } },
+      select: { assignedMerchantIds: true },
+      take: TOPE_POR_SUCURSAL,
+    }),
+    prisma.ecommerceMerchant.findMany({
+      where: { venueId, active: true, fiscalConfig: null },
+      select: { id: true, channelName: true },
+      orderBy: { createdAt: 'asc' },
+      take: TOPE_POR_SUCURSAL,
+    }),
+  ])
+  const c = efectiva?.config
+  const lugares = [c?.primaryAccountId, c?.secondaryAccountId, c?.tertiaryAccountId].flatMap(id => (id ? [id] : []))
+  const ids = [...new Set([...lugares, ...terminales.flatMap(t => t.assignedMerchantIds)])]
+  const cuentas = await prisma.merchantAccount.findMany({
+    where: { id: { in: ids }, active: true },
+    select: {
+      id: true,
+      displayName: true,
+      alias: true,
+      externalMerchantId: true,
+      fiscalConfig: { select: { fiscalEmisor: { select: { venueId: true } } } },
+    },
+    orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+    take: ids.length,
+  })
+  return [
+    ...cuentas
+      .filter(m => m.fiscalConfig?.fiscalEmisor.venueId !== venueId)
+      .map(m => ({
+        kind: 'merchantAccount' as const,
+        id: m.id,
+        nombre: m.displayName || m.alias || m.externalMerchantId,
+        seAgrega: efectiva?.source === 'venue' && lugares.includes(m.id) && !m.fiscalConfig,
+      })),
+    ...canales.map(e => ({ kind: 'ecommerceMerchant' as const, id: e.id, nombre: e.channelName, seAgrega: true })),
+  ]
+}
+
 // ─── Real default deps (tenant-filtered Prisma) ───────────────────────────────
 
 /** hz:b0c28cec:D3 (Codex r2 #1): candado del negocio para la autofactura sin comercio (se suelta solo al terminar la transacción). */
@@ -379,41 +426,5 @@ const defaultDeps: FiscalConfigDeps = {
       },
     }),
 
-  // Con qué puede cobrar HOY la sucursal: lo asignado a sus terminales, sus cuentas (o las de su organización) y sus canales en línea.
-  listComerciosSinLigar: async venueId => {
-    const [efectiva, terminales, canales] = await Promise.all([
-      getEffectivePaymentConfig(venueId),
-      prisma.terminal.findMany({ where: { venueId, status: { not: 'RETIRED' } }, select: { assignedMerchantIds: true } }),
-      prisma.ecommerceMerchant.findMany({
-        where: { venueId, active: true, fiscalConfig: null },
-        select: { id: true, channelName: true },
-        orderBy: { createdAt: 'asc' },
-        take: 50,
-      }),
-    ])
-    const c = efectiva?.config
-    const lugares = [c?.primaryAccountId, c?.secondaryAccountId, c?.tertiaryAccountId].flatMap(id => (id ? [id] : []))
-    const cuentas = await prisma.merchantAccount.findMany({
-      where: { id: { in: [...lugares, ...terminales.flatMap(t => t.assignedMerchantIds)] }, active: true },
-      select: {
-        id: true,
-        displayName: true,
-        alias: true,
-        externalMerchantId: true,
-        fiscalConfig: { select: { fiscalEmisor: { select: { venueId: true } } } },
-      },
-      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-    })
-    return [
-      ...cuentas
-        .filter(m => m.fiscalConfig?.fiscalEmisor.venueId !== venueId)
-        .map(m => ({
-          kind: 'merchantAccount' as const,
-          id: m.id,
-          nombre: m.displayName || m.alias || m.externalMerchantId,
-          seAgrega: efectiva?.source === 'venue' && lugares.includes(m.id) && !m.fiscalConfig,
-        })),
-      ...canales.map(e => ({ kind: 'ecommerceMerchant' as const, id: e.id, nombre: e.channelName, seAgrega: true })),
-    ]
-  },
+  listComerciosSinLigar,
 }
