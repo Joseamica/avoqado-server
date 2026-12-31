@@ -14,7 +14,13 @@ import { bloquearCuentaParaEditar } from './cuentaCancelada'
 import { filaDelAutomatico, grupoDelCliente } from './decidirAutomatico'
 import { loQueRebaja, rebajaDe, rebajaDelAutomaticoCents } from './descuentoSoloEnLaCaja'
 import { alCambiarDeCliente, reglasDeCaja, type ReglaConAlcance } from './reglasDeCaja'
-import { aCentavos, leerReparto, seRecalculaDentroDeSuAmbito } from './repartoDescuento'
+import {
+  aCentavos,
+  leerReparto,
+  repartosDeLaOrden,
+  seRecalculaComoPorcentajeDeCuenta,
+  seRecalculaDentroDeSuAmbito,
+} from './repartoDescuento'
 import { catalogoDe, conservarDescuentoHistorico, revertirDescuentoDelRenglon } from './repartoDescuentoTx'
 import { devolverUsoDeLaFilaQueSeQuitaEnTx, sumarUsosDeVentaEnTx, tomarFilas } from './usoDelDescuento'
 
@@ -42,6 +48,7 @@ const RENGLON = {
 const FILA = {
   ...COLUMNAS_DEL_ESPEJO,
   id: true,
+  createdAt: true,
   orderId: true,
   discountId: true,
   name: true,
@@ -71,6 +78,18 @@ const susRenglones = (f: Fila): string[] => {
   return reparto.alcance === 'DIRIGIDO' || f.aplicacionId ? Object.keys(reparto.renglones) : []
 }
 
+/**
+ * Los centavos de esos descuentos que ya no caben en los productos que rebajan, con el reparto de verdad: uno puede ser sólo de lo que había al
+ * ponerlo, o no tocar los combos. ponytail: no cuenta los % que se recalculan; uno puesto antes que un fijo de sólo algunos productos puede
+ * quitarle lugar. El total sale bien, pero esa cuenta no se deja separar.
+ */
+function quedaFuera(renglones: Renglon[], filas: Fila[]): number {
+  if (filas.length === 0) return 0
+  const repartos = repartosDeLaOrden(renglones, filas)
+  const suyos = (f: Fila) => Object.values(repartos.get(f.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+  return filas.reduce((s, f) => s + aCentavos(f.amount) - suyos(f), 0)
+}
+
 /** Sólo un producto sin ninguna rebaja, o con una sola: la que la caja le puso. En la duda, no se toca. */
 export function queSeMueve(p: {
   renglones: Renglon[]
@@ -79,6 +98,10 @@ export function queSeMueve(p: {
   zona: string
   grupoId: string | null
 }): Cambio[] {
+  // Uno en pesos de toda la cuenta conserva su importe: el del grupo sólo toma el lugar que le deja. Uno en % sí cede.
+  const conservan = p.filas.filter(f => leerReparto(f.reparto)?.espejo === false && !seRecalculaComoPorcentajeDeCuenta(f))
+  const fueraAntes = quedaFuera(p.renglones, conservan)
+  let hoy = p.renglones
   return p.renglones.flatMap((r): Cambio[] => {
     if (!r.productId || r.isCortesia || r.orderPromotionId || r.giftCardId || r.creditPackId) return []
     if (r.areaTicketLineId || r.releasedAreaTicketLineId) return []
@@ -101,8 +124,16 @@ export function queSeMueve(p: {
     const { regla } = cambio
     // Ese mismo descuento, puesto a mano en su categoría, ya lo rebaja.
     const yaLoTiene = p.filas.some(f => f !== sale && catalogoDe(f) === regla?.id && leerReparto(f.reparto)?.renglones[r.id])
-    const pesos = regla && !yaLoTiene ? rebajaDelAutomaticoCents(rebajaDe(regla), baseCents, cantidad) / 100 : 0
-    return [{ renglon: r, sale, entra: regla && pesos > 0 ? { regla, pesos } : null }].filter(seMueve)
+    let cents = regla && !yaLoTiene ? rebajaDelAutomaticoCents(rebajaDe(regla), baseCents, cantidad) : 0
+    const con = (c: number) => hoy.map(x => (x === r ? { ...x, discountAmount: new Prisma.Decimal(c).div(100) } : x))
+    const sobran = () => quedaFuera(con(cents), conservan) - fueraAntes
+    while (cents > 0 && sobran() > 0) cents = Math.max(0, cents - sobran())
+    // El de todos sólo cede ante uno que rebaje más que él.
+    const minimo = sale && !sale.discount?.customerGroupId ? aCentavos(sale.amount) : 0
+    const este: Cambio = { renglon: r, sale, entra: regla && cents > minimo ? { regla, pesos: cents / 100 } : null }
+    if (!seMueve(este)) return []
+    hoy = con(cents)
+    return [este]
   })
 }
 

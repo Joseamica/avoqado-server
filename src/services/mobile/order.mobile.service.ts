@@ -4863,7 +4863,7 @@ export async function updateOrderDetails(
   // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional, sólo cuando
   // se quitó algo, y sólo en la ruta sin llave y el MCP: el recibo de la ruta con llave no cambia (un SERVIDOR anterior lo sigue leyendo
   // si se regresa la versión, Codex r8 #3) y la cola sin red no lo lleva (aviso sólo en línea).
-  const removedDiscounts = [...descuentosQuitados.map(d => d.name), ...losQueSeFueron(movidos)].map(name => ({ name }))
+  const removedDiscounts = [...new Set([...descuentosQuitados.map(d => d.name), ...losQueSeFueron(movidos)])].map(name => ({ name }))
   return {
     ...result.data,
     ...(removedDiscounts.length > 0 ? { removedDiscounts } : {}),
@@ -4874,10 +4874,8 @@ export async function updateOrderDetails(
 
 const POR_QUE_SE_QUEDO = { CON_PAGO: 'PAYMENT', COBRO_EN_LA_TERMINAL: 'TERMINAL_CHARGE' } as const
 
-/** Los que se fueron de un producto sin que otro tomara su lugar, cada nombre una vez. */
-const losQueSeFueron = (m: Movidos | null) => [
-  ...new Set(m?.quitados.filter(q => !m.puestos.some(p => p.itemId === q.itemId)).map(q => q.name)),
-]
+/** Los que se fueron de un producto sin que otro tomara su lugar. */
+const losQueSeFueron = (m: Movidos | null) => m?.quitados.filter(q => !m.puestos.some(p => p.itemId === q.itemId)).map(q => q.name) ?? []
 
 // MARK: - Table order discounts (check panel "Descuentos")
 

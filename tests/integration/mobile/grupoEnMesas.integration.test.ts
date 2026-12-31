@@ -27,7 +27,7 @@ import {
 } from '@/services/mobile/order.mobile.service'
 import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
-import { compItems } from '@/services/tpv/order.tpv.service'
+import { applyDiscount, compItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { cruzar } from '@tests/__helpers__/candadosDePostgres'
@@ -102,6 +102,11 @@ async function cuadra(orderId: string) {
   expect(o.orderDiscounts.reduce((s, f) => s + cents(f.amount), 0)).toBe(cents(o.discountAmount))
   const aparte = o.contratoDePrecio === 'IVA_APARTE' ? cents(o.taxAmount) : 0
   expect(cents(o.total)).toBe(cents(o.subtotal) - cents(o.discountAmount) + cents(o.serviceChargeAmount) + aparte)
+  // Y ninguno guarda más de lo que reparte: así la cuenta se puede separar y facturar.
+  for (const { name, amount, reparto } of o.orderDiscounts) {
+    const partes = Object.values((reparto as any)?.renglones ?? {}) as number[]
+    expect([name, partes.reduce((s, c) => s + c, 0)]).toEqual([name, cents(amount)])
+  }
   for (const i of o.items) {
     const suyas = o.orderDiscounts.filter(f => (f.reparto as any)?.espejo && !f.isComp && (f.reparto as any).renglones[i.id])
     expect([i.id, cents(i.discountAmount)]).toEqual([i.id, suyas.reduce((s, f) => s + cents(f.amount), 0)])
@@ -407,6 +412,72 @@ describe('🔴 con lo demás que lleva la cuenta', () => {
     expect(await cuadra(id)).toEqual([100, 0, 110])
   })
 
+  describe('con pesos menos a toda la cuenta: nunca se descuenta más de lo que vale', () => {
+    const menos = async (orderId: string, pesos: number) => {
+      const suyo = await descuento('Menos a la cuenta', pesos, { ...enPesos, scope: 'ORDER', autoApplyInPos: false })
+      await applyOrderDiscount(venueId, orderId, suyo, staffId)
+    }
+
+    it('un café de $50 con $45 menos: Lupita toma los $5 que quedan, y sin ella todo vuelve', async () => {
+      const id = await cuentaCon({ productId: await producto() })
+      await menos(id, 45)
+      expect(await cuadra(id)).toEqual([50, 45, 5])
+      await details(id, lupita)
+      expect(await descuentosDe(id)).toEqual([
+        ['A30', 5],
+        ['Menos a la cuenta', 45],
+      ])
+      expect(await cuadra(id)).toEqual([50, 50, 0])
+      await details(id, '')
+      expect([await descuentosDe(id), await cuadra(id)]).toEqual([[['Menos a la cuenta', 45]], [50, 45, 5]])
+    })
+
+    it('dos de $50 con $80 menos: $20 entre los dos, y se puede separar', async () => {
+      const cafe = await producto()
+      const id = await cuentaCon({ productId: cafe }, { productId: cafe })
+      await menos(id, 80)
+      await details(id, lupita)
+      expect(await descuentosDe(id)).toEqual([
+        ['A30', 15],
+        ['A30', 5],
+        ['Menos a la cuenta', 80],
+      ])
+      expect(await cuadra(id)).toEqual([100, 100, 0])
+      await details(id, '')
+      expect([await descuentosDe(id), await cuadra(id)]).toEqual([[['Menos a la cuenta', 80]], [100, 80, 20]])
+      await details(id, lupita)
+      const { items } = await guardada(id)
+      const nueva = (await splitOrderItems(venueId, id, [items[1].id], staffId)).created.id
+      expect([await cuadra(id), await cuadra(nueva)].map(([subtotal, , total]) => [subtotal, total])).toEqual([
+        [50, 0],
+        [50, 0],
+      ])
+    })
+
+    it('ya llenaba la cuenta: no entra ninguno, y no se escribe ni se dice nada', async () => {
+      const siempre = await descuento('Siempre 10', 10)
+      const id = await cuentaCon({ productId: await producto(), ...puesto(siempre, 'Siempre 10', { value: 10 }, new Date()) })
+      await menos(id, 45)
+      const antes = await guardada(id)
+      expect(await details(id, lupita)).not.toHaveProperty('removedDiscounts')
+      expect([(await guardada(id)).orderDiscounts, await cuadra(id), await bitacora(id)]).toEqual([antes.orderDiscounts, [50, 50, 0], []])
+    })
+
+    it('el de la terminal sólo es de lo que había: lo que se envió después recibe el suyo completo', async () => {
+      const cafe = await producto()
+      const id = await cuentaCon({ productId: cafe })
+      const { version: expectedVersion } = await guardada(id)
+      await applyDiscount(venueId, id, { type: 'FIXED_AMOUNT', value: 45, staffId, expectedVersion } as any)
+      await enviar(id, [{ productId: cafe }])
+      expect(await cuadra(id)).toEqual([100, 45, 55])
+      await details(id, lupita)
+      expect((await guardada(id)).items.map(i => Number(i.discountAmount))).toEqual([5, 15])
+      expect(await cuadra(id)).toEqual([100, 65, 35])
+      await details(id, '')
+      expect(await cuadra(id)).toEqual([100, 45, 55])
+    })
+  })
+
   describe('con una cortesía de la terminal', () => {
     const cortesia = async (orderId: string, itemId: string) => {
       await compItems(venueId, orderId, { itemIds: [itemId], reason: 'Tardó', staffId, performedBy: staffId })
@@ -546,6 +617,16 @@ describe('🔴 por las otras puertas, lo mismo', () => {
     expect(await cuadra(id)).toEqual([50, 18.5, 31.5])
     expect((await details(id, caro)).removedDiscounts).toEqual([{ name: 'Sólo de Lupita' }, { name: 'A30' }])
     expect(await cuadra(id)).toEqual([50, 0, 50])
+  })
+
+  it('dos descuentos que se llaman igual se dicen una vez', async () => {
+    const id = await cuentaCon({ productId: await producto() })
+    await details(id, lupita)
+    const suyo = await descuento('A30', 10, { scope: 'ORDER', autoApplyInPos: false })
+    await prisma.couponCode.create({ data: { discountId: suyo, code: randomUUID().slice(0, 8), active: true } })
+    await prisma.customerDiscount.create({ data: { discountId: suyo, customerId: lupita, active: true } })
+    await applyOrderDiscount(venueId, id, suyo, staffId)
+    expect((await details(id, caro)).removedDiscounts).toEqual([{ name: 'A30' }])
   })
 })
 

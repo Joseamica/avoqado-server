@@ -7,7 +7,7 @@ import tabla from '../../../fixtures/descuentoAlCambiarDeCliente.json'
 import { filaDelAutomatico } from '@/services/shared/decidirAutomatico'
 import { buildItemDiscountRow, filaDeCortesias } from '@/services/shared/discount.service'
 import { rebajaDe, rebajaDelAutomaticoCents, type Cantidad, type Rebaja } from '@/services/shared/descuentoSoloEnLaCaja'
-import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import type { ReglaConAlcance } from '@/services/shared/reglasDeCaja'
 import { moverLoEnviadoAlClienteEnTx, queSeMueve } from '@/services/shared/automaticosDelGrupoTx'
 
@@ -206,6 +206,58 @@ describe('🔴 qué producto entra', () => {
     expect(mover(renglones, filas, 'A')).toEqual([
       { renglon: 'r1', sale: 'f1', entra: ['A30', 15] },
       { renglon: 'r2', sale: null, entra: ['A30', 15] },
+    ])
+  })
+})
+
+describe('🔴 nunca más de lo que a la cuenta le queda por descontar', () => {
+  const deCuenta = (type: string, value: number, pesos: number, o: object = {}) =>
+    guardada(
+      {
+        ...{ type, value, amount: pesos, appliedToItemIds: [], name: 'De la cuenta', discountId: 'd9', isAutomatic: false },
+        reparto: nuevoRepartoDeCuenta({ conPromociones: true, ...o }),
+      },
+      null,
+      { id: 'cuenta' },
+    )
+  const enPesos = (pesos: number, o?: object) => deCuenta('FIXED_AMOUNT', pesos, pesos, o)
+  const pone = (renglones: Renglon[], filas: Fila[], grupoId: string | null = 'A') =>
+    Object.fromEntries(mover(renglones, filas, grupoId).map(c => [c.renglon, c.entra?.[1]]))
+  const otro = cafe({ id: 'r2' })
+  const combo = cafe({ id: 'r2', total: D(80), orderPromotionId: 'p1' })
+
+  it.each<[string, Renglon[], Fila, object]>([
+    ['un café de $50 con $45 menos: sólo $5', [cafe()], enPesos(45), { r1: 5 }],
+    ['dos de $50 con $80 menos: $20 entre los dos', [cafe(), otro], enPesos(80), { r1: 15, r2: 5 }],
+    ['el de pesos se corre al que no lleva el del grupo', [cafe(), cafe({ id: 'r2', productId: null })], enPesos(80), { r1: 15 }],
+    ['y al combo, si lo rebaja', [cafe(), combo], enPesos(100), { r1: 15 }],
+    ['pero no a un combo que no rebaja', [cafe(), combo], enPesos(45, { conPromociones: false }), { r1: 5 }],
+    [
+      'ni a lo que se envió después, si es sólo de lo de antes (el de la terminal)',
+      [cafe(), otro],
+      enPesos(45, { base: ['r1'] }),
+      { r1: 5, r2: 15 },
+    ],
+    ['sin lugar no nace ninguna fila', [cafe()], enPesos(50), {}],
+    ['uno en % cede solo', [cafe()], deCuenta('PERCENTAGE', 90, 45), { r1: 15 }],
+  ])('%s', (_que, renglones, fila, esperado) => expect(pone(renglones, [fila])).toEqual(esperado))
+
+  it('el general que ya traía se queda si el del grupo no cabe mejor, y sólo crece hasta donde cabe', () => {
+    const conG10 = cafe({ discountAmount: D(5) })
+    const g10 = automatica('G10', { value: 10 }, 5, null)
+    expect(mover([conG10], [g10, enPesos(45)], 'A')).toEqual([])
+    expect(mover([conG10], [g10, enPesos(40)], 'A')).toEqual([{ renglon: 'r1', sale: 'f1', entra: ['A30', 10] }])
+  })
+
+  it('el de otro grupo se va con su cliente aunque el nuevo rebaje lo mismo, y el lugar que deja lo usa el que sigue', () => {
+    const conB15 = cafe({ discountAmount: D(7.5) })
+    const b15 = automatica('B15', { value: 15 }, 7.5, 'B')
+    expect(mover([conB15], [b15, enPesos(42.5)], 'A')).toEqual([{ renglon: 'r1', sale: 'f1', entra: ['A30', 7.5] }])
+    // Sin el «A30», que le quitaron a mano, al primero le toca uno más chico.
+    const sinA30 = { ...conB15, automaticosQuitados: ['A30'] }
+    expect(mover([sinA30, otro], [b15, enPesos(92.5)], 'A')).toEqual([
+      { renglon: 'r1', sale: 'f1', entra: ['G10', 5] },
+      { renglon: 'r2', sale: null, entra: ['A30', 2.5] },
     ])
   })
 })
