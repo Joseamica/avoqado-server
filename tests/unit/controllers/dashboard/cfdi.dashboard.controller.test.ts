@@ -1382,10 +1382,18 @@ describe('upsertEmisorController', () => {
     expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ globalDelNegocio: true }) }))
   })
 
+  it('🔴 hz:eebc2dd4:D2 · pasa `globalPorFormaDePago` al servicio y la bitácora guarda lo que quedó', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', globalPorFormaDePago: true })
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, globalPorFormaDePago: true } }), mockRes())
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ globalPorFormaDePago: true }))
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ globalPorFormaDePago: true }) }))
+  })
+
   it('control — si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
     mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
     await upsertEmisorController(emisorReq(), mockRes())
     expect(mockUpsertEmisor.mock.calls[0][0].globalDelNegocio).toBeUndefined()
+    expect(mockUpsertEmisor.mock.calls[0][0].globalPorFormaDePago).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaDelNegocio).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
   })

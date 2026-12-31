@@ -409,6 +409,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           rfc: true,
           autofacturaSinComercio: true,
           globalDelNegocio: true,
+          globalPorFormaDePago: true,
           includeOffTerminalSalesInGlobal: true,
           csdStatus: true,
           csdExpiresAt: true,
@@ -448,18 +449,22 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           const unSoloRfc = (rfcsPorLocal.get(e.venueId) ?? 0) === 1
           const entranLasNuevas = comerciosSinAgregarPedidos(e, unSoloRfc)
           const laEmiteAvoqado = entranLasNuevas || fueraDeTerminalPedida(e, unSoloRfc) || conComercioEnLaGlobal.has(e.id)
+          const porForma =
+            laEmiteAvoqado && e.globalPorFormaDePago ? ' Sale una factura por cada forma de pago (crédito, débito, efectivo…).' : ''
+          const texto = !laEmiteAvoqado
+            ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
+            : e.csdStatus !== 'ACTIVE' || (e.csdExpiresAt && e.csdExpiresAt <= ahora)
+              ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: no se emite hasta subirlo.'
+              : entranLasNuevas
+                ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
+                : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.'
           return {
             venue: e.venue?.name,
             rfc: e.rfc,
             laEmiteAvoqado,
             entranLasTerminalesNuevas: entranLasNuevas,
-            texto: !laEmiteAvoqado
-              ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
-              : e.csdStatus !== 'ACTIVE' || (e.csdExpiresAt && e.csdExpiresAt <= ahora)
-                ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: no se emite hasta subirlo.'
-                : entranLasNuevas
-                  ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
-                  : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.',
+            unaPorFormaDePago: e.globalPorFormaDePago,
+            texto: texto + porForma,
           }
         }),
         // La misma regla que el cargador de la autofactura (`leerDelNegocio` en `loadOrderForCfdiFromDb`): el interruptor del negocio.

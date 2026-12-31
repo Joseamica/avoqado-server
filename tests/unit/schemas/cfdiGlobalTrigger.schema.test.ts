@@ -74,6 +74,21 @@ describe('upsertEmisorSchema — `autofacturaSinComercio` opcional', () => {
   })
 })
 
+// hz:eebc2dd4:D2: una factura global por forma de pago; sólo en el RFC.
+describe('`globalPorFormaDePago` opcional al guardar el RFC', () => {
+  const base = { rfc: 'EKU9003173C9', legalName: 'Empresa', regimenFiscal: '601', lugarExpedicion: '64000' }
+  it('🔴 llega tal cual; sin él vale; lo que no es sí/no no pasa, en español', () => {
+    for (const v of [true, false]) {
+      const r = upsertEmisorSchema.safeParse({ body: { ...base, globalPorFormaDePago: v } })
+      expect(r.success && r.data.body.globalPorFormaDePago).toBe(v)
+    }
+    const sin = upsertEmisorSchema.safeParse({ body: base })
+    expect(sin.success && 'globalPorFormaDePago' in sin.data.body).toBe(false)
+    const mal = upsertEmisorSchema.safeParse({ body: { ...base, globalPorFormaDePago: 'sí' } })
+    expect(!mal.success && mal.error.issues[0].message).toBe('Una factura por forma de pago debe ser sí o no')
+  })
+})
+
 // hz:9d7aece9:D3: la factura global del negocio, en el RFC y en la casilla del comercio.
 describe('`globalDelNegocio` opcional en los dos guardados', () => {
   const casos = [

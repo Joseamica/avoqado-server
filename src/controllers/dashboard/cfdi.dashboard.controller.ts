@@ -984,6 +984,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
     globalDelNegocio,
+    globalPorFormaDePago,
     autofacturaDelNegocio,
     autofacturaSinComercio,
     includeCashInAccounting,
@@ -1011,6 +1012,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
       globalDelNegocio,
+      globalPorFormaDePago,
       autofacturaDelNegocio,
       autofacturaSinComercio,
       includeCashInAccounting,
@@ -1031,6 +1033,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
         globalDelNegocio: emisor.globalDelNegocio,
+        globalPorFormaDePago: emisor.globalPorFormaDePago,
         autofacturaDelNegocio: emisor.autofacturaSinComercio, // lo que QUEDÓ: una pestaña vieja puede mandar un valor que se ignora
         includeCashInAccounting,
         isnRate,
