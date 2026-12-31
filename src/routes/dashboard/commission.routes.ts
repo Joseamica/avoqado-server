@@ -142,7 +142,7 @@ router.get('/venues/:venueId/overrides/:overrideId', checkPermission('commission
  * Update override
  * @permission commissions:update
  */
-router.put('/venues/:venueId/overrides/:overrideId', checkPermission('commissions:update'), controller.updateOverride)
+router.put('/venues/:venueId/overrides/:overrideId', checkPermission('commissions:update'), conClave, controller.updateOverride)
 
 /**
  * DELETE /venues/:venueId/overrides/:overrideId
@@ -182,7 +182,7 @@ router.post('/venues/:venueId/configs/:configId/tiers/batch', checkPermission('c
  * Update tier
  * @permission commissions:update
  */
-router.put('/venues/:venueId/tiers/:tierId', checkPermission('commissions:update'), controller.updateTier)
+router.put('/venues/:venueId/tiers/:tierId', checkPermission('commissions:update'), conClave, controller.updateTier)
 
 /**
  * DELETE /venues/:venueId/tiers/:tierId

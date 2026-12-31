@@ -52,7 +52,8 @@ describe('sendKioskCodeEmail', () => {
     ['con éxito', () => mockSend.mockResolvedValue({ data: { id: 'msg_1' }, error: null }), CORREO],
     [
       'con rechazo de Resend',
-      () => mockSend.mockResolvedValue({ data: null, error: { name: 'validation_error', message: `bad ${CORREO} Tu código de llegada 07` } }),
+      () =>
+        mockSend.mockResolvedValue({ data: null, error: { name: 'validation_error', message: `bad ${CORREO} Tu código de llegada 07` } }),
       CORREO,
     ],
     ['con una excepción', () => mockSend.mockRejectedValue(new Error(`boom ${CORREO} 07`)), CORREO],
@@ -109,9 +110,43 @@ describe('sendOtpWhatsApp con logSeguro', () => {
     expect(log).not.toContain('07')
   })
 
-  it('sin logSeguro, el log de rechazo es el de hoy', async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'bad', code: 1 } }) }) as any
+  it('sin logSeguro, el log de rechazo dice qué contestó Meta, con el teléfono tapado', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'bad', code: 1 } }) }) as any
     await expect(whatsapp.sendOtpWhatsApp(TELEFONO, '123456')).rejects.toThrow()
-    expect(logger.error).toHaveBeenCalledWith('WhatsApp API error: bad', { phone: '525512345665', template: 'otp_verify', status: 400 })
+    expect(logger.error).toHaveBeenCalledWith('WhatsApp API error: bad', { phone: '…65', template: 'otp_verify', status: 400 })
   })
+})
+
+// hz:aadb4841:D3: quien leía el registro sabía a qué teléfono le salió un código, un recibo o una tarjeta de regalo.
+describe('🔴 ningún envío de WhatsApp deja el teléfono completo en el registro, tampoco sin logSeguro', () => {
+  const fetchReal = global.fetch
+  afterAll(() => {
+    global.fetch = fetchReal
+  })
+  const conNumero = { contacts: [{ input: '525512345665', wa_id: '525512345665' }] }
+  const RESPUESTAS: [string, () => jest.Mock][] = [
+    ['con éxito', () => jest.fn().mockResolvedValue({ ok: true, json: async () => ({ messages: [{ id: 'wamid.1' }] }) })],
+    [
+      'con rechazo de Meta',
+      () => jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'bad' } }) }),
+    ],
+    ['sin folio en la respuesta', () => jest.fn().mockResolvedValue({ ok: true, json: async () => conNumero })],
+    ['sin red', () => jest.fn().mockRejectedValue(new Error('fetch failed'))],
+  ]
+  const ENVIOS: [string, () => Promise<unknown>][] = [
+    ['código', () => whatsapp.sendOtpWhatsApp(TELEFONO, '123456')],
+    ['recibo', () => whatsapp.sendReceiptWhatsApp(TELEFONO, { venueName: 'V', totalAmount: '1', receiptUrl: 'https://x.io/r' })],
+    ['texto', () => whatsapp.sendServiceMessage(TELEFONO, 'hola')],
+  ]
+  for (const [envio, mandar] of ENVIOS) {
+    it.each(RESPUESTAS)(`${envio}, %s`, async (caso, respuesta) => {
+      global.fetch = respuesta() as any
+      await mandar().catch(() => undefined)
+      const log = registrado()
+      expect(log).not.toContain('5512345665')
+      if (!(envio === 'texto' && caso === 'sin red')) expect(log).toContain('…65') // ese fallo lo registra quien llama
+    })
+  }
 })

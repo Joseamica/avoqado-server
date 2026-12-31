@@ -184,9 +184,10 @@ jobs:
           node scripts/build-sin-tipos.cjs --comparar /tmp/dist-tsc /tmp/dist-sin-tipos
 
       - name: 🏪 Run integration tests
-        # Sólo corta cuelgues. Medido el 15-dic en 108 corridas verdes: 24 min de mediana y 32.6 de máximo, porque GitHub a veces presta
-        # una máquina ~1.7 veces más lenta; y crecen ~2.5 min por semana. Si la mediana pasa de 35, se reparten en dos máquinas.
-        timeout-minutes: 60
+        # Sólo corta cuelgues. Medido el 30-dic en 10 corridas verdes: 42 min de mediana y 52.6 de máximo; GitHub a veces presta una
+        # máquina ~1.6 veces más lenta, y ese día una llegó a los 60 sin acabar (sus 492 archivos comparables tardaron 1.62 veces más).
+        # Ya pasó de los 35 en que tocaba repartirlas en dos máquinas: eso se decide con el CI de los repos privados.
+        timeout-minutes: 80
         # 4 procesos en vez de 1 (24 → ~8 min, mismas pruebas; medido el 14-oct). Cada proceso usa su propia copia de la
         # base desechable (`<nombre>_<n>`, la crea TEMPLATE después de migrar; tests/__helpers__/base-por-proceso.ts la
         # elige con CI_DB_POR_PROCESO=1), así dos archivos nunca se pisan los datos. Mismo filtro que `npm run test:integration`.

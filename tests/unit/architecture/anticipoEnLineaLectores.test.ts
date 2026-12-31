@@ -120,7 +120,6 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/reservationSettings.service.ts': 'NO-SUMA: no lee cobros: es un bloque de la configuración de reservas',
   'services/dashboard/testing.dashboard.service.ts': 'NO-SUMA: lista pagos de prueba y borra uno por id',
   'services/dashboard/venue.dashboard.service.ts': 'NO-SUMA: junta ids de cobros para borrar el negocio en cascada',
-  'services/dashboard/venueCheckout.service.ts': 'NO-SUMA: busca el cobro de la sesión por su referencia para el recibo',
   'services/dashboard/badReviewNotification.service.ts': 'NO-SUMA: mesero y negocio de UN cobro por id para el aviso de mala reseña',
   'services/delivery-channels/core/deliveryOrderIngestion.service.ts':
     'NO-SUMA: conteo de idempotencia antes de crear el cobro de la plataforma',
@@ -185,6 +184,8 @@ const LECTORES: Record<string, Decision> = {
   'services/terminal-payment.service.ts': 'NO-SUMA: cobros por id, llave o solicitud a la terminal',
   'services/tpv/avisoDeCobroSinPermiso.ts': 'NO-SUMA: cobro con tarjeta por id',
   'services/tpv/campo/ventaDeCampo.service.ts': 'NO-SUMA: conteo y búsqueda por llave de la venta de campo',
+  'services/tpv/clienteDelCobro.service.ts':
+    'NO-SUMA: de quién es UN cobro, por id; con otro cobro (también el anticipo) no propone a nadie',
   'services/tpv/digitalReceipt.tpv.service.ts': 'NO-SUMA: recibo de un cobro por id',
   'services/tpv/no-instrument-resolution.service.ts': 'NO-SUMA: ¿existe cobro del intento?',
   'services/tpv/reembolsoRechazadoConCaso.ts': 'NO-SUMA: el cobro original de UNA devolución rechazada, por id, para abrir su caso',

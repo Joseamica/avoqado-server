@@ -11,7 +11,7 @@ featureCode: COMMISSIONS
 gateKind: FEATURE
 browserTested: 2026-12-30
 sourceRepo: avoqado-web-dashboard
-sourceRef: 680ca4ca190ae36d82312b12a98d99ec8bc74ce9
+sourceRef: 3ebd618d2b19e36c3be6d8b20fe93e6add5f9d42
 keywords:
   - como le pongo comision a las muchachas por cada servicio
   - comisión por servicio
@@ -37,13 +37,15 @@ En *RH* › *Comisiones* le pones un porcentaje a tu equipo y Avoqado lo calcula
 1. Abre *RH* › *Comisiones*, entra a la pestaña *Configuración* y toca *Nueva Configuración*.
 2. En *Tasa de Comisión*, deja *Porcentaje*, escribe cuánto y en *¿Quién recibe la comisión?* elige *Quien atendió*. Toca *Guardar*.
 3. En *Nombre y Vigencia*, ponle un nombre, por ejemplo Comisión de servicios, y toca *Guardar*.
-4. En *Categorías*, prende *Filtrar por categorías*, elige las de tus servicios y toca *Guardar*. La tarjeta debe decir cuántas elegiste: si dice «Sin categorías seleccionadas», pagaría por todo.
-5. ¿Alguien no gana comisión? En *Empleados*, toca su nombre en *Agregar excepción*: queda *Excluido*. Toca *Guardar*. Si sólo le toca otro porcentaje, no lo hagas aquí: mira la parte que sigue.
+4. En *Categorías*, prende *Filtrar por categorías*, elige las de tus servicios y toca *Guardar*. La tarjeta dice cuántas elegiste. Si no eliges ninguna, no te deja crearla.
+5. ¿A alguien le toca otro porcentaje? En *Empleados*, toca su nombre en *Agregar excepción* y escríbelo. ¿No gana comisión? Prende *Excluir*. Toca *Guardar*.
 6. Toca *Crear Configuración*. Sale «Configuración creada exitosamente» y cuenta desde ese momento. Búscala en la lista y revisa sus categorías.
 
 ## Si a alguien le toca otro porcentaje
 
-Primero crea la configuración. Luego, en la lista, toca *Ver Detalles* › *Agregar Excepción*, elige a la persona, escribe su *Tasa Personalizada* y toca *Crear*. Hazlo antes de vender: cuenta para lo que se cobre después.
+Al crearla, ponlo en el paso 5. Si dejas vacío su porcentaje, le toca lo normal de esta comisión.
+
+¿Ya la creaste? En la lista, toca *Ver Detalles* › *Agregar Excepción*, elige a la persona, escribe su *Tasa Personalizada* y toca *Crear*. Para cambiarla después, toca el lápiz en *Excepciones por Empleado*. Cuenta para lo que se cobre desde ese momento.
 
 ## Lo que tienes que saber
 
@@ -58,8 +60,8 @@ En *Comisiones*, abre la pestaña *Resumen* y baja a *Resumen de Comisiones*: sa
 
 ## Problemas frecuentes
 
-- ¿No salen las categorías? No la crees así: pagaría comisión por todo lo que vendas. A tu usuario le falta el permiso para ver el menú, o falló el internet.
+- ¿No salen las categorías? A tu usuario le falta el permiso para ver el menú, o falló el internet. Sin elegir una, no te deja crearla.
 - ¿Sale «No sabemos si se guardó»? Sin cambiar nada, toca *Crear Configuración* otra vez: si ya se había guardado, no se duplica.
-- ¿Sale «Error al crear»? La configuración pudo quedar hecha sin sus excepciones: búscala en la lista antes de crear otra.
+- ¿Sale «No se creó el esquema: no se guardó nada»? Lee abajo la razón, corrígela y vuelve a tocar *Crear Configuración*.
 - ¿A alguien no le sale comisión? Revisa a nombre de quién quedó la venta: con *Quien atendió*, si nadie quedó como quien atendió, va para quien la capturó o la cobró.
 - ¿Ya no te deja cambiar la tasa? Cuando ya calculó comisiones queda bloqueada: usa *Duplicar con cambios*.

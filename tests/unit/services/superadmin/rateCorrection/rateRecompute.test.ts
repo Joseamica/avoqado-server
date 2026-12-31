@@ -88,7 +88,7 @@ describe('recomputeEconomics', () => {
 })
 
 describe('parity with live transactionCost math', () => {
-  it('venueRate/feeAmount match the documented live formula (amount incl. tip, fee = charge + fixed, net = amount - fee)', () => {
+  it('venueRate/feeAmount match the documented live formula (amount incl. tip, fee = charge + fixed al centavo, net = amount - fee)', () => {
     const amount = 1234.56
     const r = recomputeEconomics({
       amount,
@@ -106,7 +106,7 @@ describe('parity with live transactionCost math', () => {
     })
     const expectedVenueRate = 0.03 * 1.16
     expect(r.venueRate).toBeCloseTo(expectedVenueRate, 10)
-    expect(r.feeAmount).toBeCloseTo(amount * expectedVenueRate + 2, 6)
-    expect(r.netAmount).toBeCloseTo(amount - (amount * expectedVenueRate + 2), 6)
+    expect(r.venueChargeAmount).toBeCloseTo(amount * expectedVenueRate, 6)
+    expect([r.feeAmount, r.netAmount]).toEqual([44.96, 1189.6]) // 42.9627 + 2, como lo guarda createTransactionCost
   })
 })

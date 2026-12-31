@@ -296,7 +296,7 @@ export function limiteDeUnCierre(
 /** Checadas por consulta, y asientos que se enseñan por checada: una tiene una salida del celular y, a lo más, unos reintentos de la PAX. */
 const CHECADAS_POR_CONSULTA = 200
 const ASIENTOS_POR_CHECADA = 10
-const QUIEN_MANDO: Record<string, string> = { PAX: 'de la PAX', POS: 'del POS', KIOSCO: 'del kiosco' }
+export const QUIEN_MANDO: Record<string, string> = { PAX: 'de la PAX', POS: 'del POS', KIOSCO: 'del kiosco' }
 
 /** Un asiento `TIME_ENTRY_LATE_CLOCKOUT_NOT_USED` en una línea, con la hora en la zona de la sucursal; null si no se puede leer. */
 function lineaDeSalidaNoUsada(
@@ -306,7 +306,7 @@ function lineaDeSalidaNoUsada(
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null
   const d = data as Record<string, unknown>
   // La app de campo (`checadaDeCampo.service.ts`) guarda `salidaDelCelular` y de dónde salió la hora (`origenHora`); la PAX o
-  // el POS (`anotarSalidaQueNoSeUso`), `origen` y `salidaRecibida`.
+  // el POS (ahí con `delPos`, o `anotarSalidaQueNoSeUso`), `origen` y `salidaRecibida`.
   const delCelular = typeof d.salidaDelCelular === 'string'
   const quien = delCelular ? 'del celular' : typeof d.origen === 'string' ? QUIEN_MANDO[d.origen] : undefined
   const iso = delCelular ? d.salidaDelCelular : d.salidaRecibida

@@ -37,7 +37,7 @@ export const payRequestSchema = z
       {
         email: z
           .string({ required_error: 'El correo del pagador es requerido', invalid_type_error: 'Correo inválido' })
-          .email('Correo del pagador inválido'),
+          .email('Tu correo no es válido'),
         firstName: z.string({ invalid_type_error: 'Nombre inválido' }).optional(),
         lastName: z.string({ invalid_type_error: 'Apellido inválido' }).optional(),
         identification: z

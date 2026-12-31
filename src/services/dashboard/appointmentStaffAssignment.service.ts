@@ -4,6 +4,7 @@ import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
+import { PIDE_PROFESIONISTA } from './productStaff.service'
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
 const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
@@ -378,7 +379,7 @@ export async function assertStaffEligible(tx: Prisma.TransactionClient, args: St
  * Reschedules keep their historical duration, so this path deliberately does
  * not read Product duration/type or otherwise canonicalize against today's
  * catalog. ProductStaff mappings, schedules and personal conflicts remain
- * authoritative at the target instant.
+ * authoritative at the target instant, salvo la de un servicio que ya no pide profesionista (`PIDE_PROFESIONISTA`).
  */
 export async function assertStaffEligibleForPersistedProducts(tx: Prisma.TransactionClient, args: StaffEligibilityArgs): Promise<void> {
   assertValidWindow(args.startsAt, args.endsAt, args.checkedAt)
@@ -406,7 +407,15 @@ async function assertLoadedStaffEligible(
     },
     select: { productId: true },
   })
-  if (new Set(mappings.map(mapping => mapping.productId)).size !== productIds.length) throw genericBusy()
+  const losHace = new Set(mappings.map(mapping => mapping.productId))
+  const faltan = productIds.filter(id => !losHace.has(id))
+  if (faltan.length > 0) {
+    // Sólo una cita que ya existe: la que nace al pagarse sigue pidiendo que esa persona haga el servicio.
+    const loPiden = args.excludeReservationId
+      ? await tx.product.count({ where: { id: { in: faltan }, venueId: args.venueId, ...PIDE_PROFESIONISTA } })
+      : faltan.length
+    if (loPiden > 0) throw genericBusy()
+  }
 
   const localDate = localDateInTimezone(args.startsAt, member.venue.timezone)
   if (!localDate) throw genericBusy()
