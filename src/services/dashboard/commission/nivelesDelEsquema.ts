@@ -68,6 +68,7 @@ export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?
     if (vistos.has(nivel)) throw new BadRequestError(`El nivel ${nivel} está repetido.`)
     vistos.add(nivel)
   }
+  exigirUnaSolaMedida(tiers as CreateCommissionTierInput[])
 
   // Los rangos no se enciman: la MISMA regla (y el mismo texto) que `/tiers/batch`.
   const ordenados = [...(tiers as CreateCommissionTierInput[])].sort((a, b) => a.tierLevel - b.tierLevel)
@@ -82,6 +83,19 @@ export function nivelesAlCrear(calcType: unknown, tiers: unknown, metaComoNivel?
     }
   }
   return tiers as CreateCommissionTierInput[]
+}
+
+/** Al pagar mandan el tipo y el periodo del primer nivel: los demás no pueden decir otra cosa. */
+export function exigirUnaSolaMedida(tiers: CreateCommissionTierInput[]): void {
+  if (new Set(nivelesParaGuardar('', tiers).map(t => `${t.tierType} ${t.tierPeriod}`)).size > 1) {
+    throw new BadRequestError('Todos los niveles se miden igual: mismo tipo y mismo periodo.')
+  }
+}
+
+/** Una regla que vuelve a ser por niveles se queda sólo con los que se mandan: los de antes, que ya nadie veía, se mezclaban o chocaban. */
+export async function reemplazarNiveles(tx: Prisma.TransactionClient, configId: string, tiers: CreateCommissionTierInput[]): Promise<void> {
+  await tx.commissionTier.deleteMany({ where: { configId } })
+  await tx.commissionTier.createMany({ data: nivelesParaGuardar(configId, tiers) })
 }
 
 /** Las filas de los niveles, con los mismos valores de fábrica que `/tiers/batch`. */
