@@ -1319,7 +1319,7 @@ export async function getHistory(
     }),
   ])
 
-  // D23: una sola lectura de pagos para toda la página.
+  // D23: los pagos de toda la página se leen juntos, no caja por caja.
   const llaves = await llavesDeLosCobros(
     venueId,
     sessions.flatMap(s => s.events),
@@ -2407,6 +2407,12 @@ export function formatEvent(event: any, llaves?: Map<string, DatosDelCobro>) {
   }
 }
 
+/**
+ * hz:054be7fb:D1: las 20 cajas de una página del historial juntaron 2,309 cobros en una sola lectura (query-guard, 30-dic-2026). Por
+ * páginas, el servidor atiende a los demás entre una y otra. La respuesta es la misma, y si una página falla, falla entera.
+ */
+const PAGINA_DE_LLAVES = 1000
+
 /** Lo que la venta que escribió el SERVIDOR toma de su pago. Se copia tal cual a la respuesta ([formatEvent]). */
 type DatosDelCobro = { paymentIdempotencyKey: string | null; horaDelCobro: string | null }
 
@@ -2420,8 +2426,8 @@ type DatosDelCobro = { paymentIdempotencyKey: string | null; horaDelCobro: strin
  * (todo cobro del POS la manda: el `PAY_CASH` con el id del intent, la cola de cobros con el id de su fila y el cobro con red con su
  * llave), así que se resuelve al LEER: cubre a los 8 escritores de `postCashSaleToDrawer` y a las ventas de antes, sin migración.
  *
- * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → su llave y su hora del cobro, `null` si el pago no la tiene). Una sola
- * lectura, acotada a la sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: un job de un cliente a la medida mueve la orden y sus
+ * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → su llave y su hora del cobro, `null` si el pago no la tiene). Una
+ * lectura por página de [PAGINA_DE_LLAVES], acotada a la sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: un job de un cliente a la medida mueve la orden y sus
  * pagos a otra y deja la caja) no se encontró: su venta sale SIN el campo («no lo sé»), nunca con un `null` que diga «no es tuya».
  * 🔴 Si la lectura FALLA, LANZA (Codex POS r5 #3): el campo ausente en una venta del servidor le dice al POS «servidor viejo» y lo
  * empareja por importe, así que tragarse la falla le hacía tomar la venta de otra caja por su propio cobro y omitir $40 del cajón.
@@ -2439,19 +2445,23 @@ async function llavesDeLosCobros(
     if (paymentId) ventaDelPago.set(paymentId, event.localId as string)
   }
   if (ventaDelPago.size === 0) return new Map()
-  const pagos = await db.payment.findMany({
-    where: { venueId, id: { in: [...ventaDelPago.keys()] } },
-    select: { id: true, idempotencyKey: true, horaDelCobro: true },
-    take: ventaDelPago.size,
-  })
   const llaves = new Map<string, DatosDelCobro>()
-  for (const pago of pagos) {
-    const localId = ventaDelPago.get(pago.id)
-    if (localId) {
-      llaves.set(localId, {
-        paymentIdempotencyKey: pago.idempotencyKey ?? null,
-        horaDelCobro: pago.horaDelCobro?.toISOString() ?? null,
-      })
+  const ids = [...ventaDelPago.keys()]
+  for (let desde = 0; desde < ids.length; desde += PAGINA_DE_LLAVES) {
+    const pagina = ids.slice(desde, desde + PAGINA_DE_LLAVES)
+    const pagos = await db.payment.findMany({
+      where: { venueId, id: { in: pagina } },
+      select: { id: true, idempotencyKey: true, horaDelCobro: true },
+      take: pagina.length,
+    })
+    for (const pago of pagos) {
+      const localId = ventaDelPago.get(pago.id)
+      if (localId) {
+        llaves.set(localId, {
+          paymentIdempotencyKey: pago.idempotencyKey ?? null,
+          horaDelCobro: pago.horaDelCobro?.toISOString() ?? null,
+        })
+      }
     }
   }
   return llaves
