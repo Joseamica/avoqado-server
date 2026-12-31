@@ -935,14 +935,6 @@
       "paginas": []
     },
     {
-      "id": "accion:ruta:/organizations/:orgId/settings/guardar-configuracion-de-pago",
-      "tipo": "accion",
-      "nombre": "Guardar Configuración",
-      "origen": "src/pages/Commissions/components/OrgPayoutConfigSection.tsx:99",
-      "quienLaVe": "OWNER de una sucursal de esa organización o SUPERADMIN: OwnerProtectedRoute (src/routes/OwnerProtectedRoute.tsx:42-43,68,115-119; src/routes/router.tsx:587-589); pestaña Comisiones (src/pages/Organization/OrganizationSettings.tsx:324)",
-      "paginas": []
-    },
-    {
       "id": "accion:ruta:/organizations/:orgId/settings/guardar-y-aplicar-tpv",
       "tipo": "accion",
       "nombre": "Guardar y aplicar",
