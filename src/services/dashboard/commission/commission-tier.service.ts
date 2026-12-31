@@ -21,6 +21,7 @@ import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
 import { conLaRegla, exigirLoQueSeVio, exigirMismaMedida } from './conLaRegla'
+import { exigirUnaSolaMedida, nivelesParaGuardar } from './nivelesDelEsquema'
 import { getContext } from '@/observability/executionContext'
 
 // ============================================
@@ -180,7 +181,7 @@ export async function createCommissionTier(configId: string, venueId: string, da
   }
 
   const tier = await conLaRegla(configId, async tx => {
-    await exigirMismaMedida(tx, configId, data)
+    await exigirMismaMedida(tx, configId, comoSeGuarda(data))
     return tx.commissionTier.create({
       data: {
         configId,
@@ -216,6 +217,12 @@ export async function createCommissionTier(configId: string, venueId: string, da
   return tier
 }
 
+/** Sin decirlos, un nivel nace por importe y mensual: eso es lo que se compara con los demás. */
+const comoSeGuarda = (nivel: CreateCommissionTierInput) => ({
+  tierType: nivel.tierType ?? TierType.BY_AMOUNT,
+  period: nivel.period ?? TierPeriod.MONTHLY,
+})
+
 /**
  * Create multiple tiers at once (batch)
  */
@@ -243,6 +250,7 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     }
     tierLevels.add(tier.tierLevel)
   }
+  exigirUnaSolaMedida(tiers)
 
   // Sort by tier level for threshold validation
   const sortedTiers = [...tiers].sort((a, b) => a.tierLevel - b.tierLevel)
@@ -260,25 +268,11 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
     }
   }
 
-  // Create all tiers in transaction
-  const createdTiers = await prisma.$transaction(
-    tiers.map(tier =>
-      prisma.commissionTier.create({
-        data: {
-          configId,
-          tierLevel: tier.tierLevel,
-          tierName: tier.name,
-          tierType: tier.tierType ?? TierType.BY_AMOUNT,
-          minThreshold: tier.minThreshold,
-          maxThreshold: tier.maxThreshold,
-          minThresholdType: tier.minThresholdType ?? ThresholdType.FIXED,
-          maxThresholdType: tier.maxThresholdType ?? ThresholdType.FIXED,
-          rate: tier.rate,
-          tierPeriod: tier.period ?? TierPeriod.MONTHLY,
-        },
-      }),
-    ),
-  )
+  // Todos o ninguno, y con la misma medida que los que ya tenga la regla.
+  const createdTiers = await conLaRegla(configId, async tx => {
+    if (tiers.length) await exigirMismaMedida(tx, configId, comoSeGuarda(tiers[0]))
+    return tx.commissionTier.createManyAndReturn({ data: nivelesParaGuardar(configId, tiers) })
+  })
 
   logger.info('Commission tiers batch created', {
     configId,
@@ -454,10 +448,25 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
 // ============================================
 
 /**
- * Get staff's current tier progress for a config. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
- * medianoche cuenta en SU mes (hz:15ec4b14:D21).
+ * Lo que se enseña: sólo si hoy la regla paga por sus niveles. Los conserva aunque pase a porcentaje, y con «Meta como escalón» prendida paga la
+ * meta. Al cobrar no se vuelve a preguntar (`getApplicableTierRate`): quien ya leyó la regla por niveles termina con ellos (hz:99f43982:D1).
  */
-export async function getStaffTierProgress(
+export async function getStaffTierProgress(configId: string, staffId: string, venueId: string): Promise<StaffTierProgress | null> {
+  const pagaPorNiveles = await prisma.commissionConfig.findFirst({
+    where: { id: configId, calcType: CommissionCalcType.TIERED, NOT: { useGoalAsTier: true, goalBonusRate: { not: null } } },
+    select: { id: true },
+  })
+  return pagaPorNiveles ? avanceEnLosNiveles(configId, staffId, venueId) : null
+}
+
+/**
+ * El avance de la persona en los niveles de la regla. `fecha`: la de la venta que se comisiona; una de fin de mes calculada después de
+ * medianoche cuenta en SU mes (hz:15ec4b14:D21).
+ *
+ * La regla puede ser de la sucursal o de SU organización (`venueId` null, `orgId`). El avance cuenta sólo lo vendido en esta
+ * sucursal, igual que sus metas y sus pagos (hz:99f43982:D1).
+ */
+async function avanceEnLosNiveles(
   configId: string,
   staffId: string,
   venueId: string,
@@ -466,7 +475,11 @@ export async function getStaffTierProgress(
 ): Promise<StaffTierProgress | null> {
   // Get config with tiers
   const config = await db.commissionConfig.findFirst({
-    where: { id: configId, venueId, deletedAt: null },
+    where: {
+      id: configId,
+      deletedAt: null,
+      OR: [{ venueId }, { venueId: null, org: { venues: { some: { id: venueId } } } }],
+    },
     include: {
       tiers: {
         where: { active: true },
@@ -483,40 +496,9 @@ export async function getStaffTierProgress(
   const timezone = await getVenueTimezone(venueId, db)
   const { start, end } = getPeriodDateRange(firstTier.tierPeriod, fecha, timezone)
 
-  // Calculate current period value
-  let currentValue: number
-
-  if (db !== prisma) {
-    const progress = await committedAndPendingCommissionProgress(db, venueId, staffId, start, end, configId)
-    currentValue = firstTier.tierType === TierType.BY_QUANTITY ? progress.count : progress.amount
-  } else if (firstTier.tierType === TierType.BY_QUANTITY) {
-    // Count orders/payments
-    const count = await db.commissionCalculation.count({
-      where: {
-        staffId,
-        venueId,
-        configId,
-        status: { not: 'VOIDED' },
-        calculatedAt: { gte: start, lte: end },
-      },
-    })
-    currentValue = count
-  } else {
-    // Sum amounts
-    const sum = await db.commissionCalculation.aggregate({
-      where: {
-        staffId,
-        venueId,
-        configId,
-        status: { not: 'VOIDED' },
-        calculatedAt: { gte: start, lte: end },
-      },
-      _sum: {
-        baseAmount: true,
-      },
-    })
-    currentValue = decimalToNumber(sum._sum.baseAmount)
-  }
+  // Lo ya calculado y lo que sigue en cola: el avance que se enseña es el mismo con el que se paga.
+  const progress = await committedAndPendingCommissionProgress(db, venueId, staffId, start, end, configId)
+  const currentValue = firstTier.tierType === TierType.BY_QUANTITY ? progress.count : progress.amount
 
   // Resolve STAFF_GOAL boundaries to the staff member's active goal: la del periodo y tipo de los niveles.
   const staffGoal = await getStaffSalesGoalPolicy(venueId, staffId, db, {
@@ -591,7 +573,7 @@ export async function getApplicableTierRate(
   db: Prisma.TransactionClient = prisma,
   fecha?: Date,
 ): Promise<{ tierLevel: number; tierName: string; rate: number } | null> {
-  const progress = await getStaffTierProgress(configId, staffId, venueId, db, fecha)
+  const progress = await avanceEnLosNiveles(configId, staffId, venueId, db, fecha)
 
   if (!progress || progress.currentTier === null) {
     return null
