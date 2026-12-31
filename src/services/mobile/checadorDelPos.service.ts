@@ -68,7 +68,8 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
 
 /**
  * El turno abierto de la persona aquí, con su descanso abierto, y cuándo se leyó (microsegundos, reloj de la base). Con el candado de la persona:
- * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja.
+ * ninguna checada se está guardando a la vez, y de dos respuestas la de número mayor es la más nueva, lleguen como lleguen a la caja. Y con la
+ * fila del turno: `break/start` y el cierre automático no toman ese candado, y entraban entre leer el turno y leer su descanso (r14 #2).
  * [vigenteHasta]: cuándo lo cerrará el sistema si nadie marca la salida (`null`: nunca). Es para la hoja sin internet.
  *
  * Todo sale de la misma lectura, o de ninguna: a medias, la caja tendría que adivinar lo que falta (hz:47a60776:D7, código r10). El que ya pasó su
@@ -80,6 +81,9 @@ export async function firmaParaLaCaja(venueId: string, staffId: string, deviceUi
 export async function turnoAbierto(q: Quien, rechazo?: Prisma.ActivityLogUncheckedCreateInput) {
   return prisma.$transaction(async tx => {
     await candadoDeLaChecada(tx, q.staffId)
+    await tx.$queryRaw`
+      SELECT id FROM "time_entries"
+       WHERE "staffId" = ${q.staffId} AND "venueId" = ${q.venueId} AND status IN ('CLOCKED_IN', 'ON_BREAK') FOR SHARE`
     const [{ leidoEn }] = await tx.$queryRaw<[{ leidoEn: number }]>`
       SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::float8 AS "leidoEn"`
     const turno = await tx.timeEntry.findFirst({

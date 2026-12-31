@@ -753,6 +753,30 @@ describe('iniciar un descanso sin internet', () => {
     }
   })
 
+  // `break/start` y el cierre automático no toman el candado de la persona: el turno se leía antes de su descanso y la hoja decía «Trabajando»
+  // con el id de un descanso abierto (Codex, código r14 #2). El cruce se fuerza: la lectura de los descansos espera a que el otro guarde.
+  it('el PIN nunca contesta el estado de antes con el descanso de después', async () => {
+    const e = await turno({ clockInTime: a(24) })
+    const dicho = await prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`LOCK TABLE "time_entry_breaks" IN ACCESS EXCLUSIVE MODE`
+        const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`
+        const pidiendo = identificar().then(r => r)
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /time_entry_breaks/ })).not.toBeNull()
+        // Si la lectura ya tiene la fila, el otro espera su turno y no entra en medio.
+        const libre = await tx.$queryRaw<unknown[]>`SELECT id FROM "time_entries" WHERE id = ${e.id} FOR NO KEY UPDATE SKIP LOCKED`
+        if (libre.length) {
+          await tx.timeEntry.update({ where: { id: e.id }, data: { status: 'ON_BREAK' } })
+          await tx.timeEntryBreak.create({ data: { timeEntryId: e.id, startTime: new Date() } })
+        }
+        return { pidiendo }
+      },
+      { timeout: 30_000 },
+    )
+    const { status, isOnBreak, activeBreak } = (await dicho.pidiendo).body.currentEntry
+    expect([status === 'ON_BREAK', isOnBreak]).toEqual([!!activeBreak, !!activeBreak])
+  })
+
   it('el sistema cerró el turno en 0 horas: el descanso que sube después se cuenta al corregir la salida', async () => {
     const e = await turno({ clockInTime: a(0) })
     await elSistemaCierra()
@@ -962,7 +986,21 @@ describe('iniciar un descanso sin internet', () => {
     const viejo = inicia(alas(0, 30))
     expect((await registrar(regresa(alas(9, 10), viejo.llave))).status).toBe(201)
     expect((await registrar(viejo)).status).toBe(201)
-    expect((await lasDeAna()).map(renglones).filter(Boolean)).toEqual(['-470--460'])
+    expect((await lasDeAna()).map(renglones).filter(Boolean)).toEqual(['-510 sin regreso -470--460'])
+  })
+
+  // El gerente reintenta los dos desde «Operaciones por revisar», primero el regreso: con varios turnos cortos en medio, el inicio se buscaba a
+  // la hora de su regreso y no se veía en ningún lado (Codex, código r14 #1).
+  it('su descanso se ve igual si el regreso de varios turnos después sube antes que el inicio', async () => {
+    const dicho = async (alReves: boolean) => {
+      await sinChecadas()
+      for (const h of [1, 2, 3, 4, 5, 6, 7, 8]) await turno({ clockInTime: alas(h), clockOutTime: alas(h, 30), status: 'CLOCKED_OUT' })
+      const inicio = inicia(alas(1, 10))
+      const suyos = [inicio, regresa(alas(9, 10), inicio.llave)]
+      for (const x of alReves ? suyos.reverse() : suyos) expect((await registrar(x)).status).toBe(201)
+      return (await lasDeAna()).map(e => [renglones(e), e.breakMinutes ?? 0].join(' ')).filter(x => x !== ' 0')
+    }
+    expect([await dicho(false), await dicho(true)]).toEqual([['-470--450 20'], ['-470--450 20']])
   })
 
   it('al subir un inicio dice si sigue en ese descanso o ya había regresado en otro aparato, también al repetirlo (Codex, código r1 #5)', async () => {

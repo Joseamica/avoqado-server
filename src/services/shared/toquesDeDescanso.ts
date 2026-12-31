@@ -28,7 +28,7 @@ const MINUTO = 60_000
 /** Lo que tarda en subir una checada, a lo más (`horaDelToque`): dentro de ella, la entrada de otro aparato pudo ganarle a la suya. */
 const SEMANA = 7 * 24 * 60 * MINUTO
 const POR_PAGINA = 1000
-/** Cuántos turnos hacia atrás se miran. */
+/** Cuántos turnos se miran antes de la primera hora que importa. */
 const TURNOS_ANTES = 6
 const delMinuto = (ms: number) => Math.floor(ms / MINUTO) * MINUTO
 
@@ -101,7 +101,11 @@ const DEL_TURNO = {
   venue: { select: { timezone: true } },
   breaks: true,
 } as const satisfies Prisma.TimeEntrySelect
-type Turno = Prisma.TimeEntryGetPayload<{ select: typeof DEL_TURNO }> & { hasta: Date | null }
+type Turno = Prisma.TimeEntryGetPayload<{ select: typeof DEL_TURNO }> & {
+  hasta: Date | null
+  /** No trabajó aquí antes de éste. */
+  esElPrimero: boolean
+}
 type Descanso = Turno['breaks'][number]
 
 /** Un descanso de antes de que se guardaran los toques, o iniciado sin llave, se conoce por su id. */
@@ -111,24 +115,29 @@ const llaveDe = (b: { id: string; llaveInicio: string | null }) => b.llaveInicio
 /** Las horas que el gerente ya revisó no se mueven solas. */
 const revisado = (t: Turno) => t.clockOutTime !== null && (t.editedBy !== null || t.validationStatus !== 'PENDING')
 
-/** Los turnos de la persona aquí alrededor de esas horas, con su fila tomada. La agregada a mano no es de ningún aparato: no recoge toques. */
+/**
+ * Los turnos de la persona aquí alrededor de esas horas y todos los que hay en medio, con su fila tomada. La agregada a mano no es de ningún
+ * aparato: no recoge toques.
+ */
 async function turnosAlrededor(tx: Tx, q: Quien, horas: Date[]): Promise<Turno[]> {
-  const ultima = new Date(Math.max(...horas.map(Number)))
+  const [primera, ultima] = [new Date(Math.min(...horas.map(Number))), new Date(Math.max(...horas.map(Number)))]
   const suyos = { ...q, agregadaAMano: false }
   const select = { id: true } as const
   const antes = await tx.timeEntry.findMany({
-    where: { ...suyos, clockInTime: { lte: ultima } },
+    where: { ...suyos, clockInTime: { lte: primera } },
     orderBy: { clockInTime: 'desc' },
     take: TURNOS_ANTES,
     select,
   })
+  // Un inicio y su regreso caben en una semana: son unos cuantos.
+  const enMedio = await tx.timeEntry.findMany({ where: { ...suyos, clockInTime: { gt: primera, lte: ultima } }, take: POR_PAGINA, select })
   const despues = await tx.timeEntry.findMany({
     where: { ...suyos, clockInTime: { gt: ultima } },
     orderBy: { clockInTime: 'asc' },
     take: 1,
     select,
   })
-  const ids = [...antes, ...despues].map(t => t.id)
+  const ids = [...antes, ...enMedio, ...despues].map(t => t.id)
   if (!ids.length) return []
   // La checada primero y el descanso después, como todos los que cierran un turno. Quien no usa el candado de la persona (iniciar un descanso
   // con internet, el cierre automático) espera aquí, y lo que se lee ya no cambia.
@@ -145,7 +154,8 @@ async function turnosAlrededor(tx: Tx, q: Quien, horas: Date[]): Promise<Turno[]
       t.clockOutTime &&
       (t.autoClockOut ? limiteDeUnCierre(t.clockInTime, t.venue.timezone, t.clockOutTime, t.limiteOlvidada) : t.clockOutTime)
     const siguiente = turnos[i + 1]?.clockInTime ?? null
-    return { ...t, hasta: salida && siguiente ? (salida < siguiente ? salida : siguiente) : (salida ?? siguiente) }
+    const hasta = salida && siguiente ? (salida < siguiente ? salida : siguiente) : (salida ?? siguiente)
+    return { ...t, hasta, esElPrimero: i === 0 && antes.length < TURNOS_ANTES }
   })
 }
 
@@ -162,7 +172,7 @@ function elMasCercano(turnos: Turno[], hora: number): Turno | null {
   if (!despues) return null
   const antes = ultimoAntesDe(turnos, hora)
   const falta = +despues.clockInTime - hora
-  if (!antes && turnos.length >= TURNOS_ANTES) return null
+  if (!antes && !despues.esElPrimero) return null
   return antes && hora - +antes.hasta! <= falta ? antes : despues
 }
 
