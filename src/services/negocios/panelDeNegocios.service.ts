@@ -31,7 +31,7 @@ import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 
 /** Más de éstas no se leen: se quedan las primeras en el orden recibido (por nombre) y `truncated` lo dice. */
-const TOPE_DE_SUCURSALES = 500
+export const TOPE_DE_SUCURSALES = 500
 
 export interface Cifras {
   netSales: number

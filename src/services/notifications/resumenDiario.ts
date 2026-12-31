@@ -23,7 +23,10 @@ export interface Destinatario {
 }
 
 const RESUMEN = NotificationType.DAILY_SALES_SUMMARY
-/** Ningún trabajo ni servicio manda estos tres: si los tres tienen fila sin correo, fue el interruptor «Correo» para todo del panel. */
+/**
+ * Ningún trabajo ni servicio manda estos tres: si los tres tienen fila sin correo, fue el interruptor «Correo» para todo del panel. Una
+ * fila apagada también cuenta: ese interruptor se salta los avisos apagados.
+ */
 const DEL_INTERRUPTOR_GENERAL: NotificationType[] = [
   NotificationType.SYSTEM_MAINTENANCE,
   NotificationType.HIGH_COMMISSION_ALERT,
@@ -42,7 +45,7 @@ export function preferenciaDelResumen(filas: FilaDePreferencia[], venueId: strin
   }
 
   const apagoTodo = DEL_INTERRUPTOR_GENERAL.every(type =>
-    filas.some(f => f.type === type && f.venueId === venueId && !f.channels.includes(NotificationChannel.EMAIL)),
+    filas.some(f => f.type === type && f.venueId === venueId && !(f.enabled && f.channels.includes(NotificationChannel.EMAIL))),
   )
   return { enabled: nacePrendido, channels: apagoTodo ? [] : [NotificationChannel.EMAIL] }
 }
@@ -83,7 +86,7 @@ const leerFilas = (staffIds: string[]) =>
     select: { staffId: true, type: true, venueId: true, enabled: true, channels: true },
   })
 
-/** Lo mismo que decide el correo de mañana, para que el panel no enseñe otra cosa. No escribe nada. */
+/** Lo que la persona eligió para esa sucursal, con la misma regla del correo. No dice si mañana sale: falta que venda. No escribe nada. */
 export async function leerPreferenciaDelResumen(staffId: string, venueId: string): Promise<PreferenciaDelResumen> {
   const [persona, filas] = await Promise.all([
     prisma.staff.findUnique({ where: { id: staffId }, select: { venues: FICHAS } }),

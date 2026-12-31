@@ -3,7 +3,7 @@
  * lee la base ni manda nada. Se ve de la misma familia que `sendSalesSummaryEmail`, el de una sola sucursal.
  */
 import { escapeHtml } from '@/controllers/public/publicHtml'
-import type { Cifras, PanelDeNegocios, RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
+import { TOPE_DE_SUCURSALES, type Cifras, type PanelDeNegocios, type RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
 
 interface Ligas {
   panel: string
@@ -155,10 +155,10 @@ const encabezado = (texto: string, estilo: string) =>
   `<th style="padding: 12px 0 12px 12px; font-size: 14px; font-weight: 600; color: #000; text-align: right; ${estilo}">${texto}</th>`
 
 /** El total de una moneda y sus sucursales. */
-function seccion({ venta, cambio }: Omit<Renglon, 'nombre'>, renglones: Renglon[]): { html: string; text: string } {
+function seccion({ nombre, venta, cambio }: Renglon, renglones: Renglon[]): { html: string; text: string } {
   const html = `
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 24px; margin: 24px 0;">
-      <div style="font-size: 14px; color: #666; margin-bottom: 8px;">Ventas netas</div>
+      <div style="font-size: 14px; color: #666; margin-bottom: 8px;">${nombre}</div>
       <div style="font-size: 32px; font-weight: 400; color: #000; line-height: 1.3; margin-bottom: 4px;">${venta}</div>
       <div style="font-size: 14px; color: ${cambio.color};">${cambio.texto} ${CONTRA_QUE}</div>
     </div>
@@ -182,7 +182,7 @@ function seccion({ venta, cambio }: Omit<Renglon, 'nombre'>, renglones: Renglon[
     </table>
 `
   const text = [
-    `Ventas netas: ${venta}`,
+    `${nombre}: ${venta}`,
     `${cambio.texto} ${CONTRA_QUE}`,
     '',
     'Por sucursal',
@@ -198,10 +198,12 @@ export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas): 
   const sinLeer = venues.filter(v => !v.current)
   if (sinLeer.length === 0 && !venues.some(v => seMovio(v.current))) return null
 
+  const variasMonedas = new Set(venues.map(v => v.currency)).size > 1
   const secciones = panel.totals.flatMap(({ currency, current, compare }) => {
     const deLaMoneda = venues.filter(v => v.currency === currency)
     if (deLaMoneda.length === 0) return []
     const total = {
+      nombre: variasMonedas ? `Ventas netas (${currency})` : 'Ventas netas',
       venta: current ? pesos(current.netSales, currency) : SIN_LEER,
       cambio: cambioDe(current?.netSales, compare?.netSales),
     }
@@ -217,8 +219,7 @@ export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas): 
           queHacer: 'El total no las incluye: revísalas en tu panel.',
         }
       : null
-  // El número es `TOPE_DE_SUCURSALES` del panel.
-  const recorte = panel.truncated ? 'Este correo suma tus primeras 500 sucursales.' : null
+  const recorte = panel.truncated ? `Este correo suma tus primeras ${TOPE_DE_SUCURSALES} sucursales.` : null
 
   return armar(venues, panel.period.from, ligas, {
     html: `${

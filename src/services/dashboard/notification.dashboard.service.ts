@@ -574,8 +574,8 @@ export async function updateManyNotificationPreferences(
 export type PreferenciaParaElPanel = Omit<NotificationPreference, 'id' | 'createdAt' | 'updatedAt'> & Partial<NotificationPreference>
 
 /**
- * Get all preferences for a user. Con sucursal, el resumen diario sale siempre y dice lo que de verdad va a pasar mañana
- * (`resumenDiario.ts`), no lo que diga su fila. Leer no guarda nada.
+ * Get all preferences for a user. Con sucursal, el resumen diario sale siempre y dice lo que la persona eligió para ella
+ * (`resumenDiario.ts`), aunque no tenga fila propia. No promete que mañana llegue: falta que la sucursal venda. Leer no guarda nada.
  */
 export async function getAllUserPreferences(staffId: string, venueId?: string): Promise<PreferenciaParaElPanel[]> {
   const guardadas = await prisma.notificationPreference.findMany({

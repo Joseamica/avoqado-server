@@ -1,5 +1,5 @@
 import { avisoSinLectura, correoDeVariasSucursales } from '@/services/negocios/correoDeVariasSucursales'
-import type { Cifras, PanelDeNegocios, RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
+import { TOPE_DE_SUCURSALES, type Cifras, type PanelDeNegocios, type RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
 
 const LIGAS = {
   panel: 'https://panel.test/my-businesses',
@@ -84,7 +84,7 @@ const renglones = (html: string) =>
     .filter(celdas => celdas.length > 0)
 const enCentavos = (dinero: string) => Math.round(Number(dinero.replace(/[^\d.-]/g, '')) * 100)
 /** El número grande de cada moneda, como sale en el texto plano. */
-const totales = (text: string) => [...text.matchAll(/^Ventas netas: (.+)$/gm)].map(([, dinero]) => dinero)
+const totales = (text: string) => [...text.matchAll(/^Ventas netas(?: \([A-Z]{3}\))?: (.+)$/gm)].map(([, dinero]) => dinero)
 
 describe('correoDeVariasSucursales', () => {
   it('3 sucursales: de mayor a menor, con su cambio, y los renglones suman el número grande al centavo', () => {
@@ -160,12 +160,23 @@ describe('correoDeVariasSucursales', () => {
     expect(totales(text).map(enCentavos)).toEqual([120000, 7500])
     expect(totales(text)[1]).toContain('USD')
     expect(html.match(/<table/g)).toHaveLength(2)
+    // Cada total dice su moneda, en los dos cuerpos: «$1,200.00» solo no dice de cuál es.
+    for (const salida of [sinEtiquetas(html), text]) {
+      expect(salida).toMatch(/Ventas netas \(MXN\):? \$1,200\.00/)
+      expect(salida).toMatch(/Ventas netas \(USD\):? USD/)
+    }
     expect(renglones(html).map(([nombre]) => nombre)).toEqual(['Centro', 'Sur', 'Norte', 'Oriente'])
   })
 
   it('una moneda de la que no se leyó ninguna sucursal: su total dice «Sin leer»', () => {
     const { text } = correo([sucursal('Centro', 1000), sucursal('Norte', null, 0, { currency: 'USD' })])
     expect(totales(text)).toEqual(['$1,000.00', 'Sin leer'])
+    expect(text).toContain('Ventas netas (USD): Sin leer')
+  })
+
+  it('una sola moneda en el correo: no se dice cuál, aunque una sucursal que no sale tenga otra', () => {
+    const { html, text } = correo([sucursal('Centro', 1000), sucursal('Norte', 0, 0, { currency: 'USD', state: 'closed' })])
+    expect(`${html}${text}`).not.toMatch(/MXN|USD/)
   })
 
   it('nadie vendió ni reembolsó: no hay correo, aunque la semana pasada sí o quede algo sin cobrar', () => {
@@ -221,8 +232,8 @@ describe('correoDeVariasSucursales', () => {
 
   it('lista recortada: lo dice en los dos cuerpos', () => {
     const { html, text } = correo([sucursal('Centro', 100), sucursal('Norte', 50)], { truncated: true })
-    for (const salida of [html, text]) expect(salida).toContain('Este correo suma tus primeras 500 sucursales.')
-    expect(correo([sucursal('Centro', 100), sucursal('Norte', 50)]).text).not.toContain('500')
+    for (const salida of [html, text]) expect(salida).toContain(`Este correo suma tus primeras ${TOPE_DE_SUCURSALES} sucursales.`)
+    expect(correo([sucursal('Centro', 100), sucursal('Norte', 50)]).text).not.toContain('primeras')
   })
 
   it('el nombre va escapado en el HTML, también en el aviso, y tal cual en el texto', () => {

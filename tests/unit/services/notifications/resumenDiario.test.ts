@@ -3,8 +3,8 @@ import { correoPrendido, preferenciaDelResumen } from '@/services/notifications/
 
 const f = (type: string, venueId: string | null, enabled: boolean, channels: string[]) => ({ type, venueId, enabled, channels })
 const D = 'DAILY_SALES_SUMMARY'
-const general = (v: string, ch: string[]) =>
-  ['SYSTEM_MAINTENANCE', 'HIGH_COMMISSION_ALERT', 'VENUE_APPROVAL_NEEDED'].map(t => f(t, v, true, ch))
+const general = (v: string, ch: string[], enabled = true) =>
+  ['SYSTEM_MAINTENANCE', 'HIGH_COMMISSION_ALERT', 'VENUE_APPROVAL_NEEDED'].map(t => f(t, v, enabled, ch))
 
 describe('preferenciaDelResumen', () => {
   it.each([
@@ -18,6 +18,13 @@ describe('preferenciaDelResumen', () => {
     ['baja de la persona', [f(D, null, false, ['EMAIL'])], true, false],
     ['baja y luego prendida aquí', [f(D, null, false, ['EMAIL']), f(D, 'a', true, ['EMAIL'])], true, true],
     ['apagó «Correo» para todo antes de este cambio', general('a', ['IN_APP']), true, false],
+    // El interruptor general se salta los avisos apagados: su fila conserva el correo aunque lo haya quitado a todos.
+    [
+      'uno de esos avisos estaba apagado cuando quitó «Correo» para todo',
+      [...general('a', ['IN_APP']).slice(1), general('a', ['IN_APP', 'EMAIL'], false)[0]],
+      true,
+      false,
+    ],
     ['lo apagó para todo en OTRA sucursal', general('b', ['IN_APP']), true, true],
     ['tiene esos avisos con correo', general('a', ['IN_APP', 'EMAIL']), true, true],
     ['sólo filas que se crean solas', [f('PAYMENT_FAILED', 'a', true, ['IN_APP']), f('BAD_REVIEW', 'a', true, ['IN_APP'])], true, true],

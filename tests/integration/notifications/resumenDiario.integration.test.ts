@@ -220,11 +220,14 @@ describe('destinatariosDelResumen', () => {
     const sinFicha = await persona({ organizaciones: [[a, 'OWNER']], fichas: [[a1, 'OWNER', false]] })
     const adminInactivo = await persona({ organizaciones: [[a, 'MEMBER']], fichas: [[a1, 'ADMIN', false]] })
     await fila(adminInactivo, a1, true)
+    // Con su ficha viva y prendido: sólo lo detiene `Staff.active`.
+    const adminDeBaja = await persona({ organizaciones: [[a, 'MEMBER']], fichas: [[a1, 'ADMIN']], active: false })
+    await fila(adminDeBaja, a1, true)
     const seFue = await persona({
       organizaciones: [[a, 'OWNER', { isActive: false, leftAt: new Date() }]],
       fichas: [[a1, 'OWNER', false]],
     })
-    for (const id of [inactiva, sinFicha, adminInactivo, seFue]) expect(await correoDe(id)).toBeNull()
+    for (const id of [inactiva, sinFicha, adminInactivo, adminDeBaja, seFue]) expect(await correoDe(id)).toBeNull()
 
     // Con la membresía dejada pero su ficha viva, sólo esa sucursal: lo mismo que ve en el panel.
     const soloFicha = await persona({ organizaciones: [[a, 'OWNER', { leftAt: new Date() }]], fichas: [[a1, 'OWNER']] })
