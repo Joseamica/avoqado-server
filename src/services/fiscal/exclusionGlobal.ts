@@ -56,6 +56,8 @@ export function llaveDeLaForma(llaveDelPeriodo: string, forma: string): string {
 export function formaDeLaLlave(llave: unknown): string | null {
   return typeof llave === 'string' ? (/-f(\d{2})(?:-c[1-9]\d*)?$/.exec(llave)?.[1] ?? null) : null
 }
+/** La llave del periodo de una global por forma o de su complementaria (`…-f04-c2` ⇒ `…`). */
+export const llaveDelPeriodoDe = (llave: string): string => llave.replace(/-f\d{2}(?:-c[1-9]\d*)?$/, '')
 /** Las llaves de un periodo, una por cada forma del SAT: se buscan por igualdad (el índice único), nunca por prefijo. */
 export const llavesPorForma = (llaveDelPeriodo: string): string[] =>
   [...FORMAS_DE_PAGO_SAT].map(forma => llaveDeLaForma(llaveDelPeriodo, forma))

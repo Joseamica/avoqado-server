@@ -65,6 +65,7 @@ import {
   esLlaveComplementaria,
   formaDeLaLlave,
   llaveDeLaForma,
+  llaveDelPeriodoDe,
   llavePrincipalDe,
   llavesPorForma,
 } from './exclusionGlobal'
@@ -163,6 +164,13 @@ export interface IssueGlobalDeps {
   findExistingGlobal: (key: string) => Promise<any | null>
   /** hz:eebc2dd4:D2: las globales por forma de un periodo (sin sus complementarias), por la llave del periodo; vacía si no salió así. */
   globalesPorForma: (emisorId: string, llaveDelPeriodo: string) => Promise<any[]>
+  /** hz:eebc2dd4:D2: cuántas ventas entrarían hoy en cada forma de un periodo que ya salió por forma (para el panel). */
+  pendientesPorForma: (
+    emisor: GlobalEmisor,
+    period: ClosedPeriod,
+    unSoloEmisor: boolean,
+    propias: string[],
+  ) => Promise<{ porForma: Map<string, number>; completo: boolean }>
   /** hz:eebc2dd4:D2: con qué formas se pagaron las ventas del periodo que hoy entrarían, y lo que queda fuera (contado una vez). */
   formasPorFacturar: (
     emisor: GlobalEmisor,
@@ -871,6 +879,67 @@ async function emitirPorForma(
   return { status, ...(reason ? { reason } : {}), ...(reasons ? { reasons } : {}), porForma, ...cuentas }
 }
 
+/** Una forma con su factura timbrada (también en cancelación) o cancelada: lo suyo que llegue tarde va en su complementaria. */
+const yaSalio = (fila: { status: string }) => estadoDeLaPrincipal(fila) !== 'SIN_TIMBRAR'
+/** De un periodo por forma: las complementarias de cada factura que ya salió y las reservas propias nunca enviadas (sus ventas son las de hoy). */
+async function lineasPorForma(
+  deps: Pick<IssueGlobalDeps, 'complementariasDe'>,
+  filas: any[],
+): Promise<{ existentes: Map<string, ComplementariaExistente[]>; propias: string[] }> {
+  const existentes = new Map<string, ComplementariaExistente[]>()
+  const propias: string[] = []
+  for (const fila of filas) {
+    const suyas = yaSalio(fila) ? await deps.complementariasDe(fila) : []
+    existentes.set(fila.id, suyas)
+    const abierta = yaSalio(fila) ? abiertaSinEnviar(fila.idempotencyKey, suyas) : fila.enviadoAt === null ? fila.id : undefined
+    if (abierta) propias.push(abierta)
+  }
+  return { existentes, propias }
+}
+/** hz:eebc2dd4:D2: cuántas ventas entrarían hoy, por forma de pago, con UN recorrido del periodo. */
+export async function pendientesPorForma(
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  unSoloEmisor: boolean,
+  propias: string[],
+  maxRevisar = 200,
+): Promise<{ porForma: Map<string, number>; completo: boolean }> {
+  const { ordenes, completo } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, maxRevisar, propias)
+  const porForma = new Map<string, number>()
+  for (const o of ordenes) porForma.set(o.formaPago, (porForma.get(o.formaPago) ?? 0) + 1)
+  return { porForma, completo }
+}
+/** Lo que haría hoy «Emitir» (o la complementaria de cualquiera de sus facturas) con una forma de pago. */
+export interface FormaPorTimbrar extends Pick<LoQueSeTimbraria, 'intento' | 'ventas' | 'totalCents' | 'taxCents' | 'motivo'> {
+  forma: string
+  estado: EstadoDelPeriodo
+  cfdiId: string | null
+}
+/** Las formas del periodo (las que ya tienen renglón y las que hoy traen ventas), con lo que se timbraría de cada una. Recorre TODO el periodo. */
+async function formasPorTimbrar(
+  deps: Pick<IssueGlobalDeps, 'complementariasDe'>,
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  unSoloEmisor: boolean,
+  filas: any[],
+): Promise<{ formas: FormaPorTimbrar[]; ordenes: Map<string, Array<Omit<OrdenGlobalV2, 'huella'>>> }> {
+  const { propias } = await lineasPorForma(deps, filas)
+  const ordenes = new Map<string, Array<Omit<OrdenGlobalV2, 'huella'>>>()
+  for (const o of (await ventasQueEntranHoy(emisor, period, unSoloEmisor, Infinity, propias)).ordenes)
+    ordenes.set(o.formaPago, [...(ordenes.get(o.formaPago) ?? []), o])
+  const deLaForma = new Map(filas.map(f => [formaDeLaLlave(f.idempotencyKey) as string, f]))
+  const formas = [...new Set([...deLaForma.keys(), ...ordenes.keys()])].sort().map((forma): FormaPorTimbrar => {
+    const fila = deLaForma.get(forma) ?? null
+    const estado = estadoDeLaPrincipal(fila)
+    const base = { forma, estado, cfdiId: fila?.id ?? null }
+    if (fila && yaSalio(fila)) return { ...base, intento: null, ventas: 0, totalCents: 0, taxCents: 0, motivo: null }
+    const { intento, ventas, totalCents, taxCents, motivo } = conLasVentas(emisor, period, fila, ordenes.get(forma) ?? [], true)
+    return { ...base, intento, ventas, totalCents, taxCents, motivo }
+  })
+  // Una sin ventas que nunca se envió no saldría (su renglón se quita al emitir): no se ofrece.
+  return { formas: formas.filter(f => f.ventas > 0 || f.intento || (f.estado !== 'SIN_TIMBRAR' && f.estado !== 'SIN_GLOBAL')), ordenes }
+}
+
 // ── C1 · Tarea 11: la global COMPLEMENTARIA (C1-P7, C1-P12; Codex C1-16, C1-24, C1-25, C1-27, C1-29) ──
 /** Tope de complementarias por principal (`-c2` … `-c21`). Ponytail: subirlo con la medición de un negocio que lo alcance. */
 export const MAX_COMPLEMENTARIAS = 20
@@ -971,7 +1040,7 @@ async function ventasQueEntranHoy(
   period: ClosedPeriod,
   unSoloEmisor: boolean,
   maxRevisar: number,
-  self?: string,
+  self?: Propias,
   /** Aquí se suma lo que queda fuera por su contenido. */
   excluidas: ExcluidasPorMotivo = {},
 ): Promise<{ ordenes: Array<Omit<OrdenGlobalV2, 'huella'>>; completo: boolean }> {
@@ -1066,6 +1135,8 @@ export interface LoQueSeTimbraria {
   motivo: string | null
   zona: string
 }
+/** Ya se mandó y no consta un rechazo: el motor sólo termina ESE intento, sin ventas nuevas. */
+const soloSeTermina = (fila: any | null): boolean => fila?.protocoloIva === 1 && fila.enviadoAt !== null && fila.falloDefinitivo !== true
 async function loQueSeTimbraria(
   emisor: GlobalEmisor,
   period: ClosedPeriod,
@@ -1073,8 +1144,20 @@ async function loQueSeTimbraria(
   fila: any | null,
   revisar: number,
 ): Promise<LoQueSeTimbraria> {
+  const { ordenes, completo } = soloSeTermina(fila)
+    ? { ordenes: [], completo: true }
+    : await ventasQueEntranHoy(emisor, period, unSoloEmisor, revisar, fila?.id)
+  return conLasVentas(emisor, period, fila, ordenes, completo)
+}
+function conLasVentas(
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  fila: any | null,
+  ordenes: Array<Omit<OrdenGlobalV2, 'huella'>>,
+  completo: boolean,
+): LoQueSeTimbraria {
   const zona = period.zona
-  if (fila?.protocoloIva === 1 && fila.enviadoAt !== null && fila.falloDefinitivo !== true)
+  if (soloSeTermina(fila))
     return {
       intento: 'ENVIADA',
       ventas: fila.entrada?.ordenes?.length ?? 0,
@@ -1084,7 +1167,6 @@ async function loQueSeTimbraria(
       motivo: null,
       zona,
     }
-  const { ordenes, completo } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, revisar, fila?.id)
   const { cuadre } = cuadreDeLasOrdenes(emisor, ordenes, period)
   const porPreguntar = !!fila && (fila.enviadoAt !== null || fila.protocoloIva !== 1)
   return {
@@ -1112,6 +1194,9 @@ export interface VistaPreviaComplementaria {
   /** El folio de la principal, y lo que haría el «sí» (sólo con `revisar`). */
   folioPrincipal?: string | null
   hoy?: LoQueSeTimbraria
+  /** hz:eebc2dd4:D2 (aditivos, sólo si la principal es de una forma de pago): cuál, y las formas del periodo sin factura, que saldrían también. */
+  forma?: string
+  formasSinFactura?: FormaPorTimbrar[]
 }
 /** C1 (Tarea 11): lo que la persona ve antes de emitir la complementaria de una principal (el periodo guardado de ÉSTA, no el de hoy). */
 export async function vistaPreviaComplementaria(
@@ -1123,18 +1208,37 @@ export async function vistaPreviaComplementaria(
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
   const existentes = await deps.complementariasDe(principal)
   const siguienteLlave = siguienteComplementaria(principal.idempotencyKey, existentes)
-  const hoy =
-    p.revisar && siguienteLlave
-      ? await loQueSeTimbraria(emisor, period, unSoloEmisor, await deps.findExistingGlobal(siguienteLlave), p.revisar)
-      : undefined
+  const forma = formaDeLaLlave(principal.idempotencyKey)
+  const periodoPorForma =
+    forma === null
+      ? null
+      : await formasPorTimbrar(
+          deps,
+          emisor,
+          period,
+          unSoloEmisor,
+          await deps.globalesPorForma(emisor.id, llaveDelPeriodoDe(principal.idempotencyKey)),
+        )
+  const suyas = periodoPorForma?.ordenes.get(forma as string) ?? []
+  const hoy = !(p.revisar && siguienteLlave)
+    ? undefined
+    : periodoPorForma
+      ? conLasVentas(emisor, period, await deps.findExistingGlobal(siguienteLlave), suyas, true)
+      : await loQueSeTimbraria(emisor, period, unSoloEmisor, await deps.findExistingGlobal(siguienteLlave), p.revisar)
   return {
     periodo: periodoVisible(period),
     estadoPrincipal: principal.status === 'STAMPED' ? 'TIMBRADA' : 'CANCELADA',
     // Ronda 1 (I4): con la abierta sin enviar como `self`, `n` cuenta lo que su recaptura de verdad tomaría.
     corregidasPendientes: hoy
       ? { n: hoy.ventas, completo: hoy.completo }
-      : await deps.contarCorregidasPendientes(emisor, period, unSoloEmisor, abiertaSinEnviar(principal.idempotencyKey, existentes)),
+      : periodoPorForma
+        ? { n: suyas.length, completo: true }
+        : await deps.contarCorregidasPendientes(emisor, period, unSoloEmisor, abiertaSinEnviar(principal.idempotencyKey, existentes)),
     siguienteLlave,
+    ...(periodoPorForma && {
+      forma: forma as string,
+      formasSinFactura: periodoPorForma.formas.filter(f => f.estado === 'SIN_TIMBRAR' || f.estado === 'SIN_GLOBAL'),
+    }),
     ...(hoy && { hoy, folioPrincipal: `${principal.serie ?? ''}${principal.folio ?? ''}` || null }),
     // T10, ronda 2 (N1): las mismas guardas que el motor (el año; el periodo cubierto, salvo que la abierta ya se haya enviado y sólo se recupere).
     motivo: await motivoAntesDeEmitir(deps, emisor, period, p.now, !abiertaEnviada(principal.idempotencyKey, existentes)),
@@ -1156,6 +1260,8 @@ export interface VistaPreviaPrincipal {
   ventas: { n: number; completo: boolean }
   motivo: string | null
   hoy?: LoQueSeTimbraria
+  /** hz:eebc2dd4:D2 (aditivo): el periodo sale (o ya salió) por forma de pago: cada factura, con lo que se timbraría hoy. `cfdiId` y `hoy` no van. */
+  porForma?: FormaPorTimbrar[]
 }
 /**
  * El mismo periodo que aceptaría el disparo con `desde` (`periodoRecienteQueEmpiezaEn`; uno viejo ⇒ `MOTIVO_PERIODO_VIEJO`, C1-P16 = B), su
@@ -1172,9 +1278,22 @@ export async function vistaPreviaPrincipal(
   if (!calculado) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
   const encontrada = await deps.findGlobalDelPeriodo(emisor.id, calculado)
   const fila = encontrada && encontrada.fiscalEmisorId === emisor.id ? encontrada : null
+  const filas = fila ? [] : await deps.globalesPorForma(emisor.id, llaveDeLaGlobal(emisor.id, calculado))
   // D10 (Codex r1 #1): lo mismo que hará el motor con esa fila.
-  const period = periodoDeLaPrincipal(fila, calculado)
+  const period = periodoDeLaPrincipal(fila ?? filas[0] ?? null, calculado)
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
+  if (!fila && (filas.length || emisor.globalPorFormaDePago)) {
+    const { formas } = await formasPorTimbrar(deps, emisor, period, unSoloEmisor, filas)
+    const faltan = formas.filter(f => f.estado === 'SIN_TIMBRAR' || f.estado === 'SIN_GLOBAL')
+    return {
+      periodo: periodoVisible(period),
+      estado: estadoDelConjunto(filas, faltan.length > 0),
+      cfdiId: null,
+      ventas: { n: faltan.reduce((n, f) => n + f.ventas, 0), completo: true },
+      motivo: await motivoAntesDeEmitir(deps, emisor, period, p.now, !faltan.length || faltan.some(f => f.intento !== 'ENVIADA')),
+      porForma: formas,
+    }
+  }
   // N1 de la T11: con la principal reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, como el motor).
   const self = fila && fila.enviadoAt === null ? fila.id : undefined
   const hoy = p.revisar ? await loQueSeTimbraria(emisor, period, unSoloEmisor, fila, p.revisar) : undefined
@@ -1244,7 +1363,7 @@ export async function emitirGlobalComplementaria(
   })
   const otras = await emitirPorForma(emisor, deps, overrides, {
     period,
-    llave: principal.idempotencyKey.replace(/-f\d{2}$/, ''),
+    llave: llaveDelPeriodoDe(principal.idempotencyKey),
     now: params.now,
     sandbox: params.sandbox,
     sinFactura: true,
@@ -1858,6 +1977,8 @@ export interface GlobalDeOtraPeriodicidad {
   timbreEnDuda?: true
   /** El id de su principal si es una complementaria; `null` en una principal. */
   complementariaDe: string | null
+  /** hz:eebc2dd4:D2 (aditivo): la forma de pago, si es de una sola. */
+  forma?: string
 }
 export interface PeriodoDeLaGlobal {
   desde: string
@@ -1884,6 +2005,18 @@ export interface PeriodoDeLaGlobal {
   timbreEnDuda?: true
   /** hz:9d7aece9:D3 (aditivo): cerró antes de `globalDesde`: el trabajo de las 4:00 no la emite, y emitirla a mano puede repetir la del contador. */
   cerroAntesDePrenderla?: true
+  /** hz:eebc2dd4:D2 (aditivos). El modo de ESTE periodo: el de sus facturas; sin ninguna, el que elige hoy el RFC. */
+  modo: 'UNA' | 'POR_FORMA'
+  /** Una por cada factura del periodo; entonces `cfdiId` y `folio` van en `null` y `motivo` es el de la primera que falta. */
+  porForma?: FormaDeLaGlobal[]
+  /** Ventas de hoy cuya forma no tiene factura: salen con «Emitir» o con la complementaria de cualquiera de las otras. */
+  formasNuevas?: { n: number; completo: boolean; formas: string[] }
+}
+/** hz:eebc2dd4:D2: la factura de una forma de pago dentro de su periodo. */
+export interface FormaDeLaGlobal
+  extends Pick<PeriodoDeLaGlobal, 'estado' | 'cfdiId' | 'folio' | 'motivo' | 'corregidasPendientes' | 'complementarias' | 'timbreEnDuda'> {
+  forma: string
+  totalCents: number
 }
 
 /** T11: el estado de una complementaria para el panel (la misma regla que la principal: en cancelación sigue timbrada). */
@@ -1916,6 +2049,12 @@ const conDuda = (fila: any): { timbreEnDuda?: true } => (timbreEnDuda(fila) ? { 
 const estadoDeOtra = (f: { status: string; falloDefinitivo?: boolean | null }): GlobalDeOtraPeriodicidad['estado'] =>
   f.status === 'VALIDATION_FAILED' ? 'DETENIDA' : apartaSusVentas(f) ? 'APARTADA' : 'RECHAZADA'
 
+/** hz:eebc2dd4:D2: el estado de un periodo por forma: «Timbrada» sólo si no falta ninguna; «Cancelada» si todas lo están. */
+function estadoDelConjunto(filas: any[], faltan: boolean): EstadoDelPeriodo {
+  if (!filas.length) return 'SIN_GLOBAL'
+  if (faltan || filas.some(f => !yaSalio(f))) return 'SIN_TIMBRAR'
+  return filas.every(f => f.status === 'CANCELLED') ? 'CANCELADA' : 'TIMBRADA'
+}
 /** El estado de la global principal de un periodo para el panel. Una cancelación en curso sigue timbrada hasta que se confirme. */
 function estadoDeLaPrincipal(fila: any | null): EstadoDelPeriodo {
   if (!fila) return 'SIN_GLOBAL'
@@ -1977,6 +2116,58 @@ const YA_NO_SE_REINTENTA = 'Ya no se reintenta sola, porque después cambiaste q
 const conAvisoDeQueNoSale = (lastError: string | null | undefined, queHacer: string): string =>
   [lastError && lastError.trim().replace(/[^.!?]$/, '$&.'), YA_NO_SE_REINTENTA, queHacer].filter(Boolean).join(' ')
 
+/** Lo que el panel dice de UNA factura global (la del periodo, o la de una forma de pago) o de que no haya ninguna. */
+async function lineaDeLaGlobal(
+  deps: Pick<IssueGlobalDeps, 'ultimoAvisoDelPeriodo'>,
+  emisor: GlobalEmisor,
+  qf: ClosedPeriod,
+  fila: any | null,
+  antes: boolean,
+  existentes: ComplementariaExistente[],
+  forma: string | null,
+): Promise<Pick<PeriodoDeLaGlobal, 'estado' | 'cfdiId' | 'folio' | 'motivo' | 'complementarias' | 'timbreEnDuda'>> {
+  const estado = estadoDeLaPrincipal(fila)
+  const complementarias = existentes.map(c => {
+    const e = estadoDeLaComplementaria(c)
+    // Ronda 1 (m2): la no timbrada dice por qué (el rechazo del PAC, la guarda…); las demás no llevan `motivo`. Ronda QA (hermanos): una EN
+    // DUDA no enseña el error crudo del PAC.
+    return {
+      cfdiId: c.id,
+      folio: c.folio,
+      estado: e,
+      ...(e === 'SIN_TIMBRAR' ? { motivo: motivoSinTimbrar(c, c.lastError ?? null), ...conDuda(c) } : {}),
+    }
+  })
+  // Ronda 1 (I1 b): un periodo sin global puede estar DETENIDO antes de reservar; su motivo vive en el último aviso (una consulta por periodo).
+  // T10, ronda 1 (I2): en uno SIN_TIMBRAR, el aviso DETENIDO sólo manda si es más nuevo que la última escritura de la fila (`motivoDeLaFila`).
+  const aviso =
+    estado === 'SIN_GLOBAL' || estado === 'SIN_TIMBRAR'
+      ? await deps.ultimoAvisoDelPeriodo(emisor, qf, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO], forma)
+      : null
+  // Un aviso de antes de `globalDesde` dice «lo reintentaremos» y ya no es cierto; el de un intento a mano posterior sí manda.
+  const vigente = aviso?.action === AVISO_PERIODO_DETENIDO && !(antes && (aviso.createdAt?.getTime() ?? 0) <= emisor.globalDesde!.getTime())
+  const detenido = vigente ? (aviso!.motivo ?? null) : antes ? MOTIVO_CERRO_ANTES_DE_PRENDERLA : null
+  return {
+    estado,
+    cfdiId: fila?.id ?? null,
+    folio: fila?.folio ?? null,
+    motivo:
+      estado !== 'SIN_TIMBRAR'
+        ? // Una forma ya timbrada no dice por qué el periodo no salió solo; en el periodo de una sola factura, como siempre.
+          forma
+          ? null
+          : detenido
+        : antes && yaNoSeReintenta(emisor, qf, fila)
+          ? conAvisoDeQueNoSale(
+              vigente ? motivoDeLaFila(fila, aviso) : fila?.lastError,
+              'Corrige lo que falte y toca «Emitir»; si tu contador ya facturó esas ventas, no la emitas.',
+            )
+          : motivoSinTimbrar(fila, motivoDeLaFila(fila, aviso)),
+    ...(estado === 'SIN_TIMBRAR' ? conDuda(fila) : {}),
+    complementarias,
+  }
+}
+
 /**
  * C1 (Tarea 8, C1-P16 = B): los periodos cerrados recientes (`PERIODOS_A_REVISAR`) del emisor, el más reciente primero, cada uno con su
  * global principal (por su llave): `STAMPED` ⇒ TIMBRADA; `CANCELLED` ⇒ CANCELADA; otra ⇒ SIN_TIMBRAR con su `lastError` como motivo; ninguna ⇒
@@ -2003,67 +2194,60 @@ export async function periodosDeLaGlobal(
   for (const q of periodosCerradosRecientes(emisor.globalPeriodicity, p.now, undefined, emisor.zona)) {
     const encontrada = await deps.findGlobalDelPeriodo(emisor.id, q)
     const fila = encontrada && encontrada.fiscalEmisorId === emisor.id ? encontrada : null
-    const estado = estadoDeLaPrincipal(fila)
-    // T11: las complementarias de una principal timbrada o cancelada (también con su cancelación en trámite: ya las tiene) y «cuántas ventas
-    // entrarían» en la siguiente —sólo donde se puede emitir (principal STAMPED o CANCELLED, como exige `emitirGlobalComplementaria`)—.
+    const filas = fila ? [] : await deps.globalesPorForma(emisor.id, llaveDeLaGlobal(emisor.id, q))
     // D10 (Codex r1 #1): lo que se cuenta y se avisa de la principal, con SU periodo (el de su complementaria); el botón sigue con `q`.
-    const qf = periodoDeLaPrincipal(fila, q)
-    const existentes = fila && (estado === 'TIMBRADA' || estado === 'CANCELADA') ? await deps.complementariasDe(fila) : []
-    const complementarias = existentes.map(c => {
-      const e = estadoDeLaComplementaria(c)
-      // Ronda 1 (m2): la no timbrada dice por qué (el rechazo del PAC, la guarda…); las demás no llevan `motivo`. Ronda QA (hermanos): una EN
-      // DUDA no enseña el error crudo del PAC.
-      return {
-        cfdiId: c.id,
-        folio: c.folio,
-        estado: e,
-        ...(e === 'SIN_TIMBRAR' ? { motivo: motivoSinTimbrar(c, c.lastError ?? null), ...conDuda(c) } : {}),
-      }
-    })
-    let corregidasPendientes: { n: number; completo: boolean } | null = null
-    // Sólo donde `emitirGlobalComplementaria` sí emite: principal STAMPED de protocolo 1 o CANCELADA (ronda 1, I1: nunca una heredada timbrada).
-    if (fila && admiteComplementaria(fila)) {
-      unSoloEmisor ??= (await deps.contarEmisores(emisor.venueId)) === 1
-      // Ronda 1 (I4): con la abierta sin enviar como `self`, para que una reserva que tronó antes del envío se vea y se retome desde aquí.
-      corregidasPendientes = await deps.contarCorregidasPendientes(
-        emisor,
-        qf,
-        unSoloEmisor,
-        abiertaSinEnviar(fila.idempotencyKey, existentes),
-      )
-    }
-    // Ronda 1 (I1 b): un periodo sin global puede estar DETENIDO antes de reservar; su motivo vive en el último aviso (una consulta por periodo).
-    // T10, ronda 1 (I2): en uno SIN_TIMBRAR, el aviso DETENIDO sólo manda si es más nuevo que la última escritura de la fila (`motivoDeLaFila`).
-    const aviso =
-      estado === 'SIN_GLOBAL' || estado === 'SIN_TIMBRAR'
-        ? await deps.ultimoAvisoDelPeriodo(emisor, qf, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
-        : null
+    const qf = periodoDeLaPrincipal(fila ?? filas[0] ?? null, q)
     const antes = !globalApagada && cerroAntesDePrenderla(emisor, qf)
-    // Un aviso de antes de `globalDesde` dice «lo reintentaremos» y ya no es cierto; el de un intento a mano posterior sí manda.
-    const vigente =
-      aviso?.action === AVISO_PERIODO_DETENIDO && !(antes && (aviso.createdAt?.getTime() ?? 0) <= emisor.globalDesde!.getTime())
-    const detenido = vigente ? (aviso!.motivo ?? null) : antes ? MOTIVO_CERRO_ANTES_DE_PRENDERLA : null
-    periodos.push({
+    const contar = async () => (unSoloEmisor ??= (await deps.contarEmisores(emisor.venueId)) === 1)
+    const delPeriodo = {
       desde: q.periodStart.toISOString(),
       hasta: q.periodEnd.toISOString(),
       meses: q.meses,
       anio: q.anio,
-      estado,
-      cfdiId: fila?.id ?? null,
-      folio: fila?.folio ?? null,
-      motivo:
-        estado !== 'SIN_TIMBRAR'
-          ? detenido
-          : antes && yaNoSeReintenta(emisor, qf, fila)
-            ? conAvisoDeQueNoSale(
-                vigente ? motivoDeLaFila(fila, aviso) : fila?.lastError,
-                'Corrige lo que falte y toca «Emitir»; si tu contador ya facturó esas ventas, no la emitas.',
-              )
-            : motivoSinTimbrar(fila, motivoDeLaFila(fila, aviso)),
-      ...(estado === 'SIN_TIMBRAR' ? conDuda(fila) : {}),
       ...(antes ? { cerroAntesDePrenderla: true as const } : {}),
-      corregidasPendientes,
-      complementarias,
+    }
+    if (filas.length) {
+      const { existentes, propias } = await lineasPorForma(deps, filas)
+      const hoy = await deps.pendientesPorForma(emisor, qf, await contar(), propias)
+      const porForma: FormaDeLaGlobal[] = []
+      for (const f of filas) {
+        const forma = formaDeLaLlave(f.idempotencyKey) as string
+        porForma.push({
+          forma,
+          totalCents: f.totalCents,
+          ...(await lineaDeLaGlobal(deps, emisor, qf, f, antes, existentes.get(f.id) ?? [], forma)),
+          corregidasPendientes: admiteComplementaria(f) ? { n: hoy.porForma.get(forma) ?? 0, completo: hoy.completo } : null,
+        })
+      }
+      const formas = [...hoy.porForma.keys()].filter(f => !porForma.some(x => x.forma === f)).sort()
+      const n = formas.reduce((suma, f) => suma + (hoy.porForma.get(f) ?? 0), 0)
+      periodos.push({
+        ...delPeriodo,
+        estado: estadoDelConjunto(filas, n > 0),
+        cfdiId: null,
+        folio: null,
+        motivo: porForma.find(f => f.estado === 'SIN_TIMBRAR')?.motivo ?? null,
+        corregidasPendientes: null,
+        complementarias: [],
+        modo: 'POR_FORMA',
+        porForma,
+        ...(n ? { formasNuevas: { n, completo: hoy.completo, formas } } : {}),
+      })
+      continue
+    }
+    // T11: las complementarias de una principal timbrada o cancelada (también con su cancelación en trámite: ya las tiene) y «cuántas ventas
+    // entrarían» en la siguiente —sólo donde se puede emitir (principal STAMPED o CANCELLED, como exige `emitirGlobalComplementaria`)—.
+    const existentes = fila && yaSalio(fila) ? await deps.complementariasDe(fila) : []
+    periodos.push({
+      ...delPeriodo,
+      ...(await lineaDeLaGlobal(deps, emisor, qf, fila, antes, existentes, null)),
+      // Sólo donde `emitirGlobalComplementaria` sí emite: principal STAMPED de protocolo 1 o CANCELADA (ronda 1, I1: nunca una heredada timbrada).
+      // Ronda 1 (I4): con la abierta sin enviar como `self`, para que una reserva que tronó antes del envío se vea y se retome desde aquí.
+      corregidasPendientes:
+        fila && admiteComplementaria(fila)
+          ? await deps.contarCorregidasPendientes(emisor, qf, await contar(), abiertaSinEnviar(fila.idempotencyKey, existentes))
+          : null,
+      modo: !fila && emisor.globalPorFormaDePago ? 'POR_FORMA' : 'UNA',
     })
   }
   // T10 (m1 de la T9) y ronda 1 (I1): las globales sin timbrar de OTRA periodicidad (el emisor cambió la suya) no caen en ninguno de los
@@ -2088,6 +2272,7 @@ export async function periodosDeLaGlobal(
   }
   const globales: GlobalDeOtraPeriodicidad[] = []
   for (const { fila, q, periodicidad } of validas.slice(0, MAX_OTRAS_PERIODICIDADES)) {
+    const forma = formaDeLaLlave(fila.idempotencyKey)
     const complementariaDe =
       esObjeto(fila.entrada) && typeof fila.entrada.complementariaDe === 'string' ? (fila.entrada.complementariaDe as string) : null
     // Una complementaria comparte el periodo (y sus avisos) con su principal: su motivo es el de su fila; si espera a una persona, eso.
@@ -2095,7 +2280,7 @@ export async function periodosDeLaGlobal(
       fila,
       complementariaDe
         ? (fila.lastError ?? (fila.status === 'STAMPING' && fila.enviadoAt === null ? MOTIVO_COMPLEMENTARIA_DEL_JOB : null))
-        : motivoDeLaFila(fila, await deps.ultimoAvisoDelPeriodo(emisor, q, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])),
+        : motivoDeLaFila(fila, await deps.ultimoAvisoDelPeriodo(emisor, q, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO], forma)),
     )
     globales.push({
       cfdiId: fila.id,
@@ -2112,6 +2297,7 @@ export async function periodosDeLaGlobal(
           : motivo,
       ...conDuda(fila),
       complementariaDe,
+      ...(forma ? { forma } : {}),
     })
   }
   const ultimoCierre = periodosCerradosRecientes(emisor.globalPeriodicity, p.now, 1, emisor.zona)[0].periodEnd
@@ -2168,10 +2354,10 @@ interface ContextoDelListado {
   emisor: GlobalEmisor
   unSoloEmisor: boolean
   period: ClosedPeriod
-  /** T11 (ronda 1, I4): la complementaria abierta y nunca enviada; sus ventas cuentan (su recaptura las tomaría). */
-  self: string | undefined
-  /** `CORREGIDA_DESPUES` sólo donde la principal admite complementaria (STAMPED de protocolo 1 o CANCELLED). */
-  conCorregidas: boolean
+  /** T11 (ronda 1, I4): la complementaria abierta y nunca enviada; sus ventas cuentan (su recaptura las tomaría). Por forma, las de todas. */
+  self: Propias | undefined
+  /** `CORREGIDA_DESPUES` sólo donde la principal admite complementaria (STAMPED de protocolo 1 o CANCELLED); hz:eebc2dd4:D2: según su forma. */
+  esCorregida: (forma: string) => boolean
   vueltosADeber: string[]
 }
 
@@ -2185,7 +2371,7 @@ async function motivosDeContenido(ctx: ContextoDelListado, ordenes: OrdenDelList
   const motivos = new Map<string, MotivoDeLaVenta>()
   for (const [i, t] of (await ticketsDeLaGlobal(prisma, ctx.emisor.venueId, ordenes)).entries()) {
     if (!t.ok) motivos.set(ordenes[i].id, { motivo: t.motivo, detalle: t.detalle })
-    else if (ctx.conCorregidas)
+    else if (ctx.esCorregida(t.orden.formaPago))
       motivos.set(ordenes[i].id, { motivo: 'CORREGIDA_DESPUES', detalle: TEXTO_EXCLUSION_GLOBAL.CORREGIDA_DESPUES })
   }
   return motivos
@@ -2312,20 +2498,37 @@ export async function listarExcluidasDeLaGlobal(
   // La regla de la heredada (T11, ronda 1, I1): timbrada, documenta ventas que su fila no nombra; el listado no puede decir cuáles.
   if (principal && principal.protocoloIva !== 1 && (principal.status === 'STAMPED' || principal.status === 'CANCEL_REQUESTED'))
     throw new BadRequestError(MOTIVO_LISTADO_HEREDADA)
-  const conCorregidas = !!principal && admiteComplementaria(principal)
+  // hz:eebc2dd4:D2: en un periodo por forma, cada venta es de la factura de SU forma. Desde una factura: lo que saldría al emitir su
+  // complementaria (lo suyo y lo de las formas sin factura). Desde el periodo: lo de las que ya salieron y lo que no tiene ni renglón.
+  const forma = principal ? formaDeLaLlave(principal.idempotencyKey) : null
+  const filasPorForma =
+    principal && forma === null
+      ? []
+      : await deps.globalesPorForma(emisor.id, principal ? llaveDelPeriodoDe(principal.idempotencyKey) : llaveDeLaGlobal(emisor.id, period))
+  const deEsaForma = new Map(filasPorForma.map(f => [formaDeLaLlave(f.idempotencyKey) as string, f]))
+  if (!principal && filasPorForma.length) period = periodoDeLaPrincipal(filasPorForma[0], period)
+  const conCorregidas = principal ? admiteComplementaria(principal) : filasPorForma.length > 0
+  const esCorregida = (f: string): boolean => {
+    const fila = deEsaForma.get(f)
+    if (!conCorregidas || !filasPorForma.length) return conCorregidas
+    if (!principal) return !fila || admiteComplementaria(fila)
+    return f === forma || !fila || !yaSalio(fila)
+  }
   const ctx: ContextoDelListado = {
     emisor,
     period,
-    conCorregidas,
+    esCorregida,
     vueltosADeber: await cobrosVueltosADeber(prisma, emisor.venueId, period),
     unSoloEmisor: (await deps.contarEmisores(emisor.venueId)) === 1,
     // T10, ronda 2 (m4 de la T12): con la PRINCIPAL reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, el mismo criterio
     // que `vistaPreviaPrincipal` y el motor): el listado cuenta el mismo conjunto que la vista previa y el panel.
-    self: conCorregidas
-      ? abiertaSinEnviar(principal.idempotencyKey, await deps.complementariasDe(principal))
-      : principal && principal.enviadoAt === null
-        ? principal.id
-        : undefined,
+    self: filasPorForma.length
+      ? (await lineasPorForma(deps, filasPorForma)).propias
+      : conCorregidas
+        ? abiertaSinEnviar(principal.idempotencyKey, await deps.complementariasDe(principal))
+        : principal && principal.enviadoAt === null
+          ? principal.id
+          : undefined,
   }
   const ventana = ventanaFiscal(emisor.venueId, period, ctx.self)
   const totales = p.cursor ? null : await totalesDelListado(ctx, ventana)
@@ -2386,14 +2589,16 @@ export async function listarExcluidasDeLaGlobal(
       }
     }
   }
-  const e: unknown = principal?.entrada
+  // La captura más nueva: la de la principal o, desde un periodo por forma, la de su última factura.
+  const capturadaAl = (f: any) => (typeof f.entrada?.capturadaAl === 'string' ? f.entrada.capturadaAl : '')
+  const e: unknown = (principal ?? [...filasPorForma].sort((a, b) => capturadaAl(b).localeCompare(capturadaAl(a)))[0])?.entrada
   return {
     periodo: { meses: period.meses, anio: period.anio, desde: period.periodStart, hasta: period.periodEnd },
-    estadoDelPeriodo: estadoDeLaPrincipal(principal),
+    estadoDelPeriodo: principal ? estadoDeLaPrincipal(principal) : estadoDelConjunto(filasPorForma, false),
     totales,
     // D7: lo encontrado entre las primeras `MAX_REVISAR_TOTALES` (C1-27); `completo: false` ⇒ «al menos N». Ola final (m6 de la T12): sólo donde
     // se puede emitir la complementaria (`conCorregidas`, la misma regla del panel); si no, `null` (antes `{ n: 0 }` con la principal en cancelación).
-    corregidasPendientes: totales && ctx.conCorregidas ? { n: totales.porMotivo.CORREGIDA_DESPUES ?? 0, completo: totales.completo } : null,
+    corregidasPendientes: totales && conCorregidas ? { n: totales.porMotivo.CORREGIDA_DESPUES ?? 0, completo: totales.completo } : null,
     // Ola final (m5 de la T12): la fecha es la de la CAPTURA (`capturadaAl` de la entrada), no el `updatedAt` de la fila; sin ella, `null`.
     ultimaCaptura:
       esObjeto(e) && e.version === 2 && esObjeto(e.excluidas) && typeof e.capturadaAl === 'string' && !isNaN(Date.parse(e.capturadaAl))
@@ -2741,6 +2946,8 @@ const { algun, ninguno } = sobreCobros(COBRO)
 /** Ninguna orden (`id IN ()`): la rama que no aplica a este emisor. */
 const NUNCA: Prisma.OrderWhereInput = { id: { in: [] } }
 
+/** Las reservas propias que no apartan sus ventas de quien pregunta: la fila que se recaptura; por forma, todas las del periodo. */
+type Propias = string | string[]
 /**
  * C1 (Codex C1-5): el ticket es del periodo de su ÚLTIMO cobro elegible (`Payment.createdAt` no cambia): ni confirmar su contrato ni
  * otra escritura en la orden lo mueven. Fuera lo que ya tiene factura individual viva y lo que ya está en una global viva (salvo la
@@ -2749,7 +2956,7 @@ const NUNCA: Prisma.OrderWhereInput = { id: { in: [] } }
 export function ventanaFiscal(
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
-  self?: string,
+  self?: Propias,
 ): Prisma.OrderWhereInput {
   return {
     venueId,
@@ -2765,7 +2972,7 @@ export function ventanaFiscal(
       algun({ venueId, createdAt: { gte: period.periodStart, lt: period.periodEnd } }),
       ninguno({ venueId, createdAt: { gte: period.periodEnd } }),
       { cfdis: { none: { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO } } },
-      { enGlobales: { none: { cfdi: { ...CFDI_VIVO, ...(self ? { id: { not: self } } : {}) } } } },
+      { enGlobales: { none: { cfdi: { ...CFDI_VIVO, ...(self ? { id: Array.isArray(self) ? { notIn: self } : { not: self } } : {}) } } } },
     ],
   }
 }
@@ -2904,7 +3111,7 @@ export async function contarExcluidasPorConfiguracion(
   emisor: EmisorQueDecide,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
   unSoloEmisor: boolean,
-  self?: string,
+  self?: Propias,
   db: Pick<Prisma.TransactionClient, 'order' | '$queryRaw'> = prisma,
 ): Promise<ExcluidasPorMotivo> {
   const excluidas: ExcluidasPorMotivo = {}
@@ -2923,7 +3130,7 @@ async function candidateWhere(
   emisor: GlobalEmisor,
   period: ClosedPeriod,
   unSoloEmisor: boolean,
-  self?: string,
+  self?: Propias,
 ): Promise<Prisma.OrderWhereInput> {
   const vueltosADeber = await cobrosVueltosADeber(db, emisor.venueId, period)
   return {
@@ -3308,6 +3515,7 @@ const defaultDeps: IssueGlobalDeps = {
   findExistingGlobal: idempotencyKey => prisma.cfdi.findUnique({ where: { idempotencyKey } }),
   globalesPorForma: (emisorId, llaveDelPeriodo) => globalesPorForma(emisorId, llaveDelPeriodo),
   formasPorFacturar: (emisor, period, unSoloEmisor) => formasPorFacturar(emisor, period, unSoloEmisor),
+  pendientesPorForma: (emisor, period, unSoloEmisor, propias) => pendientesPorForma(emisor, period, unSoloEmisor, propias),
   loadGlobalCandidates: (emisor, period, unSoloEmisor, self) => loadGlobalCandidates(emisor, period, unSoloEmisor, self),
   complementariasDe: principal => complementariasDe(principal),
   contarCorregidasPendientes: (emisor, period, unSoloEmisor, self) => contarCorregidasPendientes(emisor, period, unSoloEmisor, 200, self),

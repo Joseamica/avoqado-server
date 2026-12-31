@@ -10,13 +10,19 @@ jest.mock('@/services/storage.service', () => ({
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import {
+  MOTIVO_ERROR_DEL_PERIODO,
   MOTIVO_FORMA_EN_ESPERA,
+  PeriodoDeLaGlobal,
   emitirGlobalComplementaria,
   emitirGlobalesPendientes,
   formasPorFacturar,
   issueGlobalForEmisor,
   leerGlobal,
+  listarExcluidasDeLaGlobal,
   llaveDeLaGlobal,
+  periodosDeLaGlobal,
+  vistaPreviaComplementaria,
+  vistaPreviaPrincipal,
 } from '@/services/fiscal/cfdiGlobal.service'
 import { formaDeLaLlave, globalVivaDeLaOrden, llaveDeLaForma } from '@/services/fiscal/exclusionGlobal'
 import { closedPeriodFor } from '@/services/fiscal/globalPeriod'
@@ -577,6 +583,157 @@ describe('una factura global por forma de pago', () => {
   it('sin ventas no sale nada, y se dice lo que quedó fuera', async () => {
     expect(await emitir()).toMatchObject({ status: 'NOTHING_TO_INVOICE', excluidas: {} })
     expect(await facturas()).toEqual([])
+  })
+
+  // ── Lo que ve el panel (Tarea 5) ──
+  const panel = async (now = NOW) => {
+    const r = await periodosDeLaGlobal({ venueId, emisorId, now })
+    return { ...r, mayo: r.periodos.find(p => p.meses === '05')! }
+  }
+  const linea = (p: PeriodoDeLaGlobal, forma: string) => p.porForma!.find(f => f.forma === forma)!
+
+  it('🔴 panel: cada forma con su estado, su importe y su motivo; el periodo no dice «Timbrada» mientras falte una', async () => {
+    await lasCuatro()
+    expect((await panel()).mayo).toMatchObject({ modo: 'POR_FORMA', estado: 'SIN_GLOBAL', cfdiId: null })
+    expect((await panel()).mayo).not.toHaveProperty('porForma')
+    falla([DEBITO], rechazo)
+    await emitir()
+    const a = (await panel()).mayo
+    expect(a).toMatchObject({
+      modo: 'POR_FORMA',
+      estado: 'SIN_TIMBRAR',
+      cfdiId: null,
+      folio: null,
+      corregidasPendientes: null,
+      complementarias: [],
+    })
+    expect(a.porForma!.map(f => [f.forma, f.estado, f.totalCents, f.corregidasPendientes])).toEqual([
+      [EFECTIVO, 'TIMBRADA', 30000, { n: 0, completo: true }],
+      [CREDITO, 'TIMBRADA', 10000, { n: 0, completo: true }],
+      [DEBITO, 'SIN_TIMBRAR', 30000, null],
+    ])
+    expect(linea(a, DEBITO).motivo).toContain('El SAT no aceptó')
+    expect(a.motivo).toBe(linea(a, DEBITO).motivo)
+    expect(linea(a, CREDITO)).toMatchObject({ motivo: null, cfdiId: expect.any(String), folio: expect.any(String) })
+    expect(a).not.toHaveProperty('formasNuevas')
+    provider.createGlobalInvoice.mockImplementation(async () => valida())
+    await emitir()
+    expect((await panel()).mayo).toMatchObject({ estado: 'TIMBRADA', motivo: null })
+  })
+
+  it('🔴 panel: lo que llegó tarde sale en SU forma; el de una forma sin factura se dice aparte y el periodo deja de decir «Timbrada»', async () => {
+    await lasCuatro()
+    await emitir()
+    await venta([['DEBIT_CARD', 50]])
+    await venta([['OTHER', 80, VALES]])
+    const p = (await panel()).mayo
+    expect(p.porForma!.map(f => [f.forma, f.estado, f.corregidasPendientes])).toEqual([
+      [EFECTIVO, 'TIMBRADA', { n: 0, completo: true }],
+      [CREDITO, 'TIMBRADA', { n: 0, completo: true }],
+      [DEBITO, 'TIMBRADA', { n: 1, completo: true }],
+    ])
+    expect(p.formasNuevas).toEqual({ n: 1, completo: true, formas: [VALES] })
+    expect(p.estado).toBe('SIN_TIMBRAR')
+    await complementaria(linea(p, DEBITO).cfdiId!)
+    const q = (await panel()).mayo
+    expect(linea(q, DEBITO).complementarias.map(c => c.estado)).toEqual(['TIMBRADA'])
+    expect(linea(q, VALES)).toMatchObject({ estado: 'TIMBRADA', totalCents: 8000 })
+    expect(q).toMatchObject({ estado: 'TIMBRADA' })
+  })
+
+  it('🔴 panel: el aviso de una forma no es el motivo de otra, y uno del periodo entero de antes de tener renglones ya no manda', async () => {
+    await lasCuatro()
+    await emitirGlobalesPendientes(
+      { emisorId, now: NOW, sandbox: true },
+      { formasPorFacturar: () => Promise.reject(new Error('se cayó la base')) },
+    )
+    expect((await panel()).mayo.motivo).toBe(MOTIVO_ERROR_DEL_PERIODO)
+    falla([DEBITO, CREDITO], rechazo)
+    await trabajo(new Date('2026-06-04T10:00:00Z'))
+    await prisma.cfdi.updateMany({
+      where: { venueId, idempotencyKey: llaveDeLaForma(mayo, CREDITO) },
+      data: { lastError: 'Lo de crédito' },
+    })
+    await prisma.activityLog.deleteMany({ where: { venueId, data: { path: ['forma'], equals: CREDITO } } })
+    const p = (await panel(new Date('2026-06-04T17:00:00Z'))).mayo
+    expect(linea(p, CREDITO).motivo).toBe('Lo de crédito')
+    expect(linea(p, DEBITO).motivo).toContain('El SAT no aceptó')
+  })
+
+  it('🔴 «Ver cuáles»: desde la de crédito, lo que saldría al emitir su complementaria (lo suyo y lo de formas sin factura); desde el periodo, todo', async () => {
+    await lasCuatro()
+    await emitir()
+    const credito = await venta([['CREDIT_CARD', 70]])
+    const debito = await venta([['DEBIT_CARD', 50]])
+    const vales = await venta([['OTHER', 80, VALES]])
+    const f = await facturas()
+    const lista = async (p: { principalId?: string; desde?: string }) => {
+      const r = await listarExcluidasDeLaGlobal({ venueId, emisorId, now: NOW, ...p })
+      expect(r.excluidas.every(x => x.motivo === 'CORREGIDA_DESPUES')).toBe(true)
+      expect(r.corregidasPendientes).toEqual({ n: r.excluidas.length, completo: true })
+      return { ...r, ids: r.excluidas.map(x => x.orderId).sort() }
+    }
+    const deCredito = await lista({ principalId: f.find(x => x.forma === CREDITO)!.id })
+    expect(deCredito.ids).toEqual([credito.id, vales.id].sort())
+    expect(deCredito.estadoDelPeriodo).toBe('TIMBRADA')
+    const delPeriodo = await lista({ desde: closedPeriodFor('MENSUAL', NOW).periodStart.toISOString() })
+    expect(delPeriodo.ids).toEqual([credito.id, debito.id, vales.id].sort())
+  })
+
+  it('🔴 vista previa de la complementaria: las suyas aparte de las formas que además saldrían', async () => {
+    await lasCuatro()
+    await emitir()
+    await venta([['CREDIT_CARD', 70]])
+    await venta([['OTHER', 116, VALES]])
+    await venta([['DEBIT_CARD', 50]])
+    const credito = (await facturas()).find(f => f.forma === CREDITO)!
+    const v = await vistaPreviaComplementaria({ venueId, emisorId, principalId: credito.id, now: NOW })
+    expect(v).toMatchObject({
+      forma: CREDITO,
+      corregidasPendientes: { n: 1, completo: true },
+      formasSinFactura: [{ forma: VALES, estado: 'SIN_GLOBAL', cfdiId: null, ventas: 1, totalCents: 11600, taxCents: 1600, intento: null }],
+    })
+    // Una sola factura: nada nuevo en la respuesta.
+    await limpiar()
+    await opcion(false)
+    await lasCuatro()
+    await emitir()
+    const [unica] = await facturas()
+    const u = await vistaPreviaComplementaria({ venueId, emisorId, principalId: unica.id, now: NOW })
+    expect(u).not.toHaveProperty('forma')
+    expect(u).not.toHaveProperty('formasSinFactura')
+  })
+
+  it('🔴 vista previa de un periodo: qué facturas saldrían con cuánto, y cuáles ya están', async () => {
+    await lasCuatro()
+    const desde = closedPeriodFor('MENSUAL', NOW).periodStart.toISOString()
+    const ver = async () => (await vistaPreviaPrincipal({ venueId, emisorId, desde, now: NOW, revisar: 1 })).porForma!
+    expect((await ver()).map(f => [f.forma, f.estado, f.ventas, f.totalCents])).toEqual([
+      [EFECTIVO, 'SIN_GLOBAL', 1, 30000],
+      [CREDITO, 'SIN_GLOBAL', 1, 10000],
+      [DEBITO, 'SIN_GLOBAL', 2, 30000],
+    ])
+    falla([DEBITO], () => new Error('ETIMEDOUT'))
+    await emitir()
+    expect((await ver()).map(f => [f.forma, f.estado, f.ventas, f.totalCents, f.intento])).toEqual([
+      [EFECTIVO, 'TIMBRADA', 0, 0, null],
+      [CREDITO, 'TIMBRADA', 0, 0, null],
+      [DEBITO, 'SIN_TIMBRAR', 2, 30000, 'ENVIADA'],
+    ])
+    expect((await vistaPreviaPrincipal({ venueId, emisorId, desde, now: NOW })).estado).toBe('SIN_TIMBRAR')
+  })
+
+  it('panel: si el RFC cambia de periodicidad con una forma pendiente, se sigue viendo y dice de qué forma es', async () => {
+    await lasCuatro()
+    falla([DEBITO], () => new Error('ETIMEDOUT'))
+    await emitir()
+    await prisma.fiscalEmisor.update({ where: { id: emisorId }, data: { globalPeriodicity: 'SEMANAL' } })
+    try {
+      const { otrasPeriodicidades } = await panel()
+      expect(otrasPeriodicidades.globales.map(g => [g.periodicidad, g.forma, g.estado])).toEqual([['MENSUAL', DEBITO, 'APARTADA']])
+    } finally {
+      await prisma.fiscalEmisor.update({ where: { id: emisorId }, data: { globalPeriodicity: 'MENSUAL' } })
+    }
   })
 
   it('control — con la opción apagada: la misma llave, un solo documento con la forma que más suma, y nada nuevo en la respuesta', async () => {
