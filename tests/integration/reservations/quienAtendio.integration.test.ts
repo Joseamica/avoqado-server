@@ -147,7 +147,7 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
     const suya = await cita({ startsAt: r.startsAt, endsAt: r.endsAt, blockedEndsAt: r.endsAt, assignedStaffId: m.bea })
     await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({
       statusCode: 409,
-      message: `Esa persona tiene otra cita a esa hora: ${suya.confirmationCode}. Marca ésta como completada y vuelve a cambiarla.`,
+      message: `Esa persona ya tiene otra a esa hora: ${suya.confirmationCode}. Toca «Completar» en ésta y vuelve a cambiarla.`,
     })
     expect(await quien(r.id, orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
     await prisma.reservation.update({ where: { id: r.id }, data: { status: 'COMPLETED' } })
@@ -180,7 +180,7 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
     await expect(cambiar(r.id, { assignedStaffId: m.bea })).rejects.toMatchObject({
       statusCode: 400,
       code: 'RESERVATION_STAFF_ORDER_CLOSED',
-      message: `La cuenta ${orderNumber} de esta cita ya se cerró: por eso ya no se cambia quién la atendió.`,
+      message: `La cuenta ${orderNumber} ya se cerró: por eso ya no se cambia quién atendió.`,
     })
     expect(await quien(r.id, orderId)).toEqual({ cita: m.ana, cuenta: m.ana })
     expect(await comisiones(orderId)).toEqual([['Ana', '100.00']])
@@ -235,7 +235,7 @@ describe('hz:db4e970e:D1 — la clienta ya llegó y la atendió otra persona (in
     const porCompartida = (orderNumber: string) => ({
       statusCode: 400,
       code: 'RESERVATION_STAFF_ORDER_SHARED',
-      message: `Lo de esta cita se separó o se juntó en la cuenta ${orderNumber}: por eso ya no se cambia quién la atendió.`,
+      message: `La cuenta se separó o se juntó con la ${orderNumber}: por eso ya no se cambia quién atendió.`,
     })
     const dos = await llega({ productIds: [corteId, tinteId] })
     const tinte = await prisma.orderItem.findFirstOrThrow({ where: { orderId: dos.orderId, productId: tinteId } })

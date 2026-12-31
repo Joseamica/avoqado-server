@@ -20,8 +20,8 @@ export interface PersonaFija {
 }
 
 const TEXTO: Record<PersonaFija['code'], (cuenta: string) => string> = {
-  ORDER_CLOSED: cuenta => `La cuenta ${cuenta} de esta cita ya se cerró: por eso ya no se cambia quién la atendió.`,
-  ORDER_SHARED: cuenta => `Lo de esta cita se separó o se juntó en la cuenta ${cuenta}: por eso ya no se cambia quién la atendió.`,
+  ORDER_CLOSED: cuenta => `La cuenta ${cuenta} ya se cerró: por eso ya no se cambia quién atendió.`,
+  ORDER_SHARED: cuenta => `La cuenta se separó o se juntó con la ${cuenta}: por eso ya no se cambia quién atendió.`,
 }
 
 type Cita = { venueId: string; reservationId: string }

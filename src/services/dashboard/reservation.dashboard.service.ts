@@ -2272,7 +2272,7 @@ export async function updateReservation(
       (expectedStartsAt && expectedStartsAt.getTime() !== reservation.startsAt.getTime()) ||
       (expectedStaffId !== undefined && ![expectedStaffId, data.assignedStaffId].includes(reservation.assignedStaffId))
     ) {
-      throw new ConflictError('Alguien acaba de cambiar esta cita. Revisa cómo quedó y vuelve a intentarlo.', 'APPOINTMENT_CHANGED')
+      throw new ConflictError('Alguien más la acaba de cambiar. Revisa cómo quedó y vuelve a intentarlo.', 'APPOINTMENT_CHANGED')
     }
     options.alTomarla?.(reservation)
 
@@ -2297,7 +2297,7 @@ export async function updateReservation(
         }))
       if (encimada) {
         throw new ConflictError(
-          `Esa persona tiene otra cita a esa hora: ${encimada.confirmationCode}. Marca ésta como completada y vuelve a cambiarla.`,
+          `Esa persona ya tiene otra a esa hora: ${encimada.confirmationCode}. Toca «Completar» en ésta y vuelve a cambiarla.`,
           'RESERVATION_STAFF_BUSY_COMPLETE_FIRST',
         )
       }
