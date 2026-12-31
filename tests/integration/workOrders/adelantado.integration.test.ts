@@ -429,6 +429,23 @@ describe('Encargos: lo recibido antes de la venta', () => {
         [MIERCOLES]: { ventas: 200, yaRecibido: 300, neto: -100, numeroDeVentas: 1 },
       },
     },
+    'cancelada quedándose con $200, y los $100 regresan un día antes de cerrar': {
+      arma: async v => {
+        const { id } = await encargo(v, {
+          total: 1000,
+          abonos: [
+            { importe: 300, cuando: a(LUNES) },
+            { importe: -100, cuando: a(MIERCOLES) },
+          ],
+        })
+        await cerrar(id, a(JUEVES), { subtotal: 200, total: 200, remainingBalance: 0 })
+      },
+      dias: {
+        [LUNES]: { abonos: 300, abonosNumero: 1 },
+        [MIERCOLES]: { abonos: -100, abonosDevueltos: 100 },
+        [JUEVES]: { ventas: 200, yaRecibido: 200, numeroDeVentas: 1 },
+      },
+    },
     'perdonada en otro mes: la venta es del día en que se perdona, por lo que sí pagó': {
       arma: async v => {
         const { id } = await encargo(v, { total: 1000, abonos: [{ importe: 300, cuando: a('2026-02-10') }], fiada: true })
@@ -514,6 +531,9 @@ describe('Encargos: lo recibido antes de la venta', () => {
     await mover(cuenta, -700, a(SABADO))
 
     // Por día no: lo que sobra no es venta (hz:89d0c1e8:D2), así que ni sale en el neto del viernes ni se resta el sábado.
+    const delDia = async (dia: string) => (await resumen(v, MEXICO, [dia, dia])).summary
+    expect(await delDia(VIERNES)).toMatchObject({ netSales: 1000, refunds: 0, totalCollected: 700 })
+    expect(await delDia(SABADO)).toMatchObject({ netSales: 0, refunds: 0, refundCount: 0, totalCollected: 0 })
     expect(await cuadra(v, MEXICO, [LUNES, SEMANA[6]])).toEqual({
       ...EN_CERO,
       abonos: 300,

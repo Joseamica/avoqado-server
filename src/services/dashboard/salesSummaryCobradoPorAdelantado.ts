@@ -146,7 +146,7 @@ export async function encargosDelPeriodo(
                   WHEN p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
                     AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql} THEN 'REEMBOLSO' END,
              p.amount + p."tipAmount",
-             ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')},
+             ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - (CASE WHEN p.type = 'REFUND' THEN ${sqlDevueltoDeLoCobradoDeMas('p')} ELSE 0 END),
              COALESCE(p."reopenedAmount", 0)
       FROM "Order" o
       JOIN "Payment" p ON p."orderId" = o.id
