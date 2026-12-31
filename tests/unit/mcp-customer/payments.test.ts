@@ -994,6 +994,16 @@ describe('list_refunds — el resumen es de TODO el periodo, no de los renglones
     expect(out.count).toBe(2) // los renglones de la lista, como siempre
     expect(out.refunds).toHaveLength(2)
     expect(out.summary.note).toContain('2 más recientes de 40')
+    expect(out.summary.note).toContain('limit mayor')
+  })
+
+  it('🔴 con 100 en la lista ya no sugiere un limit mayor: no se puede', async () => {
+    mockFindMany.mockResolvedValue(Array.from({ length: 100 }, (_, i) => reembolso(`r${i}`)))
+    mockQueryRaw.mockResolvedValue([{ reason: 'OTHER', count: 130, amount: '1430' }])
+    const out = await pedir({ limit: 100 })
+    expect(out.summary.note).toContain('100 más recientes de 130')
+    expect(out.summary.note).toContain('rango de fechas más corto')
+    expect(out.summary.note).not.toContain('limit')
   })
 
   it('regresión — si caben todos no hay aviso, y sin reembolsos el resumen queda en cero', async () => {

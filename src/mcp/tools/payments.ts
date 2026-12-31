@@ -1261,7 +1261,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           // La descripción certificada no lo dice: la nota explica por qué `count` (los renglones) es menor que `summary.count`.
           ...(total > refunds.length
             ? {
-                note: `La lista trae los ${refunds.length} más recientes de ${total} reembolsos; summary ya cuenta los ${total}. Para ver los demás, pide un rango de fechas más corto o un limit mayor (hasta 100).`,
+                note: `La lista trae los ${refunds.length} más recientes de ${total} reembolsos; summary ya cuenta los ${total}. Para ver los demás, pide un rango de fechas más corto${refunds.length < 100 ? ' o un limit mayor (hasta 100)' : ''}.`,
               }
             : {}),
         },
