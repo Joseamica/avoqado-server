@@ -257,7 +257,7 @@ describe('Encargos: en qué turno es venta', () => {
       return (await createManualPayment(v, ana, { ...monto, method: 'BANK_TRANSFER', source })).id
     }
     const devolver = (paymentId: string, pesos: number) =>
-      issueRefund({ venueId: v, paymentId, amount: pesos * 100, reason: 'CUSTOMER_REQUEST', staffId: ana })
+      issueRefund({ venueId: v, paymentId, amount: pesos * 100, reason: 'RETURNED_GOODS', staffId: ana })
     const collar = await pagar((await normal(100)).id, '100')
     const { id: orderId } = await encargo({ total: 120 })
     const abono = await pagar(orderId, '60')

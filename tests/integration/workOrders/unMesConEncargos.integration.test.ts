@@ -88,7 +88,7 @@ type Hecho = {
 // prettier-ignore
 const QUE_PASO: Hecho[] = [
   { dia: '2026-01-05', hora: '2026-01-05 10:00', cuenta: 'collar',    importe: 116,  forma: 'CASH',          quien: 'ana',  por: 'pos',      venta: 116 },
-  { dia: '2026-01-05', hora: '2026-01-05 12:00', cuenta: 'abierto',   importe: 580,  forma: 'CASH',          quien: 'ana',  por: 'panel' },
+  { dia: '2026-01-05', hora: '2026-01-05 12:00', cuenta: 'abierto',   importe: 580,  forma: 'CASH',          quien: 'ana',  por: 'panel',    propina: 15 },
   { dia: '2026-01-06', hora: '2026-01-06 11:00', cuenta: 'mismoDia',  importe: 540,  forma: 'CREDIT_CARD',   quien: 'beto', por: 'panel',    propina: 20 },
   { dia: '2026-01-06', hora: '2026-01-06 13:00', cuenta: 'libro',     importe: 50,   forma: 'CREDIT_CARD',   quien: 'beto', por: 'panel',    venta: 50 },
   { dia: '2026-01-06', hora: '2026-01-06 18:00', cuenta: 'mismoDia',  importe: 540,  forma: 'CASH',          quien: 'ana',  por: 'pos',      propina: 10, venta: 1080 },
