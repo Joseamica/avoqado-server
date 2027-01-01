@@ -348,21 +348,21 @@ describe('getBalanceByCardType with two merchants and a stored netSettlementAmou
       })
     slowMerchantId = (await mkMerchant('slow')).id
     fastMerchantId = (await mkMerchant('fast')).id
-    const creditConfig = (merchantAccountId: string, settlementDays: number) =>
+    const creditConfig = (merchantAccountId: string, settlementDays: number, settlementDayType: 'BUSINESS_DAYS' | 'CALENDAR_DAYS') =>
       prisma.settlementConfiguration.create({
         data: {
           merchantAccountId,
           cardType: 'CREDIT',
           settlementDays,
-          settlementDayType: 'BUSINESS_DAYS',
+          settlementDayType,
           cutoffTime: '23:00',
           cutoffTimezone: 'America/Mexico_City',
           effectiveFrom: new Date('2024-01-01T00:00:00.000Z'),
           effectiveTo: null,
         },
       })
-    await creditConfig(slowMerchantId, 3)
-    await creditConfig(fastMerchantId, 1)
+    await creditConfig(slowMerchantId, 3, 'CALENDAR_DAYS')
+    await creditConfig(fastMerchantId, 1, 'BUSINESS_DAYS')
 
     const order = await prisma.order.create({
       data: {
@@ -493,6 +493,8 @@ describe('getBalanceByCardType with two merchants and a stored netSettlementAmou
     // payment, which was inserted first: reading "whichever row comes first" would
     // publish 1.
     expect(credit.settlementDays).toBe(3)
+    // El tipo de día es el de la MISMA regla: el panel escribe «días naturales» o «días háb.» con él.
+    expect(credit.settlementDayType).toBe('CALENDAR_DAYS')
   })
 
   it('keeps a stored netSettlementAmount of 0 instead of falling back to the computed net (SQL COALESCE)', async () => {

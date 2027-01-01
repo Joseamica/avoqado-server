@@ -20367,6 +20367,12 @@ model FiscalEmisor {
   // (hz:b0c28cec:D3 y hz:9d7aece9:D2). Sólo con UN RFC. El efectivo además pide invoiceCashSales. El nombre es de cuando sólo valía para
   // un RFC sin comercios.
   autofacturaSinComercio          Boolean           @default(false)
+  // OPT-IN (default false; hz:9d7aece9:D3): el interruptor del NEGOCIO para la factura global. Vale para todo comercio sin fila propia en
+  // MerchantFiscalConfig (una terminal nueva); uno con fila es una excepción que no lo cambia. Sólo con UN RFC.
+  globalDelNegocio                Boolean           @default(false)
+  // La última vez que se prendió la factura global de Avoqado para este RFC, se le agregaron ventas o se subió su primer sello (null: desde
+  // antes de esta columna). Un periodo que cerró antes no se timbra solo: lo pudo facturar ya el contador.
+  globalDesde                     DateTime?
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
   // full total; this flag only governs whether cash reaches the fiscal books. Off by default → cash is

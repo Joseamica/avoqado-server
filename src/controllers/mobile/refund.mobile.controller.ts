@@ -70,7 +70,8 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
  *         customerId?: string, idempotencyKey?: string, defective?: boolean,
  *         parts?: [{ paymentId, saleCents, tipCents }] (las de `refund/preview`; exige `items` y `idempotencyKey`),
  *         covers?: [ids de lo que la terminal ya devolvió por estos productos; exige `parts`],
- *         devolucionesDelFolioVistas?: [las `devolucionesDelFolio` del detalle; si la cuenta ya tiene otra, 409 `PACK_NEW_REFUND`] }
+ *         devolucionesDelFolioVistas?: [las `devolucionesDelFolio` del detalle; si la cuenta ya tiene otra, 409 `PACK_NEW_REFUND`],
+ *         cajaDelCobro?: 'PRINCIPAL' | 'NINGUNA' | id (de qué caja sale el efectivo; lo lee la ruta; sin él, la del aparato) }
  *
  * Saldo a favor (spec 2026-10-30-saldo-a-favor §5.5, campos nuevos y opcionales): `STORE_CREDIT` abona lo devuelto al sobre de
  * `customerId`, con `idempotencyKey` obligatoria; la respuesta trae `storeCredit`. `defective` sólo cuenta con «Sólo saldo a favor».

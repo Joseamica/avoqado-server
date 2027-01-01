@@ -431,15 +431,18 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     const producto = (productId: string, nombre: string): ParteDelPremio => ({ tipo: 'PRODUCTO', productId, nombre })
     const jugo = () => ({ productId: jugoId, quantity: 1 })
 
-    it('la tienda no lo cotiza ni lo canjea, tampoco con un paquete en el pedido', async () => {
+    // hz:8095744c:D14: la tienda ya canjea combos; el paquete se cobra entero.
+    it('la tienda lo cotiza y lo canjea sobre lo que no es paquete, y el paquete se cobra entero', async () => {
       const c = await clienta({ premio: { tipo: 'FREE_PRODUCT', partes: [producto(shakeId, 'Shake'), producto(jugoId, 'Jugo')] } })
       const q = await cotizar(c, [shake, jugo(), paquete], { premioId: c.premioId })
       expect(q.status).toBe(200)
-      expect(q.body.data).toMatchObject({ total: 1160, aplicados: [], descartados: ['PREMIO'] })
-      expect(q.body.data.oferta.premio ?? null).toBeNull()
+      expect(q.body.data).toMatchObject({ total: 1000, aplicados: [{ tipo: 'PREMIO', monto: 160 }] })
       const r = await pedir(c, [shake, jugo(), paquete], '1000.00', { premioId: c.premioId })
-      expect(r.status).toBeGreaterThanOrEqual(400)
-      expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).status).toBe('PENDING')
+      expect([r.status, r.body.data?.total]).toEqual([201, '1000.00'])
+      const premio = await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })
+      expect(premio.status).toBe('REDEEMED')
+      const reparto = (await repartoDe(r.body.data.orderId, { id: premio.orderDiscountId! }))!
+      expect(reparto).not.toHaveProperty((await renglonDelPaquete(r.body.data.orderId)).id)
     })
 
     /**

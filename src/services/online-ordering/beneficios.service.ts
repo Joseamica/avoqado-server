@@ -27,10 +27,9 @@ import { aplicarDescuentosDelMotorEnTx } from '@/services/dashboard/discountEngi
 import { apartarCupon, bloquearDescuentoDelCupon, cuponDeLaVenta, ligarCupon, montoDelCupon } from '@/services/shared/cuponDeLaVenta'
 import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/redeemStampReward.service'
 import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
-import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import { utcTs } from '@/utils/sqlDates'
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
-import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import { comoJson, leerReparto, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import { CON_PAQUETE, baseDelCanjeDePuntos, baseSinPaqueteDeLaCuentaEnTx } from '@/services/shared/baseSinPaqueteTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
@@ -56,6 +55,8 @@ export interface BeneficioAplicado {
   orderDiscountId: string
   /** D8: sólo PREMIO de producto gratis: el índice (desde 0) del renglón del carrito donde cae, como `lineIndex` de los avisos. */
   lineIndex?: number
+  /** hz:8095744c:D14: sólo PREMIO de varias partes, en lugar de `lineIndex`: cada renglón que regala y cuánto. */
+  renglones?: Array<{ lineIndex: number; monto: Prisma.Decimal }>
 }
 /** Un premio por cobrar de la clienta, tal como lo lee la oferta (la simulación decide cuál aplica a la cuenta). */
 export interface PremioOfrecible {
@@ -388,6 +389,7 @@ export async function aplicarBeneficiosEnTx(
   // D8: el renglón donde cae el premio (el que P11 eligió al canjearlo) o, al cotizar sin elegirlo, donde caería: en ESTE punto de la
   // cadena (tras motor y cupón, antes de los puntos), sólo leyendo.
   let renglonDelPremio: string | null = null
+  let premioDeVariasPartes = false
   let renglonOfrecido: string | null = null
   let premioOfrecido: { id: string } | undefined
   let premioPorCompletar: { id: string; faltante: string } | undefined
@@ -411,7 +413,8 @@ export async function aplicarBeneficiosEnTx(
       // enseñaría el premio puesto con un total que no lo trae. El texto de qué agregar viaja aparte, en un campo nuevo y opcional.
       descartados.push('PREMIO')
     } else {
-      renglonDelPremio = r.renglonPremiadoId ?? null
+      premioDeVariasPartes = tieneVariasPartes(r.reward?.parts)
+      renglonDelPremio = premioDeVariasPartes ? null : (r.renglonPremiadoId ?? null)
       // La misma de `avisarPremioCanjeado` (redeemStampReward.service.ts).
       const data = {
         orderId,
@@ -522,7 +525,7 @@ export async function aplicarBeneficiosEnTx(
     where: deLaCuenta,
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: MAX_APLICADOS + 1,
-    select: { id: true, name: true, amount: true, couponCodeId: true, loyaltyTransactionId: true },
+    select: { id: true, name: true, amount: true, couponCodeId: true, loyaltyTransactionId: true, reparto: true },
   })
   const filas = leidas.slice(0, MAX_APLICADOS)
   const incompleto =
@@ -535,6 +538,9 @@ export async function aplicarBeneficiosEnTx(
           ?.orderDiscountId ?? null)
       : null
   const lineaDelPremio = filaDelPremio ? await indiceEnElCarrito(tx, orderId, renglonDelPremio) : undefined
+  const renglonesDelCombo = premioDeVariasPartes
+    ? await renglonesEnElCarrito(tx, orderId, filas.find(f => f.id === filaDelPremio)?.reparto)
+    : undefined
   const premioOfrecidoEn = await indiceEnElCarrito(tx, orderId, renglonOfrecido)
   const aplicados = filas.map(f => ({
     tipo: (f.couponCodeId
@@ -548,6 +554,7 @@ export async function aplicarBeneficiosEnTx(
     monto: new Prisma.Decimal(f.amount),
     orderDiscountId: f.id,
     ...(f.id === filaDelPremio && lineaDelPremio !== undefined ? { lineIndex: lineaDelPremio } : {}),
+    ...(f.id === filaDelPremio && renglonesDelCombo ? { renglones: renglonesDelCombo } : {}),
   }))
   return {
     total: new Prisma.Decimal(cuenta.total),
@@ -603,6 +610,23 @@ async function indiceEnElCarrito(tx: TxConReintento, orderId: string, renglonId:
   return (await tx.orderItem.findFirst({ where: { id: renglonId, orderId }, select: { sequence: true } }))?.sequence
 }
 
+/** hz:8095744c:D14: lo que un premio de varias partes regala en cada renglón (el reparto ya recalculado de su fila), en el orden del carrito. */
+async function renglonesEnElCarrito(tx: TxConReintento, orderId: string, reparto: unknown): Promise<BeneficioAplicado['renglones']> {
+  const regalado = Object.entries(leerReparto(reparto)?.renglones ?? {}).filter(([, centavos]) => centavos > 0)
+  const items = await tx.orderItem.findMany({
+    where: { orderId, id: { in: regalado.map(([id]) => id) } },
+    select: { id: true, sequence: true },
+    take: regalado.length,
+  })
+  const lugar = new Map(items.map(i => [i.id, i.sequence]))
+  return regalado
+    .flatMap(([id, centavos]) => {
+      const lineIndex = lugar.get(id)
+      return lineIndex === undefined ? [] : [{ lineIndex, monto: new Prisma.Decimal(centavos).div(100) }]
+    })
+    .sort((a, b) => a.lineIndex - b.lineIndex)
+}
+
 // ── oferta ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -626,7 +650,6 @@ async function leerOferta(
     OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
   }
   const ofrecePremios = await premiosParaLaTienda(venueId, config)
-  // S4 (hz:ca384958:D3): la tienda trata a todo combo como una caja vieja: no se ofrece. Se excluye EN la consulta, antes del tope.
   // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía quedar
   // fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos, pero el
   // ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el tope.
@@ -636,7 +659,6 @@ async function leerOferta(
         SELECT sr.id, sr."rewardLabel", sr."rewardType" FROM "StampReward" sr
         WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING'
           AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
-          AND NOT (${premioEsComboSql('sr')})
         ORDER BY sr."createdAt" ASC, sr.id ASC
         LIMIT 100`
     : []
@@ -644,9 +666,9 @@ async function leerOferta(
   if (ofrecePremios && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
     const elegido = await prisma.stampReward.findFirst({
       where: { ...pendienteYVigente, id: premioElegidoId },
-      select: { id: true, rewardLabel: true, rewardType: true, parts: true },
+      select: { id: true, rewardLabel: true, rewardType: true },
     })
-    if (elegido && !tieneVariasPartes(elegido.parts)) filas.push(elegido)
+    if (elegido) filas.push(elegido)
   }
   const premios: PremioOfrecible[] = filas.map(p => ({ id: p.id, etiqueta: p.rewardLabel, rewardType: p.rewardType }))
 

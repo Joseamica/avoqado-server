@@ -360,7 +360,7 @@ describe('S13 · el portal', () => {
     expect(((await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)) as any).puntos).toBeNull()
   })
 
-  it('premio disponible sólo con lealtad y sellos prendidos: el PENDING vigente más viejo que no es combo', async () => {
+  it('premio disponible sólo con lealtad y sellos prendidos: el PENDING vigente más viejo, combo o no', async () => {
     armar({ active: true, stampsEnabled: true, redemptionRate: new Prisma.Decimal('0.05') })
     crudas({ premio: [{ id: 'cpremio', rewardLabel: 'Un café gratis' }] })
     const r: any = await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)
@@ -369,8 +369,8 @@ describe('S13 · el portal', () => {
     expect(q.values).toEqual(expect.arrayContaining([VENUE, ELLA]))
     expect(q.sql).toContain("sr.status = 'PENDING'")
     expect(q.sql).toContain('ORDER BY sr."createdAt" ASC, sr.id ASC')
-    // Codex r1 #4: la tienda no ofrece combos (S4), así que «Mi cuenta» tampoco los anuncia ni deja que tapen a uno de una parte.
-    expect(q.sql).toContain('NOT (CASE WHEN jsonb_typeof(sr.parts)')
+    // hz:8095744c:D14: la tienda también ofrece combos, así que «Mi cuenta» los anuncia.
+    expect(q.sql).not.toContain('sr.parts')
 
     armar({ active: true, stampsEnabled: false, redemptionRate: new Prisma.Decimal('0.05') })
     crudas({})

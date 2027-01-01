@@ -416,6 +416,11 @@ export class DeliveryLineActionReconcilerJob {
             -- Un retiro en curso bloquea el «listo» (spec §3.2): reintentarlo sólo gastaría reservas.
             AND NOT EXISTS (
               SELECT 1 FROM "DeliveryLineAction" a WHERE a."orderId" = o.id AND a.status IN ('PENDING', 'UNCERTAIN'))
+            -- hz:0a8a6dbd:D6: con otra comanda del pedido por preparar en la cocina todavía no está listo.
+            AND NOT EXISTS (
+              SELECT 1 FROM "KdsOrder" otra JOIN "KdsOrderItem" vivo ON vivo."kdsOrderId" = otra.id AND vivo."removedAt" IS NULL
+              WHERE otra."orderId" = o.id AND otra."venueId" = o."venueId"
+                AND otra."archivedAt" IS NULL AND otra.status IN ('NEW', 'PREPARING'))
           GROUP BY o.id, o."venueId"
           ORDER BY MIN(k."updatedAt"), o.id
           LIMIT ${LOTE}`,
@@ -430,8 +435,8 @@ export class DeliveryLineActionReconcilerJob {
         outcome = 'THREW'
         logger.warn('[Delivery line-actions] reintento de «listo» falló', { orderId: f.id, error: String(error) })
       }
-      // Reserva en curso o ya acreditado: no se habló con el proveedor.
-      if (outcome === 'OP_IN_PROGRESS' || outcome === 'LINE_ACTION_IN_PROGRESS' || outcome === 'ALREADY_DONE') continue
+      // Reserva en curso, ya acreditado o con algo por preparar: no se habló con el proveedor.
+      if (['OP_IN_PROGRESS', 'LINE_ACTION_IN_PROGRESS', 'ALREADY_DONE', 'KITCHEN_NOT_DONE'].includes(outcome)) continue
       // Sin canal, sin «listo» en el proveedor, o el proveedor ya no lo admite (NO_REINTENTAR: tope de llamadas, transición
       // inválida): nada que reintentar en toda la ventana, y no cuenta como llamada. Tras un reinicio el «no» lo vuelve a
       // decir el adaptador, sin salir a la red (el tope vive en la base).

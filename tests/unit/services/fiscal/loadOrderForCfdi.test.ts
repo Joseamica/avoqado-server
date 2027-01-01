@@ -99,6 +99,16 @@ describe('loadOrderForCfdiFromDb', () => {
     )
   })
 
+  it('hz:d3f83370:D1 · lee el folio de la venta, para que el PDF diga de qué ticket es', async () => {
+    orderMock.mockResolvedValue(anOrder({ orderNumber: 'ORD-1767000234567' }))
+    cfgMock.mockResolvedValue(aConfig())
+
+    const bundle = await loadOrderForCfdiFromDb('o1')
+
+    expect(orderMock.mock.calls[0][0].select.orderNumber).toBe(true)
+    expect(bundle!.order.orderNumber).toBe('ORD-1767000234567')
+  })
+
   it('SECURITY: a shared merchant that only ANOTHER venue configured never lends its emisor', async () => {
     orderMock.mockResolvedValue(anOrder({ venueId: 'venueB' }))
     // The row is looked up by (venue of the sale, merchant): venue A's row is not found, and venue B has no RFC of its own.

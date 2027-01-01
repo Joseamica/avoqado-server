@@ -367,6 +367,13 @@ export async function countOrdersForExport(venueId: string, filters?: OrderFilte
   return prisma.order.count({ where: buildOrdersWhereClause(venueId, filters) })
 }
 
+/** Las facturas que pueden contar de cada venta (`facturaDeLaVenta`), para la columna «Factura del cliente». */
+const FACTURAS_DEL_EXPORTE = {
+  where: FACTURAS_QUE_CUENTAN_DE_LA_VENTA,
+  orderBy: { createdAt: 'desc' },
+  select: { ...CAMPOS_DE_LA_REGLA, serie: true, folio: true, uuid: true },
+} satisfies Prisma.Order$cfdisArgs
+
 /**
  * Fetch all matching orders for export (caller caps the result with `limit`).
  */
@@ -379,6 +386,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
       table: { select: { number: true } },
       venue: { select: { type: true } },
       _count: { select: { items: true } },
+      cfdis: FACTURAS_DEL_EXPORTE,
       ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: { createdAt: 'desc' },
@@ -408,6 +416,7 @@ export async function fetchOrdersExportPage(
       table: { select: { number: true } },
       venue: { select: { type: true } },
       _count: { select: { items: true } },
+      cfdis: FACTURAS_DEL_EXPORTE,
       ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

@@ -399,12 +399,12 @@ describe('aplicarBeneficiosEnTx — lo que ya no está (codex-plan2-r1 #5)', () 
       () => (canjearPremioEnTx as jest.Mock).mockRejectedValue(new BadRequestError('Este premio ya fue canjeado.')),
     ],
     [
-      // S4: un combo (o un premio elegido de una parte que se reactivó como combo antes de confirmar) no se canjea en la tienda.
-      'premio combo (sólo en la caja)',
+      // hz:8095744c:D14: un combo al que le falta una parte (también el premio de una parte que se reactivó como combo antes de confirmar).
+      'premio combo sin una de sus partes',
       'PREMIO',
       () =>
         (canjearPremioEnTx as jest.Mock).mockRejectedValue(
-          new BadRequestError('Este premio se canjea en la caja al cobrar', 'STAMP_REWARD_ONLY_AT_CHECKOUT'),
+          new BadRequestError('Agrega Pan para usar el premio', 'STAMP_REWARD_MISSING_PARTS'),
         ),
     ],
     [
@@ -1298,8 +1298,8 @@ describe('Ronda 3 · R7 · el premio elegido fuera de los 100 más viejos', () =
   })
 })
 
-/** S4 (hz:ca384958:D3): la tienda nunca ofrece ni canjea un premio combo; uno de una parte sigue igual. */
-describe('S4 · la tienda y los premios combo', () => {
+/** hz:8095744c:D14: la tienda ofrece y canjea un premio combo como a cualquier otro; uno de una parte sigue igual. */
+describe('D14 · la tienda y los premios combo', () => {
   const COMBO = [
     { tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' },
     { tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' },
@@ -1310,79 +1310,72 @@ describe('S4 · la tienda y los premios combo', () => {
     prismaMock.orderItem.findFirst.mockResolvedValue({ sequence: 0 } as any)
   })
 
-  it('la oferta inicial quita los combos en la base, ANTES del tope de 100 (105 pendientes con 5 combos: enseña 100 que no son combo)', async () => {
+  it('la oferta lee los premios sin quitar los combos, con su tope de 100', async () => {
     await ofertaDeBeneficios('v1', 'c1')
     const [consulta] = consultasDeLaOferta()
-    const filtro = consulta.indexOf("NOT (CASE WHEN jsonb_typeof(sr.parts) = 'array' THEN jsonb_array_length(sr.parts) ELSE 0 END > 1)")
-    expect(filtro).toBeGreaterThan(-1)
-    expect(filtro).toBeLessThan(consulta.indexOf('LIMIT 100'))
+    expect(consulta).not.toMatch(/jsonb_array_length/)
+    expect(consulta).toContain('LIMIT 100')
   })
 
-  it('elegir un combo por su id (fuera de los 100) no lo trae a la oferta', async () => {
-    prismaMock.stampReward.findMany.mockResolvedValue([] as any)
-    prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
-      a?.where?.status
-        ? { id: 'rw-combo', rewardLabel: 'Pan y café', rewardType: 'FREE_PRODUCT', parts: COMBO }
-        : { orderDiscountId: 'od-premio' }) as any)
-    ;(canjearPremioEnTx as jest.Mock).mockResolvedValue({ discountAmount: 20, renglonPremiadoId: 'oi-1', reward: { id: 'rw-combo' } })
-
-    const q = await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-combo' } })
-
-    expect(q.oferta?.premio?.id).not.toBe('rw-combo')
-  })
-
-  it('la tienda canjea con el origen TIENDA (el canje decide: un combo da STAMP_REWARD_ONLY_AT_CHECKOUT)', async () => {
+  it('la tienda canjea con el origen TIENDA', async () => {
     await aplicarBeneficiosEnTx(tx, entrada(), { tolerante: true })
     expect((canjearPremioEnTx as jest.Mock).mock.calls[0][4]).toEqual({ origen: { tipo: 'TIENDA' } })
   })
 
-  /**
-   * El paso definitivo (crear el folio, estricto) con un combo: el canje real lo rechaza («Este premio se canjea en la caja al cobrar») y la
-   * tienda lo dice con el rechazo estricto de hoy, `BENEFIT_UNAVAILABLE` con `cual = PREMIO`. Es el mismo error que las dos puertas
-   * (pagar al recoger: `order.service.beneficios.test.ts` «premio perdido…»; tarjeta en línea: `confirm.service.beneficios.test.ts`,
-   * `BENEFIT_GONE`, que libera el apartado) ya recotizan, haya subido el total o no. También cubre el premio elegido de una parte que se
-   * reactivó como combo antes de confirmar: el canje lee el premio de HOY.
-   */
-  it.each([
-    ['un pedido que trae un combo', 'rw-combo'],
-    ['un premio elegido de una parte que se reactivó como combo antes de confirmar', 'rw-cafe'],
-  ])('%s: BENEFIT_UNAVAILABLE con cual = PREMIO y nada se quema', async (_caso, premioId) => {
-    ;(canjearPremioEnTx as jest.Mock).mockImplementation(
-      jest.requireActual('@/services/wallet/redeemStampReward.service').canjearPremioEnTx,
-    )
-    prismaMock.$queryRaw.mockResolvedValue([{ id: 'o-sim' }] as any)
-    prismaMock.payment.groupBy.mockResolvedValue([] as any) // sin abonos
-    prismaMock.order.findFirst.mockResolvedValue({
-      id: 'o-sim',
-      customerId: 'c1',
-      subtotal: D(135),
-      discountAmount: D(0),
-      paymentStatus: 'PENDING',
-      paidAmount: D(0),
-      originSystem: 'AVOQADO',
-      status: 'PENDING',
-    } as any)
-    prismaMock.stampReward.findFirst.mockResolvedValue({
-      id: premioId,
-      venueId: 'v1',
-      customerId: 'c1',
-      status: 'PENDING',
-      rewardType: 'FREE_PRODUCT',
-      rewardValue: null,
-      rewardProductId: null,
-      rewardLabel: 'Pan y café',
-      parts: COMBO,
-      expiresAt: null,
-      createdAt: new Date('2026-12-01T12:00:00Z'),
-      updatedAt: new Date('2026-12-01T12:00:00Z'),
-    } as any)
-
-    await expect(aplicarBeneficiosEnTx(tx, entrada({ premioId }), {})).rejects.toMatchObject({
-      code: 'BENEFIT_UNAVAILABLE',
-      message: 'Este premio se canjea en la caja al cobrar',
-      details: { cual: 'PREMIO' },
+  /** El combo elegido y aplicado: su fila guarda el reparto por renglón y cada renglón sabe su lugar del carrito. */
+  const comboAplicado = () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([] as any)
+    prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>
+      a?.where?.status
+        ? { id: 'rw-combo', rewardLabel: 'Pan y café', rewardType: 'FREE_PRODUCT' }
+        : { orderDiscountId: 'od-premio' }) as any)
+    ;(canjearPremioEnTx as jest.Mock).mockResolvedValue({
+      discountAmount: 135,
+      renglonPremiadoId: 'oi-pan',
+      reward: { id: 'rw-combo', rewardType: 'FREE_PRODUCT', rewardLabel: 'Pan y café', parts: COMBO },
     })
-    expect(prismaMock.stampReward.updateMany).not.toHaveBeenCalled()
+    prismaMock.orderDiscount.findMany.mockResolvedValue([
+      {
+        id: 'od-premio',
+        name: 'Premio: Pan y café',
+        amount: D(135),
+        couponCodeId: null,
+        loyaltyTransactionId: null,
+        reparto: {
+          v: 1,
+          alcance: 'DIRIGIDO',
+          conPromociones: null,
+          espejo: false,
+          regalo: true,
+          renglones: { 'oi-pan': 9000, 'oi-cafe': 4500, 'oi-sin-lugar': 0 },
+        },
+      },
+    ] as any)
+    prismaMock.orderItem.findMany.mockResolvedValue([
+      { id: 'oi-pan', sequence: 2 },
+      { id: 'oi-cafe', sequence: 0 },
+    ] as any)
+  }
+
+  it('un combo elegido entra a la oferta y dice cada renglón que regala (`renglones`), sin un `lineIndex` que nombre a uno solo', async () => {
+    comboAplicado()
+
+    const q = await cotizarConBeneficios('v1', ITEMS, { customerId: 'c1', eleccion: { premioId: 'rw-combo' } })
+    const pub = toPublicQuote(q)
+
+    expect(pub.oferta?.premio).toEqual({ id: 'rw-combo', etiqueta: 'Pan y café' })
+    expect(pub.aplicados).toEqual([
+      {
+        tipo: 'PREMIO',
+        nombre: 'Pan y café',
+        monto: 135,
+        renglones: [
+          { lineIndex: 0, monto: 45 },
+          { lineIndex: 2, monto: 90 },
+        ],
+      },
+    ])
+    expect(JSON.stringify(pub)).not.toMatch(/"parts"|"partes"/)
   })
 
   it('un premio elegido de una parte (fuera de los 100) sigue entrando a la oferta (regresión)', async () => {
@@ -1398,7 +1391,7 @@ describe('S4 · la tienda y los premios combo', () => {
     expect(q.oferta?.premio).toMatchObject({ id: 'rw-cafe', etiqueta: 'Café' })
   })
 
-  /** S6: el premio elegido ahora se lee con sus partes (para quitar combos); eso nunca sale en el JSON de la tienda. */
+  /** S6: las partes de un premio nunca salen en el JSON de la tienda. */
   const elegidoDeUnaParte = () => {
     prismaMock.stampReward.findMany.mockResolvedValue([] as any)
     prismaMock.stampReward.findFirst.mockImplementation((async (a: any) =>

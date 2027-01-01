@@ -124,10 +124,31 @@ describe('filtro de respuestas del catálogo de directorio', () => {
   })
 
   // hz:3d4be3d8:D3: si un descuento se aplica solo (en la tienda o en la caja) nace sólo en el MCP libre.
+  it('🔴 comisiones certificadas: sin `tierPeriod` ni la vigencia; otra herramienta conserva `status`', () => {
+    const revisado = {
+      id: 'c1',
+      name: 'Vendedores',
+      calcType: 'TIERED',
+      tiers: [{ level: 1, name: 'Base', from: 0, to: null, rate: 0.02 }],
+    }
+    const deHoy = { ...revisado, tierPeriod: 'BIWEEKLY', status: 'ACTIVE', effectiveFrom: '2026-12-01', effectiveTo: null }
+    const lista = (schemes: object[]) => ({ venuesInScope: 1, schemes })
+    expect(parsed(redactDirectoryResult(asText(lista([deHoy])), 'list_commission_schemes'))).toEqual(lista([revisado]))
+    expect(parsed(redactDirectoryResult(asText({ status: 'PAID' }), 'commission_payouts'))).toEqual({ status: 'PAID' })
+  })
+
   it('🔴 list_discounts certificado: sin `automatic` ni `autoApplyInPos`; otra herramienta los conserva', () => {
     const revisado = { name: 'Martes', type: 'PERCENTAGE', value: 20, active: true, couponCodes: 0 }
     const deHoy = { venueId: 'v1', count: 1, discounts: [{ ...revisado, automatic: false, autoApplyInPos: true }] }
     expect(parsed(redactDirectoryResult(asText(deHoy), 'list_discounts'))).toEqual({ venueId: 'v1', count: 1, discounts: [revisado] })
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'otra_herramienta'))).toEqual(deHoy)
+  })
+
+  // hz:8095744c:D16: lo que falta descontar de los depósitos nace sólo en el MCP libre.
+  it('🔴 available_balance certificado: sin `pendingDeduction`; otra herramienta lo conserva', () => {
+    const revisado = { venueId: 'v1', pendingSettlement: 193, estimatedNextSettlement: { date: null, amount: 0 } }
+    const deHoy = { ...revisado, pendingDeduction: 94.5 }
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'available_balance'))).toEqual(revisado)
     expect(parsed(redactDirectoryResult(asText(deHoy), 'otra_herramienta'))).toEqual(deHoy)
   })
 
