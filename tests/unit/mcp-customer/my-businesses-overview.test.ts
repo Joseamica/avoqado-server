@@ -417,7 +417,7 @@ describe('lo que conviene revisar', () => {
     [['sales', 'cash', 'stock'], 'las ventas canceladas y los reembolsos, la caja y lo agotado'],
   ])('lo que no se pudo leer se dice: %j', async (unread, cuales) => {
     conReview({ items: [], total: 0, unread })
-    expect((await conDos()()).notes).toContain(`No se pudo revisar en todas las sucursales: ${cuales}.`)
+    expect((await conDos()()).notes).toContain(`No se pudo revisar en todas las sucursales: ${cuales}. No digas que todo está en orden.`)
   })
 
   it.each<[PorRevisar['withoutPlan'], string]>([

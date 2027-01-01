@@ -155,7 +155,8 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
           '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.',
         !!p.review?.items.length &&
           'En `review`, las ventas canceladas y los reembolsos son de ayer y lo agotado es de este momento: no los mezcles con las cifras de hoy. «Con la sesión de» alguien no quiere decir que lo hizo esa persona.',
-        !!p.review?.unread.length && `No se pudo revisar en todas las sucursales: ${enLista(p.review.unread.map(g => SIN_REVISAR[g]))}.`,
+        !!p.review?.unread.length &&
+          `No se pudo revisar en todas las sucursales: ${enLista(p.review.unread.map(g => SIN_REVISAR[g]))}. No digas que todo está en orden.`,
         sinPlan.length > 0 && `No se revisa, porque su plan no lo trae: ${sinPlan.join(', y ')}.`,
         p.accounts &&
           'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`). Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',

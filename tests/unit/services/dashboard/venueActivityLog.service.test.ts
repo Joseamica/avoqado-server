@@ -242,11 +242,15 @@ describe('buildVenueActivityLogWhere · businessDay', () => {
     expect(junto).toEqual(solo)
   })
 
-  it.each(['ayer', '2026-02-30', '2026-12-04T00:00:00Z'])('«%s» no es un día: 400 en español', businessDay => {
-    expect(() => buildVenueActivityLogWhere({ venueId: 'v1', businessDay }, 'America/Mexico_City')).toThrow(
-      expect.objectContaining({ statusCode: 400, message: expect.stringContaining('Fecha inválida') }),
-    )
-  })
+  // El último: `?businessDay[]=…` en la descarga, que no pasa por Zod, entrega un arreglo y la expresión lo aceptaba.
+  it.each(['ayer', '2026-02-30', '2026-12-04T00:00:00Z', [['2026-12-04']] as unknown as string])(
+    '«%s» no es un día: 400 en español',
+    businessDay => {
+      expect(() => buildVenueActivityLogWhere({ venueId: 'v1', businessDay }, 'America/Mexico_City')).toThrow(
+        expect.objectContaining({ statusCode: 400, message: expect.stringContaining('Fecha inválida') }),
+      )
+    },
+  )
 
   it('sin businessDay, el día sigue cortando a medianoche', () => {
     expect(
