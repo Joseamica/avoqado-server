@@ -3,10 +3,13 @@ import { DateTime } from 'luxon'
 import { z } from 'zod'
 
 import AppError from '@/errors/AppError'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
 import { cambioDe } from '@/services/dashboard/salesSummaryComparar'
 import { AVISOS, type PanelAlert } from '@/services/negocios/avisosDelPanel'
 import { armarPanel, type Cifras, type RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
 import type { PeriodoPedido } from '@/services/negocios/periodoDelPanel'
+import type { PorRevisar } from '@/services/negocios/porRevisar'
+import { frasePorRevisar } from '@/services/negocios/porRevisar/frases'
 import { sucursalesDeLaOrganizacion } from '@/services/negocios/sucursalesDelDueno'
 import { fechaConHora } from '@/utils/datetime'
 import { DIA_DE_NEGOCIO_EN_LA_SALIDA } from '@/utils/diaDeNegocio'
@@ -61,12 +64,19 @@ function frase(aviso: PanelAlert, sucursal: (id: string) => RenglonDeSucursal | 
     : `${name}: la terminal «${aviso.terminalName}» no se conecta desde el ${desde}, y la sucursal siguió cobrando.`
 }
 
+const SIN_REVISAR: Record<PorRevisar['unread'][number], string> = {
+  sales: 'las ventas canceladas y los reembolsos',
+  cash: 'la caja',
+  stock: 'lo agotado',
+}
+const enSucursales = (n: number) => `${n} ${n === 1 ? 'sucursal' : 'sucursales'}`
+
 /** El panel de varias sucursales («Todas mis sucursales»), en todos los planes. Sólo en el catálogo libre. */
 export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'my_businesses_overview',
-    'Todas las sucursales del negocio juntas, con las cifras que el dueño ve en su panel: Ventas netas, Reembolsos, Sin cobrar, Transacciones y Venta media, contra el periodo anterior (un día suelto, contra el mismo día de la semana pasada); las sucursales, de la que más vendió a la que menos; los 5 productos y servicios más vendidos; a qué cuenta se cobró y, sólo con «hoy», los avisos (una sucursal que dejó de vender, una terminal sin conexión). Úsala para «¿cómo van mis sucursales?», «¿cómo van mis negocios hoy?», «¿cuánto llevamos entre todas?», «¿cuál vende más?», «¿a qué cuenta entró?» o «¿algo necesita mi atención?». Para UNA sola sucursal usa daily_sales, today_overview o compare_sales_periods con su venueId. daily_sales suma lo cobrado, que no es lo mismo que las Ventas netas: no tienen por qué coincidir. Sólo incluye el negocio de esta conexión y, de él, las sucursales donde esta persona puede ver reportes. Lee `notes` antes de contestar y dile a la persona lo que falta: lo que llega en null no se pudo leer (no es cero), y si `coverage.complete` es falso el total no es el de todas.',
+    'Todas las sucursales del negocio juntas, con las cifras que el dueño ve en su panel: Ventas netas, Reembolsos, Sin cobrar, Transacciones y Venta media, contra el periodo anterior (un día suelto, contra el mismo día de la semana pasada); las sucursales, de la que más vendió a la que menos; los 5 productos y servicios más vendidos; a qué cuenta se cobró y, sólo con «hoy», los avisos (una sucursal que dejó de vender, una terminal sin conexión) y lo que conviene revisar (cancelaciones y reembolsos de ayer fuera de lo normal, cajas que no cuadraron o se cerraron sin conteo, productos e insumos agotados). Úsala para «¿cómo van mis sucursales?», «¿cómo van mis negocios hoy?», «¿cuánto llevamos entre todas?», «¿cuál vende más?», «¿a qué cuenta entró?» o «¿algo necesita mi atención?». Para UNA sola sucursal usa daily_sales, today_overview o compare_sales_periods con su venueId. daily_sales suma lo cobrado, que no es lo mismo que las Ventas netas: no tienen por qué coincidir. Sólo incluye el negocio de esta conexión y, de él, las sucursales donde esta persona puede ver reportes. Lee `notes` antes de contestar y dile a la persona lo que falta: lo que llega en null no se pudo leer (no es cero), y si `coverage.complete` es falso el total no es el de todas.',
     {
       period: z.enum(['today', 'yesterday', 'custom']).optional().describe('Por default, hoy; con fechas, custom'),
       fromDate: DIA.optional().describe('Sólo con custom: primer día AAAA-MM-DD, incluido'),
@@ -117,9 +127,17 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
       const venues = [...p.venues].sort((a, b) => (b.current?.netSales ?? -Infinity) - (a.current?.netSales ?? -Infinity)).slice(0, TOPE)
 
       // De la lista completa y no de `p.venues`: una cerrada sin ventas puede traer dinero en una cuenta.
-      const nombreDe = new Map(sucursales.map(s => [s.id, s.name]))
+      const suya = new Map(sucursales.map(s => [s.id, s]))
       const cuentas = p.accounts?.accounts ?? []
 
+      // Los productos agotados vienen en el mismo plan que las cancelaciones.
+      const { sales = [], cash = [] } = p.review?.withoutPlan ?? {}
+      const agotados = sales.some(id => guard.tienePermiso('inventory:read', id))
+      const sinPlan = [
+        sales.length > 0 &&
+          `las ventas canceladas${agotados ? ', los reembolsos y los productos agotados' : ' y los reembolsos'} de ${enSucursales(sales.length)}`,
+        cash.length > 0 && `la caja de ${sales.length > 0 ? cash.length : enSucursales(cash.length)}`,
+      ].filter(Boolean)
       const nombres = sinLeer.slice(0, TOPE).join(', ') + (sinLeer.length > TOPE ? ` y ${sinLeer.length - TOPE} más` : '')
       const notes = [
         `Sólo incluye el negocio de esta conexión (${sucursales[0].organizationName}) y las sucursales donde puedes ver reportes. Si tienes otro negocio, se consulta con su propia conexión.`,
@@ -134,6 +152,13 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
           `Se listan ${venues.length} de ${p.venues.length} sucursales, las que más vendieron; los totales son de todas las leídas. Para ver otra, búscala con list_my_venues y usa daily_sales o compare_sales_periods con su venueId.`,
         p.topProducts === null && 'No se pudieron leer los productos más vendidos: no digas que no hubo.',
         p.alerts === null && 'No se pudieron leer los avisos: no digas que todo está en orden.',
+        p.review &&
+          '`alerts` y `review` sólo traen lo que esta persona puede ver, y `review` sólo lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.',
+        !!p.review?.items.length &&
+          'En `review`, las ventas canceladas y los reembolsos son de ayer y lo agotado es de este momento: no los mezcles con las cifras de hoy. «Con la sesión de» alguien no quiere decir que lo hizo esa persona.',
+        !!p.review?.unread.length &&
+          `No se pudo revisar en todas las sucursales: ${enLista(p.review.unread.map(g => SIN_REVISAR[g]))}. No digas que todo está en orden.`,
+        sinPlan.length > 0 && `No se revisa, porque su plan no lo trae: ${sinPlan.join(', y ')}.`,
         p.accounts &&
           'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`). Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
         !!p.accounts?.foreign.length && 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.',
@@ -169,6 +194,15 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
         ...(p.alerts !== undefined && {
           alerts: p.alerts && { total: p.alerts.total, items: p.alerts.items.slice(0, TOPE).map(a => frase(a, id => porId.get(id))) },
         }),
+        ...(p.review && {
+          review: {
+            total: p.review.total,
+            items: p.review.items.slice(0, TOPE).map(a => {
+              const { currency, name } = suya.get(a.venueId)!
+              return frasePorRevisar(a, currency, name)
+            }),
+          },
+        }),
         topProducts: p.topProducts && p.topProducts.map(({ organizationId: _, ...producto }) => producto),
         ...(p.accounts !== undefined && {
           accounts: p.accounts && {
@@ -179,7 +213,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
               ...cuenta,
               ...(affiliation && { affiliation }),
               ...(legalName && { legalName }),
-              venues: venueIds.slice(0, TOPE_EN_LA_FRASE).map(id => nombreDe.get(id)),
+              venues: venueIds.slice(0, TOPE_EN_LA_FRASE).map(id => suya.get(id)?.name),
               venuesTotal: venueIds.length,
             })),
           },

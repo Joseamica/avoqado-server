@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:read
 versionMin: 2.12.2
 sourceRepo: avoqado-tpv
-sourceRef: 813456384942f84f70990c99d6c48d3c684acbeb
+sourceRef: cb62f4208915c9dc88c00924cc3c95457542f871
 keywords:
   - imprimir ticket
   - reimprimir ticket
@@ -43,6 +43,6 @@ En la Nexgo sólo imprime el modelo N86. En la PAX, *Imprimir* sale en el recibo
 - En la Nexgo, «Esta terminal no tiene impresora»: ese modelo no imprime.
 - En la Nexgo N86, si al terminar un cobro tocas *Imprimir* y no sale nada, el cobro sí quedó. Desde la versión siguiente a la 2.25.0 lo dice: «No salió el ticket. Revisa que la impresora tenga papel y que la tapa esté bien cerrada.» Pon el rollo, cierra la tapa y toca *Imprimir* otra vez. En versiones anteriores no avisa: revisa primero el papel.
 - En la Nexgo N86, *Imprimir ticket* de *Mesas* e *Imprimir resumen provisional* de *Caja* dan ese mismo aviso desde la versión siguiente a la 2.25.1. En la 2.25.1 y anteriores, *Mesas* puede decir «Ticket impreso» aunque no haya papel: el cobro sí quedó; pon el rollo y toca *Imprimir ticket* otra vez.
-- En la Nexgo N86, si tocas *Imprimir* y el botón se queda en «Imprimiendo…» («...» en versiones anteriores) unos segundos, el ticket va en camino: no toques otra vez. Desde la versión siguiente a la 2.25.0 sale aunque pases a *Nuevo Pago*. Si dice «No salió el ticket del cobro anterior. Imprímelo después desde «Pagos».», sigue los pasos 2 a 5. En versiones anteriores, con el internet lento ese ticket se perdía sin avisar al tocar *Nuevo Pago*: imprímelo desde *Pagos*.
+- En la Nexgo N86, si tocas *Imprimir* y el botón se queda en «Imprimiendo…» («...» en versiones anteriores) unos segundos, el ticket va en camino: no toques otra vez. Desde la versión siguiente a la 2.25.0 sale aunque pases a *Nuevo pago*. Si dice «No salió el ticket del cobro anterior. Imprímelo después desde «Pagos».», sigue los pasos 2 a 5. En versiones anteriores, con el internet lento ese ticket se perdía sin avisar al tocar *Nuevo pago*: imprímelo desde *Pagos*.
 - En *Imprimir pagos*, desde la versión siguiente a la 2.25.0, si un ticket no sale la ventana se queda abierta, lo dice y deja elegidos sólo los que faltan: revisa el papel y la tapa, y toca *Imprimir* otra vez. *Cancelar* detiene la impresión después del ticket que está saliendo. En versiones anteriores la ventana se cerraba sin avisar: cuenta los tickets y vuelve a elegir los que falten.
 - Desde la versión siguiente a la 2.24.1, el recibo del cobro dice el nombre de cada descuento («Martes 2x1»), del premio o «Cortesía», uno por renglón. El motivo que escribe el personal no sale. Si dice sólo «Descuento», ese descuento no tenía un nombre para el cliente, se cobró una parte de la cuenta o no había internet: el total cobrado es el correcto.

@@ -1248,7 +1248,7 @@
       ]
     },
     "dashboard/inicio/a-que-cuenta-se-cobro": {
-      "sha256": "8934ebf69ebf3660ca2d7286a91fb585080f01c1f0d488dabe149bc6aa9e32a8",
+      "sha256": "96632edce0532aa3ccf8c2ac8c84dca9bbcab27f455497f0944561c339b471c5",
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-contrasena": {
@@ -1256,7 +1256,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-sucursal": {
-      "sha256": "30b2acc729f0ee439b5f5389582c317e69708e30d86a1502eef840e89da9ee2b",
+      "sha256": "12124ca3d8e8c61d4d6195db43002e99019907ec0825b3275493a72ca14e7d58",
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
@@ -1277,8 +1277,16 @@
       "sha256": "a659a6c8400d6844d2bfbe518b20570429b2ea96d4f45272eca9600326ac7cf6",
       "requiredPermissions": []
     },
+    "dashboard/inicio/que-revisar-de-ayer": {
+      "sha256": "1011a15a1757e442dcbb7c41a02ab1d29375357fcfdc8111e0cd95e15713aca5",
+      "requiredPermissions": []
+    },
+    "dashboard/inicio/tus-sucursales-juntas-si-eres-gerente": {
+      "sha256": "789e471b286d8ccdd3a98bc212ef9bd5d68dcff6adccf447304eade2a73f965b",
+      "requiredPermissions": []
+    },
     "dashboard/inicio/ver-todas-tus-sucursales": {
-      "sha256": "b1d5492070cbe2e78125b2e61f6ae1a4737902fb99cc3b6aa7f9c508c1d615eb",
+      "sha256": "ffadc0ce34c259b3191b86c886a96ed90c5b7b02f493b196723cee818c1a57c4",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
@@ -1723,7 +1731,7 @@
       ]
     },
     "dashboard/reportes/correo-de-ventas-de-cada-manana": {
-      "sha256": "f5f7d211a4354af875e4a7666a68f0fd50d62c71c4a8c77b3e5010be576caf25",
+      "sha256": "006fb791892af7f6ad1445971b0b53ff8de652dd347f237f09db823967431b89",
       "requiredPermissions": []
     },
     "dashboard/reportes/dia-de-negocio": {
@@ -2160,7 +2168,7 @@
       ]
     },
     "tpv/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "fe9ac15bd1a611295501207b09943aa9198dafc039ff49921805421b26ee23f4",
+      "sha256": "6582f2224a65485da6945e1fe3fd0ac61cba8f2f58014f25fbc91b637ee9557c",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -2186,25 +2194,25 @@
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-nexgo": {
-      "sha256": "bc8cff198da5e30b2e2662d87b49a96bd092d75a49a7ae94232dbe1d32740b21",
+      "sha256": "df88e4a398174f3503e1d26defb1a664d99b3eb45033542cb7bf51d150eddfd0",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-pax": {
-      "sha256": "db4b86ec30a0825044ea6e9ef4995e3f5dda571fd7eb6235562df45e507485ac",
+      "sha256": "276bb58d4e5f654f01dcdce6c85a2ddb9620675582d656261b434f61fb7fe091",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-en-efectivo": {
-      "sha256": "b8584f6469144ddafdea26af413a106aaaa05bf37f0cd2573a21ad3c50b46874",
+      "sha256": "c863934c33e6c7e047635effeda86b8c854a11ebdbca3e4e40701dbe9f346a89",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "24b0710aa6ba95435b5ee6b4abcee5dcf1f41a5ee60a5f6debb44b913fdd984c",
+      "sha256": "25f80c46875e10031e7223e4d0117c84d15d2cd303a98241f456a49c4cf85d17",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2396,11 +2404,11 @@
       ]
     },
     "tpv/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "4364b2e839d85eae55ca4d7b8531121722ab1e349b76a61c9f1ab32127cf072a",
+      "sha256": "eb6e8db35fddd712e36fdfda89cf553fe1c584419a9ec11ce94e3a9b747f287f",
       "requiredPermissions": []
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "3bc056b6751b282a40a40b57ca83c2119b9a51823a41bddf9b30425105849784",
+      "sha256": "26f83ce99691f0f3cd58968553fdc35b92c819cdf9fbcc3a482b5eebb6c065ba",
       "requiredPermissions": [
         "payments:read"
       ]

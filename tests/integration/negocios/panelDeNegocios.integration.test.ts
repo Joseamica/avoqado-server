@@ -646,6 +646,8 @@ describe('capacidad', () => {
   it('el número de consultas es el mismo con 2 y con 60 sucursales', async () => {
     const sesenta = await Promise.all(Array.from({ length: 60 }, () => sucursal()))
     for (const s of sesenta) await venta(s, '2025-06-13T11:00', 10)
+    // Exentas: sin plan, lo de «Para revisar» ni se lee.
+    await prisma.venue.updateMany({ where: { id: { in: sesenta.map(s => s.id) } }, data: { seatCapExempt: true } })
     // Un cliente propio: el de siempre no emite el evento de cada consulta.
     const cuenta = clienteQueCuenta()
     try {
@@ -659,6 +661,7 @@ describe('capacidad', () => {
         expect((await armar(sesenta.slice(0, n), HOY, T)).totals[0].current!.netSales).toBe(n * 10)
         return cuenta.consultas()
       }
+      await contar(2) // la primera vez, además, lee qué trae cada plan, que luego queda en memoria
       const conDos = await contar(2)
       expect(conDos).toBeGreaterThanOrEqual(7) // 3 por periodo y la última venta
       expect(await contar(60)).toBe(conDos)

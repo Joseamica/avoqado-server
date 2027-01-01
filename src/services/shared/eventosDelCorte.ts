@@ -131,6 +131,16 @@ export function armarLlegoDespues(
 export const LISTA_POR_SESION = 200
 
 const TIPOS_CON_SIGNO = Object.keys(CON_SIGNO) as CashDrawerEventType[]
+const SUMA_CON_SIGNO = Prisma.raw(`SUM(CASE WHEN type::text = 'PAY_OUT' THEN -amount ELSE amount END)`)
+
+/**
+ * Para cruzarlo con muchas cajas en UNA consulta (`CROSS JOIN LATERAL`): cuánto llegó después de cerrar, con signo, y si la caja tuvo algún
+ * movimiento de dinero, tardío o no. `sesion` es el alias de la caja en quien llama.
+ */
+export const sqlMovimientosDeLaCaja = (sesion: 's') => Prisma.sql`(
+  SELECT COALESCE(${SUMA_CON_SIGNO} FILTER (WHERE "posteriorAlCierre"), 0) AS "llegoDespues", COUNT(*) > 0 AS "tuvoMovimientos"
+  FROM "CashDrawerEvent" WHERE "sessionId" = ${Prisma.raw(sesion)}.id AND type::text IN (${Prisma.join(TIPOS_CON_SIGNO)})
+)`
 
 /** Cursor opaco `(createdAt, id)` del último renglón de una página. */
 function cursorDe(e: { createdAt: Date; id: string }): string {
@@ -201,7 +211,7 @@ export async function llegoDespuesDe(
         AND e.type::text IN (${Prisma.join(TIPOS_CON_SIGNO)})
     ),
     tot AS (
-      SELECT "sessionId", SUM(CASE WHEN type::text = 'PAY_OUT' THEN -amount ELSE amount END) AS total FROM ev GROUP BY "sessionId"
+      SELECT "sessionId", ${SUMA_CON_SIGNO} AS total FROM ev GROUP BY "sessionId"
     ),
     pag AS (
       SELECT ev.*, row_number() OVER (PARTITION BY ev."sessionId" ORDER BY ev."createdAt", ev.id) AS rn
