@@ -48,6 +48,7 @@ import {
   type NumberMatch,
 } from '../playtelecom/linkingNumber.duplicates'
 import { isLinkingNumberEnabledForOrg } from '../playtelecom/linkingNumber.flag'
+import { SALE_DATE_SQL, saleDateWithin } from '../playtelecom/saleDate'
 import { loVistoCambio } from '../shared/loVistoCambio'
 import { TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { SocketEventType } from '../../communication/sockets/types'
@@ -146,7 +147,10 @@ export interface OrgSaleListRow {
   reviewedAt: Date | null
   reviewNotes: string | null
   rejectionReasons: SaleVerificationRejectionReason[]
+  /** La fecha de la venta (`playtelecom/saleDate.ts`). */
   createdAt: Date
+  /** La primera fecha, si la venta se regresó y se volvió a subir; si no, null. */
+  originalCreatedAt: Date | null
   updatedAt: Date
   venue: { id: string; name: string; city: string | null; slug: string }
   staff: { id: string; firstName: string; lastName: string; email: string | null; photoUrl: string | null } | null
@@ -227,13 +231,8 @@ function buildPaymentWhere(orgId: string, filters: OrgSaleListFilters, alertIds?
     where.order = { ...(where.order as Prisma.OrderWhereInput), venueId: filters.venueId }
   }
 
-  if (filters.fromDate && filters.toDate) {
-    where.createdAt = { gte: filters.fromDate, lte: filters.toDate }
-  } else if (filters.fromDate) {
-    where.createdAt = { gte: filters.fromDate }
-  } else if (filters.toDate) {
-    where.createdAt = { lte: filters.toDate }
-  }
+  // En AND: el OR de abajo es de la búsqueda.
+  where.AND = saleDateWithin(filters.fromDate, filters.toDate)
 
   if (filters.paymentMethod) {
     where.method = filters.paymentMethod
@@ -431,6 +430,7 @@ export async function listOrgSaleVerifications(orgId: string, filters: OrgSaleLi
       reviewNotes: v?.reviewNotes ?? null,
       rejectionReasons: v?.rejectionReasons ?? [],
       createdAt: v?.createdAt ?? p.createdAt,
+      originalCreatedAt: v?.originalCreatedAt ?? null,
       updatedAt: v?.updatedAt ?? p.createdAt,
       venue: p.order!.venue,
       staff: v?.staff
@@ -610,7 +610,7 @@ export async function getOrgSalesSummary(
     LEFT JOIN "SaleVerification" sv ON sv."paymentId" = p."id"
     WHERE p."status" = 'COMPLETED'
       AND v."organizationId" = ${orgId}
-      ${buildRangeConditions(range, 'p."createdAt"')}
+      ${buildRangeConditions(range, SALE_DATE_SQL)}
   `)
 
   const r = rows[0]

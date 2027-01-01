@@ -6,6 +6,7 @@
  * los renglones) no puede ver. En toda la base local: 160 cuentas así, $28,757.69, también en Mindform.
  */
 jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({ getSalesSummary: jest.fn() }))
+jest.mock('@/services/notifications/resumenDiario', () => ({ destinatariosDelResumen: jest.fn() }))
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: { sendSalesSummaryEmail: jest.fn().mockResolvedValue(true) },
@@ -13,22 +14,39 @@ jest.mock('@/services/email.service', () => ({
 
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import emailService from '@/services/email.service'
-import { NightlySalesSummaryJob } from '@/jobs/nightly-sales-summary.job'
+import { destinatariosDelResumen } from '@/services/notifications/resumenDiario'
+import { NightlySalesSummaryJob, datosDelResumen } from '@/jobs/nightly-sales-summary.job'
+import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const SIN_PRODUCTO = 'Ventas sin producto (importe libre)'
 const cents = (n: number) => Math.round(n * 100)
 
+const SUCURSAL: SucursalDelPanel = {
+  id: 'venue-full',
+  name: 'Avoqado Full',
+  slug: 'avoqado-full',
+  organizationId: 'org',
+  organizationName: 'Avoqado Full',
+  timezone: 'America/Mexico_City',
+  currency: 'MXN',
+  status: 'ACTIVE',
+}
+
 type Fila = { name: string; itemsSold: number | null; netSales: number }
 
 /** Lo que la consulta de categorías devuelve (la primera `$queryRaw` del job) y el resumen del día. */
-async function desgloseCon(categorias: Array<[string, number, number]>, netSales: number, refunds = 0, serviceCosts = 0): Promise<Fila[]> {
+function sembrar(categorias: Array<[string, number, number]>, netSales: number, refunds = 0, serviceCosts = 0) {
   const resumen = { summary: { netSales, refunds, serviceCosts, transactionCount: 1, grossSales: netSales + refunds, discounts: 0 } }
   ;(getSalesSummary as jest.Mock).mockResolvedValue(resumen)
   ;(prismaMock.$queryRaw as jest.Mock)
     .mockReset()
     .mockResolvedValueOnce(categorias.map(([name, items_sold, net_sales]) => ({ name, items_sold, net_sales })))
     .mockResolvedValue([])
+}
+
+async function desgloseCon(...dia: Parameters<typeof sembrar>): Promise<Fila[]> {
+  sembrar(...dia)
   const resultado = await new NightlySalesSummaryJob().runNow('venue-full')
   expect(resultado).toMatchObject({ emailsSent: 1, errors: 0 })
   return (emailService.sendSalesSummaryEmail as jest.Mock).mock.calls[0][1].categoryBreakdown
@@ -38,18 +56,9 @@ const suma = (filas: Fila[]) => filas.reduce((s, f) => s + cents(f.netSales), 0)
 
 beforeEach(() => {
   ;(emailService.sendSalesSummaryEmail as jest.Mock).mockClear()
-  ;(prismaMock.venue.findMany as jest.Mock).mockResolvedValue([
-    {
-      id: 'venue-full',
-      name: 'Avoqado Full',
-      slug: 'avoqado-full',
-      timezone: 'America/Mexico_City',
-      currency: 'MXN',
-      email: null,
-      staff: [{ role: 'OWNER', staff: { id: 'duena', email: 'duena@example.com', firstName: 'Ana', lastName: 'López' } }],
-    },
+  ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([
+    { staffId: 'duena', email: 'duena@example.com', sucursales: [SUCURSAL], esDuenoDeTodas: true },
   ])
-  ;(prismaMock.notificationPreference.findMany as jest.Mock).mockResolvedValue([{ staffId: 'duena' }])
 })
 
 describe('D21 · el desglose por categoría suma las ventas netas del correo', () => {
@@ -124,6 +133,7 @@ describe('D21 · el desglose por categoría suma las ventas netas del correo', (
   })
 
   it('un día sin ventas sigue sin desglose', async () => {
-    expect(await desgloseCon([], 0)).toEqual([])
+    sembrar([], 0) // ese día ya no sale correo: se revisan sus datos
+    expect((await datosDelResumen(SUCURSAL, new Date())).data.categoryBreakdown).toEqual([])
   })
 })

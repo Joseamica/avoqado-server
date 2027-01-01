@@ -456,9 +456,13 @@ export async function applyKitchenPreparation(
       const suyas = updates.filter(u => u.row.kdsOrderId === ticketId)
       const nuevoTrabajo =
         suyas.reduce((n, u) => n + trabajoDeCocina(u.after), 0) > suyas.reduce((n, u) => n + trabajoDeCocina(u.before), 0)
+      const ahora = new Date()
+      const recalculo = recalculoDeComanda(counts, { kitchenDoneAt: previa?.kitchenDoneAt ?? null }, ahora, nuevoTrabajo)
+      // hz:0555ee15:D28: «Cancelar preparación» desde la caja también puede dejar a la cocina sin nada: espera su «Enterado».
+      const seQuedoSinNada = command.action === 'CANCEL' && recalculo.kitchenDoneAt != null && previa?.kitchenDoneAt == null
       await tx.kdsOrder.updateMany({
         where: { id: ticketId, venueId, preparationVersion: PREPARATION_VERSION },
-        data: recalculoDeComanda(counts, { kitchenDoneAt: previa?.kitchenDoneAt ?? null }, new Date(), nuevoTrabajo),
+        data: { ...recalculo, ...(seQuedoSinNada ? { cancelNoticeAt: ahora } : {}) },
       })
     }
     if (updates.length > 0)
@@ -642,7 +646,8 @@ export async function recallPreparationTicket(
  * en la caja se salta. Un producto de varias estaciones conserva su retenido (regla F: lo libera la caja en todas; las hermanas se
  * cuentan aquí, no con el conteo recortado del tablero) y lo dice en `pendientesDeLiberar`. `vistas` es la revisión que vio la
  * cocina de cada fila: si algo cambió (otro «Deshacer» en medio), 409 sin escribir (regla B). Sin nada que terminar contesta como
- * está, sin escribir ni comparar `vistas` (repetirlo no hace nada).
+ * está, sin escribir ni comparar `vistas` (repetirlo no hace nada). Si no queda nada porque la caja lo canceló, es el «Enterado» de la
+ * cocina: quita `cancelNoticeAt` (hz:0555ee15:D28).
  */
 export async function finishPreparationTicket(
   venueId: string,
@@ -668,16 +673,9 @@ export async function finishPreparationTicket(
     await tomarCandadoDeComandas(tx, orderId)
     const ticket = await tx.kdsOrder.findFirst({
       where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
-      select: { id: true, kitchenDoneAt: true, printStationId: true, sentAt: true },
+      select: { id: true, kitchenDoneAt: true, cancelNoticeAt: true, printStationId: true, sentAt: true },
     })
     if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
-    if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError(
-        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
-        'PREPARATION_ORDER_CANCELLED',
-      )
-    }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
       select: {
@@ -695,6 +693,45 @@ export async function finishPreparationTicket(
       take: 5001,
     })
     if (rows.length > 5000) throw new ConflictError('Divide esta comanda antes de terminarla.', 'PREPARATION_TICKET_TOO_LARGE')
+    const visto = new Map(vistas.map(v => [v.id, v.preparationRevision]))
+    // hz:0555ee15:D28 «Enterado»: a la cocina no le queda nada porque la caja lo canceló. Va antes que la cuenta, que puede estar cancelada.
+    const avances = rows.map(r => {
+      try {
+        return parsePreparation(r.preparation, r.quantity)
+      } catch (error) {
+        // Uno ya cancelado con el avance ilegible no frena la comanda: la anulación también lo tolera.
+        if (r.removedAt == null) throw error
+        return { HELD: 0, PENDING: 0, PREPARING: 0, READY: 0, DELIVERED: 0, CANCELLED: r.quantity }
+      }
+    })
+    if (rows.length > 0 && !avances.some(c => c.HELD + c.PENDING + c.PREPARING > 0)) {
+      const vioTodo = rows.every(r => visto.get(r.id) === r.preparationRevision)
+      if (ticket.cancelNoticeAt) {
+        // Un «Terminar» que iba en camino cuando se canceló trae las revisiones de antes: no quita un aviso que nadie vio.
+        if (!vioTodo) throw new ConflictError('La comanda cambió. Revisa el tablero.', 'KDS_FINISH_STALE')
+        await tx.kdsOrder.updateMany({ where: { id: ticket.id, venueId }, data: { cancelNoticeAt: null } })
+        await tx.activityLog.create({
+          data: { venueId, staffId, action: 'KITCHEN_CANCEL_ACK', entity: 'KdsOrder', entityId: ticket.id, data: { orderId } },
+        })
+      }
+      // Sin aviso, otra pantalla ya lo quitó (o se perdió la respuesta): se contesta igual, sin escribir.
+      if (vioTodo) {
+        return {
+          kdsOrderId: ticket.id,
+          orderId,
+          terminada: true,
+          pendientesDeLiberar: [],
+          items: rows.map((r, i) => ({ id: r.id, preparation: avances[i], preparationRevision: r.preparationRevision })),
+        }
+      }
+    }
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
+    if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
+      throw new ConflictError(
+        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
+    }
     const vigentes = rows.filter(r => r.removedAt == null)
     const productos = [...new Set(vigentes.map(r => r.orderItemId).filter((id): id is string => Boolean(id)))]
     // Regla F: el mismo conteo que `estacionesPorProducto` del tablero, pero completo y dentro de la transacción.
@@ -724,7 +761,6 @@ export async function finishPreparationTicket(
     }
     if (cambios.length === 0) return respuesta
     // Regla B: lo anulado no cuenta (su anulación cambia la revisión y se salta de todos modos).
-    const visto = new Map(vistas.map(v => [v.id, v.preparationRevision]))
     const existentes = new Set(rows.map(r => r.id))
     if (vigentes.some(r => visto.get(r.id) !== r.preparationRevision) || vistas.some(v => !existentes.has(v.id))) {
       throw new ConflictError('La comanda cambió. Revisa el tablero.', 'KDS_FINISH_STALE')

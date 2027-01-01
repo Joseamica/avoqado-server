@@ -6023,8 +6023,11 @@ model SaleVerification {
   // { destino: { captureDeviceId: maxSeq } } — descarta capturas viejas de una terminal
   appliedCaptureSeqs  Json                          @default("{}")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // La fecha de la venta. Si el back-office la regresó y quien vendió la vuelve a subir, es la de esa última subida.
+  createdAt         DateTime  @default(now())
+  // La primera fecha, guardada la primera vez que se reinicia `createdAt`. Nula = nunca se reinició.
+  originalCreatedAt DateTime?
+  updatedAt         DateTime  @updatedAt
 
   @@index([venueId])
   @@index([paymentId])
@@ -19017,6 +19020,11 @@ model KdsOrder {
   /// aviso de «listo» a las plataformas no la toma por archivada — Codex r1 #1 y #3). Queda en la bitácora.
   archivedAt    DateTime?
 
+  /// La caja canceló lo último que le faltaba a la cocina (hz:0555ee15:D28): se queda tachada en la pantalla hasta «Enterado» o 12 h,
+  /// para que nadie prepare lo que ya no va. `null` = nada que avisar, o ya lo vieron. Índice parcial `KdsOrder_cancel_notice_idx`
+  /// (venueId, cancelNoticeAt), sólo en su migración.
+  cancelNoticeAt DateTime?
+
   /// Historial de cocina (hz:nube0000:na45839e), guardado por quien arma la comanda, cuando pasa. `sentAt`: a qué hora se MANDÓ en el
   /// aparato; sin internet, `createdAt` es cuando llegó (y sigue siendo la que ordena el tablero). `tableNumber`: la mesa de ese momento.
   sentAt      DateTime  @default(now())
@@ -20364,6 +20372,9 @@ model FiscalEmisor {
   // OPT-IN (default false; hz:9d7aece9:D3): el interruptor del NEGOCIO para la factura global. Vale para todo comercio sin fila propia en
   // MerchantFiscalConfig (una terminal nueva); uno con fila es una excepción que no lo cambia. Sólo con UN RFC.
   globalDelNegocio                Boolean           @default(false)
+  // OPT-IN (default false; hz:eebc2dd4:D2): una factura global por cada forma de pago (crédito, débito, efectivo…) en vez de una sola por
+  // periodo. Un periodo que ya se empezó a emitir sigue como nació; no mueve `globalDesde`.
+  globalPorFormaDePago            Boolean           @default(false)
   // La última vez que se prendió la factura global de Avoqado para este RFC, se le agregaron ventas o se subió su primer sello (null: desde
   // antes de esta columna). Un periodo que cerró antes no se timbra solo: lo pudo facturar ya el contador.
   globalDesde                     DateTime?

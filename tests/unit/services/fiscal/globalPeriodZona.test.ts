@@ -183,11 +183,13 @@ describe('D10 · la pasada del job y el botón con un negocio de Tijuana', () =>
     invoiceCashSales: false,
     includeOffTerminalSalesInGlobal: false,
     globalDelNegocio: false,
+    globalPorFormaDePago: false,
     zona: TIJUANA,
   }
   const ahora = new Date('2026-10-06T10:00:00Z')
   const deps = (over: Partial<IssueGlobalDeps>): Partial<IssueGlobalDeps> => ({
     loadEmisor: jest.fn().mockResolvedValue(emisorTj),
+    globalesPorForma: jest.fn().mockResolvedValue([]),
     loadGlobalesSinTimbrar: jest.fn().mockResolvedValue([]),
     ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),
     registrarAvisoDelPeriodo: jest.fn().mockResolvedValue(undefined),
@@ -260,6 +262,7 @@ describe('D10 · Codex r1 #1: una global guardada antes del cambio (cortada en C
     invoiceCashSales: false,
     includeOffTerminalSalesInGlobal: false,
     globalDelNegocio: false,
+    globalPorFormaDePago: false,
     zona: TIJUANA,
   }
   const ahora = new Date('2026-10-06T10:00:00Z')
@@ -278,6 +281,7 @@ describe('D10 · Codex r1 #1: una global guardada antes del cambio (cortada en C
   })
   const deps = (over: Partial<IssueGlobalDeps>): Partial<IssueGlobalDeps> => ({
     loadEmisor: jest.fn().mockResolvedValue(emisorTj),
+    globalesPorForma: jest.fn().mockResolvedValue([]),
     contarEmisores: jest.fn().mockResolvedValue(1),
     persistCfdi: jest.fn().mockResolvedValue(null),
     ultimoAvisoDelPeriodo: jest.fn().mockResolvedValue(null),

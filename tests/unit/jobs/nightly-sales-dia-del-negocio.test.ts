@@ -19,6 +19,7 @@
  *   TZ=America/Mexico_City npx jest --selectProjects unit --testPathPattern "nightly-sales-dia-del-negocio"
  */
 jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({ getSalesSummary: jest.fn() }))
+jest.mock('@/services/notifications/resumenDiario', () => ({ destinatariosDelResumen: jest.fn() }))
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: { sendSalesSummaryEmail: jest.fn().mockResolvedValue(true) },
@@ -26,6 +27,7 @@ jest.mock('@/services/email.service', () => ({
 
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import emailService from '@/services/email.service'
+import { destinatariosDelResumen } from '@/services/notifications/resumenDiario'
 import { NightlySalesSummaryJob, nightlyReportWindows } from '@/jobs/nightly-sales-summary.job'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
@@ -39,7 +41,7 @@ const HORA = 60 * 60 * 1000
 
 const RESUMEN = {
   summary: {
-    grossSales: 0,
+    grossSales: 100, // un día sin movimiento no manda correo
     items: 0,
     serviceCosts: 0,
     discounts: 0,
@@ -56,6 +58,13 @@ const RESUMEN = {
     transactionCount: 0,
   },
 }
+
+const laDuena = (timezone: string) => ({
+  staffId: 'duena',
+  email: 'duena@example.com',
+  esDuenoDeTodas: true,
+  sucursales: [{ id: 'venue-cdmx', name: 'Cafetería CDMX', slug: 'cafeteria-cdmx', organizationId: 'org', timezone, currency: 'MXN' }],
+})
 
 const iso = (w: { start: Date; end: Date }) => ({ start: w.start.toISOString(), end: w.end.toISOString() })
 /** Lo que dura una ventana: de su primer a su último milisegundo, inclusive. */
@@ -101,18 +110,7 @@ describe('D17 · el correo nocturno pide el día del negocio', () => {
   beforeEach(() => {
     ;(getSalesSummary as jest.Mock).mockReset().mockResolvedValue(RESUMEN)
     ;(emailService.sendSalesSummaryEmail as jest.Mock).mockClear()
-    ;(prismaMock.venue.findMany as jest.Mock).mockResolvedValue([
-      {
-        id: 'venue-cdmx',
-        name: 'Cafetería CDMX',
-        slug: 'cafeteria-cdmx',
-        timezone: CDMX,
-        currency: 'MXN',
-        email: null,
-        staff: [{ role: 'OWNER', staff: { id: 'duena', email: 'duena@example.com', firstName: 'Ana', lastName: 'López' } }],
-      },
-    ])
-    ;(prismaMock.notificationPreference.findMany as jest.Mock).mockResolvedValue([{ staffId: 'duena' }])
+    ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([laDuena(CDMX)])
     ;(prismaMock.$queryRaw as jest.Mock).mockReset().mockResolvedValue([])
   })
 
@@ -161,17 +159,7 @@ describe('D17 · el correo nocturno pide el día del negocio', () => {
   })
 
   it('un negocio con la zona mal escrita no se queda sin correo: usa la de CDMX', async () => {
-    ;(prismaMock.venue.findMany as jest.Mock).mockResolvedValue([
-      {
-        id: 'venue-cdmx',
-        name: 'Cafetería CDMX',
-        slug: 'cafeteria-cdmx',
-        timezone: 'Marte/Olimpo',
-        currency: 'MXN',
-        email: null,
-        staff: [{ role: 'OWNER', staff: { id: 'duena', email: 'duena@example.com', firstName: 'Ana', lastName: 'López' } }],
-      },
-    ])
+    ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([laDuena('Marte/Olimpo')])
     fijarReloj(new Date('2026-11-17T13:02:00.000Z'))
     const resultado = await new NightlySalesSummaryJob().runNow('venue-cdmx')
     jest.useRealTimers()

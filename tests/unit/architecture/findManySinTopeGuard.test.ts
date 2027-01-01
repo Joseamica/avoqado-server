@@ -103,7 +103,6 @@ const INVENTARIO: Record<string, number> = {
   'src/jobs/monitorPosConnections.ts': 1,
   'src/jobs/monthly-overage-billing.job.ts': 1,
   'src/jobs/nightly-low-stock.job.ts': 2,
-  'src/jobs/nightly-sales-summary.job.ts': 2,
   'src/jobs/nightly-upsell-rules.job.ts': 4,
   'src/jobs/plan-renewal-reminder.job.ts': 1,
   'src/jobs/plan-winback.job.ts': 1,
@@ -389,6 +388,10 @@ const INVENTARIO: Record<string, number> = {
   // que quien suma pueda decir «son 501 y ves 500»: el tope de 500 es de la lectura de ventas.
   'src/services/negocios/sucursalesDelDueno.ts': 1,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
+  // El correo de ventas de la mañana (corre una vez al día y reemplaza la lectura por sucursal del trabajo nocturno): sus dueños y
+  // administradores, 4 tipos de su preferencia y los ids de las sucursales de sus negocios. Un `take` dejaría a alguien sin su correo o
+  // mandaría el de un negocio con marca blanca.
+  'src/services/notifications/resumenDiario.ts': 3,
   'src/services/onboarding/demoCleanup.service.ts': 5,
   'src/services/onboarding/demoSeed.service.ts': 1,
   'src/services/onboarding/venueCreation.service.ts': 1,

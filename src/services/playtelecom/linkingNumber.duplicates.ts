@@ -3,6 +3,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
+import { SALE_DATE_SQL } from './saleDate'
 
 // «Repetido» (spec §5.2): la VINCULACIÓN de una venta igual a otro número de la MISMA organización, en otra venta
 // (cualquier estado, vinculación o portado) o en el histórico con un ICCID distinto. findDuplicatesForSales y
@@ -50,6 +51,7 @@ type MatchRow = {
 
 const SHOWN = 3
 const ALERT_IDS_CAP = 20000
+const SALE_DATE = Prisma.raw(SALE_DATE_SQL)
 
 /** Por `sale.key`: `linking` sólo viene cuando la vinculación está repetida. Dos consultas para toda la página. */
 export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]): Promise<Map<string, { linking?: NumberMatchSummary }>> {
@@ -67,7 +69,7 @@ export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]
     // total exacto; un histórico sin fecha va al final (NULLS LAST), nunca tapa a una venta fechada.
     prisma.$queryRaw<MatchRow[]>(Prisma.sql`
       WITH cand AS (
-        SELECT sv."linkingNumber" AS n, 'sv:' || sv.id AS k, p."createdAt" AS d, sv.id AS sv_id, sv.status,
+        SELECT sv."linkingNumber" AS n, 'sv:' || sv.id AS k, ${SALE_DATE} AS d, sv.id AS sv_id, sv.status,
                st."firstName" AS first_name, st."lastName" AS last_name, v.name AS venue_name,
                sv."serialNumbers"[1] AS iccid
         FROM "SaleVerification" sv
@@ -76,7 +78,7 @@ export async function findDuplicatesForSales(orgId: string, input: SaleNumbers[]
         JOIN "Staff" st ON st.id = sv."staffId"
         WHERE v."organizationId" = ${orgId} AND sv."linkingNumber" = ANY(${nums}::text[])
         UNION
-        SELECT sv."portedNumber", 'sv:' || sv.id, p."createdAt", sv.id, sv.status, st."firstName", st."lastName", v.name,
+        SELECT sv."portedNumber", 'sv:' || sv.id, ${SALE_DATE}, sv.id, sv.status, st."firstName", st."lastName", v.name,
                sv."serialNumbers"[1]
         FROM "SaleVerification" sv
         JOIN "Venue" v ON v.id = sv."venueId"
@@ -219,7 +221,7 @@ const dupCtes = (orgId: string) => Prisma.sql`,
     ),
     dup AS (SELECT n FROM nums GROUP BY n HAVING count(DISTINCT k) > 1)`
 
-/** Ids de las verificaciones de la organización con esa alerta, cobradas dentro del rango (los mismos extremos que la lista). */
+/** Ids de las verificaciones de la organización con esa alerta y su fecha dentro del rango (los mismos extremos que la lista). */
 export async function findVerificationIdsWithNumberAlert(
   orgId: string,
   kind: NumberAlertFilter,
@@ -235,7 +237,7 @@ export async function findVerificationIdsWithNumberAlert(
       JOIN "Venue" v ON v.id = sv."venueId"
       JOIN "Payment" p ON p.id = sv."paymentId"
       LEFT JOIN "Order" o ON o.id = p."orderId"
-      WHERE v."organizationId" = ${orgId} AND p."createdAt" >= ${utcTs(range.from)} AND p."createdAt" <= ${utcTs(range.to)}
+      WHERE v."organizationId" = ${orgId} AND ${SALE_DATE} >= ${utcTs(range.from)} AND ${SALE_DATE} <= ${utcTs(range.to)}
     )${needsDup ? dupCtes(orgId) : Prisma.empty}
     SELECT id FROM in_range WHERE ${ALERT_PREDICATES[kind]}
     LIMIT ${ALERT_IDS_CAP + 1}`) // la fila de más dice que el rango es demasiado ancho

@@ -1,7 +1,8 @@
 import { Notification, NotificationChannel, NotificationPreference, NotificationPriority, NotificationType, Prisma } from '@prisma/client'
 import socketManager from '../../communication/sockets'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { canalesAlCrear, MENSAJE_TIPO_RESERVADO, TIPO_AVISOS_SIN_COBRO } from '../notifications/avisosSinCobro'
+import { cambiosPorGuardar, canalesAlCrear, MENSAJE_TIPO_RESERVADO, TIPOS_RESERVADOS } from '../notifications/avisosSinCobro'
+import { leerPreferenciaDelResumen } from '../notifications/resumenDiario'
 import prisma from '../../utils/prismaClient'
 import logger from '@/config/logger'
 import { telefonoTapado } from '@/observability/contactosTapados'
@@ -64,8 +65,8 @@ export interface PaginationOptions {
  * Create a new notification
  */
 export async function createNotification(data: CreateNotificationDto): Promise<Notification> {
-  // Plan Básico: este tipo es la preferencia de los avisos sin cobro; mandarlo crearía sola una fila [IN_APP] que los apaga.
-  if (data.type === TIPO_AVISOS_SIN_COBRO) throw new BadRequestError(MENSAJE_TIPO_RESERVADO)
+  // Plan Básico: su fila sólo guarda lo que la persona eligió; mandar un aviso crearía sola una fila [IN_APP] que la cambia.
+  if (TIPOS_RESERVADOS.includes(data.type)) throw new BadRequestError(MENSAJE_TIPO_RESERVADO)
   // Check if recipient exists
   const recipient = await prisma.staff.findUnique({
     where: { id: data.recipientId },
@@ -444,13 +445,22 @@ export async function getUserNotificationPreferences(
 }
 
 /**
+ * Una fila nueva del resumen diario que no dice `enabled` guarda lo que ya valía: el esquema la prendería, y a quien se dio de baja le
+ * volvería a llegar.
+ */
+async function comoEstabaElResumen(staffId: string, venueId: string | null, cambios: NotificationPreferenceUpdate[]) {
+  if (!venueId || !cambios.some(c => c.type === NotificationType.DAILY_SALES_SUMMARY && c.enabled === undefined)) return {}
+  return { enabled: (await leerPreferenciaDelResumen(staffId, venueId)).enabled }
+}
+
+/**
  * Update notification preferences
  */
 export async function updateNotificationPreferences(
   staffId: string,
   venueId: string | null,
   type: NotificationType,
-  updates: {
+  cambios: {
     enabled?: boolean
     channels?: NotificationChannel[]
     priority?: NotificationPriority
@@ -458,6 +468,7 @@ export async function updateNotificationPreferences(
     quietEnd?: string
   },
 ): Promise<NotificationPreference> {
+  const updates = cambiosPorGuardar(type, cambios)
   const existing = await prisma.notificationPreference.findFirst({
     where: {
       staffId,
@@ -478,6 +489,7 @@ export async function updateNotificationPreferences(
         staffId,
         venueId,
         type,
+        ...(await comoEstabaElResumen(staffId, venueId, [{ ...updates, type }])),
         ...updates,
         ...(channels ? { channels } : {}),
       },
@@ -513,11 +525,14 @@ export async function updateManyNotificationPreferences(
   updates: NotificationPreferenceUpdate[],
 ): Promise<NotificationPreference[]> {
   if (updates.length === 0) return []
+  // Antes de la transacción: lee con otra conexión.
+  const delResumen = await comoEstabaElResumen(staffId, venueId, updates)
 
   return await prisma.$transaction(
     async tx => {
       const results: NotificationPreference[] = []
-      for (const { type, ...data } of updates) {
+      for (const { type, ...cambios } of updates) {
+        const data = cambiosPorGuardar(type, cambios)
         const existing = await tx.notificationPreference.findFirst({
           where: { staffId, venueId, type },
         })
@@ -533,7 +548,14 @@ export async function updateManyNotificationPreferences(
           const nacen = canalesAlCrear(type, data.channels)
           results.push(
             await tx.notificationPreference.create({
-              data: { staffId, venueId, type, ...data, ...(nacen ? { channels: nacen } : {}) },
+              data: {
+                staffId,
+                venueId,
+                type,
+                ...(type === NotificationType.DAILY_SALES_SUMMARY ? delResumen : {}),
+                ...data,
+                ...(nacen ? { channels: nacen } : {}),
+              },
             }),
           )
         }
@@ -548,11 +570,15 @@ export async function updateManyNotificationPreferences(
   )
 }
 
+/** Una preferencia que todavía no se guarda no trae `id` ni fechas. */
+export type PreferenciaParaElPanel = Omit<NotificationPreference, 'id' | 'createdAt' | 'updatedAt'> & Partial<NotificationPreference>
+
 /**
- * Get all preferences for a user
+ * Get all preferences for a user. Con sucursal, el resumen diario sale siempre y dice lo que la persona eligió para ella
+ * (`resumenDiario.ts`), aunque no tenga fila propia. No promete que mañana llegue: falta que la sucursal venda. Leer no guarda nada.
  */
-export async function getAllUserPreferences(staffId: string, venueId?: string): Promise<NotificationPreference[]> {
-  return await prisma.notificationPreference.findMany({
+export async function getAllUserPreferences(staffId: string, venueId?: string): Promise<PreferenciaParaElPanel[]> {
+  const guardadas = await prisma.notificationPreference.findMany({
     where: {
       staffId,
       ...(venueId && { venueId }),
@@ -561,6 +587,12 @@ export async function getAllUserPreferences(staffId: string, venueId?: string): 
       type: 'asc',
     },
   })
+  if (!venueId) return guardadas
+
+  const type = NotificationType.DAILY_SALES_SUMMARY
+  const resumen = await leerPreferenciaDelResumen(staffId, venueId)
+  if (guardadas.some(p => p.type === type)) return guardadas.map(p => (p.type === type ? { ...p, ...resumen } : p))
+  return [...guardadas, { staffId, venueId, type, ...resumen, priority: NotificationPriority.NORMAL, quietStart: null, quietEnd: null }]
 }
 
 // ===== NOTIFICATION TEMPLATES =====

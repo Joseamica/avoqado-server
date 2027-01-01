@@ -86,6 +86,10 @@ const mockPeriodosDeLaGlobal = jest.fn()
 const mockVistaPreviaComplementaria = jest.fn()
 const mockEmitirComplementaria = jest.fn()
 const mockListarExcluidas = jest.fn()
+const mockPaginaDelContador = jest.fn()
+jest.mock('../../../../src/services/fiscal/archivoDelContador.service', () => ({
+  paginaDelContador: (...a: any[]) => mockPaginaDelContador(...a),
+}))
 jest.mock('../../../../src/services/fiscal/cfdiGlobal.service', () => ({
   listarExcluidasDeLaGlobal: (...a: any[]) => mockListarExcluidas(...a),
   issueGlobalForEmisor: (...a: any[]) => mockIssueGlobal(...a),
@@ -160,6 +164,7 @@ import {
   triggerGlobalCfdiController,
   listGlobalPeriodosController,
   listGlobalExcluidasController,
+  paraElContadorController,
   previewGlobalComplementariaController,
   emitGlobalComplementariaController,
   searchSatCatalogController,
@@ -1382,10 +1387,18 @@ describe('upsertEmisorController', () => {
     expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ globalDelNegocio: true }) }))
   })
 
+  it('🔴 hz:eebc2dd4:D2 · pasa `globalPorFormaDePago` al servicio y la bitácora guarda lo que quedó', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', globalPorFormaDePago: true })
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, globalPorFormaDePago: true } }), mockRes())
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ globalPorFormaDePago: true }))
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ globalPorFormaDePago: true }) }))
+  })
+
   it('control — si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
     mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
     await upsertEmisorController(emisorReq(), mockRes())
     expect(mockUpsertEmisor.mock.calls[0][0].globalDelNegocio).toBeUndefined()
+    expect(mockUpsertEmisor.mock.calls[0][0].globalPorFormaDePago).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaDelNegocio).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
   })
@@ -2194,6 +2207,46 @@ describe('listGlobalPeriodosController', () => {
     await listGlobalPeriodosController(req(), res)
     expect(res.status).toHaveBeenCalledWith(500)
     expect(res.json).toHaveBeenCalledWith({ error: 'Error interno al consultar los periodos de la factura global' })
+  })
+})
+
+// ==========================================
+// paraElContadorController (hz:eebc2dd4:D1)
+// ==========================================
+
+describe('paraElContadorController', () => {
+  const req = (): any => ({
+    params: { venueId: 'v1', emisorId: 'e1' },
+    query: { mes: '2026-12', corte: '2027-01-01T00:00:00.000Z', cursor: 'o9' },
+    authContext: { venueId: 'v1', userId: 'u1' },
+  })
+
+  it('200 con la página tal cual, para la sucursal de la dirección', async () => {
+    mockPaginaDelContador.mockResolvedValue({ mes: '2026-12', ventas: [] })
+    const res = mockRes()
+    await paraElContadorController(req(), res)
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith({ mes: '2026-12', ventas: [] })
+    expect(mockPaginaDelContador).toHaveBeenCalledWith({
+      venueId: 'v1',
+      emisorId: 'e1',
+      mes: '2026-12',
+      corte: '2027-01-01T00:00:00.000Z',
+      cursor: 'o9',
+      now: expect.any(Date),
+    })
+  })
+
+  it.each([
+    [new BadRequestError('Ese mes todavía no empieza.'), 400, 'Ese mes todavía no empieza.'],
+    [new Error('Emisor fiscal not found'), 404, 'Emisor fiscal no encontrado'],
+    [new Error('db down'), 500, 'Error interno al juntar las ventas del mes'],
+  ])('%s ⇒ %i con su texto', async (err, status, error) => {
+    mockPaginaDelContador.mockRejectedValue(err)
+    const res = mockRes()
+    await paraElContadorController(req(), res)
+    expect(res.status).toHaveBeenCalledWith(status)
+    expect(res.json).toHaveBeenCalledWith({ error })
   })
 })
 
@@ -3115,6 +3168,160 @@ describe('C2 · ronda QA (D1) — 502 de factura y nota: `timbreEnDuda`', () => 
 
 // Ronda QA (hermanos): la factura GLOBAL (principal y complementaria) que quedó EN DUDA. Como la factura y la nota (D1): el 502 conserva
 // `error`/`message` y AGREGA `timbreEnDuda: true` para que el dashboard no diga «el PAC rechazó».
+describe('hz:eebc2dd4:D2 — una factura global por forma de pago', () => {
+  const PROCESANDO = 'PROCESANDO-LITERAL' // el de la doble de cfdi.service, arriba
+  const cfdi = (forma: string, extra: any = {}) => ({
+    id: `g-${forma}`,
+    uuid: `U-${forma}`,
+    serie: 'F',
+    folio: forma,
+    entrada: {},
+    ...extra,
+  })
+  const salio = (forma: string, extra: any = {}) => ({ forma, status: 'STAMPED', cfdi: cfdi(forma), candidateCount: 1, ...extra })
+  const rechazada = (forma: string) => ({
+    forma,
+    status: 'STAMP_FAILED',
+    cfdi: cfdi(forma, {
+      status: 'STAMP_FAILED',
+      folio: null,
+      serie: null,
+      falloDefinitivo: true,
+      enviadoAt: new Date(),
+      lastError: 'Lo dijo el SAT',
+    }),
+  })
+  const rutas: Array<[string, (r: any) => Promise<any>, string | undefined]> = [
+    [
+      'la del periodo',
+      async r => {
+        mockIssueGlobal.mockResolvedValue(r)
+        const res = mockRes()
+        await triggerGlobalCfdiController(
+          { params: { venueId: 'v1', emisorId: 'e1' }, body: {}, authContext: { userId: 'u1' } } as any,
+          res,
+        )
+        return res
+      },
+      undefined,
+    ],
+    [
+      'la complementaria',
+      async r => {
+        mockEmitirComplementaria.mockResolvedValue({ ...r, complementariaDe: 'g-principal' })
+        const res = mockRes()
+        await emitGlobalComplementariaController(
+          { params: { venueId: 'v1', emisorId: 'e1', principalId: 'g-principal' }, body: {}, authContext: { userId: 'u1' } } as any,
+          res,
+        )
+        return res
+      },
+      'g-principal',
+    ],
+  ]
+  const resultado = (status: string, porForma: any[], extra: any = {}) => ({
+    status,
+    porForma,
+    period: { meses: '05', anio: 2026 },
+    excluidasPorIvaMixto: 0,
+    excluidas: { EFECTIVO: 2 },
+    ...extra,
+  })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLogAction.mockResolvedValue(undefined)
+    mockPrismaFiscalEmisorFindFirst.mockResolvedValue({ id: 'e1' })
+  })
+  describe.each(rutas)('%s', (_n, pedir, complementariaDe) => {
+    it('🔴 salieron las tres: 201 con cada una y un CFDI_GLOBAL_ISSUED por factura', async () => {
+      const res = await pedir(resultado('STAMPED', [salio('01'), salio('04'), salio('28')]))
+      expect(res.status).toHaveBeenCalledWith(201)
+      const cuerpo = res.json.mock.calls[0][0]
+      expect(cuerpo.porForma).toEqual(
+        ['01', '04', '28'].map(f => ({ forma: f, status: 'STAMPED', cfdiId: `g-${f}`, folio: `F${f}`, motivo: null })),
+      )
+      expect(cuerpo).toMatchObject({ cfdi: { id: 'g-01' }, excluidas: { EFECTIVO: 2 } })
+      expect(cuerpo.complementariaDe).toBe(complementariaDe)
+      expect(cuerpo).not.toHaveProperty('reasons')
+      expect(mockLogAction.mock.calls.map(([a]: any) => [a.action, a.entityId, a.data.formaPago, a.staffId])).toEqual(
+        ['01', '04', '28'].map(f => ['CFDI_GLOBAL_ISSUED', `g-${f}`, f, 'u1']),
+      )
+    })
+    it('🔴 dos ya estaban y salió la que faltaba: sólo ésa se audita', async () => {
+      const res = await pedir(resultado('STAMPED', [salio('01', { yaTimbrada: true }), salio('04', { yaTimbrada: true }), salio('28')]))
+      expect(res.status).toHaveBeenCalledWith(201)
+      expect(res.json.mock.calls[0][0].cfdi.id).toBe('g-28')
+      expect(res.json.mock.calls[0][0].porForma.map((f: any) => !!f.yaTimbrada)).toEqual([true, true, false])
+      expect(mockLogAction).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 una no salió: 201 con la que sí, y cuál falta y por qué', async () => {
+      const res = await pedir(resultado('STAMP_FAILED', [salio('04'), rechazada('28')]))
+      expect(res.status).toHaveBeenCalledWith(201)
+      expect(res.json.mock.calls[0][0]).toMatchObject({
+        reasons: ['Tarjeta de débito: Lo dijo el SAT'],
+        porForma: [{ forma: '04' }, { forma: '28', status: 'STAMP_FAILED', motivo: 'Lo dijo el SAT' }],
+      })
+      expect(mockLogAction).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 ninguna salió: 422 con el motivo de cada una; sin auditoría', async () => {
+      const res = await pedir(
+        resultado('STAMP_FAILED', [
+          salio('01', { yaTimbrada: true }),
+          rechazada('28'),
+          { forma: '04', status: 'DETENIDO', reason: 'Pide ayuda.' },
+        ]),
+      )
+      expect(res.status).toHaveBeenCalledWith(422)
+      expect(res.json.mock.calls[0][0]).toMatchObject({
+        error: 'No se pudo generar la factura global',
+        reasons: ['Tarjeta de débito: Lo dijo el SAT', 'Tarjeta de crédito: Pide ayuda.'],
+      })
+      expect(mockLogAction).not.toHaveBeenCalled()
+    })
+    it('🔴 en duda: se marca y nunca enseña el error crudo del PAC', async () => {
+      const enDuda = { ...rechazada('28') }
+      enDuda.cfdi = { ...enDuda.cfdi, falloDefinitivo: false, protocoloIva: 1, lastError: 'ETIMEDOUT 10.0.0.1' } as any
+      const res = await pedir(resultado('STAMP_FAILED', [salio('04'), enDuda]))
+      const cuerpo = res.json.mock.calls[0][0]
+      expect(cuerpo.porForma[1].timbreEnDuda).toBe(true)
+      expect(JSON.stringify(cuerpo)).not.toContain('ETIMEDOUT')
+    })
+    it('🔴 el PAC no contestó ninguna: 502 «en duda» como la global única, no «No se pudo generar»', async () => {
+      const enDuda = (f: string) => {
+        const r = rechazada(f)
+        return { ...r, cfdi: { ...r.cfdi, falloDefinitivo: false, protocoloIva: 1, lastError: 'ETIMEDOUT 10.0.0.1' } as any }
+      }
+      const res = await pedir(resultado('STAMP_FAILED', [salio('01', { yaTimbrada: true }), enDuda('04'), enDuda('28')]))
+      expect(res.status).toHaveBeenCalledWith(502)
+      const cuerpo = res.json.mock.calls[0][0]
+      expect(cuerpo).toMatchObject({ timbreEnDuda: true, message: expect.stringContaining('No la vuelvas a emitir') })
+      expect(cuerpo.porForma).toHaveLength(3)
+      expect(JSON.stringify(cuerpo)).not.toContain('ETIMEDOUT')
+      // Con una rechazada de verdad entre ellas sí hay algo que corregir: 422, como hoy.
+      const mixta = await pedir(resultado('STAMP_FAILED', [enDuda('04'), rechazada('28')]))
+      expect(mixta.status).toHaveBeenCalledWith(422)
+      expect(mixta.json.mock.calls[0][0]).not.toHaveProperty('timbreEnDuda')
+    })
+    it('🔴 otra persona la está emitiendo: 409, no «el sello no está activo»', async () => {
+      const res = await pedir(
+        resultado('SKIPPED', [salio('04', { yaTimbrada: true }), { forma: '28', status: 'SKIPPED', reason: PROCESANDO }]),
+      )
+      expect(res.status).toHaveBeenCalledWith(409)
+      expect(res.json.mock.calls[0][0].error).toBe('Se está emitiendo; intenta en un minuto')
+    })
+    it('🔴 ya estaban todas: 200 YA_TIMBRADA, sin auditoría; si algo detuvo al periodo entero, se dice', async () => {
+      const ya = [salio('01', { yaTimbrada: true }), salio('04', { yaTimbrada: true })]
+      const res = await pedir(resultado('STAMPED', ya, { yaTimbrada: true }))
+      expect(res.status).toHaveBeenCalledWith(200)
+      expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'YA_TIMBRADA', yaTimbrada: true, cfdi: { id: 'g-01' } })
+      const frenada = await pedir(resultado('SKIPPED', ya, { reason: 'Ese año ya no lo admite el SAT.' }))
+      expect(frenada.status).toHaveBeenCalledWith(422)
+      expect(frenada.json.mock.calls[0][0].reasons).toEqual(['Ese año ya no lo admite el SAT.'])
+      expect(mockLogAction).not.toHaveBeenCalled()
+    })
+  })
+})
+
 describe('ronda QA (hermanos) — 502 de la global: `timbreEnDuda`', () => {
   const enDuda = {
     id: 'g1',

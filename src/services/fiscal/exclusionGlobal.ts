@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 
 /** Una respuesta incierta sigue ocupando la venta, aunque el barrido la marque STAMP_FAILED. */
 export const CFDI_VIVO: Prisma.CfdiWhereInput = {
@@ -41,6 +42,25 @@ export function esLlaveComplementaria(llave: unknown): boolean {
 export function llavePrincipalDe(llave: string): string | null {
   return SUFIJO_COMPLEMENTARIA.exec(llave)?.[1] ?? null
 }
+
+/**
+ * hz:eebc2dd4:D2 (founder, 31-dic-2026: «que sea opcional»): la global de UNA forma de pago es una global más de su periodo: la llave del periodo
+ * + `-f<clave SAT>` (`…-f04` = crédito), y su complementaria `…-f04-c2`. La llave decide qué tickets entran (`capturarGlobal`) y se leen.
+ */
+export function llaveDeLaForma(llaveDelPeriodo: string, forma: string): string {
+  if (!FORMAS_DE_PAGO_SAT.has(forma))
+    throw new Error(`«${forma}» no es una forma de pago del SAT con la que se pueda hacer una factura global.`)
+  return `${llaveDelPeriodo}-f${forma}`
+}
+/** La clave SAT de la forma de pago de esta llave (también de su complementaria), o null si es de una global de todas las formas. */
+export function formaDeLaLlave(llave: unknown): string | null {
+  return typeof llave === 'string' ? (/-f(\d{2})(?:-c[1-9]\d*)?$/.exec(llave)?.[1] ?? null) : null
+}
+/** La llave del periodo de una global por forma o de su complementaria (`…-f04-c2` ⇒ `…`). */
+export const llaveDelPeriodoDe = (llave: string): string => llave.replace(/-f\d{2}(?:-c[1-9]\d*)?$/, '')
+/** Las llaves de un periodo, una por cada forma del SAT: se buscan por igualdad (el índice único), nunca por prefijo. */
+export const llavesPorForma = (llaveDelPeriodo: string): string[] =>
+  [...FORMAS_DE_PAGO_SAT].map(forma => llaveDeLaForma(llaveDelPeriodo, forma))
 
 /**
  * Una extracción que se timbró y luego se canceló. La cancelada SIN confirmar ya es `CFDI_VIVO`, así que `CFDI_VIVO` ∪ esto equivale a

@@ -154,13 +154,17 @@ export function recalculoDeComanda(
   completedAt: Date | null
   kitchenDoneAt: Date | null
   archivedAt?: null
+  cancelNoticeAt?: null
 } {
   const status = preparationTicketStatus(items)
-  const terminoAhora = cocinaTermino(items) && previa.kitchenDoneAt == null
+  const termino = cocinaTermino(items)
+  const terminoAhora = termino && previa.kitchenDoneAt == null
   return {
     status,
     completedAt: status === 'COMPLETED' ? ahora : null,
-    kitchenDoneAt: cocinaTermino(items) ? (previa.kitchenDoneAt ?? ahora) : null,
+    kitchenDoneAt: termino ? (previa.kitchenDoneAt ?? ahora) : null,
+    // Vuelve a tener trabajo: ya no es una comanda que sólo avisa que se canceló (hz:0555ee15:D28).
+    ...(termino ? {} : { cancelNoticeAt: null }),
     // Codex r2 #2: la caja corrige un platillo de una comanda ya archivada (o «Deshacer» le gana al archivado): la cocina lo ve.
     // Codex r8 #4: la cocina la termina justo después del archivado: entra a «Recientes» su hora (el job la vuelve a archivar).
     ...(nuevoTrabajo || terminoAhora ? { archivedAt: null } : {}),

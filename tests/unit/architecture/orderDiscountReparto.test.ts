@@ -182,7 +182,7 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   },
   // B2c T4 (P5): la cortesía de la terminal conserva el resto histórico (R7-1), recorta lo dirigido a lo que regala y gana su fila
   // ESPEJO (como «Cobrar»): el siguiente recálculo ya no la borra. B2c T4b: además RECALCULA (R8) como los demás recalculadores.
-  'src/services/tpv/order.tpv.service.ts#compItems': {
+  'src/services/tpv/order.tpv.service.ts#compItemsInTx': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, RECORTA, 'nuevoRepartoDirigido(', 'importesDeLasFilas(', SYNC],
   },
@@ -333,7 +333,7 @@ const RECALCULADORES = [
   // hz:cf2c4372:D4: sólo en una cuenta separada; en una sin separar sigue sumando lo suyo a la cabecera.
   'src/services/tpv/order.tpv.service.ts#applyDiscount',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
-  'src/services/tpv/order.tpv.service.ts#compItems',
+  'src/services/tpv/order.tpv.service.ts#compItemsInTx',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
   'src/services/tpv/order.tpv.service.ts#voidItems',
 ]
@@ -453,7 +453,7 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     origen: 'FILAS',
     nota: 'T-S, «Deshacer»: la cabecera guardada antes de separar vuelve junto con sus filas, sólo si ninguna de las dos cuentas cambió',
   },
-  'src/services/tpv/order.tpv.service.ts#compItems': {
+  'src/services/tpv/order.tpv.service.ts#compItemsInTx': {
     origen: 'RECALCULO',
     nota: 'B2c T4b: cabecera = Σ filas SIN tope (sin filas, la de antes − lo recortado + la cortesía, topada al subtotal), con los % re-derivados sin lo regalado (R8) y la cortesía en su fila espejo (P5)',
   },
@@ -616,7 +616,7 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
     marcas: [GUARDA, R9, HISTORICO, RECORTA, 'importesDeLasFilas(', SYNC],
     nota: 'R11 + R9 + P4 + P13: rechaza importadas, retira el IVA de lo anulado, recorta lo dirigido a él y recalcula como borrar',
   },
-  'src/services/tpv/order.tpv.service.ts#compItems': {
+  'src/services/tpv/order.tpv.service.ts#compItemsInTx': {
     clase: 'SINCRONIZA',
     marcas: [GUARDA, HISTORICO, RECORTA, 'nuevoRepartoDirigido(', 'importesDeLasFilas(', SYNC],
     nota: 'P5: recorta lo dirigido a lo regalado, crea la cortesía espejo y re-deriva los % sin lo regalado (T4b, R8)',

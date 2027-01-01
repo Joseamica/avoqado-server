@@ -29,7 +29,12 @@ import {
   updateNotificationPreferences,
 } from '../../../../src/services/dashboard/notification.dashboard.service'
 import { updateNotificationPreference } from '../../../../src/services/dashboard/notification.service'
-import { canalesAlCrear, MENSAJE_TIPO_RESERVADO, TIPO_AVISOS_SIN_COBRO } from '../../../../src/services/notifications/avisosSinCobro'
+import {
+  cambiosPorGuardar,
+  canalesAlCrear,
+  MENSAJE_TIPO_RESERVADO,
+  TIPO_AVISOS_SIN_COBRO,
+} from '../../../../src/services/notifications/avisosSinCobro'
 import { TIPO_AVISOS_SIN_COBRO as DESDE_BILLING } from '../../../../src/services/billing/avisosDelBasico'
 
 const pref = prisma.notificationPreference as unknown as Record<'findFirst' | 'create' | 'update' | 'upsert', jest.Mock>
@@ -103,6 +108,21 @@ describe('avisos sin cobro: toda fila nueva nace con correo', () => {
   it('canalesAlCrear: otros tipos sin canales → undefined (el default del esquema de siempre)', () => {
     expect(canalesAlCrear(NotificationType.NEW_ORDER)).toBeUndefined()
     expect(canalesAlCrear(TIPO_AVISOS_SIN_COBRO)).toEqual(CON_CORREO)
+  })
+
+  it('el resumen diario sólo tiene correo: nace con [EMAIL], prenderlo se lo repone y una lista sin correo queda vacía', () => {
+    const tipo = NotificationType.DAILY_SALES_SUMMARY
+    const { EMAIL, IN_APP } = NotificationChannel
+    expect(canalesAlCrear(tipo)).toEqual([EMAIL])
+    expect(cambiosPorGuardar(tipo, { enabled: true })).toEqual({ enabled: true, channels: [EMAIL] })
+    expect(cambiosPorGuardar(tipo, { enabled: false })).toEqual({ enabled: false })
+    expect(cambiosPorGuardar(tipo, { channels: [IN_APP, EMAIL] })).toEqual({ channels: [EMAIL] })
+    // Prender «Web» para todo no le regresa el correo a quien apagó «Correo» para todo.
+    expect(cambiosPorGuardar(tipo, { channels: [IN_APP] })).toEqual({ channels: [] })
+    expect(cambiosPorGuardar(NotificationType.NEW_ORDER, { enabled: true, channels: [IN_APP] })).toEqual({
+      enabled: true,
+      channels: [IN_APP],
+    })
   })
 
   it('reservas de mesa en línea (hz:dfe25992:D34): apagar y volver a prender el aviso no apaga el correo', async () => {

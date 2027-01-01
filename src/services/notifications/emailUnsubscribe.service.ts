@@ -4,6 +4,7 @@ import { updateManyNotificationPreferences } from '../dashboard/notification.das
 import { setAnnouncementEmailOn } from '../announcements/announcementEmailPreference.service'
 import type { EmailUnsubscribeCategory } from '../../utils/unsubscribeToken'
 import { TIPO_AVISOS_SIN_COBRO } from './avisosSinCobro'
+import { apagarResumenDiario } from './resumenDiario'
 
 /**
  * Login-free email unsubscribe, tied to the recipient (staff) — not to whoever
@@ -31,6 +32,8 @@ const CATEGORY_TYPES: Record<EmailUnsubscribeCategory, NotificationType[]> = {
   // Plan Básico (17-nov): «Tu prueba termina» y «Tu prueba/Pro terminó» (avisos SIN cobro). El aviso de un cobro no se apaga.
   // 🔴 Su propio tipo, nunca SUBSCRIPTION_TRIAL_ENDING: ver `notifications/avisosSinCobro.ts`.
   PLAN: [TIPO_AVISOS_SIN_COBRO],
+  // Por persona, para todas sus sucursales: `resumenDiario.ts`.
+  SALES: [],
 }
 
 // Default channels a type has when no preference row exists yet (mirrors the
@@ -48,6 +51,7 @@ export const CATEGORY_LABELS: Record<EmailUnsubscribeCategory, string> = {
   RESERVATIONS: 'avisos de reservaciones',
   ANNOUNCEMENTS: 'anuncios de Avoqado',
   PLAN: 'avisos del fin de tu prueba',
+  SALES: 'resúmenes diarios de ventas',
 }
 
 export interface UnsubscribeContext {
@@ -99,6 +103,12 @@ export async function unsubscribeFromEmailCategory(
     const antes = await prisma.staff.findUnique({ where: { id: staffId }, select: { announcementEmailOptOutAt: true } })
     const yaEstaba = !!antes?.announcementEmailOptOutAt
     await setAnnouncementEmailOn(staffId, false)
+    return { affectedTypes: yaEstaba ? 0 : 1, alreadyUnsubscribed: yaEstaba }
+  }
+
+  // El resumen de ventas trae todas sus sucursales: la baja también es de la persona.
+  if (category === 'SALES') {
+    const { yaEstaba } = await apagarResumenDiario(staffId)
     return { affectedTypes: yaEstaba ? 0 : 1, alreadyUnsubscribed: yaEstaba }
   }
 

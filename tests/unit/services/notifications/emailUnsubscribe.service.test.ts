@@ -20,7 +20,13 @@ jest.mock('../../../../src/utils/prismaClient', () => {
   }
 })
 
+jest.mock('../../../../src/services/notifications/resumenDiario', () => ({
+  apagarResumenDiario: jest.fn(),
+  leerPreferenciaDelResumen: jest.fn(),
+}))
+
 import prisma from '../../../../src/utils/prismaClient'
+import { apagarResumenDiario } from '../../../../src/services/notifications/resumenDiario'
 
 const mockFindMany = prisma.notificationPreference.findMany as jest.Mock
 const mockFindFirst = prisma.notificationPreference.findFirst as jest.Mock
@@ -181,6 +187,25 @@ describe('getUnsubscribeContext', () => {
     mockStaff.mockResolvedValue(null)
     mockVenue.mockResolvedValue({ name: 'Mindform' })
     expect(await getUnsubscribeContext(STAFF, VENUE, 'INVENTORY')).toBeNull()
+  })
+})
+
+describe('unsubscribeFromEmailCategory (SALES)', () => {
+  it.each([
+    [false, { affectedTypes: 1, alreadyUnsubscribed: false }],
+    [true, { affectedTypes: 0, alreadyUnsubscribed: true }],
+  ])('apaga el resumen de la persona, no el de la sucursal del token (ya estaba: %s)', async (yaEstaba, espera) => {
+    ;(apagarResumenDiario as jest.Mock).mockResolvedValue({ yaEstaba })
+    expect(await unsubscribeFromEmailCategory(STAFF, VENUE, 'SALES')).toEqual(espera)
+    expect(apagarResumenDiario).toHaveBeenCalledWith(STAFF)
+    expect(mockFindMany).not.toHaveBeenCalled()
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('la etiqueta es «resúmenes diarios de ventas»', async () => {
+    mockStaff.mockResolvedValue({ email: 'a@example.test', firstName: 'A' })
+    mockVenue.mockResolvedValue(null)
+    expect((await getUnsubscribeContext(STAFF, VENUE, 'SALES'))?.categoryLabel).toBe('resúmenes diarios de ventas')
   })
 })
 
