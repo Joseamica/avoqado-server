@@ -181,6 +181,12 @@ describe('bloqueParaRevisar', () => {
     expect(sinActividad.html).not.toContain('<a ')
   })
 
+  it('los descuentos sí llevan liga sin permiso de Actividad: su página no lo pide', () => {
+    const kinds = { cancelled: 0, voided: 0, comped: 2, discounted: 3 }
+    const sinActividad = bloque(leido([ventas('VOIDS', 'a', { kinds })]), [A], false, permiso => permiso !== 'activity:read')
+    expect(sinActividad.text.split('\n  ')[1]).toBe(`${FRONTEND_URL}/venues/a/reports/discounts`)
+  })
+
   it('la caja lleva liga sólo si puede ver los turnos, que es lo que pide esa página', () => {
     const sinTurnos = bloque(leido([caja('CASH_SHORT_AGAIN')]), [A], false, permiso => permiso !== 'shifts:read')
     expect(sinTurnos.text).toBe('Para revisar\n- La caja salió corta 3 veces en 14 días: $180 ayer.')

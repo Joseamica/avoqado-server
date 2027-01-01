@@ -42,6 +42,11 @@ const MARGEN_DE_LA_CUENTA_MS = 30 * DIA_MS
 /** El motivo que manda la pantalla de cobro de ANDROID y WINDOWS al soltar la venta que ella misma creó (`CancelacionDeCobroHttp.kt`). */
 const MOTIVO_COBRO_SOLTADO = 'Cobro con tarjeta cancelado en el POS'
 
+/** El motivo con que el sistema registra solo la devolución de un cobro que Blumon canceló (`deshacerReversado`, `tpv/avisoDelMotor.ts`).
+ *  Se reconoce por él porque su llave, `motor-reverso-<folio>`, se guarda en `Payment` hecha huella; y por traer referencia, porque en un
+ *  reembolso sin venta la tablet deja teclear cualquier motivo. */
+const MOTIVO_COBRO_REVERSADO = 'Blumon canceló el cobro'
+
 /** El importe de un Json, o `NULL` si no es un número: un `::numeric` directo sobre un texto tumbaría la lectura entera. */
 const pesos = (json: string) => Prisma.raw(`CASE WHEN jsonb_typeof(${json}) = 'number' THEN (${json})::text::numeric END`)
 
@@ -63,13 +68,14 @@ const soltada = (fila: 'al' | 'c') => {
 /**
  * Una fila `(venueId, staffId, venta, tipo, importe, cuando)` por cada vez que alguien canceló, anuló, regaló o descontó entre `desde` y
  * `hasta`, los dos incluidos. Con `personas`, sólo lo de ellas. Cada tipo sale de un solo lugar, así que nada se suma dos veces.
+ * Lo de $0 no sale: es la mesa que se abrió y se fue sin pedir. Lo que no se pudo leer (`NULL`) sí: no saber cuánto fue no es $0.
  */
 function sqlVeces(venueIds: string[], desde: Date, hasta: Date, personas?: string[]): Prisma.Sql {
   const enElRango = (fila: string) => Prisma.sql`${Prisma.raw(fila)}."createdAt" BETWEEN ${utcTs(desde)} AND ${utcTs(hasta)}`
   const deAlguien = (columna: string) =>
     personas ? Prisma.sql`${Prisma.raw(columna)} = ANY(${personas}::text[])` : Prisma.sql`${Prisma.raw(columna)} IS NOT NULL`
 
-  return Prisma.sql`
+  return Prisma.sql`SELECT * FROM (
     -- Canceladas. Editar en el panel una que ya lo estaba escribe otra vez su estado: cuenta sólo la primera vez que quedó cancelada,
     -- sin importar quién fue (otra persona, el sistema, la app de reparto, o porque le anularon todos los productos).
     SELECT al."venueId", al."staffId", o.id AS venta, 'cancelled' AS tipo, o.total AS importe, al."createdAt" AS cuando
@@ -120,7 +126,8 @@ function sqlVeces(venueIds: string[], desde: Date, hasta: Date, personas?: strin
       AND ${enElRango('od')} AND ${deAlguien('sv."staffId"')} AND ${PARTE_QUE_CUENTA}
       AND od.amount > 0 AND NOT od."isAutomatic" AND od."couponCodeId" IS NULL AND od."loyaltyTransactionId" IS NULL
       AND (NOT od."isComp"
-        OR (od.type = 'COMP' AND (od."discountId" IS NOT NULL OR od.reparto->'espejo' IS DISTINCT FROM 'true'::jsonb)))`
+        OR (od.type = 'COMP' AND (od."discountId" IS NOT NULL OR od.reparto->'espejo' IS DISTINCT FROM 'true'::jsonb)))
+    ) todas WHERE importe IS DISTINCT FROM 0`
 }
 
 type DePersona = { venueId: string; staffId: string }
@@ -170,7 +177,8 @@ async function cancelaciones(venueIds: string[], desde: Date, hasta: Date) {
 
 /**
  * Los reembolsos se suman por sucursal: las reglas de `ventasPorSucursal`, sin los que nadie del negocio decidió (la app de reparto, los que
- * no tienen persona) ni los de un «Cambio». Uno repartido en varios cobros es uno, y el que sólo regresó un cobro repetido queda en $0.
+ * no tienen persona, el cobro que Blumon canceló) ni los de un «Cambio». Uno repartido en varios cobros es uno, y el que sólo regresó un
+ * cobro repetido queda en $0.
  */
 function reembolsos(venueIds: string[], desde: Date, hasta: Date): Promise<Sumado[]> {
   const importe = Prisma.raw(`SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')})`)
@@ -183,6 +191,7 @@ function reembolsos(venueIds: string[], desde: Date, hasta: Date): Promise<Sumad
         AND p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetas('p."orderId"')} AND ${sqlPaymentIsNotReservationPrepayment('p')} AND ${sqlNoEsAjusteDeLaApp('p')}
         AND p."processedById" IS NOT NULL AND p.source <> 'DELIVERY_PLATFORM'
+        AND (p."processorData"->>'refundReason' = ${MOTIVO_COBRO_REVERSADO} AND p."referenceNumber" IS NOT NULL) IS NOT TRUE
         AND COALESCE(p."processorData"->'exchange'->>'role', ${EXCHANGE_REFUND_ROLE.CHAIN}) = ${EXCHANGE_REFUND_ROLE.CHAIN}
       GROUP BY 1, 2
       HAVING ${importe} > 0

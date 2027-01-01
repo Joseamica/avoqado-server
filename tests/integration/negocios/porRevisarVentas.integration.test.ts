@@ -209,6 +209,16 @@ describe('cancelaciones · los mínimos', () => {
     expect(await avisos(v)).toEqual([aviso(v, p, 6, 500, { cancelled: 6 })])
   })
 
+  it('la mesa que se abrió, no pidió nada y se canceló no cuenta; con importe, sí', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    await canceladas(v, p, 4, 0)
+    await canceladas(v, p, 1, 600)
+    expect(await avisos(v)).toEqual([])
+    await canceladas(v, p, 4, 100)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 1000, { cancelled: 5 })])
+  })
+
   it('sin sucursales no lee nada', async () => {
     expect(await avisos([])).toEqual([])
   })
@@ -298,6 +308,14 @@ describe('cancelaciones · contra lo normal de esa persona', () => {
     expect(await avisos(v)).toEqual([])
     await trabajo(v, p, 28)
     expect(await avisos(v)).toEqual([aviso(v, p, 8, 800, { cancelled: 8 })])
+  })
+
+  it('las mesas vacías que cancela a diario no suben lo normal', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    for (const d of dias(28)) await canceladasEl(v, p, 5, 0, d)
+    await canceladas(v, p, 5, 120)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
   })
 
   it('sólo trabaja sábados y cancela 6 cada uno: no; 13 sí', async () => {
@@ -755,6 +773,10 @@ describe('reembolsos', () => {
     ['el que no salió', (v, p) => reembolso(v, p, 300, { status: 'FAILED' })],
     ['el contracargo de la app de reparto', (v, p) => reembolso(v, p, 300, { source: 'DELIVERY_PLATFORM' })],
     ['el que nadie firmó', v => reembolso(v, null, 300)],
+    [
+      'el que registró el sistema porque Blumon canceló el cobro',
+      (v, p) => reembolso(v, p, 300, { referenceNumber: 'folio', processorData: { refundReason: 'Blumon canceló el cobro' } }),
+    ],
     ['el ajuste de la app de reparto', (v, p) => reembolso(v, p, 300, { processorData: { provenance: 'PROVIDER_ADJUSTMENT' } })],
     ['el crédito de un Cambio', (v, p) => reembolso(v, p, 300, { processorData: { exchange: { id: 'x', role: 'CREDIT' } } })],
     ['la diferencia de un Cambio', (v, p) => reembolso(v, p, 300, { processorData: { exchange: { id: 'x', role: 'DIFFERENCE' } } })],
@@ -817,6 +839,13 @@ describe('reembolsos', () => {
     await reembolso(v, p, 300)
     expect(await avisos(v)).toEqual([])
     await reembolso(v, p, 300)
+    expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
+  })
+
+  it('teclear ese mismo motivo en un reembolso sin venta no lo esconde', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    for (let i = 0; i < 2; i++) await reembolso(v, p, 300, { processorData: { refundReason: 'Blumon canceló el cobro' } })
     expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
   })
 
