@@ -234,7 +234,7 @@ export class NightlySalesSummaryJob {
           const opciones = { unsubscribeUrl: ligas.baja, idempotencyKey }
           return { enviar: () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, opciones) }
         }
-        const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now)
+        const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now, { sinCuentas: true }) // el correo no dice a qué cuenta entró
         const correo = correoDeVariasSucursales(panel, ligas)
         return correo && { enviar: () => mandarCorreo(email, correo, ligas.baja, idempotencyKey), aMedias: panel.incomplete.length > 0 }
       }
