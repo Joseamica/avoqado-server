@@ -359,7 +359,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount': {
     class: 'CALLER_LOCKED',
     callers: [
-      'src/services/dashboard/discountEngine.service.ts#applyDiscountToOrder',
+      'src/services/dashboard/discountEngine.service.ts#applyDiscountToOrderInTx',
       // S10: el cuerpo de applyAutomaticDiscounts, extraído sin el candado (lo hereda: ver LOCK_HOLDERS y «S10 · la cadena»).
       'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx',
     ],
@@ -1091,7 +1091,7 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   'src/services/tpv/refund.tpv.service.ts#recordRefund': LOCK,
   'src/services/dashboard/sale-verification.org.dashboard.service.ts#editOrgSaleVerification': LOCK,
   'src/services/mobile/order.mobile.service.ts#updateOrderDetailsInTransaction': LOCK,
-  'src/services/dashboard/discountEngine.service.ts#applyDiscountToOrder': ['lockDiscountOrder('],
+  'src/services/dashboard/discountEngine.service.ts#applyDiscountToOrderInTx': ['lockDiscountOrder('],
   'src/services/dashboard/discountEngine.service.ts#applyAutomaticDiscounts': ['lockDiscountOrder('],
   // S10 (P2-4): reciben el tx de quien YA tiene la cuenta: la bloqueó (applyAutomaticDiscounts, `lockDiscountOrder(`) o la acaba de
   // crear en esa misma transacción (cotizarConBeneficios, `crearCuentaDelPedidoEnTx(`). Sin candado propio: la cadena de llamadores

@@ -86,7 +86,7 @@
     "clase": "EDITOR",
     "candado": "lockDiscountOrder"
   },
-  "services/dashboard/discountEngine.service.ts#applyDiscountToOrder": {
+  "services/dashboard/discountEngine.service.ts#applyDiscountToOrderInTx": {
     "clase": "EDITOR",
     "candado": "lockDiscountOrder"
   },
