@@ -6023,8 +6023,11 @@ model SaleVerification {
   // { destino: { captureDeviceId: maxSeq } } — descarta capturas viejas de una terminal
   appliedCaptureSeqs  Json                          @default("{}")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // La fecha de la venta. Si el back-office la regresó y quien vendió la vuelve a subir, es la de esa última subida.
+  createdAt         DateTime  @default(now())
+  // La primera fecha, guardada la primera vez que se reinicia `createdAt`. Nula = nunca se reinició.
+  originalCreatedAt DateTime?
+  updatedAt         DateTime  @updatedAt
 
   @@index([venueId])
   @@index([paymentId])

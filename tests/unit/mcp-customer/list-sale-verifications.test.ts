@@ -137,8 +137,18 @@ describe('por fechas y en versión corta', () => {
       'Forma de Pago': 'Efectivo',
       'Monto MXN': 100,
       Status: 'Aprobada',
+      'Fecha original': '2026-12-19 23:30:00',
     })
     expect(res.content[0].text).not.toMatch(/https?:|\n/)
+  })
+
+  it('compact: una venta regresada y vuelta a subir trae su fecha nueva y, aparte, la original', async () => {
+    mockList.mockResolvedValue(
+      pagina([{ ...venta, createdAt: new Date('2026-12-22T15:00:00.000Z'), originalCreatedAt: new Date('2026-12-20T05:30:00.000Z') }]),
+    )
+    const { columns, rows } = parse(await call('list_sale_verifications', { compact: true }))
+    const celda = (c: string) => rows[0][columns.indexOf(c)]
+    expect([celda('Fecha'), celda('Hora'), celda('Fecha original')]).toEqual(['2026-12-22', '09:00:00', '2026-12-19 23:30:00'])
   })
 
   it('compact: 100 ventas caben en menos de 30 mil caracteres', async () => {
