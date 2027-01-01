@@ -12,6 +12,7 @@ sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - cambiar-sucursal
   - entender-inicio-dashboard
+  - a-que-cuenta-se-cobro
 keywords:
   - ver todas mis sucursales
   - ver todas mis tiendas juntas
