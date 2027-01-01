@@ -176,6 +176,7 @@ import {
   triggerGlobalCfdiController,
   listGlobalPeriodosController,
   listGlobalExcluidasController,
+  paraElContadorController,
   previewGlobalComplementariaController,
   emitGlobalComplementariaController,
   searchSatCatalogController,
@@ -423,6 +424,7 @@ import {
   triggerGlobalCfdiSchema,
   emitGlobalComplementariaSchema,
   listGlobalExcluidasSchema,
+  paraElContadorSchema,
 } from '../schemas/dashboard/cfdi.schema'
 import inventoryRoutes from './dashboard/inventory.routes'
 import superadminRoutes from './dashboard/superadmin.routes'
@@ -4171,6 +4173,15 @@ router.get(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:view'),
   listGlobalExcluidasController,
+)
+// hz:eebc2dd4:D1: las ventas del mes para el contador que hace la global por fuera, por páginas (sólo lectura).
+router.get(
+  '/venues/:venueId/fiscal/emisores/:emisorId/global/para-el-contador',
+  authenticateTokenMiddleware,
+  validateRequest(paraElContadorSchema),
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  paraElContadorController,
 )
 // C1 (Tarea 11, C1-P7/C1-P12): la complementaria de una global principal, por su id: vista previa (cfdi:view) y emisión (cfdi:configure, como
 // el disparo). La emite SÓLO una persona; el job nunca (la guarda vive en el motor).

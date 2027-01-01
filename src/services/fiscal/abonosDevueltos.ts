@@ -65,7 +65,7 @@ export async function cobrosVueltosADeber(
   db: Db,
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
-  conEncargos = false,
+  conEncargos: boolean,
 ): Promise<string[]> {
   const enElPeriodo = (columna: Prisma.Sql) =>
     Prisma.sql`${columna} >= ${utcTs(period.periodStart)} AND ${columna} < ${utcTs(period.periodEnd)}`

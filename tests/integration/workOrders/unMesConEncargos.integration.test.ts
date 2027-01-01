@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import type { PaymentMethod } from '@prisma/client'
+import { datosDelResumen } from '@/jobs/nightly-sales-summary.job'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/generalStats.dashboard.service'
 import { getIndicadoresDelTablero } from '@/services/dashboard/indicadoresDelTablero.service'
@@ -10,6 +11,10 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
+import { paginaDelContador } from '@/services/fiscal/archivoDelContador.service'
+import { emitirGlobalesPendientes } from '@/services/fiscal/cfdiGlobal.service'
+import { formaDeLaLlave } from '@/services/fiscal/exclusionGlobal'
+import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { closeSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
@@ -35,6 +40,12 @@ jest.mock('@/communication/sockets', () => ({
 }))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn(async () => ({ notified: 0 })) }))
+// El PAC siempre es un doble.
+jest.mock('@/services/fiscal/fiscalProvider.factory', () => ({ resolveFiscalProvider: jest.fn() }))
+jest.mock('@/services/storage.service', () => ({
+  ...jest.requireActual('@/services/storage.service'),
+  uploadFileToStorage: jest.fn(async () => 'https://test/file'),
+}))
 // La bitácora que se escribe sin esperarla no llega tarde a la limpieza.
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   ...jest.requireActual('@/services/dashboard/activity-log.service'),
@@ -120,6 +131,18 @@ const FEBRERO = DIAS.filter(d => d.startsWith('2026-02'))
 /** Del lunes 5 al domingo 11 de enero. */
 const SEMANA = ['2026-01-05', '2026-01-06']
 
+/**
+ * Las facturas globales de cada mes, una por forma de pago del SAT: cada venta entera en la forma con la que se pagó más, aunque sus abonos
+ * entraran otro mes o de otra forma. Escritas a mano. El mes es de calendario: la que se pagó el 1 de febrero a las 3:30 es de febrero.
+ */
+const GLOBALES = {
+  '2026-01': { '01': { collar: 116, aretes: 58, dije: 174 }, '03': { pulsera: 232 }, '04': { libro: 50 } },
+  '2026-02': { '01': { perdonado: 290 }, '03': { retenido: 232 }, '04': { terminal: 1160, dosMeses: 1392, broche: 348 } },
+}
+type Mes = keyof typeof GLOBALES
+/** La de 8 % no cabe en la global de Avoqado: se queda para el contador. */
+const SIN_GLOBAL: Record<Mes, Record<string, number>> = { '2026-01': { mismoDia: 1080 }, '2026-02': {} }
+
 const suma = <T>(filas: T[], cuanto: (fila: T) => number | undefined) =>
   Math.round(filas.reduce((t, f) => t + (cuanto(f) ?? 0), 0) * 100) / 100
 const diaDeVenta = (cuenta: string) => QUE_PASO.find(h => h.cuenta === cuenta && h.venta)?.dia
@@ -155,8 +178,11 @@ const segunLaTabla = (dias: string[]) => {
   const fiadas = hechos.filter(h => h.hace === 'fiar')
   const totalFiado = suma(fiadas, h => CUENTAS[h.cuenta].total)
   const enLista = [...ventas, ...fiadas]
+  const movido = (suyos: Hecho[]) => suma(suyos, h => (h.importe ?? 0) + (h.propina ?? 0))
   return {
-    entro: suma(hechos, h => (h.importe ?? 0) + (h.propina ?? 0)),
+    entro: movido(hechos),
+    // «A qué cuenta se cobró» es dinero: cada abono, el día en que entró.
+    aQueCuenta: { efectivo: movido(hechos.filter(h => h.forma === 'CASH')), total: movido(hechos) },
     resumen: {
       abonos: suma(abonos, h => h.importe) + propinasDeAbonos,
       ventas: total,
@@ -195,6 +221,17 @@ const segunLaTabla = (dias: string[]) => {
     renglonesDeLaLista: enLista.length,
     resumenDeLaLista: { numero: enLista.length, venta: total + totalFiado, propina: suma(ventas, h => propinaDe(h.cuenta)) },
   }
+}
+
+/** El correo de la mañana siguiente: lo vendido ese día y, aparte, lo cobrado. */
+const correoSegunLaTabla = (dia: string) => {
+  const { ventas, neto, numeroDeVentas } = segunLaTabla([dia]).resumen
+  const encargos = suma(
+    QUE_PASO.filter(h => h.dia === dia && CUENTAS[h.cuenta].encargo),
+    h => h.venta,
+  )
+  const desglose = { encargos, lasDemas: ventas - encargos }
+  return { ventas, neto, numeroDeVentas, categorias: desglose, origenes: desglose }
 }
 
 /** «Cierre del día» del POS, en centavos: el dinero es todo lo que entró y salió; el promedio, sólo de las ventas, con su propina de ese día. */
@@ -381,11 +418,13 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const { ventas } = await getVentasDelInicio(v, enInicio)
     const { orderStats } = await getIndicadoresDelTablero(v, desde, fin, { conReservas: false })
     const periodo = { period: 'custom', from: dias[0], to: dias[1] } as const
-    const [{ current: juntos }] = (await armarPanel([comoSucursal()], periodo)).totals
+    const { totals, accounts } = await armarPanel([comoSucursal()], periodo)
+    const [{ current: juntos }] = totals
     const lista = await getOrders(v, 1, 100, { startDate, endDate }, { porCreacion: true })
     const { groups, total } = await getOrdersSummary(v, { startDate, endDate })
     return {
       entro: suma([s.workOrderPayments, s.totalCollected, s.platformFees, s.tenderCommissions], n => n),
+      aQueCuenta: { efectivo: accounts!.cash, total: accounts!.total },
       resumen: {
         abonos: s.workOrderPayments,
         ventas: s.netSales,
@@ -410,6 +449,22 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       ),
       renglonesDeLaLista: lista.data.length,
       resumenDeLaLista: { numero: total, venta: suma(groups, g => g.total - g.tipAmount), propina: suma(groups, g => g.tipAmount) },
+    }
+  }
+
+  const correo = async (dia: string) => {
+    const aLasSiete = new Date(+new Date(`${dia}T07:00:00${DESFASE}`) + 24 * 60 * 60_000)
+    const { metrics, categoryBreakdown, orderSources } = (await datosDelResumen(comoSucursal(), aLasSiete)).data
+    const desglose = (filas: { nombre: string; netSales: number }[]) => ({
+      encargos: suma(filas, f => (f.nombre === 'Encargos' ? f.netSales : 0)),
+      lasDemas: suma(filas, f => (f.nombre === 'Encargos' ? 0 : f.netSales)),
+    })
+    return {
+      ventas: metrics.netSales,
+      neto: metrics.totalCollected,
+      numeroDeVentas: metrics.orderCount,
+      categorias: desglose(categoryBreakdown.map(c => ({ nombre: c.name, netSales: c.netSales }))),
+      origenes: desglose(orderSources.map(o => ({ nombre: o.source, netSales: o.netSales }))),
     }
   }
 
@@ -459,6 +514,23 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     return { esperado: sesion.expectedAmount, diferencia: sesion.overShort }
   }
 
+  let emisorId = ''
+  const cuentaDe = (orderId: string) => [...abiertas].find(([, c]) => c.id === orderId)![0]
+  /** Lo que se timbró de cada mes, por forma de pago. */
+  const timbrado: Partial<Record<Mes, Record<string, Record<string, number>>>> = {}
+  /** El job timbra el mes que acaba de cerrar, antes de que pase nada del siguiente. */
+  const timbrar = async (mes: Mes, now: Date) => {
+    const { resultados } = await emitirGlobalesPendientes({ emisorId, now, sandbox: true })
+    timbrado[mes] = Object.fromEntries(
+      resultados.flatMap(({ status, cfdi }) => {
+        if (status === 'NOTHING_TO_INVOICE') return []
+        expect(status).toBe('STAMPED')
+        const { ordenes } = cfdi!.entrada as unknown as { ordenes: { orderId: string; paidCents: number }[] }
+        return [[formaDeLaLlave(cfdi!.idempotencyKey), Object.fromEntries(ordenes.map(o => [cuentaDe(o.orderId), o.paidCents / 100]))]]
+      }),
+    )
+  }
+
   /** De cada día: su caja y su turno. Lo que se lee después de cerrar no puede cambiar nunca; lo que se debe, sí. */
   const cerrados = new Map<string, { caja: string; turno: string }>()
   const elDia = async (dia: string) => {
@@ -466,6 +538,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const suyos = cerrados.get(dia)!
     return {
       ...(await pantallas([dia, dia])),
+      correo: await correo(dia),
       caja: await corte(suyos.caja),
       turno: await turno(suyos.turno),
       cierre: await cierreDelDia(dia, true),
@@ -485,9 +558,20 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     // El IVA del mes es por RFC; con el efectivo declarado, para que entre todo lo cobrado.
     const rfc = `ENC${randomUUID().slice(0, 9).toUpperCase()}`
     await prisma.venue.update({ where: { id: v }, data: { rfc } })
-    await prisma.fiscalEmisor.create({
-      data: { venueId: v, rfc, legalName: 'Prueba', regimenFiscal: '601', lugarExpedicion: '22000', includeCashInAccounting: true },
-    })
+    const emisor = { venueId: v, rfc, legalName: 'Prueba', regimenFiscal: '601', lugarExpedicion: '22000', includeCashInAccounting: true }
+    const porForma = { globalPorFormaDePago: true, invoiceCashSales: true, includeOffTerminalSalesInGlobal: true }
+    ;({ id: emisorId } = await prisma.fiscalEmisor.create({
+      data: { ...emisor, ...porForma, csdStatus: 'ACTIVE', globalPeriodicity: 'MENSUAL' },
+    }))
+    jest.mocked(resolveFiscalProvider).mockReturnValue({
+      name: 'facturapi',
+      createGlobalInvoice: async () => {
+        const [providerInvoiceId, uuid] = [randomUUID(), randomUUID()]
+        return { providerInvoiceId, uuid, serie: 'G', folio: uuid.slice(0, 8), totalCents: 0, stampedAt: new Date(), status: 'valid' }
+      },
+      downloadXml: async () => Buffer.from('<Comprobante/>'),
+      downloadPdf: async () => Buffer.from('%PDF'),
+    } as unknown as ReturnType<typeof resolveFiscalProvider>)
 
     for (const dia of DIAS) {
       const hechos = QUE_PASO.filter(h => h.dia === dia)
@@ -514,14 +598,19 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       cerrados.set(dia, { caja, turno })
       alCierre[dia] = await elDia(dia)
       debian[dia] = await porCobrar()
-      if (dia === ENERO[ENERO.length - 1]) alCierre.enero = await pantallas(['2026-01-01', '2026-01-31'])
+      if (dia === ENERO[ENERO.length - 1]) {
+        alCierre.enero = await pantallas(['2026-01-01', '2026-01-31'])
+        await timbrar('2026-01', new Date(`2026-02-03T12:00:00${DESFASE}`))
+      }
     }
     alCierre.febrero = await pantallas(['2026-02-01', '2026-02-28'])
     alCierre.semana = await pantallas(['2026-01-05', '2026-01-11'])
+    await timbrar('2026-02', new Date(`2026-03-03T12:00:00${DESFASE}`))
   })
   afterAll(async () => {
     await prisma.cashDrawerEvent.deleteMany({ where: { venueId: v } })
     await limpiarNegocioDePrueba(v)
+    await prisma.cfdi.deleteMany({ where: { venueId: v } })
     await prisma.cashDrawerSession.deleteMany({ where: { venueId: v } })
     await limpiar()
   })
@@ -544,6 +633,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     expect(sinCerrar[dia]).toEqual(enElTurno(hechos))
     expect(alCierre[dia]).toEqual({
       ...segunLaTabla([dia]),
+      correo: correoSegunLaTabla(dia),
       caja: { esperado: FONDO + enEfectivo, diferencia: 0 },
       turno: {
         guardado: enElTurno(hechos),
@@ -587,6 +677,24 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
   it('el IVA de cada mes es el de lo que entró en él, por calendario', async () => {
     expect(await ivaDelMes('2026-01')).toEqual(ivaDe(f => f.startsWith('2026-01')))
     expect(await ivaDelMes('2026-02')).toEqual(ivaDe(f => f.startsWith('2026-02')))
+  })
+
+  it.each(Object.keys(GLOBALES) as Mes[])('%s: una global por forma de pago, y el archivo del contador: cada venta una vez', async mes => {
+    expect(timbrado[mes]).toEqual(GLOBALES[mes])
+
+    const enGlobal = Object.assign({}, ...Object.values(GLOBALES[mes])) as Record<string, number>
+    const { ventas, resumen } = await paginaDelContador({ venueId: v, emisorId, mes, now: new Date('2026-04-01T12:00:00Z') })
+    expect(Object.fromEntries(ventas.map(x => [cuentaDe(x.orderId), [x.estado, x.cobradoCents / 100]]))).toEqual({
+      ...Object.fromEntries(Object.entries(enGlobal).map(([c, n]) => [c, ['EN_GLOBAL', n]])),
+      ...Object.fromEntries(Object.entries(SIN_GLOBAL[mes]).map(([c, n]) => [c, ['FALTA', n]])),
+    })
+    // Lo timbrado más lo que le queda al contador es lo que se vendió en el mes: ni un peso de más ni de menos.
+    const vendido = suma(
+      QUE_PASO.filter(h => h.hora.startsWith(mes)),
+      h => h.venta,
+    )
+    expect(suma([...Object.values(enGlobal), ...Object.values(SIN_GLOBAL[mes])], n => n)).toBe(vendido)
+    expect(suma(resumen, r => r.cobradoCents / 100)).toBe(vendido)
   })
 
   it('febrero no le cambia nada a enero: ni a un día, ni a su corte, ni a su turno, ni al mes', async () => {

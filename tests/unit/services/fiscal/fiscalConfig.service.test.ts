@@ -252,6 +252,22 @@ describe('hz:9d7aece9:D3 · globalDelNegocio (los comercios que nadie ha agregad
   })
 })
 
+describe('hz:eebc2dd4:D2 · globalPorFormaDePago (una factura global por forma de pago)', () => {
+  const base = { venueId: 'v1', rfc: 'EKU9003173C9', legalName: 'X', regimenFiscal: '601', lugarExpedicion: '64000', emisorId: 'e1' }
+  const guardado = (d: FiscalConfigDeps) => (d.upsertEmisorRow as jest.Mock).mock.calls[0][0]
+
+  it.each([true, false])('🔴 %s se guarda tal cual, también con varios RFC', async globalPorFormaDePago => {
+    const d = deps({ contextoDelRfc: jest.fn().mockResolvedValue({ otrosRfc: 1, comercios: 1 }) })
+    await upsertEmisor({ ...base, globalPorFormaDePago }, d)
+    expect(guardado(d)).toMatchObject({ globalPorFormaDePago })
+  })
+  it('control — un panel de antes no lo manda: no se escribe', async () => {
+    const d = deps()
+    await upsertEmisor(base, d)
+    expect(guardado(d)).not.toHaveProperty('globalPorFormaDePago')
+  })
+})
+
 // ==========================================
 // upsertMerchantFiscalConfig
 // ==========================================

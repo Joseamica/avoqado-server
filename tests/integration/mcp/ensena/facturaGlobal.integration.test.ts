@@ -278,6 +278,51 @@ ensena('emit_global_invoice', 'la complementaria', ['venueId', 'tipo=COMPLEMENTA
   }
 })
 
+// hz:eebc2dd4:D2: el negocio eligió «Una por forma de pago».
+ensena('emit_global_invoice', 'una factura por forma de pago', ['venueId', 'tipo=PRINCIPAL', 'desde'], async () => {
+  await prisma.fiscalEmisor.update({ where: { id: emisorId }, data: { globalPorFormaDePago: true } })
+  const [efectivo, transferencia] = [await venta(), await venta()]
+  await prisma.payment.updateMany({ where: { orderId: transferencia.id }, data: { method: 'BANK_TRANSFER' } })
+  const pedir = principal()
+  return {
+    c: mundo.c,
+    interno,
+    conocidos: [...conocidos(efectivo, transferencia), '$348.00', '$48.00', 348, 48], // la suma de las dos
+    pedir,
+    mandado: mandado(2),
+    mensaje: [
+      {
+        dice: `Se timbran ante el SAT 2 facturas globales, una por forma de pago (ventas ${LOS_DIAS}), ${DE_QUIEN}: Efectivo, 1 venta por $174.00, con $24.00 de IVA; Transferencia electrónica, 1 venta por $174.00, con $24.00 de IVA.`,
+        guarda: [factura(174, 24, '1', { formaPago: '01' }), factura(174, 24, '2', { formaPago: '03' })],
+      },
+      { dice: 'En total, 2 ventas por $348.00, con $48.00 de IVA.', regla: 'la suma de las dos facturas' },
+      {
+        dice: 'Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
+        guarda: ampara(efectivo, transferencia),
+      },
+      { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
+    ],
+    datos: {
+      ...datos(pedir, 'SIN_GLOBAL', 2, 348, 48),
+      porForma: ['Efectivo', 'Transferencia electrónica'].map(formaDePago => ({ formaDePago, ventas: 1, totalMxn: 174, ivaMxn: 24 })),
+    },
+    contesta: (guardado: Cambio[]) => {
+      const uuids = Object.fromEntries(guardado.filter(g => g.tabla === 'Cfdi').map(g => [g.fila.folio, g.fila.uuid]))
+      return {
+        ok: true,
+        status: 'STAMPED',
+        porForma: [
+          { formaDePago: 'Efectivo', timbrada: true, folio: 'G1', uuid: uuids['1'], totalMxn: 174, ivaMxn: 24 },
+          { formaDePago: 'Transferencia electrónica', timbrada: true, folio: 'G2', uuid: uuids['2'], totalMxn: 174, ivaMxn: 24 },
+        ],
+        message:
+          'Se timbraron 2 facturas globales: Efectivo G1 con 1 venta por $174.00, con $24.00 de IVA; Transferencia electrónica G2 con 1 venta por $174.00, con $24.00 de IVA.',
+        excluidas: {},
+      }
+    },
+  }
+})
+
 ensena('emit_global_invoice', 'ya se había mandado y no se supo', ['venueId', 'tipo=PRINCIPAL', 'desde'], async () => {
   const una = await venta()
   pac.createGlobalInvoice.mockRejectedValueOnce(new Error('fetch failed'))

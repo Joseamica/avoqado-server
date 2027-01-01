@@ -3622,6 +3622,14 @@
       "paginas": ["dashboard/facturas/autofactura-con-qr-sin-terminal"]
     },
     {
+      "id": "accion:ruta:venue/cfdi/configuracion/descargar-para-mi-contador",
+      "tipo": "accion",
+      "nombre": "Descargar para mi contador",
+      "origen": "src/pages/Cfdi/CfdiConfiguracion.tsx:186",
+      "quienLaVe": "Quien entra (cfdi:configure) con plan CFDI; también con la factura global de Avoqado apagada.",
+      "paginas": ["dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador"]
+    },
+    {
       "id": "accion:ruta:venue/cfdi/configuracion/generar-factura-global",
       "tipo": "accion",
       "nombre": "Generar factura global ahora",

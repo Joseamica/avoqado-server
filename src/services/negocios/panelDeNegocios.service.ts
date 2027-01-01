@@ -2,13 +2,14 @@
  * El panel de varios negocios en una sola respuesta: el periodo ya cortado, los totales por moneda, las barras y el renglón de cada
  * sucursal salen de las MISMAS filas, así que no pueden discrepar. Lo que no se pudo leer sale `null` y en `incomplete`, nunca en $0.
  *
- * Quien llama ya decidió qué sucursales le tocan a esa persona; aquí no se revisan permisos.
+ * Quien llama ya decidió qué sucursales le tocan a esa persona; aquí sólo se revisa, con `puede`, lo que además pide su propia casilla.
  */
 import { DateTime } from 'luxon'
 
 import logger from '@/config/logger'
 import { BadRequestError, ServiceUnavailableError } from '@/errors/AppError'
 import { avisosDelPanel, type PanelAlerts } from '@/services/negocios/avisosDelPanel'
+import { cuentasPorSucursal, type PanelAccounts } from '@/services/negocios/cuentasPorSucursal'
 import {
   barrasDe,
   cubetaDe,
@@ -31,7 +32,7 @@ import { diaDeNegocioDe } from '@/utils/diaDeNegocio'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 
 /** Más de éstas no se leen: se quedan las primeras en el orden recibido (por nombre) y `truncated` lo dice. */
-const TOPE_DE_SUCURSALES = 500
+export const TOPE_DE_SUCURSALES = 500
 
 export interface Cifras {
   netSales: number
@@ -93,6 +94,8 @@ export interface PanelDeNegocios {
   /** No viaja si el periodo no es hoy; `null` si no se pudieron leer. */
   alerts?: PanelAlerts | null
   topProducts: TopProduct[] | null
+  /** A qué cuenta se cobró. No viaja si no se pidió; `null` si no se pudo leer. */
+  accounts?: PanelAccounts | null
 }
 
 /** Las filas de una sucursal en los dos periodos; se leen juntas: con un solo lado, el cambio mentiría. */
@@ -194,7 +197,13 @@ function netasPorBarra(filas: FilaDeVentas[]): (key: string) => number {
   return key => (suma.get(key) ?? 0) / 100
 }
 
-export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedido, T: Date = new Date()): Promise<PanelDeNegocios> {
+/** `puede` es `guard.tienePermiso`; sin él, es el dueño y ve todo. `sinCuentas`: `accounts` no se lee ni viaja. */
+export async function armarPanel(
+  sucursales: SucursalDelPanel[],
+  p: PeriodoPedido,
+  T: Date = new Date(),
+  { puede, sinCuentas }: { puede?: (permiso: string, venueId: string) => boolean; sinCuentas?: boolean } = {},
+): Promise<PanelDeNegocios> {
   const leidas = sucursales.slice(0, TOPE_DE_SUCURSALES)
   const porZona = new Map<string, string[]>()
   for (const s of leidas) {
@@ -215,11 +224,13 @@ export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedid
   if (!principal) throw new BadRequestError('Ese periodo todavía no empieza.')
   const cubeta = cubetaDe(periodo)
 
-  const [lecturas, ultimas, alerts, topProducts] = await Promise.all([
+  const deCadaZona = [...rangos].map(([zona, { actual }]) => ({ sucursales: leidas.filter(s => s.timezone === zona), ...actual }))
+  const [lecturas, ultimas, alerts, topProducts, accounts] = await Promise.all([
     leerVentas(porZona, rangos, cubeta),
     sinTumbar('la última venta', () => ultimaVentaPorSucursal(leidas.map(s => s.id))),
     periodo.period === 'today' ? sinTumbar('los avisos', () => avisosDelPanel(leidas, rangos, T)) : null,
     sinTumbar('los productos', () => topProductos(leidas, rangos)),
+    sinCuentas ? undefined : sinTumbar('las cuentas', () => cuentasPorSucursal(deCadaZona, puede)),
   ])
   if (leidas.length > 0 && lecturas.size === 0) {
     throw new ServiceUnavailableError('No se pudieron leer las ventas. Intenta de nuevo.')
@@ -305,5 +316,6 @@ export async function armarPanel(sucursales: SucursalDelPanel[], p: PeriodoPedid
     incomplete: venues.filter(v => !v.current).map(v => v.venueId),
     ...(periodo.period === 'today' && { alerts }),
     topProducts,
+    ...(accounts !== undefined && { accounts }),
   }
 }

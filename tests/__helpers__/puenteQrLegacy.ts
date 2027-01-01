@@ -11,14 +11,18 @@ export const TAMANO_DE_PAGINA = 500
 
 type Pagina = Array<Record<string, unknown>> | Error
 
-const estado: { configurado: boolean; paginas: Pagina[]; consultas: string[] } = { configurado: true, paginas: [], consultas: [] }
+const estado: { configurado: boolean; paginas: Pagina[] | ((params: string[]) => Pagina); consultas: string[] } = {
+  configurado: true,
+  paginas: [],
+  consultas: [],
+}
 
 const pool = {
-  query: async (sql: string) => {
+  query: async (sql: string, params: string[]) => {
     estado.consultas.push(sql)
     // El conteo del listado: no es una página. El recorrido por páginas no lo pide (`includeTotal: false`).
     if (sql.includes('COUNT(*)::int AS total')) return { rows: [{ total: 0 }] }
-    const pagina = estado.paginas.shift() ?? []
+    const pagina = typeof estado.paginas === 'function' ? estado.paginas(params) : (estado.paginas.shift() ?? [])
     if (pagina instanceof Error) throw pagina
     return { rows: pagina }
   },
@@ -36,6 +40,26 @@ export function puenteContesta(...paginas: Pagina[]) {
   estado.configurado = true
   estado.paginas = paginas
   estado.consultas = []
+}
+
+/**
+ * El puente con esos cobros, para un reporte que lo lee varias veces a la vez: contesta según el rango y la página que le piden, no por
+ * turno. `cae` dice qué lectura revienta.
+ */
+export function puenteConCobros(
+  cobros: Array<Record<string, unknown>>,
+  cae: (desde: Date, primeraPagina: boolean) => boolean = () => false,
+) {
+  puenteContesta()
+  estado.paginas = ([, desde, hasta, ...resto]) => {
+    const antesDe = resto.length > 1 ? new Date(resto[0]) : null // [hora, id, límite]; la primera página sólo trae el límite
+    if (cae(new Date(desde), !antesDe)) return PUENTE_CAIDO
+    const hecho = (c: Record<string, unknown>) => c.createdAt as Date
+    return cobros
+      .filter(c => hecho(c) >= new Date(desde) && hecho(c) <= new Date(hasta) && (!antesDe || hecho(c) < antesDe))
+      .sort((a, b) => hecho(b).getTime() - hecho(a).getTime())
+      .slice(0, TAMANO_DE_PAGINA)
+  }
 }
 
 export function puenteSinConfigurar() {

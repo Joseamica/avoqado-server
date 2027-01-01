@@ -8,6 +8,7 @@ import { TOOL_EFFECTS } from '../../../src/mcp/catalog'
 import { DIRECTORY_TOOLS } from '../../../src/mcp/directory/catalog'
 import type { McpScope } from '../../../src/mcp/scope'
 import { registerMyBusinessesOverviewTool } from '../../../src/mcp/tools/myBusinessesOverview'
+import type { PanelAccounts } from '../../../src/services/negocios/cuentasPorSucursal'
 import type { Cifras, PanelDeNegocios, RenglonDeSucursal } from '../../../src/services/negocios/panelDeNegocios.service'
 import { SIN_ALMACENES } from '../../../src/services/venueSalesGuard'
 
@@ -352,6 +353,104 @@ describe('avisos', () => {
     mockArmarPanel.mockResolvedValue(panel({ alerts: { items, total: 100 } }))
     const { alerts } = await conDos()()
     expect([alerts.items.length, alerts.total]).toEqual([50, 100])
+  })
+})
+
+describe('a qué cuenta entró', () => {
+  const unaCuenta = (o: Partial<PanelAccounts['accounts'][number]> = {}) => ({
+    id: 'm1',
+    name: 'Terminal 1',
+    affiliation: '1234567',
+    legalName: 'Uno SA',
+    collected: 90.5,
+    transactions: 3,
+    venueIds: ['v1', 'v2'],
+    ...o,
+  })
+  const cuentas = (o: Partial<PanelAccounts> = {}): PanelAccounts => ({
+    accounts: [unaCuenta()],
+    cash: 40.1,
+    cashRounding: 0.1,
+    online: 5,
+    other: 4.4,
+    total: 140,
+    foreign: [{ currency: 'USD', collected: 12 }],
+    ...o,
+  })
+
+  it('va en pesos, con el nombre de sus sucursales y lo que la persona tiene que saber', async () => {
+    // Una cerrada sin ventas no sale en la lista del panel, pero su dinero sí: su nombre sale de las sucursales de la conexión.
+    mockArmarPanel.mockResolvedValue(panel({ venues: [renglon('v1', 100)], venuesTotal: 1, accounts: cuentas() }))
+    const out = await conDos()()
+    expect(out.accounts).toEqual({
+      total: 140,
+      cash: 40.1,
+      cashRounding: 0.1,
+      online: 5,
+      other: 4.4,
+      foreign: [{ currency: 'USD', collected: 12 }],
+      accountsTotal: 1,
+      accounts: [
+        {
+          name: 'Terminal 1',
+          affiliation: '1234567',
+          legalName: 'Uno SA',
+          collected: 90.5,
+          transactions: 3,
+          venues: ['Sucursal v1', 'Sucursal v2'],
+          venuesTotal: 2,
+        },
+      ],
+    })
+    expect(out.notes.join(' ')).toMatch(
+      /lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco\. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal/,
+    )
+  })
+
+  it('sin afiliación o sin razón social no manda el campo: en null diría que no se pudo leer', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas({ accounts: [unaCuenta({ affiliation: null, legalName: null })] }) }))
+    const [cuenta] = (await conDos()()).accounts.accounts
+    expect(cuenta).not.toHaveProperty('affiliation')
+    expect(cuenta).not.toHaveProperty('legalName')
+  })
+
+  it('dice que sin `legalName` no es «no tiene», y lo de otra moneda sólo si hubo', async () => {
+    const otraMoneda = 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.'
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas() }))
+    const conDolares = (await conDos()()).notes
+    expect(conDolares).toContain(otraMoneda)
+    expect(conDolares.join(' ')).toContain(
+      'Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
+    )
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas({ foreign: [] }) }))
+    expect((await conDos()()).notes).not.toContain(otraMoneda)
+  })
+
+  it('la razón social la decide el permiso de cada sucursal: un gerente sin `cfdi:view` no la ve', async () => {
+    await conectar({ v1: ['reports:read', 'cfdi:view'], v2: ['reports:read'] }, [V1, V2])()
+    const { puede } = mockArmarPanel.mock.calls[0][3] as { puede: (permiso: string, venueId: string) => boolean }
+    expect([puede('cfdi:view', 'v1'), puede('cfdi:view', 'v2')]).toEqual([true, false])
+  })
+
+  it('con 60 cuentas viajan 50 y con 30 sucursales 20, y dice cuántas hay', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `v${i + 1}`)
+    const accounts = Array.from({ length: 60 }, (_, i) => unaCuenta({ id: `m${i}`, name: `Terminal ${i}`, venueIds: ids }))
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas({ accounts }) }))
+    const permisos = Object.fromEntries(ids.map(id => [id, ['reports:read']]))
+    const out = await conectar(
+      permisos,
+      ids.map(id => ({ id, name: `Sucursal ${id}` })),
+    )()
+    expect([out.accounts.accounts.length, out.accounts.accountsTotal]).toEqual([50, 60])
+    expect([out.accounts.accounts[0].venues.length, out.accounts.accounts[0].venuesTotal]).toEqual([20, 30])
+    expect(out.notes.join(' ')).toMatch(/50 de 60 cuentas/)
+  })
+
+  it('si no se pudo leer va en null y se dice: no es «no hubo»', async () => {
+    mockArmarPanel.mockResolvedValue(panel({ accounts: null }))
+    const out = await conDos()()
+    expect(out.accounts).toBeNull()
+    expect(out.notes).toContain('No se pudo leer a qué cuenta entró: no digas que no hubo.')
   })
 })
 

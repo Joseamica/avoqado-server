@@ -226,7 +226,8 @@ it('turning support off suppresses support replies and still accepts a valid rel
 })
 
 // T-F14 (finding behind ruling T-P1): a customer who answers a reservation message on the CENTRAL number is a customer of a
-// business, not its staff. With the support on, in both modes, nothing of support happens: no router, no conversation, no notice.
+// business, not its staff. With the support on, in both modes, nothing of support happens: no router, no conversation, no support notice.
+// They only get the customer notice: nobody reads this number (hz:b59097b3:D1; before, silence).
 it.each(['false', 'true'])(
   'T-F14: a reply to a reservation message on the central number never gets the support notice (free text %s)',
   async freeText => {
@@ -240,9 +241,10 @@ it.each(['false', 'true'])(
     expect(await prisma.supportMessage.count({ where: { inboundEvent: { wamid: reply.id } } })).toBe(0)
     expect(await prisma.whatsappInboundEvent.findUnique({ where: { wamid: reply.id } })).toMatchObject({
       receiverId: central,
-      routedAs: 'VENUE_REPLY_ORPHAN',
+      routedAs: 'IGNORED',
     })
-    expect(sendServiceMessage).not.toHaveBeenCalled()
+    expect(sendServiceMessage).toHaveBeenCalledTimes(1)
+    expect(sendServiceMessage).toHaveBeenCalledWith(`+${customer}`, expect.stringContaining('sólo manda avisos'))
     await prisma.whatsappContactWindow.deleteMany({ where: { phone: `+${customer}` } })
     delete process.env.SUPPORT_WHATSAPP_FREE_TEXT_ENABLED
   },

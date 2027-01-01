@@ -184,7 +184,7 @@ type Recorte = Awaited<ReturnType<typeof recortarDescuentosDeRenglones>>
 type CortesiaConPin = { autorizacion: AutorizacionAtada; version: number; hastaCentavos: number }
 
 /** La fila `ORDER_COMPED`: con PIN se escribe en la transacción que regala; sin él, después del commit, como siempre. */
-const bitacoraDeLaCortesia = (
+export const bitacoraDeLaCortesia = (
   { venueId, orderId, reason, staffId }: { venueId: string; orderId: string; reason: string; staffId?: string },
   hecha: { order: { orderNumber: string }; items: unknown[]; compedAmount: number; recorte: { retiradas: Recorte['retiradas'] } },
   autorizadoPor?: string,
@@ -203,6 +203,24 @@ const bitacoraDeLaCortesia = (
     ...(autorizadoPor ? { autorizadoPor } : {}),
   },
 })
+
+/**
+ * hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo distingue
+ * para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta cualquier
+ * renglón regalado, ni si a la cuenta le separaron productos: lo separado se sigue debiendo en el otro folio y nadie lo regaló (Codex
+ * r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
+ */
+export async function errorSinProductosPorRegalar(
+  tx: Prisma.TransactionClient,
+  { venueId, orderId, reason }: { venueId: string; orderId: string; reason: string },
+): Promise<BadRequestError> {
+  const yaDada =
+    (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
+    (await tx.activityLog.count({
+      where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+    })) === 0
+  return new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+}
 
 /**
  * Square's "Cortesía en la cuenta": comps EVERY not-yet-comped line of the
@@ -303,18 +321,7 @@ export async function compWholeOrderInTransaction(
     const yaDada = vistos.some(r => r.isCortesia && (r.cortesiaReason === reason || r.cortesiaReason === reason.trim()))
     throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
-  if (items.length === 0) {
-    // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
-    // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
-    // cualquier renglón regalado, ni si a la cuenta le separaron productos: lo separado se sigue debiendo en el otro folio y nadie lo
-    // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
-    const yaDada =
-      (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
-      (await tx.activityLog.count({
-        where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
-      })) === 0
-    throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
-  }
+  if (items.length === 0) throw await errorSinProductosPorRegalar(tx, { venueId, orderId, reason })
 
   // R7-1 y P5, como en `compOrderItem`: conservar el resto de cabecera y retirar lo dirigido a los renglones ANTES de regalarlos.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)

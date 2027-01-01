@@ -34,6 +34,8 @@ keywords:
   - no pudimos confirmar el descuento
   - descuento guardado y luego rechazado
   - acciones rechazadas descuento
+  - la cortesía no regaló lo que agregó otra caja
+  - regalé la cuenta sin internet y quedó algo por cobrar
   - no rebaja nada
   - el descuento no se aplicó
   - no aplica a esta cuenta
@@ -80,6 +82,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 
 - Si la lista no alcanzó a cargar, dice «Sin conexión: la lista de descuentos necesita internet.». Si ya se había cargado antes en esa cuenta, sigue mostrando esos descuentos y se pueden tocar.
 - Si la lista se ve y no hay internet, un descuento de toda la cuenta dice «Sin conexión — descuento guardado; se sincronizará solo» y la terminal lo intenta poner sola cuando vuelve.
+- Una cortesía de toda la cuenta guardada sin internet regala sólo los productos que la terminal tenía a la vista al darla: si otra caja agregó algo a esa mesa mientras tanto, eso se cobra. En versiones anteriores también se regalaba.
 - Si es uno de producto o de categoría, la terminal guarda el intento y avisa que no pudo confirmarlo: abajo de la cuenta dice «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total: si el descuento falta y todavía corresponde, dalo otra vez.» hasta que tocas *Entendido*. Cuando la cuenta se sincronice (la mesa ya se deja cobrar), revisa el total: si el descuento aparece, no lo des otra vez; si falta y todavía corresponde, dalo otra vez.
 - Mientras la terminal espera, la mesa no se cobra: dice «Falta confirmar el último cambio de esta cuenta: se cobra en cuanto la terminal la vuelva a leer.» o «Esta mesa tiene cambios sin sincronizar: cóbrala cuando se sincronicen.».
 - Si el intento sale en *Acciones rechazadas* (en la pantalla de Mesas), lee el motivo y revisa el descuento y el total de la cuenta antes de cobrar: si la rebaja sigue, déjala; si falta y todavía corresponde, dala otra vez con conexión. Si el motivo dice «El descuento no estaba en la cuenta cuando la terminal intentó sincronizarlo. Revisa la cuenta antes de darlo otra vez.», revisa la cuenta actualizada antes de darlo otra vez.

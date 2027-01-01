@@ -196,6 +196,7 @@ describe('recibirEnGracia', () => {
       { venueId: 'v1', orgId: 'org1', staffId: 's1', celularId: 'cel1' },
       'VENTA',
       JSON.parse(e.cuerpoJson),
+      filas[0].createdAt, // cuándo llegó
     )
     expect(permiso).toHaveBeenCalledWith({ staffId: 's1', venueId: 'v1', permission: 'serialized-inventory:sell' })
     expect(permiso).toHaveBeenCalledWith({ staffId: 's1', venueId: 'v1', permission: 'payments:create' })
@@ -482,6 +483,7 @@ describe('resolverRetenido', () => {
       { venueId: 'v1', orgId: 'org1', staffId: 's1', celularId: 'cel1' },
       'VENTA',
       JSON.parse(f.cuerpoJson),
+      NACIO, // cuándo llegó: una venta corregida cuenta con esa hora, no con la del supervisor
     )
     expect(permiso).not.toHaveBeenCalled()
     expect(f).toMatchObject({ estado: 'APLICADO', resueltoPor: 'sup1', resueltoAt: AHORA, nota: 'sí la vendió' })

@@ -9,10 +9,18 @@ import prisma from '@/utils/prismaClient'
 import { authorKitchenTickets, tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 import { initialPreparation, parsePreparation, PREPARATION_VERSION } from '@/services/kds/kitchenPreparation'
-import { listKdsOrders } from '@/services/mobile/kds.mobile.service'
+import { applyKitchenPreparation, finishPreparationTicket, recallPreparationTicket } from '@/services/kds/kitchenPreparation.service'
+import { countKdsOrders, listFoliosCerrados, listKdsOrders } from '@/services/mobile/kds.mobile.service'
 import { splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { voidItems } from '@/services/tpv/order.tpv.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
+import { retirarComandasDeVentaAnulada } from '@/services/kds/kitchenTicketAuthoring.service'
+
+// «Terminar» y «Deshacer» piden el plan; aquí se prueba la cocina, no el candado.
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn(async () => true),
+}))
 
 const SUF = `kdsanulado-${Date.now()}`
 const haceUnaHora = new Date(Date.now() - 60 * 60 * 1000)
@@ -307,6 +315,138 @@ describe('comanda con tiempos (v1)', () => {
     expect(parsePreparation(entregada.preparation, 1)).toEqual({ ...cuenta0, DELIVERED: 1 })
     expect(entregada.productName).toBe('ANULADO · Limonada')
     expect(entregada.preparationRevision).toBe(0)
+  })
+})
+
+describe('«Enterado»: la comanda que se quedó sin nada por una cancelación (hz:0555ee15:D28)', () => {
+  /** La pantalla que sabe quitarla (`cancelNoticeVersion=1`). */
+  const conAvisos = async (id: string) =>
+    (await listKdsOrders(venueId, undefined, undefined, { urgencyVersion: 1 }, true, true)).find(c => c.id === id)
+  const cabeceraDe = (id: string) => prisma.kdsOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
+  const vistasDe = async (id: string) => (await cabeceraDe(id)).items.map(i => ({ id: i.id, preparationRevision: i.preparationRevision }))
+  /** Una cuenta cuya comanda sólo lleva el agua (el taco va en otra estación), con lo que le falte al agua. */
+  const conUnicoPendiente = async (preparation: object = initialPreparation(1, 'IMMEDIATE')) => {
+    const c = await cuenta([
+      [taco, 'Taco'],
+      [agua, 'Agua'],
+    ])
+    const k = await comandaV1(c.id, [{ orderItemId: c.idDe(agua), productName: 'Agua', preparation }])
+    return { c, k }
+  }
+
+  it('cancelar lo único pendiente: se queda tachada en la pantalla nueva y la vieja la deja de ver, como siempre', async () => {
+    const { c, k } = await conUnicoPendiente()
+    const total = await countKdsOrders(venueId, undefined, undefined, true, true)
+
+    await anularEnLaTpv(c.id, c.idDe(agua))
+
+    expect((await cabeceraDe(k.id)).cancelNoticeAt).not.toBeNull()
+    const comanda = await conAvisos(k.id)
+    expect(comanda).toMatchObject({ cancelNotice: true, items: [expect.objectContaining({ productName: 'ANULADO · Agua' })] })
+    expect(await countKdsOrders(venueId, undefined, undefined, true, true)).toBe(total)
+    expect((await enElTablero(c.idDe(agua))).comanda).toBeUndefined()
+    expect((await enElTablero(c.idDe(agua), false)).comanda).toBeUndefined()
+  })
+
+  it('si lo demás ya estaba listo y se cancela lo último, también avisa; si queda algo pendiente o la cocina ya había terminado, no', async () => {
+    const c = await cuenta([
+      [taco, 'Taco'],
+      [agua, 'Agua'],
+      [limonada, 'Limonada'],
+    ])
+    const k = await comandaV1(c.id, [
+      { orderItemId: c.idDe(taco), productName: 'Taco', preparation: { ...cuenta0, READY: 1 } },
+      { orderItemId: c.idDe(agua), productName: 'Agua', preparation: { ...cuenta0, PREPARING: 1 } },
+      { orderItemId: c.idDe(limonada), productName: 'Limonada', preparation: { ...cuenta0, PENDING: 1 } },
+    ])
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    expect((await cabeceraDe(k.id)).cancelNoticeAt).toBeNull()
+    await anularEnLaTpv(c.id, c.idDe(limonada))
+    expect(await cabeceraDe(k.id)).toMatchObject({ status: 'READY', cancelNoticeAt: expect.any(Date) })
+
+    const otra = await conUnicoPendiente({ ...cuenta0, READY: 1 })
+    await prisma.kdsOrder.update({ where: { id: otra.k.id }, data: { status: 'READY', kitchenDoneAt: new Date() } })
+    await anularEnLaTpv(otra.c.id, otra.c.idDe(agua))
+    expect((await cabeceraDe(otra.k.id)).cancelNoticeAt).toBeNull()
+  })
+
+  it('cancelar la cuenta completa también avisa, y «Enterado» la quita aunque la cuenta ya esté cancelada', async () => {
+    const { c, k } = await conUnicoPendiente()
+    await prisma.$transaction(tx => retirarComandasDeVentaAnulada(tx, venueId, c.id, { staffId, reason: 'Cuenta cancelada' }))
+    await prisma.order.update({ where: { id: c.id }, data: { status: 'CANCELLED' } })
+    expect(await conAvisos(k.id)).toMatchObject({ cancelNotice: true, status: 'COMPLETED' })
+
+    const vistas = await vistasDe(k.id)
+    expect(await finishPreparationTicket(venueId, k.id, staffId, vistas)).toMatchObject({ terminada: true, pendientesDeLiberar: [] })
+
+    expect(await conAvisos(k.id)).toBeUndefined()
+    const bitacora = await prisma.activityLog.findMany({ where: { venueId, action: 'KITCHEN_CANCEL_ACK', entityId: k.id } })
+    expect(bitacora).toHaveLength(1)
+    expect(bitacora[0].staffId).toBe(staffId)
+    // Otra pantalla lo toca a la vez, o se perdió la respuesta: contesta igual y no escribe otra vez.
+    expect(await finishPreparationTicket(venueId, k.id, staffId, vistas)).toMatchObject({ terminada: true })
+    expect(await prisma.activityLog.count({ where: { venueId, action: 'KITCHEN_CANCEL_ACK', entityId: k.id } })).toBe(1)
+  })
+
+  it('un renglón ya cancelado con el avance ilegible no impide terminar lo demás', async () => {
+    const c = await cuenta([
+      [taco, 'Taco'],
+      [agua, 'Agua'],
+    ])
+    const k = await comandaV1(c.id, [
+      { orderItemId: c.idDe(taco), productName: 'Taco', preparation: { ...cuenta0, PENDING: 1 } },
+      { orderItemId: c.idDe(agua), productName: 'Agua', preparation: { ...cuenta0, PENDING: 1 } },
+    ])
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    await prisma.kdsOrderItem.updateMany({ where: { kdsOrderId: k.id, removedAt: { not: null } }, data: { preparation: { roto: true } } })
+    expect(await finishPreparationTicket(venueId, k.id, staffId, await vistasDe(k.id))).toMatchObject({ terminada: true })
+  })
+
+  it('«Cancelar preparación» de lo único pendiente, desde la caja, también avisa', async () => {
+    const { c, k } = await conUnicoPendiente()
+    const [fila] = await vistasDe(k.id)
+    const cancelar = {
+      action: 'CANCEL',
+      reason: 'Se equivocó',
+      items: [{ id: fila.id, expectedRevision: fila.preparationRevision, quantity: 1 }],
+    }
+    await applyKitchenPreparation(venueId, c.id, cancelar, staffId)
+    expect(await conAvisos(k.id)).toMatchObject({ cancelNotice: true, status: 'COMPLETED' })
+  })
+
+  it('un «Terminar comanda» que iba en camino cuando se canceló no quita el aviso: nadie lo vio', async () => {
+    const { c, k } = await conUnicoPendiente()
+    const antes = await vistasDe(k.id)
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    await expect(finishPreparationTicket(venueId, k.id, staffId, antes)).rejects.toMatchObject({ code: 'KDS_FINISH_STALE' })
+    expect(await conAvisos(k.id)).toMatchObject({ cancelNotice: true })
+  })
+
+  it('«Deshacer» le devuelve trabajo a la cocina: vuelve a ser una comanda normal', async () => {
+    const c = await cuenta([
+      [taco, 'Taco'],
+      [agua, 'Agua'],
+    ])
+    const k = await comandaV1(c.id, [
+      { orderItemId: c.idDe(taco), productName: 'Taco', preparation: { ...cuenta0, READY: 1 } },
+      { orderItemId: c.idDe(agua), productName: 'Agua', preparation: { ...cuenta0, PENDING: 1 } },
+    ])
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    const { kitchenDoneAt } = await cabeceraDe(k.id)
+    await recallPreparationTicket(venueId, k.id, staffId, kitchenDoneAt!.toISOString())
+    expect(await cabeceraDe(k.id)).toMatchObject({ status: 'PREPARING', cancelNoticeAt: null })
+  })
+
+  it('a las 12 h ya no se enseña, y una copia del WiFi de otra comanda terminada se sigue declarando cerrada', async () => {
+    const { c, k } = await conUnicoPendiente()
+    await anularEnLaTpv(c.id, c.idDe(agua))
+    await prisma.kdsOrder.update({ where: { id: k.id }, data: { cancelNoticeAt: new Date(Date.now() - 12 * 60 * 60 * 1000 - 1000) } })
+    expect(await conAvisos(k.id)).toBeUndefined()
+
+    const terminada = await conUnicoPendiente({ ...cuenta0, READY: 1 })
+    await prisma.kdsOrder.update({ where: { id: terminada.k.id }, data: { status: 'READY', kitchenDoneAt: new Date() } })
+    const folio = terminada.k.sourceKey!
+    expect(await listFoliosCerrados(venueId, cocina, [folio])).toEqual([folio])
   })
 })
 

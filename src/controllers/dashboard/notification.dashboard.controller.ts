@@ -8,7 +8,7 @@ import { resolveRequestVenueId } from '../../middlewares/checkPermission.middlew
 import asyncHandler from '../../utils/asyncHandler'
 import { AuthContext } from '../../security'
 import { isAnnouncementEmailOn, setAnnouncementEmailOn } from '../../services/announcements/announcementEmailPreference.service'
-import { MENSAJE_TIPO_RESERVADO, TIPO_AVISOS_SIN_COBRO } from '../../services/notifications/avisosSinCobro'
+import { MENSAJE_TIPO_RESERVADO, TIPOS_RESERVADOS } from '../../services/notifications/avisosSinCobro'
 
 // Extend Request type to include authContext
 interface AuthenticatedRequest extends Request {
@@ -27,14 +27,14 @@ function formatApiResponse(data: any, message?: string) {
 // ===== VALIDATION SCHEMAS =====
 
 /**
- * Tipo de un aviso que manda una persona. El reservado para la preferencia de los avisos sin cobro del plan
- * (`avisosSinCobro.ts`) se rechaza con un 400 en español (`asegurarTipoEnviable`, tras el `parse`): un `ZodError` lanzado
- * aquí saldría como 500, porque estos controladores validan con `.parse` y no con el middleware.
+ * Tipo de un aviso que manda una persona. Los reservados (`TIPOS_RESERVADOS`, en `avisosSinCobro.ts`) se rechazan con un 400
+ * en español (`asegurarTipoEnviable`, tras el `parse`): un `ZodError` lanzado aquí saldría como 500, porque estos controladores
+ * validan con `.parse` y no con el middleware.
  */
 const tipoDeAvisoEnviable = z.nativeEnum(NotificationType)
 
 function asegurarTipoEnviable(type: NotificationType): void {
-  if (type === TIPO_AVISOS_SIN_COBRO) throw new BadRequestError(MENSAJE_TIPO_RESERVADO)
+  if (TIPOS_RESERVADOS.includes(type)) throw new BadRequestError(MENSAJE_TIPO_RESERVADO)
 }
 
 const createNotificationSchema = z.object({

@@ -6,6 +6,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import { logAction } from './activity-log.service'
 import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
+import { saleDateWithin } from '../playtelecom/saleDate'
 
 // ============================================================
 // Sale Verification Dashboard Service
@@ -132,17 +133,8 @@ export async function listSaleVerificationsWithDetails(
     status: 'COMPLETED', // Only completed payments
   }
 
-  // Handle date range on payment createdAt
-  if (params.fromDate && params.toDate) {
-    paymentWhere.createdAt = {
-      gte: params.fromDate,
-      lte: params.toDate,
-    }
-  } else if (params.fromDate) {
-    paymentWhere.createdAt = { gte: params.fromDate }
-  } else if (params.toDate) {
-    paymentWhere.createdAt = { lte: params.toDate }
-  }
+  // En AND: el OR de abajo es de la búsqueda.
+  paymentWhere.AND = saleDateWithin(params.fromDate, params.toDate)
 
   // Filter by verification status if provided
   if (params.status) {
@@ -290,14 +282,7 @@ export async function getSaleVerificationsSummary(venueId: string, fromDate?: Da
       venueId,
     },
     status: 'COMPLETED',
-  }
-
-  if (fromDate && toDate) {
-    paymentWhere.createdAt = { gte: fromDate, lte: toDate }
-  } else if (fromDate) {
-    paymentWhere.createdAt = { gte: fromDate }
-  } else if (toDate) {
-    paymentWhere.createdAt = { lte: toDate }
+    AND: saleDateWithin(fromDate, toDate),
   }
 
   // Get all completed payments with their sale verifications

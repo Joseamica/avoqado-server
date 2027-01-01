@@ -34,12 +34,14 @@ export const getUnsubscribePage = asyncHandler(async (req: Request, res: Respons
   }
 
   const action = escapeHtml(req.originalUrl) // same URL incl. ?token=… → POST here
-  // ANNOUNCEMENTS es por persona, no por negocio: sin sufijo del negocio.
-  const venueSuffix = ctx.venueName && data.category !== 'ANNOUNCEMENTS' ? ` de <span class="email">${escapeHtml(ctx.venueName)}</span>` : ''
+  // ANNOUNCEMENTS y SALES son por persona, no por negocio: sin sufijo del negocio.
+  const porPersona = data.category === 'ANNOUNCEMENTS' || data.category === 'SALES'
+  const venueSuffix = ctx.venueName && !porPersona ? ` de <span class="email">${escapeHtml(ctx.venueName)}</span>` : ''
+  const loQueQueda = data.category === 'SALES' ? 'Tus ventas siguen en el panel.' : 'Seguirás viendo estas alertas dentro del panel.'
   const body = `
     <h1>¿Dejar de recibir ${escapeHtml(ctx.categoryLabel)}?</h1>
     <p>Dejarás de recibir correos de <span class="email">${escapeHtml(ctx.categoryLabel)}</span>${venueSuffix} en
-       <span class="email">${escapeHtml(ctx.staffEmail)}</span>. Seguirás viendo estas alertas dentro del panel.</p>
+       <span class="email">${escapeHtml(ctx.staffEmail)}</span>. ${loQueQueda}</p>
     <form method="POST" action="${action}">
       <button type="submit">Dejar de recibir estos correos</button>
     </form>`
