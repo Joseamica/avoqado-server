@@ -137,6 +137,7 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
 
     const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId, {
       sinContacto: !(await veElContacto(req)),
+      puedeCambiarGrupo: await tienePermisoEnVenue(req, 'customer-groups:update'),
     })
     const { consentWarning, ...rest } = customer as typeof customer & {
       consentWarning?: { code: string; reason: string }

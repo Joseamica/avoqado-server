@@ -896,15 +896,11 @@ describe('Customer Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue(null)
 
       await expect(
-        updateCustomer('venue-123', 'customer-123', {
-          customerGroupId: 'invalid-group',
-        }),
+        updateCustomer('venue-123', 'customer-123', { customerGroupId: 'invalid-group' }, undefined, { puedeCambiarGrupo: true }),
       ).rejects.toThrow(NotFoundError)
 
       await expect(
-        updateCustomer('venue-123', 'customer-123', {
-          customerGroupId: 'invalid-group',
-        }),
+        updateCustomer('venue-123', 'customer-123', { customerGroupId: 'invalid-group' }, undefined, { puedeCambiarGrupo: true }),
       ).rejects.toThrow('El grupo de clientes no existe en este negocio')
     })
 
@@ -916,9 +912,7 @@ describe('Customer Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue({ id: 'group-new', name: 'Premium' } as any)
       prismaMock.customer.update.mockResolvedValue(updatedCustomer as any)
 
-      await updateCustomer('venue-123', 'customer-123', {
-        customerGroupId: 'group-new',
-      })
+      await updateCustomer('venue-123', 'customer-123', { customerGroupId: 'group-new' }, undefined, { puedeCambiarGrupo: true })
 
       expect(prismaMock.customerGroup.findFirst).toHaveBeenCalledWith({
         where: { id: 'group-new', venueId: 'venue-123' },

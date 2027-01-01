@@ -15,7 +15,7 @@ import { zonaValida } from '@/utils/datetime'
 import { venueMonthKey } from '@/utils/venueDateKeys'
 import { getVenueTimezone } from './commission/commission-utils'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
@@ -143,7 +143,7 @@ interface UpdateCustomerRequest {
   lastName?: string
   birthDate?: Date
   gender?: string
-  customerGroupId?: string
+  customerGroupId?: string | null
   notes?: string
   tags?: string[]
   marketingConsent?: boolean
@@ -699,8 +699,11 @@ export async function updateCustomer(
   customerId: string,
   recibido: UpdateCustomerRequest,
   performedBy?: string,
-  /** `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos. */
-  opciones: { sinContacto?: boolean } = {},
+  /**
+   * `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos.
+   * `puedeCambiarGrupo` (hz:2eb4740a:D14): tiene `customer-groups:update`. Quien llama sin decirlo, no puede.
+   */
+  opciones: { sinContacto?: boolean; puedeCambiarGrupo?: boolean } = {},
 ) {
   // Check if customer exists and belongs to this venue
   const existingCustomer = await prisma.customer.findFirst({
@@ -708,6 +711,7 @@ export async function updateCustomer(
       id: customerId,
       venueId, // ✅ CRITICAL: Multi-tenant filter
     },
+    include: { customerGroup: { select: { name: true } } },
   })
 
   if (!existingCustomer) {
@@ -730,6 +734,15 @@ export async function updateCustomer(
   const normalizedEmail = data.email?.toLowerCase() || undefined
   const existingNormalizedEmail = existingCustomer.email?.toLowerCase()
   await exigirContactoLibre(venueId, existingCustomer, data)
+
+  // hz:2eb4740a:D14: un grupo da rebaja. El panel reenvía el campo en cada guardado: sólo cuenta si es OTRO. Si es el mismo ni se escribe,
+  // para no deshacer lo que un gerente cambió después de la lectura de arriba.
+  const grupo = data.customerGroupId || null
+  const cambiaDeGrupo = data.customerGroupId !== undefined && grupo !== existingCustomer.customerGroupId
+  if (cambiaDeGrupo && !opciones.puedeCambiarGrupo) {
+    const que = grupo ? 'poner a un cliente en un grupo' : 'sacar a un cliente de su grupo'
+    throw new ForbiddenError(`No tienes permiso para ${que}. Pídeselo a un gerente.`, 'PERMISSION_DENIED')
+  }
 
   // Validate customerGroupId if provided
   if (data.customerGroupId) {
@@ -804,7 +817,7 @@ export async function updateCustomer(
           lastName: data.lastName,
           birthDate: data.birthDate,
           gender: data.gender,
-          customerGroupId: data.customerGroupId,
+          customerGroupId: cambiaDeGrupo ? grupo : undefined,
           notes: data.notes,
           tags: data.tags,
           // 🔴 marketingConsent ya NO se escribe aquí (Task 5) — sólo consent.service lo escribe,
@@ -834,7 +847,14 @@ export async function updateCustomer(
     action: 'CUSTOMER_UPDATED',
     entity: 'Customer',
     entityId: customerId,
-    data: { email: updatedCustomer.email, phone: updatedCustomer.phone, fields: Object.keys(data) },
+    data: {
+      email: updatedCustomer.email,
+      phone: updatedCustomer.phone,
+      fields: Object.keys(data),
+      ...(cambiaDeGrupo && {
+        customerGroup: { antes: existingCustomer.customerGroup?.name ?? null, despues: updatedCustomer.customerGroup?.name ?? null },
+      }),
+    },
   })
 
   return consentWarning ? { ...updatedCustomer, consentWarning } : updatedCustomer
