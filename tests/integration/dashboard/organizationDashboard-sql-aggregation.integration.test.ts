@@ -650,6 +650,39 @@ describe('getStaffAttendance — efectivo por checada agregado en Postgres', () 
     expect(c.breakMinutes).toBe(450)
   })
 
+  it('cada checada dice si se marcó lejos de la tienda, también la de un día pasado (hz:56d62e6e:D4)', async () => {
+    // 24 de marzo: ninguna otra prueba de este archivo lo mira. Norte está en 20.5888, -100.3899; un grado de latitud ≈ 111 km.
+    const a = (hora: string, lat: number | null) => ({
+      staffId: ana,
+      venueId: v1,
+      clockInTime: new Date(`2025-03-24T${hora}:00.000Z`),
+      clockOutTime: new Date(`2025-03-24T${hora}:30.000Z`),
+      status: 'CLOCKED_OUT' as const,
+      clockInLatitude: lat,
+      clockInLongitude: lat === null ? null : -100.3899,
+    })
+    const leer = async () => {
+      const { staff } = await svc.getStaffAttendance(orgId, '2025-03-24')
+      return (staff as Array<any>).find(r => r.id === ana)!.allTimeEntries.map((e: any) => e.fueraDeRango)
+    }
+    await prisma.timeEntry.createMany({
+      data: [a('15:00', 20.5888), a('16:00', 20.5978 /* 1 km */), a('17:00', null), a('18:00', 19.4326)],
+    })
+    // La más reciente primero. Sin ubicación no se puede saber: eso ya lo dice «Sin GPS».
+    expect(await leer()).toEqual([true, false, true, false])
+
+    // El radio es el de la sucursal; si no tiene, el de la organización; si tampoco, 500 m.
+    await prisma.organizationAttendanceConfig.create({ data: { organizationId: orgId, geofenceRadiusMeters: 2000 } })
+    try {
+      expect(await leer()).toEqual([true, false, false, false])
+      await prisma.venueSettings.create({ data: { venueId: v1, geofenceRadiusMeters: 800 } })
+      expect(await leer()).toEqual([true, false, true, false])
+    } finally {
+      await prisma.venueSettings.deleteMany({ where: { venueId: v1 } })
+      await prisma.organizationAttendanceConfig.deleteMany({ where: { organizationId: orgId } })
+    }
+  })
+
   it('D6: «Descanso» suma lo marcado con el botón, y un rango de dos días no cuenta la noche en su casa (hz:47a60776:D6)', async () => {
     const deBeto = async (desde: string, hasta: string) => {
       const { staff } = await svc.getStaffAttendance(orgId, undefined, undefined, undefined, desde, hasta)

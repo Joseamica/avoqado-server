@@ -191,6 +191,7 @@ const NUNCA_EN_DIRECTORIO = [
   'cfdi_status',
   'order_invoice_status', // 28-oct: lee la factura de una venta (RFC del receptor, UUID)
   'list_invoices', // hz:eebc2dd4:D1: lee las facturas con su venta (RFC del receptor, UUID)
+  'month_sales_for_accountant', // hz:eebc2dd4:D1: las ventas del mes con el RFC del negocio
   'close_service_pay_period',
   'confirm_order_price_contract',
   'diot',

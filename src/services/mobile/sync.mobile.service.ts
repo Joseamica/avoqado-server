@@ -235,7 +235,9 @@ export class ReservaPerdida extends Error {
  * servicio: se retoma tras un reinicio y revisa la mesa dentro de su recibo. El manual tiene su propia llave; sin lista, como siempre.
  */
 const llevaReciboPorToque = (intent: SyncIntentInput): boolean =>
-  intent.type === 'APPLY_DISCOUNT' && intent.payload?.manual === undefined && Array.isArray(intent.payload?.baseItemIds)
+  // hz:552def0b:D1: la cortesía de toda la cuenta, siempre.
+  intent.type === 'COMP_ORDER' ||
+  (intent.type === 'APPLY_DISCOUNT' && intent.payload?.manual === undefined && Array.isArray(intent.payload?.baseItemIds))
 
 function marcaInicial(intent: SyncIntentInput): MarcaDeReserva | null {
   // hz:cf2c4372:D4: separar la cuenta sólo se retoma con su llave (la cuenta nueva que nombró el aparato); sin ella, como siempre.
@@ -3232,15 +3234,24 @@ async function applyOrderMutation(
       // app vieja y la TPV no los mandan y regalan todo.
       const base = baseDeLaCola(p.baseItemIds)
       if (base === 'INVALIDO') return invalid(intent, 'COMP_ORDER: baseItemIds inválido')
-      const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
-      try {
-        await compWholeOrder({ venueId, orderId, reason, staffId, ...(base ? { soloRenglones: base } : {}) })
-      } catch (error) {
-        // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
-        // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
-        // Una cuenta sin productos sigue REJECTED; en línea sigue el 400 con su texto.
-        if ((error as { code?: unknown })?.code !== CUENTA_YA_DE_CORTESIA) throw error
-      }
+      // 🔴 hz:552def0b:D1 · un registro por toque: el MISMO recibo que el POST de la terminal. Si entró y se perdió la respuesta, no se da
+      // otra vez lo que un GERENTE quitó.
+      const { CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
+      const { cortesiaDeCuentaConRecibo } = await import('./descuentoConRecibo.mobile.service')
+      const reply = await cortesiaDeCuentaConRecibo({
+        venueId,
+        orderId,
+        reason,
+        staffId,
+        operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
+        ...(base ? { soloRenglones: base } : {}),
+        cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
+      })
+      // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (una app sin llave, o la dio otra caja). Lo que pedía el intent ya es cierto y no
+      // se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3). Una cuenta sin productos sigue
+      // REJECTED; en línea sigue el 400 con su texto.
+      const noAplicado = ackDelReciboNoAplicado(intent, reply)
+      if (noAplicado && noAplicado.errorCode !== CUENTA_YA_DE_CORTESIA) return noAplicado
       break
     }
     case 'UPDATE_DETAILS': {
@@ -3739,10 +3750,10 @@ async function ackDeUnion(venueId: string, intent: SyncIntentInput, orderId: str
  * hz:b7db38c8:D1 (Codex r3 #4): la unión entró por su POST, se perdió la respuesta y la cola la reenvía con otra persona en sesión o
  * sin el permiso de hoy. Rechazarla decía «1 operación necesita revisión» de algo que sí pasó. Si el recibo de ESE toque, del mismo
  * aparato, dice APLICADA, se contesta con él: no une nada. Sin recibo aplicado, null: el rechazo de siempre.
- * hz:a3cf9914:D23: igual con un descuento del catálogo que ya entró: no se aplica otra vez.
+ * hz:a3cf9914:D23 y hz:552def0b:D1: igual con un descuento del catálogo o una cortesía de cuenta que ya entró: no se aplica otra vez.
  */
 async function ackDelToqueYaHecho(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
-  if (intent.type !== 'MERGE_ORDERS' && intent.type !== 'APPLY_DISCOUNT') return null
+  if (intent.type !== 'MERGE_ORDERS' && intent.type !== 'APPLY_DISCOUNT' && intent.type !== 'COMP_ORDER') return null
   const { envelopeSchema, HTTP_PREFIX } = await import('./http-operation.mobile.service')
   const recibo = await prisma.posSyncIntent.findUnique({
     where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + llaveDelIntent(intent.id) } },
@@ -3753,7 +3764,10 @@ async function ackDelToqueYaHecho(venueId: string, deviceId: string, intent: Syn
   if (!sobre.success || sobre.data.outcome !== 'APPLIED') return null
   if (intent.type === 'MERGE_ORDERS' && sobre.data.action === 'mergeOrders')
     return ackDeUnion(venueId, intent, sobre.data.request.refs.orderId, sobre.data.request.refs.sourceOrderId)
-  if (intent.type === 'APPLY_DISCOUNT' && sobre.data.action === 'applyOrderDiscount') {
+  if (
+    (intent.type === 'APPLY_DISCOUNT' && sobre.data.action === 'applyOrderDiscount') ||
+    (intent.type === 'COMP_ORDER' && sobre.data.action === 'compWholeOrder')
+  ) {
     const { orderId } = sobre.data.request.refs
     const cuenta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
     return { id: intent.id, status: 'ACKED', result: { orderId, version: cuenta?.version ?? undefined } }

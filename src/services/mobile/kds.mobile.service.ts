@@ -101,6 +101,8 @@ export interface KdsOrderResponse {
   tableNumber?: string | null
   /** hz:15ec4b14:D25: la nota de la cuenta («alérgico a la nuez»), leída de la cuenta viva. `null` = sin nota. */
   specialRequests?: string | null
+  /** hz:0555ee15:D28: ya no hay nada que preparar porque la caja lo canceló; se queda tachada hasta «Enterado». Sólo si lo hay. */
+  cancelNotice?: true
   items: Array<{
     id: string
     productName: string
@@ -205,16 +207,30 @@ async function filtroDelTableroActivo(
   statuses: KdsOrderStatus[],
   stationId: string | undefined,
   pantallaNueva: boolean,
+  /** La pantalla sabe quitar con «Enterado» la que se quedó sin nada porque la caja lo canceló (`cancelNoticeVersion>=1`, hz:0555ee15:D28). */
+  conAvisos = false,
 ): Promise<Prisma.KdsOrderWhereInput> {
   const base = await filtroDelTablero(venueId, statuses, stationId)
   if (!pantallaNueva) return base
   const previas = Array.isArray(base.AND) ? base.AND : base.AND ? [base.AND] : []
-  return { ...base, AND: [...previas, { archivedAt: null }, { NOT: { preparationVersion: 1, status: KdsStatus.READY } }] }
+  const sinTerminadas: Prisma.KdsOrderWhereInput = { NOT: { preparationVersion: 1, status: KdsStatus.READY } }
+  if (!conAvisos || !base.status) return { ...base, AND: [...previas, { archivedAt: null }, sinTerminadas] }
+  const { status, ...resto } = base
+  const desde = new Date(Date.now() - KITCHEN_STALENESS_MS)
+  return { ...resto, AND: [...previas, { archivedAt: null }, { OR: [{ status, ...sinTerminadas }, { cancelNoticeAt: { gte: desde } }] }] }
 }
 
 /** Cuántas comandas coinciden en total: lo que el tope deja fuera no se pierde en silencio. */
-export async function countKdsOrders(venueId: string, statusFilter?: string, stationId?: string, pantallaNueva = false): Promise<number> {
-  return prisma.kdsOrder.count({ where: await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, pantallaNueva) })
+export async function countKdsOrders(
+  venueId: string,
+  statusFilter?: string,
+  stationId?: string,
+  pantallaNueva = false,
+  conAvisos = false,
+): Promise<number> {
+  return prisma.kdsOrder.count({
+    where: await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, pantallaNueva, conAvisos),
+  })
 }
 
 export interface KdsBoardPageOptions {
@@ -230,6 +246,7 @@ export async function listKdsOrders(
   page?: KdsBoardPageOptions,
   /** La pantalla pide `kitchenDoneVersion>=1`: no recibe lo que la cocina terminó ni lo archivado (ver `filtroDelTableroActivo`). */
   pantallaNueva = false,
+  conAvisos = false,
 ): Promise<KdsOrderResponse[]> {
   const offset = page?.offset ?? 0
   const limit = page?.limit ?? KDS_LIST_MAX
@@ -239,7 +256,7 @@ export async function listKdsOrders(
   ) {
     throw new BadRequestError('La página de cocina debe tener entre 1 y 100 comandas y un desplazamiento válido')
   }
-  const base = await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, pantallaNueva)
+  const base = await filtroDelTableroActivo(venueId, statusesDelFiltro(statusFilter), stationId, pantallaNueva, conAvisos)
   let orders: Array<KdsOrder & { items: KdsOrderItem[] }>
   if (page?.urgencyVersion === 1) {
     const priority: Prisma.KdsOrderWhereInput = {
@@ -302,7 +319,10 @@ export async function listKdsOrders(
   const ventas = await ventasDeComandas(prisma, venueId, orders)
 
   const estaciones = await estacionesPorProducto(venueId, orders)
-  return orders.map(o => conEstaciones(formatKdsOrderConVenta(o, o.orderId ? ventas.get(o.orderId) : undefined), estaciones))
+  return orders.map(o => {
+    const comanda = conEstaciones(formatKdsOrderConVenta(o, o.orderId ? ventas.get(o.orderId) : undefined), estaciones)
+    return conAvisos && o.cancelNoticeAt ? { ...comanda, cancelNotice: true as const } : comanda
+  })
 }
 
 /**

@@ -11,6 +11,8 @@ import { maybeSendVenueReplyEmail } from './venueChatEmail.service'
 import { sendServiceMessage, WhatsappCloudApiError } from './whatsapp.service'
 import { tryRouteSupport } from './support/router.service'
 import { recordSupportDeliveryFailure } from './support/delivery.service'
+import { isRelayOperatorPhone } from './support/registeredPhone.service'
+import { avisoParaElCliente, NON_TEXT_TYPES } from './whatsappAvisoAlCliente.service'
 import { supportPhoneNumberId } from '@/config/supportWhatsapp'
 
 // Meta Cloud API inbound message shape (only fields we read; rest preserved as rawBody).
@@ -57,7 +59,6 @@ const REPLY_NON_TEXT =
 
 const ACTIVAR_REGEX = /^ACTIVAR\s+([A-Z0-9]{12})\s*$/i
 const DESACTIVAR_REGEX = /^DESACTIVAR\b/i
-const NON_TEXT_TYPES = new Set(['image', 'audio', 'video', 'sticker', 'document', 'location'])
 
 // Process an entire Meta webhook delivery. Returns once all entries are processed.
 // Throws if any individual message throws — caller should return 5xx so Meta retries.
@@ -294,6 +295,10 @@ async function processInboundMessage(msg: CloudApiInboundMessage, receiverId: st
 }
 
 async function routeAndReply(msg: CloudApiInboundMessage, fromPhone: string, eventId: string): Promise<void> {
+  // The central number also sends reminders, receipts and codes to END CUSTOMERS, and they write back. The replies below are wording
+  // for the business: they only go to a phone linked to the venue chat (hz:b59097b3:D1).
+  const isVenue = await isRelayOperatorPhone(fromPhone, prisma)
+
   if (msg.type === 'text' && msg.text?.body) {
     const body = msg.text.body
 
@@ -312,7 +317,7 @@ async function routeAndReply(msg: CloudApiInboundMessage, fromPhone: string, eve
     }
 
     // DESACTIVAR — redirect to dashboard (no destructive action via WhatsApp).
-    if (DESACTIVAR_REGEX.test(body)) {
+    if (isVenue && DESACTIVAR_REGEX.test(body)) {
       await idempotentReply(eventId, fromPhone, REPLY_DEACTIVATE_REDIRECT)
       await prisma.whatsappInboundEvent.update({
         where: { id: eventId },
@@ -323,7 +328,12 @@ async function routeAndReply(msg: CloudApiInboundMessage, fromPhone: string, eve
 
     // Quote-reply (context.id present): venue replied by quoting a relay template.
     if (msg.context?.id) {
-      await routeQuoteReply(msg, fromPhone, eventId)
+      await routeQuoteReply(msg, fromPhone, eventId, isVenue)
+      return
+    }
+
+    if (!isVenue) {
+      await replyToCustomer(fromPhone, eventId)
       return
     }
 
@@ -338,6 +348,10 @@ async function routeAndReply(msg: CloudApiInboundMessage, fromPhone: string, eve
 
   // Non-text media types — politely reject (v1 is text-only).
   if (NON_TEXT_TYPES.has(msg.type)) {
+    if (!isVenue) {
+      await replyToCustomer(fromPhone, eventId)
+      return
+    }
     await idempotentReply(eventId, fromPhone, REPLY_NON_TEXT)
     await prisma.whatsappInboundEvent.update({
       where: { id: eventId },
@@ -354,12 +368,26 @@ async function routeAndReply(msg: CloudApiInboundMessage, fromPhone: string, eve
   })
 }
 
-async function routeQuoteReply(msg: CloudApiInboundMessage, fromPhone: string, eventId: string): Promise<void> {
+// A customer, not a venue: say nobody reads this number and where to ask. Routed as IGNORED (it reaches no venue); `replySentAt` tells
+// whether they were answered.
+async function replyToCustomer(fromPhone: string, eventId: string): Promise<void> {
+  const aviso = await avisoParaElCliente(eventId, fromPhone)
+  if (aviso) await idempotentReply(eventId, fromPhone, aviso)
+  await prisma.whatsappInboundEvent.update({ where: { id: eventId }, data: { routedAs: 'IGNORED' } })
+}
+
+async function routeQuoteReply(msg: CloudApiInboundMessage, fromPhone: string, eventId: string, isVenue: boolean): Promise<void> {
   const contextId = msg.context!.id
   const original = await prisma.venueChatMessage.findUnique({
     where: { whatsappMessageId: contextId },
     include: { session: { include: { venue: true } } },
   })
+
+  // Quoting something that never was a relay message: a customer answering their reminder or receipt.
+  if (!original && !isVenue) {
+    await replyToCustomer(fromPhone, eventId)
+    return
+  }
 
   const sessionOk =
     original && original.session.venue.whatsappContactMode === 'RELAY' && original.session.venue.whatsappOptInPhone === fromPhone

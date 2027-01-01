@@ -14,12 +14,15 @@ const emisor: GlobalEmisor = {
   invoiceCashSales: false,
   includeOffTerminalSalesInGlobal: false, // ajuste del founder (7-oct): apagado de fábrica
   globalDelNegocio: false, // hz:9d7aece9:D3: apagado de fábrica
+  globalPorFormaDePago: false, // hz:eebc2dd4:D2: apagado de fábrica
 }
 const params = { emisorId: 'e1', now: new Date('2026-06-03T17:00:00Z'), sandbox: true }
 function deps(over: Partial<IssueGlobalDeps> = {}): Partial<IssueGlobalDeps> {
   return {
     loadEmisor: jest.fn().mockResolvedValue(emisor),
     findExistingGlobal: jest.fn().mockResolvedValue(null),
+    // hz:eebc2dd4:D2: el periodo no salió por forma de pago.
+    globalesPorForma: jest.fn().mockResolvedValue([]),
     loadGlobalCandidates: jest.fn().mockResolvedValue([]),
     resolveProvider: jest.fn(),
     // Ronda 1 de la T8: avisos, candidatos fuera de ventana y la cola, en dobles (sin base).
@@ -1212,6 +1215,15 @@ describe('C1 · leerGlobal v2 — la foto manda; los ajustes congelados se repro
     d.entrada.params.payment_form = '01'
     rehuella(d)
     expect(() => leerGlobal(d)).toThrow(/soporte/)
+  })
+  it('🔴 hz:eebc2dd4:D2 · una global de UNA forma de pago sólo se lee si todos sus tickets son de esa forma', () => {
+    const deCredito = { ...fila([orden('o1', { IVA_0: 20000 }, 20000)]), idempotencyKey: 'cfdi-global-e1-2026-10-04-f04' }
+    expect(leerGlobal(deCredito).version).toBe(2)
+    // Gana el crédito por monto (la forma del documento es 04), pero trae uno de débito: ésa va en su propia factura.
+    const mezcla = [orden('o1', { IVA_0: 20000 }, 20000), orden('o2', { IVA_0: 5000 }, 5000, { formaPago: '28' })]
+    expect(leerGlobal(fila(mezcla)).version).toBe(2) // la global única sí las junta, como hoy
+    expect(() => leerGlobal({ ...fila(mezcla), idempotencyKey: 'cfdi-global-e1-2026-10-04-f04' })).toThrow(/soporte/)
+    expect(() => leerGlobal({ ...deCredito, idempotencyKey: 'cfdi-global-e1-2026-10-04-f28' })).toThrow(/soporte/)
   })
   it('🔴 revisión de la T4 (M1): un concepto mezclado con una base que el SAT no acepta nunca llega al proveedor: el lector lo rechaza', () => {
     for (const base of ['abc', '-50.000000', '50.0000001']) {
@@ -2454,7 +2466,7 @@ describe('C1 · Tarea 10 — `excluidas` por configuración en el resultado y el
       $queryRaw: jest.fn().mockResolvedValue([]),
       $executeRaw: jest.fn().mockResolvedValue(0),
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org1' }) },
-      cfdi: { findUnique: jest.fn().mockResolvedValue(null) },
+      cfdi: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
       order: { findMany: jest.fn().mockResolvedValue([]) },
     }
     return jest.fn(async (fn: any) => fn(tx)) as any

@@ -8,7 +8,7 @@
  * Middleware: verifyAccess with requireWhiteLabel
  * - Validates JWT authentication
  * - Ensures WHITE_LABEL_DASHBOARD module is enabled
- * - Role-based access handled by verifyAccess middleware
+ * - Reading the whole chain takes a supervisor or above (`lecturaDeLaCadena`)
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
@@ -40,10 +40,13 @@ import { ipDelCliente } from '@/utils/clientIp'
 const router = Router({ mergeParams: true })
 
 // Unified middleware for white-label stores analysis routes.
-// 🔴 Sólo prueba sesión + membresía de la sucursal + módulo white-label: NO pide rol ni permiso. Una
-// escritura nunca va con esto solo (un cajero o un promotor de cualquier sucursal la haría): lleva
-// además su permiso canónico (`checkPermission`) o el piso de supervisor (`soloSupervisorOMas`).
+// 🔴 Sólo prueba sesión + membresía de la sucursal + módulo white-label: NO pide rol ni permiso. Nunca va
+// solo. Una escritura lleva además su permiso canónico (`checkPermission`) o el piso de supervisor
+// (`soloSupervisorOMas`); una lectura va con `lecturaDeLaCadena`.
 const whiteLabelAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true })]
+// Lo que estas rutas leen es de TODAS las sucursales: con `whiteLabelAccess` a secas, un mesero de una tienda veía ventas,
+// cierre y personal de las demás (hz:172a60d9:D1). La guardia es `storesAnalysis.lecturas.routes.test.ts`.
+const lecturaDeLaCadena = [...whiteLabelAccess, soloSupervisorOMas]
 
 /**
  * Helper to get organizationId from venueId
@@ -57,10 +60,11 @@ async function getOrgIdFromVenue(venueId: string): Promise<string | null> {
 }
 
 /**
- * Piso de supervisor para las escrituras que ningún permiso canónico le da a un MANAGER (las metas
- * por tienda: `commissions:create` es de ADMIN para arriba, y los supervisores de PlayTelecom las
- * ponen hoy). La regla es la de `requireOrgManager` (`supervisorDeLaOrganizacion.ts`), con la org
- * sacada de la sucursal de la petición. Deja rastro de la negativa en la bitácora.
+ * Piso de supervisor: para leer lo de toda la cadena (`lecturaDeLaCadena`) y para las escrituras que ningún
+ * permiso canónico le da a un MANAGER (las metas por tienda: `commissions:create` es de ADMIN para arriba, y
+ * los supervisores de PlayTelecom las ponen hoy). La regla es la de `requireOrgManager`
+ * (`supervisorDeLaOrganizacion.ts`), con la org sacada de la sucursal de la petición. Deja rastro de la
+ * negativa en la bitácora.
  */
 async function soloSupervisorOMas(req: Request, res: Response, next: NextFunction) {
   try {
@@ -98,7 +102,7 @@ async function getOrgExportContextFromVenue(venueId: string): Promise<{ organiza
  * Returns: Organization overview with aggregated metrics from all venues
  * Query: timeRange (7d|30d|90d|ytd|all), from, to
  */
-router.get('/overview', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/overview', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -130,7 +134,7 @@ router.get('/overview', whiteLabelAccess, async (req: Request, res: Response, ne
  * GET /dashboard/venues/:venueId/stores-analysis/venues
  * Returns: All venues in the organization with their metrics
  */
-router.get('/venues', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/venues', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -161,7 +165,7 @@ router.get('/venues', whiteLabelAccess, async (req: Request, res: Response, next
  * GET /dashboard/venues/:venueId/stores-analysis/stock-summary
  * Returns: Organization-wide stock summary
  */
-router.get('/stock-summary', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/stock-summary', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -189,7 +193,7 @@ router.get('/stock-summary', whiteLabelAccess, async (req: Request, res: Respons
  * GET /dashboard/venues/:venueId/stores-analysis/anomalies
  * Returns: Cross-store operational anomalies
  */
-router.get('/anomalies', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/anomalies', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -219,7 +223,7 @@ router.get('/anomalies', whiteLabelAccess, async (req: Request, res: Response, n
  * GET /dashboard/venues/:venueId/stores-analysis/charts/revenue-vs-target
  * Returns: Revenue vs target chart data for current week
  */
-router.get('/charts/revenue-vs-target', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/charts/revenue-vs-target', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -248,7 +252,7 @@ router.get('/charts/revenue-vs-target', whiteLabelAccess, async (req: Request, r
  * GET /dashboard/venues/:venueId/stores-analysis/charts/volume-vs-target
  * Returns: Volume vs target chart data for current week
  */
-router.get('/charts/volume-vs-target', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/charts/volume-vs-target', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -277,7 +281,7 @@ router.get('/charts/volume-vs-target', whiteLabelAccess, async (req: Request, re
  * GET /dashboard/venues/:venueId/stores-analysis/insights/top-promoter
  * Returns: Top promoter by sales count today
  */
-router.get('/insights/top-promoter', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/insights/top-promoter', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -305,7 +309,7 @@ router.get('/insights/top-promoter', whiteLabelAccess, async (req: Request, res:
  * GET /dashboard/venues/:venueId/stores-analysis/insights/worst-attendance
  * Returns: Store with worst attendance (lowest percentage of active staff)
  */
-router.get('/insights/worst-attendance', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/insights/worst-attendance', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -333,7 +337,7 @@ router.get('/insights/worst-attendance', whiteLabelAccess, async (req: Request, 
  * GET /dashboard/venues/:venueId/stores-analysis/staff/online
  * Returns: Online staff count and details (staff with active TimeEntry)
  */
-router.get('/staff/online', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/staff/online', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -362,7 +366,7 @@ router.get('/staff/online', whiteLabelAccess, async (req: Request, res: Response
  * Returns: Real-time activity feed (sales, check-ins, alerts)
  * Query: limit (default 50)
  */
-router.get('/activity-feed', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/activity-feed', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -408,7 +412,7 @@ router.get('/activity-feed', whiteLabelAccess, async (req: Request, res: Respons
  * GET /dashboard/venues/:venueId/stores-analysis/sales-export-rows
  * Returns a lean, cursor-paginated sales dataset for browser-generated reports.
  */
-router.get('/sales-export-rows', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/sales-export-rows', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || req.authContext?.venueId
     if (!venueId) {
@@ -464,7 +468,7 @@ router.get('/sales-export-rows', whiteLabelAccess, async (req: Request, res: Res
  * POST /dashboard/venues/:venueId/stores-analysis/sales-export-audit
  * Records the browser-generated report after a successful download.
  */
-router.post('/sales-export-audit', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/sales-export-audit', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || req.authContext?.venueId
     if (!venueId) {
@@ -539,7 +543,7 @@ router.post('/sales-export-audit', whiteLabelAccess, async (req: Request, res: R
  * Returns: Store performance ranking with sales metrics
  * Query: limit (default 10)
  */
-router.get('/store-performance', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/store-performance', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -579,7 +583,7 @@ router.get('/store-performance', whiteLabelAccess, async (req: Request, res: Res
  * Returns: Staff attendance with TimeEntry data
  * Query: date (ISO string), venueId (filter specific venue), status (ACTIVE|INACTIVE)
  */
-router.get('/staff-attendance', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/staff-attendance', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -710,7 +714,7 @@ router.post(
  * Returns: Closing report data for Excel-style view
  * Query: date (ISO string), filterVenueId (optional)
  */
-router.get('/closing-report', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/closing-report', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -744,7 +748,7 @@ router.get('/closing-report', whiteLabelAccess, async (req: Request, res: Respon
  * Returns: Excel file for closing report
  * Query: date (ISO string), filterVenueId (optional)
  */
-router.get('/closing-report/download', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/closing-report/download', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -776,7 +780,7 @@ router.get('/closing-report/download', whiteLabelAccess, async (req: Request, re
  * GET /dashboard/venues/:venueId/stores-analysis/zones
  * Returns: Organization zones with their venues
  */
-router.get('/zones', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/zones', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -807,7 +811,7 @@ router.get('/zones', whiteLabelAccess, async (req: Request, res: Response, next:
  *   - scope: 'venue' (default) | 'org' (only allowed for OWNER/SUPERADMIN)
  * Response includes `canViewAllOrgStaff` so frontend knows whether to show toggle
  */
-router.get('/team', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const userId = (req as any).authContext?.userId
@@ -1131,7 +1135,7 @@ router.patch(
  * GET /dashboard/venues/:venueId/stores-analysis/team/:staffId/activity
  * Returns activity log entries for a specific staff member
  */
-router.get('/team/:staffId/activity', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/team/:staffId/activity', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { staffId } = req.params
@@ -1176,7 +1180,7 @@ router.get('/team/:staffId/activity', whiteLabelAccess, async (req: Request, res
  * Returns: Sales summary for a specific store (KPIs, top sellers, category breakdown)
  * This endpoint provides the same data as /command-center/summary but under STORES_ANALYSIS access.
  */
-router.get('/store/:storeId/summary', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/store/:storeId/summary', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { storeId } = req.params
@@ -1222,7 +1226,7 @@ router.get('/store/:storeId/summary', whiteLabelAccess, async (req: Request, res
  * Query: days (default 7), startDate, endDate
  * This endpoint provides the same data as /command-center/stock-vs-sales but under STORES_ANALYSIS access.
  */
-router.get('/store/:storeId/sales-trend', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/store/:storeId/sales-trend', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { storeId } = req.params
@@ -1272,7 +1276,7 @@ router.get('/store/:storeId/sales-trend', whiteLabelAccess, async (req: Request,
  * Returns: Inventory summary for a specific store (categories with stock counts)
  * This endpoint provides the same data as /serialized-inventory/summary but under STORES_ANALYSIS access.
  */
-router.get('/store/:storeId/inventory-summary', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/store/:storeId/inventory-summary', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { storeId } = req.params
@@ -1396,7 +1400,7 @@ router.get('/store/:storeId/inventory-summary', whiteLabelAccess, async (req: Re
  * GET /dashboard/venues/:venueId/stores-analysis/store/:storeId/goals
  * Returns: Sales goals for a specific store
  */
-router.get('/store/:storeId/goals', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/store/:storeId/goals', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { storeId } = req.params
@@ -1805,7 +1809,7 @@ router.get('/org-tpv-defaults/stats', orgAttendanceAccess, async (req: Request, 
  * Returns: Staff × day matrix with present/late/absent status
  * Query: startDate (required), endDate (required), filterVenueId (optional)
  */
-router.get('/attendance-heatmap', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/attendance-heatmap', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1843,7 +1847,7 @@ router.get('/attendance-heatmap', whiteLabelAccess, async (req: Request, res: Re
  * Returns: Staff × day matrix with sales count and amount
  * Query: startDate (required), endDate (required), filterVenueId (optional)
  */
-router.get('/sales-heatmap', whiteLabelAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/sales-heatmap', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)

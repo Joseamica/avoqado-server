@@ -16,6 +16,7 @@ import {
 } from '../playtelecom/linkingNumber.rules'
 import { isLinkingNumberEnabledForOrg } from '../playtelecom/linkingNumber.flag'
 import { findDuplicatesForSales, isNumberDuplicate } from '../playtelecom/linkingNumber.duplicates'
+import { restartSaleDate } from '../playtelecom/saleDate'
 
 // ============================================================
 // Sale Verification Service
@@ -965,7 +966,8 @@ export async function createOrUpdateProofOfSale(
   verificationId: string | undefined,
   replaceIndex: number | undefined,
   photoLabel: 'Vinculacion' | 'Portabilidad' | undefined,
-  opts: { orgId: string; capture?: TerminalCapture; linkingNumber?: string; portedNumber?: string },
+  /** `arrivedAt`: cuándo llegó, si se aplica después (un envío retenido del celular). Sin ella, ahora. */
+  opts: { orgId: string; capture?: TerminalCapture; linkingNumber?: string; portedNumber?: string; arrivedAt?: Date },
 ): Promise<ProofOfSaleResult> {
   const { orgId, capture } = opts
   logger.info(`📸 [SALE VERIFICATION SERVICE] Creating/updating proof-of-sale for payment ${paymentId}`, {
@@ -1159,11 +1161,15 @@ export async function createOrUpdateProofOfSale(
         })
       }
 
+      const photoAudit = photoApplied ? photoChangeAudit(existing, placed, photoUrls.length, status, capture) : undefined
+      const changed = !!photoAudit || Object.values(n.outcomes).includes('APPLIED')
       const updated = await tx.saleVerification.update({
         where: { id: existing.id, paymentId, venueId: saleVenueId },
         data: {
           ...(photoApplied && { photos: placed.photos }),
           status,
+          ...(requiresBackOfficeReview &&
+            restartSaleDate(existing, { changed, capturedAt: capture?.capturedAt, arrivedAt: opts.arrivedAt })),
           // Clear the stale rejection verdict so the back-office sees a fresh
           // submission. Keep reviewedAt/reviewedById as the "reviewed" marker.
           // Sólo con una foto nueva: si sólo entró el número, la nota del back-office sigue (A11b punto 5).
@@ -1182,7 +1188,7 @@ export async function createOrUpdateProofOfSale(
         photoOutcome: photoApplied ? 'APPLIED' : 'SUPERSEDED_BY_NEWER',
         outcomes: n.outcomes,
         postCommitLogs: logs,
-        photoAudit: photoApplied ? photoChangeAudit(existing, placed, photoUrls.length, status, capture) : undefined,
+        photoAudit,
       }
     },
   )
@@ -1264,6 +1270,7 @@ export async function setNumberFromTerminal(p: {
         appliedCaptureSeqs: r.applied as Prisma.InputJsonValue,
         // Vuelve a revisión con la nota del back-office: sin foto nueva, lo que pidió corregir sigue en pie.
         ...(reopen && { status: 'PENDING' }),
+        ...restartSaleDate(sv, { changed: r.outcome === 'APPLIED', capturedAt: p.capture.capturedAt }),
       },
     })
     return { verification: updated, outcome: 'APPLIED', numberOutcome: r.outcome }

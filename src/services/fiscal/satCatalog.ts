@@ -101,27 +101,31 @@ export function isValidRegimen(code: string): boolean {
   return /^\d{3}$/.test(code)
 }
 
-/** Claves de c_FormaPago del SAT que sí dicen con qué se pagó. '99' (por definir) queda fuera a propósito. */
-export const FORMAS_DE_PAGO_SAT = new Set([
-  '01', // Efectivo
-  '02', // Cheque nominativo
-  '03', // Transferencia electrónica de fondos
-  '04', // Tarjeta de crédito
-  '05', // Monedero electrónico (vale en tarjeta)
-  '06', // Dinero electrónico
-  '08', // Vales de despensa (papel)
-  '12', // Dación en pago
-  '13', // Pago por subrogación
-  '14', // Pago por consignación
-  '15', // Condonación
-  '17', // Compensación
-  '23', // Novación
-  '24', // Confusión
-  '25', // Remisión de deuda
-  '26', // Prescripción o caducidad
-  '27', // A satisfacción del acreedor
-  '28', // Tarjeta de débito
-  '29', // Tarjeta de servicios
-  '30', // Aplicación de anticipos
-  '31', // Intermediario pagos
-])
+/**
+ * Claves de c_FormaPago del SAT que sí dicen con qué se pagó, con el nombre que lee el dueño (los mismos de `tenderTypes.json` del DASHBOARD). '99'
+ * (por definir) queda fuera a propósito.
+ */
+export const NOMBRE_FORMA_SAT: Readonly<Record<string, string>> = {
+  '01': 'Efectivo',
+  '02': 'Cheque nominativo',
+  '03': 'Transferencia electrónica',
+  '04': 'Tarjeta de crédito',
+  '05': 'Monedero electrónico (vale en tarjeta)',
+  '06': 'Dinero electrónico',
+  '08': 'Vales de despensa (papel)',
+  '12': 'Dación en pago',
+  '13': 'Pago por subrogación',
+  '14': 'Pago por consignación',
+  '15': 'Condonación',
+  '17': 'Compensación',
+  '23': 'Novación',
+  '24': 'Confusión',
+  '25': 'Remisión de deuda',
+  '26': 'Prescripción o caducidad',
+  '27': 'A satisfacción del acreedor',
+  '28': 'Tarjeta de débito',
+  '29': 'Tarjeta de servicios',
+  '30': 'Aplicación de anticipos',
+  '31': 'Intermediario de pagos',
+}
+export const FORMAS_DE_PAGO_SAT = new Set(Object.keys(NOMBRE_FORMA_SAT))

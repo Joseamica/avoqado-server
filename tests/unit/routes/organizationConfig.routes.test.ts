@@ -165,10 +165,12 @@ describe('Organization Config Routes', () => {
   })
 
   // ═══════════════════════════════════════════════════════════════════════════════
-  // STAFF LOOKUPS (orgStaffAccess — any staff member of the org)
+  // STAFF LOOKUPS (orgStaffListAccess — supervisor o más, con inventario serializado; quién no pasa: lecturasDeLaOrganizacion)
   // ═══════════════════════════════════════════════════════════════════════════════
 
   describe('GET /supervisors (SIM custody Supervisor dropdown)', () => {
+    beforeEach(() => prismaMock.organizationModule.findFirst.mockResolvedValue({ id: 'om' } as any)) // inventario serializado prendido
+
     const adminContext = {
       userId: USER_ID,
       orgId: ORG_ID,
@@ -189,8 +191,8 @@ describe('Organization Config Routes', () => {
     // THE BUG THIS ENDPOINT FIXES: `sim-custody:assign-to-supervisor` and
     // `sim-custody:reassign-supervisor` are granted to ADMIN as well as OWNER, but
     // the dropdown used to read the OWNER-only /team endpoint → 403 → an empty
-    // "Supervisor destino" list with no explanation. Any staff of the org must be
-    // able to read this lookup.
+    // "Supervisor destino" list with no explanation. Whoever opens that dialog
+    // (MANAGER, ADMIN, OWNER) must be able to read this lookup.
     it('should allow a non-OWNER org member (ADMIN) — the dropdown must not 403', async () => {
       prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-admin' })
       prismaMock.staff.findMany.mockResolvedValue([supervisorRow])
