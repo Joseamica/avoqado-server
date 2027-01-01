@@ -239,7 +239,7 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v1',
           clockInTime: new Date('2026-02-13T09:00:00Z'),
           jobRole: 'CASHIER',
-          staff: { id: 's1', firstName: 'Juan', lastName: 'Perez' },
+          staff: { id: 's1', firstName: 'Juan', lastName: 'Perez', venues: [{ venueId: 'v1' }] },
           venue: { id: 'v1', name: 'Store A' },
         },
         {
@@ -247,7 +247,7 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v1',
           clockInTime: new Date('2026-02-13T09:30:00Z'),
           jobRole: 'WAITER',
-          staff: { id: 's2', firstName: 'Ana', lastName: 'Lopez' },
+          staff: { id: 's2', firstName: 'Ana', lastName: 'Lopez', venues: [{ venueId: 'v1' }] },
           venue: { id: 'v1', name: 'Store A' },
         },
         {
@@ -255,13 +255,13 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v2',
           clockInTime: new Date('2026-02-13T10:00:00Z'),
           jobRole: null,
-          staff: { id: 's3', firstName: 'Pedro', lastName: 'Garcia' },
+          staff: { id: 's3', firstName: 'Pedro', lastName: 'Garcia', venues: [{ venueId: 'v2' }] },
           venue: { id: 'v2', name: 'Store B' },
         },
       ])
 
       // Total staff count across all venues
-      prismaMock.staffVenue.count.mockResolvedValue(8)
+      prismaMock.staff.count.mockResolvedValue(8)
 
       // Bulk staff counts per venue (groupBy)
       prismaMock.staffVenue.groupBy.mockResolvedValue([
