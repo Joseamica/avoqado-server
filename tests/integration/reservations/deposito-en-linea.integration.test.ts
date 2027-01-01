@@ -1772,7 +1772,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
   describe('T6 · la ficha y la página del CLIENTE dicen qué se puede contestar', () => {
     // A mediodía: dentro de 5 horas sigue siendo hoy, y dentro de 24 ya no.
     const enZona = (timezone: string) => prisma.venue.update({ where: { id: venueId }, data: { timezone } })
-    beforeAll(() => enZona(zonaALas(12)))
+    const MEDIODIA = zonaALas(12) // una sola vez: calculada otra vez después de una hora en punto, ya es otra zona
+    beforeAll(() => enZona(MEDIODIA))
     afterAll(() => enZona(ZONA))
     beforeEach(() => ajustar(PRENDIDO))
 
@@ -1976,7 +1977,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       const { depositQuestion, depositDecision } = await ficha({ id })
       expect(depositQuestion).toEqual({
         amount: '300',
-        since: venueStartOfDay(zonaALas(12)).toISOString(),
+        since: venueStartOfDay(MEDIODIA).toISOString(),
         orderWithoutDeposit: { id: orderId, orderNumber: expect.any(String) },
       })
       expect(depositDecision).toMatchObject({ options: YA_SE_COBRO, onCancel: null })
