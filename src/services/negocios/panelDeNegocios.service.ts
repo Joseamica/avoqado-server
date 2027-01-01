@@ -18,6 +18,7 @@ import {
   type PeriodoPedido,
   type RangoDeZona,
 } from '@/services/negocios/periodoDelPanel'
+import { porRevisar, type PorRevisar } from '@/services/negocios/porRevisar'
 import { topProductos, type TopProduct } from '@/services/negocios/productosDelPanel'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import {
@@ -91,6 +92,8 @@ export interface PanelDeNegocios {
   incomplete: string[]
   /** No viaja si el periodo no es hoy; `null` si no se pudieron leer. */
   alerts?: PanelAlerts | null
+  /** Lo que se salió de lo normal ayer, y lo agotado. No viaja si el periodo no es hoy; lo que no se pudo leer va en su `unread`. */
+  review?: PorRevisar
   topProducts: TopProduct[] | null
   /** A qué cuenta se cobró. No viaja si no se pidió; `null` si no se pudo leer. */
   accounts?: PanelAccounts | null
@@ -222,10 +225,11 @@ export async function armarPanel(
   const cubeta = cubetaDe(periodo)
 
   const deCadaZona = [...rangos].map(([zona, { actual }]) => ({ sucursales: leidas.filter(s => s.timezone === zona), ...actual }))
-  const [lecturas, ultimas, alerts, topProducts, accounts] = await Promise.all([
+  const [lecturas, ultimas, alerts, review, topProducts, accounts] = await Promise.all([
     leerVentas(porZona, rangos, cubeta),
     sinTumbar('la última venta', () => ultimaVentaPorSucursal(leidas.map(s => s.id))),
     periodo.period === 'today' ? sinTumbar('los avisos', () => avisosDelPanel(leidas, rangos, T)) : null,
+    periodo.period === 'today' ? porRevisar(leidas, T, puede) : undefined,
     sinTumbar('los productos', () => topProductos(leidas, rangos)),
     sinCuentas ? undefined : sinTumbar('las cuentas', () => cuentasPorSucursal(deCadaZona, puede)),
   ])
@@ -311,7 +315,7 @@ export async function armarPanel(
     venuesTotal: sucursales.length - cerradasSinVentas,
     truncated: sucursales.length > TOPE_DE_SUCURSALES,
     incomplete: venues.filter(v => !v.current).map(v => v.venueId),
-    ...(periodo.period === 'today' && { alerts }),
+    ...(periodo.period === 'today' && { alerts, review }),
     topProducts,
     ...(accounts !== undefined && { accounts }),
   }

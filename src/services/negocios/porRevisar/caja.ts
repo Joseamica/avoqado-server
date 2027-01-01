@@ -32,7 +32,7 @@ export type AvisoDeCaja = {
 }
 
 /** `margenDelFondo`: quien no contó el fondo también se equivoca por unos pesos. Medido el 31-dic: entre $10 y $50 del fondo, ninguno. */
-const AVISAR = { pesos: 50, veces: 3, enDias: 14, margenDelFondo: 10 } as const
+export const AVISAR = { pesos: 50, veces: 3, enDias: 14, margenDelFondo: 10 } as const
 /** El lunes de la semana de ayer queda hasta 6 días atrás, y sus 14 días, 13 más. */
 const HISTORIA_MS = 21 * 24 * 60 * 60 * 1000
 
