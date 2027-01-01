@@ -198,7 +198,7 @@ type Importes = Omit<FilaDeVentas, 'venueId' | 'cubeta'>
 interface Caso {
   nombre: string
   siembra: (v: Sucursal) => Promise<unknown>
-  /** En pesos; lo que falta es 0, `netSales` se calcula y sin `salesCount` cada cobro es de una venta distinta. */
+  /** En pesos; lo que falta es 0, `netSales` se calcula, sin `salesCount` cada cobro es de una venta distinta y sin `salesAmount` vendió lo que cobró. */
   esperado: Partial<Omit<Importes, 'netSales'>>
 }
 
@@ -465,7 +465,7 @@ const CASOS: Caso[] = [
   {
     nombre: 'abono de un encargo que todavía se debe: su dinero sí, la venta no',
     siembra: v => encargo(v, { total: 1000, abonos: [{ importe: 300, propina: 5, cuando: v.a(6) }] }),
-    esperado: { transactions: 1, salesCount: 0, charged: 300 },
+    esperado: { transactions: 1, salesCount: 0, charged: 300, salesAmount: 0 },
   },
   {
     nombre: 'encargo con abono de ayer que se liquida hoy: una venta entera, y sólo el saldo de dinero',
@@ -478,7 +478,7 @@ const CASOS: Caso[] = [
         ],
         pagadaEn: v.a(6),
       }),
-    esperado: { grossSales: 1000, transactions: 1, charged: 700 },
+    esperado: { grossSales: 1000, transactions: 1, charged: 700, salesAmount: 1000 },
   },
   {
     nombre: 'encargo con dos abonos y el saldo hoy: tres cobros y una venta',
@@ -488,7 +488,7 @@ const CASOS: Caso[] = [
   {
     nombre: 'encargo al que hoy se le perdona lo que faltaba: es venta sin ningún cobro',
     siembra: v => encargo(v, { total: 400, abonos: [{ importe: 400, cuando: v.a(-20) }], pagadaEn: v.a(9) }),
-    esperado: { grossSales: 400, salesCount: 1 },
+    esperado: { grossSales: 400, salesCount: 1, salesAmount: 400 },
   },
   {
     nombre: 'encargo con «Adicional»: dos ventas',
@@ -522,9 +522,10 @@ const enCentavos = (i: Partial<Record<keyof Importes, number | null>>) => ({
   transactions: i.transactions ?? 0,
   salesCount: i.salesCount ?? 0,
   charged: cents(i.charged ?? 0)!,
+  salesAmount: cents(i.salesAmount ?? 0)!,
 })
 const conNeta = (e: Caso['esperado']) => {
-  const c = enCentavos({ ...e, salesCount: e.salesCount ?? e.transactions })
+  const c = enCentavos({ ...e, salesCount: e.salesCount ?? e.transactions, salesAmount: e.salesAmount ?? e.charged })
   return { ...c, netSales: c.grossSales - c.discounts - c.refunds }
 }
 
@@ -543,6 +544,7 @@ async function deHoy(v: Sucursal, desde = v.desde, hasta = v.hasta) {
     transactions: inicio.summary.totalTransactions,
     salesCount: inicio.summary.salesCount,
     charged: inicio.summary.totalAmount,
+    salesAmount: inicio.summary.salesAmount,
   })
 }
 
@@ -668,8 +670,8 @@ describe.each(ZONAS)('%s · iguales al centavo que el Inicio y el Resumen', zona
     const enero = [inicioDelDiaDeNegocio('2026-01-01', zona), finDelDiaDeNegocio('2026-01-31', zona)] as const
     const febrero = [inicioDelDiaDeNegocio('2026-02-01', zona), finDelDiaDeNegocio('2026-02-28', zona)] as const
     const deEnero = { ...enCentavos({ charged: 300, transactions: 1 }) }
-    const deFebrero = { ...enCentavos({ charged: 200, transactions: 1, salesCount: 1, grossSales: 500, netSales: 500 }) }
-    const juntos = enCentavos({ charged: 500, transactions: 2, salesCount: 1, grossSales: 500, netSales: 500 })
+    const deFebrero = { ...enCentavos({ charged: 200, transactions: 1, salesCount: 1, grossSales: 500, netSales: 500, salesAmount: 500 }) }
+    const juntos = enCentavos({ charged: 500, transactions: 2, salesCount: 1, grossSales: 500, netSales: 500, salesAmount: 500 })
     for (const [[desde, hasta], esperado] of [
       [enero, deEnero],
       [febrero, deFebrero],
@@ -705,8 +707,8 @@ it('dos sucursales en la misma lectura no se mezclan', async () => {
   expect(filas).toHaveLength(2)
   expect(filas).toEqual(
     expect.arrayContaining([
-      { ...base, venueId: v.id, grossSales: 12, refunds: 0, netSales: 12, charged: 12 },
-      { ...base, venueId: otra[zona].id, grossSales: 777.77, refunds: 7.77, netSales: 770, charged: 777.77 },
+      { ...base, venueId: v.id, grossSales: 12, refunds: 0, netSales: 12, charged: 12, salesAmount: 12 },
+      { ...base, venueId: otra[zona].id, grossSales: 777.77, refunds: 7.77, netSales: 770, charged: 777.77, salesAmount: 777.77 },
     ]),
   )
 })

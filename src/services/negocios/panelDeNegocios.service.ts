@@ -43,10 +43,12 @@ export interface Cifras {
   transactions: number
   /** Ventas: una pagada en varios cobros cuenta una vez. */
   salesCount: number
-  /** `collected` entre las ventas (`salesCount`), ya redondeada: la de varias sucursales sale de sumar `collected`, no de estas medias. */
+  /** `salesAmount` entre `salesCount`, ya redondeada: la de varias sucursales sale de sumar las dos, no de estas medias. */
   averageSale: number
   /** Lo cobrado en pesos, sin propina y sin restar reembolsos. */
   collected: number
+  /** Lo de esas ventas: lo cobrado, y de un encargo toda su venta el día en que quedó pagado, no sus abonos (hz:57ef22f9). */
+  salesAmount: number
 }
 
 export interface RenglonDeSucursal {
@@ -100,7 +102,7 @@ const centavos = (pesos: number) => Math.round(pesos * 100)
 
 function cifrasDe(filas: FilaDeVentas[]): Cifras {
   const { charged: collected, ...total } = sumarFilas(filas)
-  return { ...total, collected, averageSale: total.salesCount > 0 ? Math.round(centavos(collected) / total.salesCount) / 100 : 0 }
+  return { ...total, collected, averageSale: total.salesCount > 0 ? Math.round(centavos(total.salesAmount) / total.salesCount) / 100 : 0 }
 }
 
 /** Falso si no se pudo leer: no se sabe. */
@@ -148,6 +150,7 @@ async function cobrosDelQrAnterior(venueId: string, { zona, ...rango }: RangoDeZ
           transactions: 1,
           salesCount: 1,
           charged: importe,
+          salesAmount: importe,
         })
       }
     })
