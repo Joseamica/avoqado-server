@@ -86,6 +86,7 @@ describe('un cliente contesta al número central', () => {
     await texto('hola')
     const [vigente, respaldo] = db.reservation.findFirst.mock.calls.map((c: any[]) => c[0].where)
     expect(vigente.status).toEqual({ not: 'CANCELLED' })
+    expect(vigente.endsAt).toEqual({ gte: expect.any(Date) }) // la que ya empezó también es la suya: «voy tarde»
     expect(respaldo.status).toBeUndefined() // también se contesta el aviso de cancelación
     expect(respaldo.startsAt).toEqual({ gte: expect.any(Date) })
   })
@@ -129,8 +130,11 @@ describe('un cliente contesta al número central', () => {
     expect(donde.fromPhone).toBe(db.whatsappInboundEvent.upsert.mock.calls[0][0].create.fromPhone)
     const [contestado, enCamino] = donde.OR
     expect(Date.now() - contestado.replySentAt.gt.getTime()).toBeGreaterThanOrEqual(3600_000 - 5_000)
-    // Tres fotos juntas llegan a la vez: contesta la primera y las demás callan. Una reacción nunca contesta, así que no cuenta.
-    expect(enCamino).toMatchObject({ processedAt: null, messageType: { not: 'reaction' } })
+    // Tres fotos juntas llegan a la vez: contesta la primera y las demás callan. Un tipo que nunca contesta (reacción, contacto) no cuenta: callaría al que sí.
+    expect(enCamino.processedAt).toBeNull()
+    expect(enCamino.messageType.in).toEqual(expect.arrayContaining(['text', 'image', 'audio']))
+    expect(enCamino.messageType.in).not.toEqual(expect.arrayContaining(['reaction']))
+    expect(enCamino.messageType.in).not.toEqual(expect.arrayContaining(['contacts']))
     expect(enCamino.OR).toEqual([{ receivedAt: { lt: LLEGO, gt: expect.any(Date) } }, { receivedAt: LLEGO, id: { lt: 'ev1' } }])
   })
 

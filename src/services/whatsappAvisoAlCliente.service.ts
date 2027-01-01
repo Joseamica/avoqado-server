@@ -7,6 +7,9 @@ const HORA_MS = 3600_000
 const DIAS_RECIENTES = 7
 const CONTESTANDO_MS = 60_000
 
+// Con el texto, los únicos tipos que se contestan.
+export const NON_TEXT_TYPES = new Set(['image', 'audio', 'video', 'sticker', 'document', 'location'])
+
 // Citas, fichas y tickets guardan el mismo celular con lada, sin lada o en el formato mexicano viejo.
 // ponytail: igualdad sin índice por teléfono; sólo corre una vez por persona y hora. Si esas tablas pasan de unos cientos de miles, índice.
 function formasGuardadas(phone: string): string[] {
@@ -18,8 +21,8 @@ function formasGuardadas(phone: string): string[] {
   return [canonico, digitos, diez, `+${diez}`, `+521${diez}`, `521${diez}`]
 }
 
-// El negocio por el que lo más probable es que escriba: su próxima cita; si no, el último ticket que se le mandó; si no, su cita de estos
-// días (o la que le cancelaron); si no, su última compra de estos días.
+// El negocio por el que lo más probable es que escriba: su cita en curso o la próxima; si no, el último ticket que se le mandó; si no, su
+// cita de estos días (o la que le cancelaron); si no, su última compra de estos días.
 async function negocioProbable(phone: string, ahora: Date) {
   const formas = formasGuardadas(phone)
   const reciente = new Date(ahora.getTime() - DIAS_RECIENTES * 24 * HORA_MS)
@@ -31,7 +34,7 @@ async function negocioProbable(phone: string, ahora: Date) {
   }
   const hallado =
     (await prisma.reservation.findFirst({
-      where: { ...suya, startsAt: { gte: ahora }, status: { not: ReservationStatus.CANCELLED } },
+      where: { ...suya, endsAt: { gte: ahora }, status: { not: ReservationStatus.CANCELLED } },
       orderBy: { startsAt: 'asc' },
       select,
     })) ??
@@ -68,7 +71,7 @@ export async function avisoParaElCliente(eventId: string, phone: string, ahora =
         // Tres fotos juntas entran a la vez: contesta la que llegó primero. Si ésa falla, Meta la reintenta y se contesta ahí.
         {
           processedAt: null,
-          messageType: { not: 'reaction' },
+          messageType: { in: ['text', ...NON_TEXT_TYPES] },
           OR: [{ receivedAt: { lt: llego, gt: new Date(llego.getTime() - CONTESTANDO_MS) } }, { receivedAt: llego, id: { lt: eventId } }],
         },
       ],

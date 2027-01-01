@@ -12,7 +12,7 @@ import { sendServiceMessage, WhatsappCloudApiError } from './whatsapp.service'
 import { tryRouteSupport } from './support/router.service'
 import { recordSupportDeliveryFailure } from './support/delivery.service'
 import { isRelayOperatorPhone } from './support/registeredPhone.service'
-import { avisoParaElCliente } from './whatsappAvisoAlCliente.service'
+import { avisoParaElCliente, NON_TEXT_TYPES } from './whatsappAvisoAlCliente.service'
 import { supportPhoneNumberId } from '@/config/supportWhatsapp'
 
 // Meta Cloud API inbound message shape (only fields we read; rest preserved as rawBody).
@@ -59,7 +59,6 @@ const REPLY_NON_TEXT =
 
 const ACTIVAR_REGEX = /^ACTIVAR\s+([A-Z0-9]{12})\s*$/i
 const DESACTIVAR_REGEX = /^DESACTIVAR\b/i
-const NON_TEXT_TYPES = new Set(['image', 'audio', 'video', 'sticker', 'document', 'location'])
 
 // Process an entire Meta webhook delivery. Returns once all entries are processed.
 // Throws if any individual message throws — caller should return 5xx so Meta retries.
