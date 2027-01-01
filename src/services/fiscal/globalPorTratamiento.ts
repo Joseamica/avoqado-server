@@ -24,6 +24,7 @@ import {
   type TrasladoParaElPac,
 } from './reglaDelPac'
 import type { ClosedPeriod } from './globalPeriod'
+import { NO_SE_FACTURA } from '../shared/cuentaDeEncargo'
 import type { IvaTratamiento } from './ivaTratamiento'
 
 export type TratamientoGlobal = 'IVA_16' | 'IVA_0' | 'EXENTO' | 'NO_OBJETO'
@@ -519,7 +520,7 @@ export function pertenenciaAlEmisor(
  *   al usarla), `SIN_PAGAR`, `SIN_IMPORTE`, `FORMA_DE_PAGO_SIN_DEFINIR`,
  *   `PRODUCTO_POR_REVISAR`, `CARGO_POR_SERVICIO`, `OCHO_SIN_REGLA`, `IVA_APARTE_MIXTA`, `CONTRATO_DESCONOCIDO`, `DESCUENTO_SIN_REPARTO`,
  *   `NO_CUADRA` y `OTRO` (el detalle dice cuál).
- * - Del listado y la complementaria: `CORREGIDA_DESPUES` (Tareas 11 y 12) y `YA_EXTRAIDO` (C3).
+ * - Del listado y la complementaria: `CORREGIDA_DESPUES` (Tareas 11 y 12), `YA_EXTRAIDO` (C3) y `FACTURADA_POR_FUERA` (encargos).
  * - `DEVUELTA` (regla de F6, decisión 1: devuelta completa ⇒ no se factura): de contenido, leída bajo el candado de la captura; gana sobre los
  *   demás de contenido (`ticketsDeLaGlobal`, `cfdiGlobal.service.ts`).
  */
@@ -540,6 +541,7 @@ export type MotivoExclusionGlobal =
   | 'NO_CUADRA'
   | 'CORREGIDA_DESPUES'
   | 'YA_EXTRAIDO'
+  | 'FACTURADA_POR_FUERA'
   | 'DEVUELTA'
   | 'TARJETA_DE_REGALO'
   | 'OTRO'
@@ -579,6 +581,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   // v9 (Codex C1-47): menciona soporte; la prueba del listado (Tarea 12) y la de C3 (Tarea 5) lo comprueban en `texto`.
   YA_EXTRAIDO:
     'Ya está documentada por una nota de extracción de su factura nominativa (viva o cancelada) y no vuelve sola a ninguna factura global; pídelo a soporte.',
+  FACTURADA_POR_FUERA: NO_SE_FACTURA.FACTURADA_POR_FUERA,
   DEVUELTA: 'Se devolvió completa antes de emitir la factura global: no hay nada que facturar.',
   // Tarjetas de regalo (1a, spec §7; LIVA y guía de CFDI: se factura una sola vez, al usarla, con forma 01).
   TARJETA_DE_REGALO:

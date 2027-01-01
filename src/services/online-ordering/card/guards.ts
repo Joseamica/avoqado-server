@@ -9,6 +9,7 @@ import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, type Prisma } from '@p
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { movimientosDeLaCuenta } from '@/services/credits/paqueteDelPedido'
+import { exigirQueNoSeaDeEncargo } from '@/services/shared/cuentaDeEncargo'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 
 type Db = Pick<Prisma.TransactionClient, 'onlineOrder' | 'payment'>
@@ -74,23 +75,31 @@ export const MENSAJE_PAGADO_CON_PAQUETE = 'Este pedido trae algo pagado con paqu
  * se gastó por ESE pedido. `soloRebaja` = quien llama sólo mueve el total (descuento, puntos, premio, cobro por servicio, mesa); cada
  * uno está anotado con su razón en `frenoDelPaquete.test.ts`.
  *
+ * Y la cuenta de un encargo, siempre ⇒ 400: ni su total ni su mesa se mueven por fuera.
+ *
  * Regresa si la cuenta es un pedido en línea: a quien descubre después que lo suyo era una cortesía le ahorra la segunda vuelta en
- * las cuentas de la caja, que aquí sólo hacen una lectura.
+ * las cuentas de la caja, que aquí se leen una vez y nunca buscan el paquete.
  */
 export async function assertCardOrderMoneyFrozenInTx(
-  db: Pick<Prisma.TransactionClient, 'onlineOrder' | 'onlineOrderGuardado' | 'creditTransaction'>,
+  db: Pick<Prisma.TransactionClient, 'order' | 'onlineOrderGuardado' | 'creditTransaction'>,
   { venueId, orderId }: { venueId: string; orderId: string },
   opciones: { soloRebaja?: true } = {},
 ): Promise<boolean> {
-  const pedido = await db.onlineOrder.findFirst({
-    where: { orderId, venueId },
-    select: { paymentMode: true, charge: { select: { status: true } }, order: { select: { paymentStatus: true } } },
+  const cuenta = await db.order.findUnique({
+    where: { id: orderId, venueId },
+    select: {
+      workOrderId: true,
+      paymentStatus: true,
+      onlineOrder: { select: { paymentMode: true, charge: { select: { status: true } } } },
+    },
   })
-  if (!pedido) return false
+  exigirQueNoSeaDeEncargo(cuenta?.workOrderId)
+  if (!cuenta?.onlineOrder) return false
+  const pedido = cuenta.onlineOrder
   if (pedido.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE && pedido.charge?.status !== OnlineOrderChargeStatus.CAPTURED) {
     throw new ConflictError('Este pedido se pagó con tarjeta en línea por un total fijo; no se puede modificar.', ONLINE_ORDER_PAID_BY_CARD)
   }
-  if (opciones.soloRebaja || esVentaCerrada(pedido.order.paymentStatus)) return true
+  if (opciones.soloRebaja || esVentaCerrada(cuenta.paymentStatus)) return true
   // Lo gastado menos lo que ya regresó, por la cuenta o por el pedido que esperó guardado. Un `REFUND` en negativo no es de aquí: es la
   // devolución de un paquete COMPRADO en este pedido.
   const { _sum } = await db.creditTransaction.aggregate({

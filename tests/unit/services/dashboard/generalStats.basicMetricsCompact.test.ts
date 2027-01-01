@@ -55,6 +55,7 @@ describe('getBasicMetricsData — aggregated-v1 is bounded and legacy-compatible
       summary: {
         totalAmount: 500,
         totalTransactions: 5,
+        salesAmount: 500,
         salesCount: 4,
         totalTips: 30,
         avgTipPercentage: 8,

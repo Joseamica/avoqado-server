@@ -43,6 +43,7 @@ import {
 } from '@/services/fiscal/desenlacePorForma'
 import { searchSatCatalog } from '@/services/fiscal/satCatalogLookup.service'
 import { productosSinClaveSat } from '@/services/fiscal/productosSinClaveSat'
+import { NoSeFacturaError } from '@/services/shared/cuentaDeEncargo'
 import { SatCatalogUnavailableError } from '@/errors/AppError'
 import {
   emitirGlobalComplementaria,
@@ -221,6 +222,13 @@ export async function issueCfdiForOrderController(req: Request, res: Response): 
     if (err instanceof ConflictError) {
       logger.warn(aviso)
       res.status(409).json({ error: err.message, ...(err.code ? { code: err.code } : {}) })
+      return
+    }
+
+    // Encargos: antes que las búsquedas por texto de abajo.
+    if (err instanceof NoSeFacturaError) {
+      logger.warn(aviso)
+      res.status(400).json({ code: err.code, error: err.message })
       return
     }
 
@@ -784,6 +792,11 @@ export async function replaceCfdiController(req: Request, res: Response): Promis
     // warn si la respuesta es un caso esperado (4xx); error sólo si termina en 5xx.
     const aviso = `[cfdi.controller] replaceCfdi failed for cfdi ${cfdiId}: ${message}`
 
+    if (err instanceof NoSeFacturaError) {
+      logger.warn(aviso)
+      res.status(400).json({ code: err.code, error: message })
+      return
+    }
     if (/not found/i.test(message)) {
       logger.warn(aviso)
       res.status(404).json({ error: 'CFDI no encontrado' })

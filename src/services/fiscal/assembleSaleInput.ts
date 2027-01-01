@@ -3,6 +3,7 @@ import { Prisma, PaymentMethod, VenueType } from '@prisma/client'
 import { AvoqadoSaleInput, AvoqadoSaleItemInput } from './cfdiPayloadBuilder'
 import type { IvaTratamiento } from './ivaTratamiento'
 import { descuentoParaElPac } from './reglaDelPac'
+import { clavesSatCompletas } from './satCatalog'
 import type { CreditPackSnapshot } from '../shared/creditPacksOnPaidOrder'
 
 const centsOf = (d: Prisma.Decimal): number => Math.round(Number(d) * 100)
@@ -21,6 +22,9 @@ export interface LoadedOrderItemForCfdi {
   } | null
   /** IVA del renglón (plan 3). Con él, el concepto toma ObjetoImp y traslados de `impuestosSatDe`. */
   tratamiento?: IvaTratamiento
+  /** Las del propio renglón: sólo las trae el de un encargo, que no tiene producto. */
+  satProductKey?: string | null
+  satUnitKey?: string | null
   /** Paquete en el folio (hz:433063d4:D18): la foto de lo vendido (`OrderItem.creditPackSnapshot`); de ella salen sus claves SAT. */
   creditPackSnapshot?: unknown
 }
@@ -32,8 +36,7 @@ export interface LoadedOrderItemForCfdi {
  */
 export function clavesDelPaquete(it: { product?: unknown; creditPackSnapshot?: unknown }): { satProductKey?: string; satUnitKey?: string } {
   if (it.product || !it.creditPackSnapshot) return {}
-  const item = (it.creditPackSnapshot as Partial<CreditPackSnapshot>).items?.[0]
-  return item?.satProductKey && item.satUnitKey ? { satProductKey: item.satProductKey, satUnitKey: item.satUnitKey } : {}
+  return clavesSatCompletas((it.creditPackSnapshot as Partial<CreditPackSnapshot>).items?.[0]) ?? {}
 }
 
 export interface LoadedOrderForCfdi {
@@ -93,6 +96,7 @@ export function assembleSaleInput(order: LoadedOrderForCfdi, opts: AssembleOptio
     // D9: el precio por kilo derivado de lo cobrado (más de 2 decimales) viaja tal cual al PAC; todo lo demás va en centavos.
     const conFraccion = !precio.equals(precio.toDecimalPlaces(2))
     const delPaquete = clavesDelPaquete(it)
+    const suyas = clavesSatCompletas(it)
     return {
       description: it.productName ?? 'Producto',
       quantity: it.quantity,
@@ -103,8 +107,8 @@ export function assembleSaleInput(order: LoadedOrderForCfdi, opts: AssembleOptio
       taxExempt: taxRate === 0,
       // IVA-included prices (gross) → the PAC extracts the IVA so the stamped total == what was paid.
       taxIncluded: pricesIncludeIva,
-      satProductKey: it.product?.satProductKey ?? delPaquete.satProductKey ?? null,
-      satUnitKey: it.product?.satUnitKey ?? delPaquete.satUnitKey ?? null,
+      satProductKey: suyas?.satProductKey ?? it.product?.satProductKey ?? delPaquete.satProductKey ?? null,
+      satUnitKey: suyas?.satUnitKey ?? it.product?.satUnitKey ?? delPaquete.satUnitKey ?? null,
       categoryDefaultProductKey: it.product?.category?.defaultSatProductKey ?? null,
       categoryDefaultUnitKey: it.product?.category?.defaultSatUnitKey ?? null,
       objetoImp: it.product?.objetoImp ?? null,

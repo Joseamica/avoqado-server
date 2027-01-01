@@ -228,6 +228,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',
   'services/dashboard/sale-verification.org.dashboard.service.ts': 'IGUAL: ventas de SIMs; sin reservas con anticipo',
   'services/dashboard/sales-by-item.dashboard.service.ts': 'IGUAL: ventas por artículo; el cobro sólo reparte la venta por método',
+  'services/dashboard/salesSummaryCobradoPorAdelantado.ts':
+    'IGUAL: sólo cuentas de encargo, que nunca nacen de una reserva, así que no llevan anticipo',
   'services/dashboard/salesSummaryPoblacion.ts': 'IGUAL: decide si la cuenta es venta con lo pagado; el anticipo es pago real de la cuenta',
   'services/dashboard/settlementCalendar.dashboard.service.ts': 'IGUAL: exige comercio y costo de cobro; el anticipo no tiene ninguno',
   'services/dashboard/settlementReport/settlementReport.service.ts': 'IGUAL: descarta lo que no deposita Avoqado (EXTERNAL_RECORDED)',
@@ -334,6 +336,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo devoluciones con tarjeta; el reverso del anticipo es OTHER',
   'services/tpv/table.tpv.service.ts': 'IGUAL: lo que falta de cada cuenta en el plano; mismos números que «Ver cuenta»',
+  'services/workOrders/cuenta.ts': 'IGUAL: lo que falta de la cuenta de un encargo; ninguna nace de una reserva, así que no lleva anticipo',
 }
 
 function archivosTs(dir: string): string[] {

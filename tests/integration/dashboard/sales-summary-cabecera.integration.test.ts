@@ -402,7 +402,7 @@ describe('D6 · base de caja + «Sin cobrar»', () => {
     const inicio = await getBasicMetricsData(testarudo, { fromDate: FROM, toDate: TO })
     expect(cents(inicio.summary.totalAmount)).toBe(cents(r.summary.netSales))
     // Y el correo nocturno («Origen del pedido») dice lo mismo: las fantasmas tampoco entran ahí.
-    const origen = await getOrderSourcesBreakdown(testarudo, new Date(FROM), new Date(TO))
+    const origen = await getOrderSourcesBreakdown(testarudo, new Date(FROM), new Date(TO), TZ)
     expect(origen.reduce((s, o) => s + Math.round(o.netSales * 100), 0)).toBe(cents(r.summary.netSales))
     // El desglose por categoría tampoco cuenta el renglón de la fantasma.
     const categorias = await getCategoryBreakdown(testarudo, new Date(FROM), new Date(TO))
@@ -470,7 +470,7 @@ describe('D2 · los cargos por servicio son venta', () => {
 
   it('el correo nocturno sigue sumando las ventas netas: origen del pedido y desglose con su renglón de cargos', async () => {
     const r = await resumen(conCargo)
-    const origen = await getOrderSourcesBreakdown(conCargo, new Date(FROM), new Date(TO))
+    const origen = await getOrderSourcesBreakdown(conCargo, new Date(FROM), new Date(TO), TZ)
     expect(origen.reduce((s, o) => s + Math.round(o.netSales * 100), 0)).toBe(cents(r.summary.netSales))
     const filas = reconcileCategoryBreakdown(
       await getCategoryBreakdown(conCargo, new Date(FROM), new Date(TO)),
@@ -501,7 +501,7 @@ describe('hz:nube0000:naa0573a · la propina devuelta se resta una sola vez, en 
 
   it('por periodo, por canal y por tipo de pedido suman la cabecera', async () => {
     const r = await resumen(conPropina, { reportType: 'days' })
-    const canales = await computeSalesByChannel(conPropina, new Date(FROM), new Date(TO))
+    const canales = await computeSalesByChannel(conPropina, new Date(FROM), new Date(TO), TZ)
     for (const campo of ['refunds', 'netSales', 'tips', 'totalCollected'] as const) {
       const cabecera = cents(r.summary[campo])
       expect((r.byPeriod ?? []).reduce((s, p) => s + cents(p.metrics[campo])!, 0)).toBe(cabecera)
@@ -536,7 +536,7 @@ describe('hz:89d0c1e8:D2 · devolver lo cobrado de más no borra la venta buena'
 
   it('por periodo, por canal, por tipo de pedido y en el correo suman la cabecera', async () => {
     const r = await resumen(cobroDoble, { reportType: 'hours' })
-    const canales = await computeSalesByChannel(cobroDoble, new Date(FROM), new Date(TO))
+    const canales = await computeSalesByChannel(cobroDoble, new Date(FROM), new Date(TO), TZ)
     for (const campo of ['refunds', 'netSales', 'tips', 'totalCollected'] as const) {
       const cabecera = cents(r.summary[campo])
       expect((r.byPeriod ?? []).reduce((s, p) => s + cents(p.metrics[campo])!, 0)).toBe(cabecera)
@@ -544,7 +544,7 @@ describe('hz:89d0c1e8:D2 · devolver lo cobrado de más no borra la venta buena'
       expect(canales.byOrderType.reduce((s, f) => s + cents(f[campo])!, 0)).toBe(cabecera)
     }
     expect(canales.byChannel.reduce((s, f) => s + f.refundCount, 0)).toBe(4)
-    const origenes = await getOrderSourcesBreakdown(cobroDoble, new Date(FROM), new Date(TO))
+    const origenes = await getOrderSourcesBreakdown(cobroDoble, new Date(FROM), new Date(TO), TZ)
     expect(origenes.reduce((s, o) => s + cents(o.netSales)!, 0)).toBe(cents(r.summary.netSales))
   })
 
@@ -684,7 +684,7 @@ describe('hz:57ef22f9:D5 · cuántas ventas hay en las ventas netas (`orderCount
     const { summary } = await resumen(v)
     expect(summary).toMatchObject({ netSales: 1200, transactionCount: 3, orderCount: 2 })
     // Las mismas cuentas que «Origen del pedido» en el correo de la noche.
-    const origenes = await getOrderSourcesBreakdown(v, new Date(FROM), new Date(TO))
+    const origenes = await getOrderSourcesBreakdown(v, new Date(FROM), new Date(TO), TZ)
     expect(origenes.reduce((n, o) => n + o.orders, 0)).toBe(2)
   })
 

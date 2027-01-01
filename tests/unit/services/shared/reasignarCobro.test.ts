@@ -75,6 +75,7 @@ const vecina = (over: Partial<OrdenFoto> = {}): OrdenFoto => ({
   items: [],
   tableId: null,
   pedidoEnLinea: false,
+  workOrderId: null,
   cobros: [
     { id: 'pay-a', status: 'COMPLETED', type: 'REGULAR', amount: D('46.75'), tipAmount: D('7.01') },
     { id: 'pay-b', status: 'COMPLETED', type: 'REGULAR', amount: D('46.75'), tipAmount: D('7.01') },
@@ -101,6 +102,7 @@ const cancelada = (over: Partial<OrdenFoto> = {}): OrdenFoto => ({
   items: [],
   tableId: null,
   pedidoEnLinea: false,
+  workOrderId: null,
   cobros: [],
   ...over,
 })
@@ -134,6 +136,29 @@ describe('validarReasignacion — cuándo un cobro puede moverse', () => {
     expect(motivosDe(validarReasignacion(caso, cobro(), vecina(), cancelada({ source: 'RAPPI' })))).toEqual(
       expect.arrayContaining([expect.stringContaining('Rappi')]),
     )
+  })
+
+  describe('Encargos: la cuenta de un encargo no da ni recibe cobros reasignados', () => {
+    const deEncargo = { workOrderId: 'enc-1' }
+
+    it('🔴 de origen', () => {
+      expect(motivosDe(validarReasignacion(caso, cobro(), vecina(deEncargo), cancelada()))).toEqual([
+        'el origen es la cuenta de un encargo: su cobro no se reasigna',
+      ])
+    })
+
+    it('🔴 de destino', () => {
+      expect(motivosDe(validarReasignacion(caso, cobro(), vecina(), cancelada(deEncargo)))).toEqual([
+        'el destino es la cuenta de un encargo: no recibe cobros reasignados',
+      ])
+    })
+
+    it.each(['origen', 'destino'] as const)('🔴 lo releído bajo el candado también lo ve, en el %s: no se escribe nada', async lado => {
+      const { deps, llamadas } = depsFalsas({ releido: antes => ({ ...antes, [lado]: { ...antes[lado], ...deEncargo } }) })
+      const r = await aplicarReasignacion(deps, caso, cobro(), vecina(), cancelada())
+      expect(r).toMatchObject({ ok: false, motivos: [expect.stringContaining('la cuenta de un encargo')] })
+      expect(llamadas).toEqual(['bloquear:ord-cancelada,ord-vecina', 'releer'])
+    })
   })
 
   it('🔴 rechaza si el cobro no está hoy en la orden de origen declarada (carrera o plan viejo)', () => {

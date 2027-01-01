@@ -18,6 +18,7 @@ import { fichaVigente } from '@/services/customer/fichaVigente'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
 import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { YA_ES_VENTA } from '@/services/shared/cuentaDeEncargo'
 import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { leLlegariaSuTarjeta } from '@/services/wallet/firstStampEmail.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
@@ -222,12 +223,13 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         if (pago) {
           const p = await prisma.payment.findFirst({
             where: { id: pago, venueId },
-            select: { order: { select: { id: true, orderNumber: true } } },
+            select: { order: { select: { id: true, orderNumber: true, workOrderId: true, paymentStatus: true } } },
           })
-          venta = p?.order ?? null
+          // El abono de un encargo a medias todavía no es de ninguna venta (YA_ES_VENTA, como abajo).
+          venta = p?.order && (!p.order.workOrderId || p.order.paymentStatus === 'PAID') ? p.order : null
         } else {
           const ventas = await prisma.order.findMany({
-            where: { venueId, orderNumber: { equals: numero!, mode: 'insensitive' } },
+            where: { venueId, orderNumber: { equals: numero!, mode: 'insensitive' }, AND: [YA_ES_VENTA] },
             select: {
               id: true,
               orderNumber: true,

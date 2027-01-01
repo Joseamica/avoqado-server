@@ -35,6 +35,7 @@ import {
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  ventaDeEncargoEnSuTurnoTx,
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
@@ -1130,7 +1131,14 @@ async function completeAndAttributeB4BitPaymentInTx(
   },
   processorPatch: Prisma.InputJsonObject,
   reconciliationEnabled: boolean,
-): Promise<{ transitioned: boolean; ignoredAsOutOfOrder: boolean; preservedStatus?: string; vales?: ValesBloqueados }> {
+): Promise<{
+  transitioned: boolean
+  ignoredAsOutOfOrder: boolean
+  preservedStatus?: string
+  vales?: ValesBloqueados
+  /** El turno que ganó ESTA confirmación; una reentrega no gana ninguno. */
+  shiftId?: string | null
+}> {
   // Task 5t: the release guard reasons over immutable primitives, never over a
   // mutable Prisma result that crossed the helper boundary.
   const paymentId = payment.id
@@ -1266,7 +1274,7 @@ async function completeAndAttributeB4BitPaymentInTx(
       staffId: paymentProcessedById,
     })
   }
-  return { transitioned: true, ignoredAsOutOfOrder: false, vales }
+  return { transitioned: true, ignoredAsOutOfOrder: false, vales, shiftId: shiftClaim.shiftId }
 }
 
 /**
@@ -1367,6 +1375,7 @@ async function settleOrderForConfirmedCryptoPayment(
               remainingBalance: true,
               completedAt: true,
               version: true,
+              workOrderId: true,
               onlineOrder: { select: { venueId: true } },
             },
           })
@@ -1522,6 +1531,7 @@ async function settleOrderForConfirmedCryptoPayment(
           let postingId: string | null = null
           let sesionDeValesCerrada = false
           if (becamePaid) {
+            if (fresh.workOrderId) await ventaDeEncargoEnSuTurnoTx(tx, { orderId: payment.orderId, shiftId: completion.shiftId ?? null })
             // Los renglones se leen con la MISMA tx, no con `prisma`: fuera de ella
             // no verían lo que esta transacción aún no ha commiteado.
             const txItems = await tx.orderItem.findMany({

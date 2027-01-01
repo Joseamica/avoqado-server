@@ -5200,6 +5200,14 @@ model Order {
   /// la escribe la unión; las uniones anteriores a la marca se corrigen una vez, a mano y revisadas, en los datos.
   mergedIntoOrderId String?
 
+  /// Encargos (hz:57ef22f9): de qué encargo es esta cuenta. Recibe abonos y no es venta hasta quedar PAID, con la fecha de ese día.
+  /// Dos índices parciales que Prisma no sabe expresar (migraciones 20261230100300 y 20261230100400): `Order_workOrderId_idx` y el
+  /// único `Order_workOrder_sin_cerrar_key`, que deja una sola cuenta sin cerrar por encargo. Restrict: el encargo no se borra con cuentas.
+  workOrderId       String?
+  workOrder         WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  /// «Ya la facturó mi contador»: cuándo lo dijeron. Fuera de la factura global y de la autofactura.
+  invoicedOutsideAt DateTime?
+
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
   @@unique([venueId, areaTicketCode])
@@ -5278,9 +5286,10 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
-  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
-  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
-  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
+  /// Excepción: lo que nace sin producto con su IVA (el paquete de la tienda en línea, la
+  /// tarjeta de regalo y el encargo) lo trae sin estar facturado, y un renglón sin producto
+  /// lo conserva al soltar su factura. Para saber si un renglón ya está en un CFDI se lee
+  /// `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 
@@ -5423,6 +5432,10 @@ model OrderItem {
   /// sync del POS) y cuándo se retiró el renglón por una operación de proveedor.
   externalLineId String?
   removedAt      DateTime?
+
+  /// Claves del SAT de un renglón sin producto (encargos), copiadas de lo que aprobó el cliente.
+  satProductKey String?
+  satUnitKey    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt // ✅ NUEVO
@@ -24622,6 +24635,8 @@ model WorkOrder {
   updatedAt          DateTime         @updatedAt
   items              WorkOrderItem[]
   quotes             WorkOrderQuote[] @relation("WorkOrderQuotes")
+  /// Sus cuentas: a lo más una sin cerrar.
+  orders             Order[]
 
   @@unique([venueId, number])
   @@unique([venueId, altaKey])

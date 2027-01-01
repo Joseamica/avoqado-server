@@ -97,7 +97,9 @@ describe('getShiftsSummary · tarjetas de regalo (R3, r1 B-3)', () => {
     const r = await getShiftsSummary('v1', { startTime: '2026-10-14T06:00:00.000Z', endTime: '2026-10-15T05:59:59.999Z' })
     expect(r.summary.totalSales).toBe(300)
     expect(r.paymentMethods).toEqual([{ method: 'CASH', total: 900, percentage: 100 }])
-    const marca = { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 } } }
+    const marca = {
+      select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 }, workOrderId: true, shiftId: true },
+    }
     expect(prismaMock.shift.findMany.mock.calls[0][0].include.payments.select.order).toEqual(marca)
     expect(prismaMock.payment.findMany.mock.calls[0][0].select.order).toEqual(marca)
   })

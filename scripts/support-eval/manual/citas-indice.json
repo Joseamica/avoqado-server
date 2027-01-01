@@ -16277,6 +16277,12 @@
         "sourceRef": "407dd5df3ca52fb444afeef38c02922b7c9b5014"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/sales-summary.dashboard.controller.ts": [
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/shift.dashboard.controller.ts": [
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -16722,7 +16728,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -16932,7 +16938,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -16948,7 +16954,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/reservation.routes.ts": [
@@ -17300,7 +17306,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/historialDeCocina.service.ts": [
@@ -17532,7 +17538,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -17542,23 +17548,29 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryExportLabels.ts": [
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -19076,11 +19088,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -19108,7 +19120,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -19441,10 +19453,16 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:src/hooks/use-rango-de-reporte.ts": [
+      {
+        "pagina": "dashboard/reportes/ver-ventas-por-canal",
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
+      }
+    ],
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -19712,7 +19730,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -19830,7 +19848,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -20182,11 +20200,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -20206,7 +20224,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reservations.json": [
@@ -20654,11 +20672,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -20686,7 +20704,7 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -21286,7 +21304,7 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -22146,11 +22164,11 @@
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -22158,25 +22176,33 @@
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/components/CambioDelPeriodo.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/components/PeriodBreakdownTable.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
-        "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
+      },
+      {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/components/SalesByChannelSection.tsx": [
       {
+        "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+      },
+      {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
-        "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+        "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/salesByCategoryAreas.ts": [
@@ -23220,7 +23246,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -23426,13 +23452,13 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",

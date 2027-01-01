@@ -48,7 +48,7 @@ const cobro = (id: string, order: ReturnType<typeof orden>, over: Record<string,
     orderId: order.id,
     createdAt: new Date('2026-10-18T16:00:00Z'),
     // La marca de tarjetas (`ORDEN_DE_TARJETAS_SELECT`): sin renglón de tarjeta, una venta normal. `contarOrdenesCobradas` la exige.
-    order: { items: [] as { id: string }[] },
+    order: { items: [] as { id: string }[], workOrderId: null },
     ...over,
   }
 }
@@ -157,7 +157,7 @@ describe('detalle del turno · órdenes = cuentas cobradas en el turno', () => {
 
     const r = await getShiftById('venue-1', 'shift-1')
 
-    expect(r.totalOrders).toBe(contarOrdenesCobradas(pagos))
+    expect(r.totalOrders).toBe(contarOrdenesCobradas(pagos, () => false))
     expect(r.orders.map((o: any) => o.id)).toEqual(['nueva', 'vieja'])
     expect(r.stats.avgOrderValue).toBe(Number((r.totalSales / 2).toFixed(2)))
   })
@@ -171,7 +171,9 @@ describe('detalle del turno · órdenes = cuentas cobradas en el turno', () => {
     expect(args.include.payments.select.type).toBe(true)
     // Tarjetas de regalo (R3): cada cobro trae sólo la marca de cuenta de tarjetas (un renglón con tarjeta, `take: 1`), que el
     // desglose y el «por empleado» necesitan para no contar la carga de tarjetas como venta. Nunca la orden completa.
-    expect(args.include.payments.select.order).toEqual({ select: ORDEN_DE_TARJETAS_SELECT })
+    // Y si es de un encargo y desde cuándo es venta (hz:57ef22f9), para el ticket promedio.
+    const deEncargo = { workOrderId: true, paymentStatus: true, createdAt: true }
+    expect(args.include.payments.select.order).toEqual({ select: { ...ORDEN_DE_TARJETAS_SELECT, ...deEncargo } })
     expect(args.include.orders.where).toEqual({ payments: { some: { status: 'COMPLETED', shiftId: null } } })
     expect(args.include.orders.select.items).toBeDefined()
   })

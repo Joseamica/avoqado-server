@@ -36,6 +36,7 @@ import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA 
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { auditoriaDeLaForma, desenlacePorForma, motivoDeLaForma, nombreDeLaForma, salioPorForma } from '@/services/fiscal/desenlacePorForma'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
+import { NO_SE_FACTURA, porQueNoSeFactura } from '@/services/shared/cuentaDeEncargo'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 
@@ -660,6 +661,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           orderNumber: true,
           status: true,
           paymentStatus: true,
+          workOrderId: true,
+          invoicedOutsideAt: true,
           total: true,
           createdAt: true,
           venue: { select: { name: true, timezone: true } },
@@ -707,12 +710,15 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const resultado = facturaDeLaVenta(venta.cfdis)
       const estado = resultado?.estado ?? 'SIN_FACTURA'
       const factura = resultado?.factura ?? null
+      const noTodavia = porQueNoSeFactura(venta)
       const explicacion = {
         VIGENTE:
           'La venta ya tiene su factura vigente: facturarla otra vez se rechaza. Para corregirla se sustituye o se cancela desde Facturas.',
         EN_CANCELACION:
           'La cancelación de su factura está pedida. Si el SAT ya la aceptó, se puede volver a facturar: al intentarlo, el sistema lo confirma.',
-        SIN_FACTURA: 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
+        SIN_FACTURA: noTodavia
+          ? NO_SE_FACTURA[noTodavia]
+          : 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
       }[estado]
       // hz:9509ef76:D2: con qué forma sale la factura de lo que cobró una app (sólo lectura; cambiarla pide el comprobante y va en el panel).
       const app = await formaDeLaApp(venta.venueId, venta.id)

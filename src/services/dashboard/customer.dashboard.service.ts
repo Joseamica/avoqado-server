@@ -42,6 +42,7 @@ import { phonesMatch } from '@/utils/phone'
 import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
+import { YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
 import {
@@ -377,6 +378,7 @@ export async function getCustomerById(venueId: string, customerId: string) {
     include: {
       customerGroup: true,
       orders: {
+        where: { AND: [YA_ES_VENTA] },
         take: 10,
         orderBy: { createdAt: 'desc' },
         select: {
@@ -985,6 +987,8 @@ export async function settleCustomerBalance(
             ...CUENTA_NO_CANCELADA,
             // Un cobro con tarjeta que falló no es fiado: «Liquidar todo» lo marcaría pagado en efectivo sin que nadie pagara.
             ...NO_ES_COBRO_DEL_MOMENTO,
+            // Un encargo se cobra en Encargos, con su forma de pago: aquí quedaría como efectivo.
+            workOrderId: null,
             // Pedidos en línea fase 2 (Codex r1 C1): uno pagado con tarjeta en línea tampoco, aunque la TPV le haya ligado un
             // cliente: su dinero ya está en Stripe. `NOT` + `is` también deja pasar las cuentas sin pedido en línea.
             NOT: [{ onlineOrder: { is: { paymentMode: OnlineOrderPaymentMode.CARD_ONLINE } } }],
@@ -1072,7 +1076,7 @@ export async function settleCustomerBalance(
         // `pendingOrders` es únicamente el conjunto candidato. Monto, estado y
         // fencing se releen bajo lock y con alcance tenant+cliente.
         const fresh = await tx.order.findFirst({
-          where: { id: orderId, venueId, orderCustomers: { some: { customerId } }, ...NO_ES_COBRO_DEL_MOMENTO },
+          where: { id: orderId, venueId, orderCustomers: { some: { customerId } }, workOrderId: null, ...NO_ES_COBRO_DEL_MOMENTO },
           select: {
             total: true,
             tipAmount: true,

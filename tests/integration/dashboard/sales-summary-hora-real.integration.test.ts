@@ -124,7 +124,7 @@ describe('D93 · lo vendido sin internet sale en los reportes a su hora real', (
   })
 
   it('el correo de «ayer» (origen del pedido) dice lo mismo que la cabecera', async () => {
-    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(DIA_11.desde), new Date(DIA_11.hasta))
+    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(DIA_11.desde), new Date(DIA_11.hasta), TZ)
     expect(fuentes.reduce((s, f) => s + f.netSales, 0)).toBeCloseTo(150, 2)
   })
 

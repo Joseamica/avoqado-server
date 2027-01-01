@@ -183,7 +183,7 @@ function esperarMembresiaCanonica(args: any) {
     // Varias cajas (vc-r2 #9): el efectivo de un aparato sin caja no entra al cajón.
     sinCaja: true,
     // Tarjetas de regalo (R3, B5): la marca de cuenta de tarjetas, para no sumarla a `totalSales` ni a las órdenes del cierre.
-    order: { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 } } },
+    order: { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 }, workOrderId: true, shiftId: true } },
     // Con qué contar las ÓRDENES cobradas del turno (no los renglones de producto).
     orderId: true,
     type: true,
@@ -310,29 +310,44 @@ describe('cierre — totalOrders son las ÓRDENES cobradas, no los renglones', (
   })
 
   it('un reembolso no es una orden cobrada: ni el testigo standalone ni la devolución de una venta', () => {
-    const sinTarjetas = { items: [] }
+    const sinTarjetas = { items: [], workOrderId: null }
     expect(
-      contarOrdenesCobradas([
-        { orderId: 'venta', type: 'REGULAR', order: sinTarjetas },
-        { orderId: 'venta', type: 'REFUND', order: sinTarjetas },
-        { orderId: 'testigo-standalone', type: 'REFUND', order: sinTarjetas },
-        { orderId: 'carrito-gratis', type: null, order: sinTarjetas },
-      ]),
+      contarOrdenesCobradas(
+        [
+          { orderId: 'venta', type: 'REGULAR', order: sinTarjetas },
+          { orderId: 'venta', type: 'REFUND', order: sinTarjetas },
+          { orderId: 'testigo-standalone', type: 'REFUND', order: sinTarjetas },
+          { orderId: 'carrito-gratis', type: null, order: sinTarjetas },
+        ],
+        () => false,
+      ),
     ).toBe(2)
-    expect(contarOrdenesCobradas([])).toBe(0)
+    expect(contarOrdenesCobradas([], () => false)).toBe(0)
   })
 
   // 🔴 Tarjetas de regalo (R3): la cuenta de tarjetas no es venta del turno (`aggregateShiftPayments` no la suma a `totalSales`),
   // así que tampoco es una orden cobrada del turno, aunque se pague en dos cobros.
   it('🔴 R3: una cuenta de tarjetas de regalo cobrada en el turno NO cuenta como orden (ni en dos cobros)', () => {
-    const deTarjetas = { items: [{ id: 'oi-gc' }] }
+    const deTarjetas = { items: [{ id: 'oi-gc' }], workOrderId: null }
     expect(
-      contarOrdenesCobradas([
-        { orderId: 'venta', type: 'REGULAR', order: { items: [] } },
-        { orderId: 'cuenta-de-tarjetas', type: 'REGULAR', order: deTarjetas },
-        { orderId: 'cuenta-de-tarjetas', type: 'REGULAR', order: deTarjetas },
-      ]),
+      contarOrdenesCobradas(
+        [
+          { orderId: 'venta', type: 'REGULAR', order: { items: [], workOrderId: null } },
+          { orderId: 'cuenta-de-tarjetas', type: 'REGULAR', order: deTarjetas },
+          { orderId: 'cuenta-de-tarjetas', type: 'REGULAR', order: deTarjetas },
+        ],
+        () => true,
+      ),
     ).toBe(1)
+  })
+
+  it('un encargo cuenta sólo en el turno en que quedó pagado, no en el de su abono', () => {
+    const cobros = [
+      { orderId: 'venta', type: 'REGULAR', order: { items: [], workOrderId: null, shiftId: null } },
+      { orderId: 'encargo', type: 'REGULAR', order: { items: [], workOrderId: 'wo-1', shiftId: 'turno-B' } },
+    ]
+    expect(contarOrdenesCobradas(cobros, c => c.order.shiftId === 'turno-A')).toBe(1)
+    expect(contarOrdenesCobradas(cobros, c => c.order.shiftId === 'turno-B')).toBe(2)
   })
 
   it('🔴 R3: al CERRAR el turno, el cobro de una cuenta de tarjetas no suma a `totalOrders` ni al reporte', async () => {

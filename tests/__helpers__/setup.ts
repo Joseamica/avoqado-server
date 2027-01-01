@@ -118,6 +118,7 @@ const createMockModel = () => ({
 
 const prismaMock: any = {
   $queryRaw: jest.fn(),
+  $queryRawUnsafe: jest.fn().mockResolvedValue([]), // lo de los encargos (`encargosPorCubeta`): por default, ninguno
   // La comisión del cobro se encola bajo un SAVEPOINT para que su fallo NO tumbe el dinero ya
   // capturado (`paymentEffects.service.ts:177`). Los tests que pasan este mock como `tx` lo
   // necesitan; sin él, el TypeError sustituye a la aserción real.

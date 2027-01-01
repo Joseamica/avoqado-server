@@ -39,6 +39,9 @@ export const NOMBRE_DE_LA_CIFRA: Record<(typeof CIFRAS_QUE_SE_COMPARAN)[number],
   reservationDeposits: 'Depósitos de reservas',
   reservationDepositsCount: 'Depósitos de reservas (cuántos)',
   transactionCount: 'Cobros',
+  workOrderPayments: 'Abonos de encargos',
+  workOrderPaymentsCount: 'Abonos de encargos (cuántos)',
+  workOrderPaymentsApplied: 'Ya lo habías recibido',
 }
 
 export const AVISO_SIN_QR_ANTERIOR = 'El periodo comparado no incluye los cobros del QR anterior; por eso no se calcula el cambio.'
@@ -101,7 +104,8 @@ export function registerCompareSalesPeriodsTools(server: McpServer, scope: McpSc
         ...(c.excludesLegacyQr ? { excludesLegacyQr: true as const, avisoQrAnterior: AVISO_SIN_QR_ANTERIOR } : {}),
         // El lado actual no pudo leer el puente del QR anterior: su total puede estar incompleto.
         ...(r.legacyUnavailable ? { legacyUnavailable: true as const, aviso: AVISO_PUENTE_QR_CAIDO } : {}),
-        lines: CIFRAS_QUE_SE_COMPARAN.map(key => ({
+        // Las de encargos, sólo si algún lado tiene.
+        lines: CIFRAS_QUE_SE_COMPARAN.filter(key => !key.startsWith('workOrder') || r.summary[key] || c.summary?.[key]).map(key => ({
           key,
           label: NOMBRE_DE_LA_CIFRA[key],
           current: r.summary[key] ?? null,

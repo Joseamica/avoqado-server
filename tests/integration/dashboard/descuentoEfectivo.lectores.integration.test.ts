@@ -165,7 +165,7 @@ describe('warnOnClampedOrders (correo nocturno) — sólo la cabecera que sus fi
     const noCuadra = await cuenta('3', 150, 160, [100])
     const warn = jest.spyOn(logger, 'warn')
     try {
-      await getOrderSourcesBreakdown(venueId, DESDE, HASTA)
+      await getOrderSourcesBreakdown(venueId, DESDE, HASTA, TZ)
       const avisadas = (warn.mock.calls as unknown as Array<[unknown, { orderId?: string }]>)
         .filter(([m]) => String(m).includes('net sales negativo'))
         .map(([, meta]) => meta.orderId)

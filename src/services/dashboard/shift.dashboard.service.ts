@@ -12,6 +12,8 @@ import { calculateCashReconciliation, calculateCashReconciliationFromExpected } 
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
+import { totalSinPropinaDeLaCabecera } from '../shared/cuentaConAbono'
+import { cobroQueLaLiquido } from '../shared/cuentaDeEncargo'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
 import { sinMarcaDeTurnoCerrado } from '../shared/paymentShiftClaim'
@@ -403,9 +405,16 @@ function cortesiasFueraDelSubtotal(items: Array<{ isCortesia?: boolean | null; t
 
 const ORDEN_DEL_DETALLE = {
   id: true,
+  // Un encargo es venta del turno en que quedó pagado, y de quien cobró ese saldo.
+  workOrderId: true,
+  shiftId: true,
   orderNumber: true,
   total: true,
   subtotal: true,
+  discountAmount: true,
+  taxAmount: true,
+  serviceChargeAmount: true,
+  contratoDePrecio: true,
   status: true,
   table: { select: { id: true, number: true } },
   createdAt: true,
@@ -438,7 +447,17 @@ const ORDEN_DEL_DETALLE = {
   orderDiscounts: { select: { reparto: true } },
   payments: {
     where: { status: 'COMPLETED' },
-    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true, posRawData: true },
+    select: {
+      id: true,
+      method: true,
+      cardBrand: true,
+      maskedPan: true,
+      shiftId: true,
+      type: true,
+      createdAt: true,
+      posRawData: true,
+      processedById: true,
+    },
   },
 } satisfies Prisma.OrderSelect
 
@@ -493,7 +512,8 @@ function leerElTurnoDelDetalle(db: Prisma.TransactionClient, venueId: string, sh
           orderId: true,
           createdAt: true,
           // R3 (Codex #5 del cierre): la marca de cuenta de tarjetas; su cobro no es venta del turno ni del empleado.
-          order: { select: ORDEN_DE_TARJETAS_SELECT },
+          // Y si es de un encargo, desde cuándo es venta (`createdAt` de una pagada).
+          order: { select: { ...ORDEN_DE_TARJETAS_SELECT, workOrderId: true, paymentStatus: true, createdAt: true } },
           type: true,
         },
         orderBy: {
@@ -621,7 +641,8 @@ export async function getShiftById(
 
   // R3 (full-testing v2 #2): la cuenta de tarjetas de regalo no es una orden de VENTA del turno: no entra a las órdenes por
   // empleado, a la lista, a los productos vendidos, al conteo ni al ticket promedio. Su dinero sí (cobros, efectivo y caja).
-  const ordenesDeVenta = orders.filter(order => !tieneRenglonDeTarjeta(order.items))
+  // Ni el encargo que en este turno sólo abonó: es venta del turno en que quedó pagado.
+  const ordenesDeVenta = orders.filter(order => !tieneRenglonDeTarjeta(order.items) && (!order.workOrderId || order.shiftId === shift.id))
 
   // ============================================================
   // Calculate Staff Breakdown (sales per employee)
@@ -667,7 +688,8 @@ export async function getShiftById(
 
   // Process orders to get order count per staff
   for (const order of ordenesDeVenta) {
-    const staffId = order.servedById
+    // El encargo se le cuenta a quien cobró el saldo (ya está en la lista por ese cobro), no a su vendedor.
+    const staffId = order.workOrderId ? cobroQueLaLiquido(order)?.processedById : order.servedById
     if (!staffId) continue
 
     const staffName = order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}` : 'Sin asignar'
@@ -785,6 +807,19 @@ export async function getShiftById(
     calculatedTotalSales > 0 ? calculatedTotalSales : shift.status === 'CLOSED' ? Number(shift.totalSales) : Number(respaldo ?? 0)
   const finalTotalTips = calculatedTotalTips > 0 ? calculatedTotalTips : Number(shift.totalTips)
 
+  // Lo vendido, para el ticket promedio: lo cobrado, pero cada encargo entra con su total en el turno en que es venta y no con sus abonos. Lo
+  // que se le devuelve ya vendido sí resta, como en cualquier venta.
+  const cobradoDeEncargos = shift.payments
+    .filter(({ order, type, createdAt }) => {
+      const reembolso = type === 'REFUND' && order?.paymentStatus === 'PAID' && createdAt > order.createdAt
+      return order?.workOrderId && !reembolso
+    })
+    .reduce((suma, p) => suma + Number(p.amount), 0)
+  const vendidoDeEncargos = ordenesDeVenta
+    .filter(order => order.workOrderId)
+    .reduce((suma, order) => suma + totalSinPropinaDeLaCabecera(order).toNumber(), 0)
+  const vendido = finalTotalSales - cobradoDeEncargos + vendidoDeEncargos
+
   // Aditivos, como `cashDrawer`: si truenan, el detalle no se vuelve un 500. `TOO_MANY` sólo se muestra: la corrección la
   // rechaza con su propio CASH_COUNT_TOO_MANY, contando igual que aquí.
   let countCorrection: {
@@ -855,7 +890,7 @@ export async function getShiftById(
       totalPayments: shift.payments.length,
       totalOrders: ordenesDeVenta.length,
       totalProducts: topProducts.reduce((sum, p) => sum + p.quantity, 0),
-      avgOrderValue: ordenesDeVenta.length > 0 ? Number((finalTotalSales / ordenesDeVenta.length).toFixed(2)) : 0,
+      avgOrderValue: ordenesDeVenta.length > 0 ? Number((vendido / ordenesDeVenta.length).toFixed(2)) : 0,
       avgTipPercentage: finalTotalSales > 0 ? Number(((finalTotalTips / finalTotalSales) * 100).toFixed(1)) : 0,
     },
   }

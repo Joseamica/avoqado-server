@@ -1,115 +1,115 @@
 {
   "pagina": "dashboard/reportes/ver-ventas-por-canal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944",
-  "version": "develop (rama fix/resumen-ventas-canales, sin publicar)",
+  "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397",
+  "version": "develop + rama feat/encargos-1a2 (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 920,
+      "linea": 959,
       "cita": "title: t('sidebar:reportsMenu.salesSummary'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 116,
+      "linea": 117,
       "cita": "\"salesSummary\": \"Resumen de Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2682,
+      "linea": 2668,
       "cita": "<SalesByChannelSection"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
-      "linea": 37,
+      "linea": 46,
       "cita": "<h3 className=\"text-sm font-medium\">{t('salesSummary.channels.title')}</h3>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reports.json",
-      "linea": 941,
+      "linea": 967,
       "cita": "\"title\": \"Ventas por canal\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
-      "linea": 70,
+      "linea": 79,
       "cita": "{t('salesSummary.channels.tabs.channel')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 944,
+      "linea": 970,
       "cita": "\"channel\": \"Por canal\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 964,
+      "linea": 990,
       "cita": "\"COUNTER\": \"Mostrador\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 965,
+      "linea": 991,
       "cita": "\"TABLES\": \"Mesas\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 973,
+      "linea": 1000,
       "cita": "\"RAPPI\": \"Rappi\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 954,
+      "linea": 980,
       "cita": "\"totalCollected\": \"Neto cobrado\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
-      "linea": 73,
+      "linea": 82,
       "cita": "{t('salesSummary.channels.tabs.orderType')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 945,
+      "linea": 971,
       "cita": "\"orderType\": \"Por tipo de pedido\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 986,
+      "linea": 1013,
       "cita": "\"QUICK_PAYMENT\": \"Cobro de un monto\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 983,
+      "linea": 1010,
       "cita": "\"DELIVERY\": \"Entrega\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 984,
+      "linea": 1011,
       "cita": "\"PICKUP\": \"Recoger\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
-      "linea": 183,
+      "linea": 195,
       "cita": "<div>{t('salesSummary.channels.total')}</div>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 956,
+      "linea": 982,
       "cita": "\"total\": \"Total\","
     },
     {
@@ -121,25 +121,25 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2606,
+      "linea": 2587,
       "cita": "label={t('salesSummary.rows.packagesSoldOnline')}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2624,
+      "linea": 2605,
       "cita": "label={t('salesSummary.rows.reservationDeposits')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
-      "linea": 630,
+      "linea": 650,
       "cita": "\"packagesSoldOnline\": \"Paquetes vendidos en línea\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
-      "linea": 631,
+      "linea": 651,
       "cita": "\"reservationDeposits\": \"Depósitos de reservas\","
     }
   ],
@@ -147,12 +147,12 @@
     {
       "permiso": "reports:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 923
+      "linea": 962
     },
     {
       "permiso": "reports:read",
       "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
-      "linea": 107
+      "linea": 110
     }
   ],
   "plan": [],
@@ -161,17 +161,17 @@
     {
       "ruta": "Antes: con un filtro de método o comercio no hay desglose por canal",
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
-      "linea": 51
+      "linea": 60
     },
     {
       "ruta": "Antes: con el plan Gratis el reporte enseña sólo hoy",
-      "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 865
+      "archivo": "src/hooks/use-rango-de-reporte.ts",
+      "linea": 37
     },
     {
       "ruta": "Antes: con el plan Gratis el reporte enseña sólo hoy",
       "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
-      "linea": 107
+      "linea": 110
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): cada canal resta lo «Pagado en línea» de su Neto cobrado",
@@ -181,12 +181,22 @@
     {
       "ruta": "Problema (D14): Depósitos de reservas cuenta el depósito el día en que se pagó",
       "archivo": "avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts",
-      "linea": 64
+      "linea": 71
     },
     {
       "ruta": "hz:0e9fdf20:D24: *Depósitos de reservas* cuenta también los de la caja",
       "archivo": "src/locales/es/reports.json",
-      "linea": 662
+      "linea": 686
+    },
+    {
+      "ruta": "Problema: la nota debajo de la tabla",
+      "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
+      "linea": 102
+    },
+    {
+      "ruta": "Problema: el renglón «Ya lo habías recibido» del resumen",
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 2446
     }
   ],
   "aparato": {

@@ -6,6 +6,7 @@ import { extensionAparatoDelPos } from './aparatoDelPos'
 import { extensionBaseReiniciada, limpiarCon } from './baseReiniciada'
 import { extensionVentasApagadas } from './ventasApagadas'
 import { extensionSerieRetirada } from './serieRetirada'
+import { extensionCuentaDeEncargo } from './cuentaDeEncargoEnLaBase'
 import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
 /**
@@ -115,6 +116,7 @@ const prisma = prismaBase
   // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
   .$extends(extensionVentasApagadas)
   .$extends(extensionSerieRetirada)
+  .$extends(extensionCuentaDeEncargo)
   // hz:17c2d399:D1: al ver una conexión muerta (P1017) limpia el juego por fuera; no cambia ni repite la operación.
   .$extends(extensionBaseReiniciada)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient

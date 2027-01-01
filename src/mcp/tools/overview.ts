@@ -10,6 +10,7 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
+import { abonosDeEncargos, ajusteDeEncargos, encargosDelPeriodo } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -58,7 +59,7 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
         canRead('reservationsToday', 'reservations:read', 'RESERVATIONS'),
       ])
 
-      const [sales, tabs, lowStockItems, openShifts, reservationsToday, nextReservation] = await Promise.all([
+      const [sales, encargos, tabs, lowStockItems, openShifts, reservationsToday, nextReservation] = await Promise.all([
         prisma.payment.aggregate({
           // Ventas, no dinero: la venta de tarjetas de regalo se cobra pero no es venta (lo pagado con su saldo sí).
           // D4: por la hora real del cobro (la del aparato si se cobró sin internet), como el Resumen.
@@ -70,6 +71,7 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
           _sum: { amount: true, tipAmount: true },
           _count: { _all: true },
         }),
+        encargosDelPeriodo([venueId], tz, ventasDesde, ventasHasta),
         canOrders
           ? prisma.order.aggregate({
               where: openOrdersWhere(base.venueId.in), // la misma «cuenta abierta» que `open_orders`
@@ -102,12 +104,20 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
           : null,
       ])
 
+      // Un encargo es venta el día en que queda pagado; lo que entró antes va aparte.
+      const deEncargos = encargos.get(venueId)!
+      const ajuste = ajusteDeEncargos(deEncargos)
       return text({
         venue: venue?.name ?? null,
         venueId,
         asOf: now.toISOString(),
         timezone: tz,
-        salesToday: { gross: round2(num(sales._sum.amount)), tips: round2(num(sales._sum.tipAmount)), payments: sales._count._all },
+        salesToday: {
+          gross: round2(num(sales._sum.amount) + ajuste.importe),
+          tips: round2(num(sales._sum.tipAmount) + ajuste.propinas),
+          payments: sales._count._all + ajuste.cobros,
+        },
+        ...abonosDeEncargos(deEncargos),
         diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         openTabs: tabs ? { count: tabs._count._all, owed: round2(num(tabs._sum.remainingBalance)) } : null,
         reservationsToday: canReservations

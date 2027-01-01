@@ -22,7 +22,10 @@ import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
+import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
+import { ajusteDeEncargos, encargosDelPeriodo } from '../dashboard/salesSummaryCobradoPorAdelantado'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
 import { NO_ES_CITA_YA_PAGADA } from '../reservation/loYaPagadoDeLaReserva'
@@ -38,7 +41,10 @@ export interface EndOfDaySummary {
     totalCents: number
     tipsCents: number
     transactionCount: number
-    /** `totalCents` entre las ventas: una pagada en varios cobros es una y una devolución no es otra (hz:57ef22f9:D5). */
+    /**
+     * `totalCents` entre las ventas: una pagada en varios cobros es una y una devolución no es otra (hz:57ef22f9:D5). Un encargo entra
+     * completo el día en que queda pagado, y antes sus abonos no; de la propina, sólo la de ese día: la de sus abonos de antes no entra.
+     */
     averageTicketCents: number
     /** Per-tender totals (amount + tip), major-unit-free: cents. */
     tenders: Array<{ method: string; totalCents: number }>
@@ -273,13 +279,22 @@ export async function getEndOfDaySummary(
   const from = dia ? inicioDelDiaDeNegocio(dia, timezone) : venueStartOfDay(timezone, referenceDate)
   const to = dia ? finDelDiaDeNegocio(dia, timezone) : venueEndOfDay(timezone, referenceDate)
 
-  const [payments, openOrders, cajas, otrosCortes, clockedIn, vales] = await Promise.all([
+  const [payments, encargos, openOrders, cajas, otrosCortes, clockedIn, vales] = await Promise.all([
     prisma.payment.findMany({
       where: dia
         ? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)
         : { venueId, status: 'COMPLETED' as const, createdAt: { gte: from, lte: to } },
-      select: { orderId: true, type: true, method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
+      select: {
+        orderId: true,
+        type: true,
+        method: true,
+        amount: true,
+        tipAmount: true,
+        cashRoundingAmount: true,
+        order: { select: { workOrderId: true } },
+      },
     }),
+    encargosDelPeriodo([venueId], zonaDelCalculo(timezone), from, to),
     // Open checks = orders neither completed nor cancelled/deleted. Sin los de «Pagar después»: se deben a propósito (hz:57ef22f9:D7).
     prisma.order.findMany({
       where: {
@@ -289,7 +304,7 @@ export async function getEndOfDaySummary(
         ...NO_ESPERA_LLEGADA,
         ...NO_ES_PAGAR_DESPUES,
         // hz:15ec4b14:D22: la cita que su paquete ya pagó no debe nada ni espera a nadie.
-        AND: NO_ES_CITA_YA_PAGADA,
+        AND: [NO_ES_CITA_YA_PAGADA, NO_ESTA_EN_CURSO],
       },
       select: { total: true },
     }),
@@ -343,7 +358,10 @@ export async function getEndOfDaySummary(
     .sort((a, b) => b.totalCents - a.totalCents)
 
   const transactionCount = payments.length
-  const salesCount = new Set(payments.filter(p => p.type !== 'REFUND').map(p => p.orderId)).size
+  const deEncargos = encargos.get(venueId)!
+  const salesCount =
+    new Set(payments.filter(p => p.type !== 'REFUND' && !p.order?.workOrderId).map(p => p.orderId)).size + deEncargos.numero
+  const { importe, propinas } = ajusteDeEncargos(deEncargos)
   const openChecksTotal = openOrders.reduce((sum, o) => sum + toCents(o.total), 0)
 
   return {
@@ -353,7 +371,7 @@ export async function getEndOfDaySummary(
       totalCents,
       tipsCents,
       transactionCount,
-      averageTicketCents: salesCount > 0 ? Math.round(totalCents / salesCount) : 0,
+      averageTicketCents: salesCount > 0 ? Math.round((totalCents + toCents(importe) + toCents(propinas)) / salesCount) : 0,
       tenders,
     },
     openChecks: { count: openOrders.length, totalCents: openChecksTotal },

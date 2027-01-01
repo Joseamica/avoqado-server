@@ -26,6 +26,7 @@ import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates'
 import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
+import { sqlYaEsVenta } from '@/services/shared/cuentaDeEncargo'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { COBRO_QUE_CUBRE } from '@/services/shared/pagadaPeroAbierta'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
@@ -399,6 +400,7 @@ function ordenesDelReporte(hourFilterClause: string): string {
       AND o."paymentStatus" NOT IN ('REFUNDED')
       AND oi."removedAt" IS NULL
       AND ${sqlOrdenSinTarjetasTexto('o.id')}
+      AND ${sqlYaEsVenta('o')}
       ${hourFilterClause}`
 }
 

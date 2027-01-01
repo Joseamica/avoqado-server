@@ -987,6 +987,7 @@ describe('C1 · motivos de exclusión (lista cerrada)', () => {
     'YA_EXTRAIDO',
     'DEVUELTA',
     'TARJETA_DE_REGALO',
+    'FACTURADA_POR_FUERA',
     'OTRO',
   ]
   it('control — cada motivo tiene su texto, y YA_EXTRAIDO manda a soporte (C1-47)', () => {

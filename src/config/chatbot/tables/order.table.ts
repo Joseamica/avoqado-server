@@ -260,7 +260,7 @@ export const ORDER_TABLE: TableDefinition = {
   commonQueries: [
     `SELECT SUM("total") FROM "Order" WHERE "venueId" = $1 AND "status" = 'COMPLETED' AND "createdAt" >= $2`,
     `SELECT COUNT(*) FROM "Order" WHERE "venueId" = $1 AND "status" IN ('PENDING', 'PREPARING')`,
-    `SELECT s."firstName", SUM(o."total") as total FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = $1 GROUP BY s.id ORDER BY total DESC`,
+    `SELECT s."firstName", SUM(o."total") as total FROM "Order" o JOIN "Staff" s ON o."createdById" = s.id WHERE o."venueId" = $1 AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' GROUP BY s.id ORDER BY total DESC`,
     `SELECT AVG("total") FROM "Order" WHERE "venueId" = $1 AND "status" = 'COMPLETED'`,
   ],
 
@@ -396,7 +396,7 @@ export const ORDER_ITEM_TABLE: TableDefinition = {
   ],
 
   commonQueries: [
-    `SELECT "productName", SUM("quantity") as qty, SUM("subtotal") as revenue FROM "OrderItem" WHERE "venueId" = $1 GROUP BY "productName" ORDER BY qty DESC LIMIT 10`,
+    `SELECT oi."productName", SUM(oi."quantity") as qty, SUM(oi."subtotal") as revenue FROM "OrderItem" oi JOIN "Order" o ON oi."orderId" = o.id WHERE o."venueId" = $1 AND CASE WHEN o."workOrderId" IS NULL THEN 'PAID' ELSE o."paymentStatus" END = 'PAID' GROUP BY oi."productName" ORDER BY qty DESC LIMIT 10`,
     `SELECT "productName", COUNT(*) FROM "OrderItem" WHERE "venueId" = $1 AND "status" = 'CANCELLED' GROUP BY "productName"`,
   ],
 }

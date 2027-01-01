@@ -2402,6 +2402,7 @@ interface ContextoDelListado {
   /** `CORREGIDA_DESPUES` sólo donde la principal admite complementaria (STAMPED de protocolo 1 o CANCELLED); hz:eebc2dd4:D2: según su forma. */
   esCorregida: (forma: string) => boolean
   vueltosADeber: string[]
+  conEncargos: boolean
 }
 
 /**
@@ -2422,7 +2423,7 @@ async function motivosDeContenido(ctx: ContextoDelListado, ordenes: OrdenDelList
 
 /**
  * El motivo de cada venta de una página de ids (ya dentro de la ventana del listado), con el predicado ÚNICO del listado: configuración
- * (`MOTIVOS_DE_CONFIGURACION`) → `YA_EXTRAIDO` → contenido. Una venta, una clase.
+ * (`MOTIVOS_DE_CONFIGURACION`) → `YA_EXTRAIDO` → `FACTURADA_POR_FUERA` → contenido. Una venta, una clase.
  */
 async function motivosDeUnaPagina(ctx: ContextoDelListado, ids: string[]): Promise<Map<string, MotivoDeLaVenta>> {
   const motivos = new Map<string, MotivoDeLaVenta>()
@@ -2436,6 +2437,10 @@ async function motivosDeUnaPagina(ctx: ContextoDelListado, ids: string[]): Promi
   if (candidatas.length)
     for (const id of await deLaPagina(EXTRAIDO, candidatas))
       motivos.set(id, { motivo: 'YA_EXTRAIDO', detalle: TEXTO_EXCLUSION_GLOBAL.YA_EXTRAIDO })
+  const sinExtraer = ctx.conEncargos ? ids.filter(id => !motivos.has(id)) : []
+  if (sinExtraer.length)
+    for (const id of await deLaPagina(FACTURADA_POR_FUERA, sinExtraer))
+      motivos.set(id, { motivo: 'FACTURADA_POR_FUERA', detalle: TEXTO_EXCLUSION_GLOBAL.FACTURADA_POR_FUERA })
   const porContenido = ids.filter(id => !motivos.has(id))
   if (porContenido.length) {
     const ordenes = await prisma.order.findMany({
@@ -2462,10 +2467,14 @@ async function totalesDelListado(
   const porMotivo: ExcluidasPorMotivo = {
     ...(await contarExcluidasPorConfiguracion(ctx.emisor, ctx.period, ctx.unSoloEmisor, ctx.self)),
   }
-  const yaExtraidas = await prisma.order.count({
-    where: { AND: [ventana, dondePertenece(ctx.emisor, ctx.unSoloEmisor, 'CANDIDATA', ctx.vueltosADeber), EXTRAIDO] },
-  })
+  const contar = (...clase: Prisma.OrderWhereInput[]) =>
+    prisma.order.count({
+      where: { AND: [ventana, dondePertenece(ctx.emisor, ctx.unSoloEmisor, 'CANDIDATA', ctx.vueltosADeber), ...clase] },
+    })
+  const yaExtraidas = await contar(EXTRAIDO)
   if (yaExtraidas) porMotivo.YA_EXTRAIDO = yaExtraidas
+  const porFuera = ctx.conEncargos ? await contar({ NOT: EXTRAIDO }, FACTURADA_POR_FUERA) : 0
+  if (porFuera) porMotivo.FACTURADA_POR_FUERA = porFuera
   const candidatas = await candidateWhere(prisma, ctx.emisor, ctx.period, ctx.unSoloEmisor, ctx.self)
   let revisadas = 0
   let completo = true
@@ -2561,7 +2570,7 @@ export async function listarExcluidasDeLaGlobal(
     emisor,
     period,
     esCorregida,
-    vueltosADeber: await cobrosVueltosADeber(prisma, emisor.venueId, period),
+    ...(await antesDeLaVentana(prisma, emisor.venueId, period)),
     unSoloEmisor: (await deps.contarEmisores(emisor.venueId)) === 1,
     // T10, ronda 2 (m4 de la T12): con la PRINCIPAL reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, el mismo criterio
     // que `vistaPreviaPrincipal` y el motor): el listado cuenta el mismo conjunto que la vista previa y el panel.
@@ -2573,7 +2582,7 @@ export async function listarExcluidasDeLaGlobal(
           ? principal.id
           : undefined,
   }
-  const ventana = ventanaFiscal(emisor.venueId, period, ctx.self)
+  const ventana = ventanaFiscal(emisor.venueId, period, ctx.self, ctx.conEncargos)
   const totales = p.cursor ? null : await totalesDelListado(ctx, ventana)
 
   const filas: Prisma.OrderWhereInput = {
@@ -2986,25 +2995,61 @@ const sobreCobros = (cobro: Prisma.PaymentWhereInput) => ({
   ninguno: (w: Prisma.PaymentWhereInput): Prisma.OrderWhereInput => ({ payments: { none: { AND: [cobro, w] } } }),
 })
 const { algun, ninguno } = sobreCobros(COBRO)
+/** «Ya la facturó tu contador» (encargos): ni en la global ni aparte (`porQueNoSeFactura`). */
+const FACTURADA_POR_FUERA: Prisma.OrderWhereInput = { invoicedOutsideAt: { not: null } }
 /** Ninguna orden (`id IN ()`): la rama que no aplica a este emisor. */
 const NUNCA: Prisma.OrderWhereInput = { id: { in: [] } }
 
-/** Las ventas pagadas cuyo ÚLTIMO cobro elegible cae en el periodo, tengan factura o no (`ventanaFiscal` les quita las ya facturadas). */
-export function cobradaEnElPeriodo(venueId: string, period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>): Prisma.OrderWhereInput {
+/**
+ * Lo que se pregunta antes de armar la consulta de un periodo. Si la sucursal lleva encargos va aparte: dicho dentro de la consulta, Postgres
+ * deja de entrar por los cobros del periodo y lee la sucursal entera, y eso lo pagarían todos los negocios.
+ */
+export async function antesDeLaVentana(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
+  period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
+): Promise<{ conEncargos: boolean; vueltosADeber: string[] }> {
+  const conEncargos = (await db.$queryRaw<unknown[]>`SELECT 1 FROM "WorkOrder" WHERE "venueId" = ${venueId} LIMIT 1`).length > 0
+  return { conEncargos, vueltosADeber: await cobrosVueltosADeber(db, venueId, period, conEncargos) }
+}
+
+/**
+ * Las ventas pagadas cuyo ÚLTIMO cobro elegible cae en el periodo, tengan factura o no (`ventanaFiscal` les quita las ya facturadas).
+ *
+ * `conEncargos` (`antesDeLaVentana`): la cuenta de un encargo es del periodo de su VENTA. Perdonada, o cancelada quedándose con una parte, no
+ * hay cobro ese día y su último abono puede ser de un mes ya facturado. Aquí sí vale `Order.createdAt`: la base lo pone al quedar pagada y ya
+ * no deja cambiarlo. Sin encargos en la sucursal, la consulta es la de siempre.
+ */
+export function cobradaEnElPeriodo(
+  venueId: string,
+  period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
+  conEncargos: boolean,
+): Prisma.OrderWhereInput {
+  // `venueId` en el cobro (revisión T5, Importante 1): la búsqueda entra por `Payment(venueId, status, createdAt)` y lee sólo los
+  // cobros de ESTA sucursal en el periodo, no la historia entera. En producción ningún cobro tiene otra sucursal que su orden.
+  // 🔴 No se filtra `Order.createdAt < fin`: se edita desde el dashboard y en SoftRestaurant viene de otro reloj; con ese filtro una
+  // venta con su orden movida de fecha quedaría fuera de TODA global.
+  const porSuUltimoCobro = [
+    algun({ venueId, createdAt: { gte: period.periodStart, lt: period.periodEnd } }),
+    ninguno({ venueId, createdAt: { gte: period.periodEnd } }),
+  ]
   return {
     venueId,
     paymentStatus: 'PAID',
     // Codex r4 H3 (pedidos en línea): una cuenta cancelada o borrada no es venta aunque traiga un cobro (la tarjeta que el negocio cobró a
     // mano en su Stripe y debe devolver): el estado de resultados, el ISR y el IVA ya la excluyen; la global no la factura.
     status: { notIn: ['CANCELLED', 'DELETED'] },
-    AND: [
-      // `venueId` en el cobro (revisión T5, Importante 1): la búsqueda entra por `Payment(venueId, status, createdAt)` y lee sólo los
-      // cobros de ESTA sucursal en el periodo, no la historia entera. En producción ningún cobro tiene otra sucursal que su orden.
-      // 🔴 No se filtra `Order.createdAt < fin`: se edita desde el dashboard y en SoftRestaurant viene de otro reloj; con ese filtro una
-      // venta con su orden movida de fecha quedaría fuera de TODA global.
-      algun({ venueId, createdAt: { gte: period.periodStart, lt: period.periodEnd } }),
-      ninguno({ venueId, createdAt: { gte: period.periodEnd } }),
-    ],
+    AND: conEncargos
+      ? [
+          {
+            OR: [
+              { workOrderId: null, AND: porSuUltimoCobro },
+              // Perdonada entera no se cobró nada: como la venta normal sin cobros, ni entra ni se lista.
+              { workOrderId: { not: null }, total: { gt: 0 }, createdAt: { gte: period.periodStart, lt: period.periodEnd } },
+            ],
+          },
+        ]
+      : porSuUltimoCobro,
   }
 }
 
@@ -3013,14 +3058,15 @@ type Propias = string | string[]
 /**
  * C1 (Codex C1-5): el ticket es del periodo de su ÚLTIMO cobro elegible (`Payment.createdAt` no cambia): ni confirmar su contrato ni
  * otra escritura en la orden lo mueven. Fuera lo que ya tiene factura individual viva y lo que ya está en una global viva (salvo la
- * del propio intento, `self`).
+ * del propio intento, `self`). `conEncargos`: `cobradaEnElPeriodo`.
  */
 export function ventanaFiscal(
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
   self?: Propias,
+  conEncargos = false,
 ): Prisma.OrderWhereInput {
-  const { AND, ...cobrada } = cobradaEnElPeriodo(venueId, period)
+  const { AND, ...cobrada } = cobradaEnElPeriodo(venueId, period, conEncargos)
   return {
     ...cobrada,
     AND: [
@@ -3172,11 +3218,11 @@ export async function contarExcluidasPorConfiguracion(
   db: Pick<Prisma.TransactionClient, 'order' | '$queryRaw'> = prisma,
 ): Promise<ExcluidasPorMotivo> {
   const excluidas: ExcluidasPorMotivo = {}
-  const vueltosADeber = await cobrosVueltosADeber(db, emisor.venueId, period)
+  const { conEncargos, vueltosADeber } = await antesDeLaVentana(db, emisor.venueId, period)
   // Las clases de configuración son excluyentes entre sí y con `CANDIDATA` (la matriz pura ⇔ SQL lo demuestra), así que cada venta cuenta
   // una vez. Sin `filtrosDeExclusion()`: lo de configuración se decide ANTES que `YA_EXTRAIDO` (el listado, Tarea 12, cuenta éste aparte).
   for (const c of clasesDeConfiguracion(emisor, unSoloEmisor, vueltosADeber)) {
-    const n = await db.order.count({ where: { AND: [ventanaFiscal(emisor.venueId, period, self), c.where] } })
+    const n = await db.order.count({ where: { AND: [ventanaFiscal(emisor.venueId, period, self, conEncargos), c.where] } })
     if (n) excluidas[c.motivo] = (excluidas[c.motivo] ?? 0) + n
   }
   return excluidas
@@ -3189,12 +3235,12 @@ async function candidateWhere(
   unSoloEmisor: boolean,
   self?: Propias,
 ): Promise<Prisma.OrderWhereInput> {
-  const vueltosADeber = await cobrosVueltosADeber(db, emisor.venueId, period)
+  const { conEncargos, vueltosADeber } = await antesDeLaVentana(db, emisor.venueId, period)
   return {
     AND: [
-      ventanaFiscal(emisor.venueId, period, self),
+      ventanaFiscal(emisor.venueId, period, self, conEncargos),
       dondePertenece(emisor, unSoloEmisor, 'CANDIDATA', vueltosADeber),
-      ...filtrosDeExclusion(),
+      ...filtrosDeExclusion(conEncargos),
     ],
   }
 }
@@ -3662,9 +3708,10 @@ const defaultDeps: IssueGlobalDeps = {
 /**
  * Exclusiones que comparten candidatos, corregidas, páginas y totales (Codex C3-15): una venta que alguna vez tuvo una extracción
  * timbrada —viva o cancelada— no vuelve sola a ninguna global (C1-45). La pertenencia al emisor ya no vive aquí: es `dondePertenece`.
+ * Con encargos, tampoco la que ya facturó el contador.
  */
-export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
-  return [{ NOT: EXTRAIDO }]
+export function filtrosDeExclusion(conEncargos = false): Prisma.OrderWhereInput[] {
+  return [{ NOT: EXTRAIDO }, ...(conEncargos ? [{ NOT: FACTURADA_POR_FUERA }] : [])]
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
