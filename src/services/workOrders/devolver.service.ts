@@ -17,7 +17,7 @@ import {
   esTenderDeSaldo,
   type DecisionDelReembolso,
 } from '@/services/shared/destinoDelReembolso'
-import { isRefundPayment } from '@/services/shared/orderBalance'
+import { FULL_PAYMENT_TOLERANCE, isRefundPayment } from '@/services/shared/orderBalance'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
 import { devolverConEfectivo, type CobroParaDevolver } from '@/services/tpv/terminalRefundTarget'
@@ -280,6 +280,7 @@ async function registrarCorreccion(venueId: string, id: string, paymentId: strin
         amount: centavos(deMas),
         tipRefundCents: 0,
         reason: 'ACCIDENTAL_CHARGE',
+        note: 'Corrección de un abono',
         staffId: personaDe(actor),
         idempotencyKey: moneyKey,
         reglasBajoCandado: async tx => {
@@ -292,6 +293,8 @@ async function registrarCorreccion(venueId: string, id: string, paymentId: strin
         encargo: {
           correccion,
           alTerminar: async (tx, { refundPaymentId, reabrio }) => {
+            if (!reabrio && deMas.lessThanOrEqualTo(FULL_PAYMENT_TOLERANCE))
+              throw mal(`Una diferencia de ${pesos(deMas)} no se puede corregir en una cuenta ya pagada.`)
             const debe = reabrio
               ? cobro.orderId!
               : await debidaEnOtra(tx, encargo, abierta, refundPaymentId, 'corrección de un abono', actor)

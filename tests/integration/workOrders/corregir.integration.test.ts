@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { CashDrawerReconcilerJob } from '@/jobs/cash-drawer-reconciler.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { getRefundsReport } from '@/services/dashboard/refunds.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { getShiftById, getShifts } from '@/services/dashboard/shift.dashboard.service'
 import { calculateExpectedAmount, closeSession, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
@@ -10,7 +11,7 @@ import { getCategoriasDelCorte } from '@/services/mobile/categoriasDelCorte.serv
 import * as cajon from '@/services/shared/cashDrawerPosting'
 import { quitarPuntosPorReembolso } from '@/services/shared/puntosAlReembolsar'
 import { closeShiftForVenue } from '@/services/tpv/shift.tpv.service'
-import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
+import { grantStamp, reverseStampForOrder } from '@/services/wallet/stampLedger.service'
 import { abonar, type AbonoInput } from '@/services/workOrders/abonar.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo, type Actor } from '@/services/workOrders/candado'
@@ -68,9 +69,9 @@ describe('Encargos: corregir un abono', () => {
   afterAll(limpiar)
 
   const quien = (): Actor => ({ staffId, verCostos: false, verLiga: false, sacarEfectivo: true })
-  const encargo = async (total = 1000) => {
+  const encargo = async (total = 1000, deQuien?: string) => {
     const draft = borrador({ pieces: [pieza({ lines: [{ concept: 'Trabajo', quantity: 1, unitPrice: total }] })] })
-    const { id } = await crearEncargo(v, alta(await cliente(v), { draft }), quien())
+    const { id } = await crearEncargo(v, alta(deQuien ?? (await cliente(v)), { draft }), quien())
     await aprobar(id)
     return id
   }
@@ -168,6 +169,25 @@ describe('Encargos: corregir un abono', () => {
       const { money } = await corregir(id, cobro, 1000, 100)
       expect(money!.accounts).toMatchObject([{ state: 'PAID' }, { orderId: abierta, state: 'OPEN', total: 1300, remaining: 1300 }])
       expect(await prisma.order.count({ where: { workOrderId: id } })).toBe(2)
+    })
+
+    it('en «Reembolsos» la nota dice que es una corrección', async () => {
+      const id = await encargo()
+      await corregir(id, await abono(id, 500, 1000), 500, 100)
+      const [desde, hasta] = [-HORA, HORA].map(ms => new Date(Date.now() + ms).toISOString())
+      const { refunds } = await getRefundsReport(v, { startDate: desde, endDate: hasta })
+      expect(refunds).toMatchObject([{ orderNumber: 'E-0001', totalAmount: 400, note: 'Corrección de un abono' }])
+    })
+
+    it('ya pagada, por $0.01: dice que esa diferencia no se corrige', async () => {
+      const id = await encargo(100)
+      const cobro = await abono(id, 100, 100)
+      await sinEscribir(() => corregir(id, cobro, 100, 99.99), {
+        ...IMPORTE,
+        message: 'Una diferencia de $0.01 no se puede corregir en una cuenta ya pagada.',
+      })
+      const sinCerrar = await encargo()
+      expect((await corregir(sinCerrar, await abono(sinCerrar, 100, 1000), 100, 99.99)).money).toMatchObject({ remaining: 900.01 })
     })
 
     it('si algo falla a la mitad, no queda ni la devolución ni el adicional', async () => {
@@ -720,27 +740,99 @@ describe('Encargos: corregir un abono', () => {
     })
   })
 
-  it('puntos: pagada $1,000, corregida a $100 y pagado el Adicional, son 1,000 puntos y un sello', async () => {
-    await prisma.venue.update({ where: { id: v }, data: { seatCapExempt: true } }) // los puntos piden un plan de pago
-    const lealtad = { active: true, pointsPerDollar: 1, pointsPerVisit: 0, stampsEnabled: true, stampsRequired: 7, maxStampsPerDay: 0 }
-    await prisma.loyaltyConfig.create({ data: { venueId: v, ...lealtad } })
-    const id = await encargo()
+  describe('puntos y sellos, con un sello al día como nace el programa', () => {
+    let clienta = ''
+    beforeEach(async () => {
+      await prisma.venue.update({ where: { id: v }, data: { seatCapExempt: true } }) // los puntos piden un plan de pago
+      const lealtad = { active: true, pointsPerDollar: 1, pointsPerVisit: 0, stampsEnabled: true, stampsRequired: 7, maxStampsPerDay: 1 }
+      await prisma.loyaltyConfig.create({ data: { venueId: v, ...lealtad } })
+      clienta = await cliente(v)
+    })
     const premios = async () => {
-      const { customerId } = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
-      const { loyaltyPoints } = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })
-      const sellos = (type: 'EARN' | 'REVERSAL') => prisma.stampEvent.count({ where: { venueId: v, type: type as never } })
-      return { puntos: loyaltyPoints, sellos: (await sellos('EARN')) - (await sellos('REVERSAL')) }
+      const { loyaltyPoints } = await prisma.customer.findUniqueOrThrow({ where: { id: clienta } })
+      const { _sum } = await prisma.stampEvent.aggregate({
+        where: { venueId: v, stampCard: { customerId: clienta } },
+        _sum: { quantity: true },
+      })
+      return { puntos: loyaltyPoints, sellos: _sum.quantity ?? 0 }
     }
-    const cobro = await abono(id, 1000, 1000)
-    expect(await premios()).toEqual({ puntos: 1000, sellos: 1 })
-    await corregir(id, cobro, 1000, 100)
-    const [{ id: devolucion, orderId }] = await pagos(id, 'REFUND')
-    await quitarPuntosPorReembolso(v, devolucion)
-    expect(await premios()).toEqual({ puntos: 100, sellos: 0 })
-    await abono(id, 900, 900)
-    await quitarPuntosPorReembolso(v, devolucion)
-    await reverseStampForOrder(v, orderId!)
-    expect(await premios()).toEqual({ puntos: 1000, sellos: 1 })
+
+    /** El sello se quita en segundo plano, como en toda devolución: aquí se espera. */
+    const sinSuSello = async (id: string) => reverseStampForOrder(v, (await pagos(id, 'REFUND'))[0].orderId!)
+
+    it('pagada $1,000, corregida a $100 y pagado el Adicional: 1,000 puntos y un sello', async () => {
+      const id = await encargo(1000, clienta)
+      const cobro = await abono(id, 1000, 1000)
+      expect(await premios()).toEqual({ puntos: 1000, sellos: 1 })
+      await corregir(id, cobro, 1000, 100)
+      const [{ id: devolucion }] = await pagos(id, 'REFUND')
+      await quitarPuntosPorReembolso(v, devolucion)
+      await sinSuSello(id)
+      expect(await premios()).toEqual({ puntos: 100, sellos: 0 })
+      await abono(id, 900, 900)
+      await quitarPuntosPorReembolso(v, devolucion)
+      await sinSuSello(id)
+      expect(await premios()).toEqual({ puntos: 1000, sellos: 1 })
+    })
+
+    it('corregida a $0 y anotada otra vez con su forma de pago: un sello', async () => {
+      const id = await encargo(1000, clienta)
+      await corregir(id, await abono(id, 1000, 1000), 1000, 0)
+      await sinSuSello(id)
+      expect(await premios()).toMatchObject({ sellos: 0 })
+      await abono(id, 1000, 1000, 'CREDIT_CARD')
+      expect(await premios()).toMatchObject({ sellos: 1 })
+    })
+
+    it('dos encargos pagados el mismo día: un sello, también si uno se corrigió', async () => {
+      const [uno, dos] = [await encargo(1000, clienta), await encargo(500, clienta)]
+      const cobro = await abono(uno, 1000, 1000)
+      await abono(dos, 500, 500)
+      expect(await premios()).toMatchObject({ sellos: 1 })
+      await corregir(uno, cobro, 1000, 100)
+      await sinSuSello(uno)
+      await abono(uno, 900, 900)
+      await abono(await encargo(300, clienta), 300, 300)
+      expect(await premios()).toMatchObject({ sellos: 1 })
+    })
+
+    it('un sello cuya venta se borró sigue contando como el de hoy', async () => {
+      const { id: stampCardId } = await prisma.stampCard.create({
+        data: { venueId: v, customerId: clienta, cycle: 1, stampsRequired: 7, stampsEarned: 1 },
+      })
+      await prisma.stampEvent.create({ data: { venueId: v, stampCardId, type: 'EARN' } })
+      await abono(await encargo(1000, clienta), 1000, 1000)
+      expect(await premios()).toMatchObject({ sellos: 1 })
+    })
+
+    it('una venta normal devuelta y vuelta a cobrar: como siempre, la segunda ya no da sello ese día', async () => {
+      const vender = async () => {
+        const importes = { contratoDePrecio: 'IVA_INCLUIDO', subtotal: 900, taxAmount: 0, total: 900, remainingBalance: 0 } as const
+        const { id: orderId } = await prisma.order.create({
+          data: {
+            venueId: v,
+            customerId: clienta,
+            orderNumber: randomUUID(),
+            paymentStatus: 'PAID',
+            status: 'COMPLETED',
+            paidAmount: 900,
+            ...importes,
+          },
+        })
+        const dinero = { amount: 900, netAmount: 900, feePercentage: 0, feeAmount: 0, method: 'BANK_TRANSFER' } as const
+        const { id: paymentId } = await prisma.payment.create({
+          data: { venueId: v, orderId, status: 'COMPLETED', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', ...dinero },
+        })
+        return { orderId, paymentId }
+      }
+      const primera = await vender()
+      expect(await grantStamp(v, clienta, primera.orderId)).toMatchObject({ granted: true })
+      await issueRefund({ venueId: v, paymentId: primera.paymentId, amount: 90_000, reason: 'OTHER', staffId })
+      await reverseStampForOrder(v, primera.orderId)
+      expect(await premios()).toMatchObject({ sellos: 0 })
+      const segunda = await vender()
+      expect(await grantStamp(v, clienta, segunda.orderId)).toEqual({ granted: false, reason: 'DAILY_LIMIT_REACHED' })
+    })
   })
 
   it('una venta normal se devuelve igual que siempre', async () => {

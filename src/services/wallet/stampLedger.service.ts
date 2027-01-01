@@ -499,6 +499,9 @@ const textoDelAsiento = (asiento: AsientoDeSello) =>
  * y sin `distinct` (r4 #1: Prisma lo resuelve en memoria y el tope del día no tiene máximo): `groupBy` agrupa en Postgres y `take`
  * corta en cuanto alcanza el tope. Para ventas da el mismo número que antes de la fase 3 (todos sus EARN tienen `reservationId`
  * null), y un EARN cuya venta se borró (`orderId` en null por `onDelete: SetNull`) sigue contando, como siempre.
+ *
+ * hz:57ef22f9: la cuenta de un encargo cuyo sello ya se quitó no es la visita de hoy: «Lo anoté mal» la devuelve y lo que falta se paga
+ * el mismo día en otra cuenta. Una venta normal devuelta sí sigue contando.
  */
 export async function visitasDelDia(
   db: Prisma.TransactionClient,
@@ -511,7 +514,8 @@ export async function visitasDelDia(
     stampCard: { customerId },
     createdAt: { gte: venueStartOfDay(tz, ref), lte: venueEndOfDay(tz, ref) },
   }
-  const ventas = await db.stampEvent.count({ where: { ...base, part: 0, reservationId: null } })
+  const encargoSinSello = { workOrderId: { not: null }, stampEvents: { some: { venueId, type: StampEventType.REVERSAL } } }
+  const ventas = await db.stampEvent.count({ where: { ...base, part: 0, reservationId: null, NOT: { order: encargoSinSello } } })
   if (ventas >= hasta) return hasta
   const llegadas = await db.stampEvent.groupBy({
     by: ['reservationId'],
