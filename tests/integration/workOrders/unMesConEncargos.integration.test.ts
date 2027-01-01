@@ -12,7 +12,9 @@ import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.se
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
 import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { closeSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
+import { getEndOfDaySummary } from '@/services/mobile/end-of-day.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { armarPanel } from '@/services/negocios/panelDeNegocios.service'
 import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
@@ -181,12 +183,32 @@ const segunLaTabla = (dias: string[]) => {
         ),
       ),
     },
+    todosMisNegocios: {
+      cobrado: suma(hechos, h => Math.max(h.importe ?? 0, 0)),
+      ventas: ventas.length,
+      ventaMedia: ventas.length && Math.round((total / ventas.length) * 100) / 100,
+    },
     // Cada venta con toda su propina, también la que se dejó con un abono: el total de una cuenta la incluye, sea de encargo o no.
     listaDeVentas: Object.fromEntries(
       enLista.map(h => [h.cuenta, { venta: h.venta ?? CUENTAS[h.cuenta].total, propina: propinaDe(h.cuenta) }]),
     ),
     renglonesDeLaLista: enLista.length,
     resumenDeLaLista: { numero: enLista.length, venta: total + totalFiado, propina: suma(ventas, h => propinaDe(h.cuenta)) },
+  }
+}
+
+/** «Cierre del día» del POS, en centavos: el dinero es todo lo que entró y salió; el promedio, sólo de las ventas, con su propina de ese día. */
+const cierreSegunLaTabla = (hechos: Hecho[]) => {
+  const movido = (suyos: Hecho[]) => suma(suyos, h => ((h.importe ?? 0) + (h.propina ?? 0)) * 100)
+  const ventas = hechos.filter(h => h.venta)
+  const deLasVentas = suma(hechos, h => ((h.venta ?? 0) + (esAbono(h) ? 0 : (h.propina ?? 0))) * 100)
+  const formas = [...new Set(hechos.flatMap(h => h.forma ?? []))]
+  return {
+    totalCents: movido(hechos),
+    tipsCents: suma(hechos, h => (h.propina ?? 0) * 100),
+    transactionCount: hechos.filter(h => h.importe).length,
+    averageTicketCents: ventas.length && Math.round(deLasVentas / ventas.length),
+    tenders: Object.fromEntries(formas.map(f => [f, movido(hechos.filter(h => h.forma === f))])),
   }
 }
 
@@ -334,6 +356,15 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const [desde, ultimo] = dias.map(d => new Date(`${d}T04:00:00.000${DESFASE}`))
     return [desde, new Date(+ultimo + 24 * 60 * 60_000 - 1)] as const
   }
+  const comoSucursal = () => {
+    const nombres = { name: 'Sucursal', slug: 'sucursal', organizationId: 'negocio', organizationName: 'Negocio' }
+    return { id: v, ...nombres, timezone: ZONA, currency: 'MXN', status: 'ACTIVE' as const }
+  }
+  /** De 4:00 a 4:00 o, en las apps que no mandan la marca, de medianoche a medianoche. */
+  const cierreDelDia = async (fecha: string, diaDeNegocio: boolean) => {
+    const { sales } = await getEndOfDaySummary(v, new Date(`${fecha}T12:00:00${DESFASE}`), false, diaDeNegocio)
+    return { ...sales, tenders: Object.fromEntries(sales.tenders.map(t => [t.method, t.totalCents])) }
+  }
   const pantallas = async (dias: [string, string]) => {
     const [desde, fin] = rango(dias)
     const [startDate, endDate] = [desde.toISOString(), fin.toISOString()]
@@ -342,6 +373,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const { summary, performanceByWeekday: barras } = await getBasicMetricsData(v, enInicio, { diaDeNegocio: true })
     const { ventas } = await getVentasDelInicio(v, enInicio)
     const { orderStats } = await getIndicadoresDelTablero(v, desde, fin, { conReservas: false })
+    const periodo = { period: 'custom', from: dias[0], to: dias[1] } as const
+    const [{ current: juntos }] = (await armarPanel([comoSucursal()], periodo)).totals
     const lista = await getOrders(v, 1, 100, { startDate, endDate }, { porCreacion: true })
     const { groups, total } = await getOrdersSummary(v, { startDate, endDate })
     return {
@@ -364,6 +397,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         ventaMedia: summary.salesCount && summary.salesAmount / summary.salesCount,
         barras,
       },
+      todosMisNegocios: { cobrado: juntos!.collected, ventas: juntos!.salesCount, ventaMedia: juntos!.averageSale },
       listaDeVentas: Object.fromEntries(
         lista.data.map(o => [nombreDe(o.orderNumber), { venta: Number(o.total) - Number(o.tipAmount), propina: Number(o.tipAmount) }]),
       ),
@@ -427,6 +461,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       ...(await pantallas([dia, dia])),
       caja: await corte(suyos.caja),
       turno: await turno(suyos.turno),
+      cierre: await cierreDelDia(dia, true),
+      cierrePorCalendario: await Promise.all(fechas.map(async f => [f, await cierreDelDia(f, false)])),
       iva: await Promise.all(fechas.map(async f => [f, await ivaDelDia(f)])),
     }
   }
@@ -496,6 +532,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       ventas: suyos.filter(h => h.venta && !h.hace).length,
     })
     const quienes = [...new Set(hechos.flatMap(h => h.quien ?? []))]
+    const fechas = [...new Set(hechos.map(h => h.hora.slice(0, 10)))]
     const formas = [...new Set(hechos.flatMap(h => h.forma ?? []))]
     expect(sinCerrar[dia]).toEqual(enElTurno(hechos))
     expect(alCierre[dia]).toEqual({
@@ -513,7 +550,9 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         ),
         personas: Object.fromEntries(quienes.map(q => [q, enElTurno(hechos.filter(h => h.quien === q))])),
       },
-      iva: [...new Set(hechos.map(h => h.hora.slice(0, 10)))].map(f => [f, ivaDe(fecha => fecha === f)]),
+      cierre: cierreSegunLaTabla(hechos),
+      cierrePorCalendario: fechas.map(f => [f, cierreSegunLaTabla(QUE_PASO.filter(h => h.hora.startsWith(f)))]),
+      iva: fechas.map(f => [f, ivaDe(fecha => fecha === f)]),
     })
   })
 
