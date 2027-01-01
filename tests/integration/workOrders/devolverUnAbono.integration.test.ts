@@ -67,7 +67,7 @@ describe('Encargos: un abono devuelto vuelve a deberse', () => {
   /** La pieza de $500. */
   const porProducto = async (orderId: string, paymentId: string) => {
     const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId, total: 500 } })
-    return issueRefund({ venueId: v, paymentId, items: [{ orderItemId, quantity: 1 }], reason: 'CUSTOMER_REQUEST', staffId })
+    return issueRefund({ venueId: v, paymentId, items: [{ orderItemId, quantity: 1 }], reason: 'RETURNED_GOODS', staffId })
   }
   const enLaTerminal = (paymentId: string) =>
     recordRefund(
