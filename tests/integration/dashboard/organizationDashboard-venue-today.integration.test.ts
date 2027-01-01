@@ -171,6 +171,13 @@ describe('"hoy" = medianoche del venue, no del host', () => {
     expect(online.byVenue.find(v => v.venueId === v2)).toMatchObject({ onlineCount: 1, totalCount: 1 })
   })
 
+  it('🔴 getActivityFeed: quien checó sin decir su puesto no sale como «CASHIER»', async () => {
+    const { events } = await svc.getActivityFeed(orgId)
+    const checadas = events.filter(e => e.type === 'checkin' || e.type === 'checkout')
+    expect(checadas.length).toBeGreaterThan(0)
+    expect([...new Set(checadas.map(e => e.subtitle))].sort()).toEqual([`BAE Norte ${suffix}`, `BAE Sur ${suffix}`])
+  })
+
   it('getWorstAttendance: la checada de anoche no cuenta como asistencia de hoy', async () => {
     const worst = (await svc.getWorstAttendance(orgId))!
     // Norte: Ana, Beto y Mario = 3; sólo Ana entró hoy → 33.3 %. Sur: Carla y Mario = 2; Carla entró → 50 %.
