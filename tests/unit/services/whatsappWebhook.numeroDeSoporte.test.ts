@@ -110,24 +110,25 @@ describe('T-F14: the support number', () => {
 })
 
 describe('T-F14: the central number never reaches the support', () => {
-  it('a reply to a reservation message on the central number stays with the relay: no support router, no notice', async () => {
+  it('a reply to a reservation message on the central number stays off the support: it gets the customer notice', async () => {
     await processWhatsappWebhook(aviso(CENTRAL, [texto('wamid.C1', 'Sí, confirmo', { context: { id: 'wamid.RESERVACION' } })]))
     expect(router).not.toHaveBeenCalled()
     expect(db.venueChatMessage.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { whatsappMessageId: 'wamid.RESERVACION' } }),
     )
-    expect(db.whatsappInboundEvent.update).toHaveBeenCalledWith({ where: { id: 'ev1' }, data: { routedAs: 'VENUE_REPLY_ORPHAN' } })
-    expect(enviar).not.toHaveBeenCalled()
+    expect(db.whatsappInboundEvent.update).toHaveBeenCalledWith({ where: { id: 'ev1' }, data: { routedAs: 'IGNORED' } })
+    expect(enviar.mock.calls[0]).toHaveLength(2) // central send: no support options
+    expect(enviar.mock.calls[0][1]).toContain('sólo manda avisos')
   })
 
   it.each(['AYUDA', 'PERSONA', '¿cómo agrego un producto?'])(
-    '«%s» on the central number gets the relay nudge, never support',
+    '«%s» on the central number gets the customer notice, never support',
     async body => {
       await processWhatsappWebhook(aviso(CENTRAL, [texto('wamid.C2', body)]))
       expect(router).not.toHaveBeenCalled()
       expect(enviar).toHaveBeenCalledTimes(1)
       expect(enviar.mock.calls[0]).toHaveLength(2) // central send: no support options
-      expect(enviar.mock.calls[0][1]).toContain('¿A qué cliente le contestas?')
+      expect(enviar.mock.calls[0][1]).toContain('sólo manda avisos')
     },
   )
 
@@ -140,7 +141,7 @@ describe('T-F14: the central number never reaches the support', () => {
     await processWhatsappWebhook(aviso(CENTRAL, [texto('wamid.C3', 'AYUDA')]))
     expect(router).not.toHaveBeenCalled()
     expect(enviar).toHaveBeenCalledTimes(1)
-    expect(enviar.mock.calls[0][1]).toContain('¿A qué cliente le contestas?')
+    expect(enviar.mock.calls[0][1]).toContain('sólo manda avisos')
   })
 
   it('with the support number unset, a message to it is a number we do not know: neither answered nor stored', async () => {
