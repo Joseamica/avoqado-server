@@ -44,9 +44,9 @@ function ligaDe(aviso: AvisoPorRevisar, slug: string, puede: Destinatario['puede
   if ('sessionId' in aviso) {
     return puede('shifts:read', aviso.venueId) ? `${panel}/shifts?sesion=${encodeURIComponent(aviso.sessionId)}` : null
   }
+  // Un descuento de mostrador o una cortesía dada como descuento no dejan renglón en Actividad. Esa página pide lo mismo que ver el aviso.
+  if ('kinds' in aviso && aviso.kinds && aviso.kinds.cancelled + aviso.kinds.voided === 0) return `${panel}/reports/discounts`
   if (!('activity' in aviso) || !aviso.activity) return null
-  // Un descuento de mostrador o una cortesía dada como descuento no dejan renglón en Actividad.
-  if (aviso.kinds && aviso.kinds.cancelled + aviso.kinds.voided === 0) return `${panel}/reports/discounts`
   const persona = aviso.staffId ? `&persona=${encodeURIComponent(aviso.staffId)}` : ''
   return `${panel}/settings/activity-log?dia=${encodeURIComponent(aviso.day)}${persona}`
 }

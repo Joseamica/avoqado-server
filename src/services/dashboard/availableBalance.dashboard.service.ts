@@ -1,6 +1,14 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { Prisma, TransactionCardType, SettlementStatus, SimulationType, PaymentMethod, PaymentType } from '@prisma/client'
+import {
+  Prisma,
+  TransactionCardType,
+  SettlementDayType,
+  SettlementStatus,
+  SimulationType,
+  PaymentMethod,
+  PaymentType,
+} from '@prisma/client'
 import { NotFoundError } from '../../errors/AppError'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { calculateSettlementDate, findActiveSettlementConfig, plazosDeHoy } from '../payments/settlementCalculation.service'
@@ -109,6 +117,8 @@ export interface AvailableBalanceSummary {
     date: Date | null
     amount: number
   }
+  /** Pesos de los días que salieron negativos (devoluciones, o comisiones mayores que el cobro): ya van en `pendingSettlement` y restados de `estimatedNextSettlement` o, si no hay, se restarán. */
+  pendingDeduction: number
   // Card money we counted but could NOT cost (no TransactionCost — e.g. a merchant
   // account with no VenuePricingStructure). Surfaced so the UI can explain why the
   // per-card-type breakdown (which excludes these) doesn't sum to the summary:
@@ -127,6 +137,8 @@ export interface CardTypeBreakdown {
   fees: number
   netAmount: number // totalSales - fees
   settlementDays: number | null // Typical settlement days (0 for cash - instant)
+  /** Aditivo: en qué días cuenta `settlementDays`. Falta en CASH y sin regla. */
+  settlementDayType?: SettlementDayType
   pendingAmount: number
   settledAmount: number
   transactionCount: number
@@ -442,12 +454,14 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
   }
 
   let acumulado = faltante
+  let porDescontar = faltante // lo último que se debía antes del día que ya trae dinero
   for (const [, dia] of [...settlementsByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
     acumulado = Math.round((acumulado + dia.amount) * 100) / 100
     if (acumulado > 0) {
       estimatedNextSettlement = { date: dia.date, amount: acumulado }
       break
     }
+    porDescontar = acumulado
   }
 
   logger.info('Available balance calculated', {
@@ -466,6 +480,7 @@ export async function getAvailableBalance(venueId: string, dateRange?: { from: D
     availableNow,
     pendingSettlement,
     estimatedNextSettlement,
+    pendingDeduction: Math.abs(porDescontar), // nunca -0
     uncostedCount,
     uncostedAmount,
   }
@@ -569,9 +584,9 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   // the DB returned first).
   const merchantAccountIds = Array.from(new Set(cardRows.map(r => r.firstMerchantAccountId).filter(Boolean) as string[]))
   const activeConfigs = merchantAccountIds.length ? await plazosDeHoy(merchantAccountIds) : []
-  const configuredDays = new Map<string, number>() // key: `${merchantAccountId}::${cardType}`
+  const configured = new Map<string, (typeof activeConfigs)[number]>() // key: `${merchantAccountId}::${cardType}`
   for (const cfg of activeConfigs) {
-    configuredDays.set(`${cfg.merchantAccountId}::${cfg.cardType}`, cfg.settlementDays)
+    configured.set(`${cfg.merchantAccountId}::${cfg.cardType}`, cfg)
   }
 
   // Ensamblar en el mismo shape de siempre (cash al final, como synthetic type)
@@ -585,7 +600,8 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
       pendingAmount: number
       settledAmount: number
       transactionCount: number
-      settlementDays: number | null // configured business days from SettlementConfiguration
+      settlementDays: number | null // configured days from SettlementConfiguration
+      settlementDayType?: SettlementDayType
       cashRounding?: number
     }
   >()
@@ -593,6 +609,7 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   for (const row of cardRows) {
     const baseSales = Number(row.baseSales)
     const tips = Number(row.tips)
+    const rule = configured.get(`${row.firstMerchantAccountId}::${row.cardType}`)
     byCardType.set(row.cardType, {
       baseSales,
       tips,
@@ -601,7 +618,8 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
       pendingAmount: Number(row.pendingAmount),
       settledAmount: Number(row.settledAmount),
       transactionCount: row.transactionCount,
-      settlementDays: row.firstMerchantAccountId ? (configuredDays.get(`${row.firstMerchantAccountId}::${row.cardType}`) ?? null) : null,
+      settlementDays: rule?.settlementDays ?? null,
+      settlementDayType: rule?.settlementDayType,
     })
   }
 
@@ -638,6 +656,7 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
       fees: data.fees,
       netAmount: data.totalSales - data.fees,
       settlementDays: data.settlementDays,
+      ...(data.settlementDayType ? { settlementDayType: data.settlementDayType } : {}),
       pendingAmount: data.pendingAmount,
       settledAmount: data.settledAmount,
       transactionCount: data.transactionCount,

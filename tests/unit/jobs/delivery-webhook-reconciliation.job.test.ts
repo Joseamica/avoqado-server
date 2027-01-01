@@ -632,6 +632,16 @@ describe('DeliveryWebhookReconciliationJob', () => {
       expect(mockedUpdate).not.toHaveBeenCalled()
     })
 
+    it.each(['RELEASED', 'SCHEDULED', 'CANCELLED', 'MENU_SENT', 'REPORT'])('%s también es un final: ni backoff ni error', async outcome => {
+      mockedFindMany.mockResolvedValueOnce([eventoUber({ eventType: 'orders.release' })]).mockResolvedValueOnce([])
+      mockedProcessUber.mockResolvedValueOnce({ outcome, orderId: 'ord_u' })
+
+      const result = await new DeliveryWebhookReconciliationJob().runOnce()
+
+      expect(result.reprocessed).toBe(1)
+      expect(mockedUpdate).not.toHaveBeenCalled()
+    })
+
     it('🔴 pedido que Uber YA CANCELÓ: es terminal, no se reintenta más', async () => {
       // Medido el 2026-08-20: pasado el plazo Uber responde "The order is no longer active".
       // Reintentar no lo resucita — sólo ocuparía un lugar del lote cada 2 minutos.
@@ -733,7 +743,8 @@ describe('DeliveryWebhookReconciliationJob', () => {
       const seguimientos = Array.from({ length: 50 }, (_, i) =>
         eventoUber({
           id: `evt_seg_${i}`,
-          eventType: 'order.fulfillment_issues.resolved',
+          // Los dos avisos de cambio de Uber van por el mismo carril (hz:0a8a6dbd:D6).
+          eventType: i % 2 ? 'orders.customer_order_edit' : 'order.fulfillment_issues.resolved',
           error: 'CAMBIO_SIN_CONFIRMAR',
           receivedAt: new Date(NOW - 90 * 60_000 + i * 1000), // TODOS más viejos que el pedido nuevo
         }),

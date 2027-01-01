@@ -1274,6 +1274,7 @@ async function seedFiscalEmisor(bp: VenueBlueprint, venueId: string, ecommerceMe
       providerKeyEnc,
       csdStatus: 'ACTIVE',
       defaultUsoCfdi: 'G03',
+      globalDelNegocio: true, // la terminal que se le agregue después también entra a su factura global (hz:9d7aece9:D3)
       autofacturaSinComercio: true, // el QR de lo cobrado sin terminal: ya no lo hereda de su comercio (hz:9d7aece9:D2)
     },
   })

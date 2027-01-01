@@ -209,22 +209,47 @@ describe('cancelaciones · los mínimos', () => {
     expect(await avisos(v)).toEqual([aviso(v, p, 6, 500, { cancelled: 6 })])
   })
 
+  it('la mesa que se abrió, no pidió nada y se canceló no cuenta; con importe, sí', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    await canceladas(v, p, 4, 0)
+    await canceladas(v, p, 1, 600)
+    expect(await avisos(v)).toEqual([])
+    await canceladas(v, p, 4, 100)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 1000, { cancelled: 5 })])
+  })
+
   it('sin sucursales no lee nada', async () => {
     expect(await avisos([])).toEqual([])
   })
 })
 
 describe('cancelaciones · la venta soltada en la pantalla de cobro', () => {
-  it.each([
-    ['la terminal, con «Atrás»', a(8), { camino: 'TPV_COBRAR_ATRAS_SIN_COBRO', reason: 'La cajera regresó en Cobrar antes de cobrar' }],
-    ['ANDROID y WINDOWS, al dejar el cobro con tarjeta', a(8), { reason: 'Cobro con tarjeta cancelado en el POS' }],
-    ['las demás: antes de 10 minutos y sin mandar nada', masTarde(a(6), 10 * MINUTO - 1), { reason: null }],
-  ])('%s: 200 no avisan ni cuentan', async (_nombre, createdAt, data) => {
+  const ALTO_AL_COBRO = { reason: 'Cobro con tarjeta cancelado en el POS' }
+
+  it.each<[string, Date, Prisma.InputJsonObject, Orden]>([
+    ['la terminal, con «Atrás»', a(8), { camino: 'TPV_COBRAR_ATRAS_SIN_COBRO', reason: 'La cajera regresó en Cobrar antes de cobrar' }, {}],
+    ['ANDROID y WINDOWS, al dejar el cobro con tarjeta', a(8), ALTO_AL_COBRO, { source: 'AVOQADO_ANDROID' }],
+    ['las demás: antes de 10 minutos y sin mandar nada', masTarde(a(6), 10 * MINUTO - 1), { reason: null }, {}],
+  ])('%s: 200 no avisan ni cuentan', async (_nombre, createdAt, data, orden) => {
     const v = await sucursal()
     const p = await persona(v)
-    await canceladas(v, p, 200, 100, {}, { createdAt, data })
+    await canceladas(v, p, 200, 100, orden, { createdAt, data })
     expect(await avisos(v)).toEqual([])
     await canceladas(v, p, 5, 120)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
+  })
+
+  it.each<[string, Orden, Date | null]>([
+    ['una cuenta de la terminal', { source: 'TPV' }, null],
+    ['una cuenta de ANDROID con algo ya enviado', { source: 'AVOQADO_ANDROID' }, a(6)],
+  ])('teclear ese motivo en %s no la esconde', async (_nombre, orden, sentToKitchenAt) => {
+    const v = await sucursal()
+    const p = await persona(v)
+    const ids = await canceladas(v, p, 5, 120, orden, { data: ALTO_AL_COBRO })
+    await prisma.orderItem.createMany({
+      data: ids.map(orderId => ({ orderId, productName: 'Café', quantity: 1, unitPrice: 120, taxAmount: 0, total: 120, sentToKitchenAt })),
+    })
     expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
   })
 
@@ -253,7 +278,7 @@ describe('cancelaciones · la venta soltada en la pantalla de cobro', () => {
           data: { orderId, lineSubtotalGivenAway: 120 },
         })
     }
-    await regala(await canceladas(v, p, 5, 0, {}, { data: { reason: 'Cobro con tarjeta cancelado en el POS' } }))
+    await regala(await canceladas(v, p, 5, 0, { source: 'AVOQADO_ANDROID' }, { data: ALTO_AL_COBRO }))
     expect(await avisos(v)).toEqual([])
     await regala(await ventas(v, 5, 0))
     expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { comped: 5 })])
@@ -298,6 +323,14 @@ describe('cancelaciones · contra lo normal de esa persona', () => {
     expect(await avisos(v)).toEqual([])
     await trabajo(v, p, 28)
     expect(await avisos(v)).toEqual([aviso(v, p, 8, 800, { cancelled: 8 })])
+  })
+
+  it('las mesas vacías que cancela a diario no suben lo normal', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    for (const d of dias(28)) await canceladasEl(v, p, 5, 0, d)
+    await canceladas(v, p, 5, 120)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
   })
 
   it('sólo trabaja sábados y cancela 6 cada uno: no; 13 sí', async () => {
@@ -372,7 +405,14 @@ describe('cancelaciones · la primera vez que la venta quedó cancelada', () => 
     [
       'se soltó en la pantalla de cobro',
       async (v: string) =>
-        canceladas(v, await persona(v, 'Dos'), 1, 120, {}, { data: { reason: 'Cobro con tarjeta cancelado en el POS' }, createdAt: a(7) }),
+        canceladas(
+          v,
+          await persona(v, 'Dos'),
+          1,
+          120,
+          { source: 'AVOQADO_ANDROID' },
+          { data: { reason: 'Cobro con tarjeta cancelado en el POS' }, createdAt: a(7) },
+        ),
     ],
     [
       'le habían anulado todos los productos',
@@ -755,6 +795,10 @@ describe('reembolsos', () => {
     ['el que no salió', (v, p) => reembolso(v, p, 300, { status: 'FAILED' })],
     ['el contracargo de la app de reparto', (v, p) => reembolso(v, p, 300, { source: 'DELIVERY_PLATFORM' })],
     ['el que nadie firmó', v => reembolso(v, null, 300)],
+    [
+      'el que registró el sistema porque Blumon canceló el cobro',
+      (v, p) => reembolso(v, p, 300, { referenceNumber: 'folio', processorData: { refundReason: 'Blumon canceló el cobro' } }),
+    ],
     ['el ajuste de la app de reparto', (v, p) => reembolso(v, p, 300, { processorData: { provenance: 'PROVIDER_ADJUSTMENT' } })],
     ['el crédito de un Cambio', (v, p) => reembolso(v, p, 300, { processorData: { exchange: { id: 'x', role: 'CREDIT' } } })],
     ['la diferencia de un Cambio', (v, p) => reembolso(v, p, 300, { processorData: { exchange: { id: 'x', role: 'DIFFERENCE' } } })],
@@ -817,6 +861,13 @@ describe('reembolsos', () => {
     await reembolso(v, p, 300)
     expect(await avisos(v)).toEqual([])
     await reembolso(v, p, 300)
+    expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
+  })
+
+  it('teclear ese mismo motivo en un reembolso sin venta no lo esconde', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    for (let i = 0; i < 2; i++) await reembolso(v, p, 300, { processorData: { refundReason: 'Blumon canceló el cobro' } })
     expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
   })
 

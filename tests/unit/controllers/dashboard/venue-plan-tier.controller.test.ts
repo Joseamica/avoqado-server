@@ -12,6 +12,11 @@
 jest.mock('@/services/access/basePlan.service', () => ({
   getVenuePlanInfo: jest.fn(),
 }))
+const mockModuloPrendido = jest.fn()
+jest.mock('@/services/modules/module.service', () => ({
+  ...jest.requireActual('@/services/modules/module.service'),
+  moduleService: { isModuleEnabled: (...a: unknown[]) => mockModuloPrendido(...a) },
+}))
 const mockBasicoActivo = jest.fn()
 jest.mock('@/services/dashboard/planState.service', () => ({
   ...jest.requireActual('@/services/dashboard/planState.service'),
@@ -36,6 +41,7 @@ const makeReq = (venueId: string) => ({ params: { venueId } }) as unknown as Req
 beforeEach(() => {
   jest.clearAllMocks()
   mockBasicoActivo.mockResolvedValue(false)
+  mockModuloPrendido.mockResolvedValue(false)
 })
 
 describe('getVenuePlanTier controller', () => {
@@ -125,5 +131,36 @@ describe('getVenuePlanTier controller', () => {
     await getVenuePlanTier(makeReq('venue-1'), res, jest.fn() as unknown as NextFunction)
 
     expect((res.json as jest.Mock).mock.calls[0][0].data).not.toHaveProperty('basicPlanActive')
+  })
+
+  // hz:8b989ab1:D2: Comisiones también se da por módulo (`venueHasCommissionsAccess`). El panel sólo lee esto y le ponía «Incluido en
+  // Premium» a un negocio al que el SERVIDOR sí le contesta sus comisiones.
+  describe('Comisiones dadas por módulo', () => {
+    const codigosCon = async (plan: object) => {
+      mockGetVenuePlanInfo.mockResolvedValue({ tier: 'FREE', grandfathered: false, exempt: false, grantedFeatureCodes: [], ...plan })
+      const res = makeRes()
+      await getVenuePlanTier(makeReq('venue-1'), res, jest.fn() as unknown as NextFunction)
+      return (res.json as jest.Mock).mock.calls[0][0].data.grantedFeatureCodes
+    }
+
+    it('🔴 con el módulo prendido y sin plan que las traiga, salen en lo concedido (y nada más se agrega)', async () => {
+      mockModuloPrendido.mockResolvedValue(true)
+      expect(await codigosCon({ grantedFeatureCodes: ['CHATBOT', 'INVENTORY_TRACKING'] })).toEqual([
+        'CHATBOT',
+        'COMMISSIONS',
+        'INVENTORY_TRACKING',
+      ])
+      expect(mockModuloPrendido).toHaveBeenCalledWith('venue-1', 'COMMISSIONS')
+    })
+
+    it('con el módulo apagado no se agregan', async () => {
+      expect(await codigosCon({ grantedFeatureCodes: ['CHATBOT'] })).toEqual(['CHATBOT'])
+    })
+
+    it('si el plan ya las trae o el negocio está exento, ni se pregunta por el módulo', async () => {
+      expect(await codigosCon({ grantedFeatureCodes: ['COMMISSIONS'] })).toEqual(['COMMISSIONS'])
+      expect(await codigosCon({ exempt: true })).toEqual([])
+      expect(mockModuloPrendido).not.toHaveBeenCalled()
+    })
   })
 })

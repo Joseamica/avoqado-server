@@ -176,6 +176,48 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     expect(avisos()).toContainEqual([m.venueId, c.id])
   })
 
+  // hz:8095744c:D14: un premio de varias partes elegido en la tienda para «Al llegar».
+  it('el premio COMBO que eligió: nace con sus dos piezas gratis y lo canjea; si ya se usó, CAMBIO_DE_TOTAL sin escribir nada', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: m.productoP } })
+    const pan = await prisma.product.create({
+      data: { venueId: m.venueId, categoryId, name: 'Pan del combo', sku: `combo-${m.venueId}`, price: 50, availableOnline: true },
+    })
+    clearPublicMenuCache()
+    const pide = async () => {
+      const c = await clienta({ premio: 1 })
+      await prisma.stampReward.update({
+        where: { id: c.premioId },
+        data: {
+          rewardType: 'FREE_PRODUCT',
+          rewardValue: null,
+          parts: [
+            { tipo: 'PRODUCTO', productId: m.productoP, nombre: 'P' },
+            { tipo: 'PRODUCTO', productId: pan.id, nombre: 'Pan' },
+          ],
+        },
+      })
+      // 2 × P $100 + Pan $50 = $250; el combo regala un P y el Pan ⇒ $100.
+      const items = [
+        { productId: m.productoP, quantity: 2 },
+        { productId: pan.id, quantity: 1 },
+      ]
+      const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { premioId: c.premioId }, items, total: '100.00' })
+      return { c, g }
+    }
+
+    const bien = await pide()
+    const r = await convertir(bien.g.id)
+    expect(r).toMatchObject({ outcome: 'OK', pagado: false, estadoFolio: 'POR_PAGAR' })
+    expect(await totalDe(r.orderId!)).toBe('100.00')
+    expect(await prisma.stampReward.findUniqueOrThrow({ where: { id: bien.c.premioId } })).toMatchObject({ status: 'REDEEMED' })
+    expect(await prisma.orderDiscount.count({ where: { orderId: r.orderId! } })).toBe(1)
+
+    const usado = await pide()
+    await prisma.stampReward.update({ where: { id: usado.c.premioId }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
+    expect(await convertir(usado.g.id)).toMatchObject({ outcome: 'CAMBIO_DE_TOTAL' })
+    expect(await prisma.order.count({ where: { venueId: m.venueId, customerId: usado.c.id } })).toBe(0)
+  })
+
   it('premio ya usado: CAMBIO_DE_TOTAL sin escribir nada; con `quitarBeneficios` nace sin él', async () => {
     const c = await clienta({ premio: 10 })
     const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { premioId: c.premioId }, total: '190.00' })

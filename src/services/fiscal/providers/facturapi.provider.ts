@@ -1,6 +1,7 @@
 import Facturapi from 'facturapi'
 import { fromZonedTime } from 'date-fns-tz'
 import logger from '../../../config/logger'
+import { escapeHtml } from '../../../controllers/public/publicHtml'
 import {
   CancelInvoiceParams,
   CancelInvoiceResult,
@@ -321,6 +322,8 @@ export class FacturapiProvider implements FiscalProvider {
       series: params.serie,
       idempotency_key: params.idempotencyKey,
       ...(params.externalId ? { external_id: params.externalId } : {}),
+      // `pdf_custom_section` se pinta en el PDF y no entra al XML que se timbra.
+      ...(params.ticket ? { pdf_custom_section: `<p><strong>Ticket #${escapeHtml(params.ticket)}</strong></p>` } : {}),
       // CFDI relacionado — mismo campo que usa la nota de crédito (`related_documents`), con
       // relationship '04' (sustitución). Se omite cuando no hay relación: mandarlo vacío lo rechaza.
       ...(params.relation

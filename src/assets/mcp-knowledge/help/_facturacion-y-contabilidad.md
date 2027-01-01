@@ -54,7 +54,7 @@ Sí. Avoqado emite facturas del SAT (CFDI 4.0) con el plan Premium. Hay tres for
 1. Plan Premium activo en el local.
 2. RFC y régimen fiscal del emisor, y su código postal. Se dan de alta en **Facturación > Configuración**, en **Emisores**, con **Nuevo emisor**.
 3. Tu **CSD** vigente (los archivos .cer y .key que te da el SAT). Se sube ahí mismo, con **Subir CSD**.
-4. Prender lo que quieras usar, en la misma página, en **Comercios**: **Facturación activa**, **Autofactura** (para que tu cliente se facture solo) e **Incluir en global**. Para lo que cobras sin terminal y para los comercios que no agregues ahí, la autofactura se prende al editar tu RFC en **Emisores**.
+4. Prender lo que quieras usar, en la misma página, en **Comercios**: **Facturación activa**, **Autofactura** (para que tu cliente se facture solo) e **Incluir en global**. Para lo que cobras sin terminal y para los comercios que no agregues ahí (también una terminal nueva), la autofactura y la factura global se prenden al editar tu RFC en **Emisores**.
 5. Para que también se facturen las ventas en efectivo, edita tu RFC y prende **Facturar ventas en efectivo**. Viene apagado.
 
 Si a tu cliente no le sale **Facturar mi cuenta**, revisa los puntos 3, 4 y 5. Y para saber qué te falta a ti, abre **Contabilidad > Preparación fiscal**.

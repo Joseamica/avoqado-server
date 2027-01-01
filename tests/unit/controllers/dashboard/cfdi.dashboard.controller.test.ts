@@ -1375,9 +1375,17 @@ describe('upsertEmisorController', () => {
     expect(res.json).toHaveBeenCalledWith({ emisor: expect.objectContaining({ autofacturaSinComercio: true }) })
   })
 
+  it('🔴 pasa `globalDelNegocio` al servicio y la bitácora guarda lo que quedó', async () => {
+    mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9', globalDelNegocio: true })
+    await upsertEmisorController(emisorReq({ body: { ...emisorReq().body, globalDelNegocio: true } }), mockRes())
+    expect(mockUpsertEmisor).toHaveBeenCalledWith(expect.objectContaining({ globalDelNegocio: true }))
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ globalDelNegocio: true }) }))
+  })
+
   it('control — si no viene, el servicio lo recibe indefinido (no lo apaga por omisión)', async () => {
     mockUpsertEmisor.mockResolvedValue({ id: 'e1', rfc: 'EKU9003173C9' })
     await upsertEmisorController(emisorReq(), mockRes())
+    expect(mockUpsertEmisor.mock.calls[0][0].globalDelNegocio).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaDelNegocio).toBeUndefined()
     expect(mockUpsertEmisor.mock.calls[0][0].autofacturaSinComercio).toBeUndefined()
   })
@@ -1462,6 +1470,34 @@ describe('upsertMerchantFiscalConfigController', () => {
     const body = { ...merchantConfigReq().body, autofacturaEnabled: undefined }
     await upsertMerchantFiscalConfigController(merchantConfigReq({ body }), mockRes())
     expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ autofacturaEnabled: true }) }))
+  })
+
+  // hz:9d7aece9:D3: la casilla «también las terminales y canales que no has agregado» viaja en el mismo guardado.
+  it.each([true, false])('🔴 pasa la casilla de la factura global del negocio (%s) y la bitácora la guarda', async globalDelNegocio => {
+    mockUpsertMerchantFiscalConfig.mockResolvedValue({ id: 'mc1', includeInGlobal: globalDelNegocio })
+    const body = { ...merchantConfigReq().body, includeInGlobal: globalDelNegocio, globalDelNegocio }
+    await upsertMerchantFiscalConfigController(merchantConfigReq({ body }), mockRes())
+    expect(mockUpsertMerchantFiscalConfig).toHaveBeenCalledWith(expect.objectContaining({ globalDelNegocio }))
+    expect(mockLogAction).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ includeInGlobal: globalDelNegocio, globalDelNegocio }) }),
+    )
+  })
+
+  it('🔴 un alta sin decir la global: la bitácora guarda lo que quedó, y no inventa la casilla', async () => {
+    mockUpsertMerchantFiscalConfig.mockResolvedValue({ id: 'mc1', includeInGlobal: true })
+    const body = { ...merchantConfigReq().body, includeInGlobal: undefined }
+    await upsertMerchantFiscalConfigController(merchantConfigReq({ body }), mockRes())
+    const { data } = mockLogAction.mock.calls[0][0] as { data: Record<string, unknown> }
+    expect(data.includeInGlobal).toBe(true)
+    expect(data).not.toHaveProperty('globalDelNegocio')
+  })
+
+  it('🔴 400 con su texto cuando el negocio tiene varios RFC', async () => {
+    mockUpsertMerchantFiscalConfig.mockRejectedValue(new BadRequestError('Tu negocio tiene varios RFC'))
+    const res = mockRes()
+    await upsertMerchantFiscalConfigController(merchantConfigReq(), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Tu negocio tiene varios RFC' })
   })
 
   it('returns 404 when the service throws merchant not found (tenant mismatch)', async () => {

@@ -8,6 +8,7 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { parseDeliverectOrder } from '../services/delivery-channels/providers/deliverect/deliverect.mapper'
 import { ingestDeliveryOrder } from '../services/delivery-channels/core/deliveryOrderIngestion.service'
 import { markEventResult } from '../services/delivery-channels/core/deliveryWebhookEvent.service'
+import { UBER_AVISOS_DE_CAMBIO } from '../services/delivery-channels/providers/uber-eats/uber.adapter'
 import { CAMBIO_SIN_CONFIRMAR, processUberEvent } from '../services/delivery-channels/providers/uber-eats/uber.eventProcessor'
 import { processRappiEvent } from '../services/delivery-channels/providers/rappi/rappi.eventProcessor'
 import { scheduleJob } from '../observability/jobContext'
@@ -132,11 +133,11 @@ export class DeliveryWebhookReconciliationJob {
   private readonly BACKOFF_CAP_MINUTES = 60
 
   /**
-   * N-5: eventos de SEGUIMIENTO — sin plazo de aceptación. Hoy sólo el aviso de cambio de Uber
-   * (`FULFILLMENT_CHANGED`), que se relee hasta 3 h mientras el pedido no cierra. Van en su propio
+   * N-5: eventos de SEGUIMIENTO — sin plazo de aceptación. Hoy sólo los avisos de cambio de Uber
+   * (`FULFILLMENT_CHANGED`), que se releen hasta 3 h mientras el pedido no cierra. Van en su propio
    * carril, DESPUÉS de todo lo demás: un pedido nuevo tiene ~11.5 min antes de que Uber lo cancele.
    */
-  private static readonly EVENTOS_DE_SEGUIMIENTO = ['order.fulfillment_issues.resolved']
+  private static readonly EVENTOS_DE_SEGUIMIENTO = UBER_AVISOS_DE_CAMBIO
 
   /**
    * El resultado del aprovisionamiento de Rappi. Su reintento suscribe cada tienda a sus webhooks (hasta
@@ -567,14 +568,8 @@ export class DeliveryWebhookReconciliationJob {
       // NO lanza: reporta el desenlace. Traducirlo es lo que decide reintento vs. rendición.
       const r = await processUberEvent(event.id)
 
-      if (
-        r.outcome === 'PROCESSED' ||
-        r.outcome === 'ALREADY_DONE' ||
-        r.outcome === 'NOT_AN_ORDER' ||
-        r.outcome === 'RECONCILED' ||
-        r.outcome === 'STORE_STATE'
-      )
-        return true
+      // Todo lo demás ya terminó (y el procesador lo dejó PROCESSED): una lista de éxitos se quedaba corta y reportaba fallos falsos.
+      if (r.outcome !== 'FAILED' && r.outcome !== 'ORPHANED') return true
 
       // Sin vínculo no hay a quién ingerirle: el procesador ya lo dejó visible y no hay
       // nada que reintentar. (En la práctica el guard de `channelLink` del llamador lo
