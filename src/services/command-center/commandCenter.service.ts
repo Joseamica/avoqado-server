@@ -152,6 +152,8 @@ class CommandCenterService {
         venueId,
         clockInTime: { gte: todayStart },
         status: 'CLOCKED_IN',
+        // Los mismos puestos que `totalPromoters`: un gerente que checó no es promotor (hz:20588f57:D2).
+        staff: { venues: { some: { venueId, active: true, role: { in: ['CASHIER', 'WAITER'] } } } },
       },
       distinct: ['staffId'],
     })
