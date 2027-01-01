@@ -5,6 +5,8 @@ import request from 'supertest'
 import app from '@/app'
 import { autofacturaController } from '@/controllers/public/cfdi.public.controller'
 import { generateAccessToken } from '@/jwt.service'
+import { fetchOrdersExportPage, fetchOrdersForExport } from '@/services/dashboard/order.dashboard.service'
+import { ORDENES_COLUMNAS } from '@/services/exports/exportadores/ordenes.exportador'
 import { paginaDelContador } from '@/services/fiscal/archivoDelContador.service'
 import { issueCfdiForOrder } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor } from '@/services/fiscal/cfdiGlobal.service'
@@ -13,6 +15,7 @@ import { abonar } from '@/services/workOrders/abonar.service'
 import { crearEncargo, guardarBorrador } from '@/services/workOrders/borrador.service'
 import type { Actor } from '@/services/workOrders/candado'
 import { cancelar } from '@/services/workOrders/cotizacion.service'
+import { regresarDinero } from '@/services/workOrders/devolver.service'
 import { marcarFacturadaPorFuera } from '@/services/workOrders/facturaPorFuera'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { fichaDe } from '@/services/workOrders/vista'
@@ -364,8 +367,18 @@ describe('Encargos: la cuenta que facturó el contador', () => {
       await aprobar(id)
       await abona(id)
     }
-    const cancela = async (id: string) =>
-      cancelar(v, id, { expectedVersion: await version(id), reason: 'Ya no lo quiere', keep: D(300) }, quien({ devolver: true }))
+    const cancela = async (id: string, keep = 300) =>
+      cancelar(v, id, { expectedVersion: await version(id), reason: 'Ya no lo quiere', keep: D(keep) }, quien({ devolver: true }))
+    const regresa = async (id: string, importe: number) => {
+      const { id: cobro } = await prisma.payment.findFirstOrThrow({ where: { order: { workOrderId: id } }, orderBy: { createdAt: 'asc' } })
+      const regreso = { moneyKey: randomUUID(), seenRefundable: D(300), amount: D(importe), how: 'SAME' as const }
+      await regresarDinero(v, id, cobro, regreso, quien({ devolver: true }))
+    }
+    const enElExcel = async ({ id }: Cuenta) => {
+      const columna = ORDENES_COLUMNAS.find(c => c.id === 'factura')!
+      const filas = [...(await fetchOrdersForExport(v, {}, 10)), ...(await fetchOrdersExportPage(v, {}, new Date(), {}, 10))]
+      return [...new Set(filas.filter(f => f.id === id).map(f => columna.value(f)))]
+    }
     const enElArchivo = async ({ id }: Cuenta) => {
       const { createdAt } = await prisma.order.findUniqueOrThrow({ where: { id } })
       const mes = formatInTimeZone(createdAt, 'America/Mexico_City', 'yyyy-MM')
@@ -374,22 +387,48 @@ describe('Encargos: la cuenta que facturó el contador', () => {
     }
 
     it.each<[string, string, (id: string) => Promise<unknown>]>([
-      ['se abona lo que faltaba', '$1000.00', id => abona(id)],
-      ['se le sube el precio y se paga', '$1200.00', sube],
-      ['se cancela con cargo', '$300.00', cancela],
-    ])('%s: por %s; quitada y puesta otra vez, sale facturada', async (_que, importe, sigue) => {
+      ['se abona lo que faltaba', ': revisa que su factura sea por $1000.00.', id => abona(id)],
+      ['se le sube el precio y se paga', ': revisa que su factura sea por $1200.00.', sube],
+      ['se cancela con cargo', ': revisa que su factura sea por $300.00.', id => cancela(id)],
+      [
+        'se regresan $200 y se cancela con el resto',
+        ': revisa que su factura sea por $100.00.',
+        async id => {
+          await regresa(id, 200)
+          await cancela(id, 100)
+        },
+      ],
+      [
+        'se cancela con cargo y después se regresan $200',
+        ': revisa que su factura sea por $100.00.',
+        async id => {
+          await cancela(id)
+          await regresa(id, 200)
+        },
+      ],
+      [
+        'se cancela con cargo y después se regresa todo',
+        ' y después se devolvió todo: revisa si hay que cancelar su factura.',
+        async id => {
+          await cancela(id)
+          await regresa(id, 300)
+        },
+      ],
+    ])('%s%s El archivo y el Excel dicen lo mismo; quitada y puesta otra vez, sale facturada', async (_que, pide, sigue) => {
       const { id } = await crearEncargo(v, alta(await cliente(v), { draft: cotiza(1000) }), quien())
       await aprobar(id)
       await abona(id, 300)
       const c = await prisma.order.findFirstOrThrow({ where: { workOrderId: id } })
       await marca(c)
       await sigue(id)
-      const dice = `Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por ${importe}.`
+      const dice = `Ya la facturó tu contador, pero se marcó antes de pagarse completa${pide}`
       expect(await enElArchivo(c)).toEqual([{ estado: 'REVISAR', dice }])
+      expect(await enElExcel(c)).toEqual([dice])
 
       await marca(c, false)
       await marca(c)
       expect(await enElArchivo(c)).toEqual([{ estado: 'FACTURADA', dice: 'Ya la facturó tu contador.' }])
+      expect(await enElExcel(c)).toEqual(['Ya la facturó tu contador.'])
     })
   })
 

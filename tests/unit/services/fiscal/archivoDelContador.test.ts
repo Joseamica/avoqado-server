@@ -101,9 +101,17 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
 
   it('la que se marcó antes de pagarse completa se revisa: su factura pudo ser sólo del anticipo', () => {
     const marcada = { porFuera: true, marcadaAntes: true }
-    const motivo = 'Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por $116.00.'
-    for (const devueltoCents of [0, 11600])
-      expect(clasificarVenta(venta({ ...marcada, devueltoCents }))).toEqual({ estado: 'REVISAR', iva: [], motivo })
+    const por = (importe: string) =>
+      `Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por ${importe}.`
+    const motivo = por('$116.00')
+    const nada =
+      'Ya la facturó tu contador, pero se marcó antes de pagarse completa y después se devolvió todo: revisa si hay que cancelar su factura.'
+    for (const [devueltoCents, dice] of [
+      [0, motivo],
+      [1600, por('$100.00')],
+      [11600, nada],
+    ] as const)
+      expect(clasificarVenta(venta({ ...marcada, devueltoCents }))).toEqual({ estado: 'REVISAR', iva: [], motivo: dice })
     expect(clasificarVenta(venta({ ...marcada, pertenencia: 'DOS_RFC' })).motivo).toBe(`${motivo} ${MOTIVOS_DEL_CONTADOR.DOS_RFC}`)
     expect(clasificarVenta(venta({ ...marcada, individuales: [factura()] })).estado).toBe('FACTURADA')
   })

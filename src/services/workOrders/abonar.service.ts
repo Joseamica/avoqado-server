@@ -149,18 +149,21 @@ async function cobrar(venueId: string, id: string, p: AbonoInput, actor: Actor):
  * De las terminales prendidas y con «Cobrar», si alguna ya sabe cobrar un encargo de su lista y cuántas tienen que actualizarse. La que no
  * ha dicho su versión no sirve todavía.
  */
-export async function terminalesQueSirven(venueId: string): Promise<{ any: boolean; needsUpdate: number }> {
-  const terminales = await prisma.terminal.findMany({
+export async function terminalesQueSirven(
+  venueId: string,
+  db: Pick<Prisma.TransactionClient, 'terminal' | '$queryRaw'> = prisma,
+): Promise<{ any: boolean; needsUpdate: number }> {
+  const minimas: Record<string, number | undefined> = versionConCuentasPorCobrar()
+  // Mientras no salga la versión que los cobra, a ninguna le serviría actualizarse.
+  if (!Object.keys(minimas).length) return { any: false, needsUpdate: 0 }
+  const terminales = await db.terminal.findMany({
     where: { venueId, type: 'TPV_ANDROID', status: 'ACTIVE' },
     take: 200,
     select: { id: true, config: true },
   })
   // «Cobrar» está prendido si nadie lo apagó (`DEFAULT_TPV_SETTINGS`).
   const conCobrar = terminales.filter(t => (t.config as { settings?: { showCheckout?: boolean } } | null)?.settings?.showCheckout !== false)
-  const minimas: Record<string, number | undefined> = versionConCuentasPorCobrar()
-  // Mientras ninguna marca tenga esa versión, no hay qué comparar.
-  if (!Object.keys(minimas).length) return { any: false, needsUpdate: conCobrar.length }
-  const versiones = await prisma.$queryRaw<{ brand: string | null; appVersionCode: number | null }[]>`
+  const versiones = await db.$queryRaw<{ brand: string | null; appVersionCode: number | null }[]>`
     SELECT t.brand, h."appVersionCode" FROM "Terminal" t ${conSuUltimaVersionSql}
     WHERE t."venueId" = ${venueId} AND t.id = ANY(${conCobrar.map(t => t.id)}::text[])`
   const alDia = versiones.filter(({ brand, appVersionCode }) => {
@@ -180,14 +183,6 @@ export async function mandarALaTerminal(
   { expectedVersion, expectedRemaining }: { expectedVersion: number; expectedRemaining: Prisma.Decimal },
   actor: Actor,
 ): Promise<FichaVista> {
-  const { any, needsUpdate } = await terminalesQueSirven(venueId)
-  if (!any)
-    throw new ConflictError(
-      needsUpdate
-        ? 'Actualiza la app de tu terminal para cobrar encargos.'
-        : 'No hay una terminal que pueda cobrar encargos. Anota el pago con «Anotar abono».',
-      'WORK_ORDER_NO_TERMINAL',
-    )
   await conEncargo(venueId, id, { conCuenta: true, expectedVersion }, async (tx, encargo, cuenta) => {
     const { falta } = await saldoDelEncargo(tx, encargo)
     // Sin aprobar no debe nada: que lo diga quien abre la cuenta.
@@ -195,6 +190,15 @@ export async function mandarALaTerminal(
     const abierta = await abrirCuentaEnTx(tx, encargo, cuenta, personaDe(actor))
     if (!falta.greaterThan(0)) throw new BadRequestError('Este encargo ya no debe nada: no hay nada que cobrar.')
     if (abierta.terminalRequestedAt) return
+    // Al final: si ya se había mandado y la terminal se apagó, el reintento no dice que no hay terminal.
+    const { any, needsUpdate } = await terminalesQueSirven(venueId, tx)
+    if (!any)
+      throw new ConflictError(
+        needsUpdate
+          ? 'Actualiza la app de tu terminal para cobrar encargos.'
+          : 'No hay una terminal que pueda cobrar encargos. Anota el pago con «Anotar abono».',
+        'WORK_ORDER_NO_TERMINAL',
+      )
     await tx.order.update({ where: { id: abierta.id, venueId }, data: { terminalRequestedAt: new Date() } })
     await tx.workOrder.update({ where: { id, venueId }, data: { version: { increment: 1 } } })
     const datos = { amount: falta.toNumber() }

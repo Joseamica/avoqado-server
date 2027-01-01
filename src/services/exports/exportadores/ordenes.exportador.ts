@@ -10,7 +10,7 @@ import {
 } from '@/services/dashboard/order.dashboard.service'
 import { facturaDeLaVenta } from '@/services/fiscal/facturaDeLaVenta'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
-import { NO_SE_FACTURA } from '@/services/shared/cuentaDeEncargo'
+import { marcadaAntesDePagarse, queDiceLaMarca } from '@/services/shared/cuentaDeEncargo'
 import type { BusinessCategory } from '@/utils/businessCategory'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { fechaEnElArchivo } from '../horaDelNegocio'
@@ -68,7 +68,7 @@ const NOMBRE_DEL_ESTATUS: Record<string, string> = {
  */
 function facturaParaExportar(r: FilaOrden): string {
   const actual = facturaDeLaVenta(r.cfdis)
-  if (!actual) return r.invoicedOutsideAt ? NO_SE_FACTURA.FACTURADA_POR_FUERA : ''
+  if (!actual) return r.invoicedOutsideAt ? queDiceLaMarca(marcadaAntesDePagarse(r), r.quedoCents ?? 0) : ''
   const { serie, folio, uuid } = actual.factura
   const nombre = [serie, folio].filter(Boolean).join('-') || uuid || 'Sí'
   return actual.estado === 'EN_CANCELACION' ? `${nombre} (en cancelación)` : nombre

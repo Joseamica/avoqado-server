@@ -94,6 +94,24 @@ export function porQueNoSeFactura(o: Pick<Order, 'workOrderId' | 'paymentStatus'
   return o.invoicedOutsideAt ? 'FACTURADA_POR_FUERA' : null
 }
 
+type SuMarca = Pick<Order, 'invoicedOutsideAt' | 'createdAt'>
+
+/** ¿Se marcó cuando la cuenta todavía debía? La base le pone la fecha al quedar pagada. */
+export const marcadaAntesDePagarse = ({ invoicedOutsideAt, createdAt }: SuMarca): boolean =>
+  !!invoicedOutsideAt && invoicedOutsideAt < createdAt
+
+/**
+ * Lo que dicen de ella el archivo del contador y el Excel de ventas. Con abonos pudo facturar sólo el anticipo: se pide revisarla por lo que
+ * se cobró menos lo devuelto (`quedoCents`). La marca no se quita sola, porque se facturaría dos veces.
+ */
+export function queDiceLaMarca(marcadaAntes: boolean, quedoCents: number): string {
+  if (!marcadaAntes) return NO_SE_FACTURA.FACTURADA_POR_FUERA
+  const dice = 'Ya la facturó tu contador, pero se marcó antes de pagarse completa'
+  return quedoCents > 0
+    ? `${dice}: revisa que su factura sea por $${(quedoCents / 100).toFixed(2)}.`
+    : `${dice} y después se devolvió todo: revisa si hay que cancelar su factura.`
+}
+
 /** Con su propia clase: quien contesta lo distingue de los demás 400 de facturación, que siguen como estaban. */
 export class NoSeFacturaError extends BadRequestError {
   constructor(motivo: PorQueNoSeFactura) {
