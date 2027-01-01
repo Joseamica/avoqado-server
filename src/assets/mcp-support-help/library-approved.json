@@ -1221,6 +1221,10 @@
         "printers:read"
       ]
     },
+    "dashboard/inicio/a-que-cuenta-se-cobro": {
+      "sha256": "a8672344f8270061a903df409e28b897317451f7a87c008e3b27f8c048f3de1c",
+      "requiredPermissions": []
+    },
     "dashboard/inicio/cambiar-contrasena": {
       "sha256": "59576660d447f08e0d01ea6aee160260b98c89817c634656b5f554a71e7498e4",
       "requiredPermissions": []
@@ -1248,7 +1252,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/ver-todas-tus-sucursales": {
-      "sha256": "5be4edaf35a84359a55668ae47dd626065826177ab9881b4413848ff646e0098",
+      "sha256": "b1d5492070cbe2e78125b2e61f6ae1a4737902fb99cc3b6aa7f9c508c1d615eb",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
