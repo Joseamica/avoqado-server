@@ -1,116 +1,116 @@
 {
   "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41",
+  "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871",
   "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2509,
+      "linea": 2559,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2546,
-      "cita": "text = \"Email\","
+      "linea": 2605,
+      "cita": "text = if (enviando) \"Enviando…\" else \"Correo\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2582,
-      "cita": "text = \"WhatsApp\","
+      "linea": 2650,
+      "cita": "text = if (enviando) \"Enviando…\" else \"WhatsApp\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 606,
+      "linea": 631,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 648,
-      "cita": "text = \"Email\","
+      "linea": 682,
+      "cita": "text = if (enviando) \"Enviando…\" else \"Correo\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 684,
-      "cita": "text = \"WhatsApp\","
+      "linea": 727,
+      "cita": "text = if (enviando) \"Enviando…\" else \"WhatsApp\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2567,
-      "cita": ".clickable(enabled = !receiptActionsAwaitingSync) { showWhatsAppDialog = true },"
+      "linea": 2626,
+      "cita": ".clickable(enabled = !receiptActionsAwaitingSync && !isSendingReceipt) { showWhatsAppDialog = true },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
-      "linea": 117,
+      "linea": 146,
       "cita": "val isValidPhone = phoneDigits.length == selectedCountry.digits"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
-      "linea": 83,
+      "linea": 84,
       "cita": "\"Mexico\", \"+52\", 10),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
-      "linea": 444,
-      "cita": "text = \"${phoneDigits.length}/${selectedCountry.digits} digitos\","
+      "linea": 470,
+      "cita": "text = \"${phoneDigits.length}/${selectedCountry.digits} dígitos\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
-      "linea": 483,
+      "linea": 509,
       "cita": "text = if (isLoading) \"Enviando...\" else \"Enviar ticket\","
     },
     {
       "paso": 3,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 9482,
+      "linea": 9574,
       "cita": "_sendReceiptMessage.value = \"✓ Ticket enviado por WhatsApp\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5565,
+      "linea": 5614,
       "cita": "_sendReceiptMessage.value = \"✓ Ticket enviado por WhatsApp\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 3281,
+      "linea": 3383,
       "cita": "label = { Text(\"Correo electrónico\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 3331,
+      "linea": 3434,
       "cita": "Text(if (isLoading) \"Enviando...\" else \"Enviar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 874,
-      "cita": "Text(if (isLoading) \"Enviando...\" else \"Enviar\")"
+      "linea": 742,
+      "cita": "EmailReceiptDialog("
     },
     {
       "paso": 4,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 9426,
-      "cita": "_sendReceiptMessage.value = \"✓ Ticket enviado a $email\""
+      "linea": 9517,
+      "cita": "_sendReceiptMessage.value = if (email != null) \"✓ Ticket enviado a $email\" else \"✓ Ticket enviado al correo de ${cliente?.displayName}\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5531,
-      "cita": "_sendReceiptMessage.value = \"✓ Ticket enviado a $email\""
+      "linea": 5580,
+      "cita": "_sendReceiptMessage.value = if (email != null) \"✓ Ticket enviado a $email\" else \"✓ Ticket enviado al correo de ${cliente?.displayName}\""
     }
   ],
   "permisos": [],
@@ -119,17 +119,17 @@
     {
       "afirmacion": "En la PAX se apagan mientras el cobro no llega a Avoqado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2464
+      "linea": 2514
     },
     {
       "afirmacion": "El aviso que sale debajo de los botones apagados",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2597
+      "linea": 2668
     },
     {
       "afirmacion": "El efectivo de una mesa sin conexión se guarda y sube solo, sin QR",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
-      "linea": 231
+      "linea": 234
     }
   ],
   "rutas": [
@@ -151,22 +151,22 @@
     {
       "ruta": "En la PAX: Buscar cliente",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt",
-      "linea": 213
+      "linea": 242
     },
     {
       "ruta": "Nexgo: los botones salen sólo con el cobro registrado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt",
-      "linea": 626
+      "linea": 651
     },
     {
-      "ruta": "«Para enviarlo por Email o WhatsApp, entra con tu PIN»",
+      "ruta": "«Para enviarlo por correo o WhatsApp, entra con tu PIN»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2596
+      "linea": 2665
     },
     {
       "ruta": "Sin botones: Opciones de ticket apagado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2452
+      "linea": 2501
     },
     {
       "ruta": "Opciones de ticket, en Configuración de Pago",
@@ -174,14 +174,14 @@
       "linea": 304
     },
     {
-      "ruta": "«Error al enviar por WhatsApp»",
+      "ruta": "«No se pudo enviar el ticket. Revisa el número…»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 9484
+      "linea": 9576
     },
     {
-      "ruta": "«Error al enviar ticket»",
+      "ruta": "«No se pudo enviar el ticket. Revisa el correo…»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 9428
+      "linea": 9519
     },
     {
       "ruta": "En Pagos el botón del correo sólo sale si la pantalla lo pasa, y no lo pasa",
@@ -189,19 +189,24 @@
       "linea": 347
     },
     {
-      "ruta": "El efectivo de una mesa: Imprimir ticket, sin Email ni WhatsApp",
+      "ruta": "El efectivo de una mesa: Imprimir ticket, sin Correo ni WhatsApp",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/ReciboDelEfectivo.kt",
-      "linea": 258
+      "linea": 261
     },
     {
       "ruta": "Nexgo: el cobro en cola no se cobra otra vez",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 1075
+      "linea": 1125
     },
     {
       "ruta": "Nexgo: en cola, sin QR ni botones",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
-      "linea": 437
+      "linea": 461
+    },
+    {
+      "ruta": "«No se pudo buscar…» con Reintentar, al buscar al cliente",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt",
+      "linea": 48
     }
   ],
   "aparato": {

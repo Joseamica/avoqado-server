@@ -13406,7 +13406,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
@@ -13716,7 +13716,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
@@ -13788,7 +13788,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -13834,7 +13834,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -13862,7 +13862,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -13876,7 +13876,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/receivers/AppUpdateReceiver.kt": [
@@ -14036,7 +14036,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt": [
       {
         "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
@@ -14100,7 +14100,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
       {
         "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
@@ -14128,7 +14128,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
       {
         "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
@@ -14330,7 +14330,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt": [
@@ -14340,7 +14340,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
@@ -14360,7 +14360,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14384,7 +14384,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/PaymentState.kt (hz:24d26862:D6, 3fe20fbc2)": [
@@ -14426,7 +14426,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordPaymentUseCase.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonRecoveryContent.kt": [
@@ -14452,7 +14452,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/no-llega-el-cobro-del-punto-de-venta",
@@ -14488,7 +14488,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/meses-sin-intereses",
@@ -14520,7 +14520,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-pax",
@@ -14556,11 +14556,11 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -14578,7 +14578,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PuertaDelLector.kt": [
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
@@ -14648,7 +14648,7 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt": [
@@ -14666,7 +14666,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
@@ -14686,11 +14686,11 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt": [
@@ -14708,17 +14708,27 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/TextosNoSeCobro.kt": [
       {
         "pagina": "tpv/cobro/tarjeta-no-pasa-nexgo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt": [
+      {
+        "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
+      },
+      {
+        "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt": [
@@ -14730,13 +14740,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/WhatsAppReceiptDialog.kt": [
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -14750,7 +14760,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -14764,7 +14774,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -14886,11 +14896,11 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -15210,7 +15220,7 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/SplitOrderSheet.kt": [
@@ -15414,7 +15424,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/no-sale-la-propina",
@@ -15430,11 +15440,11 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -15494,7 +15504,7 @@
     "avoqado-tpv:avoqado-server/src/controllers/tpv/payment.tpv.controller.ts": [
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -15552,7 +15562,7 @@
       },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
-        "sourceRef": "c69f5bd264be419ab5153ac4983f22037f630624"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/cobro/cuentas-por-cobrar",
@@ -15608,11 +15618,11 @@
       },
       {
         "pagina": "tpv/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "d0943783a043af0ca61327d84cdd90e7bb384b41"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb"
+        "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
