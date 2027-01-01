@@ -627,7 +627,7 @@ describe('anulados, cortesías y descuentos', () => {
     // Con tres canceladas pasa los mínimos sólo si se leen los dos importes.
     const ahora = Date.now()
     await canceladas(v, p, 3, 70, { createdAt: new Date(ahora - HORA) }, { createdAt: new Date(ahora) })
-    const hoy = { dia: DIA, desde: new Date(ahora - HORA), hasta: new Date(ahora + HORA) }
+    const hoy = { dia: DIA, zona: ZONA, desde: new Date(ahora - HORA), hasta: new Date(ahora + HORA) }
     expect(await avisos(v, hoy)).toEqual([aviso(v, p, 5, 510, { cancelled: 3, voided: 1, comped: 1 })])
   })
 

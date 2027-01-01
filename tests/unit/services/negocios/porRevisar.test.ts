@@ -28,8 +28,18 @@ const MX = 'America/Mexico_City'
 const TIJUANA = 'America/Tijuana'
 /** 4:30 a. m. del 13 en la CDMX; en Tijuana son las 3:30 y todavía es el día 12. */
 const T = new Date('2025-06-13T10:30:00.000Z')
-const AYER_MX = { dia: '2025-06-12', desde: new Date('2025-06-12T10:00:00.000Z'), hasta: new Date('2025-06-13T09:59:59.999Z') }
-const AYER_TIJUANA = { dia: '2025-06-11', desde: new Date('2025-06-11T11:00:00.000Z'), hasta: new Date('2025-06-12T10:59:59.999Z') }
+const AYER_MX = {
+  dia: '2025-06-12',
+  zona: 'America/Mexico_City',
+  desde: new Date('2025-06-12T10:00:00.000Z'),
+  hasta: new Date('2025-06-13T09:59:59.999Z'),
+}
+const AYER_TIJUANA = {
+  dia: '2025-06-11',
+  zona: TIJUANA,
+  desde: new Date('2025-06-11T11:00:00.000Z'),
+  hasta: new Date('2025-06-12T10:59:59.999Z'),
+}
 
 const sucursal = (id: string, o: Partial<SucursalDelPanel> = {}): SucursalDelPanel => ({
   id,
