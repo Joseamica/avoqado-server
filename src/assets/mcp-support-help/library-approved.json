@@ -1247,7 +1247,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-sucursal": {
-      "sha256": "30b2acc729f0ee439b5f5389582c317e69708e30d86a1502eef840e89da9ee2b",
+      "sha256": "12124ca3d8e8c61d4d6195db43002e99019907ec0825b3275493a72ca14e7d58",
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
@@ -1272,8 +1272,12 @@
       "sha256": "ca8b9d9fd957ad88e9925eccf3a99908f2da3328f79a69f630ab320cdc062e55",
       "requiredPermissions": []
     },
+    "dashboard/inicio/tus-sucursales-juntas-si-eres-gerente": {
+      "sha256": "419fb049e2b3a476e1ece747fc6894e547edf8b5291d06ab721d8a42d73e12da",
+      "requiredPermissions": []
+    },
     "dashboard/inicio/ver-todas-tus-sucursales": {
-      "sha256": "27e15d9dcf8ecb8fc0595bd934036fb7b7dde4bd0fa5767532dd3316bb492c62",
+      "sha256": "ffadc0ce34c259b3191b86c886a96ed90c5b7b02f493b196723cee818c1a57c4",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {

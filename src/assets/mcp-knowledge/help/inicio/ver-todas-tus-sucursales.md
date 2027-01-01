@@ -19,7 +19,7 @@ keywords:
 
 ## Antes de empezar
 
-Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. Con otro rol, como Gerente, entras a tu sucursal.
+Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. Con otro rol, como Gerente, entras a tu sucursal y ves juntas, en **Todas mis sucursales**, las que están en Pro y donde ves **Reportes**.
 
 Si vendes con varios negocios (una cafetería y una estética), la pantalla se llama **Todos mis negocios**. Si tienes uno solo, **Todas mis sucursales**.
 
