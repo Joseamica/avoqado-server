@@ -1451,6 +1451,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'clears terminalRequestedAt only, under the account lock (conEncargo)',
     markers: ['data: { terminalRequestedAt: null }'],
   },
+  'src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera': {
+    class: 'METADATA',
+    why: '«Ya la facturó tu contador»: only the mark, under the Order lock that the invoice admission and the global also wait for',
+    markers: ['lockExistingOrderForPayment(tx, { venueId, orderId })', 'data: { invoicedOutsideAt: outside ? new Date() : null }'],
+  },
   'src/services/workOrders/entregar.service.ts#deshacerEntrega': {
     class: 'METADATA',
     why: 'payLater only, with the account held by conEncargo: undoing a delivery stops it from being a receivable',
@@ -1908,6 +1913,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // hz:57ef22f9: con `conCuenta`, la cuenta sin cerrar de un encargo antes que el encargo. El mismo presupuesto para quien no la pide: esa
   // transacción también espera a quien ya tiene el encargo.
   'src/services/workOrders/candado.ts#conEncargo': 1,
+  'src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera': 1,
 }
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */

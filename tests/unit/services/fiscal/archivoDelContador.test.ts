@@ -104,6 +104,17 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
     expect(clasificarVenta(venta({ pertenencia: 'DOS_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.DOS_RFC })
   })
 
+  it('con varios RFC, la que el contador ya facturó tampoco sale facturada en el archivo de cada uno: se revisa', () => {
+    for (const pertenencia of ['SIN_RFC', 'DOS_RFC'] as const)
+      for (const devueltoCents of [0, 11600])
+        expect(clasificarVenta(venta({ porFuera: true, pertenencia, devueltoCents }))).toEqual({
+          estado: 'REVISAR',
+          iva: [],
+          motivo: `Ya la facturó tu contador. ${MOTIVOS_DEL_CONTADOR[pertenencia]}`,
+        })
+    expect(clasificarVenta(venta({ porFuera: true, pertenencia: 'DOS_RFC', individuales: [factura()] })).estado).toBe('FACTURADA')
+  })
+
   it('con varios RFC, la que facturó el otro no sale facturada en éste', () => {
     expect(clasificarVenta(venta({ soloEmisor: 'e1', individuales: [factura()] })).estado).toBe('FACTURADA')
     for (const x of [{ individuales: [factura()] }, { globales: [factura()] }])

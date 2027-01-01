@@ -7,6 +7,7 @@ import { Router, type RequestHandler } from 'express'
 import multer from 'multer'
 import * as ctrl from '@/controllers/dashboard/workOrder.dashboard.controller'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import { checkAnyPermission, checkPermission } from '@/middlewares/checkPermission.middleware'
 import { validateRequest } from '@/middlewares/validation'
 import { preserveContext } from '@/observability/preserveContext'
@@ -94,6 +95,14 @@ router.put(
 router.post('/:id/deliver', validateRequest(forma.entregarSchema), checkPermission('work-orders:manage'), ctrl.deliver)
 router.post('/:id/undo-delivery', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.undoDelivery)
 router.post('/:id/forgive', validateRequest(forma.perdonarSchema), checkPermission('work-orders:credit'), ctrl.forgive)
+// «Ya la facturó tu contador»: con la función y el permiso de «Facturar».
+router.put(
+  '/:id/accounts/:orderId/invoiced-outside',
+  validateRequest(forma.facturadaPorFueraSchema),
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:issue'),
+  ctrl.markInvoicedOutside,
+)
 router.post('/:id/items/:itemId/move', validateRequest(forma.moverPiezaSchema), checkPermission('work-orders:manage'), ctrl.moveItem)
 // El permiso va antes de la foto: a quien no puede, no se le leen 8 MB a memoria.
 router.post(

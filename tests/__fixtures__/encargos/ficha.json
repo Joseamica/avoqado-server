@@ -98,7 +98,9 @@
         "state": "OPEN",
         "total": 1300,
         "remaining": 600,
-        "saleOn": null
+        "saleOn": null,
+        "invoicedOutsideAt": null,
+        "canMarkInvoiced": false
       }
     ],
     "movements": [

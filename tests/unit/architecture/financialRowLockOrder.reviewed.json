@@ -1557,6 +1557,11 @@
       "loops": 0,
       "reason": "hz:57ef22f9 (encargos). La única cuenta sin cerrar del encargo, antes de su `WorkOrder`. Si cambió mientras se tomaba, la transacción termina y se repite entera: nunca suma otra. Al regresar dinero ya viene tomada la cuenta de ese cobro: si es otra, está cerrada, y la segunda siempre es la que no se ha cerrado, así que dos devoluciones cruzadas no se esperan una a la otra. PostgreSQL real: candadoConCuenta y devolver."
     },
+    "src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:57ef22f9 (encargos). La cuenta que le piden y nada más: ni el encargo, ni cobros, ni turno. Es la que también esperan «Facturar» y la global. PostgreSQL real, en los dos órdenes: facturaPorFuera."
+    },
     "src/services/workOrders/contenido.ts#trasCerrarSinCobro#onOrderPaid": {
       "count": 1,
       "loops": 0,

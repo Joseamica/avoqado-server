@@ -176,6 +176,8 @@ export interface DineroVista {
     total: number
     remaining: number
     saleOn: string | null // el día en que se hizo venta
+    invoicedOutsideAt?: string | null // desde cuándo consta que la facturó su contador, por fuera
+    canMarkInvoiced?: boolean // quien la lee puede decir que la facturó su contador: con importe y sin factura viva de Avoqado
   }[]
   movements: MovimientoVista[] // del más nuevo al más viejo
 }

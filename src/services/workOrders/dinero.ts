@@ -1,6 +1,8 @@
 /** El dinero de un encargo: lo que dice su ficha, cuánto entró de cada abono y el renglón que deja cada movimiento. */
 import { Prisma, type Payment, type WorkOrder } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { CFDI_VIVO } from '@/services/fiscal/exclusionGlobal'
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 import { capturaDeLasMarcas, cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
@@ -8,8 +10,9 @@ import { isRefundPayment } from '@/services/shared/orderBalance'
 import type { OrigenDelCobro } from '@/services/shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
+import prisma from '@/utils/prismaClient'
 import { anotarPaso, type LoQuePuede } from './candado'
-import { esAdicional, saldoDelEncargo } from './cuenta'
+import { esAdicional, saldoDelEncargo, type Saldo } from './cuenta'
 import { formasDeRegresar } from './formasDeRegresar'
 import { deLaCorreccion, diaDe } from './reglas'
 import type { AccionDeDinero, DineroVista, MovimientoVista } from './tipos'
@@ -183,11 +186,40 @@ function movimientosDe(
   })
 }
 
-/** El dinero de la ficha, para quien la lee. `zona`: la de la sucursal. */
+/** De estas cuentas, las que traen una factura viva de Avoqado: suya, en una global o a medio timbrar. Una consulta para todas. */
+export const lasFacturadas = async (db: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<Set<string>> =>
+  new Set(
+    (
+      await db.order.findMany({
+        where: {
+          id: { in: ids },
+          venueId,
+          OR: [{ cfdis: { some: { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO } } }, { enGlobales: { some: { cfdi: CFDI_VIVO } } }],
+        },
+        select: { id: true },
+        take: ids.length,
+      })
+    ).map(({ id }) => id),
+  )
+
+/** Las cuentas que se pueden marcar como facturadas por fuera, si el negocio tiene la función de facturación. */
+export async function lasQueSePuedenMarcar(venueId: string, { cuentas }: Pick<Saldo, 'cuentas'>): Promise<Set<string>> {
+  const conImporte = cuentas.filter(c => c.total.greaterThan(0)).map(c => c.id)
+  if (!conImporte.length || !(await venueHasFeatureAccess(venueId, 'CFDI'))) return new Set()
+  const facturadas = await lasFacturadas(prisma, venueId, conImporte)
+  return new Set(conImporte.filter(id => !facturadas.has(id)))
+}
+
+/** El dinero de la ficha, para quien la lee. `zona`: la de la sucursal; `marcables`: `lasQueSePuedenMarcar`, o nada si no factura. */
 export function dineroDe(
   encargo: WorkOrder,
   { pagos, cuentas, ...saldo }: DineroLeido,
-  { zona, terminal, quien }: { zona: string; terminal: DineroVista['terminal']; quien: LoQuePuede },
+  {
+    zona,
+    terminal,
+    quien,
+    marcables,
+  }: { zona: string; terminal: DineroVista['terminal']; quien: LoQuePuede; marcables: Set<string> | null },
 ): DineroVista {
   const mueve = !!quien.devolver && !saldo.esperando
   return {
@@ -214,6 +246,8 @@ export function dineroDe(
         remaining: c.falta.toNumber(),
         // Al quedar pagada, la base le pone a la cuenta la fecha de ese momento.
         saleOn: state === 'PAID' ? diaDe(c.createdAt, zona) : null,
+        invoicedOutsideAt: c.invoicedOutsideAt?.toISOString() ?? null,
+        canMarkInvoiced: !!marcables?.has(c.id),
       }
     }),
     movements: movimientosDe(pagos, { vivo: encargo.status !== 'CANCELLED', mueve, quien }),

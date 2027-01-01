@@ -30,6 +30,8 @@ export interface Actor {
   fiar?: boolean
   /** Puede regresar dinero, cancelar uno que recibió y anotar lo recibido antes de usar Avoqado (`work-orders:refund`). */
   devolver?: boolean
+  /** Puede facturar, y decir que ya facturó su contador (`cfdi:issue`). */
+  facturar?: boolean
 }
 /** Lo que se necesita para enseñarle una ficha. */
 export type LoQuePuede = Omit<Actor, 'staffId'>

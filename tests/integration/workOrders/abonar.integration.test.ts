@@ -93,7 +93,7 @@ describe('Encargos: abonar', () => {
       const [cuenta] = await cuentas(id)
       expect(cuenta).toMatchObject({ paymentStatus: 'PARTIAL', orderNumber: 'E-0001', createdById: staffId })
       expect(primera).toMatchObject({ id, version: 2 })
-      const ella = { orderId: cuenta.id, folio: 'E-0001', additional: false, total: 1000 }
+      const ella = { orderId: cuenta.id, folio: 'E-0001', additional: false, total: 1000, invoicedOutsideAt: null, canMarkInvoiced: false }
       const transferencia = {
         id: expect.any(String),
         kind: 'PAYMENT',

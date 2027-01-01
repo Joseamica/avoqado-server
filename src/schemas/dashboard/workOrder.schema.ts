@@ -283,6 +283,11 @@ export const perdonarSchema = z.object({
   body: z.object({ expectedVersion, amount: importeQueSeMueve, reason: texto('Escribe por qué se lo perdonas', 500) }).strict(CAMPO_DE_MAS),
 })
 
+export const facturadaPorFueraSchema = z.object({
+  params: encargoParams.extend({ orderId: id }),
+  body: z.object({ outside: z.boolean() }).strict(CAMPO_DE_MAS),
+})
+
 export const piezaSchema = z.object({ params: encargoParams.extend({ itemId: id }) })
 
 /** Lo que acompaña a la foto. La foto misma la revisa el servicio, por sus bytes. */

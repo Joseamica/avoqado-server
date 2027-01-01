@@ -12,6 +12,7 @@ import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/se
 import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
 import { corregirAbono, regresarDinero, todaviaLoDebe } from '@/services/workOrders/devolver.service'
 import { deshacerEntrega, entregar, perdonar } from '@/services/workOrders/entregar.service'
+import { marcarFacturadaPorFuera } from '@/services/workOrders/facturaPorFuera'
 import { borrarFoto, subirFoto } from '@/services/workOrders/fotos.service'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { listarEncargos } from '@/services/workOrders/lista.service'
@@ -27,6 +28,7 @@ const PERMISOS = {
   devolver: 'work-orders:refund',
   fiar: 'work-orders:credit',
   sacarEfectivo: 'payments:refund-to-cash',
+  facturar: 'cfdi:issue',
 } as const satisfies Record<keyof LoQuePuede, string>
 
 /** Lo que quien hace la petición puede ver y hacer en esta sucursal, con una sola lectura de su puesto. */
@@ -169,6 +171,11 @@ export async function undoDelivery(req: Request, res: Response<FichaVista>) {
 export async function forgive(req: Request, res: Response<FichaVista>) {
   const pedido = { ...req.body, amount: new Prisma.Decimal(req.body.amount) }
   return res.json(await perdonar(req.params.venueId, req.params.id, pedido, await actorDe(req)))
+}
+
+export async function markInvoicedOutside(req: Request, res: Response<FichaVista>) {
+  const { venueId, id, orderId } = req.params
+  return res.json(await marcarFacturadaPorFuera(venueId, id, orderId, req.body, await actorDe(req)))
 }
 
 export async function uploadPhoto(req: Request, res: Response<{ photoId: string }>) {

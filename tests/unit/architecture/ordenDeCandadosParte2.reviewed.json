@@ -1704,6 +1704,10 @@
       "cantidad": 1,
       "nota": "Encargos: ajustes FOR SHARE → Customer (exigirClienteVivo) → Venue FOR SHARE → el asesor del folio. Sólo toca la base con su tx y no deja nada afuera."
     },
+    "src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera": {
+      "etiqueta": "marcarFacturadaPorFuera",
+      "cantidad": 1
+    },
     "src/services/workOrders/candado.ts#conEncargo": {
       "etiqueta": "conEncargo",
       "cantidad": 1,

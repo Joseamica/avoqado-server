@@ -184,7 +184,11 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
     const firme = v.globales.find(g => estadoDeFacturaDeLaVenta([g]) === 'VIGENTE')
     return firme ? conFactura('EN_GLOBAL', firme) : revisar(MOTIVOS_DEL_CONTADOR.GLOBAL_EN_DUDA)
   }
-  if (v.porFuera) return { estado: 'FACTURADA', factura: NO_SE_FACTURA.FACTURADA_POR_FUERA, iva: [] }
+  if (v.porFuera) {
+    const factura = NO_SE_FACTURA.FACTURADA_POR_FUERA
+    // Sale en el archivo de cada RFC: en los dos como facturada, contaría dos veces.
+    return v.pertenencia ? revisar(`${factura} ${MOTIVOS_DEL_CONTADOR[v.pertenencia]}`) : { estado: 'FACTURADA', factura, iva: [] }
+  }
   if (v.devueltoCents >= v.cobradoCents) return { estado: 'DEVUELTA', iva: [] }
   if (!v.ticket.ok && v.ticket.motivo === 'TARJETA_DE_REGALO') return { estado: 'TARJETA_DE_REGALO', iva: [] }
   if (v.pertenencia) return revisar(MOTIVOS_DEL_CONTADOR[v.pertenencia])

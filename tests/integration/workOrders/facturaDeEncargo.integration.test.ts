@@ -935,6 +935,22 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect(productos).toMatchObject([{ totalCents: 100000 }])
     })
 
+    it('con dos RFC, la que él ya facturó no cuenta como facturada en el archivo de cada uno: se revisa', async () => {
+      const n = await conContador()
+      // La terminal no tiene RFC elegido.
+      await prisma.merchantFiscalConfig.deleteMany({ where: { venueId: n.venueId } })
+      const { id: otroRfc } = await prisma.fiscalEmisor.create({
+        data: { venueId: n.venueId, rfc: 'BBB010101BBB', legalName: 'ITEST 2', regimenFiscal: '601', lugarExpedicion: '01000' },
+      })
+      const { id } = await encargo(n, { total: 1000, abonos: [{ importe: 1000, cuando: a('05-10') }], pagadaEn: a('05-10') })
+      await porFuera(id)
+      for (const emisorId of [n.emisorId, otroRfc]) {
+        const { ventas, resumen } = await archivo({ ...n, emisorId }, '2026-05')
+        expect(ventas).toMatchObject([{ orderId: id, estado: 'REVISAR', motivo: `${POR_FUERA} ${MOTIVOS_DEL_CONTADOR.SIN_RFC}` }])
+        expect(resumen).toMatchObject([{ cobradoCents: 100000, facturadoCents: 0, faltaCents: 0, revisarCents: 100000 }])
+      }
+    })
+
     it('el que se termina de pagar durante la descarga no se cuela', async () => {
       const n = await conContador()
       const abono = { importe: 300, cuando: a('04-10') }

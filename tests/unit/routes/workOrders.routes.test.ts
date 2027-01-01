@@ -26,6 +26,11 @@ jest.mock('@/middlewares/checkPermission.middleware', () => {
     checkAnyPermission: (permisos: string[]) => pide(permisos.join(' o ')),
   }
 })
+const mockFuncion = jest.fn()
+jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
+  checkFeatureAccess: (funcion: string) => (_req: any, res: any, next: any) =>
+    mockFuncion(funcion, [...mockPermisos]) ? next() : res.status(403).json({ message: 'Sin la función' }),
+}))
 const mockTienePermiso = jest.fn()
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({
   ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
@@ -105,6 +110,8 @@ jest.mock('@/services/workOrders/entregar.service', () => ({
   deshacerEntrega: (...args: unknown[]) => mockDeshacer(...args),
   perdonar: (...args: unknown[]) => mockPerdonar(...args),
 }))
+const mockPorFuera = jest.fn()
+jest.mock('@/services/workOrders/facturaPorFuera', () => ({ marcarFacturadaPorFuera: (...args: unknown[]) => mockPorFuera(...args) }))
 const mockFicha = jest.fn()
 jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
 
@@ -137,6 +144,7 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/deliver', 'work-orders:manage'],
   ['post', '/:id/undo-delivery', 'work-orders:manage'],
   ['post', '/:id/forgive', 'work-orders:credit'],
+  ['put', '/:id/accounts/:orderId/invoiced-outside', 'cfdi:issue'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -162,6 +170,7 @@ const SU_PERMISO = {
   'work-orders:refund': 'devolver',
   'work-orders:credit': 'fiar',
   'payments:refund-to-cash': 'sacarEfectivo',
+  'cfdi:issue': 'facturar',
 }
 const conTodoEn = (puede: boolean) => Object.fromEntries(Object.values(SU_PERMISO).map(que => [que, puede]))
 const SIN_NADA = conTodoEn(false)
@@ -676,6 +685,36 @@ describe('Encargos: rutas del panel', () => {
       expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
       expect(mockPermisos).toEqual([])
       expect([mockEntregar, mockDeshacer, mockPerdonar, mockCancelar].flatMap(m => m.mock.calls)).toEqual([])
+    })
+  })
+
+  describe('«Ya la facturó tu contador»', () => {
+    const marcar = (cuerpo: object) => request(app).put(`${B}/e1/accounts/o1/invoiced-outside`).send(cuerpo)
+
+    it.each([true, false])('llega a su servicio con la función y el permiso de «Facturar»: %s', async outside => {
+      mockFuncion.mockReturnValue(true)
+      mockTienePermiso.mockResolvedValue(false)
+      mockPorFuera.mockResolvedValue({ id: 'e1' })
+      const r = await marcar({ outside })
+      expect([r.status, r.body]).toEqual([200, { id: 'e1' }])
+      expect(mockPorFuera.mock.calls).toEqual([['v1', 'e1', 'o1', { outside }, { staffId: 'persona-1', ...SIN_NADA }]])
+      // Como en «Facturar», la función se revisa antes que el permiso.
+      expect([mockFuncion.mock.calls, mockPermisos]).toEqual([[['CFDI', []]], ['cfdi:issue']])
+    })
+
+    it('sin la función o sin el permiso → 403, y no llega', async () => {
+      mockFuncion.mockReturnValue(false)
+      expect((await marcar({ outside: true })).status).toBe(403)
+      mockFuncion.mockReturnValue(true)
+      mockSinPermiso = true
+      expect((await marcar({ outside: true })).status).toBe(403)
+      expect(mockPorFuera).not.toHaveBeenCalled()
+    })
+
+    it('mal formada → 400 antes de revisar la función y el permiso', async () => {
+      for (const mal of [{}, { outside: null }, { outside: 'true' }, { outside: true, expectedVersion: 1 }])
+        expect((await marcar(mal)).status).toBe(400)
+      expect([mockFuncion.mock.calls, mockPermisos, mockPorFuera.mock.calls]).toEqual([[], [], []])
     })
   })
 

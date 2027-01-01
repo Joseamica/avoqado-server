@@ -4,7 +4,7 @@ import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { terminalesQueSirven } from './abonar.service'
 import { encargoNoEncontrado, type LoQuePuede } from './candado'
-import { accionesDe, dineroDe, leerDinero } from './dinero'
+import { accionesDe, dineroDe, lasQueSePuedenMarcar, leerDinero } from './dinero'
 import { ligasDeFotos } from './fotos.service'
 import {
   diaDeLaFecha,
@@ -92,8 +92,12 @@ export async function fichaDe(venueId: string, id: string, quien: LoQuePuede): P
   const { encargo, versiones, fotos, dinero } = await leer(venueId, id)
   const cuentan = versionesQueCuentan(encargo, versiones)
   const { aprobada, mandada, borrador } = cuentan
-  // Firmar tarda y no necesita la base, y las terminales son las de ahora: ya con la lectura cerrada.
-  const [ligas, terminal] = await Promise.all([ligasDeFotos(fotos), dinero && terminalesQueSirven(venueId)])
+  // Firmar tarda y no necesita la base, y las terminales y las facturas son las de ahora: ya con la lectura cerrada.
+  const [ligas, terminal, marcables] = await Promise.all([
+    ligasDeFotos(fotos),
+    dinero && terminalesQueSirven(venueId),
+    dinero && quien.facturar ? lasQueSePuedenMarcar(venueId, dinero) : null,
+  ])
 
   const ahora = new Date()
   const cotizacion = (v: Version | null): CotizacionVista | null => {
@@ -147,7 +151,7 @@ export async function fichaDe(venueId: string, id: string, quien: LoQuePuede): P
     cancelReason: encargo.cancelReason,
     costsVisible: verCostos,
     ...(encargo.receivedBefore?.greaterThan(0) && { receivedBefore: encargo.receivedBefore.toNumber() }),
-    ...(dinero && terminal && { money: dineroDe(encargo, dinero, { zona: encargo.venue.timezone, terminal, quien }) }),
+    ...(dinero && terminal && { money: dineroDe(encargo, dinero, { zona: encargo.venue.timezone, terminal, quien, marcables }) }),
     actions: accionesDe(encargo, dinero, { conCambio: hayCambioPendiente(cuentan), conTerminal: !!terminal?.any, quien }),
   }
 }

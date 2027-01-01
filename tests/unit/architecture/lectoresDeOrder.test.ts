@@ -237,6 +237,7 @@ const LECTORES: Inventario = {
   'services/wallet/ventaConCombo.ts': 'NO-APLICA: ¿la venta trae un combo?, por id',
   'services/workOrders/cambioDePrecio.ts': 'NO-APLICA: si un encargo ya tuvo cuenta; ninguna es un pedido en línea',
   'services/workOrders/cuenta.ts': 'NO-APLICA: cuántas cuentas lleva un encargo; ninguna es un pedido en línea',
+  'services/workOrders/dinero.ts': 'NO-APLICA: cuáles cuentas de un encargo ya tienen factura, por id; ninguna es un pedido en línea',
   'services/workOrders/lista.service.ts': 'NO-APLICA: lo que deben los encargos entregados; ninguno es un pedido en línea',
 }
 

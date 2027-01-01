@@ -15,7 +15,7 @@ import { listarEncargos } from '@/services/workOrders/lista.service'
 import { leerEncargoPublico } from '@/services/workOrders/publico.service'
 import { leerColumna, leerTablero } from '@/services/workOrders/tablero.service'
 import { fichaDe } from '@/services/workOrders/vista'
-import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 
 describe('Encargos: consultas acotadas', () => {
   const { sucursal, persona, cliente, muchos, limpiar } = escenarioDeEncargos()
@@ -108,6 +108,30 @@ describe('Encargos: consultas acotadas', () => {
     expect(await con(40)).toEqual(pocos)
     // Las que hacía antes de que dijera el dinero.
     expect(pocos.antes).toBe(12)
+  })
+
+  it('cuáles cuentas puede haber facturado el contador cuesta lo mismo con tres que con una, y nada a quien no factura', async () => {
+    const venueId = await sucursal()
+    await contador.db.venue.update({ where: { id: venueId }, data: { seatCapExempt: true } })
+    const quien = { staffId: await persona(venueId), verCostos: false, verLiga: true }
+    const { id } = await crearEncargo(venueId, alta(await cliente(venueId)), quien)
+    await mandar(venueId, id, 1, quien)
+    await aprobarPorPersonal(venueId, id, { expectedVersion: 2, quoteNumber: 1 }, quien)
+    const encargo = await contador.db.workOrder.findUniqueOrThrow({ where: { id } })
+    const cuando = new Date()
+    const { orderNumber } = await cuentaDeEncargo(encargo, { total: 100, abonos: [{ importe: 100, cuando }], pagadaEn: cuando })
+    const ficha = (facturar: boolean) => cuesta(() => fichaDe(venueId, id, { ...quien, facturar }))
+    const conUna = [await ficha(false), await ficha(true)]
+    for (const n of [2, 3]) {
+      const otra = { venueId, workOrderId: id, orderNumber: `${orderNumber}-${n}`, contratoDePrecio: 'IVA_INCLUIDO' as const }
+      const { id: suya } = await contador.db.order.create({ data: { ...otra, subtotal: 50, taxAmount: 0, total: 50 } })
+      await cerrar(suya, cuando)
+    }
+    const { money } = await fichaDe(venueId, id, { ...quien, facturar: true })
+    expect(money!.accounts.map(c => c.canMarkInvoiced)).toEqual([true, true, true])
+    expect([await ficha(false), await ficha(true)]).toEqual(conUna)
+    // Dos para saber si el negocio tiene la función y una por todas las facturas.
+    expect(conUna[1] - conUna[0]).toBe(3)
   })
 
   it('20 encargos con cuenta y abonos cuestan en la lista y en el tablero lo mismo que uno; puros cotizados, ninguna de más', async () => {
