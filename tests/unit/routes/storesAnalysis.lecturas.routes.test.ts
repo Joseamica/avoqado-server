@@ -20,10 +20,15 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   },
 }))
 jest.mock('@/middlewares/verifyAccess.middleware', () => ({
-  verifyAccess: () => (req: any, _res: Response, next: NextFunction) => {
-    req.access = { role: req.authContext?.role, userId: req.authContext?.userId }
-    next()
-  },
+  // Cada candado recuerda qué permiso pide, para que la guardia lo lea en la ruta.
+  verifyAccess: (opciones: any) =>
+    Object.assign(
+      (req: any, _res: Response, next: NextFunction) => {
+        req.access = { role: req.authContext?.role, userId: req.authContext?.userId }
+        next()
+      },
+      { permiso: opciones?.permission },
+    ),
 }))
 
 const mockLeyo = jest.fn()
@@ -79,7 +84,7 @@ const pedir = (ruta: string, como: object) =>
 const capas = (storesAnalysisRouter as any).stack as any[]
 /** Todas las GET del archivo, con sus parámetros ya llenos. */
 const todas: string[] = capas.filter(c => c.route?.methods.get).map(c => c.route.path.replace(/:\w+/g, 'x1'))
-/** Éstas ya pedían dueño; su prueba es `storesAnalysis.orgDefaults.verifyAccessReal`. */
+/** Éstas ya pedían dueño: las metas por su permiso y las demás por su propio candado (`storesAnalysis.orgDefaults.verifyAccessReal`). */
 const DEL_DUENO = ['/org-goals', '/org-attendance-config', '/org-tpv-defaults', '/org-tpv-defaults/stats']
 const DE_SUPERVISOR = todas.filter(ruta => !DEL_DUENO.includes(ruta))
 
@@ -114,8 +119,9 @@ describe('guardia: ninguna lectura de la cadena queda abierta a cualquier emplea
   })
 
   it.each(DEL_DUENO)('🔴 GET %s: sigue pidiendo dueño en su propio candado', ruta => {
-    const capa = capas.find(c => c.route?.methods.get && c.route.path === ruta)
-    expect(capa.route.stack.length).toBeGreaterThanOrEqual(ruta === '/org-goals' ? 3 : 4)
+    const candados = capas.find(c => c.route?.methods.get && c.route.path === ruta).route.stack.map((c: any) => c.handle)
+    if (ruta === '/org-goals') expect(candados.map((c: any) => c.permiso)).toContain('goals:org-manage')
+    else expect(candados.length).toBeGreaterThanOrEqual(4)
   })
 })
 
