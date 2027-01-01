@@ -278,6 +278,15 @@ describe('attach_customer_to_sale', () => {
     )
   })
 
+  it('🔴 lo que se cobró por cancelar un encargo no le da nada, y dice por qué', async () => {
+    mockPreview.mockResolvedValue({ ...VISTA_SI, decision: 'NOT_APPLICABLE', esCargoPorCancelar: true, premio: undefined })
+    const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
+    expect(out.message).toContain(
+      'No le cuenta como visita ni gana puntos ni sellos: es lo que se cobró por cancelar un encargo, no una compra.',
+    )
+    expect(out.preview).toMatchObject({ sumaSello: 'no' })
+  })
+
   it.each([
     [{ customerName: 'Juan' }, 'Hoy dice «Juan»: se cambia por su nombre, su teléfono y su correo.'],
     [{ customerName: 'Dany', customerPhone: '+525500000000' }, 'El teléfono y el correo que hoy trae se cambian por los suyos.'],

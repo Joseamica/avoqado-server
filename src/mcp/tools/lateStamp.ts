@@ -72,6 +72,7 @@ function segunLaVenta(v: SaleStampPreview | null): Respuesta {
           porque: 'es la venta nueva de un cambio: no es una visita nueva, así que no suma sello (lo cobrado de más sí da puntos)',
         }
       }
+      if (v.esCargoPorCancelar) return { respuesta: 'no', porque: 'es lo que se cobró por cancelar un encargo, no una compra' }
       return { respuesta: 'no', porque: 'es una venta de tarjetas de regalo: comprarlas no suma sellos (usarlas para pagar sí)' }
     case 'ELIGIBLE':
       // Tarjeta de sellos, fase 1: la misma precedencia que el otorgamiento (no califica → tope del día).

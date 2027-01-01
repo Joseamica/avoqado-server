@@ -7,16 +7,20 @@ import { fetchPaymentsForExport } from '@/services/dashboard/payment.dashboard.s
 import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { abrirCasosDelVigilante, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import { attachCustomerToOrder, attachCustomerToPayment } from '@/services/mobile/order.mobile.service'
+import { CERRADA_SIN_COBRO } from '@/services/shared/cuentaDeEncargo'
+import { previewSaleStamp } from '@/services/shared/loyaltyOnLateCustomer'
 import { findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { quitarPuntosPorReembolso } from '@/services/shared/puntosAlReembolsar'
 import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
+import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { abonar } from '@/services/workOrders/abonar.service'
-import { crearEncargo } from '@/services/workOrders/borrador.service'
+import { crearEncargo, guardarBorrador } from '@/services/workOrders/borrador.service'
 import { conEncargo, type Actor } from '@/services/workOrders/candado'
-import { cancelar } from '@/services/workOrders/cotizacion.service'
+import { aprobarPorLiga, cancelar } from '@/services/workOrders/cotizacion.service'
 import { abrirAdicionalEnTx, abrirCuentaEnTx } from '@/services/workOrders/cuenta'
 import { regresarDinero } from '@/services/workOrders/devolver.service'
-import { deshacerEntrega, entregar } from '@/services/workOrders/entregar.service'
+import { deshacerEntrega, entregar, perdonar } from '@/services/workOrders/entregar.service'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { fichaDe } from '@/services/workOrders/vista'
 import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
@@ -53,7 +57,7 @@ const haceDias = (n: number) => new Date(+inicioDelDiaDeNegocio(elDia(n), ZONA) 
 
 /** Encargos, bloque 1a-3a, tarea 7: cancelar uno que ya recibió dinero. Sin dinero sigue como siempre: está en `cotizacion`. */
 describe('Encargos: cancelar con dinero', () => {
-  const { sucursal, persona, cliente, aprobar, limpiar } = escenarioDeEncargos()
+  const { sucursal, persona, cliente, mandar, aprobar, limpiar } = escenarioDeEncargos()
   let v = ''
   let staffId = ''
   beforeEach(async () => {
@@ -203,7 +207,7 @@ describe('Encargos: cancelar con dinero', () => {
       expect((await getPayLaterAgingReport(v)).summary.total_count).toBe(0)
       expect((await cuentasPorCobrar(v, {})).cuentas).toEqual([])
       expect(await barridoYVigilante()).toEqual({ barrido: [], vigilante: [] })
-      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, kept: 0 }])
+      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, keep: 0 }])
     })
 
     it('se quedan $200 de $300: un renglón «Cargo por cancelación», y es venta de hoy', async () => {
@@ -221,7 +225,7 @@ describe('Encargos: cancelar con dinero', () => {
       ])
       expect(await resumen()).toMatchObject({ netSales: 200, orderCount: 1 })
       expect(await barridoYVigilante()).toEqual({ barrido: [], vigilante: [] })
-      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, kept: 200 }])
+      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, keep: 200 }])
       // Nadie la cobró en ese momento: donde no hay turnos tampoco se le cuenta a quien cobró el abono.
       const columna = (await fetchPaymentsForExport(v, undefined, 50)).filter(p => p.type !== 'REFUND').map(p => p.encargo)
       expect(columna).toEqual(['Abono de encargo E-0001'])
@@ -265,7 +269,7 @@ describe('Encargos: cancelar con dinero', () => {
       const { orders } = await fila(id)
       expect((await cancela(id, 1000)).money).toMatchObject({ received: 1000, remaining: 0 })
       expect(await fila(id)).toMatchObject({ status: 'CANCELLED', orders })
-      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, kept: 1000 }])
+      expect(await delHistorial(id)).toEqual([{ folio: 'E-0001', quoteNumber: 1, keep: 1000 }])
     })
 
     it('la principal pagada de $1,000 y un Adicional abierto con $200: se dice $1,200, y sólo se cierra el Adicional', async () => {
@@ -339,6 +343,18 @@ describe('Encargos: cancelar con dinero', () => {
       expect((await cancela(id, 100)).money).toMatchObject({ receivedBefore: 400, received: 100, accounts: [{ total: 100 }] })
     })
 
+    it.each([true, false])(
+      'con vendedor (%s), la venta es suya; sin vendedor, de nadie, aunque la cancele otra persona',
+      async conVendedor => {
+        const id = await encargo()
+        const servedById = conVendedor ? await persona(v) : null
+        await prisma.workOrder.update({ where: { id }, data: { sellerStaffId: servedById } })
+        await abono(id, 300)
+        await cancela(id, 300)
+        expect(await fila(id)).toMatchObject({ cancelledByStaffId: staffId, orders: [{ servedById, paymentStatus: 'PAID' }] })
+      },
+    )
+
     it('lo cancela la cuenta maestra: no queda persona', async () => {
       const { id } = await conAbono()
       await cancela(id, 300, quien({ staffId: MASTER_ADMIN_PRINCIPAL_ID }))
@@ -405,6 +421,56 @@ describe('Encargos: cancelar con dinero', () => {
       await cancela(id, 200)
       expect(await premios()).toMatchObject({ puntos: 250, sellos: 0 })
     })
+
+    /** «Agregar cliente» a una venta ya cobrada. */
+    const agregarlo = {
+      'el punto de venta': (_orderId: string, cobro: string) => attachCustomerToPayment(v, cobro, customerId, staffId),
+      'la terminal': (orderId: string) => addCustomerToOrder(v, orderId, customerId, staffId, { otorgarLealtad: true }),
+      'el asistente': (orderId: string) => {
+        const actor = { staffId, canAssignHistorical: true, canAttachAtReceipt: true }
+        return attachCustomerToOrder(v, orderId, customerId, staffId, { actor, sinReemplazar: true })
+      },
+    }
+    const POR_DONDE = Object.entries(agregarlo)
+
+    it.each(POR_DONDE)('cancelada con cargo, volver a ponerle su cliente desde %s no le da nada', async (_por, agrega) => {
+      const id = await encargo(1000, customerId)
+      const cobro = await abono(id, 300)
+      await regresaConSusPuntos(id, cobro, 300, 100)
+      await cancela(id, 200)
+      const [{ id: orderId }] = (await fila(id)).orders
+      expect(await agrega(orderId, cobro)).toMatchObject({ loyalty: null })
+      expect(await premios()).toEqual(COMO_ESTABA)
+      // Sin esa fecha, el barrido de la lealtad tampoco la toma.
+      expect((await fila(id)).orders).toMatchObject([{ loyaltyEligibleAt: null }])
+    })
+
+    it.each(POR_DONDE)('perdonada, si sus puntos no salieron se completan desde %s, como hoy', async (_por, agrega) => {
+      const prendida = (si: boolean) => prisma.loyaltyConfig.update({ where: { venueId: v }, data: { active: si, stampsEnabled: si } })
+      const id = await encargo(1000, customerId)
+      const cobro = await abono(id, 300)
+      await prendida(false)
+      await perdonar(v, id, { expectedVersion: await version(id), amount: D(700), reason: 'x' }, quien())
+      await prendida(true)
+      const [{ id: orderId, tags }] = (await fila(id)).orders
+      expect(tags).toEqual([CERRADA_SIN_COBRO])
+      expect(await agrega(orderId, cobro)).toMatchObject({ loyalty: { stamped: true } })
+      expect(await premios()).toEqual({ puntos: 350, visitas: 1, sellos: 1 })
+    })
+
+    it.each([
+      ['la cancelada con cargo', {}, 'NOT_APPLICABLE'],
+      ['la perdonada, que lleva la misma etiqueta y su fecha', { loyaltyEligibleAt: new Date() }, 'ELIGIBLE'],
+      ['la de una llegada deshecha', { tags: ['llegada-deshecha'] }, 'ELIGIBLE'],
+      ['una venta sin etiquetas', { tags: [] }, 'ELIGIBLE'],
+    ])('qué contesta la regla: %s', async (_cual, data, decision) => {
+      const id = await encargo(1000, customerId)
+      await abono(id, 300)
+      await cancela(id, 300)
+      const [{ id: orderId }] = (await fila(id)).orders
+      await prisma.order.update({ where: { id: orderId }, data })
+      expect(await previewSaleStamp({ venueId: v, orderId, customerId })).toMatchObject({ decision })
+    })
   })
 
   describe('a la vez', () => {
@@ -469,5 +535,26 @@ describe('Encargos: cancelar con dinero', () => {
       expect(quedan).toEqual(['hecho', 'WORK_ORDER_CHANGED'])
       expect(await delHistorial(id)).toHaveLength(1)
     })
+
+    it.each([true, false])(
+      'el cliente aprueba un cambio desde su liga (cancelar primero: %s): gana el que llegó antes',
+      async cancelaPrimero => {
+        const { id } = await conAbono()
+        const draft = borrador({ ivaTratamiento: 'IVA_8', pieces: [pieza({ lines: [{ concept: 'Otro', quantity: 1, unitPrice: 1200 }] })] })
+        await guardarBorrador(v, id, { expectedVersion: await version(id), draft }, quien())
+        await mandar(id)
+        const { publicToken, version: expectedVersion } = await fila(id)
+        const cancelarlo = () => falla(cancelar(v, id, { expectedVersion, reason: 'x', keep: D(300) }, quien()))
+        const aprobarlo = () => falla(aprobarPorLiga(publicToken, { quoteNumber: 2, name: 'Cliente Prueba' }, { ip: '203.0.113.7' }))
+        const [primero, segundo] = cancelaPrimero ? [cancelarlo, aprobarlo] : [aprobarlo, cancelarlo]
+        const quedan = await cruzar(prisma, primero, segundo, /"WorkOrder"/)
+        const aprobadas = await prisma.workOrderQuote.count({ where: { workOrderId: id, acceptedAt: { not: null } } })
+        const cancelado = { status: 'CANCELLED', orders: [{ paymentStatus: 'PAID', total: D(300) }] }
+        const aprobado = { status: 'ACCEPTED', orders: [{ paymentStatus: 'PARTIAL' }] }
+        expect(quedan).toEqual(['hecho', cancelaPrimero ? 'WORK_ORDER_CLOSED' : 'WORK_ORDER_CHANGED'])
+        expect(await fila(id)).toMatchObject(cancelaPrimero ? cancelado : aprobado)
+        expect(aprobadas).toBe(cancelaPrimero ? 1 : 2)
+      },
+    )
   })
 })

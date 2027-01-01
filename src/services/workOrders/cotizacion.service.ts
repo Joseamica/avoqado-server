@@ -238,7 +238,8 @@ export async function cancelar(
         satUnitKey: null,
       }
       await reescribirCuentaEnTx(tx, abierta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
-      await cerrarSinCobroEnTx(tx, abierta, { staffId: personaDe(actor), conEfectos: false })
+      // Sin vendedor es de nadie: cancelar no es vender.
+      await cerrarSinCobroEnTx(tx, abierta, { staffId: null, conEfectos: false })
     } else if (abierta) {
       await dejarEnCeroEnTx(tx, encargo, abierta, 'Encargo cancelado')
     }
@@ -252,7 +253,7 @@ export async function cancelar(
         version: { increment: 1 },
       },
     })
-    const datos = huboCobro ? { kept: recibido.toNumber() } : {}
+    const datos = huboCobro ? { keep: recibido.toNumber() } : {}
     await anotarPaso(tx, encargo, 'WORK_ORDER_CANCELLED', await numeroALaVista(tx, encargo), actor, datos)
   })
   return fichaDe(venueId, id, actor)
