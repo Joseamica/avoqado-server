@@ -681,7 +681,11 @@ export async function retirarComandasDeVentaAnulada(
   const anuladaEn = new Date()
   // D17 (Codex r8 #3): la comanda de una cuenta anulada entra a «Recientes» su hora, como entraba por `completedAt`; la que la
   // cocina ya había terminado conserva SU hora (Codex r9 #2).
-  await tx.kdsOrder.updateMany({ where: { ...tracked, kitchenDoneAt: null }, data: { kitchenDoneAt: anuladaEn } })
+  // hz:0555ee15:D28: ésas se quedan tachadas en la pantalla hasta «Enterado»; lo que la cocina ya había terminado no se avisa.
+  await tx.kdsOrder.updateMany({
+    where: { ...tracked, kitchenDoneAt: null },
+    data: { kitchenDoneAt: anuladaEn, cancelNoticeAt: anuladaEn },
+  })
   await tx.kdsOrder.updateMany({ where: tracked, data: { status: 'COMPLETED', completedAt: anuladaEn } })
   return { kdsOrderIds, kdsOrderItemIds }
 }
@@ -715,7 +719,8 @@ export const PREFIJO_ANULADO = 'ANULADO · '
  * pone «Done»). Cada fila de comanda de esos renglones, de la cuenta que sea (dividir y unir no mueven sus filas), recibe
  * `removedAt` y «ANULADO · » delante del nombre, como el «RETIRADO · » de Uber; una fila que ya traía marca no se toca. Con tiempos
  * (v1), lo que faltaba (retenido, pendiente, preparando o listo) pasa a «Cancelado» con su bitácora y lo entregado se queda; la
- * comanda se recalcula con `recalculoDeComanda` (el anulado cuenta como terminado). Sin tiempos (v0) la comanda NO se termina sola
+ * comanda se recalcula con `recalculoDeComanda` (el anulado cuenta como terminado); si se quedó sin nada, espera su «Enterado»
+ * (`cancelNoticeAt`, hz:0555ee15:D28). Sin tiempos (v0) la comanda NO se termina sola
  * (Codex r1 #3–#5): se queda en el tablero con lo anulado tachado hasta que la cocina toque «Listo», como Loyverse («Tap on the
  * ticket header to mark it complete»). La cabecera estrena `updatedAt`: el archivo del día cuenta desde aquí (Codex r1 #7).
  * CALLER_LOCKED: dentro de la transacción de la anulación, que ya tomó de entrada los candados de `cuentasDeSusComandas(orderId)` y
@@ -835,9 +840,12 @@ export async function marcarRenglonesAnuladosEnComandas(
     } catch {
       continue // otra fila ilegible: la comanda se queda como está (se revisa como hoy), la anulación sigue
     }
+    const recalculo = recalculoDeComanda(counts, { kitchenDoneAt: previa?.kitchenDoneAt ?? null }, ahora)
+    // hz:0555ee15:D28: si con esto la cocina se quedó sin nada, la comanda no se va sola: espera su «Enterado».
+    const seQuedoSinNada = recalculo.kitchenDoneAt != null && previa?.kitchenDoneAt == null
     await tx.kdsOrder.updateMany({
       where: { id, venueId, preparationVersion: PREPARATION_VERSION, status: { not: 'COMPLETED' } },
-      data: recalculoDeComanda(counts, { kitchenDoneAt: previa?.kitchenDoneAt ?? null }, ahora),
+      data: { ...recalculo, ...(seQuedoSinNada ? { cancelNoticeAt: ahora } : {}) },
     })
   }
 }

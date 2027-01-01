@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "f4d8870c207026fef8e3edfae0c146f075e08dcec085bf69526d3fd2c959bb30",
+      "sha256": "8ba0301db0c214c9cce7b7924aacc2b181e2f510a672b642b1c83b3fda8c4e2a",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -447,7 +447,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "ec5cf38ec41615ed8bc39fee6d26c60429ed4777bab9c1c9b15097e911cb8a0e",
+      "sha256": "a63cb652a8529bb290b6215955ab98956f42271b6705c542869945b03425c6a4",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -549,7 +549,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "390e47ab3046b3b309a1e782b61600dc1ddebc581e58d813ce16e6850273f905",
+      "sha256": "3e1cfcc7c7ca9d8eb856fb8c93a1fa1cdee73eb97518c0a2bbd78dc8be3ce3a7",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2702,7 +2702,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "e54d536da230bbd87ba6975176652133068747502ccbfd179407c59d0bfd25b2",
+      "sha256": "b2dcac21e7e4549dd8ea58b1cd804fff7ec4d5e52efd6c7570146971257891a3",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2917,7 +2917,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/anular-producto-enviado": {
-      "sha256": "3010f6b5407e72c2e56a0631094b0bdc136e90ba1054789461092b9355c880cb",
+      "sha256": "5c93a4f35ded2f52fc358f592f4827a50cd8240ecda5d295be42d186465a93df",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -3010,7 +3010,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "fc390e83741dd26da2531e60c63ce1b2198a70691db3fcfde118aa70583015f5",
+      "sha256": "45e80f15fbd074a3526b9f19875007ab50c7e4960b52bee783b13a124b52f5d2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
