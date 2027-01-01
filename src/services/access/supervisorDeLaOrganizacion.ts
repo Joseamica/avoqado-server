@@ -12,16 +12,31 @@
  * módulo, sin efectos, como `duenoDeEstaOrganizacion.ts`.
  */
 import prisma from '../../utils/prismaClient'
-import { esSuperadminDeLaSesion } from './rolVigente'
+import { esSuperadminDeLaSesion, esSuperadminReal } from './rolVigente'
 
 export const ROLES_DE_SUPERVISOR_EN_SUCURSAL = ['SUPERADMIN', 'OWNER', 'ADMIN', 'MANAGER'] as const
 export const ROLES_DE_SUPERVISOR_EN_LA_ORG = ['OWNER', 'ADMIN'] as const
 export const MENSAJE_SE_REQUIERE_SUPERVISOR = 'Se requiere rol de supervisor o superior'
 
+type SesionDeSupervisor = {
+  userId?: string
+  role?: string
+  orgId?: string
+  isImpersonating?: boolean
+  realUserId?: string
+  impersonation?: { mode?: string }
+}
+
 export async function esSupervisorOMasDeLaOrganizacion(
-  sesion: { userId?: string; role?: string } | undefined | null,
+  sesion: SesionDeSupervisor | undefined | null,
   organizationId: string | null | undefined,
 ): Promise<boolean> {
+  // «Ver como» un PUESTO: la cuenta sigue siendo la del superadmin, que no tiene ficha en este negocio. Cuenta el puesto que
+  // simula, en la organización del token, y sólo si quien opera sigue siendo superadmin (igual que `checkOrgAccess`).
+  if (sesion?.isImpersonating && sesion.impersonation?.mode === 'role') {
+    const simulaUno = (ROLES_DE_SUPERVISOR_EN_SUCURSAL as readonly string[]).includes(sesion.role ?? '')
+    return simulaUno && !!organizationId && sesion.orgId === organizationId && esSuperadminReal(sesion.realUserId ?? sesion.userId ?? '')
+  }
   if (await esSuperadminDeLaSesion(sesion)) return true
   if (!sesion?.userId || !organizationId) return false
 
@@ -30,6 +45,7 @@ export async function esSupervisorOMasDeLaOrganizacion(
       where: {
         staffId: sesion.userId,
         active: true,
+        staff: { active: true },
         venue: { organizationId },
         role: { in: [...ROLES_DE_SUPERVISOR_EN_SUCURSAL] },
       },
@@ -40,6 +56,7 @@ export async function esSupervisorOMasDeLaOrganizacion(
         staffId: sesion.userId,
         organizationId,
         isActive: true,
+        staff: { active: true },
         role: { in: [...ROLES_DE_SUPERVISOR_EN_LA_ORG] },
       },
       select: { id: true },
