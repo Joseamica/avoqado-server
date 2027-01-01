@@ -516,7 +516,7 @@ async function aplicarEnGracia(
 ): Promise<{ status: number; body: unknown }> {
   let r: ResultadoDelEnvio
   try {
-    r = await aplicarEnvio(ctxDe(celular, e), e.tipo, cuerpo)
+    r = await aplicarEnvio(ctxDe(celular, e), e.tipo, cuerpo, fila.createdAt)
   } catch (error) {
     // Lo reintentable se lanza: la fila sigue APLICANDO (no descartable) y se suelta; el siguiente intento la evalúa otra vez.
     await soltar(fila.id, marca)
@@ -920,7 +920,7 @@ export async function resolverRetenido(p: {
   // supervisor), con todas las reglas de los servicios. Lo reintentable se lanza y la fila queda APLICANDO, soltada.
   let res: ResultadoDelEnvio
   try {
-    res = await aplicarEnvio(ctx, tipo, cuerpo)
+    res = await aplicarEnvio(ctx, tipo, cuerpo, r.createdAt)
   } catch (error) {
     await soltar(id, marca)
     throw error

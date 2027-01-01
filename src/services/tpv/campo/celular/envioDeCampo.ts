@@ -182,6 +182,8 @@ export async function aplicarEnvio(
   ctx: { venueId: string; orgId: string; staffId: string; celularId: string },
   tipo: TipoDeEnvio,
   cuerpo: unknown,
+  /** Cuándo llegó, si se retuvo y se aplica después: una corrección cuenta con esa hora, no con la de quien la aplica. */
+  llegoAt?: Date,
 ): Promise<ResultadoDelEnvio> {
   const { venueId, orgId, staffId, celularId } = ctx
   try {
@@ -238,7 +240,7 @@ export async function aplicarEnvio(
           b.verificationId,
           b.replaceIndex,
           b.photoLabel,
-          { orgId, capture: capturaDe(b), linkingNumber: b.linkingNumber, portedNumber: b.portedNumber },
+          { orgId, capture: capturaDe(b), linkingNumber: b.linkingNumber, portedNumber: b.portedNumber, arrivedAt: llegoAt },
         )
         return aplicado(200, { success: true, message: 'Proof-of-sale photo uploaded successfully', ...result })
       }
