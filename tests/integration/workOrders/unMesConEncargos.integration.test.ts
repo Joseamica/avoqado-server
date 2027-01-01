@@ -113,6 +113,8 @@ const QUE_PASO: Hecho[] = [
 const DIAS = [...new Set(QUE_PASO.map(h => h.dia))]
 const ENERO = DIAS.filter(d => d.startsWith('2026-01'))
 const FEBRERO = DIAS.filter(d => d.startsWith('2026-02'))
+/** Del lunes 5 al domingo 11 de enero. */
+const SEMANA = ['2026-01-05', '2026-01-06']
 
 const suma = <T>(filas: T[], cuanto: (fila: T) => number | undefined) =>
   Math.round(filas.reduce((t, f) => t + (cuanto(f) ?? 0), 0) * 100) / 100
@@ -157,13 +159,21 @@ const segunLaTabla = (dias: string[]) => {
       // Las ventas normales de esta tabla se pagan en el momento, y lo que debe un encargo no sale aquí, ni entregado debiendo.
       sinCobrar: { importe: 0, cuentas: 0 },
     },
-    // Inicio enseña lo cobrado sin restar devoluciones: así es con cualquier venta.
+    // Inicio enseña lo cobrado sin restar devoluciones: así es con cualquier venta. «Venta media» y las barras son de ventas.
     inicio: {
       cobrado: suma(hechos, h => Math.max(h.importe ?? 0, 0)),
       propinas,
       ventas: ventas.length,
       ordenes: ventas.length,
       importeDeVentas: total,
+      ventaMedia: ventas.length && total / ventas.length,
+      // Del domingo al sábado, por el día de negocio de la venta.
+      barras: [0, 1, 2, 3, 4, 5, 6].map(d =>
+        suma(
+          ventas.filter(h => new Date(h.dia).getUTCDay() === d),
+          h => h.venta,
+        ),
+      ),
     },
     // Cada venta con toda su propina, también la que se dejó con un abono: el total de una cuenta la incluye, sea de encargo o no.
     listaDeVentas: Object.fromEntries(ventas.map(h => [h.cuenta, { venta: h.venta, propina: propinaDe(h.cuenta) }])),
@@ -314,7 +324,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const [startDate, endDate] = [desde.toISOString(), fin.toISOString()]
     const { summary: s } = await getSalesSummary(v, { startDate, endDate, timezone: ZONA, diaDeNegocio: true, includePrepaid: true })
     const enInicio = { fromDate: startDate, toDate: endDate, responseMode: 'aggregated-v1' as const }
-    const { summary } = await getBasicMetricsData(v, enInicio, { diaDeNegocio: true })
+    const { summary, performanceByWeekday: barras } = await getBasicMetricsData(v, enInicio, { diaDeNegocio: true })
     const { ventas } = await getVentasDelInicio(v, enInicio)
     const { orderStats } = await getIndicadoresDelTablero(v, desde, fin, { conReservas: false })
     const lista = await getOrders(v, 1, 100, { startDate, endDate }, { porCreacion: true })
@@ -336,6 +346,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         ventas: summary.salesCount,
         ordenes: orderStats.totalOrders,
         importeDeVentas: ventas?.netSales,
+        ventaMedia: summary.salesCount && summary.salesAmount / summary.salesCount,
+        barras,
       },
       listaDeVentas: Object.fromEntries(
         lista.data.map(o => [nombreDe(o.orderNumber), { venta: Number(o.total) - Number(o.tipAmount), propina: Number(o.tipAmount) }]),
@@ -446,6 +458,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       if (dia === ENERO[ENERO.length - 1]) alCierre.enero = await pantallas(['2026-01-01', '2026-01-31'])
     }
     alCierre.febrero = await pantallas(['2026-02-01', '2026-02-28'])
+    alCierre.semana = await pantallas(['2026-01-05', '2026-01-11'])
   })
   afterAll(async () => {
     await prisma.cashDrawerEvent.deleteMany({ where: { venueId: v } })
@@ -504,7 +517,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
   it.each([
     ['enero', ENERO],
     ['febrero', FEBRERO],
-  ])('%s completo: lo de sus días, y abonos más neto es lo que entró', (mes, dias) => {
+    ['semana', SEMANA],
+  ])('de un jalón, %s: lo de sus días, y abonos más neto es lo que entró', (mes, dias) => {
     expect(alCierre[mes]).toEqual(segunLaTabla(dias))
   })
 

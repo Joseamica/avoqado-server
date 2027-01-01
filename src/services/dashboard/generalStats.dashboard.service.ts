@@ -15,7 +15,7 @@ import {
 import { SharedQueryService } from './shared-query.service'
 import { isItemLevelDiscountSql, lineRevenueSql } from './lineRevenue'
 import { parseDateRange, DEFAULT_TIMEZONE } from '../../utils/datetime'
-import { utcTs } from '../../utils/sqlDates'
+import { localWallClockRaw, utcTs } from '../../utils/sqlDates'
 import { getReservationStats } from './reservation.dashboard.service'
 import { DateTime } from 'luxon'
 // ⚠️ TECH DEBT — delete when MindForm migrates to native QR module.
@@ -26,7 +26,7 @@ import { WHERE_ORDEN_SIN_TARJETAS, sqlOrdenSinTarjetas } from '../giftCards/gift
 import { sqlYaEsVenta } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { getSalesSummary } from './sales-summary.dashboard.service'
-import { encargosDelPeriodo } from './salesSummaryCobradoPorAdelantado'
+import { encargosPorCubeta } from './salesSummaryCobradoPorAdelantado'
 import { getIndicadoresDelTablero } from './indicadoresDelTablero.service'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { HORA_DE_CORTE, diaDeNegocioDe } from '../../utils/diaDeNegocio'
@@ -566,14 +566,26 @@ export async function getBasicMetricsData(
   // que se suman en Node SÓLO para ese venue (conjunto histórico finito).
   const compactResponse = filters.responseMode === 'aggregated-v1'
   const tz = venue.timezone || DEFAULT_TIMEZONE
+  const diaDeLaSemana = (alias: 'o' | 'p') =>
+    `EXTRACT(DOW FROM ${localWallClockRaw(zonaDelCalculo(tz), sqlHoraReal(alias))}${menosElCorte(diaDeNegocio).sql})::int`
 
   const [paymentAggregateRows, encargos, reviewStatsRows, payments, reviews] = await Promise.all([
     prisma.$queryRaw<
-      Array<{ method: string; weekday: number; total: unknown; count: unknown; sales: unknown; tips: unknown; tipPercentageSum: unknown }>
+      Array<{
+        method: string
+        weekday: number
+        total: unknown
+        deEncargos: unknown
+        count: unknown
+        sales: unknown
+        tips: unknown
+        tipPercentageSum: unknown
+      }>
     >`
       SELECT
         c."method", c."weekday",
         COALESCE(SUM(c."amount"), 0) AS "total",
+        COALESCE(SUM(c."amount") FILTER (WHERE c."deEncargo"), 0) AS "deEncargos",
         COUNT(*) AS "count",
         COUNT(*) FILTER (WHERE c."primeroDeSuVenta") AS "sales",
         COALESCE(SUM(c."tipAmount"), 0) AS "tips",
@@ -585,8 +597,9 @@ export async function getBasicMetricsData(
           WHEN p."method" IN ('CREDIT_CARD', 'DEBIT_CARD') THEN 'Tarjeta'
           ELSE 'Otro'
         END AS "method",
-        EXTRACT(DOW FROM ${localTs(tz, Prisma.raw(sqlHoraReal('p')))}${menosElCorte(diaDeNegocio)})::int AS "weekday",
+        ${Prisma.raw(diaDeLaSemana('p'))} AS "weekday",
         p."amount", p."tipAmount",
+        o."workOrderId" IS NOT NULL AS "deEncargo",
         -- hz:57ef22f9:D5: una venta pagada en varios cobros es UNA venta; se cuenta en el primero, para que sume entre renglones.
         -- Un encargo no es venta por su cobro: se suma abajo, el día en que quedó pagado.
         o."workOrderId" IS NULL
@@ -606,7 +619,7 @@ export async function getBasicMetricsData(
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
-    encargosDelPeriodo([venueId], tz, fromDate, toDate),
+    encargosPorCubeta([venueId], tz, fromDate, toDate, diaDeLaSemana),
     prisma.$queryRaw<Array<{ total: unknown; fiveStar: unknown }>>`
       SELECT COUNT(*) AS "total", COUNT(*) FILTER (WHERE r."overallRating" = 5) AS "fiveStar"
       FROM "Review" r
@@ -617,8 +630,9 @@ export async function getBasicMetricsData(
     compactResponse ? Promise.resolve([]) : fetchLegacyBasicMetricReviews(venueId, fromDate, toDate),
   ])
 
-  // `totalTransactions` cuenta cobros y `salesCount`, ventas: «Venta media» divide entre las ventas (hz:57ef22f9:D5).
-  const summary = { totalAmount: 0, totalTransactions: 0, salesCount: 0, totalTips: 0, avgTipPercentage: 0 }
+  // `totalAmount` y `totalTransactions` son lo cobrado; `salesAmount`, `salesCount` y las barras, lo vendido (hz:57ef22f9:D5): un encargo entra
+  // por su venta y no por sus cobros. Como lo cobrado, nada de esto resta devoluciones.
+  const summary = { totalAmount: 0, totalTransactions: 0, salesAmount: 0, salesCount: 0, totalTips: 0, avgTipPercentage: 0 }
   const methodTotals: Record<string, number> = {}
   const methodCounts: Record<string, number> = {}
   const reviewStats = { total: toNumber(reviewStatsRows[0]?.total), fiveStar: toNumber(reviewStatsRows[0]?.fiveStar) }
@@ -627,17 +641,24 @@ export async function getBasicMetricsData(
   for (const row of paymentAggregateRows) {
     const total = toNumber(row.total)
     const count = toNumber(row.count)
+    const vendido = total - toNumber(row.deEncargos)
     summary.totalAmount += total
+    summary.salesAmount += vendido
     summary.totalTransactions += count
     summary.salesCount += toNumber(row.sales)
     summary.totalTips += toNumber(row.tips)
     tipPercentageSum += toNumber(row.tipPercentageSum)
     methodTotals[row.method] = (methodTotals[row.method] ?? 0) + total
     methodCounts[row.method] = (methodCounts[row.method] ?? 0) + count
-    performanceByWeekday[row.weekday] += total
+    performanceByWeekday[row.weekday] += vendido
   }
-  summary.salesCount += encargos.get(venueId)!.numero
+  for (const e of encargos) {
+    summary.salesAmount += e.ventas
+    summary.salesCount += e.numero
+    performanceByWeekday[Number(e.cubeta)] += e.ventas
+  }
   summary.totalAmount = round2(summary.totalAmount)
+  summary.salesAmount = round2(summary.salesAmount)
   summary.totalTips = round2(summary.totalTips)
   summary.avgTipPercentage = summary.totalTransactions > 0 ? tipPercentageSum / summary.totalTransactions : 0
   for (let weekday = 0; weekday < performanceByWeekday.length; weekday++) {
@@ -654,6 +675,7 @@ export async function getBasicMetricsData(
   if (venueId === MINDFORM_NEW_VENUE_ID) {
     legacyUnavailable = await forEachLegacyAnalyticsPayment(fromDate, toDate, p => {
       summary.totalAmount = round2(summary.totalAmount + p.amount)
+      summary.salesAmount = round2(summary.salesAmount + p.amount)
       summary.totalTips = round2(summary.totalTips + p.tipAmount)
       summary.totalTransactions += 1
       summary.salesCount += 1

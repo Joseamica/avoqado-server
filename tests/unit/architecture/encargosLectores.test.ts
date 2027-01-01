@@ -134,7 +134,7 @@ const CUENTAS: Lista = {
     'aggregateProductQuantities generateTablePerformance generateProductProfitability generatePeakHoursData getRevenueTrendsData getAOVTrendsData getOrderFrequencyData getSalesByWeekdayData getCategoryMixData getCategoryMixConDato getChannelMixData getSalesHeatmapData getDiscountAnalysisData getStaffRankingData':
       'NO-VENTA: las gráficas de ventas, con orderScope',
     generateWeeklyTrendsData: 'NO-VENTA: compara las ventas de dos semanas',
-    getBasicMetricsData: 'NO-VENTA: el número de ventas de Inicio; las de encargos las suma encargosDelPeriodo',
+    getBasicMetricsData: 'NO-VENTA: lo vendido en Inicio y cuántas ventas; las de encargos las suma encargosPorCubeta',
     getKitchenPerformanceData: CON_PRODUCTO,
   },
   'services/dashboard/historialDeCocina.service.ts': CON_COMANDA,

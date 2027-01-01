@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { getBasicMetricsData } from '@/services/dashboard/generalStats.dashboard.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
@@ -122,10 +123,23 @@ describe('Encargos: un abono devuelto vuelve a deberse', () => {
     expect(await dias(ayer, hoy)).toEqual(conLaVenta)
   })
 
-  it('ya pagado completo no se reabre: se le regresó una pieza', async () => {
-    const orderId = await deEncargo()
+  it.each([
+    ['de un encargo', deEncargo],
+    ['normal', normal],
+  ])('una cuenta %s pagada completa no se reabre: se regresó una pieza, e Inicio sigue diciendo lo vendido', async (_, abrir) => {
+    const orderId = await abrir()
     await porProducto(orderId, (await pagar(orderId, 1500)).id)
     expect(await saldo(orderId)).toEqual({ pagado: 1500, falta: 0, estado: 'PAID' })
+
+    const hoy = hoyDeNegocio(ZONA)
+    const rango = { fromDate: inicioDelDiaDeNegocio(hoy, ZONA).toISOString(), toDate: finDelDiaDeNegocio(hoy, ZONA).toISOString() }
+    const { summary, performanceByWeekday } = await getBasicMetricsData(v, rango, { diaDeNegocio: true })
+    expect({ ...summary, barra: performanceByWeekday[new Date(hoy).getUTCDay()] }).toMatchObject({
+      totalAmount: 1500,
+      salesAmount: 1500,
+      salesCount: 1,
+      barra: 1500,
+    })
   })
 
   it('una cuenta que no es de un encargo, por producto, sigue igual: se regresó el producto y no se vuelve a cobrar', async () => {
