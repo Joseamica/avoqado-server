@@ -14,6 +14,7 @@ sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-notificaciones
   - revisar-reportes-ventas
+  - que-revisar-de-ayer
 keywords:
   - correo de ventas
   - resumen diario de ventas
@@ -27,6 +28,7 @@ keywords:
   - que le llegue el correo a otra persona
   - falta una sucursal en el correo
   - el correo dice sin leer
+  - el correo dice para revisar
 ---
 
 ## Antes de empezar
@@ -39,6 +41,9 @@ Al **dueño** le llega sin pedirlo, con todas sus sucursales, aunque sean de neg
 lo prende. Los demás puestos no lo reciben. Cada quien prende o apaga el suyo: no puedes hacerlo por otra persona.
 
 «Ayer» va de las 4:00 a. m. a las 4:00 a. m. de la hora de cada sucursal: una venta de la 1:30 de la madrugada cuenta en el día anterior.
+
+Arriba de las ventas puede salir **Para revisar**: muchas cancelaciones, reembolsos o una caja que sale corta seguido. Sólo de
+sucursales con plan **Pro**. Qué hacer con cada uno está en la guía **Qué revisar de ayer, con varias sucursales**.
 
 ## Pasos
 
@@ -62,8 +67,9 @@ sucursal con esos pasos.
 
 ## Problemas frecuentes
 
-- **Hoy no me llegó.** Si ayer ninguna de tus sucursales vendió ni reembolsó, no se manda. Si sí hubo ventas, busca en correo no
-  deseado y revisa que tu correo esté bien escrito en tu perfil. Después mira si está prendido en las preferencias.
+- **Hoy no me llegó.** Si ayer ninguna de tus sucursales vendió ni reembolsó, no se manda, salvo que una caja salga corta seguido.
+  Si sí hubo ventas, busca en correo no deseado y revisa que tu correo esté bien escrito en tu perfil. Después mira si está prendido
+  en las preferencias.
 - **Falta una sucursal.** Puede estar apagada en sus preferencias o no haber vendido nunca. Un almacén (CEDIS) tampoco sale.
 - **Una sucursal dice «Sin leer».** No pudimos leer sus ventas esa mañana y el total no la incluye. No quiere decir que no vendió:
   revísala en tu panel.
