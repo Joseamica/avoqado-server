@@ -166,9 +166,12 @@
     "venues:*",
     "venues:manage",
     "venues:read",
+    "work-orders:collect",
     "work-orders:configure",
+    "work-orders:credit",
     "work-orders:manage",
     "work-orders:read",
+    "work-orders:refund",
     "work-orders:view-costs"
   ],
   "ADMIN": [
@@ -327,9 +330,12 @@
     "venues:*",
     "venues:manage",
     "venues:read",
+    "work-orders:collect",
     "work-orders:configure",
+    "work-orders:credit",
     "work-orders:manage",
     "work-orders:read",
+    "work-orders:refund",
     "work-orders:view-costs"
   ],
   "MANAGER": [
@@ -503,8 +509,11 @@
     "tpv:read",
     "tpv:update",
     "upsells:*",
+    "work-orders:collect",
+    "work-orders:credit",
     "work-orders:manage",
     "work-orders:read",
+    "work-orders:refund",
     "work-orders:view-costs"
   ],
   "CASHIER": [
@@ -570,6 +579,7 @@
     "tpv-tables:assign",
     "tpv-time-entries:write",
     "upsells:read",
+    "work-orders:collect",
     "work-orders:manage",
     "work-orders:read"
   ],
@@ -668,6 +678,7 @@
     "tables:read",
     "tables:update",
     "teams:read",
+    "work-orders:collect",
     "work-orders:manage",
     "work-orders:read"
   ],
