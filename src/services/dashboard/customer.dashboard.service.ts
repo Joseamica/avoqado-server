@@ -1031,9 +1031,7 @@ export async function settleCustomerBalance(
     return {
       settledOrderCount: 0,
       settledAmount: 0,
-      message: encargos.length
-        ? 'Lo que debe es de encargos. Se cobra en Encargos, con su forma de pago.'
-        : 'No pending balance to settle',
+      message: encargos.length ? 'Lo que debe es de encargos. Se cobra en Encargos, con su forma de pago.' : 'No pending balance to settle',
       ...deEncargos,
     }
   }
