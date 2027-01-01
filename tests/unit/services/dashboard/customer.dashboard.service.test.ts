@@ -932,6 +932,47 @@ describe('Customer Dashboard Service', () => {
     })
   })
 
+  describe('updateCustomer — la bitácora dice sólo lo que cambió (hz:2d85d6fc:D16)', () => {
+    const ficha = {
+      firstName: 'Rosa',
+      lastName: 'Lirio',
+      phone: '+525544102263',
+      email: null,
+      birthDate: new Date('1990-05-10'),
+      tags: ['vip'],
+    }
+    const guardar = async (data: Record<string, unknown>, queda: Record<string, unknown>, bajoCandado = {}) => {
+      prismaMock.customer.findFirst.mockResolvedValueOnce(createMockCustomer(ficha) as any).mockResolvedValue(null)
+      prismaMock.$queryRaw.mockResolvedValue([{ active: true, phone: ficha.phone, email: null, ...bajoCandado }])
+      prismaMock.customer.update.mockResolvedValue(createMockCustomer({ ...ficha, ...queda }) as any)
+      await updateCustomer('venue-123', 'customer-123', data as any, 'staff-7')
+      return logActionMock.mock.calls.map(([x]) => x).filter(x => x.action === 'CUSTOMER_UPDATED')
+    }
+    // Lo que manda el panel: la ficha entera, aunque sólo se haya tocado el apellido.
+    const todo = { firstName: 'Rosa', lastName: 'Lirio', phone: '5544102263', birthDate: new Date('1990-05-10'), tags: ['vip'], email: '' }
+
+    it('🔴 corregir el apellido anota el apellido, no la ficha entera', async () => {
+      const [fila] = await guardar({ ...todo, lastName: 'Pérez' }, { lastName: 'Pérez' })
+      expect(fila.data.fields).toEqual(['lastName'])
+    })
+
+    it('guardar sin cambiar nada no deja renglón', async () => {
+      expect(await guardar(todo, {})).toEqual([])
+    })
+
+    it('🔴 el teléfono se compara con el de ese instante: la llegada en el kiosco pregunta aquí si alguien lo cambió', async () => {
+      // Otra persona lo cambió después de leer la ficha: éste guarda el de antes y eso también es un cambio de teléfono.
+      const [fila] = await guardar(todo, {}, { phone: '+525500000000' })
+      expect(fila.data.fields).toEqual(['phone'])
+    })
+
+    it('fecha de nacimiento y etiquetas: cambian si son otras', async () => {
+      const nuevo = { birthDate: new Date('1991-05-10'), tags: ['vip', 'nueva'] }
+      const [fila] = await guardar({ ...todo, ...nuevo }, nuevo)
+      expect(fila.data.fields).toEqual(['birthDate', 'tags'])
+    })
+  })
+
   // ── marketingConsent en update: SOLO vía consent.service, y SOLO si cambia (Task 5) ──
   describe('updateCustomer — consentimiento vía consent.service', () => {
     beforeEach(() => {

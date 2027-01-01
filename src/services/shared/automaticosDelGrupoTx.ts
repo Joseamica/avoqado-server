@@ -27,6 +27,7 @@ import { devolverUsoDeLaFilaQueSeQuitaEnTx, sumarUsosDeVentaEnTx, tomarFilas } f
 const RENGLON = {
   id: true,
   productId: true,
+  productName: true,
   product: { select: { categoryId: true } },
   quantity: true,
   weightQuantity: true,
@@ -142,8 +143,8 @@ export function queSeMueve(p: {
 }
 
 export type Movidos = {
-  puestos: Array<{ itemId: string; discountId: string; name: string; pesos: number }>
-  quitados: Array<{ itemId: string; discountId: string | null; name: string; pesos: number }>
+  puestos: Array<{ itemId: string; producto: string | null; discountId: string; name: string; pesos: number }>
+  quitados: Array<{ itemId: string; producto: string | null; discountId: string | null; name: string; pesos: number }>
   /** Había algo que mover y se quedó igual. */
   seQuedoIgual: 'CON_PAGO' | 'COBRO_EN_LA_TERMINAL' | null
 }
@@ -218,7 +219,7 @@ export async function moverLoEnviadoAlClienteEnTx(
     await tx.orderDiscount.deleteMany({ where: { orderId, id: { in: salen.map(f => f.id) } } })
   }
 
-  const entran = cambios.flatMap(({ renglon, entra }) => (entra ? [{ itemId: renglon.id, ...entra }] : []))
+  const entran = cambios.flatMap(({ renglon, entra }) => (entra ? [{ itemId: renglon.id, producto: renglon.productName, ...entra }] : []))
   const nuevas: Array<Prisma.OrderDiscountGetPayload<object>> = []
   for (const { itemId, regla, pesos } of entran) {
     const { id: discountId, name } = regla
@@ -233,9 +234,11 @@ export async function moverLoEnviadoAlClienteEnTx(
   const puerta = { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(cuenta) }
   await recalculateOrderTotals(orderId, 0, Number(cuenta.paidAmount || 0), tx, 0, puerta)
 
-  const puestos = entran.map(({ itemId, regla, pesos }) => ({ itemId, discountId: regla.id, name: regla.name, pesos }))
+  const puestos = entran.map(({ itemId, producto, regla, pesos }) => ({ itemId, producto, discountId: regla.id, name: regla.name, pesos }))
   const quitados = cambios.flatMap(({ renglon, sale }) =>
-    sale ? [{ itemId: renglon.id, discountId: sale.discountId, name: sale.name, pesos: Number(sale.amount) }] : [],
+    sale
+      ? [{ itemId: renglon.id, producto: renglon.productName, discountId: sale.discountId, name: sale.name, pesos: Number(sale.amount) }]
+      : [],
   )
   await writeLegacyActivityAuditTx(tx, {
     staffId: v.quien,

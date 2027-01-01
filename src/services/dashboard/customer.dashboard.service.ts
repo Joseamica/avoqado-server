@@ -797,12 +797,14 @@ export async function updateCustomer(
     ((!!phone && !(existingCustomer.phone && phonesMatch(phone, existingCustomer.phone))) ||
       (!!normalizedEmail && normalizedEmail !== existingNormalizedEmail))
 
+  let antes: Record<string, unknown> = { ...existingCustomer }
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
         SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      antes = { ...existingCustomer, ...vigente }
       // Otra persona pudo llenar el contacto después de la lectura de arriba.
       if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
       // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
@@ -841,21 +843,27 @@ export async function updateCustomer(
     customerId,
   })
 
-  logAction({
-    venueId,
-    staffId: performedBy,
-    action: 'CUSTOMER_UPDATED',
-    entity: 'Customer',
-    entityId: customerId,
-    data: {
-      email: updatedCustomer.email,
-      phone: updatedCustomer.phone,
-      fields: Object.keys(data),
-      ...(cambiaDeGrupo && {
-        customerGroup: { antes: existingCustomer.customerGroup?.name ?? null, despues: updatedCustomer.customerGroup?.name ?? null },
-      }),
-    },
-  })
+  // Sólo lo que cambió (hz:2d85d6fc:D16): el panel manda la ficha entera. El teléfono y el correo van contra los de bajo el candado: con
+  // `fields` la llegada en el kiosco sabe si alguien los cambió (`sesionDeLlegada.ts`).
+  const comparable = (v: unknown) => JSON.stringify(v || null)
+  const fields = Object.keys(data).filter(k => comparable(antes[k]) !== comparable((updatedCustomer as Record<string, unknown>)[k]))
+  if (fields.length > 0) {
+    logAction({
+      venueId,
+      staffId: performedBy,
+      action: 'CUSTOMER_UPDATED',
+      entity: 'Customer',
+      entityId: customerId,
+      data: {
+        email: updatedCustomer.email,
+        phone: updatedCustomer.phone,
+        fields,
+        ...(cambiaDeGrupo && {
+          customerGroup: { antes: existingCustomer.customerGroup?.name ?? null, despues: updatedCustomer.customerGroup?.name ?? null },
+        }),
+      },
+    })
+  }
 
   return consentWarning ? { ...updatedCustomer, consentWarning } : updatedCustomer
 }

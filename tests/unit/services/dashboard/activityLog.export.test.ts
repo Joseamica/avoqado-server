@@ -71,6 +71,13 @@ describe('redactSensitive', () => {
 })
 
 describe('summarizeLogData', () => {
+  it('el cliente sale con su nombre (hz:2d85d6fc:D16)', () => {
+    const ROSA = `c${'r'.repeat(24)}`
+    expect(summarizeLogData({ customerId: ROSA, puntos: 5 }, undefined, { [ROSA]: 'Rosa Lirio' })).toBe(
+      'customerId: Rosa Lirio · puntos: 5',
+    )
+  })
+
   it('flattens the jsonb into something readable in a cell', () => {
     // Raw JSON in a spreadsheet cell makes the file unreadable, and an audit trail nobody
     // reads is not an audit trail.

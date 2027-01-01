@@ -254,8 +254,19 @@ describe('🔴 lo ya enviado sigue al cliente de la mesa', () => {
     // Una sola fila de bitácora por cambio que movió algo, con quién lo hizo.
     const filas = await bitacora(id)
     expect(filas).toMatchObject([
-      { staffId, entity: 'Order', data: { customerId: lupita, quitados: [], puestos: [{ discountId: a30, name: 'A30', pesos: 15 }, {}] } },
-      { staffId, data: { customerId: null, puestos: [], quitados: [{ discountId: a30, name: 'A30', pesos: 15 }, {}] } },
+      {
+        staffId,
+        entity: 'Order',
+        data: {
+          customerId: lupita,
+          quitados: [],
+          puestos: [{ producto: expect.any(String), discountId: a30, name: 'A30', pesos: 15 }, {}],
+        },
+      },
+      {
+        staffId,
+        data: { customerId: null, puestos: [], quitados: [{ producto: expect.any(String), discountId: a30, name: 'A30', pesos: 15 }, {}] },
+      },
     ])
   })
 

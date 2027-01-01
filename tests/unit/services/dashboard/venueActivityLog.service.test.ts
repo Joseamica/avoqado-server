@@ -11,6 +11,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     activityLog: { count: jest.fn(), findMany: jest.fn() },
     venue: { findUnique: jest.fn() },
     staffVenue: { findMany: jest.fn() },
+    customer: { findMany: jest.fn() },
   },
 }))
 
@@ -18,6 +19,7 @@ const mockPrisma = prisma as unknown as {
   activityLog: { count: jest.Mock; findMany: jest.Mock }
   venue: { findUnique: jest.Mock }
   staffVenue: { findMany: jest.Mock }
+  customer: { findMany: jest.Mock }
 }
 
 describe('queryVenueActivityLogs', () => {
@@ -111,7 +113,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
   beforeEach(() => jest.clearAllMocks())
 
   /** Una página con un renglón por cada `data`; `nombres` = lo que hay en la base de las membresías buscadas. */
-  function leer(data: unknown[], nombres: Record<string, [string, string]> = { [GERENTE]: ['Gerente', 'Prueba'] }) {
+  function leer(data: unknown[], nombres: Record<string, [string, string]> = { [GERENTE]: ['Gerente', 'Prueba'] }, de = {}) {
     mockPrisma.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Sucursal Centro' })
     mockPrisma.activityLog.count.mockResolvedValue(data.length)
     mockPrisma.activityLog.findMany.mockResolvedValue(
@@ -125,6 +127,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
         createdAt: new Date(),
         staff: null,
         venueId: 'v1',
+        ...de,
       })),
     )
     mockPrisma.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
@@ -210,6 +213,31 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
 
     // Ni un filtro más: un gerente dado de baja sigue saliendo con su nombre.
     expect(mockPrisma.staffVenue.findMany.mock.calls.map(([q]) => q.where)).toEqual([{ id: { in: [GERENTE] }, venueId: 'v1' }])
+  })
+
+  describe('clientes (hz:2d85d6fc:D16)', () => {
+    const ROSA = id('r')
+    const ANA = id('n')
+    const clientes = (...filas: Array<[string, string | null, string | null]>) =>
+      mockPrisma.customer.findMany.mockResolvedValue(filas.map(([x, firstName, lastName]) => ({ id: x, firstName, lastName })))
+
+    it('🔴 el cliente de un renglón y los de un lote salen con su nombre, buscados sólo en esa sucursal', async () => {
+      clientes([ROSA, 'Rosa', 'Lirio'], [ANA, 'Ana', null])
+      const { personas } = await leer([{ customerId: ROSA }, { customerIds: [ROSA, ANA] }, { orderId: id('o') }])
+
+      expect(personas).toEqual({ [ROSA]: 'Rosa Lirio', [ANA]: 'Ana' })
+      expect(mockPrisma.customer.findMany.mock.calls.map(([q]: any) => q.where)).toEqual([{ id: { in: [ROSA, ANA] }, venueId: 'v1' }])
+    })
+
+    it('🔴 la ficha de la que habla el renglón también, aunque no venga en sus datos', async () => {
+      clientes([ROSA, 'Rosa', 'Lirio'])
+      expect((await leer([null], {}, { entity: 'Customer', entityId: ROSA })).personas).toEqual({ [ROSA]: 'Rosa Lirio' })
+    })
+
+    it('🔴 un teléfono o un correo puesto como nombre no sale por aquí: quien lee puede no tener permiso de verlo', async () => {
+      clientes([ROSA, '55 4410 2263', null], [ANA, 'ana@ejemplo.mx', 'Ruiz'])
+      expect((await leer([{ customerIds: [ROSA, ANA] }])).personas).toEqual({})
+    })
   })
 
   it('una persona sin nombre no entra en personas', async () => {
