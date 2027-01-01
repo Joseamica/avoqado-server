@@ -233,6 +233,7 @@ const LECTORES: Inventario = {
   'services/upsell/upsellImpression.service.ts': 'FINANCIERO: lo vendido por una sugerencia',
   'services/venueSalesGuard.ts': 'NO-APLICA: ¿la sucursal ya vendió algo?',
   'services/wallet/ventaConCombo.ts': 'NO-APLICA: ¿la venta trae un combo?, por id',
+  'services/workOrders/cambioDePrecio.ts': 'NO-APLICA: si un encargo ya tuvo cuenta; ninguna es un pedido en línea',
   'services/workOrders/cuenta.ts': 'NO-APLICA: cuántas cuentas lleva un encargo; ninguna es un pedido en línea',
 }
 
