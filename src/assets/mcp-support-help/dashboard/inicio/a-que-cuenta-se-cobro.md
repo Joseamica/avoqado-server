@@ -53,7 +53,7 @@ Está en todos los planes y no hay que activarla. Sale en la pantalla que junta 
 - **No es igual a mis ventas netas.** Esta tarjeta lleva propinas y las ventas netas no. Además, aquí cuenta el día en que se cobró, no el de la venta.
 - **No es igual a lo que me depositaron.** Aquí va antes de comisiones, y el banco deposita días después. Lo que te deposita cada cuenta está en el **Resumen de ventas** de esa sucursal, en **Por comercio** (plan Pro).
 - **No coincide con «Cobrado» de «Por comercio».** Ahí los reembolsos van en otra columna; aquí ya están restados.
-- **Dice que no queda nada cobrado, pero sí vendí.** O se reembolsó todo, o sólo entraron depósitos de reservas o paquetes en línea, que aquí no salen.
+- **Dice que no queda nada cobrado, pero sí vendí.** Puede ser que se reembolsara todo, que se pagara con saldo de una tarjeta de regalo, que se cobrara otro día, o que sólo entraran depósitos de reservas o paquetes en línea, que aquí no salen.
 - **Una cuenta sale en negativo.** En esas fechas devolvió más de lo que cobró.
 - **Sale una cuenta que ya no uso.** Cobró o devolvió algo en esas fechas.
 - **No dice la razón social.** No la tienes ligada a esa cuenta en todas las sucursales donde cobró, o no es la misma en todas.
