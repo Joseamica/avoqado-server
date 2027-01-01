@@ -42,7 +42,8 @@ const editar = async (tiene: typeof A | null, body: Record<string, unknown>, lis
   prismaMock.customer.findFirst.mockResolvedValue(ficha(tiene) as any)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue((lista && { exactPermissions: lista }) as any)
   const queda = [A, B].find(g => g.id === body.customerGroupId) ?? null
-  prismaMock.customer.update.mockResolvedValue(ficha(body.customerGroupId === undefined ? tiene : queda) as any)
+  const { firstName = 'Ana' } = body
+  prismaMock.customer.update.mockResolvedValue({ ...ficha(body.customerGroupId === undefined ? tiene : queda), firstName } as any)
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response
   const next = jest.fn()
   const authContext = { userId: 's1', venueId: 'v1', orgId: 'o1', role: StaffRole.MANAGER }

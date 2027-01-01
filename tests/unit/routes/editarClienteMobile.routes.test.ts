@@ -91,7 +91,13 @@ describe('La bitácora dice QUIÉN editó al cliente', () => {
       phone: '+527351748538',
       email: null,
     })
-    ;(prisma.customer.update as jest.Mock).mockResolvedValue({ id: CLIENTE, phone: '+527351748538', email: null })
+    ;(prisma.customer.update as jest.Mock).mockResolvedValue({
+      id: CLIENTE,
+      phone: '+527351748538',
+      email: null,
+      firstName: 'Ana',
+      lastName: 'López',
+    })
   })
 
   it('CUSTOMER_UPDATED lleva el staffId de quien guardó y los campos que cambió', async () => {

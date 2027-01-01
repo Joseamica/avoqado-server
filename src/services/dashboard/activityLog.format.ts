@@ -51,6 +51,18 @@ const ID_RE = /^c[a-z0-9]{24}$/
 const esMembresia = (llave: string, valor: unknown): valor is string =>
   LLAVE_DE_PERSONA_RE.test(llave) && typeof valor === 'string' && ID_RE.test(valor)
 
+/** Los clientes se guardan con su id, uno (`customerId`) o varios (`customerIds`). */
+const LLAVE_DE_CLIENTE_RE = /customerIds?$/i
+
+/** Los clientes de los que hablan esos renglones, sin repetir: los que traen en sus datos y la ficha del renglón (hz:2d85d6fc:D16). */
+export function clientesEnLosDatos(filas: { data: unknown; entity?: string | null; entityId?: string | null }[]): string[] {
+  const ids = filas.flatMap(({ data, entity, entityId }) => [
+    ...(entity === 'Customer' ? [entityId] : []),
+    ...Object.entries(data ?? {}).flatMap(([llave, valor]) => (LLAVE_DE_CLIENTE_RE.test(llave) ? valor : [])),
+  ])
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && ID_RE.test(id)))]
+}
+
 /** Las personas que traen esos renglones, sin repetir: a quién hay que buscarle el nombre. */
 export function membresiasEnLosDatos(filas: { data: unknown }[]): string[] {
   const ids = filas.flatMap(({ data }) =>
@@ -77,7 +89,7 @@ export function summarizeLogData(data: unknown, maxChars = 300, personas: Record
     if (v === null || v === undefined) return `${k}: —`
     if (Array.isArray(v)) return `${k}: (${v.length})`
     if (typeof v === 'object') return `${k}: {…}`
-    return `${k}: ${esMembresia(k, v) ? (personas[v] ?? v) : String(v)}`
+    return `${k}: ${typeof v === 'string' && ID_RE.test(v) ? (personas[v] ?? v) : String(v)}`
   })
   const linea = parts.join(' · ')
   return linea.length > maxChars ? `${linea.slice(0, maxChars - 1)}…` : linea

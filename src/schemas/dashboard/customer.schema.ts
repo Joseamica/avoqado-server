@@ -139,7 +139,7 @@ export const UpdateCustomerSchema = z.object({
       phone: z.union([z.literal(''), Telefono], { errorMap: () => ({ message: 'El teléfono debe tener de 10 a 15 dígitos' }) }).optional(),
       firstName: Texto('el nombre').min(1, 'El nombre no puede quedar vacío').max(50, 'El nombre es demasiado largo').optional(),
       lastName: Texto('el apellido').min(1, 'El apellido no puede quedar vacío').max(50, 'El apellido es demasiado largo').optional(),
-      birthDate: FechaCivil.optional(),
+      birthDate: FechaCivil.nullable().optional(),
       gender: Genero.optional(),
       customerGroupId: z.string().cuid('Grupo de clientes inválido').nullable().optional(),
       notes: Texto('las notas').max(1000, 'Las notas no pueden pasar de 1000 caracteres').optional(),
