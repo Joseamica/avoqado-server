@@ -158,7 +158,7 @@ export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cu
 
 /**
  * La que ya no debe nada se vuelve venta de hoy, sin cobro, turno ni caja. Sobre una ya cerrada no hace nada. `conEfectos: false` al
- * cancelar quedándose con una parte: ni puntos ni sello.
+ * cancelar quedándose con una parte: ni puntos ni sello, y si no tenía vendedor tampoco es de quien la canceló.
  */
 export async function cerrarSinCobroEnTx(
   tx: TxConReintento,
@@ -181,7 +181,7 @@ export async function cerrarSinCobroEnTx(
     venueId,
     id,
     sinDinero,
-    staffId ?? undefined,
+    (conEfectos && staffId) || undefined,
     false,
     conEfectos,
     undefined,

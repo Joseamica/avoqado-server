@@ -238,8 +238,7 @@ export async function cancelar(
         satUnitKey: null,
       }
       await reescribirCuentaEnTx(tx, abierta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
-      // Sin vendedor es de nadie: cancelar no es vender.
-      await cerrarSinCobroEnTx(tx, abierta, { staffId: null, conEfectos: false })
+      await cerrarSinCobroEnTx(tx, abierta, { staffId: personaDe(actor), conEfectos: false })
     } else if (abierta) {
       await dejarEnCeroEnTx(tx, encargo, abierta, 'Encargo cancelado')
     }
