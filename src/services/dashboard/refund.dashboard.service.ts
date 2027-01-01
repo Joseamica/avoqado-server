@@ -1474,8 +1474,12 @@ export async function writeRefundInTx(
   // 🔴 Revisión de la Mac (12-nov): un reembolso POR ARTÍCULOS es devolución de producto, no de un abono. El subtotal de la cuenta
   // no baja, así que reabrir volvería a cobrar el producto devuelto (cuenta $100 con un abono de $50: devolver un artículo de $30
   // pedía $80 por $70 de productos; sin reabrir faltan $50, lo correcto). Con artículos nunca se reabre.
+  // hz:57ef22f9: salvo en un encargo. Lo acordado sólo cambia al aprobar, así que devolver su abono vuelve a deberse, se escoja como se escoja.
+  const deProducto =
+    refundedItems.length > 0 &&
+    !(await tx.order.findFirst({ where: { id: original.orderId, venueId: input.venueId }, select: { workOrderId: true } }))?.workOrderId
   const saldoReabierto =
-    input.reabreSaldo === false || refundedItems.length > 0
+    input.reabreSaldo === false || deProducto
       ? undefined
       : await fijarSaldoReabiertoEnTx(tx, {
           venueId: input.venueId,
