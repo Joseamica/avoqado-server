@@ -42,6 +42,12 @@ Cancelaciones, reembolsos, caja y productos agotados vienen en el plan **Pro**; 
 
 Un aviso no acusa a nadie: dice qué se salió de lo normal para que lo mires.
 
+## Pasos
+
+1. Abre la pantalla de todas tus sucursales, con la fecha **Hoy**.
+2. En **Necesita tu atención** salen los primeros 5. Si hay más, toca **Ver los…** para abrirlos todos.
+3. Toca la liga del aviso: abre esa sucursal, justo en lo que hay que revisar.
+
 ## Qué hago con cada aviso
 
 - **«5 ventas canceladas por $600 ayer, con la sesión de…»:** con esa sesión se canceló, regaló o descontó en 5 ventas o más, por $500 o más, y más del doble de lo que suele en un día. Toca **Ver actividad**: abre con esa persona y ese día. Si varias personas usan la misma sesión, pregunta quién estaba.
