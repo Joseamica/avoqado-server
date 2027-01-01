@@ -109,7 +109,7 @@ export async function renglonesDe(tx: TxConReintento, { id, venueId }: Order): P
 
 const crearCuenta = (
   tx: TxConReintento,
-  { id: workOrderId, venueId, customerId, customerName, customerPhone, sellerStaffId }: WorkOrder,
+  { id: workOrderId, venueId, customerId, customerName, customerPhone, sellerStaffId, createdByStaffId }: WorkOrder,
   { orderNumber, renglones, creadaPor }: { orderNumber: string; renglones: RenglonDeCuenta[]; creadaPor: string | null },
 ): Promise<Order> => {
   const total = Prisma.Decimal.sum(0, ...renglones.map(r => r.total))
@@ -130,7 +130,8 @@ const crearCuenta = (
       customerId,
       customerName,
       customerPhone,
-      createdById: creadaPor,
+      // Quien creó la venta es quien levantó el encargo: la cuenta la suele abrir quien cobra el primer abono.
+      createdById: createdByStaffId ?? creadaPor,
       servedById: sellerStaffId,
       orderCustomers: { create: { customerId, isPrimary: true } },
       items: { create: filasDeRenglones(renglones) },

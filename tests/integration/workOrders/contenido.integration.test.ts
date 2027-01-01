@@ -653,12 +653,15 @@ describe('Encargos: el contenido de la cuenta', () => {
     })
   })
 
-  it('la cuenta guarda quién la abrió, y cerrarla no lo cambia', async () => {
-    const e = await encargo()
+  it('la cuenta dice quién levantó el encargo y, si no se sabe, quién la abrió; cerrarla no lo cambia', async () => {
     const quien = await persona(v)
-    const { id } = await con(e, (tx, tomado, cuenta) => abrirCuentaEnTx(tx, tomado, cuenta, quien))
-    await perdonar(e)
-    expect(await completa(id)).toMatchObject({ createdById: quien, paymentStatus: 'PAID' })
+    for (const autor of [staffId, null]) {
+      const { id: workOrderId } = await encargo()
+      const e = await prisma.workOrder.update({ where: { id: workOrderId }, data: { createdByStaffId: autor } })
+      const { id } = await con(e, (tx, tomado, cuenta) => abrirCuentaEnTx(tx, tomado, cuenta, quien))
+      await perdonar(e)
+      expect(await completa(id)).toMatchObject({ createdById: autor ?? quien, paymentStatus: 'PAID' })
+    }
   })
 
   describe('el Adicional', () => {
