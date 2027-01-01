@@ -1248,7 +1248,7 @@
       ]
     },
     "dashboard/inicio/a-que-cuenta-se-cobro": {
-      "sha256": "8934ebf69ebf3660ca2d7286a91fb585080f01c1f0d488dabe149bc6aa9e32a8",
+      "sha256": "96632edce0532aa3ccf8c2ac8c84dca9bbcab27f455497f0944561c339b471c5",
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-contrasena": {
@@ -1256,7 +1256,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-sucursal": {
-      "sha256": "30b2acc729f0ee439b5f5389582c317e69708e30d86a1502eef840e89da9ee2b",
+      "sha256": "12124ca3d8e8c61d4d6195db43002e99019907ec0825b3275493a72ca14e7d58",
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
@@ -1278,11 +1278,15 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/que-revisar-de-ayer": {
-      "sha256": "ca8b9d9fd957ad88e9925eccf3a99908f2da3328f79a69f630ab320cdc062e55",
+      "sha256": "1011a15a1757e442dcbb7c41a02ab1d29375357fcfdc8111e0cd95e15713aca5",
+      "requiredPermissions": []
+    },
+    "dashboard/inicio/tus-sucursales-juntas-si-eres-gerente": {
+      "sha256": "789e471b286d8ccdd3a98bc212ef9bd5d68dcff6adccf447304eade2a73f965b",
       "requiredPermissions": []
     },
     "dashboard/inicio/ver-todas-tus-sucursales": {
-      "sha256": "27e15d9dcf8ecb8fc0595bd934036fb7b7dde4bd0fa5767532dd3316bb492c62",
+      "sha256": "ffadc0ce34c259b3191b86c886a96ed90c5b7b02f493b196723cee818c1a57c4",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {

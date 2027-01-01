@@ -231,7 +231,7 @@ export async function armarPanel(
   const [lecturas, ultimas, alerts, review, topProducts, accounts] = await Promise.all([
     leerVentas(porZona, rangos, cubeta),
     sinTumbar('la última venta', () => ultimaVentaPorSucursal(leidas.map(s => s.id))),
-    periodo.period === 'today' ? sinTumbar('los avisos', () => avisosDelPanel(leidas, rangos, T)) : null,
+    periodo.period === 'today' ? sinTumbar('los avisos', () => avisosDelPanel(leidas, rangos, T, puede)) : null,
     periodo.period === 'today' ? porRevisar(leidas, T, puede) : undefined,
     sinTumbar('los productos', () => topProductos(leidas, rangos)),
     sinCuentas ? undefined : sinTumbar('las cuentas', () => cuentasPorSucursal(deCadaZona, puede)),

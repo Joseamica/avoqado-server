@@ -14,7 +14,7 @@ import logger from '../../config/logger'
 import { requestEmailCode } from '../../services/dashboard/emailCode.service'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
-import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
+import { DEFAULT_PERMISSIONS, evaluatePermissionList } from '../../lib/permissions'
 import { SELECT_FILA_DE_ROL, efectivosDeFila } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
@@ -25,6 +25,7 @@ import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../..
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { exigirPanelEn, panelEnSucursales } from '../../services/access/accesoAlPanel'
+import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
 import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
@@ -48,6 +49,7 @@ import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { zonaValida } from '@/utils/datetime'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
 import { organizacionesDelDueno, panelDeLaSesion, type BusinessPanel } from '@/services/negocios/sucursalesDelDueno'
+import { zonaDeLaSesion } from '@/services/negocios/sucursalesDelGerente'
 
 /**
  * Simple deep merge for module config objects.
@@ -120,6 +122,8 @@ async function enrichVenuesWithOrgModules(venues: Array<{ id?: string; organizat
     }
   }
 }
+
+const conMarcaBlanca = (venue: { modules?: any[] }) => !!venue.modules?.some(m => m.enabled && m.module?.code === 'WHITE_LABEL_DASHBOARD')
 
 /**
  * Endpoint para verificar el estado de autenticación de un usuario.
@@ -771,9 +775,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
           directVenues.map(v => v.id),
         ).catch((error: unknown) => {
           logger.warn('[AUTH] No se pudo leer a qué sucursales entra por el panel', { userId: staff.id, error })
-          return new Map<string, boolean>()
+          return null
         })
 
+    const veReportes = new Set<string>()
     // Enrich all venues with custom role permissions
     const enrichedVenues = directVenues.map(venue => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
@@ -784,11 +789,12 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       const permissions = asignacion?.permissionSet
         ? resolveStaffVenuePermissions(asignacion)
         : efectivosDeFila(venue.role as StaffRole, customPerms)
+      if (evaluatePermissionList(permissions, 'reports:read')) veReportes.add(venue.id)
 
       return {
         ...venue,
         permissions, // Add permissions to each venue
-        ...(panel.get(venue.id) === false && { panel: false }),
+        ...(panel?.get(venue.id) === false && { panel: false }),
       }
     })
 
@@ -864,16 +870,37 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     let businessPanel: BusinessPanel | null | undefined
     if (highestRole === StaffRole.OWNER && !sesion.isImpersonating && directVenues.length >= 2) {
       try {
-        const conMarcaBlanca = new Set<string>()
+        const organizacionesConMarcaBlanca = new Set<string>()
         for (const venue of directVenues) {
-          if (venue.organizationId && venue.modules?.some(m => m.enabled && m.module?.code === 'WHITE_LABEL_DASHBOARD')) {
-            conMarcaBlanca.add(venue.organizationId)
-          }
+          if (venue.organizationId && conMarcaBlanca(venue)) organizacionesConMarcaBlanca.add(venue.organizationId)
         }
-        businessPanel = await panelDeLaSesion(staff.id, conMarcaBlanca)
+        businessPanel = await panelDeLaSesion(staff.id, organizacionesConMarcaBlanca)
       } catch (error) {
         logger.warn('[AUTH] 📊 No se pudo leer el panel de varios negocios', { userId: staff.id, error })
         businessPanel = null
+      }
+    }
+
+    // Las que ve juntas sin ser su dueño, con las mismas tres formas. Lo que falta revisar lo revisa `zonaDeLaSesion`, igual que la ruta.
+    let zonePanel: { venues: number } | null | undefined
+    if (!isSuperAdmin && esSesionDelPanel(sesion)) {
+      const negociosSuyos = new Set(organizacionesDelDueno(staff.organizations, staff.venues))
+      const esSuya = (v: VenueWithFeatures) =>
+        (directVenueIds.has(v.id) && v.role === StaffRole.OWNER) || negociosSuyos.has(v.organizationId!)
+      const candidatas = enrichedVenues
+        .filter(v => directVenueIds.has(v.id) && !esSuya(v) && !conMarcaBlanca(v) && veReportes.has(v.id))
+        .map(v => v.id)
+      const propias = isOwner ? enrichedVenues.filter(esSuya) : []
+      // Casi todos trabajan en una sola sucursal: a ésos no les cuesta ninguna consulta.
+      // Con marca blanca en lo suyo no se ofrece: el panel regresa a ese dueño a su sucursal.
+      if (candidatas.length > 0 && candidatas.length + propias.length >= 2 && !propias.some(conMarcaBlanca)) {
+        zonePanel = panel
+          ? await zonaDeLaSesion(
+              candidatas.filter(id => panel.get(id) === true),
+              propias.map(v => v.id),
+              staff.id,
+            )
+          : null
       }
     }
 
@@ -895,6 +922,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       venues: enrichedVenues, // Use enriched venues with permissions
       organizationMemberships,
       ...(businessPanel !== undefined && { businessPanel }),
+      ...(zonePanel !== undefined && { zonePanel }),
     }
 
     // Disable caching for sensitive auth status data

@@ -359,7 +359,7 @@ describe('avisos', () => {
 
 describe('lo que conviene revisar', () => {
   const LO_QUE_TRAE =
-    '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.'
+    '`alerts` y `review` sólo traen lo que esta persona puede ver, y `review` sólo lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.'
   const review = (o: Partial<PorRevisar> = {}): PorRevisar => ({
     items: [
       {
@@ -406,9 +406,10 @@ describe('lo que conviene revisar', () => {
     expect(out.notes.join(' ')).not.toContain('review')
   })
 
-  it('sin nada que revisar sólo dice que eso no es «todo bien»', async () => {
+  it('sin avisos ni nada que revisar sólo dice que eso no es «todo bien»', async () => {
     conReview({ items: [], total: 0 })
     const out = await conDos()()
+    expect(out.alerts).toEqual({ total: 0, items: [] })
     expect(out.review).toEqual({ total: 0, items: [] })
     expect(out.notes).toEqual([expect.stringContaining(AVISO), LO_QUE_TRAE])
   })
