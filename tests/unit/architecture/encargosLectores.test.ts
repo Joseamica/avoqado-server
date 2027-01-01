@@ -111,6 +111,9 @@ const CUENTAS: Lista = {
       'NO-APLICA: el ranking pide cuentas sin encargo; la de uno es venta de quien cobró el saldo (cobroQueLaLiquido), ya pagada',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
+  'services/dashboard/commission/commission-calculation.service.ts': {
+    fijoPorReponer: 'POR-ID: las cuentas de un encargo, desde su id, para hallar las devoluciones que se deben en un Adicional',
+  },
   'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'NO-VENTA: la meta por número de ventas' },
   'services/dashboard/commission/idsDelNegocio.ts': { asegurarIdsDelNegocio: POR_SU_ID },
   'services/dashboard/commission/sales-goal.service.ts': { piezasDesde: SOLO_COMPLETED },
