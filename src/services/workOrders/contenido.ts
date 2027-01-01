@@ -153,8 +153,7 @@ export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cu
   const cero = new Prisma.Decimal(0)
   const renglon = { productName: texto, quantity: 1, unitPrice: cero, total: cero, satProductKey: null, satUnitKey: null }
   await reescribirCuentaEnTx(tx, cuenta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
-  const enCero = { paymentStatus: 'REFUNDED', payLater: false, terminalRequestedAt: null } as const
-  await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: enCero })
+  await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: { paymentStatus: 'REFUNDED', payLater: false } })
 }
 
 /**

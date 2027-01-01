@@ -19,7 +19,7 @@ import {
   versionesDe,
   type Actor,
 } from './candado'
-import { cerrarSinCobroEnTx, dejarEnCeroEnTx, reescribirCuentaEnTx } from './contenido'
+import { cerrarSinCobroEnTx, dejarEnCeroEnTx, reescribirCuentaEnTx, sinEsperarEnLaTerminal } from './contenido'
 import { saldoDelEncargo } from './cuenta'
 import { suLiga } from './publico.service'
 import { diaDeLaFecha, estaVencida, fechaDelDia, hayCambioPendiente, queAprueba } from './reglas'
@@ -221,12 +221,12 @@ export async function cancelar(
   actor: Actor,
 ): Promise<FichaVista> {
   await conEncargo(venueId, id, { conCuenta: true, expectedVersion }, async (tx, encargo, abierta) => {
+    sinEsperarEnLaTerminal(abierta, 'cancelar')
     const { recibido, huboCobro, cuentas } = await saldoDelEncargo(tx, encargo)
     // Una cuenta sin un solo cobro no lo pide: nace antes de cobrar, y ese cobro pudo fallar.
     if (huboCobro && !actor.devolver) throw new ForbiddenError('Para cancelar un encargo con dinero necesitas el permiso de devolver.')
     if (!recibido.equals(keep ?? 0)) throw encargoCambiado()
 
-    // Puede estar esperando en la terminal: al cerrarse deja de esperar. Si la tarjeta ya iba pasando, el vigilante abre su caso.
     const cargo = cuentas.find(c => c.id === abierta?.id)?.recibido
     if (abierta && cargo?.greaterThan(0)) {
       const renglon = {

@@ -135,8 +135,6 @@ describe('Encargos: cancelar con dinero', () => {
     const todos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
     return { barrido, vigilante: todos.filter(c => c.venue_id === v) }
   }
-  const esperandoEnLaTerminal = (orderId: string) =>
-    prisma.order.update({ where: { id: orderId }, data: { terminalRequestedAt: new Date() } })
 
   describe('sin un solo cobro', () => {
     it.each([
@@ -289,31 +287,35 @@ describe('Encargos: cancelar con dinero', () => {
       expect(await resumen()).toMatchObject({ netSales: 1200, orderCount: 2 })
     })
 
+    it('esperando en la terminal, 409: ahí pueden estar cobrándolo', async () => {
+      const { id, orderId } = await conAbono()
+      await prisma.order.update({ where: { id: orderId }, data: { terminalRequestedAt: new Date() } })
+      await sinEscribir(() => cancela(id, 300), {
+        statusCode: 409,
+        code: 'WORK_ORDER_AT_TERMINAL',
+        message: 'Está esperando en la terminal. Toca «Quitar» para cancelar.',
+      })
+    })
+
     it.each([
       ['quedándose con una parte', 300, 'PAID'],
       ['con todo devuelto', 0, 'REFUNDED'],
-    ])(
-      'esperando en la terminal, %s: se cancela y deja de esperar; si la tarjeta ya iba pasando, el vigilante abre su caso',
-      async (...c) => {
-        const [, keep, paymentStatus] = c
-        const { id, orderId, cobro } = await conAbono()
-        if (!keep) await regresa(id, cobro, 300, 300)
-        await esperandoEnLaTerminal(orderId)
-        await cancela(id, keep)
-        expect((await fila(id)).orders).toMatchObject([{ paymentStatus, terminalRequestedAt: null }])
-        expect((await barridoYVigilante()).vigilante).toEqual([])
+    ])('%s, y después llega un cobro de la terminal: se registra y el vigilante abre su caso', async (_caso, keep, paymentStatus) => {
+      const { id, orderId, cobro } = await conAbono()
+      if (!keep) await regresa(id, cobro, 300, 300)
+      await cancela(id, keep)
+      expect((await barridoYVigilante()).vigilante).toEqual([])
 
-        const [, , cobraLaTerminal] = COBROS_DE_60.find(([nombre]) => nombre.includes('terminal'))!
-        await cobraLaTerminal({ venueId: v, staffId, orderId })
-        expect(await fila(id)).toMatchObject({ status: 'CANCELLED', orders: [{ paymentStatus }] })
-        expect((await ficha(id)).money).toMatchObject({ received: keep + 60 })
-        const { barrido, vigilante } = await barridoYVigilante()
-        expect(barrido).toEqual([])
-        expect(vigilante).toMatchObject([{ check: 'SOBREPAGO', order_id: orderId, monto: D(60) }])
-        await abrirCasosDelVigilante(vigilante)
-        expect(await prisma.moneyAnomaly.findMany({ where: { venueId: v } })).toMatchObject([{ category: 'WATCHDOG_OVERPAYMENT' }])
-      },
-    )
+      const [, , cobraLaTerminal] = COBROS_DE_60.find(([nombre]) => nombre.includes('terminal'))!
+      await cobraLaTerminal({ venueId: v, staffId, orderId })
+      expect(await fila(id)).toMatchObject({ status: 'CANCELLED', orders: [{ paymentStatus }] })
+      expect((await ficha(id)).money).toMatchObject({ received: keep + 60 })
+      const { barrido, vigilante } = await barridoYVigilante()
+      expect(barrido).toEqual([])
+      expect(vigilante).toMatchObject([{ check: 'SOBREPAGO', order_id: orderId, monto: D(60) }])
+      await abrirCasosDelVigilante(vigilante)
+      expect(await prisma.moneyAnomaly.findMany({ where: { venueId: v } })).toMatchObject([{ category: 'WATCHDOG_OVERPAYMENT' }])
+    })
 
     it.each([
       ['quedándose con el abono', 300, { paymentStatus: 'PAID', subtotal: D(300), tipAmount: D(30), remainingBalance: D(0) }],
