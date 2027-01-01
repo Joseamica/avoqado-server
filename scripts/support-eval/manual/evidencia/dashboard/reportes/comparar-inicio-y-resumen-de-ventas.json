@@ -435,12 +435,12 @@
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): lo «Pagado en línea» de una cuenta que es venta se suma aparte en el Resumen",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1486
+      "linea": 1479
     },
     {
       "ruta": "Problema (D14): y se resta de Neto cobrado",
       "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
-      "linea": 1806
+      "linea": 1801
     },
     {
       "ruta": "Problema (D14): el número de cobros no lo cuenta",

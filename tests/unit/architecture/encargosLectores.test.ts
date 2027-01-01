@@ -178,6 +178,8 @@ const CUENTAS: Lista = {
   },
   'services/dashboard/salesSummaryCobradoPorAdelantado.ts': {
     encargosPorCubeta: 'NO-VENTA: sólo encargos: los que ya son venta con sqlCuentaQueEsVenta, y aparte lo que recibieron antes',
+    abonosPorFormaDePago:
+      'NO-VENTA: sólo encargos: los abonos del que ya es venta con sqlCuentaQueEsVenta, y aparte los del que todavía no',
   },
   'services/dashboard/salesSummaryPoblacion.ts': {
     sqlComisionDeTerceros: 'NO-VENTA: la comisión de lo que ya es venta, con sqlCuentaQueEsVenta',

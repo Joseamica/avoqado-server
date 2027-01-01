@@ -21,7 +21,7 @@
  */
 import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlAdelantado, sqlCuentaQueEsVenta, sqlLoQueCobraLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
-import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
+import { sqlCobroNoEsSaldoDeRegaloTexto, sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
@@ -246,4 +246,38 @@ export async function encargosPorCubeta(
     cubeta: f.cubeta,
     ...(Object.fromEntries(CIFRAS.map(c => [c, round2(Number(f[c] ?? 0))])) as unknown as EncargosDelPeriodo),
   }))
+}
+
+/**
+ * Los abonos de encargos por forma de pago, para quien suma los COBROS del rango sin los de cuentas canceladas y quiere decir ventas: cada
+ * uno se quita del día en que entró y se pone en el de su venta. El saldo y lo devuelto después ya están en su día. Sin encargos, nada.
+ * `workOrderPayments`, sólo si los hay: los que entraron en el rango y ahí todavía no son venta, con propina y menos lo devuelto.
+ */
+export async function abonosPorFormaDePago(venueId: string, zona: string, from: Date, to: Date) {
+  const rango = (alias: string) => sqlRangoHoraReal(alias, utcTsParam(2), utcTsParam(3))
+  const filas = await prisma.$queryRawUnsafe<
+    Array<{ method: string; amount: number; count: number; abonos: number | null; numero: number }>
+  >(
+    `
+    SELECT CASE WHEN ${sqlCobroNoEsSaldoDeRegaloTexto('p')} THEN p.method::text ELSE 'GIFT_CARD' END AS method,
+           SUM(p.amount * (es.venta::int - es.cobro::int))::float8 AS amount,
+           SUM(es.venta::int - es.cobro::int)::int AS count,
+           SUM(p.amount + p."tipAmount") FILTER (WHERE es.abono)::float8 AS abonos,
+           COUNT(*) FILTER (WHERE es.abono AND p.type IS DISTINCT FROM 'REFUND')::int AS numero
+    FROM "Order" o
+    JOIN "Payment" p ON p."orderId" = o.id
+    CROSS JOIN LATERAL (SELECT (${rango('o')} AND ${sqlCuentaQueEsVenta('o')}) AS venta, (${rango('p')}) AS entro OFFSET 0) en
+    CROSS JOIN LATERAL (SELECT en.venta, (en.entro AND o.status <> 'CANCELLED') AS cobro, (en.entro AND NOT en.venta) AS abono) es
+    WHERE o."workOrderId" IS NOT NULL AND o."venueId" = $1 AND p.status = 'COMPLETED' AND ${sqlAdelantado('p', 'o', zona)}
+      AND (en.venta OR en.entro)
+    GROUP BY 1
+  `,
+    venueId,
+    from,
+    to,
+  )
+  const abonos = filas.filter(f => f.abonos !== null)
+  const total = round2(abonos.reduce((t, f) => t + f.abonos!, 0))
+  const count = abonos.reduce((t, f) => t + f.numero, 0)
+  return { porForma: filas, ...(abonos.length > 0 ? { workOrderPayments: { total, count } } : {}) }
 }

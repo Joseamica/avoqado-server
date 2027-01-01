@@ -36,6 +36,7 @@ import {
 } from '@/services/reservation/reservationPrepaymentMarks'
 import {
   abonosDeEncargos,
+  abonosPorFormaDePago,
   ajusteDeEncargos,
   encargosPorVentana,
   sumarEncargos,
@@ -763,15 +764,23 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       // whole range in Node (2026-09-01 query-guard incident, "this year" = 24k rows).
       // Tarjetas de regalo (B5 r1): gross es la vista de DINERO (la venta de una tarjeta en su método real, sin lo pagado con saldo);
       // net es la vista de VENTAS (sin la venta de tarjetas, con lo pagado con saldo como GIFT_CARD).
-      const [grossRows, netRows, cargas] = await Promise.all([
+      // Encargos: un abono es dinero el día en que entra y venta el día en que su cuenta queda pagada (hz:57ef22f9).
+      const [grossRows, netRows, cargas, { porForma, workOrderPayments }] = await Promise.all([
         aggregatePaymentsByMethod(venueId, { fromDate: from, toDate: to, includeRefunds: true, excludeCancelledOrders: false }, 'dinero'),
         aggregatePaymentsByMethod(venueId, { fromDate: from, toDate: to, includeRefunds: true, excludeCancelledOrders: true }, 'ventas'),
         aggregateGiftCardLoads(venueId, { fromDate: from, toDate: to, includeRefunds: true, excludeCancelledOrders: true }),
+        abonosPorFormaDePago(venueId, tz, from, to),
       ])
+      const ventas = new Map(netRows.map(r => [r.method, r]))
+      for (const { method, amount, count } of porForma) {
+        const r = ventas.get(method) ?? { method, amount: 0, tips: 0, count: 0 }
+        ventas.set(method, { ...r, amount: r.amount + amount, count: r.count + count })
+        if (ventas.get(method)!.count === 0) ventas.delete(method)
+      }
       // grossCollected is tips-INCLUSIVE (true) to match the dashboard panel; netSales is
       // amount-only (false) because tips are not sales revenue.
       const grossByMethod = methodTotalsFromAggregates(grossRows, true)
-      const netByMethod = methodTotalsFromAggregates(netRows, false)
+      const netByMethod = methodTotalsFromAggregates([...ventas.values()], false)
 
       return text({
         venueId,
@@ -779,10 +788,14 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         grossCollected: { total: round2(grossByMethod.reduce((s, m) => s + m.total, 0)), byMethod: grossByMethod },
         netSales: { total: round2(netByMethod.reduce((s, m) => s + m.total, 0)), byMethod: netByMethod },
         giftCardLoads: { total: round2(cargas.amount), count: cargas.count },
+        ...(workOrderPayments ? { workOrderPayments } : {}),
         ...avisoPuenteQr(grossRows.legacyUnavailable || netRows.legacyUnavailable),
         note:
           'grossCollected = todo lo que entró por método INCLUYENDO propinas, ya neteados los reembolsos (filas negativas) e incluyendo órdenes canceladas — cuadra 1:1 con el panel "Métodos de Pago" del dashboard. netSales = ventas netas: valor de venta menos reembolsos, SIN canceladas y SIN propinas.' +
-          ' Tarjetas de regalo: grossCollected es dinero, así que la venta de una tarjeta se queda en el método con que se pagó y lo pagado con saldo no entra (no es dinero nuevo); netSales es venta, así que deja fuera la venta de tarjetas (va aparte en giftCardLoads) y muestra lo pagado con saldo como GIFT_CARD. Por eso, con tarjetas de regalo, la diferencia entre las dos cifras también incluye las tarjetas vendidas (sólo en grossCollected) y lo pagado con saldo (sólo en netSales).',
+          ' Tarjetas de regalo: grossCollected es dinero, así que la venta de una tarjeta se queda en el método con que se pagó y lo pagado con saldo no entra (no es dinero nuevo); netSales es venta, así que deja fuera la venta de tarjetas (va aparte en giftCardLoads) y muestra lo pagado con saldo como GIFT_CARD. Por eso, con tarjetas de regalo, la diferencia entre las dos cifras también incluye las tarjetas vendidas (sólo en grossCollected) y lo pagado con saldo (sólo en netSales).' +
+          (workOrderPayments
+            ? ' Encargos: workOrderPayments = los abonos que entraron en el periodo y todavía no son venta, con propina y menos lo devuelto; están en grossCollected y no en netSales. Cuando un encargo queda pagado completo, netSales cuenta ese día todos sus cobros, cada uno en su forma de pago, aunque hayan entrado antes.'
+            : ''),
       })
     },
   )
@@ -939,7 +952,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'available_balance',
-    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. If refunds exceeded what landed on a past day, the summary moves that shortfall from availableNow to pendingSettlement and subtracts it from the next deposit, while byCardType does not: when they differ, answer with the summary. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
+    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. If refunds exceeded what landed on a past day, the summary moves that shortfall from availableNow to pendingSettlement and subtracts it from the next deposit, while byCardType does not: when they differ, answer with the summary. pendingDeduction is that shortfall (refunds, or fees larger than the charge): pendingSettlement and the next amount ALREADY have it subtracted, never subtract it again; with no next settlement date, tell them it will come out of their next deposit. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
     {
       venueId: z.string().describe('Venue whose balance to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: all time)'),
@@ -971,6 +984,8 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           date: summary.estimatedNextSettlement.date ? summary.estimatedNextSettlement.date.toISOString() : null,
           amount: summary.estimatedNextSettlement.amount,
         },
+        // Con un rango sólo se ve parte de los días, y lo que falta dependería de dónde se cortó. Sólo en el MCP libre (`redact.ts`).
+        ...(!dateRange && summary.pendingDeduction > 0 && { pendingDeduction: summary.pendingDeduction }),
         totalSales: summary.totalSales,
         totalFees: summary.totalFees,
         // Card money counted but not cost (no TransactionCost). byCardType excludes
