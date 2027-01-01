@@ -14,6 +14,7 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
 
 import { removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { filaDelAutomatico } from '@/services/shared/decidirAutomatico'
 import { prismaMock } from '../../../__helpers__/setup'
 
 describe('removeOrderDiscount + premio de sellos', () => {
@@ -61,5 +62,19 @@ describe('removeOrderDiscount + premio de sellos', () => {
 
     expect(prismaMock.orderDiscount.delete).toHaveBeenCalled()
     expect(prismaMock.stampReward.update).not.toHaveBeenCalled()
+    expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:2eb4740a:D14 · «Quitar» en la tableta uno que se puso solo: su producto se acuerda de cuál', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(null)
+    const decision = { entra: true as const, discountId: 'd1', name: 'Tardes', rebaja: { value: 20 }, sinComprobar: null }
+    const fila = filaDelAutomatico({ orderId: 'o1', itemId: 'cafe', decision: { ...decision, rastro: { discountId: 'd1' } }, pesos: 10 })
+    prismaMock.orderDiscount.findFirst.mockResolvedValue({ id: 'od1', ...fila } as any)
+
+    await removeOrderDiscount('v1', 'o1', 'od1')
+
+    expect(prismaMock.orderItem.updateMany.mock.calls.map(([c]: any) => [c.where.id, c.data])).toEqual([
+      ['cafe', { automaticosQuitados: { push: 'd1' } }],
+    ])
   })
 })

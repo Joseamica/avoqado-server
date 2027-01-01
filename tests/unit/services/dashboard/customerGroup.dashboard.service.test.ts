@@ -11,6 +11,8 @@ import {
 import { prismaMock } from '../../../__helpers__/setup'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
+import { runWithContext } from '../../../../src/observability/executionContext'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 
 // Helper to create mock customer group
 const createMockCustomerGroup = (overrides: Record<string, any> = {}) => ({
@@ -465,21 +467,24 @@ describe('CustomerGroup Dashboard Service', () => {
 
       prismaMock.customerGroup.findFirst.mockResolvedValue(mockGroup as any)
       prismaMock.customer.findMany.mockResolvedValue(mockCustomers as any)
-      prismaMock.customer.updateMany.mockResolvedValue({ count: 3 } as any)
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] as any)
 
       const result = await assignCustomersToGroup('venue-123', 'group-123', ['c1', 'c2', 'c3'])
 
       expect(result.success).toBe(true)
       expect(result.message).toBe('3 customer(s) assigned to group "VIP"')
       expect(result.assignedCount).toBe(3)
-      expect(prismaMock.customer.updateMany).toHaveBeenCalledWith({
+      expect(prismaMock.customer.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           id: { in: ['c1', 'c2', 'c3'] },
           venueId: 'venue-123',
+          // Con `not` a secas, SQL deja fuera a quien no tiene grupo (null).
+          OR: [{ customerGroupId: null }, { customerGroupId: { not: 'group-123' } }],
         },
         data: {
           customerGroupId: 'group-123',
         },
+        select: { id: true },
       })
     })
 
@@ -515,7 +520,7 @@ describe('CustomerGroup Dashboard Service', () => {
 
       prismaMock.customerGroup.findFirst.mockResolvedValue(mockGroup as any)
       prismaMock.customer.findMany.mockResolvedValue(mockCustomers as any)
-      prismaMock.customer.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([{ id: 'c1' }] as any)
 
       await assignCustomersToGroup('venue-123', 'group-123', ['c1'])
 
@@ -534,14 +539,14 @@ describe('CustomerGroup Dashboard Service', () => {
       const mockGroup = createMockCustomerGroup({ name: 'VIP' })
 
       prismaMock.customerGroup.findFirst.mockResolvedValue(mockGroup as any)
-      prismaMock.customer.updateMany.mockResolvedValue({ count: 2 } as any)
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([{ id: 'c1' }, { id: 'c2' }] as any)
 
       const result = await removeCustomersFromGroup('venue-123', 'group-123', ['c1', 'c2'])
 
       expect(result.success).toBe(true)
       expect(result.message).toBe('2 customer(s) removed from group "VIP"')
       expect(result.removedCount).toBe(2)
-      expect(prismaMock.customer.updateMany).toHaveBeenCalledWith({
+      expect(prismaMock.customer.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           id: { in: ['c1', 'c2'] },
           venueId: 'venue-123',
@@ -550,6 +555,7 @@ describe('CustomerGroup Dashboard Service', () => {
         data: {
           customerGroupId: null,
         },
+        select: { id: true },
       })
     })
 
@@ -566,7 +572,7 @@ describe('CustomerGroup Dashboard Service', () => {
       const mockGroup = createMockCustomerGroup()
 
       prismaMock.customerGroup.findFirst.mockResolvedValue(mockGroup as any)
-      prismaMock.customer.updateMany.mockResolvedValue({ count: 0 } as any)
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([] as any)
 
       const result = await removeCustomersFromGroup('venue-123', 'group-123', ['c1', 'c2'])
 
@@ -578,11 +584,11 @@ describe('CustomerGroup Dashboard Service', () => {
       const mockGroup = createMockCustomerGroup()
 
       prismaMock.customerGroup.findFirst.mockResolvedValue(mockGroup as any)
-      prismaMock.customer.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([{ id: 'c1' }] as any)
 
       await removeCustomersFromGroup('venue-123', 'group-123', ['c1'])
 
-      expect(prismaMock.customer.updateMany).toHaveBeenCalledWith({
+      expect(prismaMock.customer.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           id: { in: ['c1'] },
           venueId: 'venue-123',
@@ -591,7 +597,81 @@ describe('CustomerGroup Dashboard Service', () => {
         data: {
           customerGroupId: null,
         },
+        select: { id: true },
       })
+    })
+  })
+
+  // Meter o sacar del grupo cambia lo que paga la persona: queda quién lo hizo y a quiénes (hz:2eb4740a:D14).
+  describe('bitácora de meter y sacar en lote', () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `c${i + 1}`)
+    const filas = (lista: string[]) => lista.map(id => ({ id })) as any
+    const conPersona = <T>(fn: () => Promise<T>) =>
+      runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'prueba', userId: 'staff-1' }, fn)
+    const bitacora = logAction as jest.Mock
+
+    beforeEach(() => {
+      prismaMock.customerGroup.findFirst.mockResolvedValue(createMockCustomerGroup({ name: 'VIP' }) as any)
+    })
+
+    it('al meter, guarda quién, el grupo y sólo a quienes cambiaron', async () => {
+      prismaMock.customer.findMany.mockResolvedValue(filas(ids(3)))
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue(filas(['c1', 'c3'])) // c2 ya estaba en el grupo
+
+      const result = await conPersona(() => assignCustomersToGroup('venue-123', 'group-123', ids(3)))
+
+      expect(result.assignedCount).toBe(3) // la respuesta no cambia
+      expect(bitacora.mock.calls).toEqual([
+        [
+          {
+            staffId: 'staff-1',
+            venueId: 'venue-123',
+            action: 'CUSTOMERS_ASSIGNED_TO_GROUP',
+            entity: 'CustomerGroup',
+            entityId: 'group-123',
+            data: { name: 'VIP', total: 2, customerIds: ['c1', 'c3'] },
+          },
+        ],
+      ])
+    })
+
+    it('al sacar, guarda quién, el grupo y sólo a quienes estaban en él', async () => {
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue(filas(['c2']))
+
+      await conPersona(() => removeCustomersFromGroup('venue-123', 'group-123', ids(2)))
+
+      expect(bitacora.mock.calls).toEqual([
+        [
+          {
+            staffId: 'staff-1',
+            venueId: 'venue-123',
+            action: 'CUSTOMERS_REMOVED_FROM_GROUP',
+            entity: 'CustomerGroup',
+            entityId: 'group-123',
+            data: { name: 'VIP', total: 1, customerIds: ['c2'] },
+          },
+        ],
+      ])
+    })
+
+    it('si nadie cambió, no deja nada', async () => {
+      prismaMock.customer.findMany.mockResolvedValue(filas(['c1']))
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue([] as any)
+
+      await assignCustomersToGroup('venue-123', 'group-123', ['c1'])
+      await removeCustomersFromGroup('venue-123', 'group-123', ['c1'])
+
+      expect(prismaMock.customer.updateManyAndReturn).toHaveBeenCalledTimes(2)
+      expect(bitacora).not.toHaveBeenCalled()
+    })
+
+    it('con más de 100 guarda 100 ids y el total completo', async () => {
+      prismaMock.customer.findMany.mockResolvedValue(filas(ids(101)))
+      prismaMock.customer.updateManyAndReturn.mockResolvedValue(filas(ids(101)))
+
+      await assignCustomersToGroup('venue-123', 'group-123', ids(101))
+
+      expect(bitacora.mock.calls[0][0].data).toEqual({ name: 'VIP', total: 101, customerIds: ids(100) })
     })
   })
 

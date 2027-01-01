@@ -1223,6 +1223,10 @@ ensena('undo_no_show', 'cita con lo que pagó en línea y una multa anotada', ['
       'Payment.tenderTypeId': [medio.id, 'el medio «Pagado en línea» del negocio'],
       ...porDentro('OrderItem', ['productSku', 'productName', 'categoryName'], 'la copia de su servicio'),
       'OrderItem.externalId': [`reserva:${r.id}:0`, 'de qué reserva viene'],
+      'OrderItem.agregadoEn': [
+        expect.stringContaining(r.startsAt.toISOString().slice(0, 19)),
+        'la hora de su cita: con ella se decide qué descuento automático le toca',
+      ],
       'OrderItem.taxAmount': [0, 'el IVA va dentro del precio'],
       'Order.taxAmount': [0, 'el IVA va dentro del precio'],
       ...porDentro('Order', ['orderNumber', 'contratoDePrecio'], 'el folio que le toca'),

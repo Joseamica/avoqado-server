@@ -12,9 +12,9 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-25
+lastVerified: 2026-12-31
 sourceRepo: avoqado-web-dashboard
-sourceRef: 501e37072a13f5ed8f22e3d650f2598d3d8820b6
+sourceRef: aec30ae72949a0bb90936272ca376fbbc79dacf9
 relatedArticles:
   - gestionar-clientes
   - eliminar-cliente-o-grupo
@@ -25,13 +25,14 @@ keywords:
   - meter un cliente a un grupo
   - cliente vip
   - segmento de clientes
+  - mi cajera no puede meter a un cliente al grupo
 ---
 
 ## Antes de empezar
 
 El campo **Grupo de Cliente** está en el formulario con el que das de alta (**Nuevo Cliente**) o editas (**Editar**) a un cliente. Dar de alta pide el permiso de crear clientes; editar, el de editarlos.
 
-Para que la lista traiga los grupos necesitas permiso para ver grupos, y crear uno nuevo desde ahí pide el permiso de crear grupos; de fábrica los dos los tienen el gerente, el administrador y el dueño. Un cliente va en un solo grupo a la vez.
+Poner, cambiar o quitar el grupo pide además **Editar grupos de clientes**. Para que la lista traiga los grupos necesitas **Ver grupos de clientes**, y crear uno nuevo desde ahí pide **Crear grupos de clientes**. De fábrica los tres los tienen el gerente, el administrador y el dueño. Un cliente va en un solo grupo a la vez.
 
 Los grupos sirven, por ejemplo, para que un descuento aplique sólo a ese grupo de clientes.
 
@@ -45,6 +46,8 @@ Los grupos sirven, por ejemplo, para que un descuento aplique sólo a ese grupo 
 
 ## Problemas frecuentes
 
+- **«No tienes permiso para poner a un cliente en un grupo. Pídeselo a un gerente.»** (o «… para sacar a un cliente de su grupo …»): a tu puesto le falta **Editar grupos de clientes**. No se guardó nada: deja el grupo como estaba y guarda otra vez lo demás.
+- **Mi cajera no puede meter a un cliente al grupo:** el dueño o un administrador abre **Configuración > Roles y permisos**, elige su puesto y en **Grupos de Clientes** marca **Ver grupos de clientes** y **Editar grupos de clientes**. Para cambiar a un cliente que ya existe, también **Editar información de clientes**.
 - **El botón Crear Grupo está apagado:** escribe el nombre del grupo.
 - **Creé el grupo pero el cliente no quedó en él:** falta guardar el formulario del cliente. El grupo ya existe: búscalo en la lista y guarda.
 - **Si al crear el grupo sale un error**, no lo crees otra vez sin revisar: puede que ya exista. Búscalo en **Clientes > Grupos de Clientes**.

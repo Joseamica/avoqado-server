@@ -28,6 +28,7 @@ const fila = (cambio: object = {}) => ({
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   source: null,
   couponCodes: [],
@@ -113,6 +114,43 @@ it('🔴 uno de monto baja junto al de %, con `montoCents` y sin la llave `value
   expect(emitidaEn).toEqual(EMITIDA)
   expect(firmado).not.toHaveProperty('value')
   expect(resto).toMatchObject(firmado)
+})
+
+// hz:2eb4740a:D14 · la caja que no conoce los grupos busca `value` o `montoCents`: sin `value`, y con `requiere`, no se la pone a todos.
+it.each([
+  ['un %', {}, { porcentaje: 20 }],
+  ['un monto', { type: 'FIXED_AMOUNT', value: new Prisma.Decimal('10') }, { montoCents: 1000 }],
+])('🔴 uno de un grupo baja con su grupo y sin la llave `value`, y su firma dice lo mismo: %s', async (_n, cambio, rebaja) => {
+  const reglas = await lista(fila({ id: 'vip', customerGroupId: 'g-1', customerGroup: { active: true }, ...cambio }), fila())
+  expect(reglas.map(r => r.id)).toEqual(['vip', 'd1'])
+  const { firma, ...resto } = reglas[0]
+  expect(resto).toEqual({
+    id: 'vip',
+    name: 'Tardes de café',
+    customerGroupId: 'g-1',
+    requiere: ['GRUPO'],
+    ...rebaja,
+    priority: 2,
+    scope: 'ITEM',
+    productIds: ['p1', 'p2'],
+    categoryIds: [],
+    validFrom: null,
+    validUntil: null,
+    daysOfWeek: [],
+    timeFrom: null,
+    timeUntil: null,
+  })
+  expect(resto).not.toHaveProperty('value')
+  const { emitidaEn, ...firmado } = leerFirmaDeReglaDeCaja(firma, 'venue-1')!
+  expect(emitidaEn).toEqual(EMITIDA)
+  expect(resto).toMatchObject(firmado)
+  expect(firmado).toMatchObject({ customerGroupId: 'g-1', requiere: ['GRUPO'], ...rebaja })
+})
+
+it('🔴 el de un grupo eliminado no baja, y para saberlo se lee su grupo', async () => {
+  const reglas = await lista(fila({ id: 'sin-grupo-ya', customerGroupId: 'g-1', customerGroup: { active: false } }), fila({ id: 'bueno' }))
+  expect(reglas.map(r => r.id)).toEqual(['bueno'])
+  expect(findMany.mock.calls.at(-1)[0].select).toMatchObject({ customerGroupId: true, customerGroup: { select: { active: true } } })
 })
 
 it('de toda la cuenta no baja, sea % o monto: las cajas publicadas no lo saben poner', async () => {

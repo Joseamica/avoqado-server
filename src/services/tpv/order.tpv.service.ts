@@ -70,10 +70,13 @@ import {
   decidirAutomaticos,
   desligarBorradosEnTx,
   filaDelAutomatico,
+  grupoDelCliente,
   idsDeAutomaticos,
+  loQueRecuerda,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
   type DecisionAutomatica,
+  type LoQueDiceElRenglon,
 } from '../shared/decidirAutomatico'
 import { reponerLoTapadoEnTx, tomarLaMesaEnTx } from '../shared/descuentoTapado'
 import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
@@ -377,6 +380,8 @@ export async function getOrder(
     noSePuedeSeparar?: string | null
     separadaDe?: Awaited<ReturnType<typeof separadaDe>>
     juntadaCon?: Awaited<ReturnType<typeof juntadaCon>>
+    /** hz:2eb4740a:D14: el grupo de la clienta de la cuenta. null sin clienta, sin grupo o con el grupo eliminado. */
+    customerGroup?: { id: string; name: string } | null
   }
 > {
   const order = await prisma.order.findUnique({
@@ -458,6 +463,8 @@ export async function getOrder(
       serviceCharges: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       areaTicketCheckoutSession: { select: { id: true } },
+      // hz:2eb4740a:D14: sólo para decir su grupo; la ficha no viaja.
+      customer: { select: { customerGroup: { where: { active: true }, select: { id: true, name: true } } } },
     },
   })
 
@@ -488,8 +495,9 @@ export async function getOrder(
   // Construct table name for display in Android app
   const tableName = etiquetaDeCuenta(order)
 
-  // `orderCustomers` no puede viajar así: una terminal instalada espera ahí la ficha de cada cliente y, sin ella, no abre la cuenta.
-  const { orderCustomers, areaTicketCheckoutSession, ...flattenedOrder } = flattenOrderModifiers(order)
+  // `orderCustomers` y `customer` no pueden viajar así: una terminal instalada espera ahí la ficha de cada cliente y, sin ella, no abre la
+  // cuenta.
+  const { orderCustomers, areaTicketCheckoutSession, customer, ...flattenedOrder } = flattenOrderModifiers(order)
 
   // 🐛 DEBUG: Log flattened response to verify flattening worked
   logger.info(`🔍 [GET ORDER] After flattening - Items count: ${flattenedOrder.items.length}`)
@@ -543,6 +551,7 @@ export async function getOrder(
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
     juntadaCon: quedoEn,
+    customerGroup: customer?.customerGroup ?? null,
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     // hz:2eb4740a:D13: y de qué renglón es, como en el POS: el que se puso solo sale junto a su producto.
     orderDiscounts: (order.orderDiscounts ?? []).map(fila => {
@@ -817,7 +826,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
   }
 }
 
-interface AddOrderItemInput {
+interface AddOrderItemInput extends LoQueDiceElRenglon {
   /** Catalog product — omit for a custom-amount line (customName + customUnitPriceCents). */
   productId?: string | null
   quantity: number
@@ -860,6 +869,8 @@ interface AddOrderItemInput {
 
 interface NormalizedAddOrderItemInput extends AddOrderItemInput {
   _count: number
+  /** hz:2eb4740a:D14: las columnas que guarda el renglón si nace en esta ronda. Al que ya estaba no se las cambia. */
+  recuerda: ReturnType<typeof loQueRecuerda>
 }
 
 function normalizeNotes(notes?: string | null): string | null {
@@ -1039,7 +1050,7 @@ function buildAddItemKey(productId: string, modifierIds: string[], notes: string
 }
 
 // Exported for unit tests (D9: weighted lines must never merge).
-export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrderItemInput[] {
+export function normalizeAddItems(items: AddOrderItemInput[], llegada = new Date()): NormalizedAddOrderItemInput[] {
   const map = new Map<string, NormalizedAddOrderItemInput>()
 
   for (const [index, item] of items.entries()) {
@@ -1067,9 +1078,15 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
     key += `|s:${item.seat ?? ''}`
     // hz:3d4be3d8:D3: sólo se juntan los que traen la misma regla firmada; sin automático la llave no cambia.
     if (item.autoDiscount != null) key += `|ad:${item.autoDiscount.firma}`
+    // hz:2eb4740a:D14: ni los que recuerdan haber quitado algo distinto (la misma llave es el mismo renglón: ésa se suma como siempre). Al
+    // juntarse queda la hora más vieja.
+    const recuerda = loQueRecuerda(item, llegada)
+    if (recuerda.automaticosQuitados && !normalizedExternalId) key += `|q:${recuerda.automaticosQuitados}`
 
     const existing = map.get(key)
     if (existing) {
+      const { agregadoEn } = existing.recuerda
+      if (!agregadoEn || (recuerda.agregadoEn && recuerda.agregadoEn < agregadoEn)) existing.recuerda.agregadoEn = recuerda.agregadoEn
       existing.quantity += item.quantity
       existing._count += 1
     } else {
@@ -1092,6 +1109,7 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
         displayedModifierPrices: item.displayedModifierPrices,
         catalogAt: item.catalogAt,
         ...(item.autoDiscount != null ? { autoDiscount: item.autoDiscount } : {}),
+        recuerda,
         _count: 1,
       })
     }
@@ -1125,6 +1143,9 @@ type TpvCreateOrderWithItemsInput = {
     catalogAt?: string | null
     /** hz:2eb4740a:D13: el descuento que la terminal puso sola. Lo ignora una cortesía, un descuento elegido a mano y un importe libre. */
     autoDiscount?: AutoDiscountDelRenglon | null
+    /** hz:2eb4740a:D14: qué automáticos le quitaron a mano y cuándo se agregó (`loQueRecuerda`). */
+    removedAutoDiscounts?: string[] | null
+    addedAt?: string | null
   }>
   staffId: string
   /** Server-owned: permiso y actor de la sesión, nunca del body ni del vendedor elegido. */
@@ -1604,7 +1625,16 @@ export async function createOrderWithItems(
       : [],
   )
   const decisiones =
-    conAutomatico.length > 0 ? await decidirAutomaticos(prisma, venueId, await zonaDelNegocio(venueId), conAutomatico, horaDeLaVenta) : null
+    conAutomatico.length > 0
+      ? await decidirAutomaticos(
+          prisma,
+          venueId,
+          await zonaDelNegocio(venueId),
+          conAutomatico,
+          horaDeLaVenta,
+          await grupoDelCliente(prisma, venueId, input.customerId),
+        )
+      : null
   if ([...(decisiones?.values() ?? [])].some(d => !d.entra)) {
     const yaCreada = await laQueYaSeCreo()
     if (yaCreada) return yaCreada
@@ -1941,6 +1971,7 @@ export async function createOrderWithItems(
               isCortesia: !!line.input.isCortesia,
               cortesiaReason: line.input.isCortesia ? normalizeNotes(line.input.cortesiaReason) : null,
               appliedDiscountId: line.appliedDiscount?.id || automaticoDe.get(line)?.discountId || null,
+              ...loQueRecuerda(line.input, horaDeLaVenta),
               notes: normalizeNotes(line.input.notes),
               modifiers: {
                 create: line.modifierRows.map(modifier => ({
@@ -2319,10 +2350,13 @@ export async function addItemsToOrder(
     items = items.filter(item => !item.promotionRef)
   }
 
-  // En el carrito de la terminal, un renglón sin llave no lleva descuento automático: se quita ANTES de juntar. Dos iguales con distinta regla
-  // quedarían aparte, y sobre el que ya está en la cuenta cada uno reemplaza la cantidad del otro: se cobraría de menos.
+  // En el carrito de la terminal, un renglón sin llave no lleva descuento automático ni recuerda cuál le quitaron: van fuera ANTES de juntar. Dos
+  // iguales con distinta regla quedarían aparte, y sobre el que ya está en la cuenta cada uno reemplaza la cantidad del otro: se cobraría de menos.
   const normalizedItems = normalizeAddItems(
-    asNewRound ? items : items.map(item => (normalizeExternalId(item.externalId) ? item : { ...item, autoDiscount: null })),
+    asNewRound
+      ? items
+      : items.map(item => (normalizeExternalId(item.externalId) ? item : { ...item, autoDiscount: null, removedAutoDiscounts: null })),
+    opciones?.precioMostrado?.llegada,
   )
   // Qué terminal mandó la ronda, para el rastro de un descuento que no cuadra: `source` es de la CUENTA, y una mesa de la tableta dice «TPV».
   const serie = normalizedItems.some(item => item.autoDiscount != null) ? getContext()?.terminalSerial : undefined
@@ -2664,6 +2698,7 @@ export async function addItemsToOrder(
           await zonaDelNegocio(venueId, tx),
           conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, horaDeLaRonda) })),
           llegada,
+          await grupoDelCliente(tx, venueId, order.customerId),
         )
         // De la cola la ronda ya se sirvió: entra a precio lleno y con rastro. En línea todavía se puede corregir.
         if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {
@@ -2732,6 +2767,7 @@ export async function addItemsToOrder(
                 externalId: customExternalId,
                 sentToKitchenAt: roundSentAt,
                 sentAt,
+                ...item.recuerda,
               },
               include: {
                 product: {
@@ -2957,6 +2993,7 @@ export async function addItemsToOrder(
                 // Sin esto las rondas offline (ADD_ITEMS inyecta llaves) nunca quedaban «enviadas a cocina».
                 sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
                 sentAt: esperaAlCobro?.(product) ? null : sentAt,
+                ...item.recuerda,
                 modifiers: {
                   create: itemModifiers.map(modifierId => {
                     const modifier = modifiers.find(m => m.id === modifierId)!
@@ -3100,6 +3137,7 @@ export async function addItemsToOrder(
             seat: item.seat ?? null,
             sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
             sentAt: esperaAlCobro?.(product) ? null : sentAt,
+            ...item.recuerda,
             modifiers: {
               create: itemModifiers.map(modifierId => {
                 const modifier = modifiers.find(m => m.id === modifierId)!

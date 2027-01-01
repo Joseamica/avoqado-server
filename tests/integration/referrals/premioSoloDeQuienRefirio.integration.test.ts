@@ -188,7 +188,7 @@ describe('🔴 D4 · B: al escanear su tarjeta, la clienta llega con su ficha (c
     await prisma.walletPass.create({
       data: { customerId: betoId, venueId, platform: 'GOOGLE', serialNumber: `sn-${randomUUID()}`, authToken: 'x', qrToken },
     })
-    expect((await scanWalletPass(venueId, qrToken, { conFicha: true })).ficha).toEqual({ descuentoDelCliente: null })
+    expect((await scanWalletPass(venueId, qrToken, { conFicha: true })).ficha).toEqual({ customerGroup: null, descuentoDelCliente: null })
   })
 })
 

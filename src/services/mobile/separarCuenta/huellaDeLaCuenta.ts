@@ -140,6 +140,8 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'sequence',
     'sentToKitchenAt',
     'sentAt',
+    'automaticosQuitados',
+    'agregadoEn',
     'preparedAt',
     'printStationId',
     'printedAt',

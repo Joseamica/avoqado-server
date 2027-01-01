@@ -3,7 +3,7 @@
  * que arman los escritores de verdad.
  */
 import type { OrderDiscount } from '@prisma/client'
-import { renglonDelEspejo, sinDescuentosDeCuenta } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
+import { recordarQueSeQuitoEnTx, renglonDelEspejo, sinDescuentosDeCuenta } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import { filaDelAutomatico } from '@/services/shared/decidirAutomatico'
 import {
   buildItemDiscountRow,
@@ -24,7 +24,14 @@ const dirigido = (pesos: number, renglones: Record<string, number>, o: Parameter
   reparto: nuevoRepartoDirigido(pesos, renglones, o),
 })
 
-const decision = { entra: true as const, discountId: 'd1', name: 'Tardes', rebaja: { value: 20 }, sinComprobar: null, rastro: {} }
+const decision = {
+  entra: true as const,
+  discountId: 'd1',
+  name: 'Tardes',
+  rebaja: { value: 20 },
+  sinComprobar: null,
+  rastro: { discountId: 'd1' },
+}
 const automatico = filaDelAutomatico({ orderId: 'o1', itemId: 'cafe', decision, pesos: 20 })
 const delCatalogo = (type: string) =>
   buildItemDiscountRow({
@@ -79,6 +86,38 @@ describe('renglonDelEspejo', () => {
     ['un reparto que no se puede leer', { ...automatico, reparto: { v: 9, espejo: true, renglones: { cafe: 2000 } } }],
   ])('sigue como hoy: %s', (_que, fila) => {
     expect(renglonDelEspejo(guardada(fila))).toBeNull()
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · «Quitar» uno que la caja puso solo: el producto se acuerda de cuál', () => {
+  const quitar = async (fila: object) => {
+    const updateMany = jest.fn()
+    await recordarQueSeQuitoEnTx({ orderItem: { updateMany } } as any, { isAutomatic: false, ...guardada(fila) } as any)
+    return updateMany.mock.calls.map(([c]) => c)
+  }
+  const seAcuerda = [{ where: { id: 'cafe', NOT: { automaticosQuitados: { has: 'd1' } } }, data: { automaticosQuitados: { push: 'd1' } } }]
+
+  it('su id queda en ese producto, una sola vez', async () => {
+    expect(await quitar(automatico)).toEqual(seAcuerda)
+  })
+
+  it('también si el dueño ya lo borró del catálogo', async () => {
+    const borrado = filaDelAutomatico({ orderId: 'o1', itemId: 'cafe', decision: { ...decision, discountId: null }, pesos: 20 })
+    expect(borrado.discountId).toBeNull()
+    expect(await quitar(borrado)).toEqual(seAcuerda)
+  })
+
+  it.each<[string, object]>([
+    ['uno puesto a mano', delCatalogo('PERCENTAGE')],
+    ['un canje de puntos', { ...automatico, loyaltyTransactionId: 'lt1' }],
+    ['uno de toda la cuenta', { ...filaDeDescuentoDeCuenta({ orderId: 'o1', montoPesos: 20, appliedById: null }), isAutomatic: true }],
+    ['una cortesía', cortesia('cafe')],
+    [
+      'la rebaja que conserva un «Cambio», que no es de ningún descuento',
+      keptMarkdownDiscountRow({ orderId: 'o1', itemId: 'cafe', discountAmountPesos: 12, appliedById: null }),
+    ],
+  ])('%s: nada', async (_que, fila) => {
+    expect(await quitar(fila)).toEqual([])
   })
 })
 

@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client'
 import type { DiscountType, OrderDiscount } from '@prisma/client'
 import { noRebajarDosVecesEnTx, renglonDelEspejo } from '@/services/mobile/separarCuenta/espejoDeUnRenglon'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { grupoDelCliente } from './decidirAutomatico'
 import { descuentoDeOtraClientaWhere } from './descuentoDelCliente.service'
 import { aCentavos, comoJson, leerReparto, recortarMesa, regresarSoloLoSuyo, type FilaDeLaMesa } from './repartoDescuento'
 import {
@@ -135,26 +136,39 @@ export async function reponerLoTapadoEnTx(
 /**
  * La cuenta cambia de clienta: la mesa sin lo que sólo era de la que sale y una cortesía tenía escondido (`descuentosDeOtraClientaPorQuitar`,
  * misma regla que lo que sí se ve). Se decide en ese momento: al quitar la cortesía, volvería con sólo regresar a la clienta o borrar la
- * promoción del catálogo (Codex código r1 #4 y r2 #5).
+ * promoción del catálogo (Codex código r1 #4 y r2 #5). hz:2eb4740a:D14: tampoco el automático de un grupo que no es el de quien entra.
+ * `null` = nada que quitarle.
  */
 export async function laMesaSinLoDeOtraClientaEnTx(
   tx: TxConReintento,
   venueId: string,
   orderId: string,
-  sale: string,
+  sale: string | null,
   entra: string | null,
-): Promise<FilaDeLaMesa[]> {
+): Promise<FilaDeLaMesa[] | null> {
   const mesa = laMesaDe(await filasDeLaOrden(tx, orderId))
   const ids = mesa.flatMap(f => (f.escondida ? (f.columnas.discountId ?? []) : []))
-  if (ids.length === 0) return mesa
-  const suyos = await tx.discount.findMany({
-    where: { id: { in: ids }, AND: [descuentoDeOtraClientaWhere(venueId, entra), { customerDiscounts: { some: { customerId: sale } } }] },
-    select: { id: true },
+  if (ids.length === 0) return null
+  const suyos = sale
+    ? await tx.discount.findMany({
+        where: {
+          id: { in: ids },
+          AND: [descuentoDeOtraClientaWhere(venueId, entra), { customerDiscounts: { some: { customerId: sale } } }],
+        },
+        select: { id: true },
+        take: ids.length,
+      })
+    : []
+  const deGrupo = await tx.discount.findMany({
+    where: { venueId, id: { in: ids }, customerGroupId: { not: null } },
+    select: { id: true, customerGroupId: true },
     take: ids.length,
   })
-  const ajenos = new Set(suyos.map(d => d.id))
-  return mesa.filter(
-    ({ escondida, columnas: c, reparto }) =>
-      !(escondida && !!c.discountId && ajenos.has(c.discountId) && !c.isManual && !(c.isAutomatic && reparto.espejo)),
-  )
+  const elDeQuienEntra = deGrupo.length > 0 ? await grupoDelCliente(tx, venueId, entra) : null
+  const [ajenos, deOtroGrupo] = [suyos, deGrupo.filter(d => d.customerGroupId !== elDeQuienEntra)].map(ds => new Set(ds.map(d => d.id)))
+  const quedan = mesa.filter(({ escondida, columnas: c, reparto }) => {
+    if (!escondida || !c.discountId || c.isManual) return true
+    return !(c.isAutomatic && reparto.espejo ? deOtroGrupo : ajenos).has(c.discountId)
+  })
+  return quedan.length < mesa.length ? quedan : null
 }
