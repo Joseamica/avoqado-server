@@ -53,9 +53,8 @@ export interface Correccion extends OrigenDelCobro {
 }
 
 /** Una devolución que nadie debe todavía: ni volvió a deberse en su cuenta, ni ya se debe en otra. Una corrección siempre se debe. */
-export const nadieLaDebe = (p: Pick<Payment, 'type' | 'amount' | 'reopenedAmount' | 'processorData'>) => {
-  return p.type === 'REFUND' && p.amount.isNegative() && !p.reopenedAmount?.greaterThan(0) && !deLaCorreccion(p).debidaEn
-}
+export const nadieLaDebe = (p: Pick<Payment, 'type' | 'amount' | 'reopenedAmount' | 'processorData'>) =>
+  p.type === 'REFUND' && p.amount.isNegative() && !p.reopenedAmount?.greaterThan(0) && !deLaCorreccion(p).debidaEn
 
 /**
  * De un abono, contando sus correcciones, en cualquiera de las cuentas del encargo: cuánto entró de verdad, cuánto de eso ya se le regresó, y
