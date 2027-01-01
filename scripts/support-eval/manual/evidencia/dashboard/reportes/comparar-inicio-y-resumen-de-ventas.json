@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397",
+  "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717",
   "version": "develop + rama feat/encargos-1a2 (sin publicar)",
   "pasos": [
     {
@@ -91,7 +91,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2327,
+      "linea": 2330,
       "cita": "label={t('salesSummary.rows.grossSales')}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2079,
+      "linea": 2082,
       "cita": "(selectedMetrics.includes('deferredSales') || (data.summary.unpaidOrders ?? 0) > 0 || enComparado('unpaidOrders'))"
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1701,
+      "linea": 1703,
       "cita": "onClick={applyMetrics}"
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2202,
+      "linea": 2205,
       "cita": "<p className=\"text-sm text-muted-foreground mb-1\">{t('salesSummary.totalSales')}</p>"
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2435,
+      "linea": 2438,
       "cita": "label={t('salesSummary.rows.tenderCommissions')}"
     },
     {
@@ -205,7 +205,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2446,
+      "linea": 2449,
       "cita": "label={t('salesSummary.rows.alreadyReceived')}"
     },
     {
@@ -260,7 +260,7 @@
     {
       "ruta": "Antes: sin reportes avanzados, insignia Solo hoy",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1344
+      "linea": 1346
     },
     {
       "ruta": "Antes: texto Solo hoy",
@@ -270,17 +270,17 @@
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2008
+      "linea": 2011
     },
     {
       "ruta": "Antes: con un método de pago elegido el panel filtra",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 906
+      "linea": 908
     },
     {
       "ruta": "Antes: con filtro no salen brutas, netas ni diferidas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2073
+      "linea": 2076
     },
     {
       "ruta": "Antes: texto Filtrar por",
@@ -300,7 +300,7 @@
     {
       "ruta": "Antes: el panel manda el comercio y el método",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1103
+      "linea": 1105
     },
     {
       "ruta": "Antes: texto Comercio",
@@ -410,7 +410,7 @@
     {
       "ruta": "Antes: la leyenda junto a las fechas del Resumen de Ventas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1980
+      "linea": 1983
     },
     {
       "ruta": "Problemas: Hoy del Inicio empieza a las 4:00 a. m.",
@@ -455,7 +455,7 @@
     {
       "ruta": "Problema (D14): la gráfica, Transacciones y Venta media de Inicio no lo cuentan",
       "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
-      "linea": 604
+      "linea": 617
     },
     {
       "ruta": "Problema: «Ya lo habías recibido», su ayuda",
@@ -465,12 +465,12 @@
     {
       "ruta": "Problema: sale sólo si hubo y sin filtros",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2101
+      "linea": 2104
     },
     {
       "ruta": "Problema: y con Neto cobrado marcado en Métricas",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2444
+      "linea": 2447
     },
     {
       "ruta": "Problema: en las tablas por días u horas lo dice una nota",
@@ -481,6 +481,36 @@
       "ruta": "Problema: y en Ventas por canal",
       "archivo": "src/pages/Reports/components/SalesByChannelSection.tsx",
       "linea": 102
+    },
+    {
+      "ruta": "Problema: el archivo trae «Ya lo habías recibido» en Totales, sólo si hubo",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryExportLabels.ts",
+      "linea": 133
+    },
+    {
+      "ruta": "Problema: y «Paquetes vendidos en línea (no es venta)»",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryExportLabels.ts",
+      "linea": 135
+    },
+    {
+      "ruta": "Problema: y «Depósitos de reservas (no es venta)»",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryExportLabels.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "Problema: el archivo los pide como la pantalla",
+      "archivo": "avoqado-server/src/controllers/dashboard/sales-summary.dashboard.controller.ts",
+      "linea": 377
+    },
+    {
+      "ruta": "Problema: con un filtro de pago o comercio no vienen",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1901
+    },
+    {
+      "ruta": "Problema: con el plan Gratis no hay Exportar",
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 1366
     }
   ],
   "aparato": {

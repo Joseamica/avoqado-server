@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 96774286b4980dc67afd95cc987c081fd354d397
+sourceRef: 8fbc999998f858e8f477a25d9bb90a1f1c2a6717
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -46,6 +46,8 @@ keywords:
   - mi neto es menor que mis ventas
   - ya lo habías recibido
   - me restan el anticipo
+  - el excel trae renglones nuevos
+  - el archivo del resumen de ventas
   - venta media
   - ticket promedio
   - el promedio no cuadra con las transacciones
@@ -70,6 +72,7 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 - Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
 - *¿Por qué mi neto es menor que mis ventas?* Por las comisiones y, si sale el renglón *Ya lo habías recibido* (justo antes de *Neto cobrado*), por lo que tus clientes ya habían pagado de esas ventas, al reservar o como anticipo («Pagado en línea» en su cuenta). Ese dinero sí es venta y ya está en *Ventas brutas* y *Ventas netas*, pero entró antes: sale en *Depósitos de reservas* el día en que se pagó. Por eso no se cuenta otra vez en *Neto cobrado*, en el número de *cobros*, en la gráfica de *Inicio*, en *Transacciones* ni en *Venta media*. Una cita de $800 con $300 de anticipo dice $800 en *Ventas netas* y -$300 en ese renglón.
 - *Ya lo habías recibido* sale sólo si hubo, sin filtros y con *Neto cobrado* marcado en *Métricas*. En las tablas por días u horas y en *Ventas por canal* no hay renglón: lo dice una nota debajo.
+- *El archivo de «Exportar» (Excel, CSV o PDF) trae renglones que antes no traía.* Sin filtros, en la sección *Totales* ahora también salen *Ya lo habías recibido*, *Paquetes vendidos en línea (no es venta)* y *Depósitos de reservas (no es venta)*. Sólo les salen a los negocios que en esas fechas vendieron paquetes en línea o recibieron, devolvieron o usaron anticipos o depósitos de citas. No es dinero nuevo: son los mismos importes que enseña la pantalla. Los dos que dicen «no es venta» van aparte y no entran a *Neto cobrado*. Con el plan Gratis no hay *Exportar*.
 - Si reembolsaste una venta con propina, sin filtros *Reembolsos* trae sólo la venta; la propina se resta en *Propinas* del *Resumen de Ventas* (devolviste $1,050: $1,000 y $50).
 - Si Uber Eats le quitó un producto a un pedido ya cobrado (por ejemplo, porque la cocina no lo tenía), la venta ya sale sin ese producto en *Ventas brutas*. Por eso, sin filtros, no aparece también en *Reembolsos*: un pedido de $100 que quedó en $80 dice $80 de ventas y $0 de reembolsos. El reembolso de $20 sí lo ves en *Pagos*, en el día en que quedó registrado: casi siempre el mismo en que Uber quitó el producto, y a veces después. Si tu plan tiene *Filtrar por*, con la forma de pago *Otro* también sale en *Reembolsos* si el periodo incluye ese día, porque ahí se cuentan los cobros completos.
 - Si una venta quedó cobrada dos veces y reembolsaste un cobro, sin filtros ese reembolso no sale en *Reembolsos*: la venta de $100 sigue en *Ventas netas*, porque sólo regresaste lo que se cobró de más. Si después reembolsas también el otro cobro, ése sí sale. Los dos los ves en *Pagos* y, si tu plan tiene *Filtrar por*, al elegir su forma de pago.
