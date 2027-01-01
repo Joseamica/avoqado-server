@@ -22,6 +22,8 @@
 
 import prisma from '../../../utils/prismaClient'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../../shared/paymentShiftClaim'
+import { folioDeEncargo } from '../../shared/cuentaDeEncargo'
+import { cobradoQueCubreEnTx } from '../../shared/saldoReabiertoAlReembolsar'
 import { organizacionDeLaSedeActivada, venueHasServicePayAccess } from '../staffPay/acceso'
 import logger from '../../../config/logger'
 import {
@@ -76,7 +78,7 @@ import {
   reintentarSiHayBloqueoMutuo,
 } from './commission-utils'
 import { COMMISSION_BASE, resolveCommissionBase } from './commission-base'
-import { redondearRepartido, repartir } from './repartoPorCobro'
+import { completa, redondearRepartido, repartir } from './repartoPorCobro'
 import { aplicaALaPersona } from './personasElegidas'
 import { categoriasPropias } from './duenoDeCategorias'
 import { comisionarPorRenglon, type Fraccion, fraccionesPorArticulos } from './comisionPorRenglon'
@@ -254,6 +256,59 @@ async function createCalcForConfig(
 }
 
 type ImportesDeRegla = { baseAmount: number; tipAmount: number; discountAmount: number; taxAmount: number }
+type CobroConSuOrden = Prisma.PaymentGetPayload<{ include: { order: { select: typeof ORDEN_PARA_REPARTO_SELECT } } }>
+
+/**
+ * 🔴 MONEY: un importe fijo es por venta, y los abonos de un encargo son UNA (hz:57ef22f9). Lo gana el que deja pagada su cuenta principal:
+ * ni uno anterior, ni uno que llega cuando ya lo estaba, ni uno de un Adicional. Un Adicional sólo repone lo que quitó una devolución que se
+ * volvió a deber en él. Se decide por importes y con la orden tomada: cuánto cubrían los demás antes de éste ya no cambia.
+ *
+ * El que no lo gana guarda $0, sin el mínimo: lo vendido de cada abono sigue contando para metas y bonos.
+ */
+async function importeFijoDelCobro(
+  db: Prisma.TransactionClient,
+  payment: CobroConSuOrden,
+  config: CommissionConfigWithRelations,
+): Promise<CommissionConfigWithRelations> {
+  const { venueId, orderId } = payment
+  const cuenta = orderId
+    ? await db.order.findFirst({
+        where: { id: orderId, venueId, workOrderId: { not: null } },
+        select: { orderNumber: true, workOrder: { select: { id: true, number: true } } },
+      })
+    : null
+  if (!cuenta?.workOrder) return config
+  const { totalOrden, cobro } = cobroDeLaOrden(payment)
+  const pagado = (await cobradoQueCubreEnTx(db, { venueId, orderId })).amount
+  const laLiquida = completa(pagado, totalOrden) && !completa(pagado.minus(cobro), totalOrden)
+  if (laLiquida && cuenta.orderNumber === folioDeEncargo(cuenta.workOrder.number)) return config
+  const defaultRate = laLiquida ? await fijoPorReponer(db, orderId, cuenta.workOrder.id, config.id) : new Prisma.Decimal(0)
+  return { ...config, defaultRate, minAmount: null }
+}
+
+/** Lo que le quitaron a esta regla las devoluciones del encargo que se deben en `orderId`. Una foto: lo que está en cola o ya en su fila. */
+async function fijoPorReponer(
+  db: Prisma.TransactionClient,
+  orderId: string,
+  workOrderId: string,
+  configId: string,
+): Promise<Prisma.Decimal> {
+  const [{ quitado }] = await db.$queryRaw<Array<{ quitado: Prisma.Decimal }>>(Prisma.sql`
+    WITH devoluciones AS (
+      SELECT p.id FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
+      WHERE o."workOrderId" = ${workOrderId} AND p.type = 'REFUND' AND p.status = 'COMPLETED'
+        AND p."processorData"->>'debidaEn' = ${orderId}
+    )
+    SELECT COALESCE(-SUM(x.comision), 0) AS quitado FROM (
+      SELECT "grossCommission" AS comision FROM "CommissionCalculation"
+      WHERE "configId" = ${configId} AND status <> 'VOIDED' AND "paymentId" IN (SELECT id FROM devoluciones)
+      UNION ALL
+      SELECT ROUND((payload->>'grossCommission')::numeric, 2) FROM "PaymentEffect"
+      WHERE kind = 'COMMISSION' AND status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
+        AND payload->>'configId' = ${configId} AND "paymentId" IN (SELECT id FROM devoluciones)
+    ) x`)
+  return new Prisma.Decimal(quitado)
+}
 
 /**
  * Cuánto de ESTE cobro le toca a cada regla activa: primero las de categorías, luego la general con el sobrante. La que no trae nada no sale.
@@ -261,7 +316,7 @@ type ImportesDeRegla = { baseAmount: number; tipAmount: number; discountAmount: 
  * reglas en `ORDEN_DE_ESQUEMAS` y corre con el candado de la orden tomado.
  */
 async function importesPorRegla(
-  payment: Prisma.PaymentGetPayload<{ include: { order: { select: typeof ORDEN_PARA_REPARTO_SELECT } } }>,
+  payment: CobroConSuOrden,
   configs: CommissionConfigWithRelations[],
   db: Prisma.TransactionClient,
 ): Promise<Array<{ config: CommissionConfigWithRelations; importes: ImportesDeRegla }>> {
@@ -343,7 +398,9 @@ async function importesPorRegla(
     const todoEsSobrante = !cuenta?.lines.length
     reglas.push({ config: generalConfig, importes: todoEsSobrante ? await cobroEntero(generalConfig) : deRenglones(generalConfig) })
   }
-  return reglas.filter(({ importes }) => alCentavo(importes.baseAmount) > 0)
+  const conBase = reglas.filter(({ importes }) => alCentavo(importes.baseAmount) > 0)
+  for (const r of conBase) if (r.config.calcType === CommissionCalcType.FIXED) r.config = await importeFijoDelCobro(db, payment, r.config)
+  return conBase
 }
 
 // ============================================
@@ -385,6 +442,15 @@ export async function createCommissionForPayment(
   if (payment.status !== 'COMPLETED') {
     logger.info('Skipping commission: not COMPLETED', { paymentId, status: payment.status })
     return []
+  }
+  // Lo que faltó de un abono anotado de menos lo registra quien corrige (encargos); la comisión es de quien cobró el original.
+  const { corrige } = (payment.processorData ?? {}) as { corrige?: string }
+  if (corrige) {
+    const original = await db.payment.findFirstOrThrow({
+      where: { id: corrige, venueId: payment.venueId },
+      select: { processedById: true },
+    })
+    payment.processedById = original.processedById
   }
 
   const configs = await findActiveCommissionConfigs(payment.venueId, payment.createdAt, db)
@@ -565,6 +631,20 @@ export async function createRefundCommission(
   }
   const saleRatio = fraccion(devuelto._sum.amount, originalPayment.amount)
   const tipRatio = fraccion(devuelto._sum.tipAmount, originalPayment.tipAmount)
+  // «Lo anoté mal» (encargos): ese dinero nunca entró. Un importe fijo no baja por eso, y una devolución de verdad se mide contra lo que sí entró.
+  const corregido = originalCalcs.some(c => c.calcType === CommissionCalcType.FIXED)
+    ? await db.payment.aggregate({
+        where: {
+          AND: [devolucionesDe(refundPayment.venueId, originalPaymentId), { processorData: { path: ['correccion'], equals: true } }],
+        },
+        _sum: { amount: true },
+      })
+    : null
+  const deMas = dec(corregido?._sum.amount).abs()
+  const esCorreccion = (refundPayment.processorData as { correccion?: boolean } | null)?.correccion === true
+  const ratioDelFijo = deMas.gt(0)
+    ? fraccion(esCorreccion ? 0 : dec(devuelto._sum.amount).abs().minus(deMas), dec(originalPayment.amount).minus(deMas))
+    : null
   // hz:4df666f1:D1: si la devolución dice sus artículos, cada esquema por categorías pierde lo de los SUYOS, no la fracción del cobro.
   const porArticulos = await fraccionesPorArticulos(db, originalPayment, dec(devuelto._sum.amount).abs())
   const results: CommissionCalculationResult[] = []
@@ -622,13 +702,14 @@ export async function createRefundCommission(
           total.mul(f.num).div(f.den).toDecimalPlaces(50, Exacto.ROUND_HALF_UP).toDecimalPlaces(2, Exacto.ROUND_HALF_UP).minus(yaCampo),
         ).toFixed(2),
       )
+    const comisionRatio = originalCalc.calcType === CommissionCalcType.FIXED ? (ratioDelFijo ?? refundRatio) : refundRatio
     const reverso: CamposDelReverso = {
       baseAmount: tramo(base, refundRatio, ya.baseAmount),
       tipAmount: tramo(tipInBase, tipRatio, ya.tipAmount),
       discountAmount: tramo(dec(originalCalc.discountAmount), refundRatio, ya.discountAmount),
       taxAmount: tramo(dec(originalCalc.taxAmount), refundRatio, ya.taxAmount),
-      grossCommission: tramo(dec(originalCalc.grossCommission), refundRatio, ya.grossCommission),
-      netCommission: tramo(dec(originalCalc.netCommission), refundRatio, ya.netCommission),
+      grossCommission: tramo(dec(originalCalc.grossCommission), comisionRatio, ya.grossCommission),
+      netCommission: tramo(dec(originalCalc.netCommission), comisionRatio, ya.netCommission),
     }
     if (CAMPOS_DEL_REVERSO.every(campo => reverso[campo].isZero())) continue
 
