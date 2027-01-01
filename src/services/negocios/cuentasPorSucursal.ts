@@ -24,7 +24,7 @@ export interface PanelAccounts {
     id: string
     name: string
     affiliation: string | null
-    /** `null` si no hay, si no se puede ver o si sus sucursales tienen más de una. */
+    /** Sólo si todas las sucursales donde cobró dan la misma; `null` si a una le falta, tiene otra o no se puede ver. */
     legalName: string | null
     collected: number
     transactions: number
@@ -120,7 +120,7 @@ async function cobradoPorElQrAnterior(desde: Date, hasta: Date): Promise<number>
   return suma
 }
 
-/** Una cuenta puede tener una razón social en cada sucursal: sólo cuenta la de las sucursales donde cobró y `puede` la deja ver. */
+/** Una cuenta puede tener una razón social en cada sucursal, y su importe es el de todas donde cobró: el nombre de una sola mentiría. */
 async function conNombre(cuentas: Cuentas, puede: Puede): Promise<PanelAccounts['accounts']> {
   if (cuentas.size === 0) return []
   const ids = [...cuentas.keys()]
@@ -141,14 +141,12 @@ async function conNombre(cuentas: Cuentas, puede: Puede): Promise<PanelAccounts[
   return [...cuentas]
     .map(([id, { collected, transactions, venueIds }]) => {
       const ficha = fichaDe.get(id)
-      const razones = new Set(
-        emisores.filter(e => e.merchantAccountId === id && venueIds.has(e.venueId)).map(e => e.fiscalEmisor.legalName),
-      )
+      const suyos = emisores.filter(e => e.merchantAccountId === id && venueIds.has(e.venueId)).map(e => e.fiscalEmisor.legalName)
       return {
         id,
         name: ficha?.displayName || ficha?.alias || 'Comercio',
         affiliation: ficha?.angelpayAffiliation ?? null,
-        legalName: razones.size === 1 ? [...razones][0] : null,
+        legalName: suyos.length === venueIds.size && new Set(suyos).size === 1 ? suyos[0] : null,
         collected: collected / 100,
         transactions,
         venueIds: [...venueIds],

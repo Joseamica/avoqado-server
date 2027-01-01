@@ -401,14 +401,21 @@ describe('la razón social pide `cfdi:view` en su sucursal', () => {
     expect(nombres(accounts)).toMatchObject({ [c.uno]: null, [c.dos]: 'Dos' })
   })
 
-  it('con permiso en una sola sale el nombre de ésa; sin permiso en ninguna, ninguno, y el dinero es el mismo', async () => {
+  it('la que cobró en dos sucursales sólo lo dice si las dos dan el mismo: con una sin ligar, ninguno', async () => {
+    const deDos = async () => nombres((await armarPanel(todas(), JUNIO, T)).accounts!)[c.dos] // en junio cobró en norte y en linea
+    expect(await deDos()).toBeNull()
+    await emisor(linea, c.dos, 'Dos')
+    expect(await deDos()).toBe('Dos')
+  })
+
+  it('con permiso en una sola sale el de la cuenta que sólo cobró ahí; sin permiso en ninguna, ninguno, y el dinero es el mismo', async () => {
     const delDueno = (await armarPanel(todas(), AYER, T)).accounts!
-    const soloSur = (await armarPanel(todas(), AYER, T, { puede: conPermisoEn(sur.id) })).accounts!
-    expect(nombres(soloSur)).toMatchObject({ [c.uno]: 'Uno Sur', [c.dos]: null })
+    const soloNorte = (await armarPanel(todas(), AYER, T, { puede: conPermisoEn(norte.id) })).accounts!
+    expect(nombres(soloNorte)).toMatchObject({ [c.uno]: null, [c.dos]: 'Dos' }) // «uno» también cobró en sur: «Uno Norte» sería de una parte
     const sinPermiso = (await armarPanel(todas(), AYER, T, { puede: conPermisoEn() })).accounts!
     expect(new Set(Object.values(nombres(sinPermiso)))).toEqual(new Set([null]))
     const sinNombres = (a: PanelAccounts) => ({ ...a, accounts: a.accounts.map(x => ({ ...x, legalName: null })) })
-    expect(sinNombres(soloSur)).toEqual(sinNombres(delDueno))
+    expect(sinNombres(soloNorte)).toEqual(sinNombres(delDueno))
     expect(sinPermiso).toEqual(sinNombres(delDueno))
   })
 })

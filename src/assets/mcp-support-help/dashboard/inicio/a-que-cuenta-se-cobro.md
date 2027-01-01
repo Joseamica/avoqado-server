@@ -53,9 +53,10 @@ Está en todos los planes y no hay que activarla. Sale en la pantalla que junta 
 - **No es igual a mis ventas netas.** Esta tarjeta lleva propinas y las ventas netas no. Además, aquí cuenta el día en que se cobró, no el de la venta.
 - **No es igual a lo que me depositaron.** Aquí va antes de comisiones, y el banco deposita días después. Lo que te deposita cada cuenta está en el **Resumen de ventas** de esa sucursal, en **Por comercio** (plan Pro).
 - **No coincide con «Cobrado» de «Por comercio».** Ahí los reembolsos van en otra columna; aquí ya están restados.
+- **Dice que no queda nada cobrado, pero sí vendí.** O se reembolsó todo, o sólo entraron depósitos de reservas o paquetes en línea, que aquí no salen.
 - **Una cuenta sale en negativo.** En esas fechas devolvió más de lo que cobró.
 - **Sale una cuenta que ya no uso.** Cobró o devolvió algo en esas fechas.
-- **No dice la razón social.** No hay una ligada a esa cuenta, o hay más de una.
+- **No dice la razón social.** No la tienes ligada a esa cuenta en todas las sucursales donde cobró, o no es la misma en todas.
 - **Quiero cambiarle el nombre a una cuenta.** Lo hace Avoqado: escríbenos a soporte con el nombre de hoy y el que quieres.
 - **«No pudimos leer a qué cuenta se cobró».** Toca **Reintentar**. No quiere decir que no hubo cobros.
 
