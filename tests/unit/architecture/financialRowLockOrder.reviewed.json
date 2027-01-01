@@ -1457,7 +1457,7 @@
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
-    "src/services/tpv/order.tpv.service.ts#compItems#bloquearCuentaParaEditar": {
+    "src/services/tpv/order.tpv.service.ts#compItemsInTx#bloquearCuentaParaEditar": {
       "count": 1,
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
@@ -1512,6 +1512,11 @@
       "loops": 0,
       "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
     },
+    "src/services/mobile/descuentoConRecibo.mobile.service.ts#cortesiaDeCuentaConRecibo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:552def0b:D1: igual que `aplicarDescuentoConRecibo`: una sola cuenta, dentro de su recibo, para revisar de quién es la mesa antes de regalar; `compWholeOrderInTransaction` reentra el MISMO conjunto. Nunca bucle."
+    },
     "src/services/mobile/descuentoConRecibo.mobile.service.ts#aplicarDescuentoConRecibo#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -1541,6 +1546,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:801a9cf9:D2. El sobre de la clienta, DESPUÉS de la Order, de todos los cobros y de los sobres de regalo que recuperan saldo, y ANTES del primer turno; `writeRefundInTx` lo reentra."
+    },
+    "src/services/workOrders/candado.ts#conEncargo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:57ef22f9 (encargos). Con `conCuenta`, la única cuenta sin cerrar del encargo, antes de su `WorkOrder`. Si cambió mientras se tomaba, la transacción termina y se repite entera: nunca suma otra Order. PostgreSQL real: candadoConCuenta."
     }
   }
 }

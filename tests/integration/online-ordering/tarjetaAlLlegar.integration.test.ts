@@ -176,7 +176,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
         customer: { name: 'Clienta ITEST' },
         customerId: c.id,
         verifiedPhone: c.phone,
-        ...(o.now ? { now } : {}),
+        now, // la misma hora con que se calculó `v`: si en medio daban las 20:00 o las 9:00, la ventana ya era otra
         ...(o.deAhora
           ? {}
           : { modalidad: 'AL_LLEGAR' as const, valeHastaVisto: v.valeHasta.toISOString(), abrimosVisto: v.abrimos?.toISOString() ?? null }),

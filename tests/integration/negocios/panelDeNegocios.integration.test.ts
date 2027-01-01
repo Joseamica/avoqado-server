@@ -43,8 +43,19 @@ const EN_CERO: Cifras = {
   salesCount: 0,
   averageSale: 0,
   collected: 0,
+  salesAmount: 0,
 }
-const CAMPOS = ['netSales', 'grossSales', 'discounts', 'refunds', 'unpaid', 'transactions', 'salesCount', 'collected'] as const
+const CAMPOS = [
+  'netSales',
+  'grossSales',
+  'discounts',
+  'refunds',
+  'unpaid',
+  'transactions',
+  'salesCount',
+  'collected',
+  'salesAmount',
+] as const
 
 let orgA: { id: string; name: string }
 let orgB: { id: string; name: string }
@@ -220,8 +231,18 @@ describe('las sumas', () => {
           salesCount: 7,
           averageSale: 44.16,
           collected: 309.13,
+          salesAmount: 309.13,
         },
-        compare: { ...EN_CERO, grossSales: 82.41, netSales: 82.41, transactions: 2, salesCount: 2, averageSale: 41.21, collected: 82.41 },
+        compare: {
+          ...EN_CERO,
+          grossSales: 82.41,
+          netSales: 82.41,
+          transactions: 2,
+          salesCount: 2,
+          averageSale: 41.21,
+          collected: 82.41,
+          salesAmount: 82.41,
+        },
       },
     ])
     expect(panel.series).toHaveLength(1)
@@ -248,6 +269,7 @@ describe('las sumas', () => {
         salesCount: 3,
         averageSale: 46.73,
         collected: 140.2,
+        salesAmount: 140.2,
       },
       compare: EN_CERO,
       lastSaleAt: reloj('2025-06-12T22:00').toISOString(),
@@ -537,8 +559,26 @@ describe('el QR anterior', () => {
     const panel = await armarPanel([conQr, vecina], HOY, T)
     expect(renglon(panel, conQr)).toMatchObject({
       state: 'open', // vendió, aunque no haya un solo cobro en esta base
-      current: { ...EN_CERO, grossSales: 300, netSales: 300, transactions: 3, salesCount: 3, averageSale: 100, collected: 300 },
-      compare: { ...EN_CERO, grossSales: 100, netSales: 100, transactions: 1, salesCount: 1, averageSale: 100, collected: 100 },
+      current: {
+        ...EN_CERO,
+        grossSales: 300,
+        netSales: 300,
+        transactions: 3,
+        salesCount: 3,
+        averageSale: 100,
+        collected: 300,
+        salesAmount: 300,
+      },
+      compare: {
+        ...EN_CERO,
+        grossSales: 100,
+        netSales: 100,
+        transactions: 1,
+        salesCount: 1,
+        averageSale: 100,
+        collected: 100,
+        salesAmount: 100,
+      },
     })
     expect(barra(panel, '09')).toEqual({ key: '09', current: 230, compare: 0 })
     expect(barra(panel, '13')).toEqual({ key: '13', current: 100, compare: 100 })

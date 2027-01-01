@@ -5200,6 +5200,14 @@ model Order {
   /// la escribe la unión; las uniones anteriores a la marca se corrigen una vez, a mano y revisadas, en los datos.
   mergedIntoOrderId String?
 
+  /// Encargos (hz:57ef22f9): de qué encargo es esta cuenta. Recibe abonos y no es venta hasta quedar PAID, con la fecha de ese día.
+  /// Dos índices parciales que Prisma no sabe expresar (migraciones 20261230100300 y 20261230100400): `Order_workOrderId_idx` y el
+  /// único `Order_workOrder_sin_cerrar_key`, que deja una sola cuenta sin cerrar por encargo. Restrict: el encargo no se borra con cuentas.
+  workOrderId       String?
+  workOrder         WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  /// «Ya la facturó mi contador»: cuándo lo dijeron. Fuera de la factura global y de la autofactura.
+  invoicedOutsideAt DateTime?
+
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
   @@unique([venueId, areaTicketCode])
@@ -5278,9 +5286,10 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
-  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
-  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
-  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
+  /// Excepción: lo que nace sin producto con su IVA (el paquete de la tienda en línea, la
+  /// tarjeta de regalo y el encargo) lo trae sin estar facturado, y un renglón sin producto
+  /// lo conserva al soltar su factura. Para saber si un renglón ya está en un CFDI se lee
+  /// `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 
@@ -5417,6 +5426,10 @@ model OrderItem {
   /// sync del POS) y cuándo se retiró el renglón por una operación de proveedor.
   externalLineId String?
   removedAt      DateTime?
+
+  /// Claves del SAT de un renglón sin producto (encargos), copiadas de lo que aprobó el cliente.
+  satProductKey String?
+  satUnitKey    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt // ✅ NUEVO
@@ -6023,8 +6036,11 @@ model SaleVerification {
   // { destino: { captureDeviceId: maxSeq } } — descarta capturas viejas de una terminal
   appliedCaptureSeqs  Json                          @default("{}")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // La fecha de la venta. Si el back-office la regresó y quien vendió la vuelve a subir, es la de esa última subida.
+  createdAt         DateTime  @default(now())
+  // La primera fecha, guardada la primera vez que se reinicia `createdAt`. Nula = nunca se reinició.
+  originalCreatedAt DateTime?
+  updatedAt         DateTime  @updatedAt
 
   @@index([venueId])
   @@index([paymentId])
@@ -19017,6 +19033,11 @@ model KdsOrder {
   /// aviso de «listo» a las plataformas no la toma por archivada — Codex r1 #1 y #3). Queda en la bitácora.
   archivedAt    DateTime?
 
+  /// La caja canceló lo último que le faltaba a la cocina (hz:0555ee15:D28): se queda tachada en la pantalla hasta «Enterado» o 12 h,
+  /// para que nadie prepare lo que ya no va. `null` = nada que avisar, o ya lo vieron. Índice parcial `KdsOrder_cancel_notice_idx`
+  /// (venueId, cancelNoticeAt), sólo en su migración.
+  cancelNoticeAt DateTime?
+
   /// Historial de cocina (hz:nube0000:na45839e), guardado por quien arma la comanda, cuando pasa. `sentAt`: a qué hora se MANDÓ en el
   /// aparato; sin internet, `createdAt` es cuando llegó (y sigue siendo la que ordena el tablero). `tableNumber`: la mesa de ese momento.
   sentAt      DateTime  @default(now())
@@ -20364,6 +20385,9 @@ model FiscalEmisor {
   // OPT-IN (default false; hz:9d7aece9:D3): el interruptor del NEGOCIO para la factura global. Vale para todo comercio sin fila propia en
   // MerchantFiscalConfig (una terminal nueva); uno con fila es una excepción que no lo cambia. Sólo con UN RFC.
   globalDelNegocio                Boolean           @default(false)
+  // OPT-IN (default false; hz:eebc2dd4:D2): una factura global por cada forma de pago (crédito, débito, efectivo…) en vez de una sola por
+  // periodo. Un periodo que ya se empezó a emitir sigue como nació; no mueve `globalDesde`.
+  globalPorFormaDePago            Boolean           @default(false)
   // La última vez que se prendió la factura global de Avoqado para este RFC, se le agregaron ventas o se subió su primer sello (null: desde
   // antes de esta columna). Un periodo que cerró antes no se timbra solo: lo pudo facturar ya el contador.
   globalDesde                     DateTime?
@@ -24605,6 +24629,8 @@ model WorkOrder {
   updatedAt          DateTime         @updatedAt
   items              WorkOrderItem[]
   quotes             WorkOrderQuote[] @relation("WorkOrderQuotes")
+  /// Sus cuentas: a lo más una sin cerrar.
+  orders             Order[]
 
   @@unique([venueId, number])
   @@unique([venueId, altaKey])

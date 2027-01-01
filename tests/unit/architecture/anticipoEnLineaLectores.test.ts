@@ -229,6 +229,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',
   'services/dashboard/sale-verification.org.dashboard.service.ts': 'IGUAL: ventas de SIMs; sin reservas con anticipo',
   'services/dashboard/sales-by-item.dashboard.service.ts': 'IGUAL: ventas por artículo; el cobro sólo reparte la venta por método',
+  'services/dashboard/salesSummaryCobradoPorAdelantado.ts':
+    'IGUAL: sólo cuentas de encargo, que nunca nacen de una reserva, así que no llevan anticipo',
   'services/dashboard/salesSummaryPoblacion.ts': 'IGUAL: decide si la cuenta es venta con lo pagado; el anticipo es pago real de la cuenta',
   'services/dashboard/settlementCalendar.dashboard.service.ts': 'IGUAL: exige comercio y costo de cobro; el anticipo no tiene ninguno',
   'services/dashboard/settlementReport/settlementReport.service.ts': 'IGUAL: descarta lo que no deposita Avoqado (EXTERNAL_RECORDED)',
@@ -251,6 +253,8 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeSettle.ts': 'IGUAL: cierra el cobro con tarjeta de la diferencia del Cambio',
   'services/exchanges/exchangeTerminalRefund.ts': 'IGUAL: sólo devoluciones a tarjeta y abonos a saldo a favor',
   'services/fiscal/abonosDevueltos.ts': 'IGUAL: lo que pagó UNA venta que se factura; la cuenta con anticipo se veta antes',
+  'services/fiscal/archivoDelContador.service.ts':
+    'IGUAL: el veto vive en el armado del ticket de la factura global; aquí esa venta sale en «Por revisar» con su motivo',
   'services/fiscal/cfdiCreditNote.service.ts': 'IGUAL: nota de UN reembolso pide su factura; la cuenta con anticipo nunca se factura',
   'services/fiscal/formaDePagoComprobada.service.ts':
     'NO-SUMA: busca el cobro de una app (Rappi, Uber, DiDi) para elegir la forma de la factura; no suma importes',
@@ -333,6 +337,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo devoluciones con tarjeta; el reverso del anticipo es OTHER',
   'services/tpv/table.tpv.service.ts': 'IGUAL: lo que falta de cada cuenta en el plano; mismos números que «Ver cuenta»',
+  'services/workOrders/cuenta.ts': 'IGUAL: lo que falta de la cuenta de un encargo; ninguna nace de una reserva, así que no lleva anticipo',
 }
 
 function archivosTs(dir: string): string[] {

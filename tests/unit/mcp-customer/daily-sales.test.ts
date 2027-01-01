@@ -36,6 +36,7 @@ jest.mock('@/services/legacy/mergedPayments.service', () => ({ fetchPaymentsForA
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    $queryRawUnsafe: async () => [], // sin encargos
     payment: { findMany: (...a: unknown[]) => mockFindMany(...(a as [])), groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
     // «Pagado en línea» aplicado (hz:fa9494ad:D14, c3 #4): su suma va por SQL con la bandera de venta del panel.
     $queryRaw: jest.fn().mockResolvedValue([]),

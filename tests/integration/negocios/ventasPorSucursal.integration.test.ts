@@ -14,6 +14,7 @@ import { getBasicMetricsData, getVentasDelInicio } from '@/services/dashboard/ge
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { sumarFilas, ultimaVentaPorSucursal, ventasPorSucursal, type FilaDeVentas } from '@/services/negocios/ventasPorSucursal'
 import { finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { cuentaDeEncargo } from '../../__helpers__/encargos'
 
 jest.setTimeout(60000)
 
@@ -175,11 +176,29 @@ async function ventaDeTarjeta(v: Sucursal, pagos: Pago[]) {
   })
 }
 
+/** Las cuentas de un encargo: la del trabajo y, si las hay, sus «Adicional». */
+async function encargo(v: Sucursal, ...cuentas: Parameters<typeof cuentaDeEncargo>[1][]) {
+  seq += 1
+  const { id: customerId } = await prisma.customer.create({ data: { venueId: v.id, firstName: 'Cliente' }, select: { id: true } })
+  const deEsteEncargo = await prisma.workOrder.create({
+    data: {
+      venueId: v.id,
+      customerId,
+      number: seq,
+      customerName: 'Cliente',
+      altaKey: `a-${seq}-${suffix}`,
+      publicToken: `p-${seq}-${suffix}`,
+      ivaTratamiento: 'IVA_16',
+    },
+  })
+  for (const c of cuentas) await cuentaDeEncargo(deEsteEncargo, c)
+}
+
 type Importes = Omit<FilaDeVentas, 'venueId' | 'cubeta'>
 interface Caso {
   nombre: string
   siembra: (v: Sucursal) => Promise<unknown>
-  /** En pesos; lo que falta es 0, `netSales` se calcula y sin `salesCount` cada cobro es de una venta distinta. */
+  /** En pesos; lo que falta es 0, `netSales` se calcula, sin `salesCount` cada cobro es de una venta distinta y sin `salesAmount` vendió lo que cobró. */
   esperado: Partial<Omit<Importes, 'netSales'>>
 }
 
@@ -444,6 +463,44 @@ const CASOS: Caso[] = [
     esperado: { grossSales: 65 },
   },
   {
+    nombre: 'abono de un encargo que todavía se debe: su dinero sí, la venta no',
+    siembra: v => encargo(v, { total: 1000, abonos: [{ importe: 300, propina: 5, cuando: v.a(6) }] }),
+    esperado: { transactions: 1, salesCount: 0, charged: 300, salesAmount: 0 },
+  },
+  {
+    nombre: 'encargo con abono de ayer que se liquida hoy: una venta entera, y sólo el saldo de dinero',
+    siembra: v =>
+      encargo(v, {
+        total: 1000,
+        abonos: [
+          { importe: 300, cuando: v.a(-20) },
+          { importe: 700, cuando: v.a(6) },
+        ],
+        pagadaEn: v.a(6),
+      }),
+    esperado: { grossSales: 1000, transactions: 1, charged: 700, salesAmount: 1000 },
+  },
+  {
+    nombre: 'encargo con dos abonos y el saldo hoy: tres cobros y una venta',
+    siembra: v => encargo(v, { total: 900, abonos: [5, 6, 7].map(n => ({ importe: 300, cuando: v.a(n) })), pagadaEn: v.a(7) }),
+    esperado: { grossSales: 900, transactions: 3, salesCount: 1, charged: 900 },
+  },
+  {
+    nombre: 'encargo al que hoy se le perdona lo que faltaba: es venta sin ningún cobro',
+    siembra: v => encargo(v, { total: 400, abonos: [{ importe: 400, cuando: v.a(-20) }], pagadaEn: v.a(9) }),
+    esperado: { grossSales: 400, salesCount: 1, salesAmount: 400 },
+  },
+  {
+    nombre: 'encargo con «Adicional»: dos ventas',
+    siembra: v =>
+      encargo(
+        v,
+        { total: 1000, abonos: [{ importe: 1000, cuando: v.a(6) }], pagadaEn: v.a(6) },
+        { total: 50, abonos: [{ importe: 50, cuando: v.a(8) }], pagadaEn: v.a(8) },
+      ),
+    esperado: { grossSales: 1050, transactions: 2, charged: 1050 },
+  },
+  {
     nombre: 'orillas del día: 3:59:59 es de ayer, 4:00:00 y 3:59:59.999 son de hoy',
     siembra: async v => {
       const venta = (subtotal: number, at: Date) => cuenta(v, { subtotal, at, pagos: [{ amount: subtotal }] })
@@ -465,9 +522,10 @@ const enCentavos = (i: Partial<Record<keyof Importes, number | null>>) => ({
   transactions: i.transactions ?? 0,
   salesCount: i.salesCount ?? 0,
   charged: cents(i.charged ?? 0)!,
+  salesAmount: cents(i.salesAmount ?? 0)!,
 })
 const conNeta = (e: Caso['esperado']) => {
-  const c = enCentavos({ ...e, salesCount: e.salesCount ?? e.transactions })
+  const c = enCentavos({ ...e, salesCount: e.salesCount ?? e.transactions, salesAmount: e.salesAmount ?? e.charged })
   return { ...c, netSales: c.grossSales - c.discounts - c.refunds }
 }
 
@@ -486,6 +544,7 @@ async function deHoy(v: Sucursal, desde = v.desde, hasta = v.hasta) {
     transactions: inicio.summary.totalTransactions,
     salesCount: inicio.summary.salesCount,
     charged: inicio.summary.totalAmount,
+    salesAmount: inicio.summary.salesAmount,
   })
 }
 
@@ -510,6 +569,8 @@ afterAll(async () => {
   await prisma.orderItem.deleteMany({ where: { order: deEstas } })
   await prisma.giftCard.deleteMany({ where: { id: { in: giftCards } } })
   await prisma.order.deleteMany({ where: deEstas })
+  await prisma.workOrder.deleteMany({ where: deEstas })
+  await prisma.customer.deleteMany({ where: deEstas })
   await prisma.promotion.deleteMany({ where: deEstas })
   await prisma.venueTenderType.deleteMany({ where: deEstas })
   await prisma.venue.deleteMany({ where: { id: { in: venues } } })
@@ -594,6 +655,40 @@ describe.each(ZONAS)('%s · iguales al centavo que el Inicio y el Resumen', zona
     }
   })
 
+  it('la venta de un encargo es de la barra en que quedó pagado, aunque su dinero sea de otra', async () => {
+    const v = await venue(zona)
+    const en = (dia: string) => new Date(inicioDelDiaDeNegocio(dia, zona).getTime() + 6 * HORA)
+    // Un abono de enero y otro de febrero: en febrero se perdona el resto.
+    await encargo(v, {
+      total: 500,
+      abonos: [
+        { importe: 300, cuando: en('2026-01-26') },
+        { importe: 200, cuando: en('2026-02-02') },
+      ],
+      pagadaEn: en('2026-02-06'),
+    })
+    const enero = [inicioDelDiaDeNegocio('2026-01-01', zona), finDelDiaDeNegocio('2026-01-31', zona)] as const
+    const febrero = [inicioDelDiaDeNegocio('2026-02-01', zona), finDelDiaDeNegocio('2026-02-28', zona)] as const
+    const deEnero = { ...enCentavos({ charged: 300, transactions: 1 }) }
+    const deFebrero = { ...enCentavos({ charged: 200, transactions: 1, salesCount: 1, grossSales: 500, netSales: 500, salesAmount: 500 }) }
+    const juntos = enCentavos({ charged: 500, transactions: 2, salesCount: 1, grossSales: 500, netSales: 500, salesAmount: 500 })
+    for (const [[desde, hasta], esperado] of [
+      [enero, deEnero],
+      [febrero, deFebrero],
+      [[enero[0], febrero[1]], juntos],
+    ] as const) {
+      expect(await deHoy(v, desde, hasta)).toEqual(esperado)
+      for (const cubeta of ['hour', 'day', 'month'] as const)
+        expect(enCentavos(sumarFilas(await lee(v, desde, hasta, cubeta)))).toEqual(esperado)
+    }
+    const porDia = await lee(v, enero[0], febrero[1], 'day')
+    expect(Object.fromEntries(porDia.map(f => [f.cubeta, [f.charged, f.salesCount]]))).toEqual({
+      '2026-01-26': [300, 0],
+      '2026-02-02': [200, 0],
+      '2026-02-06': [0, 1],
+    })
+  })
+
   it('una hora con sólo un reembolso da netSales negativa y el total sigue siendo la suma', async () => {
     const v = await venue(zona)
     await cuenta(v, { subtotal: 100, pagos: [{ amount: 100 }, { amount: -30.25, type: 'REFUND', at: v.a(11) }] })
@@ -612,8 +707,8 @@ it('dos sucursales en la misma lectura no se mezclan', async () => {
   expect(filas).toHaveLength(2)
   expect(filas).toEqual(
     expect.arrayContaining([
-      { ...base, venueId: v.id, grossSales: 12, refunds: 0, netSales: 12, charged: 12 },
-      { ...base, venueId: otra[zona].id, grossSales: 777.77, refunds: 7.77, netSales: 770, charged: 777.77 },
+      { ...base, venueId: v.id, grossSales: 12, refunds: 0, netSales: 12, charged: 12, salesAmount: 12 },
+      { ...base, venueId: otra[zona].id, grossSales: 777.77, refunds: 7.77, netSales: 770, charged: 777.77, salesAmount: 777.77 },
     ]),
   )
 })

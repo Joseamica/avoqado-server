@@ -38,7 +38,7 @@ describe('nightly summary — the clamp is never silent', () => {
   it('warns with venue, order and BOTH amounts when an order gets clamped', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockResolvedValueOnce([DAMAGED])
 
-    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'), 'America/Mexico_City')
 
     const calls = warnCalls()
     expect(calls).toHaveLength(1)
@@ -61,7 +61,7 @@ describe('nightly summary — the clamp is never silent', () => {
   it('stays quiet when nothing was clamped', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockResolvedValueOnce([])
 
-    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'), 'America/Mexico_City')
 
     expect(warnCalls()).toHaveLength(0)
   })
@@ -70,7 +70,7 @@ describe('nightly summary — the clamp is never silent', () => {
     const many = Array.from({ length: 21 }, (_, i) => ({ ...DAMAGED, id: `order-${i}` }))
     prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockResolvedValueOnce(many)
 
-    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'), 'America/Mexico_City')
 
     const calls = warnCalls()
     expect(calls).toHaveLength(1) // one summary line, not 21
@@ -80,7 +80,12 @@ describe('nightly summary — the clamp is never silent', () => {
   it('a failure in the diagnostic NEVER breaks the email', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockRejectedValueOnce(new Error('boom'))
 
-    const rows = await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    const rows = await getOrderSourcesBreakdown(
+      'venue-1',
+      new Date('2025-03-11T06:00:00Z'),
+      new Date('2025-03-12T05:59:59Z'),
+      'America/Mexico_City',
+    )
 
     // The breakdown still comes back — the owner's summary is the product.
     expect(rows).toHaveLength(1)
@@ -102,7 +107,12 @@ describe('D46 — «Origen del pedido» resta los reembolsos de cada canal', () 
       ])
       .mockResolvedValueOnce([])
 
-    const rows = await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    const rows = await getOrderSourcesBreakdown(
+      'venue-1',
+      new Date('2025-03-11T06:00:00Z'),
+      new Date('2025-03-12T05:59:59Z'),
+      'America/Mexico_City',
+    )
 
     expect(rows).toEqual([
       { source: 'Punto de venta', orders: 2, netSales: 290, avgOrder: 145 },
@@ -118,7 +128,12 @@ describe('hz:0a8a6dbd:D5 — «Origen del pedido» se lee en llano', () => {
       .mockResolvedValueOnce(Object.values(OrderSource).map(source => ({ source, orders: 1, net_sales: 100 })))
       .mockResolvedValueOnce(NO_REFUNDS)
       .mockResolvedValueOnce([])
-    const filas = await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    const filas = await getOrderSourcesBreakdown(
+      'venue-1',
+      new Date('2025-03-11T06:00:00Z'),
+      new Date('2025-03-12T05:59:59Z'),
+      'America/Mexico_City',
+    )
 
     const nombres = filas.map(f => f.source)
     expect(nombres).toHaveLength(Object.values(OrderSource).length)
@@ -132,7 +147,7 @@ describe('hz:fa9494ad:D14 (Codex c2 #5) — el reverso de «Deshacer llegada» n
   it('🔴 la consulta de reembolsos por canal deja fuera el reverso del anticipo, como la cabecera', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockResolvedValueOnce([])
 
-    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'), 'America/Mexico_City')
 
     const [partes, ...valores] = prismaMock.$queryRaw.mock.calls[1] as unknown as [TemplateStringsArray, ...unknown[]]
     const plantilla = Prisma.sql(partes, ...valores)

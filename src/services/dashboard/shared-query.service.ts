@@ -61,7 +61,15 @@ import * as reservationService from './reservation.dashboard.service'
 import * as teamDashboardService from './team.dashboard.service'
 import { localWallClockRaw, utcTs } from '../../utils/sqlDates'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
+import {
+  abonosDeEncargos,
+  ajusteDeEncargos,
+  encargosDelPeriodo,
+  encargosPorCubeta,
+  sumarEncargos,
+} from './salesSummaryCobradoPorAdelantado'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { NO_ESTA_EN_CURSO, sqlYaEsVenta, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 
 /**
@@ -94,6 +102,8 @@ export interface SalesSummary {
     from: Date
     to: Date
   }
+  /** Abonos de encargos que todavía no eran venta: no van en `totalRevenue`. Sólo si hubo. */
+  workOrderAdvances?: number
 }
 
 /**
@@ -116,6 +126,8 @@ export interface SalesTimeSeries {
   currency: string
   period: RelativeDateRange | 'custom'
   granularity: 'hour' | 'day'
+  /** Abonos de encargos que todavía no eran venta: no van en `totalRevenue`. Sólo si hubo. */
+  workOrderAdvances?: number
 }
 
 /**
@@ -863,20 +875,24 @@ export class SharedQueryService {
     const { from, to, periodName } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Query payments (completed only). D4b: cobros y órdenes por su hora REAL (la del aparato si se hizo sin internet), como el Resumen.
-    const [paymentsAgg, ordersAgg] = await Promise.all([
+    const [paymentsAgg, ordersAgg, encargos] = await Promise.all([
       prisma.payment.aggregate({
         where: dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to),
         _sum: { amount: true },
         _count: true,
       }),
       prisma.order.aggregate({
-        where: dondeHoraRealEntre({ venueId }, from, to),
+        where: dondeHoraRealEntre({ venueId, AND: [YA_ES_VENTA] }, from, to),
         _count: true,
       }),
+      encargosDelPeriodo([venueId], venueTimezone, from, to),
     ])
 
-    const totalRevenue = paymentsAgg._sum.amount?.toNumber() || 0
-    const paymentCount = paymentsAgg._count || 0
+    // De ventas, como su gráfica: un encargo cuenta cuando queda pagado, no por sus abonos.
+    const deEncargos = encargos.get(venueId)!
+    const ajuste = ajusteDeEncargos(deEncargos)
+    const totalRevenue = (paymentsAgg._sum.amount?.toNumber() || 0) + ajuste.importe
+    const paymentCount = (paymentsAgg._count || 0) + ajuste.cobros
     const orderCount = ordersAgg._count || 0
     const averageTicket = orderCount > 0 ? totalRevenue / orderCount : 0
 
@@ -888,6 +904,7 @@ export class SharedQueryService {
       currency: venue.currency,
       period: periodName,
       dateRange: { from, to },
+      ...abonosDeEncargos(deEncargos),
     }
   }
 
@@ -932,14 +949,17 @@ export class SharedQueryService {
 
     // SQL for grouping by date or hour, on the venue wall clock (double AT TIME ZONE: with a
     // single one the stored UTC value was read as local time and 20:00 sales moved a day).
-    const wall = localWallClockRaw(safeTz, sqlHoraReal()) // D4b: la hora real del cobro, como getSalesForPeriod
+    const wall = (alias?: 'o' | 'p') => localWallClockRaw(safeTz, sqlHoraReal(alias)) // D4b: la hora real del cobro, como getSalesForPeriod
     // hz:117e7d39:D6: un rango que empieza en el corte (el «hoy»/«ayer» de ventas, días pedidos con palabras) va por día de NEGOCIO, la
     // misma regla que `diaDeNegocioSqlRaw`: sin barra suelta de la madrugada del día siguiente. Uno de calendario sigue por calendario.
     const empiezaEnElCorte = +inicioDelDiaDeNegocio(diaDeNegocioDe(from, safeTz), safeTz) === +from
-    const dia = empiezaEnElCorte ? diaDeNegocioSqlRaw(safeTz, sqlHoraReal()) : wall
-    const dateGroupSql = granularity === 'hour' ? `TO_CHAR(${wall}, 'HH24:00')` : `TO_CHAR(${dia}, 'YYYY-MM-DD')`
+    const punto = (alias?: 'o' | 'p') =>
+      granularity === 'hour'
+        ? `TO_CHAR(${wall(alias)}, 'HH24:00')`
+        : `TO_CHAR(${empiezaEnElCorte ? diaDeNegocioSqlRaw(safeTz, sqlHoraReal(alias)) : wall(alias)}, 'YYYY-MM-DD')`
+    const dateGroupSql = punto()
 
-    const dataPoints = await prisma.$queryRaw<
+    const cobros = prisma.$queryRaw<
       Array<{
         date: string
         revenue: number
@@ -954,9 +974,22 @@ export class SharedQueryService {
       WHERE "venueId" = ${venueId}
         AND ${sqlRangoHoraRealSql('', from, to)}
         AND "status" = 'COMPLETED'
+        AND NOT EXISTS (SELECT 1 FROM "Order" e WHERE e.id = "Payment"."orderId" AND e."workOrderId" IS NOT NULL)
       GROUP BY ${Prisma.raw(dateGroupSql)}
-      ORDER BY MIN(${Prisma.raw(wall)}) ASC
+      ORDER BY MIN(${Prisma.raw(wall())}) ASC
     `
+    // Los encargos entran por su venta, en el punto en que quedaron pagados, no por sus cobros.
+    const [dataPoints, encargos] = await Promise.all([cobros, encargosPorCubeta([venueId], venueTimezone, from, to, punto)])
+    for (const e of encargos) {
+      const revenue = e.ventas - e.devueltoDeVentas
+      if (!revenue && !e.numero) continue // sólo abonos
+      const suyo = dataPoints.find(p => p.date === e.cubeta)
+      if (suyo) Object.assign(suyo, { revenue: Number(suyo.revenue) + revenue, orderCount: Number(suyo.orderCount) + e.numero })
+      else dataPoints.push({ date: e.cubeta, revenue, orderCount: BigInt(e.numero) })
+    }
+    // El día de ventas empieza a las 4: su madrugada va al final.
+    const lugar = (date: string) => (granularity === 'hour' ? String((parseInt(date) + 24 - HORA_DE_CORTE) % 24).padStart(2, '0') : date)
+    if (encargos.length) dataPoints.sort((a, b) => lugar(a.date).localeCompare(lugar(b.date)))
 
     // Transform to proper types
     const transformedPoints: SalesDataPoint[] = dataPoints.map(point => ({
@@ -976,6 +1009,7 @@ export class SharedQueryService {
       currency: venue.currency,
       period: periodName,
       granularity,
+      ...abonosDeEncargos(sumarEncargos(encargos)),
     }
   }
 
@@ -1128,6 +1162,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND (${Prisma.join(productFilters, ' OR ')})
         AND oi."removedAt" IS NULL
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
       GROUP BY COALESCE(oi."productName", p."name", 'Producto sin nombre')
       ORDER BY "revenue" DESC
       LIMIT 5
@@ -1224,6 +1259,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND (${Prisma.join(productNameFilters, ' OR ')})
         AND oi."removedAt" IS NULL
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         ${weekendFilter}
         ${nightFilter}
       GROUP BY COALESCE(oi."productName", p."name", 'Producto sin nombre')
@@ -1374,6 +1410,7 @@ export class SharedQueryService {
           AND o."venueId" = ${venueId}
           AND ${sqlRangoHoraRealSql('o', from, to)}
           AND ${sqlOrdenSinTarjetas('o.id')}
+          AND ${Prisma.raw(sqlYaEsVenta('o'))}
         LEFT JOIN "Payment" p ON p."orderId" = o."id" AND p."status" = 'COMPLETED'
         WHERE sv."venueId" = ${venueId}
         GROUP BY s."id", s."firstName", s."lastName", sv."role"
@@ -1695,6 +1732,7 @@ export class SharedQueryService {
         venueId,
         status: { in: openStatuses },
         ...NO_ESPERA_LLEGADA, // hz:be9ff982:D1: nadie tiene que atenderla hasta que llegue
+        AND: [NO_ESTA_EN_CURSO],
       },
       select: {
         id: true,
@@ -1844,12 +1882,16 @@ export class SharedQueryService {
     const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Get revenue from payments
-    const paymentsAgg = await prisma.payment.aggregate({
-      where: dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to), // D4b: hora real, como las órdenes de abajo
-      _sum: { amount: true },
-    })
+    const [paymentsAgg, encargos] = await Promise.all([
+      prisma.payment.aggregate({
+        where: dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to), // D4b: hora real, como las órdenes de abajo
+        _sum: { amount: true },
+      }),
+      encargosDelPeriodo([venueId], venueTimezone, from, to),
+    ])
 
-    const totalRevenue = paymentsAgg._sum.amount?.toNumber() || 0
+    // De ventas: un encargo cuenta cuando queda pagado, no por sus abonos.
+    const totalRevenue = (paymentsAgg._sum.amount?.toNumber() || 0) + ajusteDeEncargos(encargos.get(venueId)!).importe
 
     // Costo: receta si hay; si no, costo por pieza del producto (hz:7dc9092c:D22)
     const productProfits = await prisma.$queryRaw<

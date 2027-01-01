@@ -35,6 +35,7 @@ import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
+import { cobroQueLaLiquido } from '../shared/cuentaDeEncargo'
 import { ventasDelTurnoSinTarjetas } from '../shared/ventasDelTurno'
 import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '../shared/paymentShiftClaim'
 import { AutorizacionNoSirveError } from '../mobile/permission-override.mobile.service'
@@ -370,8 +371,9 @@ const SHIFT_PAYMENT_TOTALS_SELECT = {
   fundsFlow: true,
   tenderTypeId: true,
   tenderCountsAsCash: true,
-  // R3: la marca de cuenta de tarjetas de regalo; la leen `aggregateShiftPayments` y `contarOrdenesCobradas`.
-  order: { select: ORDEN_DE_TARJETAS_SELECT },
+  // R3: la marca de cuenta de tarjetas de regalo; la leen `aggregateShiftPayments` y `contarOrdenesCobradas`. Con ella, la de encargo y
+  // el turno en que fue venta.
+  order: { select: { ...ORDEN_DE_TARJETAS_SELECT, workOrderId: true, shiftId: true } },
   // Con qué contar las ÓRDENES cobradas del turno (`contarOrdenesCobradas`).
   orderId: true,
   type: true,
@@ -838,7 +840,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
           orderId: true,
           type: true,
           // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
-          order: { select: ORDEN_DE_TARJETAS_SELECT },
+          order: SHIFT_PAYMENT_TOTALS_SELECT.order,
           processedBy: {
             select: {
               id: true,
@@ -889,7 +891,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
       orderId: true,
       type: true,
       // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
-      order: { select: ORDEN_DE_TARJETAS_SELECT },
+      order: SHIFT_PAYMENT_TOTALS_SELECT.order,
       processedBy: {
         select: {
           id: true,
@@ -913,6 +915,22 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
     }),
   })
 
+  // El encargo liquidado en la ventana es venta de quien cobró el saldo, no de quien cobró un abono. Sin encargos, no se consulta.
+  const deEncargos = [...shifts.flatMap(s => s.payments), ...orphanPayments].filter(p => p.order?.workOrderId)
+  const conEncargo = [...new Set(deEncargos.map(p => p.orderId))]
+  const liquidados = conEncargo.length
+    ? await prisma.order.findMany({
+        take: conEncargo.length,
+        where: enLaVentana({ venueId, id: { in: conEncargo }, paymentStatus: 'PAID' as const }),
+        select: {
+          shiftId: true,
+          createdAt: true,
+          payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
+        },
+      })
+    : []
+  const queLiquidaron = new Set(liquidados.map(cuenta => cobroQueLaLiquido(cuenta)?.id))
+
   // Calculate summary data
   let totalTips = 0
   let totalSales = 0
@@ -923,10 +941,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
   // Create a map to track sales per staff member
   // `cobros` se guarda para contar ÓRDENES al final: una cuenta dividida en 3 pagos es una (hz:3f3a16d1:D3).
-  const staffSalesMap: Map<
-    string,
-    { name: string; totalSales: number; totalTips: number; cobros: Parameters<typeof contarOrdenesCobradas>[0][number][] }
-  > = new Map()
+  const staffSalesMap: Map<string, { name: string; totalSales: number; totalTips: number; cobros: typeof orphanPayments }> = new Map()
 
   // Create maps for payment methods and time-series data
   const paymentMethodMap: Map<string, number> = new Map()
@@ -1123,7 +1138,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         staffId: id,
         name: d.name,
         totalSales: +d.totalSales.toFixed(2),
-        totalOrders: contarOrdenesCobradas(d.cobros),
+        totalOrders: contarOrdenesCobradas(d.cobros, cobro => queLiquidaron.has(cobro.id)),
         totalTips: +d.totalTips.toFixed(2),
       }))
       .sort((a, b) => b.totalSales - a.totalSales),
@@ -2210,19 +2225,29 @@ export type ShiftPaymentPageRow = Prisma.PaymentGetPayload<{ select: typeof SHIF
  * 🔴 Hasta el 18-oct-2026 el cierre guardaba aquí `orderItems.length` — renglones de producto.
  * Los productos viven en `totalProductsSold`, no en este número.
  */
-export function contarOrdenesCobradas(
-  payments: ReadonlyArray<{
+export function contarOrdenesCobradas<
+  Cobro extends {
     orderId: string
     type?: PaymentType | string | null
     /**
      * 🔴 R3 (tarjetas de regalo): la marca `ORDEN_DE_TARJETAS_SELECT`, OBLIGATORIA a propósito — un llamador cuyo `select` no la
      * trae no compila, en vez de contar la venta de tarjetas como orden del turno en silencio. Una cuenta de tarjetas cobrada en el
      * turno no es una orden del negocio (tampoco suma a `totalSales`, ver `aggregateShiftPayments`).
+     *
+     * `workOrderId`, igual de obligatorio: los abonos de un encargo caen en otros turnos, y sin él cada uno contaría una orden.
      */
-    order: { items: ReadonlyArray<unknown> } | null
-  }>,
+    order: { items: ReadonlyArray<unknown>; workOrderId: string | null } | null
+  },
+>(
+  payments: ReadonlyArray<Cobro>,
+  /** Si la cuenta de encargo de este cobro es venta de lo que se cuenta: en un turno, si `order.shiftId` es ese turno. */
+  encargoVendido: (cobro: Cobro) => boolean,
 ): number {
-  return new Set(payments.filter(p => p.type !== 'REFUND' && !p.order?.items?.length).map(p => p.orderId)).size
+  return new Set(
+    payments
+      .filter(p => p.type !== 'REFUND' && !p.order?.items?.length && (!p.order?.workOrderId || encargoVendido(p)))
+      .map(p => p.orderId),
+  ).size
 }
 
 /**
@@ -2331,7 +2356,7 @@ async function closeShiftUsingRequest(
       totalCashTips,
       totalDrawerExtra,
     } = aggregateShiftPayments(shiftPayments)
-    const totalOrders = contarOrdenesCobradas(shiftPayments)
+    const totalOrders = contarOrdenesCobradas(shiftPayments, cobro => cobro.order.shiftId === shiftId)
 
     // 🔴 Sin los renglones de la cuenta de tarjetas de regalo (R3, pendientes 1a, Codex r1 #1): la suma se firma abajo como productos
     // vendidos. Las órdenes ya no salen de aquí (`contarOrdenesCobradas`, que también salta la cuenta de tarjetas).

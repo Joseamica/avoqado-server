@@ -47,7 +47,7 @@ describe('Encargos: forma del borrador', () => {
             photoIds: ['f1'],
             fields: [dato()],
             costs: { markupPercent: 30, lines: [costo()] },
-            lines: [renglon({ satProductKey: '01010101', satUnitKey: null })],
+            lines: [renglon({ satProductKey: '01010101', satUnitKey: 'ACT' })],
           }),
         ],
         promisedOn: '2026-12-31',
@@ -58,6 +58,20 @@ describe('Encargos: forma del borrador', () => {
     const r = crear(body)
     expect(motivo(r)).toBeNull()
     expect(r.data!.body).toEqual(body)
+  })
+
+  it('las dos claves del SAT de un renglón, o ninguna: el mismo aviso que en Ajustes', () => {
+    const con = (cambios: object) => motivo(leido({ pieces: [pieza({ lines: [renglon(cambios)] })] }))
+    const JUNTAS = 'Pon la clave de producto y la clave de unidad del SAT, o deja las dos vacías.'
+    for (const una of [
+      { satProductKey: '01010101' },
+      { satUnitKey: 'ACT' },
+      { satProductKey: '01010101', satUnitKey: null },
+      { satProductKey: '', satUnitKey: 'ACT' },
+    ])
+      expect([una, con(una)]).toEqual([una, JUNTAS])
+    for (const bien of [{}, { satProductKey: null, satUnitKey: null }, { satProductKey: '01010101', satUnitKey: 'ACT' }])
+      expect([bien, con(bien)]).toEqual([bien, null])
   })
 
   it.each([

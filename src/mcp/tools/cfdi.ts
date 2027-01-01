@@ -1,3 +1,4 @@
+import { paginaDelContador, resumirPorForma, type VentaDelMes } from '@/services/fiscal/archivoDelContador.service'
 import { DONDE_TIMBRE_EN_DUDA, textoDeTimbreEnDuda, timbreEnDuda } from '../../services/fiscal/timbreEnDuda'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -22,6 +23,7 @@ import {
   fueraDeTerminalPedida,
   emitirGlobalComplementaria,
   issueGlobalForEmisor,
+  type FormaPorTimbrar,
   listarExcluidasDeLaGlobal,
   vistaPreviaComplementaria,
   vistaPreviaPrincipal,
@@ -32,7 +34,9 @@ import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
+import { auditoriaDeLaForma, desenlacePorForma, motivoDeLaForma, nombreDeLaForma, salioPorForma } from '@/services/fiscal/desenlacePorForma'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
+import { NO_SE_FACTURA, porQueNoSeFactura } from '@/services/shared/cuentaDeEncargo'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 
@@ -128,6 +132,8 @@ export function argsDeConfirmacion(args: Record<string, unknown>, extra: Record<
 /** Sólo para las que atan la huella de la vista previa y no hacen nada si cambió (`emit_refund_credit_note`, `confirm_order_price_contract`). */
 export const INSTRUCCION_DE_CONFIRMACION =
   'Para ejecutar, llama otra vez con los confirmationArgs TAL CUAL (traen confirm:true y la huella de esta vista previa) junto con el confirmationToken. Si algo cambia antes, no se hace nada y se pide otra vista previa. No le muestres al usuario el confirmationToken ni los confirmationArgs: son internos.'
+/** Lo que `month_sales_for_accountant` suma en una llamada (30 páginas); con más, el Excel. */
+const MAX_VENTAS_DEL_CONTADOR = 3000
 const SU_CORREO_NO_SE_VE = 'el correo que se registró al facturar (tu puesto no puede verlo)'
 
 /** OF-1 (T9 N-2): las que no llevan huella (`send_cfdi_email`, `emit_global_invoice`) prometen sólo lo que hace el token del catálogo. */
@@ -409,6 +415,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           rfc: true,
           autofacturaSinComercio: true,
           globalDelNegocio: true,
+          globalPorFormaDePago: true,
           includeOffTerminalSalesInGlobal: true,
           csdStatus: true,
           csdExpiresAt: true,
@@ -448,18 +455,22 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           const unSoloRfc = (rfcsPorLocal.get(e.venueId) ?? 0) === 1
           const entranLasNuevas = comerciosSinAgregarPedidos(e, unSoloRfc)
           const laEmiteAvoqado = entranLasNuevas || fueraDeTerminalPedida(e, unSoloRfc) || conComercioEnLaGlobal.has(e.id)
+          const porForma =
+            laEmiteAvoqado && e.globalPorFormaDePago ? ' Sale una factura por cada forma de pago (crédito, débito, efectivo…).' : ''
+          const texto = !laEmiteAvoqado
+            ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
+            : e.csdStatus !== 'ACTIVE' || (e.csdExpiresAt && e.csdExpiresAt <= ahora)
+              ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: no se emite hasta subirlo.'
+              : entranLasNuevas
+                ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
+                : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.'
           return {
             venue: e.venue?.name,
             rfc: e.rfc,
             laEmiteAvoqado,
             entranLasTerminalesNuevas: entranLasNuevas,
-            texto: !laEmiteAvoqado
-              ? 'Apagada: Avoqado no emite la factura global de este RFC. Es normal si la hace su contador. Se prende en Facturación › Configuración.'
-              : e.csdStatus !== 'ACTIVE' || (e.csdExpiresAt && e.csdExpiresAt <= ahora)
-                ? 'Prendida, pero el sello digital (CSD) del RFC no está activo o ya venció: no se emite hasta subirlo.'
-                : entranLasNuevas
-                  ? 'Prendida: sale sola al cerrar cada periodo, con lo cobrado en las terminales y canales que no has agregado (también los nuevos). Uno agregado en «Comercios» tiene su propio interruptor.'
-                  : 'Prendida sólo para lo que está agregado en «Comercios» con «Incluir en global» o para lo que se cobra fuera de la terminal. Una terminal nueva no entra sola: se incluye editando el RFC.',
+            unaPorFormaDePago: e.globalPorFormaDePago,
+            texto: texto + porForma,
           }
         }),
         // La misma regla que el cargador de la autofactura (`leerDelNegocio` en `loadOrderForCfdiFromDb`): el interruptor del negocio.
@@ -650,6 +661,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           orderNumber: true,
           status: true,
           paymentStatus: true,
+          workOrderId: true,
+          invoicedOutsideAt: true,
           total: true,
           createdAt: true,
           venue: { select: { name: true, timezone: true } },
@@ -697,12 +710,15 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       const resultado = facturaDeLaVenta(venta.cfdis)
       const estado = resultado?.estado ?? 'SIN_FACTURA'
       const factura = resultado?.factura ?? null
+      const noTodavia = porQueNoSeFactura(venta)
       const explicacion = {
         VIGENTE:
           'La venta ya tiene su factura vigente: facturarla otra vez se rechaza. Para corregirla se sustituye o se cancela desde Facturas.',
         EN_CANCELACION:
           'La cancelación de su factura está pedida. Si el SAT ya la aceptó, se puede volver a facturar: al intentarlo, el sistema lo confirma.',
-        SIN_FACTURA: 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
+        SIN_FACTURA: noTodavia
+          ? NO_SE_FACTURA[noTodavia]
+          : 'La venta no tiene factura individual vigente: se puede facturar desde Facturas › Nueva factura o desde Pedidos.',
       }[estado]
       // hz:9509ef76:D2: con qué forma sale la factura de lo que cobró una app (sólo lectura; cambiarla pide el comprobante y va en el panel).
       const app = await formaDeLaApp(venta.venueId, venta.id)
@@ -734,7 +750,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           ? {
               app: app.app,
               formaDePago: app.clave,
-              nombre: { '04': 'Tarjeta de crédito', '28': 'Tarjeta de débito', '31': 'Intermediario de pagos' }[app.clave] ?? app.clave,
+              nombre: nombreDeLaForma(app.clave),
               ...(factura?.formaPago && factura.formaPago !== app.clave
                 ? {
                     aviso: `La factura vigente salió con ${factura.formaPago}. Para que diga ${app.clave} hay que sustituirla en Facturas.`,
@@ -811,6 +827,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           orderNumber: f.orderNumber,
           saleDate: fecha(f.saleDate),
           type: f.type === 'EGRESO' ? 'nota_de_credito' : f.isGlobal ? 'global' : 'factura',
+          ...(f.globalDeLaForma ? { formaDePago: nombreDeLaForma(f.globalDeLaForma) } : {}),
           status: f.status,
           cancelacion: f.estadoCancelacion,
           folio: [f.serie, f.folio].filter(Boolean).join('-') || null,
@@ -1041,7 +1058,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   // ─── Emitir la factura GLOBAL a mano: la principal de un periodo reciente, o la complementaria de una principal (C1, Tarea 11) ─────────
   server.tool(
     'emit_global_invoice',
-    'Emite una factura global (CFDI a público en general). PRINCIPAL: la de un periodo cerrado RECIENTE (desde = su inicio). COMPLEMENTARIA: la de las ventas que ninguna global vigente de su periodo documenta, por el id de su global principal. Pide confirmación en dos pasos.',
+    'Emite una factura global (CFDI a público en general). PRINCIPAL: la de un periodo cerrado RECIENTE (desde = su inicio). COMPLEMENTARIA: la de las ventas que ninguna global vigente de su periodo documenta, por el id de su global principal. Si el negocio eligió «Una por forma de pago» (o ese periodo ya salió así), se timbra una factura por cada forma: crédito, débito, efectivo… Pide confirmación en dos pasos.',
     {
       venueId: z.string().describe('El local (debe estar en tu alcance)'),
       emisorId: z.string().optional().describe('El RFC emisor; sin él, el único del local'),
@@ -1100,7 +1117,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         /** COMPLEMENTARIA: cuál toca (null = ya no caben más) y de cuál global. */
         llave?: string | null
         principal?: string | null
+        /** hz:eebc2dd4:D2: el periodo sale por forma de pago: las facturas que se timbrarían. */
+        facturas?: FormaPorTimbrar[]
       }
+      /** De cuál forma es la complementaria (las demás de `facturas` todavía no tienen factura). */
+      let formaDeLaPrincipal: string | null = null
       try {
         if (tipo === 'COMPLEMENTARIA') {
           const v = await vistaPreviaComplementaria({ venueId, emisorId: emisor.id, principalId: principalCfdiId!, now, revisar })
@@ -1113,10 +1134,23 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             llave: v.siguienteLlave,
             principal: v.folioPrincipal,
           }
+          if (v.forma) {
+            formaDeLaPrincipal = v.forma
+            const suya: FormaPorTimbrar[] =
+              v.hoy && (v.hoy.ventas || v.hoy.intento) ? [{ ...v.hoy, forma: v.forma, estado: v.estadoPrincipal, cfdiId: null }] : []
+            vista.facturas = [...suya, ...(v.formasSinFactura ?? [])]
+          }
         } else {
           const v = await vistaPreviaPrincipal({ venueId, emisorId: emisor.id, desde: desde!, now, revisar })
           // Ronda 1 de la T11 (I3): el periodo ya tiene su principal (timbrada o cancelada): emitirla otra vez no timbra nada (o se queda
           // «procesando»); lo que falta va en una COMPLEMENTARIA. Ni vista previa ni emisión.
+          if (v.porForma && (v.estado === 'TIMBRADA' || v.estado === 'CANCELADA'))
+            return text({
+              ok: false,
+              error:
+                'Ese periodo ya tiene su factura global de cada forma de pago; para las ventas que no entraron usa tipo COMPLEMENTARIA con el principalCfdiId de su forma de pago.',
+              principales: v.porForma.map(f => ({ formaDePago: nombreDeLaForma(f.forma), principalCfdiId: f.cfdiId })),
+            })
           if (v.estado === 'TIMBRADA' || v.estado === 'CANCELADA')
             return text({
               ok: false,
@@ -1124,13 +1158,21 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
                 'Ese periodo ya tiene su factura global principal; para las ventas que no entraron usa tipo COMPLEMENTARIA con principalCfdiId.',
               principalCfdiId: v.cfdiId,
             })
-          vista = { periodo: v.periodo, estado: v.estado, ventas: v.ventas, motivo: v.motivo, hoy: v.hoy }
+          vista = {
+            periodo: v.periodo,
+            estado: v.estado,
+            ventas: v.ventas,
+            motivo: v.motivo,
+            hoy: v.hoy,
+            facturas: v.porForma?.filter(f => f.estado === 'SIN_TIMBRAR' || f.estado === 'SIN_GLOBAL'),
+          }
         }
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
       if (vista.motivo) return text({ ok: false, error: vista.motivo })
-      if (vista.llave === null)
+      const { facturas } = vista
+      if (vista.llave === null && !facturas?.length)
         return text({ ok: false, error: 'Este periodo ya tiene 20 facturas globales complementarias; pide ayuda a soporte.' })
       if (emisor.csdStatus !== 'ACTIVE')
         return text({
@@ -1138,12 +1180,23 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           error: `Tu RFC ${emisor.rfc} no tiene activo su certificado de sello digital: sin él no se puede timbrar.`,
         })
       const { hoy } = vista
-      const otra = cayoEnOtro([emisor.id, emisor.rfc, vista.periodo, vista.estado, vista.llave ?? null, hoy?.intento ?? null])
+      const otra = cayoEnOtro([
+        emisor.id,
+        emisor.rfc,
+        vista.periodo,
+        vista.estado,
+        vista.llave ?? null,
+        hoy?.intento ?? null,
+        ...(facturas ? [facturas.map(f => [f.forma, f.estado, f.intento])] : []),
+      ])
       if (otra) return otra
       if (!confirm) {
-        if (hoy?.motivo) return text({ ok: false, error: hoy.motivo })
-        const ninguna = vista.ventas.completo && vista.ventas.n === 0
-        if (ninguna && !hoy?.intento) return text({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+        const salen = facturas?.filter(f => !f.motivo)
+        const noSalen = facturas?.filter(f => f.motivo).map(f => `${nombreDeLaForma(f.forma)}: ${f.motivo}`) ?? []
+        if (noSalen.length && !salen?.length) return text({ ok: false, error: noSalen.join(' ') })
+        if (!facturas && hoy?.motivo) return text({ ok: false, error: hoy.motivo })
+        const ninguna = facturas ? !facturas.length : vista.ventas.completo && vista.ventas.n === 0
+        if (ninguna && (facturas || !hoy?.intento)) return text({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
         const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: hoy?.zona ?? DEFAULT_TIMEZONE })
         const [primero, ultimo] = [new Date(vista.periodo.desde), new Date(Date.parse(vista.periodo.hasta) - 1)].map(d => dia.format(d))
         const lasFechas = primero === ultimo ? `del ${primero}` : `del ${primero} al ${ultimo}`
@@ -1163,6 +1216,50 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             ? ' Ojo: ese periodo cerró antes de que prendieras tu factura global, cambiaras qué ventas entran o renovaras tu sello. Si tu contador ya facturó esas ventas, no la timbres.'
             : ''
         }`
+        if (salen) {
+          const importes = (f: { ventas: number; totalCents: number; taxCents: number }) =>
+            `${ventasDichas(f.ventas)} por ${formatoPesos(f.totalCents / 100)}, con ${formatoPesos(f.taxCents / 100)} de IVA`
+          const cada = salen.map(f => {
+            const deLaPrincipal =
+              f.forma === formaDeLaPrincipal ? ` (complementaria de la ${vista.principal ?? 'principal'}${cancelada})` : ''
+            const antes =
+              f.intento === 'ENVIADA'
+                ? ' (ya se había mandado y no se supo si quedó timbrada: se pregunta, y si todavía no se sabe no se manda otra)'
+                : f.intento === 'POR_PREGUNTAR'
+                  ? ' (es otro intento: primero se pregunta por el anterior, y si sí quedó se termina ése)'
+                  : ''
+            return `${nombreDeLaForma(f.forma)}${deLaPrincipal}, ${importes(f)}${antes}`
+          })
+          const total = salen.reduce(
+            (t, f) => ({ ventas: t.ventas + f.ventas, totalCents: t.totalCents + f.totalCents, taxCents: t.taxCents + f.taxCents }),
+            { ventas: 0, totalCents: 0, taxCents: 0 },
+          )
+          return text({
+            ok: true,
+            requiresConfirmation: true,
+            tipo,
+            periodo: vista.periodo,
+            estado: vista.estado,
+            ventas: { n: total.ventas, completo: true },
+            totalMxn: total.totalCents / 100,
+            ivaMxn: total.taxCents / 100,
+            porForma: salen.map(f => ({
+              formaDePago: nombreDeLaForma(f.forma),
+              ventas: f.ventas,
+              totalMxn: f.totalCents / 100,
+              ivaMxn: f.taxCents / 100,
+            })),
+            confirmationArgs: argsDeConfirmacion(args),
+            message: [
+              salen.length === 1
+                ? `Se timbra ante el SAT 1 factura global de una forma de pago (ventas ${lasFechas}) ${deQuien}: ${cada[0]}.`
+                : `Se timbran ante el SAT ${salen.length} facturas globales, una por forma de pago (ventas ${lasFechas}), ${deQuien}: ${cada.join('; ')}. En total, ${importes(total)}.`,
+              ...(noSalen.length ? [`Hoy no se podría timbrar ${noSalen.join(' ')}`] : []),
+              'Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
+              irreversible,
+            ].join(' '),
+          })
+        }
         const seToman = ninguna
           ? 'Hoy no hay ventas por facturar en ese periodo.'
           : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.`
@@ -1211,6 +1308,49 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: (err as Error).message })
       }
       const excluidas = r.excluidas ?? {}
+      // hz:eebc2dd4:D2: una factura por forma de pago: cuáles salieron y cuáles no. Una auditoría por cada una nueva.
+      if (salioPorForma(r)) {
+        const { salieron, reasons } = desenlacePorForma(r)
+        for (const f of salieron) await auditMcpWrite(scope, { ...auditoriaDeLaForma(r, f, emisor.id), venueId })
+        const dichas = salieron.map(f => {
+          const folio = `${f.cfdi.serie ?? ''}${f.cfdi.folio ?? ''}`
+          return `${nombreDeLaForma(f.forma)}${folio ? ` ${folio}` : ''}${f.candidateCount ? ` con ${ventasDichas(f.candidateCount)}` : ''} por ${formatoPesos((f.cfdi.totalCents ?? 0) / 100)}, con ${formatoPesos((f.cfdi.taxCents ?? 0) / 100)} de IVA`
+        })
+        const fuera = Object.values(excluidas).reduce((t, n) => t + n, 0)
+        const ok = salieron.length > 0 || !reasons.length
+        const enDuda = r.porForma.some(f => timbreEnDuda(f.cfdi))
+        return text({
+          ok,
+          status: salieron.length ? 'STAMPED' : r.status,
+          ...(ok && !salieron.length ? { yaTimbrada: true } : {}),
+          ...(enDuda ? { enDuda: true } : {}),
+          porForma: r.porForma.map(f => ({
+            formaDePago: nombreDeLaForma(f.forma),
+            timbrada: f.status === 'STAMPED',
+            ...(f.yaTimbrada ? { yaTimbrada: true } : {}),
+            ...(f.status === 'STAMPED'
+              ? {
+                  folio: `${f.cfdi.serie ?? ''}${f.cfdi.folio ?? ''}` || null,
+                  uuid: f.cfdi.uuid,
+                  totalMxn: (f.cfdi.totalCents ?? 0) / 100,
+                  ivaMxn: (f.cfdi.taxCents ?? 0) / 100,
+                }
+              : { motivo: motivoDeLaForma(f) }),
+          })),
+          ...(ok ? {} : { motivo: reasons.join(' ') }),
+          message: [
+            dichas.length
+              ? `${dichas.length === 1 ? 'Se timbró 1 factura global' : `Se timbraron ${dichas.length} facturas globales`}: ${dichas.join('; ')}.`
+              : ok
+                ? 'Las facturas globales de este periodo ya estaban timbradas; no se emitió otra.'
+                : 'No se timbró ninguna factura global.',
+            ...(reasons.length ? [`${dichas.length ? 'Faltó' : 'Motivo:'} ${reasons.join(' ')}`] : []),
+            ...(fuera ? [`${fuera === 1 ? 'Quedó' : 'Quedaron'} fuera ${ventasDichas(fuera)}; te puedo decir cuáles y por qué.`] : []),
+          ].join(' '),
+          excluidas,
+          ...(r.complementariaDe ? { complementariaDe: r.complementariaDe } : {}),
+        })
+      }
       // Ronda 1 (m4): ya estaba timbrada (otra solicitud llegó antes): no se audita ni se reporta como emisión nueva.
       if (r.status === 'STAMPED' && r.yaTimbrada)
         return text({
@@ -1340,6 +1480,106 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           // Ola final de C1: true ⇒ la factura global de Avoqado está APAGADA para este RFC (ningún comercio suyo en la global y el
           // interruptor de las ventas fuera de la terminal apagado): lo que no entró es por eso, no un error.
           globalApagada: r.globalApagada,
+        })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  // ─── Las ventas del mes para el contador que hace la global por fuera (hz:eebc2dd4:D1) ───────
+  server.tool(
+    'month_sales_for_accountant',
+    'What an outside accountant needs to issue the monthly global invoice themselves (público en general) for ONE RFC: by SAT payment form (01 cash, 04 credit card, 28 debit card, 03 transfer…), how much was collected, how much is already invoiced, how much is LEFT TO INVOICE split by VAT rate (16 %, 8 %, 0 %, exempt) and how much needs a person to check it, with the reason for up to 20 of those sales. Collected = invoiced + left + to check, without tips. Same rules as the Avoqado global invoice (a sale belongs to the month of its last payment; a split payment counts whole in the form with the most money), but it ignores the «Incluir en global» switches, because here the accountant issues it. Fully refunded sales (`devueltas`) and gift cards sold (`tarjetasDeRegalo`, invoiced when used) are apart and not in those totals; `cobradoPorAdelantadoMxn` = class packs and booking deposits paid online, not sales yet, for the whole venue. When the Avoqado global invoice is ON for this RFC, the sales it will stamp come as to-check: the accountant must not invoice them too. `mesEnCurso: true` = the month has not ended, so later sales are missing. «Already invoiced» is what was COLLECTED on those sales: after a refund the invoice may be for less. Anything left to invoice can still be invoiced to a customer later: run it again the day the accountant issues the global. A month with more than 3,000 sales is not summed here (`demasiadasVentas`): send them to the Excel. The Excel with every sale, its ticket and the products is in Facturación › Configuración › Factura global › «Descargar para mi contador». Read-only: it stamps nothing.',
+    {
+      venueId: z.string().describe('The venue (must be in your scope)'),
+      emisorId: z.string().optional().describe('The issuing RFC; omit it when the venue has only one'),
+      month: z
+        .string()
+        .regex(/^20[2-9]\d-(0[1-9]|1[0-2])$/)
+        .describe('YYYY-MM'),
+    },
+    async ({ venueId, emisorId, month }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('cfdi:view', venueId)
+      const entitled = await venuesWithFeatureAccess([venueId], 'CFDI')
+      if (!entitled.has(venueId))
+        return text({ ok: false, planRequired: true, feature: 'CFDI', error: 'CFDI (facturación) no está activo en este local.' })
+      const emisores = await prisma.fiscalEmisor.findMany({
+        where: { venueId, ...(emisorId ? { id: emisorId } : {}) },
+        select: { id: true, rfc: true, legalName: true },
+        orderBy: { id: 'asc' },
+        take: 20,
+      })
+      if (!emisores.length)
+        return text({ ok: false, error: emisorId ? 'No encontré ese RFC emisor en este local.' : 'Este local no tiene RFC emisor.' })
+      if (emisores.length > 1)
+        return text({
+          ok: false,
+          needsInput: true,
+          field: 'emisorId',
+          question: '¿De cuál RFC?',
+          opciones: emisores.map(e => ({ emisorId: e.id, rfc: e.rfc, nombre: e.legalName })),
+        })
+      try {
+        const now = new Date()
+        const ventas: VentaDelMes[] = []
+        const primera = await paginaDelContador({ venueId, emisorId: emisores[0].id, mes: month, now })
+        if ((primera.total ?? 0) > MAX_VENTAS_DEL_CONTADOR)
+          return text({
+            ok: false,
+            demasiadasVentas: primera.total,
+            error:
+              'Ese mes tiene demasiadas ventas para sumarlas aquí. Baja el Excel en Facturación › Configuración › Factura global › «Descargar para mi contador».',
+          })
+        let pagina = primera
+        ventas.push(...pagina.ventas)
+        while (pagina.siguiente) {
+          pagina = await paginaDelContador({
+            venueId,
+            emisorId: emisores[0].id,
+            mes: month,
+            now,
+            corte: pagina.corte,
+            cursor: pagina.siguiente,
+          })
+          ventas.push(...pagina.ventas)
+        }
+        const { resumen, devueltas, tarjetasDeRegalo } = resumirPorForma(ventas)
+        const porRevisar = ventas.filter(v => v.estado === 'REVISAR')
+        return text({
+          ok: true,
+          mes: month,
+          rfc: pagina.rfc,
+          variosRfc: pagina.variosRfc,
+          mesEnCurso: now < new Date(pagina.hasta),
+          porFormaDePago: resumen.map(r => ({
+            formaSat: r.forma,
+            ventas: r.ventas,
+            ventasSinFactura: r.faltan,
+            cobradoMxn: r.cobradoCents / 100,
+            facturadoMxn: r.facturadoCents / 100,
+            faltaFacturarMxn: r.faltaCents / 100,
+            porRevisarMxn: r.revisarCents / 100,
+            iva: Object.fromEntries(
+              Object.entries(r.iva).map(([t, i]) => [
+                t,
+                { baseMxn: i.baseCents / 100, ivaMxn: i.ivaCents / 100, totalMxn: i.totalCents / 100 },
+              ]),
+            ),
+          })),
+          devueltas: { ventas: devueltas.ventas, mxn: devueltas.cents / 100 },
+          tarjetasDeRegalo: { ventas: tarjetasDeRegalo.ventas, mxn: tarjetasDeRegalo.cents / 100 },
+          cobradoPorAdelantadoMxn: {
+            paquetes: (primera.porAdelantado?.paquetesCents ?? 0) / 100,
+            depositos: (primera.porAdelantado?.depositosCents ?? 0) / 100,
+          },
+          porRevisar: {
+            total: porRevisar.length,
+            primeras: porRevisar
+              .slice(0, 20)
+              .map(v => ({ orderNumber: v.folio, ticket: v.folio.slice(-6), cobradoMxn: v.cobradoCents / 100, motivo: v.motivo })),
+          },
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })

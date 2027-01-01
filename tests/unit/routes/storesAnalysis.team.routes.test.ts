@@ -96,8 +96,10 @@ describe('Stores-Analysis GET /team', () => {
 
   // 🔴 (Codex gpt-6-astra, 24-sep) El listado de TODA la organización (correos y teléfonos) se
   // decidía con el rol del TOKEN: dueña de A con token de A + mesera en B ⇒ veía el personal de B.
+  // Hoy sin ser gerente en ninguna tienda ni siquiera entra (storesAnalysis.lecturas); aquí es mesera en ésta y gerente en otra.
   it('🔴 token que dice OWNER pero en ESTE negocio es mesera (y no es dueña de la org): NO ve toda la organización', async () => {
-    prismaMock.staffOrganization.findFirst.mockResolvedValueOnce(null)
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'gerente-en-otra' } as any)
+    prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
     const res = await request(app)
       .get(`/dashboard/venues/${VENUE_ID}/stores-analysis/team?scope=org`)
       .set(...authHeader(ownerContext))

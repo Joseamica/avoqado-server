@@ -683,9 +683,9 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
   })
 
   it('🔴 una cuenta normal de la caja no hace ninguna consulta más: sólo la de siempre', async () => {
-    const pedido = jest.fn((q: Prisma.OnlineOrderFindFirstArgs) => prisma.onlineOrder.findFirst(q))
+    const pedido = jest.fn((q: Prisma.OrderFindUniqueArgs) => prisma.order.findUnique(q))
     // Cualquier otra tabla que lea la guarda truena aquí.
-    const espia = { onlineOrder: { findFirst: pedido } } as unknown as Parameters<typeof assertCardOrderMoneyFrozenInTx>[0]
+    const espia = { order: { findUnique: pedido } } as unknown as Parameters<typeof assertCardOrderMoneyFrozenInTx>[0]
     await assertCardOrderMoneyFrozenInTx(espia, { venueId: m.venueId, orderId: await deLaCaja() })
     expect(pedido).toHaveBeenCalledTimes(1)
   })

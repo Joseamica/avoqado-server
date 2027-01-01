@@ -1352,68 +1352,83 @@ export async function applyDiscountToOrder(
   const { result, audits } = await withDeadlockRetry(
     async tx => {
       const audits: LogActionParams[] = []
-      const result = await (async () => {
-        const suya = await lockDiscountOrder(tx, orderId, venueId)
-        const order = suya
-          ? await tx.order.findUnique({ where: { id: orderId, venueId: suya.tenant }, include: ORDER_EVALUATION_INCLUDE })
-          : null
-        if (!order) return orderNotFound(venueId)
-        if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
-        await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
-        await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
-
-        const picked = typeof discount === 'string'
-        const discountId = picked ? discount : discount.discountId
-        if (picked) {
-          const catalog = await tx.discount.findFirst({
-            where: { id: discountId, venueId: order.venueId, active: true },
-            select: { id: true },
-          })
-          if (!catalog) throw new NotFoundError('Este descuento ya no está disponible')
-          // D4: con cupón activo, sólo si es el asignado que esta clienta puede usar hoy (la misma regla que su lista).
-          if ((await conCuponActivo(tx, [discountId])).size > 0) {
-            const suyos = order.customerId ? await getCustomerDiscounts(order.venueId, order.customerId, Number(order.subtotal), tx) : []
-            if (!suyos.some(d => d.id === discountId)) {
-              return { success: false, amount: 0, newOrderTotal: Number(order.total), error: DESCUENTO_SOLO_CON_CODIGO }
-            }
-          }
-        } else if (order.orderDiscounts.some(od => od.discountId === discountId && !esFilaDeValeV7(od.reparto))) {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento ya está en la cuenta' }
-        }
-
-        // `forceDiscountId`: a hand-picked rule is not automatic; every other eligibility and stacking rule still runs.
-        const fresh = (await evaluateOrderDiscounts(order, discountId, tx)).find(d => d.discountId === discountId)
-        if (!fresh) {
-          if (picked) throw new BadRequestError('Este descuento no aplica a esta cuenta')
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento no aplica a esta cuenta' }
-        }
-
-        // hz:a5bfc2b4:D1: la del catálogo que regala es una cortesía: la guarda del candado, ahora sin `soloRebaja`.
-        if (fresh.type === 'COMP' && suya?.enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId: order.venueId, orderId })
-        // D1 (hz:f34960c5:D1): el tipo se lee aquí, bajo el candado; regalar la cuenta pide el permiso de cortesía, como D14 y `/comp`.
-        if (fresh.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
-        // D2 (hz:f34960c5:D2): «requiere aprobación» sólo lo cumple una cortesía, aprobada con `orders:comp`. Para otro tipo no hay
-        // todavía permiso que apruebe: se rechaza aunque llegue un autorizador (antes valía cualquier id que mandara la app).
-        if (fresh.requiresApproval && fresh.type !== 'COMP') {
-          return {
-            success: false,
-            amount: 0,
-            newOrderTotal: Number(order.total),
-            error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
-          }
-        }
-        // Aquí una COMP ya trae `orders:comp` verificado: ésa ES la aprobación, aunque no quede autorizador registrado (dueño de la
-        // organización sin membresía en la sucursal, como la cortesía manual).
-        const aprobada = fresh.type === 'COMP' && fresh.requiresApproval ? { ...fresh, requiresApproval: false } : fresh
-        return applyEvaluatedDiscount(tx, order, aprobada, audits, appliedById, authorizedById)
-      })()
+      const result = await applyDiscountToOrderInTx(tx, audits, orderId, discount, appliedById, authorizedById, venueId, puedeRegalar)
       return { result, audits }
     },
     { etiqueta: 'applyDiscountToOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  anotarDescuentosAplicados(audits)
+  return result
+}
+
+/** El log y la bitácora de lo que quedó: SÓLO después del commit. */
+export function anotarDescuentosAplicados(audits: LogActionParams[]): void {
   anunciarDescuentosAplicados(audits)
   for (const audit of audits) void logAction(audit)
-  return result
+}
+
+/** Lo mismo que `applyDiscountToOrder`, dentro de la transacción de quien llama, que emite `audits` después de su commit. */
+export async function applyDiscountToOrderInTx(
+  tx: TxConReintento,
+  audits: LogActionParams[],
+  orderId: string,
+  discount: DiscountCalculationResult | string,
+  appliedById?: string,
+  authorizedById?: string,
+  venueId?: string,
+  puedeRegalar = false,
+): Promise<ApplyDiscountResult> {
+  const suya = await lockDiscountOrder(tx, orderId, venueId)
+  const order = suya ? await tx.order.findUnique({ where: { id: orderId, venueId: suya.tenant }, include: ORDER_EVALUATION_INCLUDE }) : null
+  if (!order) return orderNotFound(venueId)
+  if (order.paymentStatus === 'PAID') throw new BadRequestError(CUENTA_PAGADA_SIN_DESCUENTOS)
+  await rechazarSiTieneAbonoEnTx(tx, order.venueId, order) // D1
+  await rechazarSiHayCobroEnLaTerminal(tx, { venueId: order.venueId, orderId }) // D1 · Codex r3 #3
+
+  const picked = typeof discount === 'string'
+  const discountId = picked ? discount : discount.discountId
+  if (picked) {
+    const catalog = await tx.discount.findFirst({
+      where: { id: discountId, venueId: order.venueId, active: true },
+      select: { id: true },
+    })
+    if (!catalog) throw new NotFoundError('Este descuento ya no está disponible')
+    // D4: con cupón activo, sólo si es el asignado que esta clienta puede usar hoy (la misma regla que su lista).
+    if ((await conCuponActivo(tx, [discountId])).size > 0) {
+      const suyos = order.customerId ? await getCustomerDiscounts(order.venueId, order.customerId, Number(order.subtotal), tx) : []
+      if (!suyos.some(d => d.id === discountId)) {
+        return { success: false, amount: 0, newOrderTotal: Number(order.total), error: DESCUENTO_SOLO_CON_CODIGO }
+      }
+    }
+  } else if (order.orderDiscounts.some(od => od.discountId === discountId && !esFilaDeValeV7(od.reparto))) {
+    return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento ya está en la cuenta' }
+  }
+
+  // `forceDiscountId`: a hand-picked rule is not automatic; every other eligibility and stacking rule still runs.
+  const fresh = (await evaluateOrderDiscounts(order, discountId, tx)).find(d => d.discountId === discountId)
+  if (!fresh) {
+    if (picked) throw new BadRequestError('Este descuento no aplica a esta cuenta')
+    return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento no aplica a esta cuenta' }
+  }
+
+  // hz:a5bfc2b4:D1: la del catálogo que regala es una cortesía: la guarda del candado, ahora sin `soloRebaja`.
+  if (fresh.type === 'COMP' && suya?.enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId: order.venueId, orderId })
+  // D1 (hz:f34960c5:D1): el tipo se lee aquí, bajo el candado; regalar la cuenta pide el permiso de cortesía, como D14 y `/comp`.
+  if (fresh.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+  // D2 (hz:f34960c5:D2): «requiere aprobación» sólo lo cumple una cortesía, aprobada con `orders:comp`. Para otro tipo no hay
+  // todavía permiso que apruebe: se rechaza aunque llegue un autorizador (antes valía cualquier id que mandara la app).
+  if (fresh.requiresApproval && fresh.type !== 'COMP') {
+    return {
+      success: false,
+      amount: 0,
+      newOrderTotal: Number(order.total),
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
+    }
+  }
+  // Aquí una COMP ya trae `orders:comp` verificado: ésa ES la aprobación, aunque no quede autorizador registrado (dueño de la
+  // organización sin membresía en la sucursal, como la cortesía manual).
+  const aprobada = fresh.type === 'COMP' && fresh.requiresApproval ? { ...fresh, requiresApproval: false } : fresh
+  return applyEvaluatedDiscount(tx, order, aprobada, audits, appliedById, authorizedById)
 }
 
 /**

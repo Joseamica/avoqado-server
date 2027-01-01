@@ -3,8 +3,8 @@
  * `Order`, una vez); restarle completa la devolución del cobro que sobró la dejaba en $0 con $100 en la caja.
  *
  * La regla, la misma del inventario (`devolucionCubreLaVenta`, hz:15ec4b14:D9): lo primero que regresa es el dinero que sobró, y sólo lo que pasa
- * de ahí baja las ventas. Neto de la cuenta = min(lo que vale, cobrado − devuelto). Vive una vez porque la usan cinco lecturas que deben cuadrar:
- * la cabecera del Resumen, «Por periodo», los canales, «Todos mis negocios» y «Origen del pedido» del correo.
+ * de ahí baja las ventas. Neto de la cuenta = min(lo que vale, cobrado − devuelto). Vive una vez porque la usan seis lecturas que deben cuadrar:
+ * la cabecera del Resumen, «Por periodo», los canales, «Todos mis negocios», «Origen del pedido» del correo y lo vendido de encargos.
  * Sólo en la vista de ventas: con filtro de forma de pago o de comercio la vista es de movimientos, y ese dinero sí salió.
  *
  * Aparte de `salesSummaryPoblacion.ts` sólo porque no decide quién cuenta, sino cuánto de una devolución cuenta.

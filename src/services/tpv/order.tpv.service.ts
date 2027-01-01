@@ -5,6 +5,9 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { decirCuantosSonEnTx } from '@/services/reservation/cuantosSon'
+import { errorSinProductosPorRegalar } from '../mobile/comp-item.mobile.service'
+import { referenciasDeLoRetirado } from '../mobile/descuentoConRecibo.mobile.service'
+import { executeHttpOperation, type HttpOperation, type OperationReply } from '../mobile/http-operation.mobile.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import { noRebajarDosVecesEnTx, renglonDelEspejo } from '../mobile/separarCuenta/espejoDeUnRenglon'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
@@ -24,7 +27,7 @@ import {
 import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
-import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { AreaTicketInventoryReservationStatus, Order, OrderDiscount, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import {
   NotFoundError,
@@ -85,6 +88,7 @@ import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
+import { exigirQueNoSeaDeEncargo, NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -237,7 +241,12 @@ export async function getOrders(
     // Cambio de producto: la cuenta apartada de un cambio se cobra sólo por la diferencia, desde el cambio (exchangeMarks.ts).
     // Pedidos en línea fase 2 (Codex r2 #1): un pedido pagado con tarjeta en línea no se le ofrece a la terminal para cobrarlo
     // (sí los de pagar al recoger y las cuentas sin pedido en línea).
-    AND: [WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO, { onlineOrder: { isNot: { paymentMode: 'CARD_ONLINE' } } }, NO_ES_FOLIO_POR_PAGAR],
+    AND: [
+      WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO,
+      { onlineOrder: { isNot: { paymentMode: 'CARD_ONLINE' } } },
+      NO_ES_FOLIO_POR_PAGAR,
+      NO_ESTA_EN_CURSO,
+    ],
   }
 
   // 🥝 KIOSK filtering: Exclude abandoned KIOSK orders from regular TPV order list
@@ -3417,6 +3426,7 @@ export async function updateGuestInfo(
       if (!order) {
         throw new NotFoundError('Order not found')
       }
+      exigirQueNoSeaDeEncargo(order.workOrderId)
       // «Cobrada»: la regla compartida (R11-2: también con los cobros capturados que ya la cubren), sólo cuando decide algo.
       const fijaCliente = guestInfo.customerId !== undefined
       if (fijaCliente)
@@ -3821,272 +3831,82 @@ export function anulacionExigeOrdenSinCobroVivo(_input: { isVoidingAllItems: boo
  * @returns Updated order with comped items
  */
 export async function compItems(venueId: string, orderId: string, input: CompItemsInput): Promise<Order & { tableName: string | null }> {
-  logger.info(`🚫 [ORDER SERVICE] Comping items for order ${orderId} | reason: ${input.reason}`)
-  const autor = input.performedBy ?? input.staffId
-  const membresiaDeLaSesion = input.performedBy ? ((await membresiaDeQuienLlama(venueId, input.performedBy)) ?? null) : undefined
+  const membresiaDeLaSesion = await membresiaDeQuienRegala(venueId, input)
 
-  const { updatedOrder, compAmount, itemCount, newTotal, recorte } = await withDeadlockRetry(
-    async tx => {
-      // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
-      await declararVersionPropia(tx, orderId)
-      if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
-        throw new NotFoundError('Order not found')
-      }
-      // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-      await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
-      // Fetch order
-      const order = await tx.order.findUnique({
-        where: { id: orderId, venueId },
-        include: {
-          items: true,
-        },
-      })
+  const hecha = await withDeadlockRetry(tx => compItemsInTx(tx, venueId, orderId, input, membresiaDeLaSesion), {
+    etiqueta: 'compItems',
+    timeout: 15_000,
+    maxWait: 5_000,
+  })
+  anunciarCortesia(venueId, orderId, input, hecha)
 
-      if (!order) {
-        throw new NotFoundError('Order not found')
-      }
-      // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
-      // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
-      rechazarSiEsImportada(order)
-      await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
+  return {
+    ...flattenOrderModifiers(hecha.updatedOrder),
+    tableName: etiquetaDeCuenta(hecha.updatedOrder),
+  }
+}
 
-      // Validate order is not already paid
-      if (order.paymentStatus === 'PAID') {
-        throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no admite cortesías. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
-        )
-      }
-      // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se regala nada; primero se devuelve el pago.
-      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
+/** D5: la membresía de la sesión, resuelta antes del candado; `undefined` sin sesión (como antes, la del `staffId` del cuerpo). */
+const membresiaDeQuienRegala = async (venueId: string, { performedBy }: CompItemsInput): Promise<string | null | undefined> =>
+  performedBy ? ((await membresiaDeQuienLlama(venueId, performedBy)) ?? null) : undefined
 
-      // Validate staff exists
-      const staff = await tx.staff.findUnique({
-        where: { id: input.staffId },
-      })
-
-      if (!staff) {
-        throw new NotFoundError('Staff member not found')
-      }
-
-      // Determine which items to comp. T-15 (B2c): lo que ya es cortesía no se vuelve a regalar — una del móvil guarda total 0, y
-      // regalarla otra vez le escribía discountAmount 0 y un espejo de $0 (como `compWholeOrder` del móvil, que ya la salta).
-      // hz:433063d4:D18: el paquete se cobra a su precio. La cortesía de toda la cuenta salta su renglón; pedirlo por id se rechaza.
-      if (input.itemIds.length > 0 && order.items.some(item => esRenglonDePaquete(item) && input.itemIds.includes(item.id))) {
-        throw errorDePaquete('PACK_LINE_LOCKED')
-      }
-      const itemsToComp = (
-        input.itemIds.length === 0
-          ? order.items.filter(item => !esRenglonDePaquete(item)) // Comp entire order
-          : order.items.filter(item => input.itemIds.includes(item.id))
-      ).filter(item => !item.isCortesia)
-
-      if (itemsToComp.length === 0) {
-        throw new BadRequestError('No items found to comp')
-      }
-
-      // R7-1 (ruling de B2): el resto de cabecera sin fila se congela en la suya ANTES del recorte; si no, el siguiente recálculo
-      // (Σ filas, ahora que la cortesía tiene fila) lo perdía.
-      await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
-      // P5 (founder, 1-oct): lo DIRIGIDO a los renglones que se regalan —su descuento propio, un 2×1, un premio— se recorta o
-      // retira con sus beneficios ANTES de marcarlos: la cortesía ya regala el renglón entero y no se le encima otro descuento.
-      // hz:87f4b879:D1: los puntos que devuelve el recorte van a nombre de la sesión, como el resto de la cortesía (D5).
-      // hz:2eb4740a:D16: los descuentos de la cuenta sin ninguna cortesía. Si ya tenía otra, la cuenta vuelve a lo que ésa deja.
-      const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId, true)
-      const { mesa } = await reponerLoTapadoEnTx(tx, { venueId, orderId, ...deLaMesa, quien: autor })
-      const recorte = await recortarDescuentosDeRenglones(tx, orderId, {
-        renglones: itemsToComp.map(item => item.id),
-        venueId,
-        staffId: autor,
-        seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
-      })
-
-      // Calculate discount amount (total of comped items)
-      const compAmount = Math.round(itemsToComp.reduce((sum, item) => sum + Number(item.total), 0) * 100) / 100
-
-      logger.info(`  💰 Comping ${itemsToComp.length} items | total discount: $${compAmount}`)
-
-      const currentPaidAmount = Number(order.paidAmount || 0)
-      // El total se calcula DENTRO de la transacción, porque el cargo por servicio porcentual
-      // se recalcula sobre la base nueva y sus filas se escriben ahí mismo. Se guarda fuera
-      // sólo para la bitácora del final.
-      let newTotal = 0
-
-      // Mark each comped OrderItem in the SAME transaction as the order total
-      // update. Convention (docs/TPV_COBRAR_STRUCTURED_DISCOUNTS.md): OrderItem.total
-      // stays GROSS — never zeroed, that breaks gross sales reporting — the
-      // reduction lives in OrderItem.discountAmount (full item.total, since a
-      // comp is a 100% item-level discount), with isCortesia=true so receipts,
-      // printed tickets, and line-level reports stop showing it as charged.
-      for (const item of itemsToComp) {
-        await tx.orderItem.update({
-          where: { id: item.id },
+/**
+ * 🔴 hz:552def0b:D1 · una cortesía por toque, como el descuento (`aplicarPredefinidoConRecibo`, hz:nube0000:na12cf2a). La TPV manda en
+ * `operation.id` el id con que ese toque iría a la cola: si el POST entró y se perdió la respuesta, la cola recibe este recibo y no vuelve a
+ * dar lo que un GERENTE quitó. Sólo la de toda la cuenta; las reglas son las de `compItems`.
+ */
+export async function cortesiaDeCuentaConRecibo(
+  venueId: string,
+  orderId: string,
+  input: CompItemsInput & { performedBy: string },
+  operation: HttpOperation,
+): Promise<OperationReply> {
+  const reason = input.reason.trim()
+  const deCuenta = { ...input, itemIds: [], reason }
+  const membresiaDeLaSesion = await membresiaDeQuienRegala(venueId, input)
+  const manifest = { action: 'compWholeOrder' as const, refs: { orderId }, payload: { reason } }
+  const reply = await executeHttpOperation({ venueId, actorId: input.performedBy, operation, manifest }, async tx => {
+    const hecha = await compItemsInTx(tx, venueId, orderId, deCuenta, membresiaDeLaSesion, true)
+    const { updatedOrder: cuenta, compAmount, regalados, recorte } = hecha
+    const benefits = recorte.benefits ?? []
+    return {
+      audit: hecha,
+      response: {
+        status: 200 as const,
+        body: {
+          success: true as const,
           data: {
-            isCortesia: true,
-            cortesiaReason: input.reason,
-            discountAmount: item.total,
-            appliedDiscountId: null, // su espejo lo acaba de retirar el recorte
-          },
-        })
-      }
-
-      // P5: la cortesía tiene su fila ESPEJO, como en «Cobrar». Sin ella vivía sólo en la cabecera y el siguiente recálculo
-      // (Σ filas) la borraba. Una cortesía de $0 no gana espejo: sería una «Cortesía $0» sin renglones que nadie retira.
-      // Quitar la cortesía regresa el descuento que el producto tenía, como Square (29-dic-2026, visto): docs/decisiones-de-producto/
-      // precedentes.md del workspace (hz:2eb4740a:D16). La cuenta guarda sus descuentos como estarían sin cortesías (`descuentoTapado.ts`).
-      if (compAmount > 0) {
-        // D5: la membresía de la sesión (resuelta antes del candado); sin sesión, la del `staffId` del cuerpo, como antes.
-        const otorgadaPor =
-          membresiaDeLaSesion !== undefined
-            ? { id: membresiaDeLaSesion }
-            : await tx.staffVenue.findFirst({ where: { staffId: input.staffId, venueId }, select: { id: true } })
-        await tx.orderDiscount.create({
-          data: {
-            orderId,
-            type: 'COMP',
-            name: 'Cortesía',
-            value: new Prisma.Decimal(100),
-            amount: new Prisma.Decimal(compAmount),
-            taxReduction: 0,
-            isComp: true,
-            isManual: true,
-            compReason: input.reason,
-            appliedById: otorgadaPor?.id ?? null,
-            appliedToItemIds: itemsToComp.map(item => item.id),
-            reparto: comoJson(
-              nuevoRepartoDirigido(compAmount, Object.fromEntries(itemsToComp.map(item => [item.id, Number(item.total)])), {
-                espejo: true,
-              }),
-            ),
-          },
-        })
-        await guardarLaMesaEnTx(tx, orderId, esconderLoRetirado(mesa, recorte))
-      }
-      // Ruling de la revisión de T4 (Tarea 4b): la cortesía también RECALCULA — los % (de cuenta y dirigidos con ámbito) se
-      // re-derivan sin lo ya regalado (R8), con la regla única de los recalculadores, sobre los renglones ya marcados. Sin esto la
-      // misma cortesía cobraba distinto en la terminal ($5) que en el móvil ($35).
-      const renglones = await renglonesParaReparto(tx, orderId)
-      const filas = await filasDeLaOrden(tx, orderId)
-      const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
-      const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
-
-      // 🔴 MONEY: cabecera = Σ filas (con los % re-derivados), SIN tope, como `voidItems`. El total nunca queda negativo: lo topa
-      // `computeStoredOrderTotal` (caso de hardware cmsetvfft…: cortesía de toda la cuenta sobre un descuento previo). Topar aquí
-      // la cabecera hacía que quitar después una fila (cabecera − su importe) cobrara de más. Sin filas (sólo una cortesía de $0
-      // en una cuenta sin filas), la de antes − lo recortado + la cortesía, topada al subtotal.
-      const newDiscountAmount =
-        filas.length > 0
-          ? descuento
-          : Math.min(Math.max(0, Number(order.discountAmount) - recorte.recortadoPesos) + compAmount, Number(order.subtotal))
-
-      // 🔴 MONEY: la cortesía baja la base, así que un cargo por servicio PORCENTUAL baja con
-      // ella (auditoría 2026-09-03). El snapshot `order.serviceChargeAmount` está congelado:
-      // usarlo dejaba el total alto y el cliente pagaba de más.
-      const newServiceChargeAmount = await recalcularCargosPorServicio(tx, orderId, baseDeCargos(order.subtotal, newDiscountAmount))
-
-      // 🔴 MONEY: el total sale de `computeStoredOrderTotal` —la ÚNICA definición de la regla—
-      // y no de una resta escrita aquí. Escrita aquí OMITÍA `serviceChargeAmount` y `tipAmount`:
-      // una cortesía de cuenta completa dejaba `total = 0`, regalando el cargo por servicio
-      // («INGRESO GRAVABLE del negocio: SUMA al total y entra al corte y al CFDI», dice el
-      // schema) y la propina del mesero. El clamp de la mercancía que ya había aquí lo hace la
-      // función, con el mismo criterio: un descuento excedente se come la mercancía, no los cargos.
-      //
-      // P12: el IVA aparte entra aquí y en el cobro, con la misma regla — con el impuesto que el recorte y la sincronización
-      // devolvieron a `Order.taxAmount` en esta transacción.
-      newTotal = computeStoredOrderTotal({
-        subtotal: order.subtotal,
-        discountAmount: newDiscountAmount,
-        contratoDePrecio: order.contratoDePrecio,
-        taxAmount: new Prisma.Decimal(order.taxAmount ?? 0).plus(recorte.impuestoDevuelto).plus(sincronizado.impuestoDevuelto),
-        status: order.status,
-        serviceChargeAmount: newServiceChargeAmount,
-        tipAmount: order.tipAmount,
-      }).toNumber()
-      const newRemainingBalance = Math.max(0, newTotal - currentPaidAmount)
-
-      const updated = await tx.order
-        .update({
-          // 🔴 CAS: sólo se escribe si NADIE movió la orden desde que esta función la leyó. Sin la
-          // versión aquí, dos escrituras concurrentes sobre la misma mesa se pisaban en silencio.
-          where: { id: orderId, version: order.version },
-          data: {
-            discountAmount: newDiscountAmount,
-            serviceChargeAmount: newServiceChargeAmount,
-            total: newTotal,
-            remainingBalance: newRemainingBalance,
-            version: {
-              increment: 1,
-            },
-          },
-          include: {
-            items: {
-              include: {
-                product: {
-                  select: {
-                    id: true,
-                    name: true,
-                    price: true,
-                  },
-                },
-                modifiers: {
-                  include: {
-                    modifier: true,
-                  },
-                },
-              },
-            },
-            payments: {
-              include: {
-                allocations: true,
-              },
-            },
-            table: {
-              select: {
-                id: true,
-                number: true,
-                isTabSlot: true,
-              },
-            },
-            createdBy: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-              },
-            },
-            servedBy: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-        })
-        .catch(conflictoSiLaMovieron)
-
-      // Create audit trail (siloed OrderAction; dual-written to ActivityLog below)
-      await tx.orderAction.create({
-        data: {
-          orderId: updated.id,
-          actionType: 'COMP',
-          performedById: autor,
-          reason: input.reason,
-          metadata: {
-            itemIds: input.itemIds,
-            compAmount,
-            itemCount: itemsToComp.length,
-            notes: input.notes,
+            itemsComped: regalados.length,
+            compedAmount: compAmount,
+            reason,
+            subtotal: Number(cuenta.subtotal),
+            discountAmount: Number(cuenta.discountAmount),
+            serviceChargeAmount: Number(cuenta.serviceChargeAmount),
+            total: Number(cuenta.total),
+            version: cuenta.version,
           },
         },
-      })
+      },
+      effects: { discountBenefits: benefits },
+      affectedRefs: [
+        { kind: 'Order' as const, id: orderId },
+        ...regalados.map(id => ({ kind: 'OrderItem' as const, id })),
+        ...referenciasDeLoRetirado(recorte.retiradas, benefits),
+      ],
+    }
+  })
+  if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    anunciarCortesia(venueId, orderId, deCuenta, reply.audit as CortesiaHecha)
+  return reply
+}
 
-      return { updatedOrder: updated, compAmount, itemCount: itemsToComp.length, newTotal, recorte }
-    },
-    { etiqueta: 'compItems', timeout: 15_000, maxWait: 5_000 },
-  )
+type CortesiaHecha = Awaited<ReturnType<typeof compItemsInTx>>
 
+/** La bitácora y el aviso a las demás cajas: SÓLO después del commit. */
+function anunciarCortesia(venueId: string, orderId: string, input: CompItemsInput, hecha: CortesiaHecha): void {
+  const { updatedOrder, compAmount, regalados, newTotal, recorte } = hecha
   void logAction({
-    staffId: autor ?? null,
+    staffId: input.performedBy ?? input.staffId ?? null,
     venueId,
     action: 'ITEM_COMPED',
     entity: 'Order',
@@ -4100,7 +3920,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
     },
   })
 
-  logger.info(`✅ [ORDER SERVICE] Comped ${itemCount} items | discount: $${compAmount} | new total: $${newTotal}`)
+  logger.info(`✅ [ORDER SERVICE] Comped ${regalados.length} items | discount: $${compAmount} | new total: $${newTotal}`)
 
   // Emit Socket.IO event
   const broadcastingService = socketManager.getBroadcastingService()
@@ -4115,13 +3935,276 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
       version: updatedOrder.version,
     })
   }
+}
 
-  const compTableName = etiquetaDeCuenta(updatedOrder)
-
-  return {
-    ...flattenOrderModifiers(updatedOrder),
-    tableName: compTableName,
+/** Lo que hace `compItems`, dentro de la transacción de quien llama, que lo anuncia (`anunciarCortesia`) después de su commit. */
+async function compItemsInTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  input: CompItemsInput,
+  membresiaDeLaSesion: string | null | undefined,
+  captureBenefits = false,
+) {
+  logger.info(`🚫 [ORDER SERVICE] Comping items for order ${orderId} | reason: ${input.reason}`)
+  const autor = input.performedBy ?? input.staffId
+  // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
+  await declararVersionPropia(tx, orderId)
+  if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
+    throw new NotFoundError('Order not found')
   }
+  // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  // Fetch order
+  const order = await tx.order.findUnique({
+    where: { id: orderId, venueId },
+    include: {
+      items: true,
+    },
+  })
+
+  if (!order) {
+    throw new NotFoundError('Order not found')
+  }
+  // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
+  // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
+  rechazarSiEsImportada(order)
+  await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
+
+  // Validate order is not already paid
+  if (order.paymentStatus === 'PAID') {
+    throw new BadRequestError(
+      'Esta cuenta ya está pagada y ya no admite cortesías. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+    )
+  }
+  // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se regala nada; primero se devuelve el pago.
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
+
+  // Validate staff exists
+  const staff = await tx.staff.findUnique({
+    where: { id: input.staffId },
+  })
+
+  if (!staff) {
+    throw new NotFoundError('Staff member not found')
+  }
+
+  // Determine which items to comp. T-15 (B2c): lo que ya es cortesía no se vuelve a regalar — una del móvil guarda total 0, y
+  // regalarla otra vez le escribía discountAmount 0 y un espejo de $0 (como `compWholeOrder` del móvil, que ya la salta).
+  // hz:433063d4:D18: el paquete se cobra a su precio. La cortesía de toda la cuenta salta su renglón; pedirlo por id se rechaza.
+  if (input.itemIds.length > 0 && order.items.some(item => esRenglonDePaquete(item) && input.itemIds.includes(item.id))) {
+    throw errorDePaquete('PACK_LINE_LOCKED')
+  }
+  const itemsToComp = (
+    input.itemIds.length === 0
+      ? order.items.filter(item => !esRenglonDePaquete(item)) // Comp entire order
+      : order.items.filter(item => input.itemIds.includes(item.id))
+  ).filter(item => !item.isCortesia)
+
+  if (itemsToComp.length === 0) {
+    // hz:552def0b:D1: de toda la cuenta, el mismo «no» que el POS, con el código que le dice a la cola que ya estaba dada.
+    if (input.itemIds.length === 0) throw await errorSinProductosPorRegalar(tx, { venueId, orderId, reason: input.reason })
+    throw new BadRequestError('No items found to comp')
+  }
+
+  // R7-1 (ruling de B2): el resto de cabecera sin fila se congela en la suya ANTES del recorte; si no, el siguiente recálculo
+  // (Σ filas, ahora que la cortesía tiene fila) lo perdía.
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+  // P5 (founder, 1-oct): lo DIRIGIDO a los renglones que se regalan —su descuento propio, un 2×1, un premio— se recorta o
+  // retira con sus beneficios ANTES de marcarlos: la cortesía ya regala el renglón entero y no se le encima otro descuento.
+  // hz:87f4b879:D1: los puntos que devuelve el recorte van a nombre de la sesión, como el resto de la cortesía (D5).
+  // hz:2eb4740a:D16: los descuentos de la cuenta sin ninguna cortesía. Si ya tenía otra, la cuenta vuelve a lo que ésa deja.
+  const deLaMesa = await tomarLaMesaEnTx(tx, venueId, orderId, true)
+  const { mesa } = await reponerLoTapadoEnTx(tx, { venueId, orderId, ...deLaMesa, quien: autor })
+  const recorte = await recortarDescuentosDeRenglones(tx, orderId, {
+    renglones: itemsToComp.map(item => item.id),
+    venueId,
+    staffId: autor,
+    captureBenefits,
+    seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
+  })
+
+  // Calculate discount amount (total of comped items)
+  const compAmount = Math.round(itemsToComp.reduce((sum, item) => sum + Number(item.total), 0) * 100) / 100
+
+  logger.info(`  💰 Comping ${itemsToComp.length} items | total discount: $${compAmount}`)
+
+  const currentPaidAmount = Number(order.paidAmount || 0)
+  // El total se calcula DENTRO de la transacción, porque el cargo por servicio porcentual
+  // se recalcula sobre la base nueva y sus filas se escriben ahí mismo. Se guarda fuera
+  // sólo para la bitácora del final.
+  let newTotal = 0
+
+  // Mark each comped OrderItem in the SAME transaction as the order total
+  // update. Convention (docs/TPV_COBRAR_STRUCTURED_DISCOUNTS.md): OrderItem.total
+  // stays GROSS — never zeroed, that breaks gross sales reporting — the
+  // reduction lives in OrderItem.discountAmount (full item.total, since a
+  // comp is a 100% item-level discount), with isCortesia=true so receipts,
+  // printed tickets, and line-level reports stop showing it as charged.
+  for (const item of itemsToComp) {
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: {
+        isCortesia: true,
+        cortesiaReason: input.reason,
+        discountAmount: item.total,
+        appliedDiscountId: null, // su espejo lo acaba de retirar el recorte
+      },
+    })
+  }
+
+  // P5: la cortesía tiene su fila ESPEJO, como en «Cobrar». Sin ella vivía sólo en la cabecera y el siguiente recálculo
+  // (Σ filas) la borraba. Una cortesía de $0 no gana espejo: sería una «Cortesía $0» sin renglones que nadie retira.
+  // Quitar la cortesía regresa el descuento que el producto tenía, como Square (29-dic-2026, visto): docs/decisiones-de-producto/
+  // precedentes.md del workspace (hz:2eb4740a:D16). La cuenta guarda sus descuentos como estarían sin cortesías (`descuentoTapado.ts`).
+  if (compAmount > 0) {
+    // D5: la membresía de la sesión (resuelta antes del candado); sin sesión, la del `staffId` del cuerpo, como antes.
+    const otorgadaPor =
+      membresiaDeLaSesion !== undefined
+        ? { id: membresiaDeLaSesion }
+        : await tx.staffVenue.findFirst({ where: { staffId: input.staffId, venueId }, select: { id: true } })
+    await tx.orderDiscount.create({
+      data: {
+        orderId,
+        type: 'COMP',
+        name: 'Cortesía',
+        value: new Prisma.Decimal(100),
+        amount: new Prisma.Decimal(compAmount),
+        taxReduction: 0,
+        isComp: true,
+        isManual: true,
+        compReason: input.reason,
+        appliedById: otorgadaPor?.id ?? null,
+        appliedToItemIds: itemsToComp.map(item => item.id),
+        reparto: comoJson(
+          nuevoRepartoDirigido(compAmount, Object.fromEntries(itemsToComp.map(item => [item.id, Number(item.total)])), {
+            espejo: true,
+          }),
+        ),
+      },
+    })
+    await guardarLaMesaEnTx(tx, orderId, esconderLoRetirado(mesa, recorte))
+  }
+  // Ruling de la revisión de T4 (Tarea 4b): la cortesía también RECALCULA — los % (de cuenta y dirigidos con ámbito) se
+  // re-derivan sin lo ya regalado (R8), con la regla única de los recalculadores, sobre los renglones ya marcados. Sin esto la
+  // misma cortesía cobraba distinto en la terminal ($5) que en el móvil ($35).
+  const renglones = await renglonesParaReparto(tx, orderId)
+  const filas = await filasDeLaOrden(tx, orderId)
+  const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
+  const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
+
+  // 🔴 MONEY: cabecera = Σ filas (con los % re-derivados), SIN tope, como `voidItems`. El total nunca queda negativo: lo topa
+  // `computeStoredOrderTotal` (caso de hardware cmsetvfft…: cortesía de toda la cuenta sobre un descuento previo). Topar aquí
+  // la cabecera hacía que quitar después una fila (cabecera − su importe) cobrara de más. Sin filas (sólo una cortesía de $0
+  // en una cuenta sin filas), la de antes − lo recortado + la cortesía, topada al subtotal.
+  const newDiscountAmount =
+    filas.length > 0
+      ? descuento
+      : Math.min(Math.max(0, Number(order.discountAmount) - recorte.recortadoPesos) + compAmount, Number(order.subtotal))
+
+  // 🔴 MONEY: la cortesía baja la base, así que un cargo por servicio PORCENTUAL baja con
+  // ella (auditoría 2026-09-03). El snapshot `order.serviceChargeAmount` está congelado:
+  // usarlo dejaba el total alto y el cliente pagaba de más.
+  const newServiceChargeAmount = await recalcularCargosPorServicio(tx, orderId, baseDeCargos(order.subtotal, newDiscountAmount))
+
+  // 🔴 MONEY: el total sale de `computeStoredOrderTotal` —la ÚNICA definición de la regla—
+  // y no de una resta escrita aquí. Escrita aquí OMITÍA `serviceChargeAmount` y `tipAmount`:
+  // una cortesía de cuenta completa dejaba `total = 0`, regalando el cargo por servicio
+  // («INGRESO GRAVABLE del negocio: SUMA al total y entra al corte y al CFDI», dice el
+  // schema) y la propina del mesero. El clamp de la mercancía que ya había aquí lo hace la
+  // función, con el mismo criterio: un descuento excedente se come la mercancía, no los cargos.
+  //
+  // P12: el IVA aparte entra aquí y en el cobro, con la misma regla — con el impuesto que el recorte y la sincronización
+  // devolvieron a `Order.taxAmount` en esta transacción.
+  newTotal = computeStoredOrderTotal({
+    subtotal: order.subtotal,
+    discountAmount: newDiscountAmount,
+    contratoDePrecio: order.contratoDePrecio,
+    taxAmount: new Prisma.Decimal(order.taxAmount ?? 0).plus(recorte.impuestoDevuelto).plus(sincronizado.impuestoDevuelto),
+    status: order.status,
+    serviceChargeAmount: newServiceChargeAmount,
+    tipAmount: order.tipAmount,
+  }).toNumber()
+  const newRemainingBalance = Math.max(0, newTotal - currentPaidAmount)
+
+  const updated = await tx.order
+    .update({
+      // 🔴 CAS: sólo se escribe si NADIE movió la orden desde que esta función la leyó. Sin la
+      // versión aquí, dos escrituras concurrentes sobre la misma mesa se pisaban en silencio.
+      where: { id: orderId, version: order.version },
+      data: {
+        discountAmount: newDiscountAmount,
+        serviceChargeAmount: newServiceChargeAmount,
+        total: newTotal,
+        remainingBalance: newRemainingBalance,
+        version: {
+          increment: 1,
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                price: true,
+              },
+            },
+            modifiers: {
+              include: {
+                modifier: true,
+              },
+            },
+          },
+        },
+        payments: {
+          include: {
+            allocations: true,
+          },
+        },
+        table: {
+          select: {
+            id: true,
+            number: true,
+            isTabSlot: true,
+          },
+        },
+        createdBy: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        servedBy: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    })
+    .catch(conflictoSiLaMovieron)
+
+  // Create audit trail (siloed OrderAction; dual-written to ActivityLog below)
+  await tx.orderAction.create({
+    data: {
+      orderId: updated.id,
+      actionType: 'COMP',
+      performedById: autor,
+      reason: input.reason,
+      metadata: {
+        itemIds: input.itemIds,
+        compAmount,
+        itemCount: itemsToComp.length,
+        notes: input.notes,
+      },
+    },
+  })
+
+  return { updatedOrder: updated, compAmount, regalados: itemsToComp.map(item => item.id), newTotal, recorte }
 }
 
 interface VoidItemsInput {

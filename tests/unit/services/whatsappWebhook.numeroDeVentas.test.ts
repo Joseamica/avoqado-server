@@ -239,10 +239,10 @@ describe('whatsappWebhook — número que no conocemos', () => {
 })
 
 describe('whatsappWebhook — el número central sigue igual', () => {
-  it('a un texto suelto le sigue contestando «¿A qué cliente le contestas?» y no guarda nada en el CRM', async () => {
+  it('a un texto suelto le contesta por el central (el aviso para clientes) y no guarda nada en el CRM', async () => {
     await processWhatsappWebhook(aviso('messages', { metadata: metadata(CENTRAL), messages: [texto('wamid.C1', '5215511112222', 'hola')] }))
 
-    expect(enviar).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('¿A qué cliente le contestas?'))
+    expect(enviar).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('sólo manda avisos'))
     expect(db.whatsappContactWindow.upsert).toHaveBeenCalled()
     expect(db.crmWhatsappMessage.createMany).not.toHaveBeenCalled()
   })

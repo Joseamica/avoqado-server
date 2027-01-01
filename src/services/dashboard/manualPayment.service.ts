@@ -24,6 +24,7 @@ import {
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
   guardarLaCajaDelCobroEnTx,
+  ventaDeEncargoEnSuTurnoTx,
 } from '@/services/shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
@@ -251,6 +252,7 @@ export async function createManualPayment(
       // para nacer en ESTA misma transacción cuando el pago la salda.
       let orderItems: unknown[] = []
       let yaEstabaPagada = false
+      let esDeEncargo = false
       // S9 v5 (B3): lo que la nota necesita de la cuenta existente (Modo 1); la sombra no es de folio.
       let paraLaNota: { source: string | null; reabierta: boolean } | null = null
 
@@ -380,6 +382,7 @@ export async function createManualPayment(
         orderDiscount = new Prisma.Decimal(order.discountAmount ?? 0)
         orderItems = order.items ?? []
         yaEstabaPagada = order.paymentStatus === 'PAID'
+        esDeEncargo = order.workOrderId != null
 
         // 🔴 T18f (Codex fase 2 r3 #2): lo pagado, el total y el saldo salen de la función CANÓNICA (`computeOrderBalance`), la misma
         // que usa la terminal (`updateOrderTotalsForStandalonePayment`): propinas dentro del total y de lo pagado, IVA aparte según el
@@ -615,6 +618,7 @@ export async function createManualPayment(
             ...(fullyPaid && !yaEstabaPagada ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: staffId } : {}),
           },
         })
+        if (esDeEncargo && fullyPaid && !yaEstabaPagada) await ventaDeEncargoEnSuTurnoTx(tx, { orderId: anchorOrderId, shiftId })
         // 🔴 S9 v5 (B3): la nota del dinero que entra (un folio «Nadie» anulado avisa una vez y renueva su recuperación).
         if (paraLaNota) {
           await notarDineroEnFolioCerradoEnTx(tx, {

@@ -324,8 +324,10 @@ describe('findVerificationIdsWithNumberAlert', () => {
     const sql = sqlOf()
     expect(sql).toContain('v."organizationId" = ?')
     expect(sql).toContain('h."organizationId" = ?')
-    expect(sql).toMatch(/p\."createdAt" >= \(\? AT TIME ZONE 'UTC'\)/)
-    expect(sql).toMatch(/p\."createdAt" <= \(\? AT TIME ZONE 'UTC'\)/)
+    // La misma fecha que la lista: la del cobro, salvo una venta regresada y vuelta a subir.
+    const fecha = '(CASE WHEN sv."originalCreatedAt" IS NULL THEN p."createdAt" ELSE sv."createdAt" END)'
+    expect(sql).toContain(`${fecha} >= (? AT TIME ZONE 'UTC')`)
+    expect(sql).toContain(`${fecha} <= (? AT TIME ZONE 'UTC')`)
     expect(sql).toMatch(/LIMIT \?\s*$/)
     expect(valuesOf()).toEqual(expect.arrayContaining([ORG, range.from, range.to, 20001])) // ALERT_IDS_CAP + 1
   })

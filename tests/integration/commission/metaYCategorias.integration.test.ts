@@ -431,7 +431,7 @@ describe('D21 · la tasa alta sólo sale con la meta que mide lo mismo', () => {
       if (caso === 'meta como escalón') await metaComoEscalon()
       else await nivelesHastaLaMeta('MONTHLY')
       await meta(m.ana, 200, 'MONTHLY')
-      const hoy = new Date()
+      const hoy = new Date(Date.now() - 6 * 3_600_000) // el día en México: la última tarde del mes, en UTC ya es el mes siguiente
       const finDelMesPasado = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 0, 18)) // mediodía del último día
       expect(await tasaDeLaSiguienteVenta(100, finDelMesPasado)).toBe(0.1)
       await tasaDeLaSiguienteVenta(100, finDelMesPasado)

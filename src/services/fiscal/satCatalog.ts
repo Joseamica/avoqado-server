@@ -40,6 +40,13 @@ export function sectorSatDefaults(venueType: VenueType): { productKey: string; u
   return SECTOR_DEFAULTS[venueType] ?? GENERIC_DEFAULT
 }
 
+/** La clave y la unidad del SAT van juntas: con una sola no hay ninguna, y nunca se completa con la de otro lado. */
+export function clavesSatCompletas(
+  de: { satProductKey?: string | null; satUnitKey?: string | null } | null | undefined,
+): { satProductKey: string; satUnitKey: string } | null {
+  return de?.satProductKey && de.satUnitKey ? { satProductKey: de.satProductKey, satUnitKey: de.satUnitKey } : null
+}
+
 /**
  * La clave y la unidad SAT con que se factura un producto: la suya, si no la de su categoría, si no la del giro. La ÚNICA regla: la usan la
  * factura (`cfdiPayloadBuilder`) y la tienda en línea al decidir qué paquete se vende y qué claves guarda su foto (hz:433063d4:D18).
@@ -101,27 +108,31 @@ export function isValidRegimen(code: string): boolean {
   return /^\d{3}$/.test(code)
 }
 
-/** Claves de c_FormaPago del SAT que sí dicen con qué se pagó. '99' (por definir) queda fuera a propósito. */
-export const FORMAS_DE_PAGO_SAT = new Set([
-  '01', // Efectivo
-  '02', // Cheque nominativo
-  '03', // Transferencia electrónica de fondos
-  '04', // Tarjeta de crédito
-  '05', // Monedero electrónico (vale en tarjeta)
-  '06', // Dinero electrónico
-  '08', // Vales de despensa (papel)
-  '12', // Dación en pago
-  '13', // Pago por subrogación
-  '14', // Pago por consignación
-  '15', // Condonación
-  '17', // Compensación
-  '23', // Novación
-  '24', // Confusión
-  '25', // Remisión de deuda
-  '26', // Prescripción o caducidad
-  '27', // A satisfacción del acreedor
-  '28', // Tarjeta de débito
-  '29', // Tarjeta de servicios
-  '30', // Aplicación de anticipos
-  '31', // Intermediario pagos
-])
+/**
+ * Claves de c_FormaPago del SAT que sí dicen con qué se pagó, con el nombre que lee el dueño (los mismos de `tenderTypes.json` del DASHBOARD). '99'
+ * (por definir) queda fuera a propósito.
+ */
+export const NOMBRE_FORMA_SAT: Readonly<Record<string, string>> = {
+  '01': 'Efectivo',
+  '02': 'Cheque nominativo',
+  '03': 'Transferencia electrónica',
+  '04': 'Tarjeta de crédito',
+  '05': 'Monedero electrónico (vale en tarjeta)',
+  '06': 'Dinero electrónico',
+  '08': 'Vales de despensa (papel)',
+  '12': 'Dación en pago',
+  '13': 'Pago por subrogación',
+  '14': 'Pago por consignación',
+  '15': 'Condonación',
+  '17': 'Compensación',
+  '23': 'Novación',
+  '24': 'Confusión',
+  '25': 'Remisión de deuda',
+  '26': 'Prescripción o caducidad',
+  '27': 'A satisfacción del acreedor',
+  '28': 'Tarjeta de débito',
+  '29': 'Tarjeta de servicios',
+  '30': 'Aplicación de anticipos',
+  '31': 'Intermediario de pagos',
+}
+export const FORMAS_DE_PAGO_SAT = new Set(Object.keys(NOMBRE_FORMA_SAT))

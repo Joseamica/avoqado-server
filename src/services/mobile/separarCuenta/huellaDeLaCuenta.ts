@@ -119,6 +119,9 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'divididaDeId',
     'personasEnSuMesa',
     'mergedIntoOrderId',
+    // Una cuenta de encargo no se separa.
+    'workOrderId',
+    'invoicedOutsideAt',
   ],
   renglon: [
     'orderId',
@@ -147,6 +150,8 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'creditPackId',
     'creditPackSnapshot',
     'externalLineId',
+    'satProductKey',
+    'satUnitKey',
     'createdAt',
     'updatedAt',
   ],

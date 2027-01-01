@@ -326,7 +326,7 @@ describe('pedir sin caja prendida · «Ya llegó» desde la caja: rutas, excepci
       return {
         ventas: [resumen.netSales, resumen.totalCollected, resumen.transactionCount],
         categorias: await getCategoryBreakdown(m.venueId, reportDay.start, reportDay.end),
-        origenes: await getOrderSourcesBreakdown(m.venueId, reportDay.start, reportDay.end),
+        origenes: await getOrderSourcesBreakdown(m.venueId, reportDay.start, reportDay.end, TZ),
         csv: await ordenes.contar(m.venueId, filtros, corte),
         filas: (await ordenes.pagina(m.venueId, filtros, corte, null, 100)).map(f => f.id).sort(),
       }

@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "f4d8870c207026fef8e3edfae0c146f075e08dcec085bf69526d3fd2c959bb30",
+      "sha256": "8ba0301db0c214c9cce7b7924aacc2b181e2f510a672b642b1c83b3fda8c4e2a",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -447,7 +447,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "ec5cf38ec41615ed8bc39fee6d26c60429ed4777bab9c1c9b15097e911cb8a0e",
+      "sha256": "a63cb652a8529bb290b6215955ab98956f42271b6705c542869945b03425c6a4",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -549,7 +549,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "390e47ab3046b3b309a1e782b61600dc1ddebc581e58d813ce16e6850273f905",
+      "sha256": "3e1cfcc7c7ca9d8eb856fb8c93a1fa1cdee73eb97518c0a2bbd78dc8be3ce3a7",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1176,6 +1176,15 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador": {
+      "sha256": "c949fe737fd0a93370341dd00171ed02b20b4a16f5da263dd62bf29b5acfcf2b",
+      "requiredPermissions": [
+        "cfdi:configure",
+        "cfdi:view"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app": {
       "sha256": "3f70dbf4cc38583aea4a7307a665039639a39e1fd8612c4953da75d059713f34",
       "requiredPermissions": [
@@ -1188,7 +1197,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/factura-global-de-lo-que-nadie-facturo": {
-      "sha256": "f74e7812b961d584b21a46c278dd056d906adaa6dbca0bb03aab3b1a1abf6924",
+      "sha256": "00af499469c98b2db64c99e27dd97f34c678ae10dcd4683546501d624640cd76",
       "requiredPermissions": [
         "cfdi:configure"
       ],
@@ -1224,7 +1233,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
-      "sha256": "d0d995f2cad41fc628593152256c0f7ad42eb8e34bf26d0b6e011d68a29f265f",
+      "sha256": "ca345e571aaf5a4c0bc2ca385f735535ff137ddbd508746b02bd97f7ca704412",
       "requiredPermissions": [
         "cfdi:view",
         "orders:read"
@@ -1704,13 +1713,13 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
-      "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
+      "sha256": "c7f173c514cb36df6f8e73c8ac76b904452cbe79db932f1e06ee568d0a1951da",
       "requiredPermissions": [
         "reports:read"
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "0fe70b2ac50ffa0d263034ee15a4d417f25247b2d84f3c0bc92c69a4167e21b1",
+      "sha256": "3c68f3164e7af98a3fb508f9933612ab27505fe3771d6ebbd9037a74ed9a6db9",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1807,7 +1816,7 @@
       ]
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "b43f568bf323035fc376b2277455eb90bd8f75d22b6259034968d380ffa4332d",
+      "sha256": "a4d51bd0e076a72621205ee5646fd1663a4425e6ff53e11d75e06ea1ba9c669e",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1856,7 +1865,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "ccc5e6735dc0c641c3d740386206f208dd69249a10fd4d3e90a1a34199d6ca6b",
+      "sha256": "4c072363cba9eb3d9203224dee3d56eb3820df8e0ff02ee7b3224d1094a7df93",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2317,7 +2326,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "9bb4ab88e9ffddec26b0801ce1c647372ce5af710ec30da70dffdfe4e7713a42",
+      "sha256": "2ae535bdd06443cd01043c4a95b0912ff55fb30b17463e87653c4183cd3dc87f",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2701,7 +2710,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "e54d536da230bbd87ba6975176652133068747502ccbfd179407c59d0bfd25b2",
+      "sha256": "b2dcac21e7e4549dd8ea58b1cd804fff7ec4d5e52efd6c7570146971257891a3",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2916,7 +2925,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/anular-producto-enviado": {
-      "sha256": "3010f6b5407e72c2e56a0631094b0bdc136e90ba1054789461092b9355c880cb",
+      "sha256": "5c93a4f35ded2f52fc358f592f4827a50cd8240ecda5d295be42d186465a93df",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -3009,7 +3018,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "fc390e83741dd26da2531e60c63ce1b2198a70691db3fcfde118aa70583015f5",
+      "sha256": "45e80f15fbd074a3526b9f19875007ab50c7e4960b52bee783b13a124b52f5d2",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

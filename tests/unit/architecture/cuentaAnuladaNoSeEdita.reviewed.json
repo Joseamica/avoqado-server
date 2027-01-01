@@ -86,7 +86,7 @@
     "clase": "EDITOR",
     "candado": "lockDiscountOrder"
   },
-  "services/dashboard/discountEngine.service.ts#applyDiscountToOrder": {
+  "services/dashboard/discountEngine.service.ts#applyDiscountToOrderInTx": {
     "clase": "EDITOR",
     "candado": "lockDiscountOrder"
   },
@@ -548,7 +548,7 @@
   "services/tpv/order.tpv.service.ts#applyDiscount": {
     "clase": "EDITOR"
   },
-  "services/tpv/order.tpv.service.ts#compItems": {
+  "services/tpv/order.tpv.service.ts#compItemsInTx": {
     "clase": "EDITOR"
   },
   "services/tpv/order.tpv.service.ts#createAndAddCustomerToOrder": {
@@ -644,5 +644,10 @@
     "clase": "EXCEPCION",
     "categoria": "PLATAFORMA",
     "motivo": "hz:e313e873:D1: sólo sube la versión (no cambia productos ni importes); su único llamador es el retiro de reparto (PLATAFORMA). Subir la versión de una anulada no la edita: hace que quien la tenga abierta relea."
+  },
+  "services/workOrders/cuenta.ts#abrirCuentaEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "CREA_CUENTA",
+    "motivo": "Sólo escribe la cuenta nueva de un encargo en su misma transacción; si ya hay una sin cerrar la devuelve sin tocarla."
   }
 }

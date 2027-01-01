@@ -42,7 +42,10 @@ jest.mock('@/mcp/guard', () => ({
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) } },
+  default: {
+    venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
+    $queryRawUnsafe: jest.fn(async () => []), // sin encargos
+  },
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
@@ -184,4 +187,19 @@ describe('sales_by_payment_method · tarjetas de regalo', () => {
     })
     expect(out.giftCardLoads).toEqual({ total: 500, count: 1 })
   })
+})
+
+// Está en el catálogo certificado: para quien no usa encargos no cambia ni una letra, tampoco en el orden de los campos.
+it('🔴 sin encargos la respuesta es la de siempre, letra por letra (hz:57ef22f9)', async () => {
+  mockFetch.mockResolvedValue([{ method: 'CASH', amount: 90, tips: 13, count: 2 }])
+  const r = await call('sales_by_payment_method', { venueId: 'v1', fromDate: '2026-06-02', toDate: '2026-06-15' })
+  const deSiempre = {
+    venueId: 'v1',
+    window: { from: '2026-06-02T10:00:00.000Z', to: '2026-06-16T09:59:59.999Z', timezone: 'America/Mexico_City' },
+    grossCollected: { total: 103, byMethod: [{ method: 'CASH', total: 103, count: 2 }] },
+    netSales: { total: 90, byMethod: [{ method: 'CASH', total: 90, count: 2 }] },
+    giftCardLoads: { total: 0, count: 0 },
+    note: 'grossCollected = todo lo que entró por método INCLUYENDO propinas, ya neteados los reembolsos (filas negativas) e incluyendo órdenes canceladas — cuadra 1:1 con el panel "Métodos de Pago" del dashboard. netSales = ventas netas: valor de venta menos reembolsos, SIN canceladas y SIN propinas. Tarjetas de regalo: grossCollected es dinero, así que la venta de una tarjeta se queda en el método con que se pagó y lo pagado con saldo no entra (no es dinero nuevo); netSales es venta, así que deja fuera la venta de tarjetas (va aparte en giftCardLoads) y muestra lo pagado con saldo como GIFT_CARD. Por eso, con tarjetas de regalo, la diferencia entre las dos cifras también incluye las tarjetas vendidas (sólo en grossCollected) y lo pagado con saldo (sólo en netSales).',
+  }
+  expect(r.content[0].text).toBe(JSON.stringify(deSiempre, null, 2))
 })

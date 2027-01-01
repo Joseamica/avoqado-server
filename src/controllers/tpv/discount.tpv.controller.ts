@@ -10,12 +10,14 @@
 import { NextFunction, Request, Response } from 'express'
 import * as discountTpvService from '@/services/tpv/discount.tpv.service'
 import { DiscountType } from '@prisma/client'
-import AppError from '@/errors/AppError'
+import AppError, { UnauthorizedError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { conPlazo } from '@/utils/conPlazo'
 import { conCortesiaSiRegala, pinDeLaCortesia, tieneCortesiaAutorizada } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
+import { parseHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { sendHttpOperationReply } from '@/controllers/mobile/http-operation.mobile.controller'
 
 /** D3: la sesión de la TPV no trae `staffVenueId`; `appliedById` es la membresía de quien llama (sin ella, sin autor). */
 const membresiaDe = (req: Request) => discountTpvService.membresiaDeQuienLlama(req.params.venueId, req.authContext?.userId)
@@ -103,7 +105,33 @@ export async function applyPredefinedDiscount(req: Request, res: Response, next:
     const { venueId, orderId } = req.params
     // D2 (hz:f34960c5:D2): el `authorizedById` del cuerpo ya no cuenta; la aprobación sale del permiso comprobado en la ruta.
     const { discountId } = req.body as { discountId: string }
+    // hz:nube0000:na12cf2a: con la llave del toque, el recibo decide una sola vez; una TPV anterior no la manda y sigue igual.
+    const operation = parseHttpOperation(req.body)
     const staffVenueId = await membresiaDe(req)
+
+    if (operation) {
+      const staffId = req.authContext?.userId
+      if (!staffId) throw new UnauthorizedError('Autenticación requerida')
+      const reply = await discountTpvService.aplicarPredefinidoConRecibo({
+        venueId,
+        orderId,
+        discountId,
+        staffId,
+        staffVenueId,
+        operation,
+        cortesia: tieneCortesiaAutorizada(req) ? { porPin: pinDeLaCortesia(req) } : undefined,
+      })
+      if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.envelope.action === 'applyOrderDiscount') {
+        const { amount, total } = reply.envelope.originalResponse.body.data
+        res.status(200).json({
+          success: true,
+          data: { amount, newOrderTotal: total },
+          message: 'Discount applied successfully',
+          httpOperation: { ...operation, outcome: 'APPLIED' },
+        })
+      } else sendHttpOperationReply(res, operation, reply)
+      return
+    }
 
     const result = await discountTpvService.applyPredefinedDiscount(
       venueId,
