@@ -92,26 +92,33 @@ function sqlVeces(venueIds: string[], desde: Date, hasta: Date, personas?: strin
     WHERE o."venueId" = ANY(${venueIds}::text[]) AND ${enElRango('oa')} AND ${deAlguien('oa."performedById"')}
       AND oa."actionType" = 'VOID' AND oa.metadata->'sentToKitchen' = 'true'::jsonb
     UNION ALL
-    -- Cortesías con su bitácora. En las de un producto la venta va en data; el mostrador del POS nombra distinto el importe.
-    SELECT al."venueId", al."staffId", o.id, 'comped',
+    -- Cortesías con su bitácora. En las de un producto la venta va en data; el mostrador del POS nombra distinto el importe, y
+    -- su bitácora lleva a quien SUBIÓ la venta: quien cobró firma la fila «Cortesía», que nace justo antes.
+    SELECT al."venueId", quien."staffId", o.id, 'comped',
            COALESCE(${pesos("al.data->'amount'")}, ${pesos("al.data->'lineSubtotalGivenAway'")}), al."createdAt"
     FROM "ActivityLog" al
     JOIN "Order" o ON o.id = CASE WHEN al.entity = 'OrderItem' THEN al.data->>'orderId' ELSE al."entityId" END AND o."venueId" = al."venueId"
-    WHERE al."venueId" = ANY(${venueIds}::text[]) AND ${enElRango('al')} AND ${deAlguien('al."staffId"')}
+    CROSS JOIN LATERAL (
+      SELECT COALESCE((
+        SELECT sv."staffId" FROM "OrderDiscount" od JOIN "StaffVenue" sv ON sv.id = od."appliedById"
+        WHERE al.data->'lineSubtotalGivenAway' IS NOT NULL AND od."orderId" = o.id AND od.type = 'COMP'
+          AND al."entityId" = ANY(od."appliedToItemIds") AND od."createdAt" <= al."createdAt"
+        ORDER BY od."createdAt" DESC LIMIT 1), al."staffId") AS "staffId") quien
+    WHERE al."venueId" = ANY(${venueIds}::text[]) AND ${enElRango('al')} AND ${deAlguien('quien."staffId"')}
       AND al.action IN ('ITEM_COMPED', 'ORDER_ITEM_COMPED', 'ORDER_COMPED')
       AND NOT EXISTS (
         SELECT 1 FROM "ActivityLog" c
         WHERE c.entity = 'Order' AND c."entityId" = o.id AND ${dejoCancelada('c')} AND ${soltada('c')} IS TRUE)
     UNION ALL
-    -- Descuentos puestos por una persona, y las cortesías que se dan como descuento («Cortesía» de toda la cuenta en la terminal, o una del
-    -- catálogo), que no dejan bitácora de cortesía. La fila espejo de una cortesía dada a mano no va: ya salió arriba. Quien firma es un
-    -- StaffVenue. Al separar la cuenta, todas las partes son de la venta donde nació el descuento.
-    SELECT o."venueId", sv."staffId", COALESCE(od."nacioEnOrderId", o.id), CASE WHEN od."isComp" THEN 'comped' ELSE 'discounted' END,
+    -- Descuentos puestos por una persona (un cupón no: lo trae el cliente), y las cortesías que se dan como descuento («Cortesía» de toda la
+    -- cuenta en la terminal, o una del catálogo), que no dejan bitácora de cortesía. La fila espejo de una cortesía dada a mano no va: ya
+    -- salió arriba. Quien firma es un StaffVenue. Al separar la cuenta, todas las partes son de la venta donde nació el descuento.
+    SELECT o."venueId", sv."staffId", COALESCE(od."nacioEnOrderId", o.id), CASE WHEN od.type = 'COMP' THEN 'comped' ELSE 'discounted' END,
            od.amount, od."createdAt"
     FROM "Order" o JOIN "OrderDiscount" od ON od."orderId" = o.id JOIN "StaffVenue" sv ON sv.id = od."appliedById"
     WHERE o."venueId" = ANY(${venueIds}::text[]) AND o."createdAt" >= ${utcTs(new Date(desde.getTime() - MARGEN_DE_LA_CUENTA_MS))}
       AND ${enElRango('od')} AND ${deAlguien('sv."staffId"')} AND ${PARTE_QUE_CUENTA}
-      AND od.amount > 0 AND NOT od."isAutomatic" AND od."loyaltyTransactionId" IS NULL
+      AND od.amount > 0 AND NOT od."isAutomatic" AND od."couponCodeId" IS NULL AND od."loyaltyTransactionId" IS NULL
       AND (NOT od."isComp"
         OR (od.type = 'COMP' AND (od."discountId" IS NOT NULL OR od.reparto->'espejo' IS DISTINCT FROM 'true'::jsonb)))`
 }

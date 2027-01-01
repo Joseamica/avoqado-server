@@ -9,9 +9,17 @@
 
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import { avisosDeVentas, type AvisoDeVentas } from '@/services/negocios/porRevisar/ventas'
+import { voidItems } from '@/services/tpv/order.tpv.service'
 import { finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+}))
+// Lo que se lee aquí se escribe en la transacción de la venta, no con ésta.
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.setTimeout(120000)
 
 const ZONA = 'America/Mexico_City'
@@ -56,6 +64,8 @@ afterAll(async () => {
   await prisma.giftCard.deleteMany({ where: deEstas })
   await prisma.activityLog.deleteMany({ where: deEstas })
   await prisma.customer.deleteMany({ where: deEstas })
+  await prisma.product.deleteMany({ where: deEstas })
+  await prisma.menuCategory.deleteMany({ where: deEstas })
   await prisma.staffVenue.deleteMany({ where: deEstas })
   await prisma.staff.deleteMany({ where: { id: { in: staff } } })
   await prisma.venue.deleteMany({ where: { id: { in: venues } } })
@@ -447,7 +457,7 @@ describe('anulados, cortesías y descuentos', () => {
   it('cada forma de dar una cortesía cuenta una vez, con su importe', async () => {
     const v = await sucursal()
     const p = await persona(v)
-    const [mostrador, cobrar, producto, cuenta, enTerminal, delCatalogo] = await ventas(v, 6, 0)
+    const [mostrador, cobrar, producto, cuenta, enTerminal, delCatalogo, conTope] = await ventas(v, 7, 0)
     const espejo = (orderId: string, d: Partial<Prisma.OrderDiscountCreateManyInput> = {}) =>
       descuento(orderId, p.membresia, 100, { type: 'COMP', name: 'Cortesía', isComp: true, reparto: { v: 1, espejo: true }, ...d })
     const enRenglon = { entity: 'OrderItem' }
@@ -471,6 +481,112 @@ describe('anulados, cortesías y descuentos', () => {
     })
     await prisma.orderDiscount.createMany({ data: [espejo(delCatalogo, { discountId })] })
     expect(await avisos(v)).toEqual([aviso(v, p, 6, 600, { comped: 6 })])
+    // La del catálogo con tope, en la mesa del POS: la fila no lleva la marca `isComp`.
+    await prisma.orderDiscount.createMany({ data: [espejo(conTope, { discountId, isComp: false, reparto: { v: 1, espejo: false } })] })
+    expect(await avisos(v)).toEqual([aviso(v, p, 7, 700, { comped: 7 })])
+  })
+
+  /** `n` ventas de mostrador con un producto de `total` pesos de cortesía: la bitácora es de quien subió la venta y la fila, de quien cobró. */
+  const regalos = async (v: string, sube: Persona, cobra: Persona | null, n: number, total: number, diasAntes = 0) => {
+    for (const orderId of await ventas(v, n, 0, { createdAt: a(6, diasAntes) })) {
+      const renglon = `i-${siguiente()}`
+      const fila = { type: 'COMP' as const, isComp: true, appliedToItemIds: [renglon], reparto: { v: 1, espejo: true } }
+      await prisma.orderDiscount.createMany({
+        data: [descuento(orderId, cobra && cobra.membresia, total, { ...fila, createdAt: a(7, diasAntes) })],
+      })
+      const data = { orderId, lineSubtotalGivenAway: total }
+      await bitacora(v, sube.staffId, 'ITEM_COMPED', [renglon], { entity: 'OrderItem', data, createdAt: a(8, diasAntes) })
+    }
+  }
+
+  it('la cortesía de mostrador hecha sin internet es de quien cobró, no de quien subió la venta', async () => {
+    const v = await sucursal()
+    const [cobra, sube] = [await persona(v), await persona(v, 'Dos', 'Gama Delta')]
+    await regalos(v, sube, cobra, 5, 120)
+    expect(await avisos(v)).toEqual([aviso(v, cobra, 5, 600, { comped: 5 })])
+    // Sin la firma de quien cobró, la de la bitácora.
+    await regalos(v, sube, null, 5, 130)
+    expect(await avisos(v)).toEqual([
+      { ...aviso(v, sube, 5, 650, { comped: 5 }), staffName: 'Dos Gama' },
+      aviso(v, cobra, 5, 600, { comped: 5 }),
+    ])
+  })
+
+  it('lo normal de esa persona también cuenta las que cobró y subió otra: 60 en 20 días, ayer 6 no, 7 sí', async () => {
+    const v = await sucursal()
+    const [cobra, sube] = [await persona(v), await persona(v, 'Dos', 'Gama Delta')]
+    for (const d of dias(20)) await regalos(v, sube, cobra, 3, 100, d)
+    await regalos(v, sube, cobra, 6, 100)
+    expect(await avisos(v)).toEqual([])
+    await regalos(v, sube, cobra, 1, 100)
+    expect(await avisos(v)).toEqual([aviso(v, cobra, 7, 700, { comped: 7 })])
+  })
+
+  it('la fila de otra cortesía de la misma cuenta no cambia de quién es ni la suma dos veces; en una mesa manda la bitácora', async () => {
+    const v = await sucursal()
+    const [p, gerente] = [await persona(v), await persona(v, 'Dos', 'Gama Delta')]
+    for (const orderId of await ventas(v, 5, 0)) {
+      const [vendido, agregado, enMesa] = [`i-${siguiente()}`, `i-${siguiente()}`, `i-${siguiente()}`]
+      const firmada = (renglon: string, createdAt: Date) =>
+        descuento(orderId, gerente.membresia, 60, {
+          type: 'COMP',
+          isComp: true,
+          appliedToItemIds: [renglon],
+          reparto: { v: 1, espejo: true },
+          createdAt,
+        })
+      await bitacora(v, p.staffId, 'ITEM_COMPED', [vendido], { entity: 'OrderItem', data: { orderId, lineSubtotalGivenAway: 60 } })
+      await bitacora(v, p.staffId, 'ITEM_COMPED', [orderId], { data: { itemIds: [agregado], amount: 60 } })
+      await bitacora(v, p.staffId, 'ORDER_ITEM_COMPED', [enMesa], { entity: 'OrderItem', data: { orderId, amount: 60 } })
+      // La del producto vendido se quitó y la volvió a dar el gerente, después.
+      await prisma.orderDiscount.createMany({ data: [firmada(agregado, a(7)), firmada(enMesa, a(7)), firmada(vendido, a(9))] })
+    }
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 900, { comped: 5 })])
+  })
+
+  it('con los servicios de verdad: una cortesía de mostrador subida por otra persona y un producto anulado ya enviado', async () => {
+    const v = await sucursal()
+    const [p, sube] = [await persona(v), await persona(v, 'Dos', 'Gama Delta')]
+    const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId: v, name: 'Todo', slug: siguiente() } })
+    const { id: productId } = await prisma.product.create({
+      data: { venueId: v, categoryId, name: 'Producto', sku: siguiente(), price: 130 },
+    })
+    await createOrderWithItems(v, {
+      items: [{ productId, quantity: 1, isCortesia: true, cortesiaReason: 'Tardó' }],
+      staffId: sube.staffId,
+      performedBy: sube.staffId,
+      canCompItems: true,
+      operadorId: p.staffId,
+      isOfflineReplay: true,
+      externalId: siguiente(),
+      source: 'AVOQADO_ANDROID',
+      orderType: 'TAKEOUT',
+    })
+    const mesa = await prisma.order.create({
+      data: {
+        venueId: v,
+        orderNumber: siguiente(),
+        subtotal: 220,
+        taxAmount: 0,
+        total: 220,
+        items: {
+          create: [170, 50].map(x => ({ productId, quantity: 1, unitPrice: x, taxAmount: 0, total: x, sentToKitchenAt: new Date() })),
+        },
+      },
+      include: { items: true },
+    })
+    await voidItems(v, mesa.id, {
+      itemIds: mesa.items.filter(i => Number(i.total) === 170).map(i => i.id),
+      reason: 'Se equivocó',
+      staffId: sube.staffId,
+      actorId: p.staffId,
+      expectedVersion: mesa.version,
+    })
+    // Con tres canceladas pasa los mínimos sólo si se leen los dos importes.
+    const ahora = Date.now()
+    await canceladas(v, p, 3, 70, { createdAt: new Date(ahora - HORA) }, { createdAt: new Date(ahora) })
+    const hoy = { dia: DIA, desde: new Date(ahora - HORA), hasta: new Date(ahora + HORA) }
+    expect(await avisos(v, hoy)).toEqual([aviso(v, p, 5, 510, { cancelled: 3, voided: 1, comped: 1 })])
   })
 
   it('una venta con 5 cortesías cuenta 1; una con cortesía y descuento, 1 y una de cada tipo', async () => {
@@ -485,13 +601,18 @@ describe('anulados, cortesías y descuentos', () => {
     expect(await avisos(v)).toEqual([aviso(v, p, 5, 1090, { comped: 5, discounted: 1 })])
   })
 
-  it('el descuento del cliente, el automático, los puntos, un beneficio regresado y el de $0 no cuentan', async () => {
+  it('el descuento del cliente, el automático, un cupón, los puntos, un beneficio regresado y el de $0 no cuentan', async () => {
     const v = await sucursal()
     const p = await persona(v)
     const customer = await prisma.customer.create({ data: { venueId: v, firstName: 'Clienta' }, select: { id: true } })
     // El del cliente y el automático son la misma marca: se ponen solos, y el del cliente lleva la firma de la sesión.
     await descuentos(v, p, 5, 120, { isAutomatic: true, isManual: false })
     await descuentos(v, p, 5, 0)
+    const cupon = await prisma.couponCode.create({
+      data: { code: siguiente(), discount: { create: { venueId: v, name: 'Cupón', type: 'FIXED_AMOUNT', value: 120 } } },
+      select: { id: true, discountId: true },
+    })
+    await descuentos(v, p, 5, 120, { couponCodeId: cupon.id, discountId: cupon.discountId, isManual: false })
     await descuentos(v, p, 5, 120, { isComp: true, compReason: 'Beneficio regresado al anular' })
     for (const id of await ventas(v, 5, 1000)) {
       const puntos = await prisma.loyaltyTransaction.create({ data: { customerId: customer.id, type: 'REDEEM', points: -10, orderId: id } })
