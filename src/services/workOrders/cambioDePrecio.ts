@@ -32,7 +32,8 @@ import { fichaDe } from './vista'
 
 /**
  * Por qué el total acordado no puede pasar de `antes` a `ahora`, o `null`. Sin aprobar todavía, `antes` no existe; sin una cuenta abierta,
- * `valeLaAbierta` tampoco. El texto es para el negocio: al cliente no se le habla de devolver ni de centavos.
+ * `valeLaAbierta` tampoco. `recibido` es todo lo que entró, también lo de antes y sin lo perdonado. El texto es para el negocio: al cliente
+ * no se le habla de devolver ni de centavos.
  */
 export function porQueNoSePuedeCambiar(p: {
   antes: Prisma.Decimal | null
@@ -40,9 +41,11 @@ export function porQueNoSePuedeCambiar(p: {
   recibidoEnLaAbierta: Prisma.Decimal
   valeLaAbierta: Prisma.Decimal | null
   recibidoAntes: Prisma.Decimal
+  recibido: Prisma.Decimal
   huboCuenta: boolean
+  huboCobro: boolean
 }): { code: 'REFUND_FIRST' | 'ONE_CENT' | 'ALREADY_PAID'; message: string } | null {
-  const { antes, ahora, recibidoEnLaAbierta, valeLaAbierta, recibidoAntes, huboCuenta } = p
+  const { antes, ahora, recibidoEnLaAbierta, valeLaAbierta, recibidoAntes, recibido, huboCuenta, huboCobro } = p
   const cambio = ahora.minus(antes ?? 0)
   if (antes && cambio.isZero()) return null
   if (antes && cambio.abs().equals(FULL_PAYMENT_TOLERANCE))
@@ -52,18 +55,20 @@ export function porQueNoSePuedeCambiar(p: {
   const seCobra = valeLaAbierta ? valeLaAbierta.plus(cambio) : huboCuenta ? cambio : ahora.minus(recibidoAntes)
   if (seCobra.isNegative()) {
     if (ahora.greaterThanOrEqualTo(recibidoAntes))
-      return { code: 'ALREADY_PAID', message: 'Este encargo ya está pagado. Para cobrar menos, regresa la diferencia en «Dinero».' }
-    // Con un abono, lo recibido antes ya no se corrige.
-    const message = recibidoEnLaAbierta.isZero()
-      ? 'Corrige primero lo recibido antes de usar Avoqado.'
-      : `El precio no puede ser menor que los ${pesos(recibidoAntes)} que recibiste antes de usar Avoqado.`
+      return {
+        code: 'ALREADY_PAID',
+        // Regresar dinero no baja el precio: si pareciera que sí, lo regresarían otra vez.
+        message: 'Este encargo ya está pagado: su precio ya no baja. Si le vas a regresar dinero, hazlo en «Dinero» y quita este cambio.',
+      }
+    // Con un abono, aunque ya se haya regresado, lo recibido antes no se corrige.
+    const message = huboCobro
+      ? `El precio no puede ser menor que los ${pesos(recibidoAntes)} que recibiste antes de usar Avoqado.`
+      : 'Corrige primero lo recibido antes de usar Avoqado.'
     return { code: 'REFUND_FIRST', message }
   }
   const falta = seCobra.minus(recibidoEnLaAbierta)
-  if (falta.isNegative()) {
-    const recibido = ahora.minus(falta) // todo lo del encargo, también lo de antes y lo de sus otras cuentas
+  if (falta.isNegative())
     return { code: 'REFUND_FIRST', message: `Ya recibiste ${pesos(recibido)}. Devuelve ${pesos(falta.abs())} antes de bajar el precio.` }
-  }
   if (falta.equals(FULL_PAYMENT_TOLERANCE))
     return { code: 'ONE_CENT', message: `Con eso faltaría $0.01. Deja el precio en ${pesos(ahora.minus(falta))}.` }
   return null
@@ -75,7 +80,7 @@ export function porQueNoSePuedeCambiar(p: {
  */
 export function porQueNoCabe(
   encargo: WorkOrder,
-  { acordado, huboCobro, cuentas }: Awaited<ReturnType<typeof saldoDelEncargo>>,
+  { acordado, recibido, huboCobro, cuentas }: Awaited<ReturnType<typeof saldoDelEncargo>>,
   { total, ivaTratamiento }: Pick<WorkOrderQuote, 'total' | 'ivaTratamiento'>,
 ): BadRequestError | ConflictError | null {
   const nada = new Prisma.Decimal(0)
@@ -83,13 +88,16 @@ export function porQueNoCabe(
   if (huboCobro && ivaTratamiento !== encargo.ivaTratamiento)
     return new BadRequestError('Ya hay un abono: el IVA no se cambia.', 'WORK_ORDER_HAS_PAYMENTS')
   const abierta = cuentas.find(c => !c.cerrada)
+  const recibidoAntes = encargo.receivedBefore ?? nada
   const no = porQueNoSePuedeCambiar({
     antes: encargo.acceptedQuoteId ? acordado : null,
     ahora: total,
     recibidoEnLaAbierta: abierta?.total.minus(abierta.falta) ?? nada,
     valeLaAbierta: abierta?.total ?? null,
-    recibidoAntes: encargo.receivedBefore ?? nada,
+    recibidoAntes,
+    recibido: recibido.plus(recibidoAntes),
     huboCuenta: cuentas.length > 0,
+    huboCobro,
   })
   if (!no) return null
   return no.code === 'ONE_CENT'

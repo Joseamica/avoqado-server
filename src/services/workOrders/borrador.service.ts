@@ -62,7 +62,7 @@ async function escribirBorrador(tx: Tx, encargo: WorkOrder, draft: BorradorInput
   if (total.gt(TOPE)) throw new BadRequestError('El total no puede pasar de $99,999,999.99.')
   if (total.lt(draft.depositAmount)) throw new BadRequestError('El anticipo no puede pasar del total.')
   const no = porQueNoCabe(encargo, await saldoDelEncargo(tx, encargo), { total, ivaTratamiento: draft.ivaTratamiento })
-  // Bajar de lo pagado sí se guarda: se puede devolver, o corregir lo recibido antes, y luego mandarla.
+  // Bajar de lo recibido sí se guarda: quizá falta devolver, o corregir lo de antes. Si ya no se puede, mandarla dice que quite el cambio.
   if (no instanceof BadRequestError) throw no
 
   const { borrador, mandada, aprobada } = versionesQueCuentan(

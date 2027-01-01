@@ -6,7 +6,7 @@ import { fetchPaymentsForExport } from '@/services/dashboard/payment.dashboard.s
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { CERRADA_SIN_COBRO } from '@/services/shared/cuentaDeEncargo'
 import { abonar } from '@/services/workOrders/abonar.service'
-import { crearEncargo, guardarBorrador } from '@/services/workOrders/borrador.service'
+import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { cambiarLoRecibidoAntes } from '@/services/workOrders/cambioDePrecio'
 import { conEncargo, type Actor } from '@/services/workOrders/candado'
 import { aprobarPorLiga, aprobarPorPersonal, mandar } from '@/services/workOrders/cotizacion.service'
@@ -146,7 +146,9 @@ describe('Encargos: cambiar lo acordado con dinero de por medio', () => {
 
   const CAMBIO = { statusCode: 409, code: 'WORK_ORDER_CHANGED' }
   const menosDeLoPagado = (message: string) => ({ statusCode: 409, code: 'WORK_ORDER_PRICE_BELOW_PAID', message })
-  const YA_PAGADO = menosDeLoPagado('Este encargo ya está pagado. Para cobrar menos, regresa la diferencia en «Dinero».')
+  const YA_PAGADO = menosDeLoPagado(
+    'Este encargo ya está pagado: su precio ya no baja. Si le vas a regresar dinero, hazlo en «Dinero» y quita este cambio.',
+  )
   const CORRIGE_ANTES = menosDeLoPagado('Corrige primero lo recibido antes de usar Avoqado.')
   const QUE_LO_REVISE = menosDeLoPagado('El negocio tiene que revisar este cambio. Escríbele.')
   const importe = (message: string, suggested?: number) => ({
@@ -276,11 +278,48 @@ describe('Encargos: cambiar lo acordado con dinero de por medio', () => {
       await sinEscribir(() => aprueba(id), menosDeLoPagado('Ya recibiste $800.00. Devuelve $100.00 antes de bajar el precio.'))
     })
 
-    it('ya pagado y baja: 409', async () => {
-      const id = await abonado(1000)
+    it('pagado, baja, regresa la diferencia y vuelve a mandar: el mismo 409; al quitar el cambio se entrega', async () => {
+      const id = await encargo()
+      const cobro = await abono(id, 1000)
       await guarda(id, 900)
       await sinEscribir(() => manda(id), YA_PAGADO)
       await sinEscribir(() => aprueba(id), YA_PAGADO)
+      await regresa(id, cobro, 1000, 100)
+      await sinEscribir(() => manda(id), YA_PAGADO)
+      await quitarCambio(v, id, await version(id), quien())
+      expect(await entrega(id)).toMatchObject({ status: 'DELIVERED', money: { agreed: 1000, received: 900, remaining: 0 } })
+    })
+
+    it('perdonado y baja: el mismo 409; al quitar el cambio se entrega', async () => {
+      const id = await abonado(700)
+      await perdona(id, 300)
+      await guarda(id, 900)
+      await sinEscribir(() => manda(id), YA_PAGADO)
+      await sinEscribir(() => aprueba(id), YA_PAGADO)
+      await quitarCambio(v, id, await version(id), quien())
+      expect(await entrega(id)).toMatchObject({ status: 'DELIVERED', money: { agreed: 1000, received: 700, remaining: 0 } })
+    })
+
+    it('tras perdonar, «Ya recibiste» dice lo que entró, con lo de antes', async () => {
+      const id = await abonado(600, 1000, { receivedBefore: 100 })
+      await perdona(id, 300)
+      await conPrecioNuevo(id, 1500)
+      await abono(id, 300)
+      await guarda(id, 1200)
+      await sinEscribir(() => manda(id), menosDeLoPagado('Ya recibiste $1,000.00. Devuelve $100.00 antes de bajar el precio.'))
+    })
+
+    it('baja de lo recibido antes cuando ya no se puede corregir, pagado o con su abono regresado: no manda a corregirlo', async () => {
+      const pagado = await abonado(700, 1000, { receivedBefore: 300 })
+      const devuelto = await encargo(1000, { receivedBefore: 300 })
+      await regresa(devuelto, await abono(devuelto, 200), 200, 200)
+      for (const id of [pagado, devuelto]) {
+        await guarda(id, 200)
+        await sinEscribir(
+          () => manda(id),
+          menosDeLoPagado('El precio no puede ser menor que los $300.00 que recibiste antes de usar Avoqado.'),
+        )
+      }
     })
 
     it('esperando en la terminal: nadie lo aprueba, y al cliente se le dice que intente en unos minutos', async () => {
