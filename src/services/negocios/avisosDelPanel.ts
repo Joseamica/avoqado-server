@@ -25,6 +25,13 @@ export const AVISOS = {
 } as const
 const TOPE_DE_AVISOS = 100
 
+/**
+ * Lo que pide algún aviso, aquí o en «Para revisar». A quien le falte uno, una lista vacía no le quiere decir «todo en orden». Un aviso que
+ * pida otro permiso no compila hasta que esté aquí.
+ */
+export const PERMISOS_DE_LOS_AVISOS = ['reports:read', 'cash-drawer:view-expected', 'inventory:read', 'tpv:read'] as const
+export type PermisoDeAviso = (typeof PERMISOS_DE_LOS_AVISOS)[number]
+
 export type PanelAlert =
   | { type: 'NO_SALES'; venueId: string; since: string; expected: number }
   /** `venues`: las `count` que callan, de la que lleva más tiempo sin vender a la que menos. */
@@ -139,8 +146,16 @@ type AvisoDeSucursal = Exclude<PanelAlert, { type: 'MANY_NO_SALES' }>
 /** Cada zona ya viene en orden; esto las junta (y conserva el orden de las que empatan). */
 const deLaMasAntigua = (avisos: AvisoDeSucursal[]): AvisoDeSucursal[] => avisos.sort((a, b) => a.since.localeCompare(b.since))
 
-/** Sólo se llama con «hoy». Si una lectura falla, truena: una lista vacía quiere decir «todo en orden». */
-export async function avisosDelPanel(sucursales: SucursalDelPanel[], rangos: Map<string, RangoDeZona>, T: Date): Promise<PanelAlerts> {
+/**
+ * Sólo se llama con «hoy». Si una lectura falla, truena: una lista vacía quiere decir «todo en orden».
+ * `puede`: el de la terminal sale sólo con `tpv:read` en esa sucursal; lo de ventas ya lo permite `reports:read`.
+ */
+export async function avisosDelPanel(
+  sucursales: SucursalDelPanel[],
+  rangos: Map<string, RangoDeZona>,
+  T: Date,
+  puede: (permiso: PermisoDeAviso, venueId: string) => boolean = () => true,
+): Promise<PanelAlerts> {
   // De la que también cobra por el QR anterior no se afirma nada: esos cobros viven en otra base.
   const vigiladas = sucursales.filter(s => !NON_OPERATIONAL_VENUE_STATUSES.includes(s.status) && !sumsLegacyQrPayments(s.id))
   const sinVentas: AvisoDeSucursal[] = []
@@ -167,7 +182,7 @@ export async function avisosDelPanel(sucursales: SucursalDelPanel[], rangos: Map
       if (callada) sinVentas.push({ type: 'NO_SALES', venueId, since: desde.toISOString(), expected: esperados })
     }
     for (const { venueId, terminalName, ultima } of terminales) {
-      sinConexion.push({ type: 'TERMINAL_OFFLINE', venueId, terminalName, since: ultima.toISOString() })
+      if (puede('tpv:read', venueId)) sinConexion.push({ type: 'TERMINAL_OFFLINE', venueId, terminalName, since: ultima.toISOString() })
     }
   }
 

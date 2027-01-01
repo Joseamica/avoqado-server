@@ -17,6 +17,12 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
     next()
   },
 }))
+/** Las sucursales con plan Pro. */
+const mockEnPro = new Set<string>()
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venuesWithFeatureAccess: async () => mockEnPro,
+}))
 
 import dashboardRouter from '@/routes/dashboard.routes'
 
@@ -88,11 +94,15 @@ beforeEach(() => {
       ) ?? null,
   )
   p.venue.findMany.mockImplementation(async ({ where }: any) => {
-    const [quien] = where.AND
+    const [quien] = where.AND ?? [where]
     const casa = (v: (typeof VENUES)[number], c: any) =>
       c.id ? c.id.in.includes(v.id) : (c.organizationId.in ?? [c.organizationId]).includes(v.organizationId)
     return VENUES.filter(v => (quien.OR ?? [quien]).some((c: any) => casa(v, c)))
   })
+  mockEnPro.clear()
+  p.venueRolePermission.findMany.mockResolvedValue([]) // todos los puestos, de fábrica
+  p.venueModule.findMany.mockResolvedValue([])
+  p.organizationModule.findMany.mockResolvedValue([])
   leerVentas.mockReset().mockResolvedValue([])
 })
 
@@ -156,7 +166,7 @@ it('venueOptions: todas las que puede elegir, con filtro o sin él, también la 
     }
   }
 
-  // ADMIN de A y dueña de B: de A, ni el nombre.
+  // ADMIN de A, que no tiene Pro, y dueña de B: de A, ni el nombre.
   personas.duena = {
     organizaciones: [
       { organizationId: A, role: 'ADMIN' },
@@ -170,6 +180,13 @@ it('venueOptions: todas las que puede elegir, con filtro o sin él, también la 
   for (const url of [MIS_NEGOCIOS, `/organizations/${B}/panel`, `${MIS_NEGOCIOS}?venueIds=b2`]) {
     expect(await opciones(url)).toEqual([opcion('b1'), opcion('b2')])
   }
+  // Con Pro, en la suya de A ya veía reportes: sale junto con las propias. La otra de A, no; ni en la pantalla de B.
+  mockEnPro.add('a1')
+  expect((await ver(MIS_NEGOCIOS)).body.data).toMatchObject({ managed: ['a1'], venuesTotal: 3 })
+  expect(await opciones(MIS_NEGOCIOS)).toEqual([opcion('a1'), opcion('b1'), opcion('b2')])
+  expect(await opciones(`/organizations/${B}/panel`)).toEqual([opcion('b1'), opcion('b2')])
+  await sinCifras(`${MIS_NEGOCIOS}?venueIds=a2`)
+  await sinCifras(`/organizations/${B}/panel?venueIds=a1`)
 })
 
 it('sesión de POS, de terminal, de soporte y «Ver como»: 403 en my-businesses', async () => {

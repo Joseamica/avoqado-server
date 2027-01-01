@@ -153,7 +153,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
         p.topProducts === null && 'No se pudieron leer los productos más vendidos: no digas que no hubo.',
         p.alerts === null && 'No se pudieron leer los avisos: no digas que todo está en orden.',
         p.review &&
-          '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.',
+          '`alerts` y `review` sólo traen lo que esta persona puede ver, y `review` sólo lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.',
         !!p.review?.items.length &&
           'En `review`, las ventas canceladas y los reembolsos son de ayer y lo agotado es de este momento: no los mezcles con las cifras de hoy. «Con la sesión de» alguien no quiere decir que lo hizo esa persona.',
         !!p.review?.unread.length &&
