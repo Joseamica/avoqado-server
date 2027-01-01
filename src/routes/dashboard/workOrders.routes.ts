@@ -68,6 +68,18 @@ router.post(
   checkPermission('work-orders:refund'),
   ctrl.refundPayment,
 )
+router.post(
+  '/:id/payments/:paymentId/correct',
+  validateRequest(forma.corregirSchema),
+  checkPermission('work-orders:refund'),
+  ctrl.correctPayment,
+)
+router.post(
+  '/:id/refunds/:refundId/still-owed',
+  validateRequest(forma.todaviaLoDebeSchema),
+  checkPermission('work-orders:refund'),
+  ctrl.stillOwed,
+)
 router.post('/:id/items/:itemId/move', validateRequest(forma.moverPiezaSchema), checkPermission('work-orders:manage'), ctrl.moveItem)
 // El permiso va antes de la foto: a quien no puede, no se le leen 8 MB a memoria.
 router.post(

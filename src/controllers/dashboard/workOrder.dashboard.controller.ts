@@ -8,7 +8,7 @@ import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.servi
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
 import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
-import { regresarDinero } from '@/services/workOrders/devolver.service'
+import { corregirAbono, regresarDinero, todaviaLoDebe } from '@/services/workOrders/devolver.service'
 import { borrarFoto, subirFoto } from '@/services/workOrders/fotos.service'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { listarEncargos } from '@/services/workOrders/lista.service'
@@ -117,6 +117,18 @@ export async function refundPayment(req: Request, res: Response<FichaVista>) {
   const pesos = { amount: new Prisma.Decimal(amount), seenRefundable: new Prisma.Decimal(seenRefundable) }
   const { 'payments:refund-to-cash': sacarEfectivo } = await permisosEnElVenue(req, venueId, ['payments:refund-to-cash'])
   return res.json(await regresarDinero(venueId, id, paymentId, { ...como, ...pesos }, { ...(await actorDe(req)), sacarEfectivo }))
+}
+
+export async function correctPayment(req: Request, res: Response<FichaVista>) {
+  const { venueId, id, paymentId } = req.params
+  const { seenAmount, actualAmount, ...como } = req.body
+  const pesos = { seenAmount: new Prisma.Decimal(seenAmount), actualAmount: new Prisma.Decimal(actualAmount) }
+  return res.json(await corregirAbono(venueId, id, paymentId, { ...como, ...pesos }, await actorDe(req)))
+}
+
+export async function stillOwed(req: Request, res: Response<FichaVista>) {
+  const { venueId, id, refundId } = req.params
+  return res.json(await todaviaLoDebe(venueId, id, refundId, req.body, await actorDe(req)))
 }
 
 export async function uploadPhoto(req: Request, res: Response<{ photoId: string }>) {

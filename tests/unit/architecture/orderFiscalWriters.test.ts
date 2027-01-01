@@ -1542,11 +1542,14 @@ describe('Plan 3b final manifest of the writers the documentary capture depends 
     const HEREDAN = [
       ...['reescribirCuentaEnTx', 'dejarEnCeroEnTx', 'cerrarSinCobroEnTx'].map(f => `${W}/contenido.ts#${f}`),
       ...['abrirCuentaEnTx', 'abrirAdicionalEnTx'].map(f => `${W}/cuenta.ts#${f}`),
+      `${W}/devolver.service.ts#debidaEnOtra`,
     ]
+    // Una devolución ya trae su transacción: las toma con la misma función que usa `conEncargo`.
+    const LA_TOMA = /conEncargo\([^)]*conCuenta: true|tomarCuentaYEncargo\(tx/
     for (const key of HEREDAN) expect({ key, existe: code.has(key) }).toEqual({ key, existe: true })
     const nombres = new Set(HEREDAN.map(key => key.split('#')[1]))
     for (const { callee, owner } of calls.filter(c => nombres.has(c.callee) && !HEREDAN.includes(c.owner)))
-      expect({ callee, owner, tomada: /conEncargo\([^)]*conCuenta: true/.test(codeOf(owner)) }).toEqual({ callee, owner, tomada: true })
+      expect({ callee, owner, tomada: LA_TOMA.test(codeOf(owner)) }).toEqual({ callee, owner, tomada: true })
   })
 
   it('El canje del premio: la cadena (rumbo A, hz:ca384958:D3): la fila sólo se escribe después del candado y los rechazos', () => {

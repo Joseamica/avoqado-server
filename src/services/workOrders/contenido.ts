@@ -39,15 +39,22 @@ export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, remedio: string, de
 
 /**
  * Lo que detiene un abono anotado a mano, con la cuenta tomada: el mismo texto en Encargos, en «Pago manual» y en el asistente. La terminal
- * y el punto de venta no pasan por aquí: ahí el dinero ya entró.
+ * y el punto de venta no pasan por aquí: ahí el dinero ya entró. `yaEntro`: al corregir uno de menos, lo que ya decía, porque quien corrige
+ * escribe el importe completo.
  */
-export function revisarAbono({ terminalRequestedAt }: Pick<Order, 'terminalRequestedAt'>, abono: Prisma.Decimal, falta: Prisma.Decimal) {
+export function revisarAbono(
+  { terminalRequestedAt }: Pick<Order, 'terminalRequestedAt'>,
+  abono: Prisma.Decimal,
+  falta: Prisma.Decimal,
+  yaEntro: Prisma.Decimal.Value = 0,
+) {
   if (terminalRequestedAt)
     throw new ConflictError('Está esperando en la terminal. Toca «Quitar» para anotar un abono.', 'WORK_ORDER_AT_TERMINAL')
-  const cabe = { suggested: falta.toNumber() }
+  const todo = falta.plus(yaEntro)
+  const cabe = { suggested: todo.toNumber() }
   if (abono.greaterThan(falta))
-    throw new BadRequestError(`Es más de lo que falta. Anota ${pesos(falta)} o menos.`, 'WORK_ORDER_AMOUNT', cabe)
-  sinUnCentavoPorCobrar(falta.minus(abono), `Anota ${pesos(falta)}.`, cabe)
+    throw new BadRequestError(`Es más de lo que falta. Anota ${pesos(todo)} o menos.`, 'WORK_ORDER_AMOUNT', cabe)
+  sinUnCentavoPorCobrar(falta.minus(abono), `Anota ${pesos(todo)}.`, cabe)
 }
 
 /** Como está ahora en la base, no como la traía quien llama. */

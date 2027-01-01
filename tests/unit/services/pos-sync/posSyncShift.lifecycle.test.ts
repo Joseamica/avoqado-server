@@ -239,6 +239,7 @@ describe('processPosShiftEvent closed — Payment canónico + CAS observado', ()
             AND: [
               { posRawData: { path: ['ventaDeTurnoCerrado'], equals: Prisma.AnyNull } },
               { posRawData: { path: ['cajaDeLaVentaCerrada'], equals: Prisma.AnyNull } },
+              { posRawData: { path: ['sinTurnoAProposito'], equals: Prisma.AnyNull } },
             ],
           },
         ],

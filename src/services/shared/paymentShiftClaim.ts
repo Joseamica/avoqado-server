@@ -111,6 +111,8 @@ interface ClaimCapturedPaymentShiftInput {
    * turno (`SALE_SHIFT_CLOSED` con su referencia), nunca vuelve al vivo.
    */
   turnoDelServidor?: boolean
+  /** Encargos, «Lo anoté mal» de menos: el turno del abono que se corrige (`enElTurnoDelCobro`). */
+  delCobro?: { shiftId: string | null }
 }
 
 /**
@@ -158,6 +160,36 @@ export function cajaDeLaVentaDe(posRawData: Prisma.JsonValue | undefined): strin
   if (typeof posRawData !== 'object' || posRawData === null || Array.isArray(posRawData)) return null
   const caja = posRawData[MARCA_CAJA_DE_LA_VENTA]
   return typeof caja === 'string' && caja.length > 0 ? caja : null
+}
+
+/**
+ * Encargos, «Lo anoté mal»: la fila es de un turno que ya cerró, o de ninguno, y por eso va sin turno. Sin esta marca la adoptaría el corte de
+ * hoy al liquidarse su cuenta (`COBRO_SIN_MARCA_DE_TURNO_CERRADO`).
+ */
+export const MARCA_SIN_TURNO_A_PROPOSITO = 'sinTurnoAProposito'
+
+/** Dónde entró el abono que se corrige: su apertura de caja y su turno, o `null` si no entró a ninguno. */
+export interface OrigenDelCobro {
+  sesionId: string | null
+  shiftId: string | null
+}
+
+/**
+ * Las marcas de una corrección, con su turno ya reclamado. La caja de origen va en la fila para que también la encuentren el barrido y los
+ * cortes: una ya firmada, como lo que llega después; `abierta` es la marca de quien escribe (una devolución usa otra que un cobro).
+ */
+export async function marcasDeLaCorreccion(
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
+  venueId: string,
+  { sesionId }: OrigenDelCobro,
+  shiftId: string | null,
+  abierta: (sesionId: string) => Prisma.InputJsonObject | undefined,
+): Promise<Prisma.InputJsonObject | undefined> {
+  const caja = await laCajaDeLaVenta(tx, venueId, sesionId)
+  return marcasDeLaVenta(
+    !caja ? undefined : caja.status === 'OPEN' ? abierta(caja.id) : marcaDeCajaDeLaVentaCerrada(caja.id),
+    shiftId ? undefined : { [MARCA_SIN_TURNO_A_PROPOSITO]: true },
+  )
 }
 
 /**
@@ -398,17 +430,23 @@ export async function turnoDeLaOrdenQueNace<T extends { id: string }>(
  * objeto (medido contra Postgres el 21-oct); un `NOT` sobre la llave excluiría en silencio todo eso (`NOT (NULL)` es NULL).
  */
 export const COBRO_SIN_MARCA_DE_TURNO_CERRADO: Prisma.PaymentWhereInput = {
-  // S3 (Codex plan r4 #2): las DOS marcas de venta apartada. Se usa con spread dentro de un `where` que no trae su propio `AND`.
+  // S3 (Codex plan r4 #2): las DOS marcas de venta apartada, y la de una corrección de Encargos. Se usa con spread dentro de un `where` que no
+  // trae su propio `AND`.
   AND: [
     { posRawData: { path: [MARCA_VENTA_DE_TURNO_CERRADO], equals: Prisma.AnyNull } },
     { posRawData: { path: [MARCA_CAJA_DE_LA_VENTA_CERRADA], equals: Prisma.AnyNull } },
+    { posRawData: { path: [MARCA_SIN_TURNO_A_PROPOSITO], equals: Prisma.AnyNull } },
   ],
 }
 
 /** Lo mismo, de un cobro ya leído. */
 export function sinMarcaDeTurnoCerrado(posRawData: unknown): boolean {
   const marcas = posRawData as Record<string, unknown> | null
-  return marcas?.[MARCA_VENTA_DE_TURNO_CERRADO] == null && marcas?.[MARCA_CAJA_DE_LA_VENTA_CERRADA] == null
+  return (
+    marcas?.[MARCA_VENTA_DE_TURNO_CERRADO] == null &&
+    marcas?.[MARCA_CAJA_DE_LA_VENTA_CERRADA] == null &&
+    marcas?.[MARCA_SIN_TURNO_A_PROPOSITO] == null
+  )
 }
 
 /**
@@ -741,10 +779,32 @@ async function laCajaAbiertaCambio(
   return null
 }
 
+/**
+ * Encargos: corregir un abono mueve el turno en que se cobró, no el de hoy. Sólo si sigue abierto: un corte firmado no se reescribe. Cerrado, o
+ * si no entró a ninguno, la fila va sin turno y sin nada que conciliar: ya se sabe de quién es.
+ */
+async function enElTurnoDelCobro(
+  tx: PaymentShiftTransaction,
+  venueId: string,
+  shiftId: string | null,
+  data: Prisma.ShiftUpdateManyMutationInput,
+): Promise<CapturedPaymentShiftClaim> {
+  const sinTurno = { shiftId: null, candidateShiftId: null, observedStatus: null, pendingReason: null }
+  if (!shiftId) return sinTurno
+  const { count } = await tx.shift.updateMany({ where: { id: shiftId, venueId, status: ShiftStatus.OPEN, endTime: null }, data })
+  return count === 1 ? { ...sinTurno, shiftId } : sinTurno
+}
+
 export async function claimShiftForCapturedPayment(
   tx: PaymentShiftTransaction,
   input: ClaimCapturedPaymentShiftInput,
 ): Promise<CapturedPaymentShiftClaim> {
+  if (input.delCobro) {
+    return enElTurnoDelCobro(tx, input.venueId, input.delCobro.shiftId, {
+      totalSales: { increment: input.amountPesos },
+      totalTips: { increment: input.tipPesos },
+    })
+  }
   // 🔴 El candidato es el turno VIVO de la casa (`turnoVivoWhere`: `endTime` nulo Y estado OPEN o
   // CLOSING), no cualquier fila con `endTime` nulo. Con el predicado a secas (hasta el 5-sep-2026)
   // un CLOSED con `endTime` nulo más reciente que el OPEN —anomalía que sólo se sana al ABRIR caja—
@@ -937,6 +997,8 @@ interface ClaimRefundShiftInput {
    * al cajero de hoy dinero que nunca pasó por su caja. Sin lectura ni CAS ni pendiente.
    */
   inherit?: { shiftId: string | null }
+  /** Encargos, «Lo anoté mal» de más: el turno del abono que se corrige (`enElTurnoDelCobro`). */
+  delCobro?: { shiftId: string | null }
   /** El cobro que se devuelve (de esta sucursal): sin aparato, su caja decide el turno, como en `prepararCajaDelCobro`. */
   pagoOriginalId?: string | null
 }
@@ -954,6 +1016,12 @@ export async function claimShiftForRefund(tx: PaymentShiftTransaction, input: Cl
     // — nunca del cuerpo de la petición (la guarda «nadie toma el turno del input del cliente»).
     const delCobroOriginal = input.inherit
     return { shiftId: delCobroOriginal.shiftId, candidateShiftId: null, observedStatus: null, pendingReason: null }
+  }
+  if (input.delCobro) {
+    return enElTurnoDelCobro(tx, input.venueId, input.delCobro.shiftId, {
+      totalSales: { decrement: input.salesRefundPesos },
+      totalTips: { decrement: input.tipRefundPesos },
+    })
   }
 
   // Mismo predicado que el cobro: el turno VIVO (OPEN o CLOSING, `endTime` nulo). CLOSING sigue

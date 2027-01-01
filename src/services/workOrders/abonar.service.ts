@@ -82,27 +82,30 @@ export const conSuCaja = <T>(caja: string | undefined, moneyKey: string, mover: 
     return mover()
   })
 
-/**
- * Repetirlo con su llave contesta la ficha de ahora sin escribir nada, como haya quedado el encargo. Abrir la cuenta y cobrar son dos
- * transacciones: si el servidor muere en medio, el siguiente intento usa la misma cuenta.
- */
+export const llaveDeOtraCosa = () => new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+
+/** Repetirlo con su llave no escribe nada, como haya quedado el encargo. `yaQuedo` truena si esa llave es de otra cosa. */
+export async function unaSolaVez(yaQuedo: () => Promise<boolean>, mover: () => Promise<void>): Promise<void> {
+  if (await yaQuedo()) return
+  try {
+    await mover()
+  } catch (error) {
+    // Pudo entrar mientras tanto: la misma llave en otra petición, o se guardó y lo que falló vino después.
+    if (!(await yaQuedo())) throw enLlano(error)
+  }
+}
+
+/** Abrir la cuenta y cobrar son dos transacciones: si el servidor muere en medio, el siguiente intento usa la misma cuenta. */
 export async function abonar(venueId: string, id: string, p: AbonoInput, actor: Actor): Promise<FichaVista> {
   const yaQuedo = async () => {
     const pago = await prisma.payment.findUnique({
       where: { venueId_idempotencyKey: { venueId, idempotencyKey: p.moneyKey } },
       select: { amount: true, method: true, order: { select: { workOrderId: true } } },
     })
-    if (pago && !(pago.order?.workOrderId === id && pago.amount.equals(p.amount) && pago.method === p.method))
-      throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+    if (pago && !(pago.order?.workOrderId === id && pago.amount.equals(p.amount) && pago.method === p.method)) throw llaveDeOtraCosa()
     return !!pago
   }
-  if (!(await yaQuedo()))
-    try {
-      await cobrar(venueId, id, p, actor)
-    } catch (error) {
-      // Pudo entrar mientras tanto: la misma llave en otra petición, o se guardó y lo que falló vino después.
-      if (!(await yaQuedo())) throw enLlano(error)
-    }
+  await unaSolaVez(yaQuedo, () => cobrar(venueId, id, p, actor))
   return fichaDe(venueId, id, actor)
 }
 

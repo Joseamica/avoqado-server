@@ -237,6 +237,23 @@ export const regresarSchema = z.object({
     .strict(CAMPO_DE_MAS),
 })
 
+export const corregirSchema = z.object({
+  params: encargoParams.extend({ paymentId: id }),
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave de la corrección no es válida'),
+      seenAmount: numero('lo que decía el abono', 2),
+      actualAmount: numero('cuánto entró', 2),
+      dueOn: dia('el día en que lo paga').optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const todaviaLoDebeSchema = z.object({
+  params: encargoParams.extend({ refundId: id }),
+  body: z.object({ expectedVersion, dueOn: dia('el día en que lo paga').optional() }).strict(CAMPO_DE_MAS),
+})
+
 export const piezaSchema = z.object({ params: encargoParams.extend({ itemId: id }) })
 
 /** Lo que acompaña a la foto. La foto misma la revisa el servicio, por sus bytes. */

@@ -182,11 +182,12 @@ describe('marca de caja de la venta cerrada', () => {
     for (const v of [null, undefined, {}, [], 'x', { ventaDeTurnoCerrado: 't' }]) expect(esVentaDeCajaCerrada(v as never)).toBe(false)
   })
 
-  it('el predicado de «cobro sin marca» excluye las DOS marcas (Codex plan r4 #2: el cierre y la lista no lo adoptan)', () => {
+  it('el predicado de «cobro sin marca» excluye las DOS marcas (Codex plan r4 #2: el cierre y la lista no lo adoptan) y la corrección de un abono', () => {
     expect(COBRO_SIN_MARCA_DE_TURNO_CERRADO).toEqual({
       AND: [
         { posRawData: { path: ['ventaDeTurnoCerrado'], equals: Prisma.AnyNull } },
         { posRawData: { path: ['cajaDeLaVentaCerrada'], equals: Prisma.AnyNull } },
+        { posRawData: { path: ['sinTurnoAProposito'], equals: Prisma.AnyNull } },
       ],
     })
   })

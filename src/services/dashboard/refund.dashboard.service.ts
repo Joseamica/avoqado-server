@@ -58,11 +58,13 @@ import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForRefund,
   lockExistingOrderForPayment,
+  marcasDeLaCorreccion,
   recordRefundAuthorityReconciliation,
   recordPendingPaymentShiftReconciliation,
   refundAuthorityReassignmentWasRecorded,
   resolvePaymentShiftReconciliationEnabled,
 } from '../shared/paymentShiftClaim'
+import type { Correccion } from '../workOrders/dinero'
 import {
   acumuladoPersistido,
   ajustarRepartoAComponentesRestantes,
@@ -139,9 +141,13 @@ export interface DevolucionDelPaquete {
   bajoCandado: (tx: Prisma.TransactionClient, cobro: CobroBloqueado) => Promise<void>
 }
 
-/** `alTerminar` corre al final de la transacción de una devolución nueva. `reabrio`: lo devuelto vuelve a deberse. */
+/**
+ * `alTerminar` corre al final de la transacción de una devolución nueva. `reabrio`: lo devuelto vuelve a deberse. `correccion`: no salió dinero,
+ * el abono se anotó de más; se resta de la caja y del turno donde entró, nunca de los de hoy.
+ */
 export interface DevolucionDeEncargo {
   alTerminar: (tx: TxConReintento, r: { refundPaymentId: string; reabrio: boolean }) => Promise<void>
+  correccion?: Correccion
 }
 
 export interface IssueRefundInput {
@@ -1034,6 +1040,8 @@ interface WriteRefundBase {
    * la llegada, que ninguna otra entrada devuelve: el dinero no sale, se queda en la reserva (su cancelación lo devuelve como hoy).
    */
   viaReserva?: boolean
+  /** Encargos, «Lo anoté mal» de más (lo baja `issueRefund`). */
+  correccion?: Correccion
 }
 
 /**
@@ -1259,6 +1267,7 @@ export async function writeRefundInTx(
     forcePendingReason: sinClasificar ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
     // `INHERIT_ORIGINAL`: el turno del cobro original, sin reclamar ni descontar ninguno.
     inherit: input.shift === 'INHERIT_ORIGINAL' ? { shiftId: original.shiftId } : undefined,
+    delCobro: input.correccion,
     pagoOriginalId: original.id,
   })
   const shiftId = shiftClaim.shiftId
@@ -1292,11 +1301,18 @@ export async function writeRefundInTx(
   const caja = await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
   // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
   const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, input.venueId, caja)
+  // La de una corrección, si entró a una, es la de su abono: el corte de hoy adoptaría la que diga `cajaAlGuardar`.
+  const posRawData = input.correccion
+    ? {
+        ...(input.correccion.sesionId ? {} : cajaAlGuardar),
+        ...(await marcasDeLaCorreccion(tx, input.venueId, input.correccion, shiftId, id => ({ cajaAlGuardar: id }))),
+      }
+    : cajaAlGuardar
   const refundPayment = await tx.payment.create({
     data: {
       venueId: input.venueId,
       createdAt: input.createdAt,
-      posRawData: cajaAlGuardar,
+      posRawData,
       orderId: original.orderId,
       shiftId: shiftId || undefined,
       processedById: input.staffId || undefined,
@@ -1410,6 +1426,7 @@ export async function writeRefundInTx(
         ...(input.refundGroup ? { refundGroup: { ...input.refundGroup } } : {}),
         // hz:433063d4:D18: la marca de los asientos de la puerta (la lee `devolucionesDelFolio[].deLaPuerta`). Sólo estos dos la ponen.
         ...(input.paquete ? { dePaquete: 'PUERTA' } : input.dePuerta ? { dePaquete: 'POR_FUERA' } : {}),
+        ...(input.correccion ? { correccion: true, before: input.correccion.before, after: input.correccion.after } : {}),
         // Sólo `true` cuando el decremento inline realmente ganó el claim. El backfill
         // exige además `shiftId`, así que un pendiente sin turno no puede atribuirse dos veces.
         // Con `INHERIT_ORIGINAL` y turno heredado también es `true`: así el backfill jamás
@@ -2122,6 +2139,7 @@ export async function devolverUnCobroEnTx(
     provenance: 'MANUAL',
     bloqueado: cobro,
     ...(input.paquete ? { paquete: input.paquete } : {}),
+    correccion: input.encargo?.correccion,
     ...(parte ? { refundGroup: parte.refundGroup } : {}),
     ...(input.platformFeeRefundCents !== undefined ? { platformFeeRefundCents: input.platformFeeRefundCents } : {}),
     // Con saldo a favor el destino ya está dicho: la venta de la máquina «sin escoger» no se vuelve efectivo del cajón.

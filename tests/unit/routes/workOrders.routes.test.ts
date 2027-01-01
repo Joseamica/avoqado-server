@@ -84,7 +84,13 @@ jest.mock('@/services/workOrders/abonar.service', () => ({
   cajasParaCobrar: (...args: unknown[]) => mockCajas(...args),
 }))
 const mockRegresar = jest.fn()
-jest.mock('@/services/workOrders/devolver.service', () => ({ regresarDinero: (...args: unknown[]) => mockRegresar(...args) }))
+const mockCorregir = jest.fn()
+const mockTodaviaLoDebe = jest.fn()
+jest.mock('@/services/workOrders/devolver.service', () => ({
+  regresarDinero: (...args: unknown[]) => mockRegresar(...args),
+  corregirAbono: (...args: unknown[]) => mockCorregir(...args),
+  todaviaLoDebe: (...args: unknown[]) => mockTodaviaLoDebe(...args),
+}))
 const mockFicha = jest.fn()
 jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
 
@@ -109,6 +115,8 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/cancel', 'work-orders:manage'],
   ['post', '/:id/payments', 'work-orders:collect'],
   ['post', '/:id/payments/:paymentId/refund', 'work-orders:refund'],
+  ['post', '/:id/payments/:paymentId/correct', 'work-orders:refund'],
+  ['post', '/:id/refunds/:refundId/still-owed', 'work-orders:refund'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -465,6 +473,49 @@ describe('Encargos: rutas del panel', () => {
       expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
       expect(mockPermisos).toEqual([])
       expect(mockRegresar).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('corregir un abono y «Todavía lo debe»', () => {
+    const CORRECCION = { moneyKey: '33333333-3333-4333-8333-333333333333', seenAmount: 500.1, actualAmount: 300.1 }
+    const corregir = (cuerpo: object) => request(app).post(`${B}/e1/payments/p1/correct`).send(cuerpo)
+    const debe = (cuerpo: object) => request(app).post(`${B}/e1/refunds/r1/still-owed`).send(cuerpo)
+
+    it('llegan a su servicio con los pesos exactos; que no haya entrado nada, también se vale', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      for (const mock of [mockCorregir, mockTodaviaLoDebe]) mock.mockResolvedValue({ id: 'e1' })
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      const bien = await corregir({ ...CORRECCION, dueOn: '2099-03-01' })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      expect((await corregir({ ...CORRECCION, actualAmount: 0 })).status).toBe(200)
+      const llega = { ...CORRECCION, seenAmount: new Prisma.Decimal('500.1'), actualAmount: new Prisma.Decimal('300.1') }
+      expect(mockCorregir.mock.calls).toEqual([
+        ['v1', 'e1', 'p1', { ...llega, dueOn: '2099-03-01' }, actor],
+        ['v1', 'e1', 'p1', { ...llega, actualAmount: new Prisma.Decimal(0) }, actor],
+      ])
+      expect((await debe({ expectedVersion: 3, dueOn: '2099-03-01' })).body).toEqual({ id: 'e1' })
+      expect(mockTodaviaLoDebe.mock.calls).toEqual([['v1', 'e1', 'r1', { expectedVersion: 3, dueOn: '2099-03-01' }, actor]])
+    })
+
+    it.each<[string, object, string]>([
+      ['sin llave', { moneyKey: undefined }, 'Falta el dato «moneyKey»'],
+      ['un importe negativo', { actualAmount: -5 }, 'Cuánto entró va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['medio centavo', { actualAmount: 1.005 }, 'Cuánto entró va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['sin lo que se veía', { seenAmount: undefined }, 'Falta lo que decía el abono'],
+      ['un día que no existe', { dueOn: '2026-02-30' }, 'El día en que lo paga no es una fecha válida'],
+      ['escogiendo su caja', { cashRegister: 'PRINCIPAL' }, 'Hay un campo que no se esperaba'],
+    ])('corregir %s → 400 antes de revisar el permiso', async (_que, cambio, mensaje) => {
+      const r = await corregir({ ...CORRECCION, ...cambio })
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      expect(mockPermisos).toEqual([])
+      expect(mockCorregir).not.toHaveBeenCalled()
+    })
+
+    it('«Todavía lo debe» sin su versión, o con un importe → 400', async () => {
+      for (const cuerpo of [{}, { expectedVersion: 1, amount: 50 }, { expectedVersion: 1, dueOn: 'hoy' }])
+        expect((await debe(cuerpo)).status).toBe(400)
+      expect(mockPermisos).toEqual([])
+      expect(mockTodaviaLoDebe).not.toHaveBeenCalled()
     })
   })
 

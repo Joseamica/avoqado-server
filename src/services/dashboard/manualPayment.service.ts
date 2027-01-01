@@ -22,6 +22,7 @@ import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
+  marcasDeLaCorreccion,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
   guardarLaCajaDelCobroEnTx,
@@ -48,7 +49,7 @@ import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { encargoCambiado } from '@/services/workOrders/candado'
 import { revisarAbono } from '@/services/workOrders/contenido'
-import { anotarMovimientoEnTx } from '@/services/workOrders/dinero'
+import { anotarMovimientoEnTx, cuantoEntro, type Correccion } from '@/services/workOrders/dinero'
 
 /**
  * 🔴 R7-1 (ronda 7 post-QA de sellos tardíos; decisión del founder del 16-oct, «como Square»): una venta cobrada queda CERRADA. El
@@ -97,9 +98,13 @@ export function cuentaConEstePago(
 }
 
 type PagoPedido = CreateManualPaymentInput & { idempotencyKey?: string; visto?: string }
-/** Lo que sólo sabe quien cobra desde el encargo; nunca viene del cuerpo. `expectedRemaining`: lo que faltaba en su pantalla. */
+/**
+ * Lo que sólo sabe quien cobra desde el encargo; nunca viene del cuerpo. `expectedRemaining`: lo que faltaba en su pantalla. `corrige`: no es
+ * otro abono, ése se anotó de menos; se suma a la caja y al turno donde entró, nunca a los de hoy.
+ */
 interface DeEncargo {
-  expectedRemaining: Prisma.Decimal
+  expectedRemaining?: Prisma.Decimal
+  corrige?: Correccion & { paymentId: string }
 }
 const huellaDelPago = (venueId: string, staffId: string, input: PagoPedido) =>
   operationHash({
@@ -155,6 +160,7 @@ export async function createManualPayment(
   retryAttempt = 0,
   deEncargo?: DeEncargo,
 ): Promise<Payment> {
+  const { expectedRemaining, corrige } = deEncargo ?? {}
   const amount = new Prisma.Decimal(input.amount)
   const tipAmount = new Prisma.Decimal(input.tipAmount ?? '0')
   const taxAmount = new Prisma.Decimal(input.taxAmount ?? '0')
@@ -325,6 +331,7 @@ export async function createManualPayment(
         incrementTotalOrders: !input.orderId || priorCompletedPaymentCount === 0,
         // Sin orden, la sombra nace después de este claim y SIN renglones: nunca es una cuenta de tarjetas.
         orderId: input.orderId ?? null,
+        delCobro: corrige,
       })
       const shiftId = shiftClaim.shiftId
 
@@ -402,9 +409,10 @@ export async function createManualPayment(
         aggregatedTipAmount = saldoCanonico.tipAmount
         anchorOrderTotal = saldoCanonico.total
 
-        // Dos abonos con la misma cifra a la vista: con la cuenta tomada, el segundo ya ve otra.
-        if (deEncargo && !saldoAntes.remainingBalance.equals(deEncargo.expectedRemaining)) throw encargoCambiado()
-        if (esDeEncargo) revisarAbono(order, amount, saldoAntes.remainingBalance)
+        // Dos abonos, o dos correcciones, con la misma cifra a la vista: con la cuenta tomada, el segundo ya ve otra.
+        if (expectedRemaining && !saldoAntes.remainingBalance.equals(expectedRemaining)) throw encargoCambiado()
+        if (corrige && !(await cuantoEntro(tx, corrige.paymentId)).entro.equals(corrige.before)) throw encargoCambiado()
+        if (esDeEncargo) revisarAbono(order, amount, saldoAntes.remainingBalance, corrige?.before)
         if (saldoCanonico.paidAmount.greaterThan(anchorOrderTotal)) {
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
@@ -547,7 +555,10 @@ export async function createManualPayment(
             shadowOrder: isShadow,
             recordedByStaffId: staffId,
             ...(input.reason ? { reason: input.reason } : {}),
+            ...(corrige ? { corrige: corrige.paymentId, before: corrige.before, after: corrige.after } : {}),
           },
+          // La caja de origen, si sigue abierta, la guarda `guardarLaCajaDelCobroEnTx`.
+          posRawData: corrige && (await marcasDeLaCorreccion(tx, venueId, corrige, shiftId, () => undefined)),
         },
       })
 
@@ -572,8 +583,12 @@ export async function createManualPayment(
         llegada: payment.createdAt,
         horaDelCobro: payment.horaDelCobro ?? null,
         efectivo: paymentCountsAsDrawerCash(payment),
+        pedida: corrige?.sesionId,
       })
-      if (esDeEncargo) await anotarMovimientoEnTx(tx, payment.id, staffId, 'WORK_ORDER_PAYMENT_ADDED')
+      if (corrige) {
+        const deCuanto = { before: corrige.before, after: corrige.after }
+        await anotarMovimientoEnTx(tx, payment.id, staffId, 'WORK_ORDER_PAYMENT_CORRECTED', deCuanto)
+      } else if (esDeEncargo) await anotarMovimientoEnTx(tx, payment.id, staffId, 'WORK_ORDER_PAYMENT_ADDED')
 
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,
