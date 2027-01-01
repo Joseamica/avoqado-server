@@ -401,6 +401,8 @@ describe('Encargos: corregir un abono', () => {
         await corregir(id, cobro, dice, fue)
         muere.forEach(espia => espia.mockRestore())
         const enLaSuya = () => prisma.cashDrawerEvent.findMany({ where: { venueId: v, createdAt: { gte: new Date(Date.now() - HORA) } } })
+        // Ni el corte de hoy lo adopta si se firma antes de que pase el barrido.
+        for (const sesion of hoy.cajas) expect(await prisma.$transaction(tx => cajon.adoptarAntesDeFirmar(tx, v, sesion))).toBe(0)
         expect(await enLaSuya()).toEqual([])
 
         const cron = { start: () => undefined, stop: () => undefined }
@@ -511,7 +513,8 @@ describe('Encargos: corregir un abono', () => {
       await regresar(id, cobro, 500, 200)
       expect(await entro(cobro)).toEqual([500, 200]) // lo regresado sí entró
       await sinEscribir(() => corregir(id, cobro, 500, 500), IMPORTE)
-      await sinEscribir(() => corregir(id, cobro, 500, 150), { ...IMPORTE, details: { suggested: 200 } })
+      const message = 'De este abono ya le regresaste $200.00. Escribe $200.00 o más.'
+      await sinEscribir(() => corregir(id, cobro, 500, 150), { ...IMPORTE, message, details: { suggested: 200 } })
       expect((await corregir(id, cobro, 500, 200)).money).toMatchObject({ received: 0, remaining: 1000 })
     })
 

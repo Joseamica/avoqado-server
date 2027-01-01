@@ -9,6 +9,7 @@ import {
   marcaDeCajaDeLaVenta,
   marcaDeCajaDeLaVentaCerrada,
   recordPendingPaymentShiftReconciliation,
+  sinMarcaDeTurnoCerrado,
   turnoDeLaOrdenQueNace,
   ventaDeLaColaEnTx,
 } from '@/services/shared/paymentShiftClaim'
@@ -190,6 +191,10 @@ describe('marca de caja de la venta cerrada', () => {
         { posRawData: { path: ['sinTurnoAProposito'], equals: Prisma.AnyNull } },
       ],
     })
+    // El mismo criterio, con la fila ya leída.
+    for (const marca of ['ventaDeTurnoCerrado', 'cajaDeLaVentaCerrada', 'sinTurnoAProposito'])
+      expect([marca, sinMarcaDeTurnoCerrado({ [marca]: 'x' })]).toEqual([marca, false])
+    for (const v of [null, {}, { cajaAlGuardar: 'x' }]) expect(sinMarcaDeTurnoCerrado(v)).toBe(true)
   })
 })
 
