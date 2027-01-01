@@ -67,7 +67,7 @@ sucursal con esos pasos.
 
 ## Problemas frecuentes
 
-- **Hoy no me llegó.** Si ayer ninguna de tus sucursales vendió ni reembolsó, no se manda, salvo que una caja salga corta seguido.
+- **Hoy no me llegó.** Si ayer ninguna de tus sucursales vendió ni reembolsó, no se manda, salvo que haya algo que revisar.
   Si sí hubo ventas, busca en correo no deseado y revisa que tu correo esté bien escrito en tu perfil. Después mira si está prendido
   en las preferencias.
 - **Falta una sucursal.** Puede estar apagada en sus preferencias o no haber vendido nunca. Un almacén (CEDIS) tampoco sale.

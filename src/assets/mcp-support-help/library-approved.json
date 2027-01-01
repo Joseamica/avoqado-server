@@ -1252,7 +1252,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/que-revisar-de-ayer": {
-      "sha256": "a4e8b8a55b15e64e7aba541e283a1ea6dcb556537000fb267314f0c78ff107c7",
+      "sha256": "ca8b9d9fd957ad88e9925eccf3a99908f2da3328f79a69f630ab320cdc062e55",
       "requiredPermissions": []
     },
     "dashboard/inicio/ver-todas-tus-sucursales": {
@@ -1701,7 +1701,7 @@
       ]
     },
     "dashboard/reportes/correo-de-ventas-de-cada-manana": {
-      "sha256": "48dcc341f31e3f8a0763700552e381c92c4b4274b947cddb47f3cf7e0903e370",
+      "sha256": "006fb791892af7f6ad1445971b0b53ff8de652dd347f237f09db823967431b89",
       "requiredPermissions": []
     },
     "dashboard/reportes/dia-de-negocio": {

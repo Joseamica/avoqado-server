@@ -41,7 +41,7 @@ Si vendes con varios negocios (una cafetería y una estética), la pantalla se l
 
 ## Qué hago con cada aviso
 
-**Necesita tu atención** sólo sale con la fecha **Hoy**. Los de caja, cancelaciones, reembolsos y agotados los explica la guía **Qué revisar de ayer, con varias sucursales**.
+**Necesita tu atención** sólo sale con la fecha **Hoy**. Los de caja, cancelaciones y reembolsos son de ayer; los de agotados, de este momento. Su liga abre justo lo que hay que revisar.
 
 - **«No nos ha llegado ninguna venta…»:** lleva 2 horas o más sin ventas, y las dos semanas anteriores, ese día y a esa hora, sí vendía. Llama a la sucursal. Si está vendiendo sin internet, sus ventas llegan al volver la conexión. Si muchas dejan de vender a la vez, como en un día festivo, sale un solo aviso con **Ver cuáles**.
 - **«La terminal… no se conecta»:** cobró hoy y dejó de conectarse, pero la sucursal siguió cobrando. Pide que revisen si está prendida y con internet.
