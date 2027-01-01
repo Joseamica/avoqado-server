@@ -1,19 +1,24 @@
 import { randomUUID } from 'crypto'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import request from 'supertest'
 import app from '@/app'
+import { autofacturaController } from '@/controllers/public/cfdi.public.controller'
 import { generateAccessToken } from '@/jwt.service'
+import { paginaDelContador } from '@/services/fiscal/archivoDelContador.service'
 import { issueCfdiForOrder } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
-import { crearEncargo } from '@/services/workOrders/borrador.service'
+import { abonar } from '@/services/workOrders/abonar.service'
+import { crearEncargo, guardarBorrador } from '@/services/workOrders/borrador.service'
 import type { Actor } from '@/services/workOrders/candado'
+import { cancelar } from '@/services/workOrders/cotizacion.service'
 import { marcarFacturadaPorFuera } from '@/services/workOrders/facturaPorFuera'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
 import { cruzar } from '../../__helpers__/candadosDePostgres'
-import { alta, cerrar, cuentaDeEncargo, escenarioDeEncargos } from '../../__helpers__/encargos'
+import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
 
@@ -23,6 +28,11 @@ jest.mock('@/services/storage.service', () => ({
   ...jest.requireActual('@/services/storage.service'),
   uploadFileToStorage: jest.fn(async () => 'https://test/file'),
 }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({
+  ...jest.requireActual('@/services/dashboard/receipt.dashboard.service'),
+  generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn(async () => ({ notified: 0 })) }))
 // La bitácora que se escribe sin esperarla no llega tarde a la limpieza.
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   ...jest.requireActual('@/services/dashboard/activity-log.service'),
@@ -35,15 +45,18 @@ const RECEPTOR = {
   ...{ rfc: 'XIA190128J61', razonSocial: 'XENON INDUSTRIAL ARTICLES', regimenFiscal: '601' },
   ...{ codigoPostal: '76343', usoCfdi: 'G03', email: 'cliente@example.test' },
 }
-const YA_TIENE = {
-  ...{ statusCode: 409, code: 'WORK_ORDER_ALREADY_INVOICED' },
-  message: 'Esta cuenta ya tiene factura de Avoqado. Cancélala primero.',
-}
+const [YA_TIENE, SE_ESTA_HACIENDO, SE_ESTA_CANCELANDO, EN_LA_GLOBAL, EN_UNA_GLOBAL] = [
+  'Esta cuenta ya tiene factura de Avoqado. Cancélala primero.',
+  'Su factura se está haciendo: espera a que termine.',
+  'Su factura se está cancelando: espera a que termine.',
+  'Está en la factura global de mayo de 2026.',
+  'Está en una factura global de Avoqado.',
+].map(message => ({ statusCode: 409, code: 'WORK_ORDER_ALREADY_INVOICED', message }))
 const EN_CEROS = { statusCode: 400, message: 'Esta cuenta del encargo quedó en $0: no hay nada que facturar.' }
 
 /** Encargos, bloque 1a-3a, tarea 13: «Ya la facturó tu contador». */
 describe('Encargos: la cuenta que facturó el contador', () => {
-  const { sucursal, persona, cliente, limpiar } = escenarioDeEncargos()
+  const { sucursal, persona, cliente, aprobar, limpiar } = escenarioDeEncargos()
   const provider = {
     name: 'facturapi',
     ...{ createInvoice: jest.fn(), createGlobalInvoice: jest.fn(), findByExternalId: jest.fn(async () => null) },
@@ -98,14 +111,14 @@ describe('Encargos: la cuenta que facturó el contador', () => {
       where: { id: (await crearEncargo(venueId, alta(await cliente(venueId)), quien())).id },
     })
   /** De $1,000. Sin `pagada`, con un abono. */
-  const cuenta = async ({ pagada = true } = {}) => {
+  const cuenta = async ({ pagada = true, el = AYER } = {}) => {
     const e = await encargo()
     const { quotes } = await prisma.workOrder.findUniqueOrThrow({ where: { id: e.id }, select: { quotes: true } })
     await prisma.workOrder.update({
       where: { id: e.id },
       data: { status: 'ACCEPTED', acceptedQuoteId: quotes[0].id, currentQuoteId: quotes[0].id },
     })
-    const como = pagada ? { abonos: [{ importe: 1000, cuando: AYER }], pagadaEn: AYER } : { abonos: [{ importe: 300, cuando: AYER }] }
+    const como = pagada ? { abonos: [{ importe: 1000, cuando: el }], pagadaEn: el } : { abonos: [{ importe: 300, cuando: el }] }
     return cuentaDeEncargo(e, { total: 1000, ...como })
   }
   type Cuenta = { id: string; workOrderId: string | null }
@@ -199,23 +212,36 @@ describe('Encargos: la cuenta que facturó el contador', () => {
   })
 
   describe('con una factura de Avoqado', () => {
-    it.each<[string, boolean, Partial<Prisma.CfdiUncheckedCreateInput>]>([
-      ['timbrada', false, { status: 'STAMPED' }],
-      ['a medio timbrar', false, { status: 'STAMPING' }],
-      ['que no se sabe si se timbró', false, { status: 'STAMP_FAILED', enviadoAt: AYER }],
-      ['con la cancelación en trámite', false, { status: 'CANCEL_REQUESTED', cancelStatus: 'REQUESTED' }],
-      ['cancelada', true, { status: 'CANCELLED', cancelStatus: 'ACCEPTED' }],
-      ['que el SAT rechazó', true, { status: 'STAMP_FAILED', falloDefinitivo: true }],
-      ['que no pasó la validación', true, { status: 'VALIDATION_FAILED' }],
-    ])('%s: ¿se puede? %s', async (_como, sePuede, estado) => {
+    it.each<[string, object | null, Partial<Prisma.CfdiUncheckedCreateInput>]>([
+      ['timbrada', YA_TIENE, { status: 'STAMPED' }],
+      ['timbrada, con la cancelación rechazada', YA_TIENE, { status: 'STAMPED', cancelStatus: 'REJECTED' }],
+      ['a medio timbrar', SE_ESTA_HACIENDO, { status: 'STAMPING' }],
+      ['que no se sabe si se timbró', SE_ESTA_HACIENDO, { status: 'STAMP_FAILED', enviadoAt: AYER }],
+      ['con la cancelación en trámite', SE_ESTA_CANCELANDO, { status: 'CANCEL_REQUESTED', cancelStatus: 'REQUESTED' }],
+      ['timbrada, con la cancelación pedida', SE_ESTA_CANCELANDO, { status: 'STAMPED', cancelStatus: 'REQUESTED' }],
+      ['cancelada', null, { status: 'CANCELLED', cancelStatus: 'ACCEPTED' }],
+      ['que el SAT rechazó', null, { status: 'STAMP_FAILED', falloDefinitivo: true }],
+      ['que no pasó la validación', null, { status: 'VALIDATION_FAILED' }],
+    ])('%s: o se puede, o dice qué hacer', async (_como, loQueDice, estado) => {
+      const sePuede = !loQueDice
       for (const enGlobal of [false, true]) {
         const c = await cuenta()
-        const { id: cfdiId } = await factura({ ...estado, ...(enGlobal ? { isGlobal: true, flow: 'GLOBAL_C' } : { orderId: c.id }) })
+        const mayo = { isGlobal: true, flow: 'GLOBAL_C', globalPeriod: { periodicidad: '04', meses: '05', anio: 2026 } } as const
+        const { id: cfdiId } = await factura({ ...estado, ...(enGlobal ? mayo : { orderId: c.id }) })
         if (enGlobal) await prisma.cfdiGlobalOrden.create({ data: { cfdiId, orderId: c.id, huella: 'x' } })
         expect([enGlobal, (await suya(c)).canMarkInvoiced]).toEqual([enGlobal, sePuede])
         if (sePuede) await marca(c)
-        else await expect(marca(c)).rejects.toMatchObject(YA_TIENE)
+        else await expect(marca(c)).rejects.toMatchObject(enGlobal ? EN_LA_GLOBAL : loQueDice)
         expect([enGlobal, !!(await cuando(c)), (await pasos(c)).length]).toEqual([enGlobal, sePuede, sePuede ? 1 : 0])
+      }
+    })
+
+    it('en la global de dos meses, o de antes de que dijera su mes, no lo inventa', async () => {
+      for (const globalPeriod of [{ periodicidad: '05', meses: '15', anio: 2026 }, Prisma.JsonNull]) {
+        const c = await cuenta()
+        const { id: cfdiId } = await factura({ isGlobal: true, flow: 'GLOBAL_C', status: 'STAMPED', globalPeriod })
+        await prisma.cfdiGlobalOrden.create({ data: { cfdiId, orderId: c.id, huella: 'x' } })
+        await expect(marca(c)).rejects.toMatchObject(EN_UNA_GLOBAL)
       }
     })
 
@@ -260,6 +286,43 @@ describe('Encargos: la cuenta que facturó el contador', () => {
       expect(await quedo(c)).toEqual([false, 1])
     })
 
+    describe('la que pide el cliente desde su recibo', () => {
+      /** Pagada hoy: en línea sólo se factura la del mes en curso. */
+      const conRecibo = async () => {
+        await prisma.fiscalEmisor.update({ where: { id: emisorId }, data: { autofacturaSinComercio: true } })
+        const c = await cuenta({ el: new Date() })
+        const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId: c.id } })
+        const { accessKey } = await prisma.digitalReceipt.create({ data: { paymentId, dataSnapshot: {} } })
+        const pide = async () => {
+          const r = { http: 200, error: undefined as string | undefined }
+          const res = {
+            status: (http: number) => (Object.assign(r, { http }), res),
+            json: (b: { error?: string }) => void (r.error = b.error),
+          }
+          await autofacturaController({ params: { accessKey }, body: RECEPTOR } as never, res as never)
+          return r
+        }
+        return { c, pide }
+      }
+
+      it('la marca llega primero: la suya la espera y no sale, sin contarle por qué', async () => {
+        const { c, pide } = await conRecibo()
+        const NEUTRO = 'Esta cuenta no se puede facturar en línea. Pide tu factura directamente al negocio.'
+        expect(await cruzar(prisma, () => falla(marca(c)), pide, /FOR UPDATE OF o/)).toEqual(['hecho', { http: 400, error: NEUTRO }])
+        expect(await quedo(c)).toEqual([true, 0])
+        expect(provider.createInvoice).not.toHaveBeenCalled()
+      })
+
+      it('la suya llega primero: la marca la espera y no se pone', async () => {
+        const { c, pide } = await conRecibo()
+        expect(await cruzar(prisma, pide, () => falla(marca(c)), /WITH RECURSIVE/)).toEqual([
+          { http: 200, error: undefined },
+          'WORK_ORDER_ALREADY_INVOICED',
+        ])
+        expect(await quedo(c)).toEqual([false, 1])
+      })
+    })
+
     it('la marca llega primero que la factura global: ya no la toma', async () => {
       const [c, otra] = [await cuenta(), await cuenta()]
       await cruzar(
@@ -283,6 +346,50 @@ describe('Encargos: la cuenta que facturó el contador', () => {
       )
       expect(marcada).toBe('WORK_ORDER_ALREADY_INVOICED')
       expect(await quedo(c)).toEqual([false, 1])
+    })
+  })
+
+  describe('marcada antes de pagarse completa: el archivo del contador pide revisarla', () => {
+    const D = (n: number) => new Prisma.Decimal(n)
+    const cotiza = (total: number) => borrador({ pieces: [pieza({ lines: [{ concept: 'Trabajo', quantity: 1, unitPrice: total }] })] })
+    const version = async (id: string) => (await prisma.workOrder.findUniqueOrThrow({ where: { id } })).version
+    /** Sin importe, lo que falta. */
+    const abona = async (id: string, importe?: number) => {
+      const { remaining } = (await fichaDe(v, id, quien())).money!
+      const pesos = { amount: D(importe ?? remaining), expectedRemaining: D(remaining) }
+      await abonar(v, id, { moneyKey: randomUUID(), method: 'BANK_TRANSFER', ...pesos }, quien())
+    }
+    const sube = async (id: string) => {
+      await guardarBorrador(v, id, { expectedVersion: await version(id), draft: cotiza(1200) }, quien())
+      await aprobar(id)
+      await abona(id)
+    }
+    const cancela = async (id: string) =>
+      cancelar(v, id, { expectedVersion: await version(id), reason: 'Ya no lo quiere', keep: D(300) }, quien({ devolver: true }))
+    const enElArchivo = async ({ id }: Cuenta) => {
+      const { createdAt } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      const mes = formatInTimeZone(createdAt, 'America/Mexico_City', 'yyyy-MM')
+      const { ventas } = await paginaDelContador({ venueId: v, emisorId, mes, now: new Date(Date.now() + 60_000) })
+      return ventas.map(({ estado, motivo, factura: suFactura }) => ({ estado, dice: motivo ?? suFactura }))
+    }
+
+    it.each<[string, string, (id: string) => Promise<unknown>]>([
+      ['se abona lo que faltaba', '$1000.00', id => abona(id)],
+      ['se le sube el precio y se paga', '$1200.00', sube],
+      ['se cancela con cargo', '$300.00', cancela],
+    ])('%s: por %s; quitada y puesta otra vez, sale facturada', async (_que, importe, sigue) => {
+      const { id } = await crearEncargo(v, alta(await cliente(v), { draft: cotiza(1000) }), quien())
+      await aprobar(id)
+      await abona(id, 300)
+      const c = await prisma.order.findFirstOrThrow({ where: { workOrderId: id } })
+      await marca(c)
+      await sigue(id)
+      const dice = `Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por ${importe}.`
+      expect(await enElArchivo(c)).toEqual([{ estado: 'REVISAR', dice }])
+
+      await marca(c, false)
+      await marca(c)
+      expect(await enElArchivo(c)).toEqual([{ estado: 'FACTURADA', dice: 'Ya la facturó tu contador.' }])
     })
   })
 

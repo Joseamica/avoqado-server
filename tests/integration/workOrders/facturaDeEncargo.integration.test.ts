@@ -307,6 +307,9 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       ]
       const pagadoPorFuera = await encargo(n, { total: 300, abonos: abono, pagadaEn: a('05-10') })
       await porFuera(pagadoPorFuera.id)
+      // Ya la facturó el contador: prometerle su factura «cuando quede pagado» no se cumpliría.
+      const aMediasPorFuera = await encargo(n, { total: 1000, abonos: abono })
+      await porFuera(aMediasPorFuera.id)
       const cancelado = await enCeros(n, a('05-10'))
       const porQue = async (o: Order) => (await estadoDelQr(o)).autofacturaUnavailable
       const [FALTA_PAGAR, NO_LA_OFRECE] = [{ kind: 'ENCARGO_SIN_PAGAR' }, { kind: 'DISABLED' }]
@@ -315,6 +318,7 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       // Los otros dos motivos son del negocio: el recibo sigue sin enseñar nada.
       expect(await porQue(cancelado)).toEqual(NO_LA_OFRECE)
       expect(await porQue(pagadoPorFuera)).toEqual(NO_LA_OFRECE)
+      expect(await porQue(aMediasPorFuera)).toEqual(NO_LA_OFRECE)
 
       await prisma.merchantFiscalConfig.updateMany({ where: { venueId: n.venueId }, data: { autofacturaEnabled: false } })
       expect(await porQue(aMedias)).toEqual(NO_LA_OFRECE)

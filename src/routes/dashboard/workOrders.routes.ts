@@ -95,11 +95,12 @@ router.put(
 router.post('/:id/deliver', validateRequest(forma.entregarSchema), checkPermission('work-orders:manage'), ctrl.deliver)
 router.post('/:id/undo-delivery', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.undoDelivery)
 router.post('/:id/forgive', validateRequest(forma.perdonarSchema), checkPermission('work-orders:credit'), ctrl.forgive)
-// «Ya la facturó tu contador»: con la función y el permiso de «Facturar».
+// «Ya la facturó tu contador»: con la función y el permiso de «Facturar», y el de ver el encargo, porque contesta su ficha.
 router.put(
   '/:id/accounts/:orderId/invoiced-outside',
   validateRequest(forma.facturadaPorFueraSchema),
   checkFeatureAccess('CFDI'),
+  checkPermission('work-orders:read'),
   checkPermission('cfdi:issue'),
   ctrl.markInvoicedOutside,
 )

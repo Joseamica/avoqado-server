@@ -144,7 +144,7 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/deliver', 'work-orders:manage'],
   ['post', '/:id/undo-delivery', 'work-orders:manage'],
   ['post', '/:id/forgive', 'work-orders:credit'],
-  ['put', '/:id/accounts/:orderId/invoiced-outside', 'cfdi:issue'],
+  ['put', '/:id/accounts/:orderId/invoiced-outside', 'work-orders:read y cfdi:issue'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -249,7 +249,11 @@ describe('Encargos: rutas del panel', () => {
   })
 
   it.each(TABLA)('%s %s pide %s', (metodo, ruta, permiso) => {
-    expect(rutas().find(r => r.metodo === metodo && r.ruta === ruta)?.permisos).toEqual([permiso])
+    expect(
+      rutas()
+        .find(r => r.metodo === metodo && r.ruta === ruta)
+        ?.permisos.join(' y '),
+    ).toBe(permiso)
   })
 
   it('ninguna ruta se queda sin su renglón en la tabla', () => {
@@ -691,7 +695,7 @@ describe('Encargos: rutas del panel', () => {
   describe('«Ya la facturó tu contador»', () => {
     const marcar = (cuerpo: object) => request(app).put(`${B}/e1/accounts/o1/invoiced-outside`).send(cuerpo)
 
-    it.each([true, false])('llega a su servicio con la función y el permiso de «Facturar»: %s', async outside => {
+    it.each([true, false])('llega a su servicio con la función y el permiso de «Facturar», y el de ver la ficha: %s', async outside => {
       mockFuncion.mockReturnValue(true)
       mockTienePermiso.mockResolvedValue(false)
       mockPorFuera.mockResolvedValue({ id: 'e1' })
@@ -699,7 +703,7 @@ describe('Encargos: rutas del panel', () => {
       expect([r.status, r.body]).toEqual([200, { id: 'e1' }])
       expect(mockPorFuera.mock.calls).toEqual([['v1', 'e1', 'o1', { outside }, { staffId: 'persona-1', ...SIN_NADA }]])
       // Como en «Facturar», la función se revisa antes que el permiso.
-      expect([mockFuncion.mock.calls, mockPermisos]).toEqual([[['CFDI', []]], ['cfdi:issue']])
+      expect([mockFuncion.mock.calls, mockPermisos]).toEqual([[['CFDI', []]], ['work-orders:read', 'cfdi:issue']])
     })
 
     it('sin la función o sin el permiso → 403, y no llega', async () => {

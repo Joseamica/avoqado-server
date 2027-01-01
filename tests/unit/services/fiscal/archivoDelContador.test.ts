@@ -99,6 +99,15 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
     expect(clasificarVenta(venta({ porFuera: true, globales: [factura({ serie: 'G' })] }))).toMatchObject({ estado: 'EN_GLOBAL' })
   })
 
+  it('la que se marcó antes de pagarse completa se revisa: su factura pudo ser sólo del anticipo', () => {
+    const marcada = { porFuera: true, marcadaAntes: true }
+    const motivo = 'Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por $116.00.'
+    for (const devueltoCents of [0, 11600])
+      expect(clasificarVenta(venta({ ...marcada, devueltoCents }))).toEqual({ estado: 'REVISAR', iva: [], motivo })
+    expect(clasificarVenta(venta({ ...marcada, pertenencia: 'DOS_RFC' })).motivo).toBe(`${motivo} ${MOTIVOS_DEL_CONTADOR.DOS_RFC}`)
+    expect(clasificarVenta(venta({ ...marcada, individuales: [factura()] })).estado).toBe('FACTURADA')
+  })
+
   it('con varios RFC, lo que no se sabe de cuál es se revisa', () => {
     expect(clasificarVenta(venta({ pertenencia: 'SIN_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.SIN_RFC })
     expect(clasificarVenta(venta({ pertenencia: 'DOS_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.DOS_RFC })

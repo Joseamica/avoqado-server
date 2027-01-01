@@ -158,6 +158,8 @@ export interface LoQueSeSabe {
   globales: FacturaDelMes[]
   /** «Ya la facturó tu contador» (encargos). */
   porFuera?: boolean
+  /** Se marcó cuando la cuenta todavía debía. */
+  marcadaAntes?: boolean
   pertenencia: 'SIN_RFC' | 'DOS_RFC' | null
   extraida: boolean
   ticket: TicketGlobal
@@ -186,8 +188,13 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
   }
   if (v.porFuera) {
     const factura = NO_SE_FACTURA.FACTURADA_POR_FUERA
+    // Con abonos, el contador pudo facturar sólo el anticipo; la marca no se quita sola, porque se facturaría dos veces.
+    const dice = v.marcadaAntes
+      ? `Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por ${pesos(v.cobradoCents)}.`
+      : factura
     // Sale en el archivo de cada RFC: en los dos como facturada, contaría dos veces.
-    return v.pertenencia ? revisar(`${factura} ${MOTIVOS_DEL_CONTADOR[v.pertenencia]}`) : { estado: 'FACTURADA', factura, iva: [] }
+    if (v.pertenencia) return revisar(`${dice} ${MOTIVOS_DEL_CONTADOR[v.pertenencia]}`)
+    return v.marcadaAntes ? revisar(dice) : { estado: 'FACTURADA', factura, iva: [] }
   }
   if (v.devueltoCents >= v.cobradoCents) return { estado: 'DEVUELTA', iva: [] }
   if (!v.ticket.ok && v.ticket.motivo === 'TARJETA_DE_REGALO') return { estado: 'TARJETA_DE_REGALO', iva: [] }
@@ -406,6 +413,8 @@ export async function paginaDelContador(p: {
       individuales: o.cfdis,
       globales: o.enGlobales.map(g => g.cfdi),
       porFuera: !!o.invoicedOutsideAt,
+      // La base fecha la cuenta de un encargo cuando queda pagada.
+      marcadaAntes: !!o.invoicedOutsideAt && o.invoicedOutsideAt < o.createdAt,
       pertenencia: dosRfc.has(o.id) ? 'DOS_RFC' : sinRfc.has(o.id) ? 'SIN_RFC' : null,
       extraida: extraidas.has(o.id),
       ticket,

@@ -445,8 +445,10 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // «factúrala con tu contador»). Van al log; el comercio los ve en su dashboard (422 al facturar, `lastError` del intento).
     // C2-pulido · G1: `TIMBRE_EN_DUDA` es NUEVO y opcional (el mismo código que ya trae el 409 del POST). Un recibo que no lo conoce no
     // pinta nada (lo trata como «no disponible»), que ya no es el formulario.
-    // Encargos: `ENCARGO_SIN_PAGAR`, nuevo y opcional igual (el mismo código del 400 del POST).
-    const encargoSinPagar = porQueNoSeFactura(order) === 'ENCARGO_SIN_PAGAR' && (await ofreceAutofactura(order.venueId))
+    // Encargos: `ENCARGO_SIN_PAGAR`, nuevo y opcional igual (el mismo código del 400 del POST). Le promete su factura al quedar pagado: si ya
+    // la facturó el contador, no.
+    const encargoSinPagar =
+      porQueNoSeFactura(order) === 'ENCARGO_SIN_PAGAR' && !order.invoicedOutsideAt && (await ofreceAutofactura(order.venueId))
     const autofacturaUnavailable = autofacturaAvailable
       ? undefined
       : enDuda

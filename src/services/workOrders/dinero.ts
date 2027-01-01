@@ -186,28 +186,20 @@ function movimientosDe(
   })
 }
 
-/** De estas cuentas, las que traen una factura viva de Avoqado: suya, en una global o a medio timbrar. Una consulta para todas. */
-export const lasFacturadas = async (db: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<Set<string>> =>
-  new Set(
-    (
-      await db.order.findMany({
-        where: {
-          id: { in: ids },
-          venueId,
-          OR: [{ cfdis: { some: { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO } } }, { enGlobales: { some: { cfdi: CFDI_VIVO } } }],
-        },
-        select: { id: true },
-        take: ids.length,
-      })
-    ).map(({ id }) => id),
-  )
+/** La factura viva de Avoqado de una cuenta, también a medio timbrar: la suya, o la global que la trae. */
+export const SU_FACTURA = { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO } satisfies Prisma.CfdiWhereInput
+export const SU_GLOBAL = { cfdi: CFDI_VIVO } satisfies Prisma.CfdiGlobalOrdenWhereInput
 
 /** Las cuentas que se pueden marcar como facturadas por fuera, si el negocio tiene la función de facturación. */
 export async function lasQueSePuedenMarcar(venueId: string, { cuentas }: Pick<Saldo, 'cuentas'>): Promise<Set<string>> {
   const conImporte = cuentas.filter(c => c.total.greaterThan(0)).map(c => c.id)
   if (!conImporte.length || !(await venueHasFeatureAccess(venueId, 'CFDI'))) return new Set()
-  const facturadas = await lasFacturadas(prisma, venueId, conImporte)
-  return new Set(conImporte.filter(id => !facturadas.has(id)))
+  const sinFactura = await prisma.order.findMany({
+    where: { id: { in: conImporte }, venueId, cfdis: { none: SU_FACTURA }, enGlobales: { none: SU_GLOBAL } },
+    select: { id: true },
+    take: conImporte.length,
+  })
+  return new Set(sinFactura.map(({ id }) => id))
 }
 
 /** El dinero de la ficha, para quien la lee. `zona`: la de la sucursal; `marcables`: `lasQueSePuedenMarcar`, o nada si no factura. */
