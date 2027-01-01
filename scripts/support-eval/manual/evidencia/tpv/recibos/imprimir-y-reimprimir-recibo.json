@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "813456384942f84f70990c99d6c48d3c684acbeb",
+  "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871",
   "version": "main tras el PR #423 de la TPV (sale en la siguiente a la 2.25.1)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2566,
+      "linea": 2559,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
     },
     {
@@ -88,7 +88,7 @@
     {
       "ruta": "Antes PAX: los botones del recibo sólo con «Opciones de ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2508
+      "linea": 2501
     },
     {
       "ruta": "Antes PAX: el interruptor «Opciones de ticket» en Configuración de Pago",
@@ -98,27 +98,27 @@
     {
       "ruta": "Antes PAX: imprimir sólo con impresora disponible",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 705
+      "linea": 708
     },
     {
       "ruta": "Problema PAX: «No se pudo imprimir»: el cobro sí quedó aprobado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1204
+      "linea": 1207
     },
     {
       "ruta": "Problema PAX: «El cobro sí quedó aprobado.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1196
+      "linea": 1199
     },
     {
       "ruta": "Problema PAX: «Volver al ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1206
+      "linea": 1209
     },
     {
       "ruta": "Problema Nexgo: «Esta terminal no tiene impresora»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5732
+      "linea": 5743
     },
     {
       "ruta": "Problema Nexgo: «No salió el ticket. Revisa que la impresora tenga papel…»",
@@ -148,7 +148,7 @@
     {
       "ruta": "Nexgo: el ticket del cobro anterior que falla lo dice en la pantalla que esté puesta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5688
+      "linea": 5699
     }
   ],
   "aparato": {

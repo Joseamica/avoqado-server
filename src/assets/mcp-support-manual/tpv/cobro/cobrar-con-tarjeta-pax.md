@@ -27,7 +27,7 @@ keywords:
 3. Si sale *Cuenta de cobro*, elige la cuenta; luego, en *Método de pago*, toca *Tarjeta*.
 4. Si sale *Seleccione su promocion* o *Elige tu promoción*, toca *Pago directo* o *Meses sin intereses* y el plazo. Si sólo acepta meses, no toques *Pago directo*; si no sale la opción, no acerquen ni inserten la tarjeta.
 5. Cuando diga *Acerca o inserta la tarjeta*, el cliente acerca o inserta su tarjeta. Si pide *Ingrese su PIN*, el cliente lo teclea en la terminal.
-6. Cuando el cobro pasa, se ve el recibo: toca *Nuevo Pago* para el siguiente cobro. Si sale «¿Cómo te atendimos?», el cliente puede calificar de 1 a 5 estrellas (desde la versión 2.25.4); es opcional y no detiene nada.
+6. Cuando el cobro pasa, se ve el recibo: toca *Nuevo pago* para el siguiente cobro. Si sale «¿Cómo te atendimos?», el cliente puede calificar de 1 a 5 estrellas (desde la versión 2.25.4); es opcional y no detiene nada.
 
 ## Problemas frecuentes
 
