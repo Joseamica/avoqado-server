@@ -40,7 +40,7 @@ keywords:
 
 Salen en **Necesita tu atención** de la pantalla que junta tus sucursales, con la fecha **Hoy**. El **Propietario** ve todos; el **Gerente** de varias, los que su puesto ve. Lo de ayer también le llega al Propietario en el correo de la mañana, aunque tenga una sola; el **Administrador** lo prende en **Configuración > Notificaciones**.
 
-Cancelaciones, reembolsos, caja y productos agotados vienen en el plan **Pro**; insumos, en el que trae inventario. Si a una sucursal tuya le falta Pro, la pantalla dice «No revisamos…».
+Cancelaciones, reembolsos, caja y productos agotados vienen en el plan **Pro**; insumos, en el que trae inventario. Si a una sucursal de la que eres Propietario le falta Pro, dice «No revisamos…».
 
 Un aviso no acusa a nadie: dice qué se salió de lo normal para que lo mires.
 
