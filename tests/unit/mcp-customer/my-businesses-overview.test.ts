@@ -413,9 +413,21 @@ describe('a qué cuenta entró', () => {
     expect(cuenta).not.toHaveProperty('legalName')
   })
 
+  it('dice que sin `legalName` no es «no tiene», y lo de otra moneda sólo si hubo', async () => {
+    const otraMoneda = 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.'
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas() }))
+    const conDolares = (await conDos()()).notes
+    expect(conDolares).toContain(otraMoneda)
+    expect(conDolares.join(' ')).toContain(
+      'Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
+    )
+    mockArmarPanel.mockResolvedValue(panel({ accounts: cuentas({ foreign: [] }) }))
+    expect((await conDos()()).notes).not.toContain(otraMoneda)
+  })
+
   it('la razón social la decide el permiso de cada sucursal: un gerente sin `cfdi:view` no la ve', async () => {
     await conectar({ v1: ['reports:read', 'cfdi:view'], v2: ['reports:read'] }, [V1, V2])()
-    const puede = mockArmarPanel.mock.calls[0][3] as (permiso: string, venueId: string) => boolean
+    const { puede } = mockArmarPanel.mock.calls[0][3] as { puede: (permiso: string, venueId: string) => boolean }
     expect([puede('cfdi:view', 'v1'), puede('cfdi:view', 'v2')]).toEqual([true, false])
   })
 

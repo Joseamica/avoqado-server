@@ -94,7 +94,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
 
       let p: Awaited<ReturnType<typeof armarPanel>>
       try {
-        p = await armarPanel(sucursales, pedido, undefined, guard.tienePermiso)
+        p = await armarPanel(sucursales, pedido, undefined, { puede: guard.tienePermiso })
       } catch (error) {
         if (!(error instanceof AppError) || !error.isOperational) throw error
         return text({ ok: false, error: error.message })
@@ -134,7 +134,8 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
         p.topProducts === null && 'No se pudieron leer los productos más vendidos: no digas que no hubo.',
         p.alerts === null && 'No se pudieron leer los avisos: no digas que todo está en orden.',
         p.accounts &&
-          'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`).',
+          'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`). Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
+        !!p.accounts?.foreign.length && 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.',
         cuentas.length > TOPE && `Se listan ${TOPE} de ${cuentas.length} cuentas, las que más cobraron.`,
         p.accounts === null && 'No se pudo leer a qué cuenta entró: no digas que no hubo.',
       ].filter(Boolean)

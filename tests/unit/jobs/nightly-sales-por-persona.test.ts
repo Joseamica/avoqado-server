@@ -167,7 +167,7 @@ describe('un correo por persona', () => {
     const suyas = Array.from({ length: 36 }, (_, i) => sucursal(i + 1))
     expect(await correr([persona('ana', suyas)])).toEqual({ venuesProcessed: 36, emailsSent: 1, errors: 0 })
 
-    expect(leerPanel).toHaveBeenCalledWith(suyas, { period: 'yesterday' }, LAS_7_02, undefined, true) // sin las cuentas: el correo no las usa
+    expect(leerPanel).toHaveBeenCalledWith(suyas, { period: 'yesterday' }, LAS_7_02, { sinCuentas: true }) // el correo no las usa
     expect(leerResumen).not.toHaveBeenCalled()
     const [{ subject, text, headers }] = correos()
     expect(subject).toBe('Miércoles, 30 dic - Ventas de tus 36 sucursales')

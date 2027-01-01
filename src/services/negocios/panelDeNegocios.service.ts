@@ -199,8 +199,7 @@ export async function armarPanel(
   sucursales: SucursalDelPanel[],
   p: PeriodoPedido,
   T: Date = new Date(),
-  puede?: (permiso: string, venueId: string) => boolean,
-  sinCuentas = false,
+  { puede, sinCuentas }: { puede?: (permiso: string, venueId: string) => boolean; sinCuentas?: boolean } = {},
 ): Promise<PanelDeNegocios> {
   const leidas = sucursales.slice(0, TOPE_DE_SUCURSALES)
   const porZona = new Map<string, string[]>()

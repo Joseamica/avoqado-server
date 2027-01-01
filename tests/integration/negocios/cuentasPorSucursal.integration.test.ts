@@ -273,6 +273,8 @@ beforeAll(async () => {
   await cobro(norte, '2025-06-12T11:20', { amount: 25.15, tipo: propio, cuentaComoEfectivo: false })
   await cobro(norte, '2025-06-12T11:30', { amount: 60.6, cuenta: c.uno, fundsFlow: 'EXTERNAL_RECORDED' }) // la terminal de otro banco
   await cobro(norte, '2025-06-12T11:40', { amount: 7.07 }) // tarjeta vieja, sin cuenta
+  // Efectivo que no entró al cajón: su redondeo no es de «Ya en tu mano».
+  await cobro(norte, '2025-06-12T11:45', { amount: 12.12, method: 'CASH', fundsFlow: 'EXTERNAL_RECORDED', redondeo: 0.03 })
   await cobro(norte, '2025-06-12T11:50', { amount: 0, cuenta: c.enCero })
   // Nada de esto es dinero de ayer.
   await cobro(norte, '2025-06-12T12:00', { amount: 500, tipo: regalo, fundsFlow: 'AVOQADO_PROCESSED' })
@@ -342,8 +344,8 @@ describe('cuadra con el Resumen de cada sucursal', () => {
       cash: 174.13, // 50.35 + 40.45 + 39.92 + 0.08 + 15.25 · 20.20 − 0.20 + 13.13 − 5.05
       cashRounding: -0.12,
       online: 175.35, // 200.20 − 50.10 + 25.25
-      other: 92.82, // 25.15 + 60.60 + 7.07
-      total: 1100.66,
+      other: 104.94, // 25.15 + 60.60 + 7.07 + 12.12
+      total: 1112.78,
       foreign: [
         { currency: 'EUR', collected: 81 },
         { currency: 'USD', collected: 80 },
@@ -401,9 +403,9 @@ describe('la razón social pide `cfdi:view` en su sucursal', () => {
 
   it('con permiso en una sola sale el nombre de ésa; sin permiso en ninguna, ninguno, y el dinero es el mismo', async () => {
     const delDueno = (await armarPanel(todas(), AYER, T)).accounts!
-    const soloSur = (await armarPanel(todas(), AYER, T, conPermisoEn(sur.id))).accounts!
+    const soloSur = (await armarPanel(todas(), AYER, T, { puede: conPermisoEn(sur.id) })).accounts!
     expect(nombres(soloSur)).toMatchObject({ [c.uno]: 'Uno Sur', [c.dos]: null })
-    const sinPermiso = (await armarPanel(todas(), AYER, T, conPermisoEn())).accounts!
+    const sinPermiso = (await armarPanel(todas(), AYER, T, { puede: conPermisoEn() })).accounts!
     expect(new Set(Object.values(nombres(sinPermiso)))).toEqual(new Set([null]))
     const sinNombres = (a: PanelAccounts) => ({ ...a, accounts: a.accounts.map(x => ({ ...x, legalName: null })) })
     expect(sinNombres(soloSur)).toEqual(sinNombres(delDueno))
@@ -420,7 +422,7 @@ describe('lo que no se pudo leer, o no se pidió', () => {
   })
 
   it('el correo de la mañana no las pide: no se leen ni viajan', async () => {
-    const panel = await sinCuentas(() => armarPanel(todas(), AYER, T, undefined, true))
+    const panel = await sinCuentas(() => armarPanel(todas(), AYER, T, { sinCuentas: true }))
     expect(panel).not.toHaveProperty('accounts')
   })
 })

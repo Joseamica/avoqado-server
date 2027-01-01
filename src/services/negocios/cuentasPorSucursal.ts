@@ -49,6 +49,7 @@ const MUEVE_DINERO = `NOT (p."amount" = 0 AND p."tipAmount" = 0)`
 
 /**
  * `sesiones_extranjeras` es `sqlSesionesExtranjeras` del Resumen con su sucursal: el mismo folio en dos sucursales no presta su moneda.
+ * Es función y no constante para armarse al llamarla: al importar, tronaría en las pruebas que simulan el Resumen.
  */
 const sqlCobrado = () => `
   WITH sesiones_extranjeras AS MATERIALIZED (
