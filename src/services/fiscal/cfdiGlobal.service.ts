@@ -2582,7 +2582,7 @@ export async function listarExcluidasDeLaGlobal(
           ? principal.id
           : undefined,
   }
-  const ventana = ventanaFiscal(emisor.venueId, period, ctx.self, ctx.conEncargos)
+  const ventana = ventanaFiscal(emisor.venueId, period, ctx.conEncargos, ctx.self)
   const totales = p.cursor ? null : await totalesDelListado(ctx, ventana)
 
   const filas: Prisma.OrderWhereInput = {
@@ -3063,8 +3063,8 @@ type Propias = string | string[]
 export function ventanaFiscal(
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
+  conEncargos: boolean,
   self?: Propias,
-  conEncargos = false,
 ): Prisma.OrderWhereInput {
   const { AND, ...cobrada } = cobradaEnElPeriodo(venueId, period, conEncargos)
   return {
@@ -3222,7 +3222,7 @@ export async function contarExcluidasPorConfiguracion(
   // Las clases de configuración son excluyentes entre sí y con `CANDIDATA` (la matriz pura ⇔ SQL lo demuestra), así que cada venta cuenta
   // una vez. Sin `filtrosDeExclusion()`: lo de configuración se decide ANTES que `YA_EXTRAIDO` (el listado, Tarea 12, cuenta éste aparte).
   for (const c of clasesDeConfiguracion(emisor, unSoloEmisor, vueltosADeber)) {
-    const n = await db.order.count({ where: { AND: [ventanaFiscal(emisor.venueId, period, self, conEncargos), c.where] } })
+    const n = await db.order.count({ where: { AND: [ventanaFiscal(emisor.venueId, period, conEncargos, self), c.where] } })
     if (n) excluidas[c.motivo] = (excluidas[c.motivo] ?? 0) + n
   }
   return excluidas
@@ -3238,7 +3238,7 @@ async function candidateWhere(
   const { conEncargos, vueltosADeber } = await antesDeLaVentana(db, emisor.venueId, period)
   return {
     AND: [
-      ventanaFiscal(emisor.venueId, period, self, conEncargos),
+      ventanaFiscal(emisor.venueId, period, conEncargos, self),
       dondePertenece(emisor, unSoloEmisor, 'CANDIDATA', vueltosADeber),
       ...filtrosDeExclusion(conEncargos),
     ],
@@ -3708,9 +3708,9 @@ const defaultDeps: IssueGlobalDeps = {
 /**
  * Exclusiones que comparten candidatos, corregidas, páginas y totales (Codex C3-15): una venta que alguna vez tuvo una extracción
  * timbrada —viva o cancelada— no vuelve sola a ninguna global (C1-45). La pertenencia al emisor ya no vive aquí: es `dondePertenece`.
- * Con encargos, tampoco la que ya facturó el contador.
+ * Con encargos, tampoco la que ya facturó el contador: `conEncargos` no trae valor por omisión para que ningún lector nuevo lo olvide.
  */
-export function filtrosDeExclusion(conEncargos = false): Prisma.OrderWhereInput[] {
+export function filtrosDeExclusion(conEncargos: boolean): Prisma.OrderWhereInput[] {
   return [{ NOT: EXTRAIDO }, ...(conEncargos ? [{ NOT: FACTURADA_POR_FUERA }] : [])]
 }
 

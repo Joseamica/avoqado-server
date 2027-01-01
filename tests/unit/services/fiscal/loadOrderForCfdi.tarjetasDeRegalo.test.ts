@@ -289,7 +289,7 @@ describe('Codex r4 H3 (pedidos en línea): una venta cancelada no se factura', (
   })
 
   it('🔴 la factura global no admite cuentas canceladas ni borradas (como el ISR y el IVA, que ya las excluyen)', () => {
-    const w = ventanaFiscal('v1', { periodStart: new Date('2026-10-01T06:00:00Z'), periodEnd: new Date('2026-11-01T06:00:00Z') })
+    const w = ventanaFiscal('v1', { periodStart: new Date('2026-10-01T06:00:00Z'), periodEnd: new Date('2026-11-01T06:00:00Z') }, false)
     expect(w).toMatchObject({ venueId: 'v1', paymentStatus: 'PAID', status: { notIn: ['CANCELLED', 'DELETED'] } })
   })
 })

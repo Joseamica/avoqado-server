@@ -168,7 +168,7 @@ describe('B3 r1 (fix 2) · el canje sólo con saldo en la global: SQL = función
     const encontradas: Pertenencia[] = []
     for (const clase of CLASES) {
       const n = await prisma.order.count({
-        where: { AND: [{ id: orderId }, ventanaFiscal(venueId, periodo), dondePertenece(e, true, clase)] },
+        where: { AND: [{ id: orderId }, ventanaFiscal(venueId, periodo, false), dondePertenece(e, true, clase)] },
       })
       if (n) encontradas.push(clase)
     }
