@@ -142,9 +142,14 @@ describe('guardia: ninguna lectura de toda la organización queda abierta a cual
 
   it('🔴 y nada entra por donde esta lista no mira: un sub-router o un `router.all` nuevo se revisa a mano', () => {
     const sinVer = [...(panelDeLaOrg as any).stack, ...(ajustesDeLaOrg as any).stack].filter(capa => !capa.route || capa.route.methods._all)
-    // Revisado: pide supervisor (celularesDeCampo.routes.test.ts).
-    const nuevas = sinVer.filter(capa => capa.route || !capa.regexp.test(`/${ORG}/celulares-de-campo`) || capa.regexp.fast_slash)
-    expect(nuevas.map(capa => capa.route?.path ?? String(capa.regexp))).toEqual([])
+    // Lista exacta, no «¿se parece?»: un `use('/:orgId', …)` también acepta la dirección de los celulares.
+    const celulares = express.Router().use('/:orgId/celulares-de-campo', express.Router()) as any
+    expect(sinVer.map(capa => [capa.name, String(capa.regexp)])).toEqual(
+      ['authenticateTokenMiddleware', 'checkOrgAccess', 'requireOrgManager', 'router'].map(puerta => [
+        puerta,
+        String(celulares.stack[0].regexp),
+      ]),
+    )
   })
 
   it.each(todas)('🔴 GET %s: un mesero recibe 403 y no se lee nada', async ruta => {
