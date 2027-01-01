@@ -797,19 +797,17 @@ export async function updateCustomer(
     ((!!phone && !(existingCustomer.phone && phonesMatch(phone, existingCustomer.phone))) ||
       (!!normalizedEmail && normalizedEmail !== existingNormalizedEmail))
 
-  let antes: Record<string, unknown> = { ...existingCustomer }
-  const updatedCustomer = await withDeadlockRetry(
+  const { vigente, updatedCustomer } = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
         SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
-      antes = { ...existingCustomer, ...vigente }
       // Otra persona pudo llenar el contacto después de la lectura de arriba.
       if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
       // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
       if (phone && phone !== vigente.phone && !phonesMatch(phone, vigente.phone)) await olvidarLigasEnviadas(tx, { venueId, customerId })
-      return tx.customer.update({
+      const updatedCustomer = await tx.customer.update({
         where: { id: customerId },
         data: {
           email: normalizedEmail,
@@ -830,6 +828,7 @@ export async function updateCustomer(
           customerGroup: true,
         },
       })
+      return { vigente, updatedCustomer }
     },
     { etiqueta: 'updateCustomer' },
   ).catch(error => {
@@ -846,7 +845,9 @@ export async function updateCustomer(
   // Sólo lo que cambió (hz:2d85d6fc:D16): el panel manda la ficha entera. El teléfono y el correo van contra los de bajo el candado: con
   // `fields` la llegada en el kiosco sabe si alguien los cambió (`sesionDeLlegada.ts`).
   const comparable = (v: unknown) => JSON.stringify(v || null)
-  const fields = Object.keys(data).filter(k => comparable(antes[k]) !== comparable((updatedCustomer as Record<string, unknown>)[k]))
+  const antes: Record<string, unknown> = { ...existingCustomer, ...vigente }
+  const despues: Record<string, unknown> = updatedCustomer
+  const fields = Object.keys(data).filter(k => comparable(antes[k]) !== comparable(despues[k]))
   if (fields.length > 0) {
     logAction({
       venueId,
