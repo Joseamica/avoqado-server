@@ -44,6 +44,7 @@ function preparar(c: Caso) {
     contratoDePrecio: 'IVA_INCLUIDO',
     taxAmount: dec(0),
     items: [],
+    orderDiscounts: [],
   }
   for (const m of [
     prismaMock.$queryRaw,

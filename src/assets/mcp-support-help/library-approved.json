@@ -850,7 +850,7 @@
       ]
     },
     "dashboard/clientes/agregar-o-editar-cliente": {
-      "sha256": "8433bf97e88bdae4841c6b78971f07532092a0a1cc16bb2fc00264843e2aef51",
+      "sha256": "1975a72cfd1f93156432315e1df76bb70005e5f9d7eaf51ee90c7d41f94398de",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -873,7 +873,7 @@
       ]
     },
     "dashboard/clientes/asignar-grupo-a-un-cliente": {
-      "sha256": "f4b19f4231815ed06e085f579f04f541a09f60ee5563b4f5944ede4f22e960ad",
+      "sha256": "ab19ef5ed84c1283cd2f307c2109486dd48844dd09f6856eeed82d89e8befb53",
       "requiredPermissions": [
         "customers:read",
         "customer-groups:read"
@@ -1885,7 +1885,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "962ae49acf815999b2a38f8230f1b74c3628b338a3a169d37c39d06fb774dd7c",
+      "sha256": "92275d7a8f8c7c2884cdc84116d074d5dc51f5905d289f5b38f7c399cc5e5644",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"

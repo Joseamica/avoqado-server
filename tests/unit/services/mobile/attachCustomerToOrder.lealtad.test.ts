@@ -56,7 +56,7 @@ beforeEach(() => {
     return true
   })
   prismaMock.payment.findFirst.mockResolvedValue({ id: 'pay-1', orderId: 'order-1' } as any)
-  prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1', orderNumber: 'ORD-1' } as any)
+  prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1', orderNumber: 'ORD-1', orderDiscounts: [] } as any)
   prismaMock.customer.findUnique.mockResolvedValue({
     id: 'cust-1',
     venueId: VENUE,

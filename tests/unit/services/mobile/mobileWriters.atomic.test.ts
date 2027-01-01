@@ -1438,6 +1438,7 @@ describe('Task5 details and assignment transaction capture', () => {
       data: { name: null, notes: 'Keep', covers: 2, customerId: null, orderType: 'DINE_IN' },
       affectedServiceChargeIds: [],
       descuentosQuitados: [], // hz:1b1ff063:D1: sin cambio de clienta no se quita nada
+      movidos: null, // hz:2eb4740a:D14: ni se mueve lo ya enviado
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.order.findFirst.mock.invocationCallOrder[0])

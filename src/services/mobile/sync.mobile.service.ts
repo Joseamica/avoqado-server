@@ -3263,6 +3263,7 @@ async function applyOrderMutation(
       const opciones =
         customerId !== undefined
           ? {
+              desdeLaCola: true as const,
               puedeCambiarClienteEnVentaCobrada: authorizeIntent?.(intent, 'payments:create') === true,
               customerAttribution: {
                 staffId,

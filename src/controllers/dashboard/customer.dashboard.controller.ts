@@ -10,6 +10,8 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { ForbiddenError } from '@/errors/AppError'
+import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { veElContacto } from '@/middlewares/veElContacto'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
 import { previewEliminacion } from '@/services/customers/eliminarCliente'
@@ -69,12 +71,19 @@ export async function getCustomerById(req: Request, res: Response, next: NextFun
  *
  * El actor sale de `authContext.userId` (patrón de `decideCustomerApproval` abajo): el
  * consentimiento de marketing que este endpoint pueda otorgar necesita quién lo capturó.
+ *
+ * También es el alta del POS (`POST /mobile/venues/:venueId/customers`), que llega sin pasar por Zod.
  */
 export async function createCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
     const customerData = req.body
     const { userId } = (req as any).authContext
+
+    // hz:2eb4740a:D14: un grupo da rebaja; entrar a uno desde el alta pide lo mismo que meterlo después.
+    if (customerData.customerGroupId && !(await tienePermisoEnVenue(req, 'customer-groups:update'))) {
+      throw new ForbiddenError('No tienes permiso para poner a un cliente en un grupo. Pídeselo a un gerente.', 'PERMISSION_DENIED')
+    }
 
     const customer = await customerService.createCustomer(venueId, customerData, userId)
     const { consentWarning, ...rest } = customer as typeof customer & {
@@ -128,6 +137,7 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
 
     const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId, {
       sinContacto: !(await veElContacto(req)),
+      puedeCambiarGrupo: await tienePermisoEnVenue(req, 'customer-groups:update'),
     })
     const { consentWarning, ...rest } = customer as typeof customer & {
       consentWarning?: { code: string; reason: string }

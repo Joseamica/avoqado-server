@@ -1,11 +1,12 @@
 /**
  * Qué descuento del catálogo puede ponerse solo en la caja (`Discount.autoApplyInPos`, hz:3d4be3d8:D3). La única respuesta, para el panel,
- * el POS, el MCP y la lista del catálogo: un % o un monto (hz:2eb4740a:D14) de productos o de categorías, sin condiciones; lo demás lo escoge
- * el equipo. Que un monto PUEDA ir solo no abre la puerta para prenderlo: ver `revisar` en `descuentoSoloEnLaCajaTx.ts`.
+ * el POS, el MCP y la lista del catálogo: un % o un monto de productos o de categorías, para todos o para un grupo de clientes
+ * (hz:2eb4740a:D14); lo demás lo escoge el equipo. Que un monto o uno de un grupo PUEDA ir solo no abre la puerta para prenderlo: ver `revisar`
+ * en `descuentoSoloEnLaCajaTx.ts`.
  * Módulo puro. `isAutomatic` es otra cosa (la tienda en línea) y aquí no cuenta.
  */
 import type { DiscountType, Prisma } from '@prisma/client'
-import { MONTO_MAXIMO_CENTS } from '@/security'
+import { MONTO_MAXIMO_CENTS, type ReglaDeCaja } from '@/security'
 import { calculateDiscountCents } from './discount.service'
 import { aCentavos } from './repartoDescuento'
 
@@ -37,6 +38,7 @@ export const CAMPOS_PARA_ENTRAR_SOLO = {
   maxUsesPerCustomer: true,
   minQuantity: true,
   customerGroupId: true,
+  customerGroup: { select: { active: true } },
   requiresApproval: true,
   source: true,
   couponCodes: { where: { active: true }, select: { id: true }, take: 1 },
@@ -61,7 +63,7 @@ export function motivoNoEntraSolo(d: Prisma.DiscountGetPayload<{ select: typeof 
   if (d.maxDiscountAmount !== null) return 'TOPE_DE_PESOS'
   if (d.maxTotalUses !== null || d.maxUsesPerCustomer !== null) return 'TOPE_DE_USOS'
   if ((d.minQuantity ?? 0) > 1) return 'CANTIDAD_MINIMA'
-  if (d.customerGroupId !== null) return 'GRUPO'
+  if (d.customerGroup?.active === false) return 'GRUPO' // eliminado: ya nadie es de él
   if (d.requiresApproval) return 'APROBACION'
   // Al final: es lo único pasajero. Así quien guarda un descuento apagado se entera de lo demás antes de prenderlo.
   if (!d.active) return 'APAGADO'
@@ -78,7 +80,7 @@ export const TEXTO_NO_ENTRA_SOLO: Record<MotivoNoEntraSolo, string> = {
   TOPE_DE_PESOS: 'Con un máximo en pesos todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
   TOPE_DE_USOS: 'Con un tope de usos todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
   CANTIDAD_MINIMA: 'Con cantidad mínima todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
-  GRUPO: 'Para un grupo de clientes todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+  GRUPO: 'El grupo de clientes de este descuento ya no existe.',
   APROBACION: 'Pide la aprobación de un gerente, así que no se puede poner solo.',
   CUPON: 'Tiene un cupón: se pone con su código.',
   CLIENTES: 'Está asignado a clientes: se pone al elegir a uno de ellos.',
@@ -94,6 +96,7 @@ export const CAMPOS_QUE_SE_FIRMAN = {
   name: true,
   type: true,
   value: true,
+  customerGroupId: true,
   validFrom: true,
   validUntil: true,
   daysOfWeek: true,
@@ -105,7 +108,7 @@ export const CAMPOS_QUE_SE_FIRMAN = {
 export const loQueSeFirma = (d: Prisma.DiscountGetPayload<{ select: typeof CAMPOS_QUE_SE_FIRMAN }>) => ({
   id: d.id,
   name: d.name,
-  ...loQueRebaja(d),
+  ...(d.customerGroupId ? laDelGrupo(d.customerGroupId, loQueRebaja(d)) : loQueRebaja(d)),
   validFrom: d.validFrom?.toISOString() ?? null,
   validUntil: d.validUntil?.toISOString() ?? null,
   daysOfWeek: [...d.daysOfWeek].sort(),
@@ -119,8 +122,21 @@ export type Cantidad = { piezas: number; gramos?: number | null }
 export const esMonto = (r: Rebaja): r is { montoCents: number } => 'montoCents' in r
 
 /** Como se firma. El monto pasa a centavos UNA vez, desde el Decimal: $1.005 son 101, y con ése se decide y se cobra. */
-const loQueRebaja = (d: { type: DiscountType; value: Prisma.Decimal }): Rebaja =>
+export const loQueRebaja = (d: { type: DiscountType; value: Prisma.Decimal }): Rebaja =>
   d.type === 'FIXED_AMOUNT' ? { montoCents: aCentavos(d.value) } : { value: d.value.toDecimalPlaces(2).toNumber() }
+
+/** Sin `value`: lo que no conoce los grupos no encuentra cuánto rebaja y no la pone a todos (hz:2eb4740a:D14). */
+const laDelGrupo = (customerGroupId: string, r: Rebaja) => ({
+  customerGroupId,
+  requiere: ['GRUPO'] as ['GRUPO'],
+  ...(esMonto(r) ? r : { porcentaje: r.value }),
+})
+
+/** Lo que rebaja una regla, sea de todos o de un grupo. Es el único lugar que lee `porcentaje`. */
+export const rebajaDe = (r: Rebaja | { porcentaje: number }): Rebaja =>
+  'montoCents' in r ? { montoCents: r.montoCents } : { value: 'porcentaje' in r ? r.porcentaje : r.value }
+/** El grupo de clientes de la regla. `null`: es de todos. */
+export const grupoDe = (r: ReglaDeCaja): string | null => ('customerGroupId' in r ? r.customerGroupId : null)
 
 /** Como se guarda en `OrderDiscount`: el monto va en pesos, por pieza. */
 export const tipoYValor = (r: Rebaja) =>
@@ -132,12 +148,15 @@ export function rebajaDelAutomaticoCents(r: Rebaja, baseCents: number, cantidad:
   return Math.max(0, Math.min(monto, baseCents))
 }
 
-export type ReglaQueCompite = Rebaja & { id: string; priority: number }
+export type ReglaQueCompite = (Rebaja | { porcentaje: number }) & { id: string; priority: number }
 
 /** Negativo si `a` gana. `precioCents`: una pieza (o un kilo), sin extras. Todo en enteros para que caja y SERVIDOR elijan igual. */
 export function compararReglas(a: ReglaQueCompite, b: ReglaQueCompite, precioCents: number): number {
   // Al menos 1 ¢: con precio $0 la mayor sigue ganando.
   const p = Math.max(precioCents, 1)
-  const fuerza = (r: Rebaja) => (esMonto(r) ? Math.min(r.montoCents, p) * 10000 : p * Math.round(r.value * 100))
+  const fuerza = (regla: ReglaQueCompite) => {
+    const r = rebajaDe(regla)
+    return esMonto(r) ? Math.min(r.montoCents, p) * 10000 : p * Math.round(r.value * 100)
+  }
   return b.priority - a.priority || fuerza(b) - fuerza(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }

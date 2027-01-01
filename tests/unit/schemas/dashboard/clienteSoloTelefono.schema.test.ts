@@ -43,6 +43,14 @@ describe('D15 · alta de cliente con correo o teléfono vacío', () => {
     expect(mensajes(r)).toMatch(/teléfono/i)
   })
 
+  it('editar: la fecha de nacimiento se puede quitar (null); una fecha mala sigue siendo error', () => {
+    const con = (birthDate: unknown) => UpdateCustomerSchema.safeParse({ params: { venueId, customerId }, body: { birthDate } })
+    const r = con(null)
+    expect(mensajes(r)).toBe('')
+    expect(r.success && r.data.body.birthDate).toBeNull()
+    expect(con('10/05/1990').success).toBe(false)
+  })
+
   it('editar: el correo vacío llega como "" (el servicio decide si cambia algo) y no truena en el schema', () => {
     const r = UpdateCustomerSchema.safeParse({
       params: { venueId, customerId },

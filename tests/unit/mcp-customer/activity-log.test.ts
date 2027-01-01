@@ -81,10 +81,23 @@ describe('get_activity_log', () => {
   it('explica el automático que no cuadró, con su nombre del panel (hz:3d4be3d8:D3)', () => {
     const description = descriptions.get('get_activity_log')
 
-    for (const dice of ['ORDER_AUTO_DISCOUNT_UNVERIFIED', 'Descuento automático sin comprobar', 'data.renglones', 'FIRMA'])
+    for (const dice of [
+      'ORDER_AUTO_DISCOUNT_UNVERIFIED',
+      'Descuento automático sin comprobar',
+      'data.renglones',
+      'FIRMA',
+      'CLIENTE_NO_ES_DEL_GRUPO',
+    ])
       expect(description).toContain(dice)
     // HORA también es «fuera de su vigencia», no sólo de sus días y horas.
     expect(description).toContain('HORA (outside its dates, days or hours)')
+  })
+
+  it('explica lo que cambió de precio al elegir al cliente de una mesa (hz:2eb4740a:D14)', () => {
+    const description = descriptions.get('get_activity_log')
+
+    for (const dice of ['ORDER_GROUP_DISCOUNT_MOVED', 'data.puestos', 'data.quitados', 'data.customerId'])
+      expect(description).toContain(dice)
   })
 
   it('returns logs scoped to the requested venue (caller has activity:read)', async () => {

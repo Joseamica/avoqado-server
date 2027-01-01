@@ -58,6 +58,7 @@ const descuento = (cambio: object = {}) => ({
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   compReason: null,
   source: null,
@@ -265,6 +266,88 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza', () => {
   it('lo que se vende por peso se sigue rechazando, aunque traiga su descuento', async () => {
     deLaTienda({ soldByWeight: true })
     await expect(vender([cafe(menos10())], 8, 0)).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('por peso') })
+    expect(escrito).toEqual([])
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · el descuento de un grupo de clientes', () => {
+  const [CLIENTA, GRUPO] = ['clienta', 'grupo'].map(id)
+  const delGrupo = (rebaja: Partial<ReglaDeCaja>) => auto({ value: undefined, customerGroupId: GRUPO, requiere: ['GRUPO'], ...rebaja })
+  const suGrupo = prismaMock.customer.findFirst as jest.Mock
+  const deHoy = (cambio: object = {}) => descuento({ value: D(30), customerGroupId: GRUPO, customerGroup: { active: true }, ...cambio })
+  beforeEach(() => {
+    catalogo = [deHoy()]
+    suGrupo.mockReset().mockResolvedValue({ customerGroup: { id: GRUPO }, juntadaCon: null })
+  })
+
+  it.each<[string, Partial<ReglaDeCaja>, object, object, number]>([
+    ['30 %', { porcentaje: 30 }, {}, { type: 'PERCENTAGE' }, 15],
+    ['$10 por pieza', { montoCents: 1000 }, { type: 'FIXED_AMOUNT', value: D(10) }, { type: 'FIXED_AMOUNT' }, 10],
+  ])('%s, y la clienta es del grupo: su fila con nombre y rebaja, sin rastro', async (_n, rebaja, cambio, fila, pesos) => {
+    catalogo = [deHoy(cambio)]
+    await vender([cafe(delGrupo(rebaja))], 50, 50 - pesos, { customerId: CLIENTA })
+    expect(renglones()).toEqual([[50, pesos, AUTO]])
+    expect(datos('fila')).toMatchObject([{ discountId: AUTO, name: 'Tardes', isAutomatic: true, ...fila }])
+    expect(suGrupo).toHaveBeenCalledTimes(1)
+    expect(suGrupo.mock.calls[0][0].where).toEqual({ id: CLIENTA, venueId: VENUE })
+    expect(datos('bitácora')).toEqual([])
+  })
+
+  it.each([
+    ['la clienta es de otro grupo', { customerId: CLIENTA }],
+    ['la venta no tiene cliente', {}],
+  ])('%s: entra igual lo que vio, y queda dicho', async (_n, venta) => {
+    suGrupo.mockResolvedValue({ customerGroup: { id: OTRO }, juntadaCon: null })
+    await vender([cafe(delGrupo({ porcentaje: 30 }))], 50, 35, venta)
+    expect(cabecera()).toEqual([50, 15, 35])
+    expect(datos('bitácora')).toMatchObject([{ data: { renglones: [{ motivo: 'CLIENTE_NO_ES_DEL_GRUPO', value: 30, pesos: 15 }] } }])
+  })
+
+  it('sin ningún automático no pregunta por el grupo', async () => {
+    await vender([cafe()], 50, 50, { customerId: CLIENTA })
+    expect(suGrupo).not.toHaveBeenCalled()
+  })
+})
+
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda: qué le quitaron a mano y cuándo se agregó', () => {
+  const recuerdan = () => datos('renglón').map(r => [r.automaticosQuitados ?? [], r.agregadoEn ?? null])
+
+  it('«Pagar después» desde Cobrar guarda los dos, lleve o no descuento; sin hora, la de su descuento', async () => {
+    const seis58 = new Date(Date.now() - 180_000)
+    const suyo = auto()
+    await vender([cafe(undefined, { addedAt: seis58.toISOString(), removedAutoDiscounts: ['HF', 'HF'] }), cafe(suyo)], 100, 90)
+    expect(recuerdan()).toEqual([
+      [['HF'], seis58],
+      [[], new Date(suyo.addedAt)],
+    ])
+  })
+
+  it('basura: la venta entra completa y sin nada; una hora del futuro queda en la llegada', async () => {
+    const antes = Date.now()
+    await vender(
+      [
+        cafe(undefined, { addedAt: 'ayer', removedAutoDiscounts: Array.from({ length: 21 }, (_, i) => `d${i}`) }),
+        cafe(undefined, { addedAt: new Date(antes + 3_600_000).toISOString(), removedAutoDiscounts: ['x'.repeat(41)] }),
+      ],
+      100,
+      100,
+    )
+    const [[deBasura, sinHora], [largo, llegada]] = recuerdan()
+    expect([deBasura, sinHora, largo]).toEqual([[], null, []])
+    expect(llegada.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(llegada.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('los dos campos no cambian cuál venta es: la misma llave regresa la que ya estaba', async () => {
+    prismaMock.order.findUnique.mockResolvedValue({ id: 'la-que-ya-estaba' } as any)
+    prismaMock.order.findUniqueOrThrow.mockImplementation((async ({ where }: any) => ({
+      ...where,
+      table: null,
+      items: [],
+      payments: [],
+    })) as any)
+    const conCampos = cafe(undefined, { addedAt: new Date().toISOString(), removedAutoDiscounts: ['HF'] })
+    for (const item of [cafe(), conCampos]) expect((await vender([item], 50, 50, { externalId: 'llave-1' })).id).toBe('la-que-ya-estaba')
     expect(escrito).toEqual([])
   })
 })
