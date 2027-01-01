@@ -37,6 +37,7 @@ import { registerCfdiTools } from '@/mcp/tools/cfdi'
 import { registerLateStampTools } from '@/mcp/tools/lateStamp'
 import { fetchOrdersForExport } from '@/services/dashboard/order.dashboard.service'
 import { ORDENES_COLUMNAS } from '@/services/exports/exportadores/ordenes.exportador'
+import { MOTIVOS_DEL_CONTADOR, paginaDelContador } from '@/services/fiscal/archivoDelContador.service'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { issueGlobalForEmisor, listarExcluidasDeLaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
@@ -843,6 +844,75 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       for (const f of [leer, contar]) f.mockRestore()
       expect(consultas).toContain('"enGlobales"')
       expect(consultas).not.toMatch(/workOrder|invoicedOutsideAt/)
+    })
+  })
+
+  /** «Para la factura del mes»: lo que se le baja al contador que hace la global por fuera. */
+  describe('en el archivo del contador', () => {
+    const conContador = async () => {
+      const n = await negocio()
+      await prisma.merchantFiscalConfig.updateMany({ where: { venueId: n.venueId }, data: { includeInGlobal: false } })
+      return n
+    }
+    const archivo = ({ venueId, emisorId }: Negocio, mes: string, mas: { now?: Date; corte?: string } = {}) =>
+      paginaDelContador({ venueId, emisorId, mes, now: MAYO, ...mas })
+    /** De cada venta: en qué quedó, cuánto se cobró y de qué fecha es. */
+    const ventasDe = async (n: Negocio, mes: string) =>
+      Object.fromEntries((await archivo(n, mes)).ventas.map(x => [x.orderId, [x.estado, x.cobradoCents / 100, x.fecha]]))
+
+    it('cada encargo sale una vez, en el mes de su venta y por lo que se pagó; a medias, en ninguno', async () => {
+      const n = await conContador()
+      const abono = { importe: 300, cuando: a('04-10') }
+      const normal = await venta(n, a('04-12'), [[116, a('04-12')]])
+      const dosMeses = await encargo(n, { total: 1000, abonos: [abono, { importe: 700, cuando: a('05-15') }], pagadaEn: a('05-15') })
+      const perdonada = await encargo(n, { total: 1000, abonos: [abono] })
+      await cerrarEn(perdonada.id, a('05-16'), 300)
+      const cancelada = await encargo(n, { total: 1000, abonos: [abono, { importe: -100, cuando: a('04-20') }] })
+      await cerrarEn(cancelada.id, a('05-17'), 200)
+      await encargo(n, { total: 1000, abonos: [abono] })
+      await encargo(n, { total: 1000, abonos: [abono], fiada: true })
+      await enCeros(n, a('04-10'))
+
+      expect(await ventasDe(n, '2026-04')).toEqual({ [normal.id]: ['FALTA', 116, a('04-12').toISOString()] })
+      expect(await ventasDe(n, '2026-05')).toEqual({
+        [dosMeses.id]: ['FALTA', 1000, a('05-15').toISOString()],
+        [perdonada.id]: ['FALTA', 300, a('05-16').toISOString()],
+        [cancelada.id]: ['FALTA', 200, a('05-17').toISOString()],
+      })
+    })
+
+    it('la que él ya facturó no le falta, y lo cobrado sigue cuadrando', async () => {
+      const n = await conContador()
+      const pagada = () => encargo(n, { total: 1000, abonos: [{ importe: 1000, cuando: a('05-10') }], pagadaEn: a('05-10') })
+      const [yaFacturada, falta] = [await pagada(), await pagada()]
+      await porFuera(yaFacturada.id)
+      const { ventas, resumen, productos } = await archivo(n, '2026-05')
+      expect(ventas.find(x => x.orderId === yaFacturada.id)).toMatchObject({ estado: 'FACTURADA', factura: POR_FUERA, iva: [] })
+      expect(ventas.find(x => x.orderId === falta.id)).toMatchObject({ estado: 'FALTA' })
+      expect(resumen).toMatchObject([{ cobradoCents: 200000, facturadoCents: 100000, faltaCents: 100000, revisarCents: 0 }])
+      expect(productos).toMatchObject([{ totalCents: 100000 }])
+    })
+
+    it('el que se termina de pagar durante la descarga no se cuela', async () => {
+      const n = await conContador()
+      const abono = { importe: 300, cuando: a('04-10') }
+      const ya = await encargo(n, { total: 300, abonos: [abono], pagadaEn: a('05-10') })
+      const despues = await encargo(n, { total: 1000, abonos: [abono, { importe: 700, cuando: a('05-20') }], pagadaEn: a('05-20') })
+      const corte = a('05-15').toISOString()
+      const { ventas, total } = await archivo(n, '2026-05', { corte })
+      expect([ventas.map(x => x.orderId), total]).toEqual([[ya.id], 1])
+      expect((await archivo(n, '2026-05')).ventas.map(x => x.orderId).sort()).toEqual([ya.id, despues.id].sort())
+    })
+
+    it('abonado antes de prender la global de Avoqado y vendido después: lo timbra ella, y a él se le dice', async () => {
+      const n = await negocio()
+      await prisma.fiscalEmisor.update({ where: { id: n.emisorId }, data: { globalDesde: a('05-02') } })
+      const { id } = await encargo(n, { total: 1000, abonos: [{ importe: 300, cuando: a('04-10') }] })
+      await cerrarEn(id, a('05-15'), 300)
+      expect(await ventasDe(n, '2026-04')).toEqual({})
+      const { ventas } = await archivo(n, '2026-05')
+      expect(ventas).toMatchObject([{ orderId: id, estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.VA_A_LA_GLOBAL }])
+      expect(await emitir(n, MAYO)).toEqual({ [id]: 300 })
     })
   })
 

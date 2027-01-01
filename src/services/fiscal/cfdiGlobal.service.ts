@@ -3004,7 +3004,7 @@ const NUNCA: Prisma.OrderWhereInput = { id: { in: [] } }
  * Lo que se pregunta antes de armar la consulta de un periodo. Si la sucursal lleva encargos va aparte: dicho dentro de la consulta, Postgres
  * deja de entrar por los cobros del periodo y lee la sucursal entera, y eso lo pagarían todos los negocios.
  */
-async function antesDeLaVentana(
+export async function antesDeLaVentana(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
@@ -3023,7 +3023,7 @@ async function antesDeLaVentana(
 export function cobradaEnElPeriodo(
   venueId: string,
   period: Pick<ClosedPeriod, 'periodStart' | 'periodEnd'>,
-  conEncargos = false,
+  conEncargos: boolean,
 ): Prisma.OrderWhereInput {
   // `venueId` en el cobro (revisión T5, Importante 1): la búsqueda entra por `Payment(venueId, status, createdAt)` y lee sólo los
   // cobros de ESTA sucursal en el periodo, no la historia entera. En producción ningún cobro tiene otra sucursal que su orden.

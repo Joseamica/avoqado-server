@@ -219,6 +219,9 @@ const CUENTAS: Lista = {
       'NO-APLICA: busca abonos que se volvieron a deber; de la cuenta de un encargo sólo mira en qué periodo quedó pagada',
   },
   'services/fiscal/admisionIva.ts': { bloquearOrdenesParaFacturar: POR_SU_ID },
+  'services/fiscal/archivoDelContador.service.ts': {
+    paginaDelContador: 'COMPLETED: las PAID del mes; la de un encargo, en el de su venta (cobradaEnElPeriodo con conEncargos)',
+  },
   'services/fiscal/autoPosting.service.ts': {
     generatePoliciesForVenue:
       'NO-APLICA: parte de pólizas ya hechas de pedidos de plataforma que se cancelaron; la de un encargo nunca se cancela',
