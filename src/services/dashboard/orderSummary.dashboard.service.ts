@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { NotFoundError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
+import { sqlYaEsVenta } from '../shared/cuentaDeEncargo'
 import { FAST_ORDER_NUMBER_PREFIX, FAST_TYPE_FILTER, OrderFilters } from './order.dashboard.service'
 import { AmountFilter, amountPredicate, andAll, decimalBind, ilikeContains, orAny, palabrasDeBusqueda } from './listSummary.shared'
 
@@ -58,6 +59,8 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
   // { NOT: { status: CANCELLED, mergedIntoOrderId: { not: null } } } — hz:e9a77248:D5: la cuenta unida a otra no es una cancelación
   // (`FUERA_LA_CUENTA_UNIDA`, shared/cuentaUnida.ts). Siempre, también con «Cancelados» elegido.
   parts.push(Prisma.sql`(${O}."status"::text <> 'CANCELLED' OR ${O}."mergedIntoOrderId" IS NULL)`)
+  // { AND: [YA_ES_VENTA] }
+  parts.push(Prisma.raw(sqlYaEsVenta('o')))
   if (!filters) return andAll(parts)
 
   // { actions: { some: { actionType: VOID } } } — al menos un producto anulado
@@ -148,7 +151,8 @@ type OrderGroupRow = {
 
 /** UNA pasada: agregados de pestañas y de tarjetas del mismo escaneo, con `FILTER (WHERE …)`. */
 async function groupOrders(
-  scope: Prisma.Sql,
+  venueId: string,
+  filters: OrderFilters | undefined,
   clientScope: Prisma.Sql,
 ): Promise<{ groups: OrderSummaryGroup[]; filteredGroups: OrderSummaryGroup[] }> {
   const rows = await prisma.$queryRaw<OrderGroupRow[]>`
@@ -160,7 +164,7 @@ async function groupOrders(
            COALESCE(SUM(o."total") FILTER (WHERE ${clientScope}), 0) AS "ftotal",
            COALESCE(SUM(o."tipAmount") FILTER (WHERE ${clientScope}), 0) AS "ftipAmount"
     FROM "Order" o
-    WHERE ${scope}
+    WHERE ${ordersSqlScope(venueId, filters)}
     GROUP BY o."status"
     ORDER BY o."status"
   `
@@ -178,7 +182,8 @@ export const sumOrderGroupCount = (groups: OrderSummaryGroup[]): number => group
 export async function getOrdersSummary(venueId: string, filters?: OrderFilters, client?: OrderClientFilters): Promise<OrdersSummary> {
   if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const { groups, filteredGroups } = await groupOrders(
-    ordersSqlScope(venueId, filters),
+    venueId,
+    filters,
     hasOrderClientFilters(client) ? ordersClientSqlScope(client) : Prisma.sql`TRUE`,
   )
   return {

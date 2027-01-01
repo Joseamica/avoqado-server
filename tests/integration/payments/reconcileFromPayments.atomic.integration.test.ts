@@ -423,6 +423,7 @@ describe('Codex r6 #1: reasignar un cobro a una cancelada con IVA aparte, con la
       tableId: o.tableId,
       items: o.items,
       pedidoEnLinea: o.onlineOrder !== null,
+      workOrderId: o.workOrderId,
       cobros: o.payments,
     }
   }
@@ -493,8 +494,9 @@ describe('Codex r6 #1: reasignar un cobro a una cancelada con IVA aparte, con la
                       id: cobro.id,
                       amount: new Prisma.Decimal((cobro.amount ?? 0).toString()),
                       tipAmount: new Prisma.Decimal((cobro.tipAmount ?? 0).toString()),
+                      shiftId: null,
                     }
-                  : { amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(0) }
+                  : { amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(0), shiftId: null }
                 await settleStandalonePaymentInTx(tx as unknown as TxConReintento, venueId, id, pago, undefined, false, conEfectos)
               })(),
             ),

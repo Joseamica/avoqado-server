@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { regresarPaqueteEnTx } from '../credits/paqueteDelPedido'
+import { exigirQueNoSeaDeEncargo } from './cuentaDeEncargo'
 import { lockExistingOrderForPayment } from './paymentShiftClaim'
 import { instruccionesParaCancelarRappi } from '../delivery-channels/providers/rappi/rappi.cancellation'
 import { esCuentaDeFolioEnTx, findCardOnlineOrderInTx } from '../online-ordering/card/guards'
@@ -57,6 +58,8 @@ export interface OrdenBajoCandado {
   tipAmount: Prisma.Decimal
   /** La mesa de la cuenta, releída bajo el candado (`rechazarCuentaDeMesa`). */
   tableId?: string | null
+  /** De qué encargo es la cuenta. */
+  workOrderId: string | null
 }
 
 /**
@@ -81,6 +84,7 @@ export async function lockAndReadOrderForCancel(
       paidAmount: true,
       tipAmount: true,
       tableId: true,
+      workOrderId: true,
     },
   })
   if (!order) throw new NotFoundError(notFoundMessage)
@@ -168,11 +172,13 @@ export function rechazarCancelacionLocalDeRappi(order: { source: string; posRawD
 /** Lo que impide cancelarla por cómo está la cuenta. No toma candados ni escribe: también la corre la vista previa del asistente. */
 export async function rechazarSiNoSePuedeCancelar(
   db: Pick<Prisma.TransactionClient, 'payment'>,
-  order: Pick<OrdenBajoCandado, 'source' | 'posRawData' | 'status' | 'paymentStatus' | 'tableId'>,
+  order: Pick<OrdenBajoCandado, 'source' | 'posRawData' | 'status' | 'paymentStatus' | 'tableId' | 'workOrderId'>,
   input: { venueId: string; orderId: string },
   opciones: OrderCancelGuardOptions,
 ): Promise<void> {
   rechazarCancelacionLocalDeRappi(order)
+  // Antes que el dinero: ese rechazo manda a «Reembolso», que tampoco es la puerta de un encargo.
+  exigirQueNoSeaDeEncargo(order.workOrderId)
   if (opciones.rechazarYaCancelada && (order.status === 'CANCELLED' || order.status === 'DELETED')) {
     throw new ConflictError('Esta cuenta ya estaba cancelada.', 'ORDER_ALREADY_CANCELLED')
   }

@@ -20,8 +20,14 @@ jest.mock('@/services/tpv/paymentEffects.service', () => ({
 jest.mock('@/utils/prismaClient', () => {
   const client: any = {
     payment: { findUnique: jest.fn(), findMany: jest.fn(), count: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
-    order: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
-    // `findFirst`: el claim del turno pregunta si la orden es una cuenta de tarjetas de regalo (aquí, mercancía).
+    order: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      create: jest.fn(),
+      // El claim del turno pregunta si es una cuenta de tarjetas de regalo o de un encargo (aquí, mercancía).
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     orderItem: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     venue: { findUnique: jest.fn() },
     venueCryptoConfig: { findUnique: jest.fn() },

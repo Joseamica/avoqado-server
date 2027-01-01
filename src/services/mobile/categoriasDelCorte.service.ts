@@ -4,7 +4,8 @@
  * Parte de los MISMOS cobros que suma el corte, no de las cuentas del periodo: una mesa abierta sin cobrar no está en el corte, una de ayer
  * cobrada hoy sí, y una venta devuelta después de firmar no desaparece de un corte ya firmado. Lo cobrado de cada cuenta (sin propina) se
  * reparte entre sus categorías con la fórmula del correo diario (`repartirPorCategoria`). Lo que no tiene categoría va en su propio
- * renglón, así que el total es «Ventas netas» del corte.
+ * renglón, así que el total es «Ventas netas» del corte. Lo cobrado de encargos también: entero y sin mirar sus renglones, que cambian
+ * mientras se hace el trabajo y moverían un corte ya firmado.
  *
  * Sólo lee: ni la firma, ni `desgloseAlFirmar`, ni la transacción del cierre pasan por aquí.
  */
@@ -12,6 +13,7 @@ import { PaymentType, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
+import { NOMBRE_DEL_CANAL } from '../dashboard/salesSummaryCanales'
 import { sqlCargosDeLaCuenta } from '../dashboard/salesSummaryPoblacion'
 import { enUnaFoto } from '../dashboard/staffPay/foto'
 import { SQL_ES_EFECTIVO } from '../shared/cashDrawerPosting'
@@ -20,7 +22,7 @@ import { sqlImpuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { repartirPorCategoria } from '../shared/ventasPorCategoria'
 import { alcanceDelDesglose } from './cash-drawer.mobile.service'
 
-/** `unidades` en null: el renglón no es una categoría (cargos, importe libre, devoluciones). */
+/** `unidades` en null: el renglón no es una categoría (cargos, importe libre, encargos, devoluciones). */
 export type RenglonPorCategoria = { nombre: string; unidades: number | null; total: number }
 export type CategoriasDelCorte = { oculto: true } | { oculto: false; categorias: RenglonPorCategoria[]; total: number }
 
@@ -94,9 +96,17 @@ export async function getCategoriasDelCorte(venueId: string, sesionId: string, p
         throw new ConflictError('Esta caja tiene demasiadas ventas para separarlas por categoría', 'CORTE_DEMASIADO_GRANDE')
       }
       const suma = (de: Cobro[]) => de.reduce((t, c) => t + centavos(c.amount), 0)
-      const ventas = cobros.filter(c => c.type !== PaymentType.REFUND)
+      const cobrado = cobros.filter(c => c.type !== PaymentType.REFUND)
+      const devoluciones = suma(cobros) - suma(cobrado)
+      const deEncargo = new Set(
+        (
+          await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM "Order" WHERE id = ANY(${[...new Set(cobrado.map(c => c.orderId))]}) AND "workOrderId" IS NOT NULL`
+        ).map(o => o.id),
+      )
+      const ventas = cobrado.filter(c => !deEncargo.has(c.orderId))
       const vendido = suma(ventas)
-      const devoluciones = suma(cobros) - vendido
+      const encargos = suma(cobrado) - vendido
 
       // Lo cobrado se parte entre mercancía y cargo por servicio, que no es de ninguna categoría.
       const mercancia = `GREATEST(o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${sqlImpuestoQueSeCobraAparte('o')}, 0)`
@@ -155,11 +165,12 @@ export async function getCategoriasDelCorte(venueId: string, sesionId: string, p
       const otros: Array<[string, number]> = [
         [SIN_PRODUCTO, sinCategoria - cargos],
         ['Cargos por servicio', cargos],
+        [NOMBRE_DEL_CANAL.WORK_ORDERS, encargos],
         ['Devoluciones', devoluciones],
       ]
       for (const [nombre, monto] of otros) if (monto !== 0) categorias.push({ nombre, unidades: null, total: monto / 100 })
 
-      return { oculto: false as const, categorias, total: (vendido + devoluciones) / 100 }
+      return { oculto: false as const, categorias, total: suma(cobros) / 100 }
     },
     { timeoutMs: 5_000, maxWaitMs: 1_000 },
   )

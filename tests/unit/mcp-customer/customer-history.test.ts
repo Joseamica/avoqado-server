@@ -91,6 +91,8 @@ describe('customer_history', () => {
         where: {
           venueId: { in: ['v1'] },
           OR: [{ customerId: 'cust1' }, { orderCustomers: { some: { customerId: 'cust1' } } }],
+          // La cuenta de un encargo no es compra hasta quedar pagada.
+          AND: [{ OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }] }],
         },
       }),
     )

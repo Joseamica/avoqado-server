@@ -28,7 +28,7 @@ import { uploadFileToStorage } from '../storage.service'
 import { resolveFiscalProvider } from './fiscalProvider.factory'
 import { buildCreateInvoiceParams, ticketDeLaFactura } from './cfdiPayloadBuilder'
 import { SIN_CONCEPTOS, validateBeforeStamp } from './cfdiValidation'
-import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
+import { assembleSaleInput, clavesDelPaquete, LoadedOrderForCfdiResuelto } from './assembleSaleInput'
 import { splitIvaIncluded } from './ivaMath'
 import { clasificarOrden, hayBloqueados, impuestosSatDe, resolverTratamiento } from './ivaDeRenglon'
 import { IvaTratamiento, tuplaDesdeTratamiento } from './ivaTratamiento'
@@ -47,12 +47,13 @@ import { filasDeDescuentoCompletas } from './filasDeDescuentoTx'
 import { DONDE_TIMBRE_EN_DUDA, timbreEnDuda } from './timbreEnDuda'
 import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
+import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura, type PorQueNoSeFactura } from '../shared/cuentaDeEncargo'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
 import { formaDeclarada, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
-import { isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
+import { clavesSatCompletas, isFormaPagoAmbiguous, mapFormaPago } from './satCatalog'
 import { importePorPesoCents, importePorPesoViejoCents } from '../shared/importePorPeso'
 import { filtroPorFolio } from '../shared/filtroPorFolio'
 
@@ -562,6 +563,8 @@ export interface LoadedOrderBundle {
    * camino aplican la regla del mes y del CSD vencido por fecha (`autofacturaDelTicket.ts`): con comercio todo queda como antes.
    */
   rfcSinComercio?: boolean
+  /** La venta es de un encargo (`validateBeforeStamp`: a dónde mandar a quien le falta su clave SAT). */
+  esEncargo?: boolean
   order: LoadedOrderForCfdiResuelto
 }
 
@@ -1184,6 +1187,7 @@ export async function emitirConEntrada(
         expectedTaxCents: e.montos.taxCents,
         expectedTotalCents: e.montos.totalCents,
         isGlobal: false,
+        esEncargo: bundle.esEncargo,
       }).reasons
     let entrada: EntradaDocumentalV1
     let reasons: string[]
@@ -1740,6 +1744,9 @@ export type RenglonParaCfdi = {
   isCortesia?: boolean | null
   /** C1/C2: el OrderItem del que nace el concepto (también sus extras). No viaja al PAC. */
   origen?: string
+  /** Las claves SAT del propio renglón (encargos). */
+  satProductKey?: string | null
+  satUnitKey?: string | null
   /** Paquete en el folio (hz:433063d4:D18): su foto, de donde salen sus claves SAT (`clavesDelPaquete`). */
   creditPackSnapshot?: unknown
   /** hz:08bf421d:D1: la marca del renglón que nació con una llegada (`marcaDeLoReservado`). No viaja al PAC. */
@@ -2327,6 +2334,7 @@ export type CodigoNoFacturable =
   | 'VARIOS_RFC'
   | 'AUTOFACTURA_NO_DISPONIBLE'
   | 'PAGADO_EN_LINEA'
+  | PorQueNoSeFactura
 export interface MotivoNoFacturable {
   code: CodigoNoFacturable
   texto: string
@@ -2352,6 +2360,7 @@ export const NO_HABILITADA_MSG = 'Facturación no habilitada para este comercio'
 /** El error de «no se puede facturar»; la venta de otro negocio es un 404 sin fuga, como siempre. */
 function noFacturable(message: string, orderId: string, motivo: MotivoNoFacturable | undefined, expectedVenueId?: string): Error {
   if (motivo && expectedVenueId && motivo.venueId !== expectedVenueId) return new Error(`Order ${orderId} not found`)
+  if (motivo && motivo.code in NO_SE_FACTURA) return new NoSeFacturaError(motivo.code as PorQueNoSeFactura)
   return new NoFacturableError(message, motivo)
 }
 const CONFIGURACION = 'Facturación › Configuración'
@@ -2380,6 +2389,9 @@ export const TEXTOS_NO_FACTURABLE = {
   AUTOFACTURA_NO_DISPONIBLE: () => 'El negocio no ofrece la autofactura de esta venta.',
   PAGADO_EN_LINEA: () =>
     'Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.',
+  ENCARGO_SIN_PAGAR: () => NO_SE_FACTURA.ENCARGO_SIN_PAGAR,
+  ENCARGO_EN_CEROS: () => NO_SE_FACTURA.ENCARGO_EN_CEROS,
+  FACTURADA_POR_FUERA: () => NO_SE_FACTURA.FACTURADA_POR_FUERA,
 } satisfies Record<CodigoNoFacturable, (nombre: string | null) => string>
 
 /** hz:e1c9f36f:D4: de los cobros a los que les falta su clave del SAT, el tipo que suma más: ponérsela a otro no destraba la factura. */
@@ -2438,6 +2450,8 @@ export async function loadOrderForCfdiFromDb(
       contratoDePrecio: true,
       paymentStatus: true,
       status: true,
+      workOrderId: true,
+      invoicedOutsideAt: true,
       // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`).
       reservationId: true,
       originSystem: true,
@@ -2496,7 +2510,9 @@ export async function loadOrderForCfdiFromDb(
           isCortesia: true,
           // Tarjetas de regalo: la cuenta de VENTA de tarjetas no se factura (motivo propio, abajo).
           giftCardId: true,
-          // Paquete en el folio: las claves SAT de un renglón sin producto (`clavesDelPaquete`).
+          // Las claves SAT de un renglón sin producto: las suyas (encargos) o las de la foto de su paquete (`clavesDelPaquete`).
+          satProductKey: true,
+          satUnitKey: true,
           creditPackSnapshot: true,
           // hz:08bf421d:D1: si nació con la llegada de una reserva, esté en la cuenta que esté (`examinarRenglon`).
           externalId: true,
@@ -2524,6 +2540,9 @@ export async function loadOrderForCfdiFromDb(
     return null
   }
   if (!order) return sin('VENTA_NO_ENCONTRADA')
+  // Aquí y no en cada puerta: por el cargador pasan todas (el panel, el recibo, el ticket y sacarla de una global).
+  const noTodavia = porQueNoSeFactura(order)
+  if (noTodavia) return sin(noTodavia)
 
   // Resolver el emisor por el pago que trae merchant (el que cobró por procesador). En una orden mixta
   // el efectivo no trae merchant, así que se prefiere el pago con tarjeta para resolver el emisor.
@@ -2713,6 +2732,17 @@ export async function loadOrderForCfdiFromDb(
   // propina jamás va en el CFDI.
   const orderDiscounts = await filasDeDescuentoCompletas(db, orderId, order.orderDiscounts)
   const sinRenglones = order.items.length === 0
+  // El renglón de un encargo sin claves SAT toma las de Ajustes de HOY: ponerlas o corregirlas ahí destraba la cuenta que ya nació.
+  const sinClaves = order.workOrderId
+    ? order.items.filter(it => !clavesSatCompletas(it) && !it.product && !clavesDelPaquete(it).satProductKey)
+    : []
+  if (sinClaves.length > 0) {
+    const ajustes = await db.workOrderSettings.findUnique({
+      where: { venueId: order.venueId },
+      select: { satProductKey: true, satUnitKey: true },
+    })
+    for (const it of sinClaves) Object.assign(it, clavesSatCompletas(ajustes))
+  }
   const renglones = order.items.map(renglonConTratamiento)
   const {
     items: itemsReconstruidos,
@@ -2875,6 +2905,7 @@ export async function loadOrderForCfdiFromDb(
     ...(unsupportedReasons.length > 0 ? { unsupportedReasons } : {}),
     orderCreatedAt: order.createdAt,
     ...(rfcSinComercio ? { rfcSinComercio } : {}),
+    ...(order.workOrderId ? { esEncargo: true } : {}),
     order: {
       venueType: order.venue.type,
       orderNumber: order.orderNumber,

@@ -137,7 +137,7 @@ describe('D16 · el IVA cobrado aparte es venta', () => {
   })
 
   it('el correo nocturno («Origen del pedido») dice las mismas ventas netas', async () => {
-    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO))
+    const fuentes = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO), TZ)
     expect(fuentes.reduce((s, f) => s + f.netSales, 0)).toBeCloseTo(VENTAS_CON_IVA, 2)
   })
 })

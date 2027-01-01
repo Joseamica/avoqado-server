@@ -123,6 +123,8 @@ export function registerSalesByChannelTools(server: McpServer, scope: McpScope) 
           tips: s.tips,
           platformFees: s.platformFees,
           tenderCommissions: s.tenderCommissions ?? 0,
+          // Lo que ya se había recibido de los encargos que hoy son venta: es parte de las ventas y no de lo cobrado.
+          ...(s.workOrderPaymentsApplied ? { workOrderPaymentsApplied: s.workOrderPaymentsApplied } : {}),
           totalCollected: s.totalCollected,
           transactionCount: s.transactionCount,
           refundCount: s.refundCount ?? 0,
@@ -141,6 +143,16 @@ export function registerSalesByChannelTools(server: McpServer, scope: McpScope) 
             count: s.reservationDepositsCount ?? 0,
             refunded: s.reservationDepositsRefunded ?? 0,
           },
+          // Lo que entró de un encargo antes de quedar pagado: es venta ese día.
+          ...(s.workOrderPaymentsCount || s.workOrderPaymentsRefunded
+            ? {
+                workOrderPayments: {
+                  amount: s.workOrderPayments ?? 0,
+                  count: s.workOrderPaymentsCount ?? 0,
+                  refunded: s.workOrderPaymentsRefunded ?? 0,
+                },
+              }
+            : {}),
         },
       })
     },

@@ -26,6 +26,7 @@ import {
   startOfYear,
 } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { ajusteDeEncargos, encargosPorCubeta } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
 import { sqlOrdenSinTarjetas } from '@/services/giftCards/giftCardMarks'
 import { sqlHoraReal, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
@@ -385,6 +386,11 @@ export async function getHistoricalSummaries(
   // 4. Bulk-fetch all previous period metrics in ONE query (instead of N)
   const prevMap = await calculatePreviousPeriodsBulk(venueId, periods, grouping, timezone)
 
+  // La venta promedio es de VENTAS: `totalSales` es lo cobrado, con abonos de encargos que todavía no lo son.
+  const inicio = (alias: 'o' | 'p') => `EXTRACT(EPOCH FROM ${getTruncateExpression(grouping, timezone, alias)})::bigint::text`
+  const encargos = await encargosPorCubeta([venueId], timezone, from, to, inicio)
+  const ajustes = new Map(encargos.map(e => [Number(e.cubeta) * 1000, ajusteDeEncargos(e).importe]))
+
   // El periodo en curso (en la zona del negocio) no lleva porcentaje: a media mañana, «hoy» contra ayer completo siempre decía que las ventas
   // cayeron (hz:3f3a16d1:D6). El avance contra la misma hora lo da el Resumen.
   const ahora = new Date()
@@ -397,7 +403,7 @@ export async function getHistoricalSummaries(
     const totalSales = new Decimal(period.total_sales).toNumber()
     const totalOrders = Number(period.total_orders)
     const totalProducts = Number(period.total_products)
-    const averageOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0
+    const averageOrderValue = totalOrders > 0 ? (totalSales + (ajustes.get(+period.period_start) ?? 0)) / totalOrders : 0
     const enCurso = period.period_start >= inicioDelPeriodoEnCurso
 
     return {

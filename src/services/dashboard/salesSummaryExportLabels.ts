@@ -120,6 +120,25 @@ export function filasDelArchivo(rows: SalesSummaryExportRow[], report: SalesSumm
     const neto = totales.findIndex(t => t.concepto === 'Neto cobrado')
     totales.splice(neto >= 0 ? neto + 1 : totales.length, 0, f)
   }
+  // Lo cobrado por adelantado, con el nombre de la pantalla: lo que ya se había recibido se resta antes de «Neto cobrado»; lo que todavía no
+  // es venta va aparte.
+  if (totales.length > 0) {
+    const s = report.summary
+    const hay = (...importes: (number | undefined)[]) => importes.some(n => alCentavo(n ?? 0) !== 0)
+    const aparte = (concepto: string, cantidad = 0, importe = 0) =>
+      totales.push(fila('Totales', `${concepto} (no es venta)`, cantidad, alCentavo(importe)))
+    const yaRecibido = (s.workOrderPaymentsApplied ?? 0) + (s.reservationPrepaymentsApplied ?? 0)
+    if (hay(yaRecibido)) {
+      const neto = totales.findIndex(f => f.concepto === 'Neto cobrado')
+      totales.splice(neto >= 0 ? neto : totales.length, 0, fila('Totales', 'Ya lo habías recibido', null, alCentavo(-yaRecibido)))
+    }
+    if (hay(s.packagesSoldOnline)) aparte('Paquetes vendidos en línea', s.packagesSoldOnlineCount, s.packagesSoldOnline)
+    for (const o of s.packagesSoldOnlineOtherCurrencies ?? []) aparte(`Paquetes vendidos en línea, en ${o.currency}`, o.count, o.amount)
+    if (hay(s.reservationDeposits, s.reservationDepositsCount, s.reservationDepositsRefunded))
+      aparte('Depósitos de reservas', s.reservationDepositsCount, s.reservationDeposits)
+    if (hay(s.workOrderPayments, s.workOrderPaymentsCount, s.workOrderPaymentsRefunded))
+      aparte('Abonos de encargos', s.workOrderPaymentsCount, s.workOrderPayments)
+  }
   // «Sin cobrar» al final, aparte, como en la pantalla (no entra en «Neto cobrado»; Codex r8 #3).
   const sinCobrar = totales.findIndex(f => f.concepto.startsWith('Sin cobrar'))
   if (sinCobrar >= 0) totales.push(...totales.splice(sinCobrar, 1))

@@ -76,7 +76,13 @@ beforeEach(() => {
 describe('R8 · terminal', () => {
   it('el primer saldado por terminal activa los sobres con la MISMA tx y los renglones de la cuenta', async () => {
     const tx = txDoble(500)
-    const r = await settleStandalonePaymentInTx(tx, 'venue-1', 'order-1', { id: 'pay-1', amount: D(500), tipAmount: D(0) }, 'staff-1')
+    const r = await settleStandalonePaymentInTx(
+      tx,
+      'venue-1',
+      'order-1',
+      { id: 'pay-1', amount: D(500), tipAmount: D(0), shiftId: null },
+      'staff-1',
+    )
     expect(r.firstSettlement).toBe(true)
     expect(activarSobresMock).toHaveBeenCalledWith(tx, { venueId: 'venue-1', orderId: 'order-1', staffId: 'staff-1', items: RENGLONES })
     expect(activarSobresMock.mock.calls[0][0]).toBe(tx)
@@ -84,7 +90,7 @@ describe('R8 · terminal', () => {
 
   it('un abono parcial por terminal no activa nada', async () => {
     const tx = txDoble(200)
-    await settleStandalonePaymentInTx(tx, 'venue-1', 'order-1', { id: 'pay-1', amount: D(200), tipAmount: D(0) }, 'staff-1')
+    await settleStandalonePaymentInTx(tx, 'venue-1', 'order-1', { id: 'pay-1', amount: D(200), tipAmount: D(0), shiftId: null }, 'staff-1')
     expect(activarSobresMock).not.toHaveBeenCalled()
   })
 
@@ -93,7 +99,13 @@ describe('R8 · terminal', () => {
   // avisa con PAID_WITH_DEACTIVATED si la venta de tarjetas se canceló y devolvió. Ni vale ni lealtad nuevos.
   it('🔴 r1: un cobro tardío sobre una cuenta YA saldada (no es el primer saldado) también pasa por la activación', async () => {
     const tx = txDoble(1000, 2)
-    const r = await settleStandalonePaymentInTx(tx, 'venue-1', 'order-1', { id: 'pay-2', amount: D(500), tipAmount: D(0) }, 'staff-1')
+    const r = await settleStandalonePaymentInTx(
+      tx,
+      'venue-1',
+      'order-1',
+      { id: 'pay-2', amount: D(500), tipAmount: D(0), shiftId: null },
+      'staff-1',
+    )
     expect(r.firstSettlement).toBe(false)
     expect(activarSobresMock).toHaveBeenCalledTimes(1)
     expect(activarSobresMock.mock.calls[0][0]).toBe(tx)
@@ -105,7 +117,15 @@ describe('R8 · terminal', () => {
 
   it('la reasignación de un cobro (efectosDeCierre = false) guarda totales sin efectos de cierre: no activa', async () => {
     const tx = txDoble(500)
-    await settleStandalonePaymentInTx(tx, 'venue-1', 'order-1', { id: 'pay-1', amount: D(500), tipAmount: D(0) }, 'staff-1', false, false)
+    await settleStandalonePaymentInTx(
+      tx,
+      'venue-1',
+      'order-1',
+      { id: 'pay-1', amount: D(500), tipAmount: D(0), shiftId: null },
+      'staff-1',
+      false,
+      false,
+    )
     expect(activarSobresMock).not.toHaveBeenCalled()
   })
 })

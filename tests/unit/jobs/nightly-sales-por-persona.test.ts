@@ -102,6 +102,7 @@ const cifras = (netSales: number): Cifras => ({
   unpaid: 0,
   transactions: 1,
   salesCount: 1,
+  salesAmount: netSales,
   averageSale: netSales,
   collected: netSales,
 })

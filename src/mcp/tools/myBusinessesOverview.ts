@@ -34,6 +34,7 @@ const NOMBRES: Record<keyof Cifras, string> = {
   salesCount: 'Ventas (cuántas)',
   averageSale: 'Venta media',
   collected: 'Cobrado sin propina',
+  salesAmount: 'Importe con el que se calcula la Venta media',
 }
 
 /** El mismo instante en el reloj de esa zona, con su desfase. */

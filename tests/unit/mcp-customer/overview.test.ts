@@ -24,6 +24,7 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    $queryRawUnsafe: async () => [], // sin encargos
     venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])) },
     payment: { aggregate: (...a: unknown[]) => mockPaymentAgg(...(a as [])) },
     order: { aggregate: (...a: unknown[]) => mockOrderAgg(...(a as [])) },

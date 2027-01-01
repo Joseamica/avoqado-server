@@ -569,7 +569,8 @@ it('🔴 sin la casilla ninguna respuesta del personal trae un costo; con ella, 
 /** Las celdas de un PDF nuestro, en su orden: PDFKit escribe cada una como letras en hexadecimal dentro de un bloque comprimido. */
 function celdasDelPdf(b: Buffer): string[] {
   const crudo = b.toString('latin1')
-  return [...crudo.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap(([, bloque]) => {
+  // Sin `\r?` antes de «endstream»: PDFKit no lo escribe, y si el último byte comprimido es un 13 (1 de cada ~256 archivos) se lo comería.
+  return [...crudo.matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)].flatMap(([, bloque]) => {
     let texto: string
     try {
       texto = inflateSync(Buffer.from(bloque, 'latin1')).toString('latin1')

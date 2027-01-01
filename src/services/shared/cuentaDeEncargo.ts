@@ -1,0 +1,100 @@
+import type { Order, PaymentType, Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
+
+/**
+ * La cuenta de un encargo guarda sus abonos semanas antes de ser venta. Dos preguntas, y ninguna le quita nada a una cuenta sin encargo:
+ *
+ * - `YA_ES_VENTA`: pagada completa. Para ventas, metas y reportes: antes de eso, los abonos son dinero adelantado.
+ * - `NO_ESTA_EN_CURSO`: además vale la entregada debiendo (`payLater`), que es una cuenta por cobrar como cualquier otra. Para las
+ *   listas de cuentas abiertas.
+ *
+ * 🔴 Las dos son un `OR`: van dentro de `AND: [...]`, nunca con `...`, que se pisa sin error con el `OR` de una búsqueda.
+ * En positivo y nunca con `NOT`: `payLater` vacío (cuentas viejas) desaparecería, como en `porCobrar.ts`.
+ * Qué hace cada lector está en `tests/unit/architecture/encargosLectores.test.ts`.
+ */
+export const YA_ES_VENTA: Prisma.OrderWhereInput = { OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }] }
+
+export const NO_ESTA_EN_CURSO: Prisma.OrderWhereInput = { OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }, { payLater: true }] }
+
+/** `YA_ES_VENTA` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
+export function sqlYaEsVenta(o: string): string {
+  return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID')`
+}
+
+/** `NO_ESTA_EN_CURSO` en SQL. `o` es el alias de la cuenta, o `"Order"`. */
+export function sqlNoEstaEnCurso(o: string): string {
+  return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
+}
+
+/**
+ * Cuál de sus cobros la dejó pagada: de los del turno de la venta, el de hora más cercana a ella (la base se la pone en la transacción de
+ * ese cobro). Perdonada, su venta no tiene turno y sus abonos sí: ninguno. `payments`: sólo los `COMPLETED`.
+ *
+ * ponytail: donde no hay turnos, una perdonada se le cuenta a quien cobró su último abono; guardar el cobro en la cuenta lo arregla.
+ */
+export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId: string | null; createdAt: Date }>(cuenta: {
+  shiftId: string | null
+  createdAt: Date
+  payments: P[]
+}): P | undefined {
+  const lejos = (p: P) => Math.abs(+p.createdAt - +cuenta.createdAt)
+  return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
+}
+
+export const folioDeEncargo = (n: number): string => `E-${String(n).padStart(4, '0')}`
+
+/** Lo que se lee de la cuenta de un cobro para decir de qué encargo es. */
+export const DE_QUE_ENCARGO = { workOrder: { select: { id: true, number: true } } } satisfies Prisma.OrderSelect
+
+type ConSuEncargo = { workOrder?: { id: string; number: number } | null }
+export type EncargoDelCobro = { workOrder?: { id: string; folio: string } }
+
+/** De qué encargo es un cobro, para esparcirlo en su fila. Si no es de ninguno el campo no viene: esa respuesta queda como siempre. */
+export function encargoDelCobro(cuenta: ConSuEncargo | null | undefined): EncargoDelCobro {
+  const w = cuenta?.workOrder
+  return w ? { workOrder: { id: w.id, folio: folioDeEncargo(w.number) } } : {}
+}
+
+/** Lo mismo para un cobro que viaja entero: sube el dato a su fila y deja `order` con la forma que ya leen las apps. */
+export function filaConEncargo<T extends { order?: ConSuEncargo | null }>(cobro: T): T & EncargoDelCobro {
+  if (!cobro.order) return cobro
+  const { workOrder, ...order } = cobro.order
+  return { ...cobro, order: order as T['order'], ...encargoDelCobro({ workOrder }) }
+}
+
+const EN_ENCARGOS = {
+  cambiar: 'Esta cuenta es de un encargo: se cambia en Encargos.',
+  liquidar: 'Se cobra en Encargos, con su forma de pago.',
+}
+
+/** 400 y no 409: la TPV cambia el texto de todo 409. */
+export const errorDeEncargo = (para: keyof typeof EN_ENCARGOS = 'cambiar') => new BadRequestError(EN_ENCARGOS[para], 'WORK_ORDER_ACCOUNT')
+
+/** Por qué la cuenta de un encargo no se factura. Lo que le falta a cualquier venta va aparte (`TEXTOS_NO_FACTURABLE`). */
+export const NO_SE_FACTURA = {
+  ENCARGO_SIN_PAGAR: 'Este encargo todavía no se paga completo.',
+  ENCARGO_EN_CEROS: 'Esta cuenta del encargo quedó en $0: no hay nada que facturar.',
+  FACTURADA_POR_FUERA: 'Ya la facturó tu contador.',
+}
+export type PorQueNoSeFactura = keyof typeof NO_SE_FACTURA
+
+/** Un abono todavía no es venta: se factura la que ya se pagó completa, y nunca la que facturó el contador. */
+export function porQueNoSeFactura(o: Pick<Order, 'workOrderId' | 'paymentStatus' | 'invoicedOutsideAt'>): PorQueNoSeFactura | null {
+  if (o.workOrderId && o.paymentStatus !== 'PAID') return o.paymentStatus === 'REFUNDED' ? 'ENCARGO_EN_CEROS' : 'ENCARGO_SIN_PAGAR'
+  return o.invoicedOutsideAt ? 'FACTURADA_POR_FUERA' : null
+}
+
+/** Con su propia clase: quien contesta lo distingue de los demás 400 de facturación, que siguen como estaban. */
+export class NoSeFacturaError extends BadRequestError {
+  constructor(motivo: PorQueNoSeFactura) {
+    super(NO_SE_FACTURA[motivo], motivo)
+  }
+}
+
+/**
+ * Lo cotizado y lo que falta salen de esta cuenta: por fuera no se le cambia, cancela ni liquida nada. Registrar un cobro no llama
+ * aquí: ese dinero ya entró. Lo que se salte esto lo frena la base (`utils/cuentaDeEncargoEnLaBase.ts`).
+ */
+export function exigirQueNoSeaDeEncargo(workOrderId: string | null | undefined, para?: keyof typeof EN_ENCARGOS): void {
+  if (workOrderId) throw errorDeEncargo(para)
+}

@@ -10,6 +10,8 @@ import { satProductKeySchema, satUnitKeySchema } from './menu.schema'
 const SE_PUEDE_GUARDAR = /^[^\0\p{Cs}]*$/u
 const NO_SE_PUEDE_GUARDAR = 'Hay un carácter que no se puede guardar. Bórralo y vuelve a escribirlo'
 
+export const CLAVES_DEL_SAT_JUNTAS = 'Pon la clave de producto y la clave de unidad del SAT, o deja las dos vacías.'
+
 const texto = (falta: string, maximo: number) =>
   z
     .string({ required_error: falta, invalid_type_error: falta })
@@ -135,7 +137,8 @@ const pieza = z
           satProductKey: opcional(satProductKeySchema).optional(),
           satUnitKey: opcional(satUnitKeySchema).optional(),
         })
-        .strict(CAMPO_DE_MAS),
+        .strict(CAMPO_DE_MAS)
+        .refine(r => !r.satProductKey === !r.satUnitKey, CLAVES_DEL_SAT_JUNTAS),
       30,
       'renglones por pieza',
     ).min(1, 'Agrega al menos un renglón a cada pieza'),

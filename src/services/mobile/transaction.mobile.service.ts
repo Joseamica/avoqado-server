@@ -7,6 +7,7 @@
  */
 
 import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
+import { DE_QUE_ENCARGO, encargoDelCobro } from '@/services/shared/cuentaDeEncargo'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { conNombreDelCobro, nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
@@ -132,6 +133,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         tenderType: { select: { systemKind: true } },
         order: {
           select: {
+            ...DE_QUE_ENCARGO,
             orderNumber: true,
             // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
             type: true,
@@ -176,6 +178,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       referenceNumber: p.referenceNumber,
       createdAt: p.createdAt.toISOString(),
       orderNumber: p.order?.orderNumber ?? null,
+      // Aditivo (Encargos): de qué encargo es este abono. Sólo viene si es de uno.
+      ...encargoDelCobro(p.order),
       staffName: p.processedBy ? `${p.processedBy.firstName ?? ''} ${p.processedBy.lastName ?? ''}`.trim() : null,
       // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
       orderType: p.order?.type ?? null,
@@ -325,6 +329,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       },
       order: {
         select: {
+          ...DE_QUE_ENCARGO,
           status: true,
           paymentStatus: true,
           customerId: true,
@@ -470,6 +475,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivo (hz:801a9cf9:D2): con él, la caja sabe que un reembolso sin confirmar de otro cobro es de esta misma cuenta.
     orderId: payment.orderId,
     orderNumber: payment.order?.orderNumber ?? null,
+    // Aditivo (Encargos): como en la lista.
+    ...encargoDelCobro(payment.order),
     staffName: payment.processedBy ? `${payment.processedBy.firstName ?? ''} ${payment.processedBy.lastName ?? ''}`.trim() : null,
     // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
     orderType: payment.order?.type ?? null,

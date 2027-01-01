@@ -110,8 +110,8 @@ function fakeMoneyTransaction(name: string, locks: DeterministicRowLocks, trace:
       }),
     },
     activityLog: { create: jest.fn() },
-    // Una lectura simple (sin candado): ¿la orden es una cuenta de tarjetas de regalo? Aquí, mercancía.
-    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Una lectura simple (sin candado): ¿la cuenta es de tarjetas de regalo o de un encargo? Aquí, mercancía.
+    order: { findFirst: jest.fn().mockResolvedValue(null) },
   }
 }
 

@@ -43,6 +43,7 @@ import {
   pagoYaRegistrado,
 } from '@/services/dashboard/manualPayment.service'
 import { FOLIO_CERRADO, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import { DE_QUE_ENCARGO, encargoDelCobro } from '@/services/shared/cuentaDeEncargo'
 import {
   comoQuedaronLasExistencias,
   existenciasPorRevisar,
@@ -1003,7 +1004,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             processorData: true,
             processedBy: { select: { firstName: true, lastName: true } },
             terminal: { select: { name: true } },
-            order: { select: { orderNumber: true } },
+            order: { select: { orderNumber: true, ...DE_QUE_ENCARGO } },
             tenderType: { select: { systemKind: true } },
           },
           orderBy: { createdAt: 'desc' },
@@ -1076,6 +1077,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
           terminal: p.terminal?.name ?? null,
           orderNumber: p.order?.orderNumber ?? null,
+          ...encargoDelCobro(p.order), // `workOrder`: de qué encargo es el abono; sólo viene si es de uno
           at: p.createdAt.toISOString(),
         })),
       })
@@ -1185,6 +1187,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       const [rows, porMotivo] = await Promise.all([
         prisma.payment.findMany({
           where,
+          take: limit ?? 25,
           select: {
             id: true,
             amount: true,
@@ -1196,6 +1199,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             processedBy: { select: { firstName: true, lastName: true } },
             order: {
               select: {
+                ...DE_QUE_ENCARGO,
                 orderNumber: true,
                 // Needed by summarizeRefunds below to report the SALE's refund state.
                 // 🔴 Sólo los COMPLETED: un cobro o un reembolso PENDING/FAILED no movió dinero,
@@ -1210,7 +1214,6 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             },
           },
           orderBy: { createdAt: 'desc' },
-          take: limit ?? 25,
         }),
         // El resumen es de TODO el periodo, no de los renglones listados: con 40 reembolsos y 25 en la lista, el asistente contestaba la
         // suma de 25 como si fuera lo devuelto (hz:2949dded:D5). Mismo filtro que `where`; en SQL porque Prisma no agrupa por un campo JSON.
@@ -1233,6 +1236,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           id: r.id,
           at: r.createdAt.toISOString(),
           orderNumber: r.order?.orderNumber ?? null,
+          ...encargoDelCobro(r.order),
           method: r.method,
           reason: typeof pd.refundReason === 'string' ? pd.refundReason : null,
           note: typeof pd.note === 'string' ? pd.note : null,

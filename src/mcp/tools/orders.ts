@@ -17,6 +17,7 @@ import { hasPermission } from '@/services/access/access.service'
 import { summarizeRefunds } from '@/services/shared/orderBalance'
 import { sinReversoDelAnticipo } from '@/services/reservation/reservationPrepaymentPredicates'
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
+import { YA_ES_VENTA } from '@/services/shared/cuentaDeEncargo'
 import { FUERA_LA_CUENTA_UNIDA } from '@/services/shared/cuentaUnida'
 import AppError from '@/errors/AppError'
 import { exigirAbiertaYSinPagos, revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
@@ -189,7 +190,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, limit }) => {
       // scope + orders:read gate (see helper); sin la cuenta unida a otra, como el listado del panel (hz:e9a77248:D5)
-      const where = { venueId: { in: orderReadableVenues(venueId) }, ...FUERA_LA_CUENTA_UNIDA }
+      const where = { venueId: { in: orderReadableVenues(venueId) }, ...FUERA_LA_CUENTA_UNIDA, AND: [YA_ES_VENTA] }
       const orders = await prisma.order.findMany({
         where,
         select: {
@@ -501,6 +502,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         ...base,
         // hz:e9a77248:D5: una cuenta unida a otra no es una cancelación — fuera del conteo y de la lista, como en el panel.
         ...FUERA_LA_CUENTA_UNIDA,
+        AND: [YA_ES_VENTA],
         createdAt: { gte: start, lte: end },
         ...(status && status !== 'all' ? { status: ORDER_STATUS_MAP[status] } : {}),
         ...(type && type !== 'all' ? { type: ORDER_TYPE_MAP[type] } : {}),
