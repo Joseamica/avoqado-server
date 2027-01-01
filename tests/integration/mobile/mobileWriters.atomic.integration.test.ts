@@ -991,8 +991,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
         }
         let error: unknown
         await descuentoEnLaTpv(req, res, ((e: unknown) => (error = e)) as any)
-        expect(error).toBeUndefined()
-        return { id, status, body }
+        return { id, status, body, error }
       }
 
       it.each([
@@ -1002,9 +1001,10 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
       ])('🔴 %s: el POST entró y otra caja agregó una ronda ⇒ el reenvío es ACKED, sin tocar la cuenta ni otro uso', async (_, cual) => {
         const o = await mesa()
         const antes = await usos(cual())
-        const { id, status, body } = await postTpv(o.id, cual())
+        const { id, status, body, error } = await postTpv(o.id, cual())
         const { total, discount } = await snapshot(o.id)
         expect(status).toBe(200)
+        expect(error).toBeUndefined()
         // La TPV publicada lee estos dos campos.
         expect(body).toMatchObject({ success: true, data: { amount: Number(discount), newOrderTotal: Number(total) } })
         await ronda(o.id)
@@ -1033,6 +1033,13 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
         expect((await snapshot(o.id)).discounts).toHaveLength(1)
         expect(await usos()).toBe(antes + 1)
         expect(audit.mock.calls.slice(desde).filter(([a]) => (a as any)?.action === 'DISCOUNT_APPLIED')).toHaveLength(1)
+      })
+
+      it('un descuento que el DUEÑO borró ⇒ 404 como sin llave, sin apartar nada (con 503 la terminal lo guardaría)', async () => {
+        const o = await mesa()
+        const { id, error } = await postTpv(o.id, 'cborrado00000000000000000')
+        expect(error).toMatchObject({ statusCode: 404, message: 'Este descuento ya no está disponible' })
+        expect(await recibos(id)).toBe(0)
       })
 
       it('el «no» sale con el texto de siempre y sin escribir; su reenvío dice lo mismo', async () => {

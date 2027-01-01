@@ -260,6 +260,9 @@ export async function aplicarPredefinidoConRecibo(p: {
   cortesia?: { porPin?: string }
 }): Promise<OperationReply> {
   const { venueId, orderId, discountId, staffId, staffVenueId, cortesia } = p
+  // Uno borrado no puede probar su recibo (503 para siempre: la terminal lo guardaría como «sin conexión»). El texto del motor, antes de apartar nada.
+  if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
+    throw new NotFoundError('Este descuento ya no está disponible')
   const manifest = { action: 'applyOrderDiscount' as const, refs: { orderId, discountId }, payload: {} }
   const reply = await executeHttpOperation({ venueId, actorId: staffId, operation: p.operation, manifest }, async tx => {
     const audits: LogActionParams[] = []
