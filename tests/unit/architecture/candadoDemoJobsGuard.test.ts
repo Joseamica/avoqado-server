@@ -54,6 +54,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'kiosk-outreach.job.ts': 'cada fila corre con conNegocio en kioskOutreach.service',
   'negocios-demo-reinicio.job.ts': 'siembra cada negocio con conNegocio (negociosDemo.service): lo que mande ya es de un demo',
   'marketing-campaign.job.ts': 'campañas de Avoqado; cada envío revisa el negocio de su fila y el dominio demo (capa 2)',
+  'nightly-sales-summary.job.ts':
+    'sus sucursales salen de destinatariosDelResumen, que sólo deja ACTIVE y TRIAL (resumenDiario.integration prueba que un LIVE_DEMO no sale)',
   'online-order-acceptance-expiry.job.ts': 'pedidos en línea; LIVE_DEMO no recibe pedidos (resolveOperationalVenueBySlug)',
   'plan-access-reconciliation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
   'plan-offer-rename.job.ts':
