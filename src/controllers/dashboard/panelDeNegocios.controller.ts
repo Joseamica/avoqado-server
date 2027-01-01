@@ -10,12 +10,16 @@ import { esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { esSuperadminReal } from '@/services/access/rolVigente'
 import { armarPanel } from '@/services/negocios/panelDeNegocios.service'
 import { sucursalesDeLaOrganizacion, sucursalesDelDueno, type SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
+import { sucursalesDelPanel } from '@/services/negocios/sucursalesDelGerente'
 
-async function responder(req: Request, res: Response, suyas: SucursalDelPanel[]) {
+type LasQueVe = Awaited<ReturnType<typeof sucursalesDelPanel>>
+
+/** `deGerente`: cuáles son suyas y qué puede en las demás. Sin él, todas son suyas. */
+async function responder(req: Request, res: Response, suyas: SucursalDelPanel[], deGerente?: Omit<LasQueVe, 'sucursales'>) {
   const { periodo, venueIds } = req.query as unknown as ConsultaDelPanel
   const elegidas = venueIds ? suyas.filter(s => venueIds.includes(s.id)) : suyas
   // Con una sola ajena no sale ninguna cifra, tampoco de las suyas.
-  if (venueIds && elegidas.length < venueIds.length) throw new ForbiddenError('No tienes acceso a una de esas sucursales')
+  if (venueIds && elegidas.length < venueIds.length) throw new ForbiddenError('No tienes acceso a una de esas sucursales', 'SUCURSAL_AJENA')
   // Las que puede elegir en el filtro, sin mirar qué pidió: `venues` trae sólo las elegidas y esconde las cerradas sin movimientos.
   const venueOptions = suyas.map(s => ({
     venueId: s.id,
@@ -23,22 +27,40 @@ async function responder(req: Request, res: Response, suyas: SucursalDelPanel[])
     organizationName: s.organizationName,
     closed: s.status === 'CLOSED',
   }))
-  res.json({ success: true, data: { ...(await armarPanel(elegidas, periodo)), venueOptions } })
+  const panel = await armarPanel(elegidas, periodo, undefined, { puede: deGerente?.puede })
+  const managed = deGerente ? suyas.filter(s => !deGerente.propias.has(s.id)).map(s => s.id) : []
+  // El plan de una sucursal ajena no es cosa suya: lo que le falta ahí no se le ofrece.
+  if (deGerente && panel.review) {
+    const { sales, cash } = panel.review.withoutPlan
+    const esPropia = (id: string) => deGerente.propias.has(id)
+    panel.review.withoutPlan = { sales: sales.filter(esPropia), cash: cash.filter(esPropia) }
+  }
+  res.json({
+    success: true,
+    data: {
+      ...panel,
+      venueOptions,
+      ...(managed.length > 0 && { managed }),
+      ...(deGerente && deGerente.sinPlan > 0 && { withoutPlan: { venues: deGerente.sinPlan } }),
+    },
+  })
 }
 
-/** Donde es dueño. Vacío es 403: quien dejó de serlo deja de ver con el mismo token. */
-async function donde(staffId: string, organizationId?: string): Promise<SucursalDelPanel[]> {
-  const suyas = (await sucursalesDelDueno(staffId)).filter(s => !organizationId || s.organizationId === organizationId)
+/** Las de ese negocio, si es su dueño. Vacío es 403: quien dejó de serlo deja de ver con el mismo token. */
+async function donde(staffId: string, organizationId: string): Promise<SucursalDelPanel[]> {
+  const suyas = (await sucursalesDelDueno(staffId)).filter(s => s.organizationId === organizationId)
   if (suyas.length === 0) throw new ForbiddenError('Sólo el dueño puede ver el panel de sus negocios')
   return suyas
 }
 
-/** `GET /my-businesses/overview`: todos sus negocios, sólo desde el panel de la propia persona. */
+/** `GET /my-businesses/overview`: sus negocios y las sucursales donde ya ve reportes, sólo desde el panel de la propia persona. */
 export async function misNegocios(req: Request, res: Response, next: NextFunction) {
   try {
     const sesion = req.authContext!
     if (!esSesionDelPanel(sesion)) throw new ForbiddenError('Esto sólo se puede ver desde el panel de Avoqado')
-    await responder(req, res, await donde(sesion.userId))
+    const { sucursales, ...deGerente } = await sucursalesDelPanel(sesion.userId)
+    if (sucursales.length === 0) throw new ForbiddenError('No tienes varias sucursales para ver juntas', 'SIN_VARIAS_SUCURSALES')
+    await responder(req, res, sucursales, deGerente)
   } catch (error) {
     next(error)
   }
