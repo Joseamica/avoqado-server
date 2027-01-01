@@ -1416,6 +1416,16 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'payLater only: a work order delivered with a balance, or whose refund is owed again; its caller holds the account',
     markers: ['data: { payLater: true }'],
   },
+  'src/services/workOrders/abonar.service.ts#mandarALaTerminal': {
+    class: 'METADATA',
+    why: 'terminalRequestedAt only, under the account lock (conEncargo): the terminal lists it; nothing about the sale changes',
+    markers: ['data: { terminalRequestedAt: new Date() }'],
+  },
+  'src/services/workOrders/abonar.service.ts#quitarDeLaTerminal': {
+    class: 'METADATA',
+    why: 'clears terminalRequestedAt only, under the account lock (conEncargo)',
+    markers: ['data: { terminalRequestedAt: null }'],
+  },
   'src/services/workOrders/entregar.service.ts#deshacerEntrega': {
     class: 'METADATA',
     why: 'payLater only, with the account held by conEncargo: undoing a delivery stops it from being a receivable',
