@@ -82,6 +82,10 @@ const susRenglones = (f: Fila): string[] => {
  * Los centavos de esos descuentos que ya no caben en los productos que rebajan, con el reparto de verdad: uno puede ser sólo de lo que había al
  * ponerlo, o no tocar los combos. ponytail: no cuenta los % que se recalculan; uno puesto antes que un fijo de sólo algunos productos puede
  * quitarle lugar. El total sale bien, pero esa cuenta no se deja separar.
+ *
+ * ponytail: con un descuento en pesos en la cuenta se repite el reparto por cada producto, y crece con el cuadrado: 500 productos ≈ 0.5 s, 2,000
+ * (el tope) ≈ 5 a 9 s; sin él no cuesta. Y se decide en el orden de la cuenta: el lugar que deja uno de abajo ya no le llega al de arriba que
+ * se quedó sin él. Nunca rebaja de más. Si una cuenta así existe, calcular el lugar libre una vez e irlo restando.
  */
 function quedaFuera(renglones: Renglon[], filas: Fila[]): number {
   if (filas.length === 0) return 0
