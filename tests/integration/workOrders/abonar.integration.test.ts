@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import * as pagoManual from '@/services/dashboard/manualPayment.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
@@ -222,6 +223,40 @@ describe('Encargos: abonar', () => {
     })
   })
 
+  it('si la base no deja anotarlo ni repitiéndolo, lo dice en llano y con la misma llave se vuelve a intentar', async () => {
+    const id = await encargo()
+    const p = pedir(300, 1000)
+    const choque = new ConflictError('Conflicto de concurrencia. Reintenta con la misma llave de idempotencia.', 'PAYMENT_RETRY_REQUIRED')
+    const espia = jest.spyOn(pagoManual, 'createManualPayment').mockRejectedValueOnce(choque)
+    await expect(abono(id, p)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PAYMENT_RETRY_REQUIRED',
+      message: 'No se pudo anotar. Vuelve a intentarlo.',
+    })
+    espia.mockRestore()
+    expect((await abono(id, p)).money).toMatchObject({ received: 300 })
+  })
+
+  it('el que liquida da los puntos, el sello y el vale una sola vez, aunque se repita su llave', async () => {
+    await prisma.venue.update({ where: { id: v }, data: { seatCapExempt: true } }) // los puntos piden un plan de pago
+    const lealtad = { active: true, pointsPerDollar: 1, pointsPerVisit: 0, stampsEnabled: true, stampsRequired: 7, maxStampsPerDay: 0 }
+    await prisma.loyaltyConfig.create({ data: { venueId: v, ...lealtad } })
+    const id = await encargo()
+    const { customerId } = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
+    const premios = async () => [
+      (await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).loyaltyPoints,
+      await prisma.stampEvent.count({ where: { venueId: v, type: 'EARN' } }),
+      await prisma.inventoryPosting.count({ where: { venueId: v } }),
+    ]
+    await abono(id, pedir(300, 1000))
+    expect(await premios()).toEqual([0, 0, 0])
+    const p = pedir(700, 700)
+    await abono(id, p)
+    expect(await premios()).toEqual([1000, 1, 1])
+    await abono(id, p)
+    expect(await premios()).toEqual([1000, 1, 1])
+  })
+
   describe('lo que se estaba viendo', () => {
     it('si ya falta otra cifra, 409 y no se abre cuenta', async () => {
       const id = await encargo()
@@ -274,15 +309,19 @@ describe('Encargos: abonar', () => {
   })
 
   describe('lo que no se puede', () => {
-    it('más de lo que falta: dice cuánto sí cabe, y no abre cuenta', async () => {
+    it('más de lo que falta: dice cuánto sí cabe, y no abre cuenta; desde «Pago manual», lo mismo', async () => {
       const id = await encargo()
-      await expect(abono(id, pedir(1000.01, 1000))).rejects.toMatchObject({
+      const mal = {
         statusCode: 400,
         code: 'WORK_ORDER_AMOUNT',
         message: 'Es más de lo que falta. Anota $1,000.00 o menos.',
         details: { suggested: 1000 },
-      })
+      }
+      await expect(abono(id, pedir(1000.01, 1000))).rejects.toMatchObject(mal)
       expect(await cuentas(id)).toEqual([])
+      const { id: orderId } = await conEncargo(v, id, { conCuenta: true }, abrirCuentaEnTx)
+      const aMano = { orderId, amount: '1000.01', tipAmount: '0', method: 'CASH', source: 'POS' } as const
+      await expect(pagoManual.createManualPayment(v, staffId, aMano)).rejects.toMatchObject(mal)
     })
 
     const CENTAVO = 'Con eso faltaría $0.01. Anota $1,000.00.'
@@ -407,6 +446,7 @@ describe('Encargos: abonar', () => {
       const registrar = (amount: number) =>
         mundo.c.call('record_manual_payment', { venueId, orderId, amount, method: 'cash', idempotencyKey: randomUUID() })
       expect(await registrar(999.99)).toEqual({ ok: false, error: 'Con eso faltaría $0.01. Anota $1,000.00.' })
+      expect(await registrar(1000.01)).toEqual({ ok: false, error: 'Es más de lo que falta. Anota $1,000.00 o menos.' })
       const vista = await registrar(300)
       expect(vista).toMatchObject({ requiresConfirmation: true })
       await prisma.order.update({ where: { id: orderId }, data: { terminalRequestedAt: new Date() } })

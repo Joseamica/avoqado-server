@@ -404,10 +404,10 @@ export async function createManualPayment(
 
         // Dos abonos con la misma cifra a la vista: con la cuenta tomada, el segundo ya ve otra.
         if (deEncargo && !saldoAntes.remainingBalance.equals(deEncargo.expectedRemaining)) throw encargoCambiado()
+        if (esDeEncargo) revisarAbono(order, amount, saldoAntes.remainingBalance)
         if (saldoCanonico.paidAmount.greaterThan(anchorOrderTotal)) {
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
-        if (esDeEncargo) revisarAbono(order, amount, saldoAntes.remainingBalance)
 
         // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`marcarLaCuenta`), así que `order` es la de hoy.
         if (input.visto && loQueAutorizaElPago(order, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()

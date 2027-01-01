@@ -63,6 +63,13 @@ async function cajaDelEfectivo(db: Db, venueId: string, pedida: string | undefin
   return caja
 }
 
+/** Lo que contesta el cobro común, dicho para quien está en la ficha de un encargo. */
+function enLlano(error: unknown): unknown {
+  const { code } = error as { code?: string }
+  if (code === CODIGO_VENTA_YA_COBRADA) return encargoCambiado()
+  return code === 'PAYMENT_RETRY_REQUIRED' ? new ConflictError('No se pudo anotar. Vuelve a intentarlo.', code) : error
+}
+
 /**
  * Repetirlo con su llave contesta la ficha de ahora sin escribir nada, como haya quedado el encargo. Abrir la cuenta y cobrar son dos
  * transacciones: si el servidor muere en medio, el siguiente intento usa la misma cuenta.
@@ -82,7 +89,7 @@ export async function abonar(venueId: string, id: string, p: AbonoInput, actor: 
       await cobrar(venueId, id, p, actor)
     } catch (error) {
       // Pudo entrar mientras tanto: la misma llave en otra petición, o se guardó y lo que falló vino después.
-      if (!(await yaQuedo())) throw (error as { code?: string }).code === CODIGO_VENTA_YA_COBRADA ? encargoCambiado() : error
+      if (!(await yaQuedo())) throw enLlano(error)
     }
   return fichaDe(venueId, id, actor)
 }

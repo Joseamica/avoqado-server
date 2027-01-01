@@ -2338,8 +2338,6 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           mesero ??
           (orderId ? null : nombreDeLaClienta(await prisma.staff.findUnique({ where: { id: scope.staffId }, ...nombre }))) ??
           'quien la registra'
-        if (debe && conEste && conEste.paidAmount.greaterThan(conEste.total))
-          return text({ ok: false, error: `El pago excede el saldo pendiente. Pendiente: ${debe.toFixed(2)}` })
         // La de un encargo, con los mismos frenos que al registrarlo.
         if (cuenta?.workOrderId && debe)
           try {
@@ -2347,6 +2345,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           } catch (err) {
             return text(porQueNo(err))
           }
+        if (debe && conEste && conEste.paidAmount.greaterThan(conEste.total))
+          return text({ ok: false, error: `El pago excede el saldo pendiente. Pendiente: ${debe.toFixed(2)}` })
 
         // Sólo al quedar pagada entrega, premia y descuenta.
         const salda = !orderId || !!conEste?.isFullyPaid
