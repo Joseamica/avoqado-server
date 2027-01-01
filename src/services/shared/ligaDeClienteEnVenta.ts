@@ -197,11 +197,16 @@ export async function ventaTieneReembolso(
   const reembolsos = await db.payment.count({ where })
   if (!(reembolsos > 0)) return false
   const volvioADeberse = await db.payment.findFirst({
-    where: { ...where, reopenedAmount: { gt: 0 } },
+    where: { ...where, OR: [{ reopenedAmount: { gt: 0 } }, { reopenedTipAmount: { gt: 0 } }] },
     select: { order: { select: { workOrderId: true } } },
   })
   if (volvioADeberse?.order?.workOrderId) {
-    where = { ...where, OR: [{ reopenedAmount: null }, { reopenedAmount: 0 }] }
+    // La propina sola también: su fila trae la venta en cero.
+    const nadaVolvio = [
+      { OR: [{ reopenedAmount: null }, { reopenedAmount: 0 }] },
+      { OR: [{ reopenedTipAmount: null }, { reopenedTipAmount: 0 }] },
+    ]
+    where = { ...where, AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO, ...nadaVolvio] }
     if (!((await db.payment.count({ where })) > 0)) return false
   }
   const deMas = await cobradoDeMasEnCentavos(db, venta)

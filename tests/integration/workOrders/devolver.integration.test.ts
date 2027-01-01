@@ -6,7 +6,7 @@ import { registerPaymentTools } from '@/mcp/tools/payments'
 import { permisoDeReembolsoSegunElCobro } from '@/middlewares/permisoDeReembolso.middleware'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import * as nucleo from '@/services/dashboard/refund.dashboard.service'
-import { refundPayment } from '@/services/dashboard/reembolsoEnVariosCobros.service'
+import { previewRefund, refundPayment } from '@/services/dashboard/reembolsoEnVariosCobros.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import type { EntradaDelReembolso } from '@/services/shared/destinoDelReembolso'
 import { ventaTieneReembolso } from '@/services/shared/ligaDeClienteEnVenta'
@@ -22,6 +22,7 @@ import { abrirAdicionalEnTx, abrirCuentaEnTx } from '@/services/workOrders/cuent
 import { formasDeRegresar, regresarDinero } from '@/services/workOrders/devolver.service'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { fichaDe } from '@/services/workOrders/vista'
+import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
 import { cruzar } from '../../__helpers__/candadosDePostgres'
@@ -96,21 +97,22 @@ describe('Encargos: regresar dinero', () => {
   const regresar = (id: string, paymentId: string, seen: number, amount: number, mas: Pedido = {}, actor = quien()) =>
     regresarDinero(v, id, paymentId, pedir(seen, amount, mas), actor)
   /** Un encargo de $1,000 con un cobro de la terminal: $1,000 y $100 de propina. */
-  const cobradoEnLaTerminal = async () => {
-    const id = await encargo()
+  const cobradoEnLaTerminal = async (venueId = v) => {
+    const id = await encargo(1000, venueId)
     const fila = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
     const mas = { processorData: {}, fundsFlow: 'AVOQADO_PROCESSED', source: 'TPV' } as const
     const cobro = { importe: 1000, propina: 100, metodo: 'CREDIT_CARD', cuando: new Date(), mas } as const
     const { id: orderId } = await cuentaDeEncargo(fila, { total: 1000, abonos: [cobro], pagadaEn: new Date() })
     return { id, orderId, paymentId: (await prisma.payment.findFirstOrThrow({ where: { orderId } })).id }
   }
-  const enLaTerminal = (paymentId: string, pesos: number) =>
+  const enLaTerminal = (paymentId: string, pesos: number, tipRefundCents?: number) =>
     recordRefund(
       v,
       {
         venueId: v,
         originalPaymentId: paymentId,
         amount: pesos * 100,
+        tipRefundCents,
         reason: 'CUSTOMER_REQUEST',
         authorizationNumber: '123456',
         referenceNumber: randomUUID(),
@@ -525,7 +527,7 @@ describe('Encargos: regresar dinero', () => {
       const { customerId } = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
       const { loyaltyPoints } = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })
       const sellos = (type: 'EARN' | 'REVERSAL') => prisma.stampEvent.count({ where: { venueId: v, type: type as never } })
-      return { puntos: loyaltyPoints, sellos: await sellos('EARN') }
+      return { puntos: loyaltyPoints, sellos: (await sellos('EARN')) - (await sellos('REVERSAL')) }
     }
     beforeEach(async () => {
       await prisma.venue.update({ where: { id: v }, data: { seatCapExempt: true } }) // los puntos piden un plan de pago
@@ -547,6 +549,29 @@ describe('Encargos: regresar dinero', () => {
       },
     )
 
+    it.each(['la venta y luego la propina', 'sólo la propina'])(
+      'si de un abono se regresa %s y se vuelve a pagar, da sus puntos y su sello una vez',
+      async cual => {
+        const id = await encargo()
+        await abono(id, 200, 1000)
+        const { id: orderId } = await prisma.order.findFirstOrThrow({ where: { workOrderId: id } })
+        await createManualPayment(v, staffId, { orderId, amount: '500', tipAmount: '50', method: 'CREDIT_CARD', source: 'POS' })
+        const { id: cobro } = await prisma.payment.findFirstOrThrow({ where: { orderId, tipAmount: 50 } })
+        const todo = cual !== 'sólo la propina'
+        if (todo) await regresar(id, cobro, 550, 500)
+        // De la ficha primero sale la venta; la propina sola sólo la puede devolver la terminal.
+        if (todo) await regresar(id, cobro, 50, 50)
+        else await enLaTerminal(cobro, 50, 5_000)
+        const ultima = (await devoluciones(id)).at(-1)!
+        expect([ultima.amount, ultima.reopenedAmount, ultima.reopenedTipAmount].map(Number)).toEqual([0, 0, 50])
+        await abono(id, todo ? 800 : 300, todo ? 800 : 300)
+        // Lo que se encoló al devolver puede correr después de pagarse.
+        for (const { id: devuelto } of await devoluciones(id)) await quitarPuntosPorReembolso(v, devuelto)
+        await reverseStampForOrder(v, orderId)
+        expect(await premios(id)).toEqual({ puntos: 1000, sellos: 1 })
+      },
+    )
+
     it('lo que se regresa ya pagado sí se los quita', async () => {
       const id = await encargo()
       await regresar(id, await abono(id, 1000, 1000), 1000, 400)
@@ -561,12 +586,15 @@ describe('Encargos: regresar dinero', () => {
       code: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
       message: 'Este cobro es de un encargo: se devuelve en Encargos, en E-0001.',
     }
+    const conProductos = async (cobro: string, orderId: string) => {
+      const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId } })
+      return { cobro, items: [{ orderItemId, quantity: 1 }] }
+    }
     const conAbono = async () => {
       const id = await encargo()
       const cobro = await abono(id, 500, 1000)
       const { orderId } = await prisma.payment.findUniqueOrThrow({ where: { id: cobro } })
-      const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId: orderId! } })
-      return { id, cobro, items: [{ orderItemId, quantity: 1 }] }
+      return { id, ...(await conProductos(cobro, orderId!)) }
     }
 
     it('ni Pagos ni el punto de venta lo devuelven, por importe, por producto o repartido', async () => {
@@ -581,6 +609,16 @@ describe('Encargos: regresar dinero', () => {
       const copiado = JSON.parse(JSON.stringify({ encargo: { alTerminar: 'sí' } }))
       await sinEscribir(() => nucleo.issueRefund({ ...de, amount: 10_000, ...copiado }), A_ENCARGOS)
       await sinEscribir(() => refundPayment({ ...de, items, parts, idempotencyKey: randomUUID() }), A_ENCARGOS)
+    })
+
+    it.each([
+      ['que todavía debe', () => conAbono()],
+      ['pagado en la terminal', () => cobradoEnLaTerminal().then(({ paymentId, orderId }) => conProductos(paymentId, orderId))],
+    ])('la vista previa de Pagos y del punto de venta ya lo dice: un encargo %s', async (_cual, sembrar) => {
+      const { cobro: paymentId, items } = await sembrar()
+      await sinEscribir(() => previewRefund({ venueId: v, paymentId, items }), A_ENCARGOS)
+      const aSaldo = { statusCode: 422, code: 'STORE_CREDIT_NOT_ALLOWED', message: A_ENCARGOS.message }
+      await sinEscribir(() => previewRefund({ venueId: v, paymentId, items, toStoreCredit: true }), aSaldo)
     })
 
     it.each<[EntradaDelReembolso, number]>([
@@ -632,28 +670,36 @@ describe('Encargos: regresar dinero', () => {
 
   describe('desde el asistente', () => {
     const mundo = mundoDelAsistente('devolver-encargo', registerPaymentTools)
-    it('manda a Encargos sin pedir el sí', async () => {
+    const conAbonos = async (...importes: number[]) => {
+      const { venueId } = mundo.m
+      const id = await encargo(1000, venueId)
+      let falta = 1000
+      for (const amount of importes) {
+        const abonado = { moneyKey: randomUUID(), method: 'BANK_TRANSFER', amount: D(amount), expectedRemaining: D(falta) } as const
+        await abonar(venueId, id, abonado, quien())
+        falta -= amount
+      }
+      const { id: paymentId, orderId } = await prisma.payment.findFirstOrThrow({ where: { venueId } })
+      return { paymentId, orderId: orderId! }
+    }
+    it.each([
+      ['pagado en dos abonos', () => conAbonos(300, 700)],
+      ['que todavía debe', () => conAbonos(500)],
+      ['pagado en la terminal', () => cobradoEnLaTerminal(mundo.m.venueId)],
+    ])('un encargo %s: manda a Encargos sin pedir el sí', async (_cual, sembrar) => {
       const { venueId } = mundo.m
       await ajustar(venueId)
-      const id = await encargo(1000, venueId)
-      const pagar = (amount: number, falta: number) => {
-        const pesos = { amount: D(amount), expectedRemaining: D(falta) }
-        return abonar(venueId, id, { moneyKey: randomUUID(), method: 'BANK_TRANSFER', ...pesos }, quien())
-      }
-      await pagar(300, 1000)
-      const [{ id: paymentId, orderId }] = (await pagar(700, 700)).money!.movements
+      const { paymentId, orderId } = await sembrar()
       const aEncargos = {
         ok: false,
         code: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
         error: 'Este cobro es de un encargo: se devuelve en Encargos, en E-0001.',
-        dondeIr: [],
       }
-      expect(
-        await mundo.c.call('issue_refund', { venueId, paymentId, amount: 100, reason: 'other', idempotencyKey: randomUUID() }),
-      ).toEqual(aEncargos)
+      const de = { venueId, paymentId, reason: 'other', idempotencyKey: randomUUID() }
+      expect(await mundo.c.call('issue_refund', { ...de, amount: 100 })).toEqual({ ...aEncargos, dondeIr: [] })
       const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId } })
-      const porProducto = { venueId, paymentId, items: [{ orderItemId, quantity: 1 }], reason: 'other', idempotencyKey: randomUUID() }
-      expect(await mundo.c.call('refund_order_items', porProducto)).toEqual(aEncargos)
+      const porProducto = { ...de, items: [{ orderItemId, quantity: 1 }] }
+      expect(await mundo.c.call('refund_order_items', porProducto)).toEqual({ ...aEncargos, details: { dondeIr: [] } })
       expect(await prisma.payment.count({ where: { venueId, type: 'REFUND' } })).toBe(0)
     })
     afterEach(async () => {

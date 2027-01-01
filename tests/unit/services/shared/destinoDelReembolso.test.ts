@@ -66,6 +66,12 @@ describe('origenDelDinero · de qué encargo es', () => {
     expect(await origenDelDinero(db(null), 'v1', 'p1')).toEqual({ origen: 'ORDINARIO', esCreditoDeCambio: false, cobro: expect.anything() })
   })
 
+  it('también si lo pagó un crédito de Cambio', async () => {
+    const cobro = { ...COBRO, tenderType: { systemKind: 'EXCHANGE_CREDIT' }, order: { workOrder: { id: 'e1', number: 142 } } }
+    const base = { payment: { findFirst: jest.fn().mockResolvedValue(cobro) }, exchangeCreditLink: { findFirst: jest.fn() } } as any
+    expect(await origenDelDinero(base, 'v1', 'p1')).toMatchObject({ esCreditoDeCambio: true, esDeEncargo: 'E-0142' })
+  })
+
   it.each([
     ['POS', A_ENCARGOS],
     ['PANEL', A_ENCARGOS],

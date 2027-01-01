@@ -140,6 +140,7 @@ async function registrarRegreso(venueId: string, id: string, paymentId: string, 
         refundMethod: medio,
         permisoConcedido: destino.permisoRequerido,
         idempotencyKey: p.moneyKey,
+        // «Sólo saldo a favor» no se aplica: es dinero de un trabajo que todavía no se entrega.
         reglasBajoCandado: async (tx, { original, remainingBeforeCents }) => {
           ;({ encargo } = await tomarCuentaYEncargo(tx, venueId, id))
           if (remainingBeforeCents !== centavos(p.seenRefundable)) throw encargoCambiado()

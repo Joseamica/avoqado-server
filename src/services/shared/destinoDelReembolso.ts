@@ -248,7 +248,7 @@ export async function origenDelDinero(
   const raiz = vinculo
     ? await db.payment.findFirst({ where: { id: vinculo.originPaymentId, venueId }, select: { cashMachineRef: true } })
     : null
-  return { origen: raiz?.cashMachineRef ? 'CADENA_DE_MAQUINA' : 'ORDINARIO', esCreditoDeCambio: true, cobro }
+  return { ...ordinario, origen: raiz?.cashMachineRef ? 'CADENA_DE_MAQUINA' : 'ORDINARIO', esCreditoDeCambio: true }
 }
 
 /**
