@@ -494,7 +494,8 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
     await vender(10, hace(45))
     await vender(20, hace(41))
     await vender(30, hace(3))
-    await vender(40, hace(0.1))
+    // Ahora mismo, como el cobro de abajo: la tendencia de la organización agrupa por día UTC, y de 18:00 a 20:24 caían en días distintos.
+    await vender(40, hace(0))
     antes = await fotografiar()
 
     const enCurso = await encargo({ total: 1000, abonos: [{ importe: 100, cuando: hace(1) }] })
