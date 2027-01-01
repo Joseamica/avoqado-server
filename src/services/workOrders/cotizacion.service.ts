@@ -69,9 +69,7 @@ function exigirQueSePuedaAprobar(
   quote: WorkOrderQuote,
   delCliente: boolean,
 ): void {
-  if (delCliente && abierta?.terminalRequestedAt)
-    throw new ConflictError('Te están cobrando este encargo. Intenta en unos minutos.', 'WORK_ORDER_AT_TERMINAL')
-  sinEsperarEnLaTerminal(abierta, 'aprobar el cambio')
+  sinEsperarEnLaTerminal(abierta, delCliente ? null : 'aprobar el cambio')
   const no = porQueNoCabe(encargo, saldo, quote)
   if (!no) return
   throw delCliente ? new ConflictError('El negocio tiene que revisar este cambio. Escríbele.', 'WORK_ORDER_PRICE_BELOW_PAID') : no

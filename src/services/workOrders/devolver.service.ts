@@ -35,7 +35,7 @@ import {
   versionesDe,
   type Actor,
 } from './candado'
-import { pesos } from './contenido'
+import { pesos, sinEsperarEnLaTerminal } from './contenido'
 import { abrirAdicionalEnTx, cuentaSinCerrar } from './cuenta'
 import { anotarMovimientoEnTx, cuantoEntro, deLaCorreccion, nadieLaDebe, origenDelCobro, seAnotoAMano } from './dinero'
 import { estaVencida, fechaDelDia } from './reglas'
@@ -154,7 +154,9 @@ async function registrarRegreso(venueId: string, id: string, paymentId: string, 
         idempotencyKey: p.moneyKey,
         // «Sólo saldo a favor» no se aplica: es dinero de un trabajo que todavía no se entrega.
         reglasBajoCandado: async (tx, { original, remainingBeforeCents }) => {
-          ;({ encargo } = await tomarCuentaYEncargo(tx, venueId, id))
+          const tomados = await tomarCuentaYEncargo(tx, venueId, id)
+          encargo = tomados.encargo
+          sinEsperarEnLaTerminal(tomados.abierta, 'regresar dinero')
           if (remainingBeforeCents !== centavos(p.seenRefundable)) throw encargoCambiado()
           if (amount > remainingBeforeCents)
             throw new BadRequestError(`De este abono puedes regresar ${pesos(p.seenRefundable)} o menos.`, 'WORK_ORDER_AMOUNT', {
@@ -291,6 +293,7 @@ async function registrarCorreccion(venueId: string, id: string, paymentId: strin
         reglasBajoCandado: async tx => {
           ;({ encargo, abierta } = await tomarCuentaYEncargo(tx, venueId, id))
           if (encargo.status === 'CANCELLED') throw encargoCerrado()
+          sinEsperarEnLaTerminal(abierta, 'corregir un abono')
           const ahora = await cuantoEntro(tx, abono.id)
           if (!ahora.entro.equals(entro) || !ahora.regresado.equals(regresado)) throw encargoCambiado()
           await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId: cobro.orderId }, tx)
@@ -350,6 +353,7 @@ export async function todaviaLoDebe(
     })
     if (!devolucion) throw new NotFoundError('No encontramos esa devolución en este encargo.')
     if (encargo.status === 'CANCELLED') throw encargoCerrado()
+    sinEsperarEnLaTerminal(abierta, 'anotar que todavía lo debe')
     const { correccion, debidaEn } = deLaCorreccion(devolucion)
     if (debidaEn && !correccion) throw encargoCambiado()
     if (!nadieLaDebe(devolucion)) throw new BadRequestError('Eso ya está en lo que falta por cobrar.')

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import type { Request, Response } from 'express'
 import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
 import { veElContacto } from '@/middlewares/veElContacto'
-import { abonar, cajasParaCobrar } from '@/services/workOrders/abonar.service'
+import { abonar, cajasParaCobrar, mandarALaTerminal, quitarDeLaTerminal } from '@/services/workOrders/abonar.service'
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { cambiarLoRecibidoAntes } from '@/services/workOrders/cambioDePrecio'
@@ -116,6 +116,15 @@ export async function addPayment(req: Request, res: Response<FichaVista>) {
   const { amount, expectedRemaining, note, ...abono } = req.body
   const pesos = { amount: new Prisma.Decimal(amount), expectedRemaining: new Prisma.Decimal(expectedRemaining) }
   return res.json(await abonar(req.params.venueId, req.params.id, { ...abono, ...pesos, note: note ?? undefined }, await actorDe(req)))
+}
+
+export async function sendToTerminal(req: Request, res: Response<FichaVista>) {
+  const pedido = { ...req.body, expectedRemaining: new Prisma.Decimal(req.body.expectedRemaining) }
+  return res.json(await mandarALaTerminal(req.params.venueId, req.params.id, pedido, await actorDe(req)))
+}
+
+export async function removeFromTerminal(req: Request, res: Response<FichaVista>) {
+  return res.json(await quitarDeLaTerminal(req.params.venueId, req.params.id, await actorDe(req)))
 }
 
 export async function refundPayment(req: Request, res: Response<FichaVista>) {

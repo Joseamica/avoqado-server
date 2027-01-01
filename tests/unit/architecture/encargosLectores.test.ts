@@ -326,8 +326,9 @@ const CUENTAS: Lista = {
     avisarAprobadoTardioDeLaSolicitud: 'POR-ID: parte de los cobros de una solicitud y lee el folio de su cuenta',
   },
   'services/tpv/cuentasPorCobrar.service.ts': {
-    filtroDeBusqueda: 'EN-CURSO: antes de su tope de 500, para que no escondan a las que sí deben',
-    cuentasPorCobrar: 'NO-APLICA: pide una reserva, o un cliente con NO_ES_COBRO_DEL_MOMENTO: la que está en curso no sale',
+    filtroDeBusqueda: 'EN-CURSO: antes de su tope de 500, para que no escondan a las que sí deben; salvo la que se mandó a la terminal',
+    cuentasPorCobrar:
+      'NO-APLICA: pide una reserva, un cliente con NO_ES_COBRO_DEL_MOMENTO, o que Encargos la mande a la terminal: la demás en curso no sale',
   },
   'services/tpv/fichas.service.ts': DE_UNA_MESA,
   'services/tpv/historical-reports.service.ts': { queryPeriods: SOLO_COMPLETED },

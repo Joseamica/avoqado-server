@@ -235,6 +235,11 @@ export const abonarSchema = z.object({
     .strict(CAMPO_DE_MAS),
 })
 
+export const mandarALaTerminalSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, expectedRemaining: numero('lo que falta', 2) }).strict(CAMPO_DE_MAS),
+})
+
 export const regresarSchema = z.object({
   params: encargoParams.extend({ paymentId: id }),
   body: z

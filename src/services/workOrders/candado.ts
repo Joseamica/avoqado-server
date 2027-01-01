@@ -98,8 +98,8 @@ export async function repitiendoSiCambiaLaCuenta<T>(venueId: string, id: string,
 }
 
 /**
- * Quien escribe sube `version` dentro de `fn`. Hoy hay dos excepciones, que no cambian ninguna cotización: subir una foto y mover una
- * pieza de etapa.
+ * Quien escribe sube `version` dentro de `fn`. Hoy hay tres excepciones, que no cambian ninguna cotización: subir una foto, mover una pieza
+ * de etapa y quitarlo de la terminal.
  *
  * `cerrado: 'dejar'` es para contestarle a la liga del cliente y para saber si una foto que se subía alcanzó a guardarse.
  *

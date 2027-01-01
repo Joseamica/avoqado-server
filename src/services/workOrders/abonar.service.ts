@@ -1,14 +1,19 @@
-/** Anotar un abono: abre la cuenta del encargo si hace falta, escoge la caja del efectivo y cobra por el mismo camino que «Pago manual». */
+/**
+ * Cobrar un encargo. Anotar un abono: abre su cuenta si hace falta, escoge la caja del efectivo y cobra por el mismo camino que «Pago
+ * manual». O mandarlo a la terminal, para que lo cobre ella.
+ */
 import type { PaymentMethod, Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { normalizeTerminalBrand } from '@/lib/providerDeviceCompatibility'
 import { getContext, runWithContext } from '@/observability/executionContext'
 import { CODIGO_VENTA_YA_COBRADA, createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { usaCaja } from '@/services/shared/cajaPorDefecto'
+import { versionConCuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '@/utils/serializableRetry'
-import { conEncargo, encargoCambiado, encargoCerrado, personaDe, type Actor } from './candado'
+import { anotarPaso, conEncargo, encargoCambiado, encargoCerrado, personaDe, versionesDe, type Actor } from './candado'
 import { revisarAbono } from './contenido'
 import { abrirCuentaEnTx, saldoDelEncargo } from './cuenta'
 import type { FichaVista } from './tipos'
@@ -137,4 +142,70 @@ async function cobrar(venueId: string, id: string, p: AbonoInput, actor: Actor):
       { expectedRemaining: p.expectedRemaining },
     ),
   )
+}
+
+/**
+ * De las terminales prendidas y con «Cobrar», si alguna ya sabe cobrar un encargo de su lista y cuántas tienen que actualizarse. La que no
+ * ha dicho su versión no sirve todavía.
+ */
+export async function terminalesQueSirven(venueId: string): Promise<{ any: boolean; needsUpdate: number }> {
+  const minimas: Record<string, number | undefined> = versionConCuentasPorCobrar()
+  const terminales = await prisma.terminal.findMany({
+    where: { venueId, type: 'TPV_ANDROID', status: 'ACTIVE' },
+    take: 200,
+    select: { brand: true, config: true, healthMetrics: { take: 1, orderBy: { createdAt: 'desc' }, select: { appVersionCode: true } } },
+  })
+  // «Cobrar» está prendido si nadie lo apagó (`DEFAULT_TPV_SETTINGS`).
+  const conCobrar = terminales.filter(t => (t.config as { settings?: { showCheckout?: boolean } } | null)?.settings?.showCheckout !== false)
+  const alDia = conCobrar.filter(({ brand, healthMetrics: [salud] }) => {
+    const minima = minimas[normalizeTerminalBrand(brand) ?? '']
+    return !!minima && !!salud && salud.appVersionCode >= minima
+  })
+  return { any: alDia.length > 0, needsUpdate: conCobrar.length - alDia.length }
+}
+
+/**
+ * Lo que falta sale en «Cuentas por cobrar» de la terminal hasta que se pague o lo quiten; al quedar pagada, la base borra la señal. No es
+ * una deuda: `payLater` no se toca, y nadie más lo enseña por cobrar.
+ */
+export async function mandarALaTerminal(
+  venueId: string,
+  id: string,
+  { expectedVersion, expectedRemaining }: { expectedVersion: number; expectedRemaining: Prisma.Decimal },
+  actor: Actor,
+): Promise<FichaVista> {
+  const { any, needsUpdate } = await terminalesQueSirven(venueId)
+  if (!any)
+    throw new ConflictError(
+      needsUpdate
+        ? 'Actualiza la app de tu terminal para cobrar encargos.'
+        : 'No hay una terminal que pueda cobrar encargos. Anota el pago con «Anotar abono».',
+      'WORK_ORDER_NO_TERMINAL',
+    )
+  await conEncargo(venueId, id, { conCuenta: true, expectedVersion }, async (tx, encargo, cuenta) => {
+    const { falta } = await saldoDelEncargo(tx, encargo)
+    // Sin aprobar no debe nada: que lo diga quien abre la cuenta.
+    if (encargo.acceptedQuoteId && !falta.equals(expectedRemaining)) throw encargoCambiado()
+    const abierta = await abrirCuentaEnTx(tx, encargo, cuenta, personaDe(actor))
+    if (!falta.greaterThan(0)) throw new BadRequestError('Este encargo ya no debe nada: no hay nada que cobrar.')
+    if (abierta.terminalRequestedAt) return
+    await tx.order.update({ where: { id: abierta.id, venueId }, data: { terminalRequestedAt: new Date() } })
+    await tx.workOrder.update({ where: { id, venueId }, data: { version: { increment: 1 } } })
+    const datos = { amount: falta.toNumber() }
+    await anotarPaso(tx, encargo, 'WORK_ORDER_SENT_TO_TERMINAL', (await versionesDe(tx, encargo)).aprobada?.number, actor, datos)
+  })
+  return fichaDe(venueId, id, actor)
+}
+
+/**
+ * Se puede repetir: si ya no estaba, o ya se pagó, contesta cómo quedó. Una tarjeta que ya estaba pasando no se detiene: ese cobro entra
+ * como cualquier abono, y si para entonces ya no se debía, el vigilante abre su caso.
+ */
+export async function quitarDeLaTerminal(venueId: string, id: string, actor: Actor): Promise<FichaVista> {
+  await conEncargo(venueId, id, { conCuenta: true, cerrado: 'dejar' }, async (tx, encargo, cuenta) => {
+    if (!cuenta?.terminalRequestedAt) return
+    await tx.order.update({ where: { id: cuenta.id, venueId }, data: { terminalRequestedAt: null } })
+    await anotarPaso(tx, encargo, 'WORK_ORDER_TERMINAL_REMOVED', (await versionesDe(tx, encargo)).aprobada?.number, actor)
+  })
+  return fichaDe(venueId, id, actor)
 }

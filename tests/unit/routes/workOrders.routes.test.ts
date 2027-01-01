@@ -81,9 +81,13 @@ const mockHistorial = jest.fn()
 jest.mock('@/services/workOrders/historial.service', () => ({ historialDe: (...args: unknown[]) => mockHistorial(...args) }))
 const mockAbonar = jest.fn()
 const mockCajas = jest.fn()
+const mockALaTerminal = jest.fn()
+const mockDeLaTerminal = jest.fn()
 jest.mock('@/services/workOrders/abonar.service', () => ({
   abonar: (...args: unknown[]) => mockAbonar(...args),
   cajasParaCobrar: (...args: unknown[]) => mockCajas(...args),
+  mandarALaTerminal: (...args: unknown[]) => mockALaTerminal(...args),
+  quitarDeLaTerminal: (...args: unknown[]) => mockDeLaTerminal(...args),
 }))
 const mockRegresar = jest.fn()
 const mockCorregir = jest.fn()
@@ -124,6 +128,8 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/new-link', 'work-orders:manage'],
   ['post', '/:id/cancel', 'work-orders:manage'],
   ['post', '/:id/payments', 'work-orders:collect'],
+  ['post', '/:id/terminal', 'work-orders:collect'],
+  ['post', '/:id/terminal/remove', 'work-orders:collect'],
   ['post', '/:id/payments/:paymentId/refund', 'work-orders:refund'],
   ['post', '/:id/payments/:paymentId/correct', 'work-orders:refund'],
   ['post', '/:id/refunds/:refundId/still-owed', 'work-orders:refund'],
@@ -563,6 +569,36 @@ describe('Encargos: rutas del panel', () => {
       expect([enElAlta.status, enElAlta.body.message]).toEqual([400, expect.stringContaining(DE_0)])
       expect(mockPermisos).toEqual([])
       expect([mockLoDeAntes, mockCrear].flatMap(m => m.mock.calls)).toEqual([])
+    })
+  })
+
+  describe('mandar a la terminal y quitarlo', () => {
+    const mandar = (cuerpo: object) => request(app).post(`${B}/e1/terminal`).send(cuerpo)
+    const VISTO = { expectedVersion: 3, expectedRemaining: 700.1 }
+    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+
+    it('mandar llega con los pesos exactos, y quitar no pide nada', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      for (const mock of [mockALaTerminal, mockDeLaTerminal]) mock.mockResolvedValue({ id: 'e1' })
+      const bien = await mandar(VISTO)
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      const pedido = { expectedVersion: 3, expectedRemaining: new Prisma.Decimal('700.1') }
+      expect(mockALaTerminal.mock.calls).toEqual([['v1', 'e1', pedido, actor]])
+      const quitar = await request(app).post(`${B}/e1/terminal/remove`)
+      expect([quitar.status, quitar.body]).toEqual([200, { id: 'e1' }])
+      expect(mockDeLaTerminal.mock.calls).toEqual([['v1', 'e1', actor]])
+    })
+
+    it.each<[string, object, string]>([
+      ['sin la versión', { expectedVersion: undefined }, 'Falta el dato «expectedVersion»'],
+      ['sin lo que se veía', { expectedRemaining: undefined }, 'Falta lo que falta'],
+      ['con medio centavo', { expectedRemaining: 1.005 }, 'Lo que falta va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['escogiendo la terminal', { terminalId: 't1' }, 'Hay un campo que no se esperaba'],
+    ])('mandar %s → 400 antes de revisar el permiso', async (_que, cambio, mensaje) => {
+      const r = await mandar({ ...VISTO, ...cambio })
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      expect(mockPermisos).toEqual([])
+      expect(mockALaTerminal).not.toHaveBeenCalled()
     })
   })
 

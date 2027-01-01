@@ -38,10 +38,18 @@ export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, remedio: string, de
     throw new BadRequestError(`Con eso faltaría ${pesos(falta)}. ${remedio}`, 'WORK_ORDER_AMOUNT', details)
 }
 
-/** Mientras la terminal lo espera puede estar cobrándolo: primero se quita de ahí. */
-export function sinEsperarEnLaTerminal(cuenta: Pick<Order, 'terminalRequestedAt'> | null, para: string): void {
-  if (cuenta?.terminalRequestedAt)
-    throw new ConflictError(`Está esperando en la terminal. Toca «Quitar» para ${para}.`, 'WORK_ORDER_AT_TERMINAL')
+/**
+ * Mientras la terminal lo espera puede estar cobrándolo: primero se quita de ahí. La única que contesta ese 409; quién la llama está en
+ * `tests/unit/architecture/encargosEnLaTerminal.test.ts`. `para`: qué se iba a hacer, o `null` si es el cliente desde su liga.
+ */
+export function sinEsperarEnLaTerminal(cuenta: Pick<Order, 'terminalRequestedAt'> | null, para: string | null): void {
+  if (!cuenta?.terminalRequestedAt) return
+  throw new ConflictError(
+    para === null
+      ? 'Te están cobrando este encargo. Intenta en unos minutos.'
+      : `Está esperando en la terminal. Toca «Quitar» para ${para}.`,
+    'WORK_ORDER_AT_TERMINAL',
+  )
 }
 
 /**
@@ -55,7 +63,7 @@ export function revisarAbono(
   falta: Prisma.Decimal,
   yaEntro: Prisma.Decimal.Value = 0,
 ) {
-  sinEsperarEnLaTerminal(cuenta, 'anotar un abono')
+  sinEsperarEnLaTerminal(cuenta, yaEntro ? 'corregir un abono' : 'anotar un abono')
   const todo = falta.plus(yaEntro)
   const cabe = { suggested: todo.toNumber() }
   if (abono.greaterThan(falta))

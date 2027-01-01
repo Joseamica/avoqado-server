@@ -29,14 +29,15 @@ jest.mock('@/mcp/guard', () => ({
 
 /**
  * Encargos, bloque 1a-2: una cuenta con abonos y el trabajo a tiempo no es una cuenta abierta. La que está en curso no sale ni suma en
- * ninguna lista; la entregada debiendo sale donde sale cualquier fiada; la pagada, donde sale cualquier venta; y las demás, como hoy.
+ * ninguna lista; la entregada debiendo sale donde sale cualquier fiada; la pagada, donde sale cualquier venta; y las demás, como hoy. La que
+ * se mandó a la terminal (1a-3a) sigue en curso: sólo la enseña ella, en «Cuentas por cobrar».
  */
 describe('Encargos: las listas de cuentas abiertas', () => {
   const { sucursal, persona, cliente, muchos, limpiar } = escenarioDeEncargos()
   afterAll(limpiar)
 
   /** Lo que debe cada una: distinto por tipo, para que la suma diga cuáles entraron. */
-  const DEBE = { abierta: 1, fiada: 10, fiadaDeEncargo: 100, enCurso: 1000, pagadaDeEncargo: 0 }
+  const DEBE = { abierta: 1, fiada: 10, fiadaDeEncargo: 100, enCurso: 1000, enLaTerminal: 10_000, pagadaDeEncargo: 0 }
   type Tipo = keyof typeof DEBE
   type Cuenta = { id: string; tipo: Tipo; createdAt: Date }
   const HACE_UN_RATO = Date.now() - 60 * 60_000
@@ -73,6 +74,7 @@ describe('Encargos: las listas de cuentas abiertas', () => {
             fiada: tipo === 'fiadaDeEncargo',
             ...(tipo === 'pagadaDeEncargo' && { pagadaEn: cuando }),
           })
+    if (tipo === 'enLaTerminal') await prisma.order.update({ where: { id }, data: { terminalRequestedAt: new Date() } })
     return { id, tipo, createdAt }
   }
 
@@ -158,10 +160,10 @@ describe('Encargos: las listas de cuentas abiertas', () => {
     })
 
     it.each([
-      ['sin buscar', undefined, ['fiada', 'fiadaDeEncargo']],
-      ['por nombre', 'cliente', ['fiada', 'fiadaDeEncargo']],
-      ['por folio con letras', 'e-', ['fiadaDeEncargo']],
-      ['por folio con números', '00', ['fiada', 'fiadaDeEncargo']],
+      ['sin buscar', undefined, ['fiada', 'fiadaDeEncargo', 'enLaTerminal']],
+      ['por nombre', 'cliente', ['fiada', 'fiadaDeEncargo', 'enLaTerminal']],
+      ['por folio con letras', 'e-', ['fiadaDeEncargo', 'enLaTerminal']],
+      ['por folio con números', '00', ['fiada', 'fiadaDeEncargo', 'enLaTerminal']],
     ] as [string, string | undefined, Tipo[]][])('terminal, «Cuentas por cobrar», %s', async (_como, q, tipos) => {
       const esperadas = alReves(son(...tipos))
       const { cuentas: filas, total } = await cuentasPorCobrar(v, { q })
@@ -209,6 +211,7 @@ describe('Encargos: las listas de cuentas abiertas', () => {
 
     it.each<[como: string, Tipo]>([
       ['en curso', 'enCurso'],
+      ['esperando en la terminal', 'enLaTerminal'],
       ['ya pagada', 'pagadaDeEncargo'],
     ])('un encargo con su cuenta %s no frena: pasa a la ficha que queda, con su fecha, sus cobros y su saldo', async (_como, tipo) => {
       const { id, quedaId, antes, junta } = await juntarCon(tipo)
