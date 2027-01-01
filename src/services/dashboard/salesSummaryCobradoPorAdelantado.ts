@@ -98,7 +98,7 @@ export async function computePrepaidOutsideSales(
 }
 
 /** Los encargos de una sucursal en un rango, en pesos. */
-export interface EncargosDelPeriodo {
+interface EncargosDelPeriodo {
   /** Los que quedaron pagados en el rango: con su descuento y sin propina, como las ventas de la cabecera. */
   ventas: number
   numero: number
