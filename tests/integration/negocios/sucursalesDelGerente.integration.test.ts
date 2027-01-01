@@ -214,11 +214,12 @@ describe('cuáles ve juntas', () => {
     b2 = await sucursal(b, { name: 'Poniente' })
   })
 
-  it('gerente en dos, aunque sean de dos negocios: las dos, por nombre; en una sola, ninguna', async () => {
-    const id = await gerenteDe(a1, b2, a2)
+  it('gerente en varias, aunque sean de dos negocios: todas, por nombre; en una sola, ninguna', async () => {
+    const id = await gerenteDe(a1, b2, a2, b1)
     const { sucursales, propias, sinPlan } = await sucursalesDelPanel(id)
-    expect(sucursales.map(s => s.name)).toEqual(['Centro', 'Norte', 'Poniente'])
-    expect(sucursales).toEqual((await sucursalesDelGerente(id)).sucursales)
+    expect(sucursales.map(s => s.name)).toEqual(['Árbol', 'Centro', 'Norte', 'Poniente'])
+    // Sin orden: el de `sucursalesDelGerente` es el de la base, y dónde cae un acento depende de cómo se creó.
+    expect(new Set((await sucursalesDelGerente(id)).sucursales)).toEqual(new Set(sucursales))
     expect([propias.size, sinPlan]).toEqual([0, 0])
     expect(Object.keys(sucursales[0]).sort()).toEqual(
       ['currency', 'id', 'name', 'organizationId', 'organizationName', 'slug', 'status', 'timezone'].sort(),
@@ -615,6 +616,19 @@ describe('la sesión y la ruta contestan lo mismo', () => {
     await coinciden(id, 2)
   })
 
+  it('dueña sin ninguna ficha de dueña: lo suyo no cuenta para llegar a dos', async () => {
+    const [suyo, ajeno] = [await negocio(), await negocio()]
+    const [propia, deGerente] = [await sucursal(suyo), await sucursal(ajeno)]
+    const id = await persona({
+      organizaciones: [[suyo, 'OWNER']],
+      fichas: [
+        [propia, 'ADMIN'],
+        [deGerente, 'MANAGER'],
+      ],
+    })
+    await coinciden(id, undefined)
+  })
+
   it('dos que ya vendieron y una que no: cuenta las tres; con una sola que ya vendió no la ofrece, y la ruta sí abre', async () => {
     const org = await negocio()
     const [v1, v2, nueva] = [await sucursal(org), await sucursal(org), await sucursal(org, { vendio: false })]
@@ -625,7 +639,7 @@ describe('la sesión y la ruta contestan lo mismo', () => {
     expect(renglones(await verMisNegocios(id))).toEqual([v1, nueva].sort())
   })
 
-  it('la ficha vieja de un negocio que dejó no cuenta en ninguna de las dos', async () => {
+  it('una ficha apagada no cuenta en ninguna de las dos', async () => {
     const org = await negocio()
     const [v1, v2] = [await sucursal(org), await sucursal(org)]
     const id = await persona({

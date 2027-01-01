@@ -245,7 +245,10 @@ describe('user.zonePanel', () => {
     expect(r.authenticated).toBe(true)
     expect(r.user.venues).toHaveLength(2)
     expect(r.user).toHaveProperty('zonePanel', null)
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('ve juntas un gerente'), { error: new Error('sin base') })
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('ve juntas un gerente'), {
+      userId: 'staff-1',
+      error: new Error('sin base'),
+    })
   })
 
   it('si no se pudo leer a cuáles entra por el panel, null; a quien trabaja en una sola no le llega', async () => {

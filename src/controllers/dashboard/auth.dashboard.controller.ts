@@ -897,6 +897,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
           ? await zonaDeLaSesion(
               candidatas.filter(id => panel.get(id) === true),
               propias,
+              staff.id,
             )
           : null
       }

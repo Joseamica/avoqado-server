@@ -112,7 +112,11 @@ export async function sucursalesDelPanel(staffId: string): Promise<
  * `reports:read` y que entran al panel; `propias`: las que son suyas. `undefined` = no le toca; `null` = no se pudo leer.
  * `venues` no cuenta las propias cerradas: la pantalla sólo las enseña si vendieron en ese periodo.
  */
-export async function zonaDeLaSesion(candidatas: string[], propias: string[]): Promise<{ venues: number } | null | undefined> {
+export async function zonaDeLaSesion(
+  candidatas: string[],
+  propias: string[],
+  userId: string,
+): Promise<{ venues: number } | null | undefined> {
   try {
     const { sucursales: deGerente } = await lasQueSeVenJuntas(candidatas)
     if (deGerente.length === 0) return undefined
@@ -120,7 +124,7 @@ export async function zonaDeLaSesion(candidatas: string[], propias: string[]): P
     const juntas = [...suyas, ...deGerente]
     return (await lasQueYaVendieron(juntas)).length < 2 ? undefined : { venues: juntas.length }
   } catch (error) {
-    logger.warn('[AUTH] 📊 No se pudieron leer las sucursales que ve juntas un gerente', { error })
+    logger.warn('[AUTH] 📊 No se pudieron leer las sucursales que ve juntas un gerente', { userId, error })
     return null
   }
 }
