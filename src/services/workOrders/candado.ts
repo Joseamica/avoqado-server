@@ -26,6 +26,8 @@ export interface Actor {
   sacarEfectivo?: boolean
   /** Puede entregar debiendo (`work-orders:credit`). */
   fiar?: boolean
+  /** Puede cancelar uno que recibió dinero (`work-orders:refund`). */
+  devolver?: boolean
 }
 
 /** La persona que se guarda, o nadie: el cliente desde su liga y la cuenta maestra no son personas del negocio. */

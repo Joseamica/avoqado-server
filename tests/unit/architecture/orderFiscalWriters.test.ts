@@ -324,6 +324,7 @@ const WRITERS: Record<string, Writer> = {
     class: 'CALLER_LOCKED',
     callers: [
       'src/services/workOrders/contenido.ts#dejarEnCeroEnTx',
+      'src/services/workOrders/cotizacion.service.ts#cancelar',
       'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx',
       'src/services/workOrders/entregar.service.ts#perdonar',
     ],
@@ -331,7 +332,7 @@ const WRITERS: Record<string, Writer> = {
   },
   'src/services/workOrders/contenido.ts#dejarEnCeroEnTx': {
     class: 'CALLER_LOCKED',
-    callers: [],
+    callers: ['src/services/workOrders/cotizacion.service.ts#cancelar'],
     proof: proof(CONTENIDO, 'dejarEnCeroEnTx', 'con dinero sin regresar: 409 y nada cambia'),
   },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
@@ -1142,6 +1143,7 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   'src/services/exchanges/exchangeTx.ts#finishExchangeInTx': ['const p = prepared', 'if (cardOnly)', 'p.existingCharge!'],
   // Encargos: reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
   'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': [],
+  'src/services/workOrders/cotizacion.service.ts#cancelar': ['conEncargo(', 'conCuenta: true'],
   'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx': [],
   'src/services/workOrders/entregar.service.ts#perdonar': ['conEncargo(', 'conCuenta: true'],
   // B2c T5: abrir el vale crea la orden en la MISMA transacción (creación privada, nadie más la ve) y ahí le escribe sus espejos.
@@ -1401,6 +1403,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     class: 'PRIVATE_CREATION',
     why: 'the account of a work order, the main one or an addition: one nested create of order, lines and customer',
     markers: NEW_ORDER,
+  },
+  'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': {
+    class: 'METADATA',
+    why: 'the tag of a work-order account closed without a payment at that moment; its caller holds the account',
+    markers: ['data: { tags: { push: CERRADA_SIN_COBRO } }'],
   },
   'src/services/workOrders/devolver.service.ts#fiar': {
     class: 'METADATA',

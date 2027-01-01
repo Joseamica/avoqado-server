@@ -405,8 +405,9 @@ function cortesiasFueraDelSubtotal(items: Array<{ isCortesia?: boolean | null; t
 
 const ORDEN_DEL_DETALLE = {
   id: true,
-  // Un encargo es venta del turno en que quedó pagado, y de quien cobró ese saldo.
+  // Un encargo es venta del turno en que quedó pagado, y de quien cobró ese saldo (si se cerró sin cobro, de nadie).
   workOrderId: true,
+  tags: true,
   shiftId: true,
   orderNumber: true,
   total: true,

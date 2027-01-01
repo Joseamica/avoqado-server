@@ -99,7 +99,10 @@ export async function moveItem(req: Request, res: Response<FichaVista>) {
 }
 
 export async function cancel(req: Request, res: Response<FichaVista>) {
-  return res.json(await cancelar(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+  const { venueId, id } = req.params
+  const pedido = { ...req.body, keep: new Prisma.Decimal(req.body.keep ?? 0) }
+  const { 'work-orders:refund': devolver } = await permisosEnElVenue(req, venueId, ['work-orders:refund'])
+  return res.json(await cancelar(venueId, id, pedido, { ...(await actorDe(req)), devolver }))
 }
 
 export async function cashRegisters(req: Request, res: Response<Awaited<ReturnType<typeof cajasParaCobrar>>>) {

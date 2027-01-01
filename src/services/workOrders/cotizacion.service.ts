@@ -4,14 +4,26 @@
  * Sólo `aprobarEnTx` aprueba, venga del personal o de la liga del cliente. Aquí no sale ningún aviso: la transacción se puede repetir.
  */
 import type { Prisma, WorkOrder, WorkOrderAcceptedVia, WorkOrderQuote } from '@prisma/client'
-import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { generateTrackingToken, TRACKING_TOKEN_PATTERN } from '@/services/online-ordering/trackingToken'
 import prisma from '@/utils/prismaClient'
 import { ajustesParaEscribir } from './ajustes.service'
-import { anotarPaso, conEncargo, encargoCerrado, encargoNoEncontrado, estaCerrado, personaDe, versionesDe, type Actor } from './candado'
+import {
+  anotarPaso,
+  conEncargo,
+  encargoCambiado,
+  encargoCerrado,
+  encargoNoEncontrado,
+  estaCerrado,
+  personaDe,
+  versionesDe,
+  type Actor,
+} from './candado'
+import { cerrarSinCobroEnTx, dejarEnCeroEnTx, reescribirCuentaEnTx } from './contenido'
+import { saldoDelEncargo } from './cuenta'
 import { suLiga } from './publico.service'
 import { diaDeLaFecha, estaVencida, fechaDelDia, hayCambioPendiente, queAprueba } from './reglas'
-import type { FichaVista } from './tipos'
+import type { FichaVista, TasaDeEncargo } from './tipos'
 import { fichaDe } from './vista'
 
 type Tx = Prisma.TransactionClient
@@ -191,13 +203,45 @@ export async function otraLiga(venueId: string, id: string, expectedVersion: num
   return fichaDe(venueId, id, actor)
 }
 
+export interface CancelacionInput {
+  expectedVersion: number
+  reason: string
+  /** Lo que la ventana dijo que se queda el negocio: lo de todas sus cuentas, sin lo recibido antes de usar Avoqado. Vacío, nada. */
+  keep?: Prisma.Decimal
+}
+
+/**
+ * El dinero que se regresa sale antes, cada abono por su lado: con la cuenta ya cerrada se restaría de las ventas y no de los abonos.
+ * Lo que se queda el negocio es venta de hoy, sin puntos ni sello. Una cuenta ya pagada se queda como está.
+ */
 export async function cancelar(
   venueId: string,
   id: string,
-  { expectedVersion, reason }: { expectedVersion: number; reason: string },
+  { expectedVersion, reason, keep }: CancelacionInput,
   actor: Actor,
 ): Promise<FichaVista> {
-  await conEncargo(venueId, id, { expectedVersion }, async (tx, encargo) => {
+  await conEncargo(venueId, id, { conCuenta: true, expectedVersion }, async (tx, encargo, abierta) => {
+    const { recibido, huboCobro, cuentas } = await saldoDelEncargo(tx, encargo)
+    // Una cuenta sin un solo cobro no lo pide: nace antes de cobrar, y ese cobro pudo fallar.
+    if (huboCobro && !actor.devolver) throw new ForbiddenError('Para cancelar un encargo con dinero necesitas el permiso de devolver.')
+    if (!recibido.equals(keep ?? 0)) throw encargoCambiado()
+
+    // Puede estar esperando en la terminal: al cerrarse deja de esperar. Si la tarjeta ya iba pasando, el vigilante abre su caso.
+    const cargo = cuentas.find(c => c.id === abierta?.id)?.recibido
+    if (abierta && cargo?.greaterThan(0)) {
+      const renglon = {
+        productName: 'Cargo por cancelación',
+        quantity: 1,
+        unitPrice: cargo,
+        total: cargo,
+        satProductKey: null,
+        satUnitKey: null,
+      }
+      await reescribirCuentaEnTx(tx, abierta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
+      await cerrarSinCobroEnTx(tx, abierta, { staffId: personaDe(actor), conEfectos: false })
+    } else if (abierta) {
+      await dejarEnCeroEnTx(tx, encargo, abierta, 'Encargo cancelado')
+    }
     await tx.workOrder.update({
       where: { id, venueId },
       data: {
@@ -208,7 +252,8 @@ export async function cancelar(
         version: { increment: 1 },
       },
     })
-    await anotarPaso(tx, encargo, 'WORK_ORDER_CANCELLED', await numeroALaVista(tx, encargo), actor)
+    const datos = huboCobro ? { kept: recibido.toNumber() } : {}
+    await anotarPaso(tx, encargo, 'WORK_ORDER_CANCELLED', await numeroALaVista(tx, encargo), actor, datos)
   })
   return fichaDe(venueId, id, actor)
 }

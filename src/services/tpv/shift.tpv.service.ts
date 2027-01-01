@@ -925,7 +925,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         select: {
           shiftId: true,
           createdAt: true,
-          discountAmount: true,
+          tags: true,
           payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
         },
       })

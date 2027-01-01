@@ -203,7 +203,13 @@ export const moverFechaSchema = z.object({
 
 export const cancelarSchema = z.object({
   params: encargoParams,
-  body: z.object({ expectedVersion, reason: texto('Escribe por qué se cancela', 500) }).strict(CAMPO_DE_MAS),
+  body: z
+    .object({
+      expectedVersion,
+      reason: texto('Escribe por qué se cancela', 500),
+      keep: numero('lo que se queda el negocio', 2).optional(),
+    })
+    .strict(CAMPO_DE_MAS),
 })
 
 const importeQueSeMueve = numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0')

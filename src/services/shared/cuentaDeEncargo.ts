@@ -26,20 +26,20 @@ export function sqlNoEstaEnCurso(o: string): string {
   return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
 }
 
+/** La etiqueta (en `Order.tags`) de la que se cerró sin un cobro en ese momento: se perdonó lo que faltaba, se canceló o bajó su precio. */
+export const CERRADA_SIN_COBRO = 'cerrada-sin-cobro'
+
 /**
  * Cuál de sus cobros la dejó pagada: de los del turno de la venta, el de hora más cercana a ella (la base se la pone en la transacción de
- * ese cobro). Perdonada, ninguno: es la única que lleva descuento. `payments`: sólo los `COMPLETED`.
- *
- * ponytail: donde no hay turnos, la que se cerró al bajarle el precio o al cancelar se le cuenta a quien cobró su último abono; guardar el
- * cobro en la cuenta lo arregla.
+ * ese cobro). Cerrada sin cobro, ninguno: donde no hay turnos parecería el último abono. `payments`: sólo los `COMPLETED`.
  */
 export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId: string | null; createdAt: Date }>(cuenta: {
   shiftId: string | null
   createdAt: Date
-  discountAmount: Prisma.Decimal
+  tags: string[]
   payments: P[]
 }): P | undefined {
-  if (cuenta.discountAmount.greaterThan(0)) return undefined
+  if (cuenta.tags.includes(CERRADA_SIN_COBRO)) return undefined
   const lejos = (p: P) => Math.abs(+p.createdAt - +cuenta.createdAt)
   return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
 }

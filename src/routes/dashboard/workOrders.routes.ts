@@ -60,6 +60,7 @@ router.post('/:id/send', validateRequest(forma.soloVersionSchema), checkPermissi
 router.post('/:id/approve', validateRequest(forma.aprobarSchema), checkPermission('work-orders:manage'), ctrl.approve)
 router.put('/:id/promised', validateRequest(forma.moverFechaSchema), checkPermission('work-orders:manage'), ctrl.movePromised)
 router.post('/:id/new-link', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.newLink)
+// Si recibió dinero pide además `work-orders:refund`: lo sabe el servicio.
 router.post('/:id/cancel', validateRequest(forma.cancelarSchema), checkPermission('work-orders:manage'), ctrl.cancel)
 router.post('/:id/payments', validateRequest(forma.abonarSchema), checkPermission('work-orders:collect'), ctrl.addPayment)
 router.post(

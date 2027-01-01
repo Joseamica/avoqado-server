@@ -9,6 +9,7 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { applySalePosting } from '@/services/inventory/inventoryPosting.service'
 import { onOrderPaid } from '@/services/referrals/referralQualification.service'
+import { CERRADA_SIN_COBRO } from '@/services/shared/cuentaDeEncargo'
 import { filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { computeOrderBalance, esVentaCerrada, FULL_PAYMENT_TOLERANCE, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
@@ -152,7 +153,8 @@ export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cu
   const cero = new Prisma.Decimal(0)
   const renglon = { productName: texto, quantity: 1, unitPrice: cero, total: cero, satProductKey: null, satUnitKey: null }
   await reescribirCuentaEnTx(tx, cuenta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
-  await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: { paymentStatus: 'REFUNDED', payLater: false } })
+  const enCero = { paymentStatus: 'REFUNDED', payLater: false, terminalRequestedAt: null } as const
+  await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: enCero })
 }
 
 /**
@@ -186,7 +188,8 @@ export async function cerrarSinCobroEnTx(
     undefined,
     true,
   )
-  return { cuenta: await tx.order.findUniqueOrThrow({ where: { id, venueId } }), staffId, primeraVez: firstSettlement, postingId }
+  const cerrada = await tx.order.update({ where: { id, venueId }, data: { tags: { push: CERRADA_SIN_COBRO } } })
+  return { cuenta: cerrada, staffId, primeraVez: firstSettlement, postingId }
 }
 
 /**

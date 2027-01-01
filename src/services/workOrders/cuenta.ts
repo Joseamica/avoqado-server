@@ -252,6 +252,8 @@ export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueI
     falta: cuentas.length
       ? Prisma.Decimal.sum(0, ...cuentas.map(c => c.falta))
       : Prisma.Decimal.max(0, acordado.minus(receivedBefore ?? 0)),
+    /** Entró dinero a alguna, aunque ya se haya regresado. */
+    huboCobro: orders.some(o => o.payments.length > 0),
     cuentas,
   }
 }

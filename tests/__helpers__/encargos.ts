@@ -2,6 +2,7 @@
 import { randomUUID } from 'crypto'
 import type { Order, PaymentMethod, Prisma, WorkOrder } from '@prisma/client'
 import cuid from 'cuid'
+import { CERRADA_SIN_COBRO } from '@/services/shared/cuentaDeEncargo'
 import { computeOrderBalance } from '@/services/shared/orderBalance'
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { aprobarPorPersonal, mandar as mandarCotizacion } from '@/services/workOrders/cotizacion.service'
@@ -158,7 +159,10 @@ export async function cuentaDeEncargo(
 export const cerrar = (id: string, cuando: Date, contenido: Prisma.OrderUncheckedUpdateInput = {}) =>
   prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
-    await tx.order.update({ where: { id }, data: { ...contenido, paymentStatus: 'PAID', status: 'COMPLETED' } })
+    await tx.order.update({
+      where: { id },
+      data: { ...contenido, paymentStatus: 'PAID', status: 'COMPLETED', tags: { push: CERRADA_SIN_COBRO } },
+    })
     await tx.order.update({ where: { id }, data: { createdAt: cuando } })
   })
 

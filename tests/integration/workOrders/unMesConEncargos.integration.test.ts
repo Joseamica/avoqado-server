@@ -24,12 +24,13 @@ import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
+import { cancelar } from '@/services/workOrders/cotizacion.service'
 import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
 import { entregar, perdonar } from '@/services/workOrders/entregar.service'
 import type { TasaDeEncargo } from '@/services/workOrders/tipos'
 import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
-import { DESDE_ENCARGOS, alta, borrador, cerrar, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -324,18 +325,20 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       ),
   }
 
-  /** Entrega debiendo o perdona todo lo que falta, como lo enseña su ficha. */
-  const desdeSuFicha = async (cuenta: string, hace: 'entregar debiendo' | 'perdonar') => {
-    const actor = { staffId: personas.ana, verCostos: false, verLiga: false, fiar: true }
+  /** Entrega debiendo, perdona todo lo que falta o cancela quedándose con lo recibido, como lo enseña su ficha. */
+  const desdeSuFicha = async (cuenta: string, hace: 'entregar debiendo' | 'perdonar' | 'cancelar') => {
+    const actor = { staffId: personas.ana, verCostos: false, verLiga: false, fiar: true, devolver: true }
     const id = abiertas.get(cuenta)!.encargo!
     const { version: expectedVersion, money } = await fichaDe(v, id, actor)
     const falta = new Prisma.Decimal(money!.remaining)
+    if (hace === 'cancelar')
+      return cancelar(v, id, { expectedVersion, reason: 'Ya no lo quiso', keep: new Prisma.Decimal(money!.received) }, actor)
     return hace === 'perdonar'
       ? perdonar(v, id, { expectedVersion, amount: falta, reason: 'Cliente de siempre' }, actor)
       : entregar(v, id, { expectedVersion, expectedRemaining: falta, dueOn: '2099-03-01' }, actor)
   }
 
-  /** Lo que no cobra. Cancelar todavía no lo hace Encargos solo: como lo dejará, según el diseño. */
+  /** Lo que no cobra. */
   const cerrarSinCobrar: Record<NonNullable<Hecho['hace']>, (id: string, h: Hecho) => Promise<unknown>> = {
     // La venta normal que el POS manda a «Pagar después».
     fiar: async id => {
@@ -345,20 +348,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     },
     'entregar debiendo': (_id, { cuenta }) => desdeSuFicha(cuenta, 'entregar debiendo'),
     perdonar: (_id, { cuenta }) => desdeSuFicha(cuenta, 'perdonar'),
-    'cancelar quedándose con una parte': (id, { venta }) => {
-      const cargo = { productName: 'Cargo por cancelación', categoryName: 'Encargos', quantity: 1, unitPrice: venta!, taxAmount: 0 }
-      return cerrar(id, new Date(), {
-        subtotal: venta,
-        total: venta,
-        remainingBalance: 0,
-        items: { deleteMany: {}, create: { ...cargo, total: venta!, ivaTratamiento: 'IVA_16' } },
-      })
-    },
-    cancelar: id =>
-      prisma.$transaction(async tx => {
-        await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
-        await tx.order.update({ where: { id }, data: { subtotal: 0, total: 0, remainingBalance: 0, paymentStatus: 'REFUNDED' } })
-      }),
+    'cancelar quedándose con una parte': (_id, { cuenta }) => desdeSuFicha(cuenta, 'cancelar'),
+    cancelar: (_id, { cuenta }) => desdeSuFicha(cuenta, 'cancelar'),
   }
 
   const hacer = async (h: Hecho) => {

@@ -309,14 +309,6 @@ describe('Encargos: rutas del panel', () => {
       { expectedVersion: 2, promisedOn: '2027-02-20', promisedTime: null },
       { expectedVersion: 2, promisedOn: '2027-02-30', promisedTime: null },
     ],
-    [
-      'post',
-      'cancel',
-      mockCancelar,
-      { expectedVersion: 2, reason: ' Ya no ' },
-      { expectedVersion: 2, reason: 'Ya no' },
-      { expectedVersion: 2, reason: ' ' },
-    ],
   ])(
     'prendida: %s /:id/%s llega a su servicio, y mal formada → 400 antes de revisar el permiso',
     async (metodo, ruta, servicio, cuerpo, llega, mal) => {
@@ -530,12 +522,13 @@ describe('Encargos: rutas del panel', () => {
     })
   })
 
-  describe('entregar, deshacerlo y perdonar', () => {
+  describe('entregar, deshacerlo, perdonar y cancelar', () => {
     const mandar = (ruta: string, cuerpo: object) => request(app).post(`${B}/e1/${ruta}`).send(cuerpo)
     const PIDE = {
       deliver: { expectedVersion: 3, expectedRemaining: 700.1 },
       'undo-delivery': { expectedVersion: 3 },
       forgive: { expectedVersion: 3, amount: 700.1, reason: 'Cliente de siempre' },
+      cancel: { expectedVersion: 3, reason: 'Ya no' },
     }
 
     it.each([false, true])('entregar llega con los pesos exactos y si esta persona puede fiar: %s', async fiar => {
@@ -549,6 +542,21 @@ describe('Encargos: rutas del panel', () => {
         ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal('700.1'), dueOn: '2099-03-01' }, actor],
         ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal(0) }, actor],
       ])
+    })
+
+    it.each([false, true])('cancelar llega con lo que se queda el negocio y si esta persona puede devolver: %s', async devolver => {
+      mockTienePermiso.mockImplementation(
+        async (_, permiso) => permiso === 'work-orders:manage' || (permiso === 'work-orders:refund' && devolver),
+      )
+      mockCancelar.mockResolvedValue({ id: 'e1' })
+      const bien = await mandar('cancel', { ...PIDE.cancel, reason: ' Ya no ', keep: 200.1 })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      // Sin decirlo, el negocio no se queda con nada.
+      expect((await mandar('cancel', PIDE.cancel)).status).toBe(200)
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: true, devolver }
+      expect(mockCancelar.mock.calls).toEqual(
+        ['200.1', 0].map(keep => ['v1', 'e1', { ...PIDE.cancel, keep: new Prisma.Decimal(keep) }, actor]),
+      )
     })
 
     it('deshacer y perdonar llegan a su servicio', async () => {
@@ -570,11 +578,15 @@ describe('Encargos: rutas del panel', () => {
       ['forgive', 'de $0', { amount: 0 }, 'El importe debe ser mayor a 0'],
       ['forgive', 'de medio centavo', { amount: 1.005 }, 'El importe va de 0 a 99,999,999 y lleva hasta 2 decimales'],
       ['forgive', 'sin decir por qué', { reason: ' ' }, 'Escribe por qué se lo perdonas'],
+      ['cancel', 'sin decir por qué', { reason: ' ' }, 'Escribe por qué se cancela'],
+      ['cancel', 'quedándose con medio centavo', { keep: 1.005 }, 'Lo que se queda el negocio va de 0 a 99,999,999'],
+      ['cancel', 'quedándose con menos de $0', { keep: -1 }, 'Lo que se queda el negocio va de 0 a 99,999,999'],
+      ['cancel', 'diciendo que puede devolver', { devolver: true }, 'Hay un campo que no se esperaba'],
     ])('%s %s → 400 antes de revisar el permiso', async (ruta, _que, cambio, mensaje) => {
       const r = await mandar(ruta, { ...PIDE[ruta], ...cambio })
       expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
       expect(mockPermisos).toEqual([])
-      expect([mockEntregar, mockDeshacer, mockPerdonar].flatMap(m => m.mock.calls)).toEqual([])
+      expect([mockEntregar, mockDeshacer, mockPerdonar, mockCancelar].flatMap(m => m.mock.calls)).toEqual([])
     })
   })
 
