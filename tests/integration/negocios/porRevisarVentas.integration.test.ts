@@ -13,6 +13,7 @@ import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import { avisosDeVentas, type AvisoDeVentas } from '@/services/negocios/porRevisar/ventas'
 import { voidItems } from '@/services/tpv/order.tpv.service'
 import { finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { cuentaDeEncargo } from '../../__helpers__/encargos'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -28,7 +29,7 @@ const HORA = 60 * 60 * 1000
 const MINUTO = 60 * 1000
 const suffix = `porrevisar-${Date.now()}`
 
-const diaDe = (dia: string) => ({ dia, desde: inicioDelDiaDeNegocio(dia, ZONA), hasta: finDelDiaDeNegocio(dia, ZONA) })
+const diaDe = (dia: string) => ({ dia, zona: ZONA, desde: inicioDelDiaDeNegocio(dia, ZONA), hasta: finDelDiaDeNegocio(dia, ZONA) })
 const AYER = diaDe(DIA)
 /** `h` horas después de las 4:00 de ayer; con `dias`, de ese día antes. */
 const a = (h: number, dias = 0) => new Date(AYER.desde.getTime() + (h - 24 * dias) * HORA)
@@ -61,6 +62,7 @@ afterAll(async () => {
   const deEstas = { venueId: { in: venues } }
   await prisma.payment.deleteMany({ where: deEstas })
   await prisma.order.deleteMany({ where: deEstas })
+  await prisma.workOrder.deleteMany({ where: deEstas })
   await prisma.giftCard.deleteMany({ where: deEstas })
   await prisma.activityLog.deleteMany({ where: deEstas })
   await prisma.customer.deleteMany({ where: deEstas })
@@ -736,6 +738,26 @@ async function reembolso(venueId: string, p: Persona | null, amount: number, r: 
   return orderId
 }
 
+/** Un encargo de $1,000 al que se le devolvieron $300 sin que vuelvan a deberse: pagado completo ayer, o cancelado a medias. */
+async function devueltoDeEncargo(venueId: string, p: Persona, pagado: boolean) {
+  const { id: customerId } = await prisma.customer.create({ data: { venueId, firstName: 'Cliente' }, select: { id: true } })
+  const llave = siguiente()
+  const deEste = await prisma.workOrder.create({
+    data: {
+      venueId,
+      customerId,
+      number: seq,
+      customerName: 'Cliente',
+      altaKey: `a-${llave}`,
+      publicToken: `p-${llave}`,
+      ivaTratamiento: 'IVA_16',
+    },
+  })
+  const abonos = [{ importe: pagado ? 1000 : 400, cuando: a(6) }]
+  const cuenta = await cuentaDeEncargo(deEste, { total: 1000, abonos, ...(pagado && { pagadaEn: a(6) }) })
+  await pago(venueId, cuenta.id, -300, { processedById: p.staffId })
+}
+
 const deReembolsos = (venueId: string, p: Persona | null, count: number, amount: number): AvisoDeVentas => ({
   type: 'REFUNDS',
   venueId,
@@ -849,6 +871,8 @@ describe('reembolsos', () => {
         await reembolso(v, p, 300, { method: 'OTHER', tenderTypeId })
       },
     ],
+    // hz:57ef22f9: un abono todavía no es venta; el Resumen tampoco lo resta.
+    ['el anticipo de un encargo que se canceló', (v, p) => devueltoDeEncargo(v, p, false)],
     [
       'el de una venta cancelada',
       async (v, p) => prisma.order.update({ where: { id: await reembolso(v, p, 300) }, data: { status: 'CANCELLED' } }),
@@ -861,6 +885,13 @@ describe('reembolsos', () => {
     await reembolso(v, p, 300)
     expect(await avisos(v)).toEqual([])
     await reembolso(v, p, 300)
+    expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
+  })
+
+  it('el de un encargo ya pagado sí cuenta', async () => {
+    const v = await sucursal()
+    const p = await persona(v)
+    for (let i = 0; i < 2; i++) await devueltoDeEncargo(v, p, true)
     expect(await avisos(v)).toEqual([deReembolsos(v, p, 2, 600)])
   })
 

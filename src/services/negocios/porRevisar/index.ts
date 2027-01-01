@@ -84,7 +84,7 @@ export async function leerPorRevisar(sucursales: SucursalDelPanel[], T: Date): P
     for (const zona of new Set(operan.map(s => s.timezone))) {
       const deLaZona = (con: Set<string>) => operan.filter(s => s.timezone === zona && con.has(s.id)).map(s => s.id)
       const dia = addCivilDays(hoyDeNegocio(zona, T), -1)
-      const ayer = { dia, desde: inicioDelDiaDeNegocio(dia, zona), hasta: finDelDiaDeNegocio(dia, zona) }
+      const ayer = { dia, zona, desde: inicioDelDiaDeNegocio(dia, zona), hasta: finDelDiaDeNegocio(dia, zona) }
       const [deVentas, deCaja] = [deLaZona(conReportes), deLaZona(conCaja)]
       await Promise.all([
         leer('sales', deVentas, () => avisosDeVentas(deVentas, ayer)),

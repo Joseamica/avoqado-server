@@ -9,7 +9,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
-import { sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
+import { sqlAdelantado, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
 import { EXCHANGE_REFUND_ROLE } from '@/services/exchanges/exchangeMarks'
 import { sqlOrdenSinTarjetas } from '@/services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
@@ -133,6 +133,8 @@ function sqlVeces(venueIds: string[], desde: Date, hasta: Date, personas?: strin
     ) todas WHERE importe IS DISTINCT FROM 0`
 }
 
+/** Un día de negocio de las sucursales que se piden juntas: comparten `zona`. `desde` y `hasta` van incluidos. */
+type Ayer = { dia: string; zona: string; desde: Date; hasta: Date }
 type DePersona = { venueId: string; staffId: string }
 type Sumado = { venueId: string; staffId: string | null; count: number; amount: Prisma.Decimal }
 
@@ -179,11 +181,11 @@ async function cancelaciones(venueIds: string[], desde: Date, hasta: Date) {
 }
 
 /**
- * Los reembolsos se suman por sucursal: las reglas de `ventasPorSucursal`, sin los que nadie del negocio decidió (la app de reparto, los que
- * no tienen persona, el cobro que Blumon canceló) ni los de un «Cambio». Uno repartido en varios cobros es uno, y el que sólo regresó un
- * cobro repetido queda en $0.
+ * Los reembolsos se suman por sucursal: las reglas de `ventasPorSucursal` (tampoco es uno el abono devuelto de un encargo que aún no era
+ * venta), sin los que nadie del negocio decidió (la app de reparto, los que no tienen persona, el cobro que Blumon canceló) ni los de un
+ * «Cambio». Uno repartido en varios cobros es uno, y el que sólo regresó un cobro repetido queda en $0.
  */
-function reembolsos(venueIds: string[], desde: Date, hasta: Date): Promise<Sumado[]> {
+function reembolsos(venueIds: string[], { desde, hasta, zona }: Ayer): Promise<Sumado[]> {
   const importe = Prisma.raw(`SUM(ABS(p.amount) - COALESCE(p."reopenedAmount", 0) - ${sqlDevueltoDeLoCobradoDeMas('p')})`)
   return prisma.$queryRaw<Sumado[]>`
     SELECT "venueId", COUNT(*)::int AS count, ROUND(SUM(importe), 2) AS amount, CASE WHEN COUNT(DISTINCT persona) = 1 THEN MIN(persona) END AS "staffId"
@@ -192,6 +194,7 @@ function reembolsos(venueIds: string[], desde: Date, hasta: Date): Promise<Sumad
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
       WHERE p."venueId" = ANY(${venueIds}::text[]) AND p."createdAt" BETWEEN ${utcTs(desde)} AND ${utcTs(hasta)}
         AND p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED')
+        AND NOT ${Prisma.raw(sqlAdelantado('p', 'o', zona))}
         AND ${sqlOrdenSinTarjetas('p."orderId"')} AND ${sqlPaymentIsNotReservationPrepayment('p')} AND ${sqlNoEsAjusteDeLaApp('p')}
         AND p."processedById" IS NOT NULL AND p.source <> 'DELIVERY_PLATFORM'
         AND (p."processorData"->>'refundReason' = ${MOTIVO_COBRO_REVERSADO} AND p."referenceNumber" IS NOT NULL) IS NOT TRUE
@@ -228,15 +231,11 @@ async function nombrar(venueIds: string[], staffIds: string[]): Promise<(venueId
 }
 
 /**
- * Los avisos del día `ayer`, de mayor a menor importe. `desde` y `hasta` van incluidos; todas las sucursales de una llamada comparten zona
- * horaria (quien llama agrupa) y `dia` se devuelve tal cual en `day`.
+ * Los avisos del día `ayer`, de mayor a menor importe. Quien llama agrupa las sucursales por zona; `dia` se devuelve tal cual en `day`.
  */
-export async function avisosDeVentas(venueIds: string[], ayer: { dia: string; desde: Date; hasta: Date }): Promise<AvisoDeVentas[]> {
+export async function avisosDeVentas(venueIds: string[], ayer: Ayer): Promise<AvisoDeVentas[]> {
   if (venueIds.length === 0) return []
-  const [voids, refunds] = await Promise.all([
-    cancelaciones(venueIds, ayer.desde, ayer.hasta),
-    reembolsos(venueIds, ayer.desde, ayer.hasta),
-  ])
+  const [voids, refunds] = await Promise.all([cancelaciones(venueIds, ayer.desde, ayer.hasta), reembolsos(venueIds, ayer)])
   const todos = [
     ...voids.map(({ cancelled, voided, comped, discounted, ...x }) => ({
       ...x,
