@@ -22,7 +22,7 @@ import { diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { cruzar } from '../../__helpers__/candadosDePostgres'
-import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -43,7 +43,10 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 jest.setTimeout(120_000)
 
 const ZONA = 'America/Mexico_City'
-const HACE_UN_MES = new Date(Date.now() - 30 * 24 * 60 * 60_000)
+/** Al mediodía: de madrugada el día de negocio y el del calendario no son el mismo, y cada reporte usa el suyo. */
+const HACE_UN_MES = new Date(
+  +inicioDelDiaDeNegocio(diaDeNegocioDe(new Date(Date.now() - 30 * 24 * 60 * 60_000), ZONA), ZONA) + 8 * 60 * 60_000,
+)
 
 /** Encargos, bloque 1a-3: el único código que le cambia el contenido a una cuenta, y que la cierra sin un cobro nuevo. */
 describe('Encargos: el contenido de la cuenta', () => {
@@ -502,7 +505,7 @@ describe('Encargos: el contenido de la cuenta', () => {
     const devuelto = async (mas: Partial<BorradorInput> = {}) => {
       const { e, cuenta } = await conAbonos(2, mas)
       for (const { id } of await prisma.payment.findMany({ where: { orderId: cuenta.id } }))
-        await issueRefund({ venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
+        await issueRefund({ ...DESDE_ENCARGOS, venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
       return { e, cuenta }
     }
     const enCero = (e: WorkOrder) => con(e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Encargo cancelado'))
@@ -581,7 +584,7 @@ describe('Encargos: el contenido de la cuenta', () => {
     await perdonar(e)
     expect(await foto()).toEqual(antes)
     for (const { id } of await prisma.payment.findMany({ where: { orderId: cancelado.cuenta.id } }))
-      await issueRefund({ venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
+      await issueRefund({ ...DESDE_ENCARGOS, venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
     expect(await foto()).toEqual(antes)
     await con(cancelado.e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Encargo cancelado'))
     expect(await foto()).toEqual(antes)

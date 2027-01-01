@@ -1,8 +1,8 @@
 /** El dinero de un encargo: lo que dice su ficha y el renglón que deja cada abono. */
 import { Prisma, type WorkOrder } from '@prisma/client'
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
+import { capturaDeLasMarcas } from '@/services/shared/cashDrawerPosting'
 import { isRefundPayment } from '@/services/shared/orderBalance'
-import { cajaDeLaVentaDe } from '@/services/shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { anotarPaso } from './candado'
@@ -18,9 +18,14 @@ const CAJA_DEL_PAGO = {
   cashRegister: { select: { name: true } },
 } satisfies Prisma.PaymentSelect
 
-/** La principal no deja su id en el pago: se sabe por la caja abierta que quedó guardada en él. Sin ninguna, el efectivo no entró a una. */
+/**
+ * La principal no deja su id en el pago: se sabe por la caja abierta que quedó guardada en él, al cobrar o al devolver. Sin ninguna, el
+ * efectivo no pasó por una.
+ */
 const cajaDe = (pago: Prisma.PaymentGetPayload<{ select: typeof CAJA_DEL_PAGO }>): string | null =>
-  paymentCountsAsDrawerCash(pago) ? (pago.cashRegister?.name ?? (cajaDeLaVentaDe(pago.posRawData) && NOMBRE_DE_LA_PRINCIPAL)) : null
+  paymentCountsAsDrawerCash(pago)
+    ? (pago.cashRegister?.name ?? (capturaDeLasMarcas(pago.posRawData).sesionId ? NOMBRE_DE_LA_PRINCIPAL : null))
+    : null
 
 export async function dineroDe(db: Prisma.TransactionClient, encargo: WorkOrder): Promise<DineroVista> {
   const { id, venueId, receivedBefore } = encargo
@@ -72,8 +77,14 @@ export async function dineroDe(db: Prisma.TransactionClient, encargo: WorkOrder)
   }
 }
 
-/** En la misma transacción que el cobro: un cobro, un renglón del historial. */
-export async function anotarAbonoEnTx(tx: Prisma.TransactionClient, paymentId: string, staffId: string): Promise<void> {
+/** En la misma transacción que el cobro o la devolución: un movimiento, un renglón del historial. */
+export async function anotarMovimientoEnTx(
+  tx: Prisma.TransactionClient,
+  paymentId: string,
+  staffId: string | null,
+  accion: 'WORK_ORDER_PAYMENT_ADDED' | 'WORK_ORDER_REFUNDED',
+  ademas: Prisma.InputJsonObject = {},
+): Promise<void> {
   const pago = await tx.payment.findUniqueOrThrow({
     where: { id: paymentId },
     select: {
@@ -84,6 +95,6 @@ export async function anotarAbonoEnTx(tx: Prisma.TransactionClient, paymentId: s
   })
   const encargo = pago.order!.workOrder!
   const register = cajaDe(pago)
-  const datos = { amount: pago.amount.toNumber(), method: pago.method, ...(register && { register }) }
-  await anotarPaso(tx, encargo, 'WORK_ORDER_PAYMENT_ADDED', encargo.acceptedQuote?.number, { staffId }, datos)
+  const datos = { amount: pago.amount.toNumber(), method: pago.method, ...(register && { register }), ...ademas }
+  await anotarPaso(tx, encargo, accion, encargo.acceptedQuote?.number, { staffId }, datos)
 }

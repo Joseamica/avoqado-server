@@ -48,7 +48,7 @@ import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { encargoCambiado } from '@/services/workOrders/candado'
 import { revisarAbono } from '@/services/workOrders/contenido'
-import { anotarAbonoEnTx } from '@/services/workOrders/dinero'
+import { anotarMovimientoEnTx } from '@/services/workOrders/dinero'
 
 /**
  * 🔴 R7-1 (ronda 7 post-QA de sellos tardíos; decisión del founder del 16-oct, «como Square»): una venta cobrada queda CERRADA. El
@@ -573,7 +573,7 @@ export async function createManualPayment(
         horaDelCobro: payment.horaDelCobro ?? null,
         efectivo: paymentCountsAsDrawerCash(payment),
       })
-      if (esDeEncargo) await anotarAbonoEnTx(tx, payment.id, staffId)
+      if (esDeEncargo) await anotarMovimientoEnTx(tx, payment.id, staffId, 'WORK_ORDER_PAYMENT_ADDED')
 
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,

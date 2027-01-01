@@ -1379,7 +1379,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       // terminal se contesta «a la TPV» y un medio que no se puede escoger, «por el mismo medio», ANTES de pedir el permiso especial
       // (antes la cajera recibía primero el 403 de refund-to-cash). Y «Efectivo» sobre dinero que ya entró a la gaveta pide sólo
       // payments:refund: el permiso especial es para sacar de la gaveta dinero que nunca entró ahí (la venta de la máquina).
-      const { origen, esCreditoDeCambio, esSaldo } = await origenDelDinero(prisma, venueId, paymentId)
+      const { origen, esCreditoDeCambio, esSaldo, esDeEncargo } = await origenDelDinero(prisma, venueId, paymentId)
       const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
       const destino = decidirDestinoDelReembolso({
         entrada: 'MCP',
@@ -1388,6 +1388,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         esCreditoDeCambio,
         esSaldo,
         cobro: cobroParaDevolver,
+        esDeEncargo,
       })
       // CARD refunds CANNOT be processed here. A Blumon/TPV card refund needs the physical card on the
       // terminal; this path only RECORDS a bookkeeping refund (no money moves via API). Block it for the

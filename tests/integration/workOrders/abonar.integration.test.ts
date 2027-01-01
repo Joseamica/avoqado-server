@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import * as reintento from '@/utils/serializableRetry'
 import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
-import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
 import { fotoQuieta, loQueCambio } from '../../__helpers__/loQueCambio'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 import { mundoDelAsistente } from '../mcp/ensena/_mundo'
@@ -397,7 +397,7 @@ describe('Encargos: abonar', () => {
       const id = await encargo()
       const { money } = await abono(id, pedir(300, 1000))
       const devolver = (paymentId: string, amount: number) =>
-        issueRefund({ venueId: v, paymentId, amount, reason: 'RETURNED_GOODS', staffId })
+        issueRefund({ ...DESDE_ENCARGOS, venueId: v, paymentId, amount, reason: 'RETURNED_GOODS', staffId })
       await devolver(money!.movements[0].id, 10_000)
       const debe = await cuadra(id, { received: 200, remaining: 800 })
       expect(debe.movements.map(m => [m.kind, m.amount, m.manual])).toEqual([

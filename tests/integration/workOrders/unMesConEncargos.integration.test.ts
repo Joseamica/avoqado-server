@@ -22,7 +22,7 @@ import { conEncargo } from '@/services/workOrders/candado'
 import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
 import type { TasaDeEncargo } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
-import { alta, borrador, cerrar, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, borrador, cerrar, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -318,8 +318,15 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const { id } = abiertas.get(h.cuenta)!
     if (h.hace) return cerrarSinCobrar[h.hace](id, h)
     if (h.importe! > 0) return cobrar[h.por!](id, staffId, h)
-    const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id, type: { not: 'REFUND' } } })
-    return issueRefund({ venueId: v, paymentId: cobro.id, amount: -h.importe! * 100, reason: 'CANCELLED_ORDER', staffId })
+    const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id, type: { not: 'REFUND' } }, include: { order: true } })
+    return issueRefund({
+      ...(cobro.order?.workOrderId && DESDE_ENCARGOS),
+      venueId: v,
+      paymentId: cobro.id,
+      amount: -h.importe! * 100,
+      reason: 'CANCELLED_ORDER',
+      staffId,
+    })
   }
 
   // ── El calendario ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

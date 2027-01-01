@@ -9,6 +9,9 @@ import { folioDeEncargo } from '@/services/workOrders/reglas'
 import type { AjustesInput, BorradorInput, CrearInput, PiezaInput } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 
+/** Lo que trae una devolución que viene de Encargos, la única puerta (con la terminal) que regresa sus abonos. */
+export const DESDE_ENCARGOS = { encargo: { alTerminar: async () => undefined } }
+
 export const pieza = (cambios: Partial<PiezaInput> = {}): PiezaInput => ({
   title: 'Pieza',
   fields: [],

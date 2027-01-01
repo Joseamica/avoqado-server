@@ -336,6 +336,7 @@ const LECTORES: Record<string, Decision> = {
   'services/workOrders/abonar.service.ts': 'NO-SUMA: busca un abono por su llave, para no cobrarlo dos veces',
   'services/workOrders/contenido.ts': 'IGUAL: lo recibido de la cuenta de un encargo, que no nace de una reserva',
   'services/workOrders/cuenta.ts': 'IGUAL: lo que falta de la cuenta de un encargo; ninguna nace de una reserva, así que no lleva anticipo',
+  'services/workOrders/devolver.service.ts': 'NO-SUMA: lee un abono de un encargo para regresarlo; ninguno nace de una reserva',
   'services/workOrders/dinero.ts': 'NO-SUMA: lista los movimientos de un encargo; las sumas las hace cuenta.ts',
 }
 

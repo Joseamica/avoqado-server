@@ -1397,6 +1397,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'the account of a work order, the main one or an addition: one nested create of order, lines and customer',
     markers: NEW_ORDER,
   },
+  'src/services/workOrders/devolver.service.ts#fiar': {
+    class: 'METADATA',
+    why: 'payLater only: an already delivered work order whose refund is owed again, inside the refund transaction that holds the account',
+    markers: ['data: { payLater: true }'],
+  },
 }
 
 const LOCKING = new Set(['LOCKED', 'CALLER_LOCKED', 'PRIVATE_CREATION'])

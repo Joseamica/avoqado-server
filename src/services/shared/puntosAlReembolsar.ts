@@ -204,10 +204,20 @@ async function ventaDeLosPuntos(venueId: string, refund: { orderId: string; proc
 export async function quitarPuntosPorReembolso(venueId: string, refundPaymentId: string): Promise<void> {
   const refund = await prisma.payment.findFirst({
     where: { id: refundPaymentId, venueId, type: PaymentType.REFUND, status: 'COMPLETED' },
-    select: { id: true, amount: true, orderId: true, processorData: true, processedById: true },
+    select: {
+      id: true,
+      amount: true,
+      orderId: true,
+      processorData: true,
+      processedById: true,
+      reopenedAmount: true,
+      order: { select: { workOrderId: true } },
+    },
   })
   // Devolver sólo la propina no toca los puntos: la propina nunca los dio.
   if (!refund?.orderId || refund.amount.isZero()) return
+  // El abono de un encargo que se devolvió mientras debía nunca dio puntos: los dará al liquidar. Esto puede correr después de eso.
+  if (refund.order?.workOrderId && refund.reopenedAmount?.greaterThan(0)) return
   // El gemelo del crédito no es dinero que salió (un cambio parejo conserva sus puntos). Normalmente ni siquiera encola; por si acaso.
   if (marcaDelCambio(refund.processorData)?.role === EXCHANGE_REFUND_ROLE.CREDIT) return
   // hz:433063d4:D18: en una cuenta con paquete, una por importe o que sólo nombra el paquete no quita puntos. Sale sin escribir su fila de

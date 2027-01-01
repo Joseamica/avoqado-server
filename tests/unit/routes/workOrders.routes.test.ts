@@ -83,6 +83,8 @@ jest.mock('@/services/workOrders/abonar.service', () => ({
   abonar: (...args: unknown[]) => mockAbonar(...args),
   cajasParaCobrar: (...args: unknown[]) => mockCajas(...args),
 }))
+const mockRegresar = jest.fn()
+jest.mock('@/services/workOrders/devolver.service', () => ({ regresarDinero: (...args: unknown[]) => mockRegresar(...args) }))
 const mockFicha = jest.fn()
 jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
 
@@ -106,6 +108,7 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/new-link', 'work-orders:manage'],
   ['post', '/:id/cancel', 'work-orders:manage'],
   ['post', '/:id/payments', 'work-orders:collect'],
+  ['post', '/:id/payments/:paymentId/refund', 'work-orders:refund'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -425,6 +428,43 @@ describe('Encargos: rutas del panel', () => {
       const r = await request(app).get(`${B}/cash-registers`)
       expect([r.status, r.body, mockCajas.mock.calls]).toEqual([200, { open: [], usesCash: false }, [['v1']]])
       expect(mockFicha).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('regresar dinero', () => {
+    const REGRESO = { moneyKey: '33333333-3333-4333-8333-333333333333', seenRefundable: 500.1, amount: 300.1, how: 'CASH' }
+    const regresar = (cuerpo: object) => request(app).post(`${B}/e1/payments/p1/refund`).send(cuerpo)
+
+    it.each([false, true])('llega con los pesos exactos y si puede sacar efectivo de la caja: %s', async sacarEfectivo => {
+      mockTienePermiso.mockImplementation(async (_, permiso) => permiso === 'payments:refund-to-cash' && sacarEfectivo)
+      mockRegresar.mockResolvedValue({ id: 'e1' })
+      const caja = 'c'.padEnd(25, '1')
+      const bien = await regresar({ ...REGRESO, cashRegister: caja, dueOn: '2099-03-01' })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      expect((await regresar({ ...REGRESO, how: 'SAME' })).status).toBe(200)
+      const llega = { ...REGRESO, seenRefundable: new Prisma.Decimal('500.1'), amount: new Prisma.Decimal('300.1') }
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false, sacarEfectivo }
+      expect(mockRegresar.mock.calls).toEqual([
+        ['v1', 'e1', 'p1', { ...llega, cashRegister: caja, dueOn: '2099-03-01' }, actor],
+        ['v1', 'e1', 'p1', { ...llega, how: 'SAME' }, actor],
+      ])
+    })
+
+    it.each<[string, object, string]>([
+      ['sin llave', { moneyKey: undefined }, 'Falta el dato «moneyKey»'],
+      ['$0', { amount: 0 }, 'El importe debe ser mayor a 0'],
+      ['medio centavo', { amount: 1.005 }, 'El importe va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['sin lo que se veía', { seenRefundable: undefined }, 'Falta lo que queda por regresar'],
+      ['otra forma', { how: 'CREDIT_CARD' }, 'Escoge cómo se lo regresas'],
+      ['una caja que no es', { cashRegister: 'NINGUNA' }, 'Escoge una caja de la lista'],
+      ['un día que no existe', { dueOn: '2026-02-30' }, 'El día en que lo paga no es una fecha válida'],
+      ['con productos', { items: [] }, 'Hay un campo que no se esperaba'],
+      ['diciendo que viene de Encargos', { encargo: {} }, 'Hay un campo que no se esperaba'],
+    ])('%s → 400 antes de revisar el permiso', async (_que, cambio, mensaje) => {
+      const r = await regresar({ ...REGRESO, ...cambio })
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      expect(mockPermisos).toEqual([])
+      expect(mockRegresar).not.toHaveBeenCalled()
     })
   })
 

@@ -180,20 +180,30 @@ const TOPE_DE_DEVOLUCIONES = 200
  * y sólo si hubo alguna, se leen sus filas.
  *
  * hz:89d0c1e8:D1: en una venta cobrada dos veces, mientras sólo haya regresado el dinero que sobró, la clienta tiene su compra: no cuenta.
+ *
+ * En un encargo (sólo ahí) no cuenta el abono que se devolvió mientras debía: se volvió a cobrar, y la venta se pagó completa.
  */
 export async function ventaTieneReembolso(
   db: Pick<Prisma.TransactionClient, 'payment' | 'orderItem' | 'order'>,
   venta: { venueId: string; orderId: string },
 ): Promise<boolean> {
-  const where = {
+  let where: Prisma.PaymentWhereInput = {
     orderId: venta.orderId,
     venueId: venta.venueId,
     type: 'REFUND',
     status: 'COMPLETED',
     AND: [WHERE_DEVOLUCION_NO_ES_DEL_CAMBIO],
-  } satisfies Prisma.PaymentWhereInput
+  }
   const reembolsos = await db.payment.count({ where })
   if (!(reembolsos > 0)) return false
+  const volvioADeberse = await db.payment.findFirst({
+    where: { ...where, reopenedAmount: { gt: 0 } },
+    select: { order: { select: { workOrderId: true } } },
+  })
+  if (volvioADeberse?.order?.workOrderId) {
+    where = { ...where, OR: [{ reopenedAmount: null }, { reopenedAmount: 0 }] }
+    if (!((await db.payment.count({ where })) > 0)) return false
+  }
   const deMas = await cobradoDeMasEnCentavos(db, venta)
   if (deMas > 0) {
     const devuelto = await db.payment.aggregate({ where, _sum: { amount: true } })

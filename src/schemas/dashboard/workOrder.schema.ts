@@ -206,16 +206,33 @@ export const cancelarSchema = z.object({
   body: z.object({ expectedVersion, reason: texto('Escribe por qué se cancela', 500) }).strict(CAMPO_DE_MAS),
 })
 
+const importeQueSeMueve = numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0')
+const cashRegister = z.literal('PRINCIPAL').or(z.string().cuid('Escoge una caja de la lista')).optional()
+
 export const abonarSchema = z.object({
   params: encargoParams,
   body: z
     .object({
       moneyKey: z.string().uuid('La llave del abono no es válida'),
-      amount: numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0'),
+      amount: importeQueSeMueve,
       method: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'DEBIT_CARD'], { errorMap: () => ({ message: 'Escoge cómo pagó' }) }),
-      cashRegister: z.literal('PRINCIPAL').or(z.string().cuid('Escoge una caja de la lista')).optional(),
+      cashRegister,
       expectedRemaining: numero('lo que falta', 2),
       note: opcional(texto('Escribe la nota', 200)).optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const regresarSchema = z.object({
+  params: encargoParams.extend({ paymentId: id }),
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave de la devolución no es válida'),
+      seenRefundable: numero('lo que queda por regresar', 2),
+      amount: importeQueSeMueve,
+      how: z.enum(['CASH', 'BANK_TRANSFER', 'SAME'], { errorMap: () => ({ message: 'Escoge cómo se lo regresas' }) }),
+      cashRegister,
+      dueOn: dia('el día en que lo paga').optional(),
     })
     .strict(CAMPO_DE_MAS),
 })

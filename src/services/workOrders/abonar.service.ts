@@ -7,6 +7,7 @@ import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { usaCaja } from '@/services/shared/cajaPorDefecto'
 import prisma from '@/utils/prismaClient'
+import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '@/utils/serializableRetry'
 import { conEncargo, encargoCambiado, encargoCerrado, personaDe, type Actor } from './candado'
 import { revisarAbono } from './contenido'
 import { abrirCuentaEnTx, saldoDelEncargo } from './cuenta'
@@ -26,7 +27,7 @@ export interface AbonoInput {
 
 type Db = Pick<Prisma.TransactionClient, 'cashDrawerSession'>
 
-const cajasAbiertas = (db: Db, venueId: string) =>
+export const cajasAbiertas = (db: Db, venueId: string) =>
   db.cashDrawerSession.findMany({
     where: { venueId, status: 'OPEN' },
     orderBy: { openedAt: 'asc' },
@@ -63,12 +64,23 @@ async function cajaDelEfectivo(db: Db, venueId: string, pedida: string | undefin
   return caja
 }
 
-/** Lo que contesta el cobro común, dicho para quien está en la ficha de un encargo. */
-function enLlano(error: unknown): unknown {
+/**
+ * Lo que contesta el camino común de cobrar o devolver, dicho para quien está en la ficha de un encargo. Un choque que la base no resolvió
+ * deshizo todo: no se guardó nada.
+ */
+export function enLlano(error: unknown): unknown {
   const { code } = error as { code?: string }
   if (code === CODIGO_VENTA_YA_COBRADA) return encargoCambiado()
-  return code === 'PAYMENT_RETRY_REQUIRED' ? new ConflictError('No se pudo anotar. Vuelve a intentarlo.', code) : error
+  const choque = code === 'PAYMENT_RETRY_REQUIRED' || isRetryableDbError(error) || isDeadlockError(error) || isModelLockTimeoutError(error)
+  return choque ? new ConflictError('No se pudo anotar. Vuelve a intentarlo.', 'PAYMENT_RETRY_REQUIRED') : error
 }
+
+/** En una copia de la petición: la caja que se marca para este movimiento no alcanza a otro. */
+export const conSuCaja = <T>(caja: string | undefined, moneyKey: string, mover: () => Promise<T>): Promise<T> =>
+  runWithContext({ ...(getContext() ?? { correlationId: moneyKey, source: 'http', entrypoint: 'encargos' }) }, () => {
+    if (caja) marcarCobroDeLaPeticion({ cajaDelCobro: caja, deLaCola: false, createdAtLocal: null })
+    return mover()
+  })
 
 /**
  * Repetirlo con su llave contesta la ficha de ahora sin escribir nada, como haya quedado el encargo. Abrir la cuenta y cobrar son dos
@@ -105,10 +117,8 @@ async function cobrar(venueId: string, id: string, p: AbonoInput, actor: Actor):
     return { orderId: abierta.id, caja: p.method === 'CASH' ? await cajaDelEfectivo(tx, venueId, p.cashRegister) : undefined }
   })
 
-  // En una copia de la petición: lo que se marca para este cobro no alcanza a otro.
-  await runWithContext({ ...(getContext() ?? { correlationId: p.moneyKey, source: 'http', entrypoint: 'abonar' }) }, () => {
-    if (caja) marcarCobroDeLaPeticion({ cajaDelCobro: caja, deLaCola: false, createdAtLocal: null })
-    return createManualPayment(
+  await conSuCaja(caja, p.moneyKey, () =>
+    createManualPayment(
       venueId,
       actor.staffId,
       {
@@ -122,6 +132,6 @@ async function cobrar(venueId: string, id: string, p: AbonoInput, actor: Actor):
       },
       0,
       { expectedRemaining: p.expectedRemaining },
-    )
-  })
+    ),
+  )
 }

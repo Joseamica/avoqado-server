@@ -33,6 +33,7 @@ import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit, type SaldoReabierto } from '@/services/shared/saldoReabiertoAlReembolsar'
 import type { FiscalCongelado } from '../fiscal/deliveryFiscalDelta'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero } from '../tpv/terminalRefundTarget'
+import { DE_QUE_ENCARGO, encargoDelCobro } from '../shared/cuentaDeEncargo'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { type Caja, cajaDelPago } from '../shared/cajaDelAparato'
@@ -138,6 +139,11 @@ export interface DevolucionDelPaquete {
   bajoCandado: (tx: Prisma.TransactionClient, cobro: CobroBloqueado) => Promise<void>
 }
 
+/** `alTerminar` corre al final de la transacción de una devolución nueva. `reabrio`: lo devuelto vuelve a deberse. */
+export interface DevolucionDeEncargo {
+  alTerminar: (tx: TxConReintento, r: { refundPaymentId: string; reabrio: boolean }) => Promise<void>
+}
+
 export interface IssueRefundInput {
   /**
    * Máquina de efectivo (Codex r2, familia B): el permiso que concedió la autorización de ESTA entrada (`permisoDeReembolsoSegunElCobro`
@@ -208,6 +214,8 @@ export interface IssueRefundInput {
   excludeCardRefundId?: string
   /** hz:433063d4:D18: sólo lo arma la puerta del paquete (ver `DevolucionDelPaquete`). */
   paquete?: DevolucionDelPaquete
+  /** Sólo Encargos (`regresarDinero`). Trae funciones a propósito: un cuerpo HTTP nunca las trae (como `paquete`). */
+  encargo?: DevolucionDeEncargo
   /** hz:866db0a4:D5: sólo lo pone `ensayarReembolso`: corre completo, con todas sus reglas, y deshace la transacción al final. */
   ensayo?: true
 }
@@ -1785,6 +1793,8 @@ export async function devolverUnCobroEnTx(
   const chain = esCreditoDeCambio
     ? await chainRefundSemanticsInTx(tx, input.venueId, cobro.original.id, input.aSaldoAFavor ? 'STORE_CREDIT' : undefined)
     : null
+  const { orderId } = originalOrder
+  const cuenta = orderId ? await tx.order.findFirst({ where: { id: orderId, venueId: input.venueId }, select: DE_QUE_ENCARGO }) : null
   // D5 (Codex servidor r3 #12): lo que esta entrada no admite se contesta con LA decisión que usó la autorización (mismo 400, mismo
   // código y a dónde ir), con el medio tal como llegó y antes de cualquier otro rechazo de la cadena. Lo admitido lo decide el
   // escritor (`writeRefundInTx`) con su propia llamada.
@@ -1799,6 +1809,8 @@ export async function devolverUnCobroEnTx(
     medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
     esCreditoDeCambio,
     esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
+    esDeEncargo: encargoDelCobro(cuenta).workOrder?.folio,
+    viaEncargo: typeof input.encargo?.alTerminar === 'function',
   })
   if (!decision.admitido) throw errorDeNoAdmitido(decision)
   if (chain?.kind === 'BLOCKED') throw chain.error
@@ -2157,6 +2169,8 @@ export async function devolverUnCobroEnTx(
           articulos: refundedItems,
           reponerIds: new Set(input.restockItemIds ?? []),
         })
+
+  if (!replay) await input.encargo?.alTerminar(tx, { refundPaymentId, reabrio: !!saldoReabierto?.reopenedAmount.greaterThan(0) })
 
   if (input.ensayo) throw new EnsayoTerminado(refundCents)
   return {

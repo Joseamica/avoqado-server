@@ -29,7 +29,7 @@ export interface CierreSinCobro {
 export const filasDeRenglones = (renglones: RenglonDeCuenta[]) =>
   renglones.map((r, sequence) => ({ ...r, categoryName: 'Encargos', taxAmount: 0, sequence }))
 
-const pesos = (importe: Prisma.Decimal) => importe.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+export const pesos = (importe: Prisma.Decimal) => importe.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
 /** Un centavo no se puede cobrar: para quien cobra la cuenta ya está saldada, y se quedaría abierta o se cerraría sin puntos, sello ni vale. */
 export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, remedio: string, details?: { suggested: number }): void {

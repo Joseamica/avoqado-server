@@ -22,6 +22,8 @@ export interface Actor {
   verCostos: boolean
   /** La liga aprueba en nombre del cliente: sólo la ve quien administra encargos. */
   verLiga: boolean
+  /** Puede entregar efectivo de la caja por un cobro que no entró a ella (`payments:refund-to-cash`). */
+  sacarEfectivo?: boolean
 }
 
 /** La persona que se guarda, o nadie: el cliente desde su liga y la cuenta maestra no son personas del negocio. */
@@ -43,14 +45,61 @@ interface Opciones {
 /** Cuántas veces se intenta en total si la cuenta cambia mientras se toma. Cada una puede dar además las vueltas de `withDeadlockRetry`. */
 const INTENTOS = 4
 
+/** La cuenta sin cerrar cambió mientras se tomaba: se empieza de nuevo. Si no se logra, para quien llama es «cambió», como cualquier otro. */
+class OtraCuenta extends ConflictError {
+  constructor() {
+    const { message, code } = encargoCambiado()
+    super(message, code)
+  }
+}
+
+async function tomarEncargo(tx: Prisma.TransactionClient, venueId: string, id: string): Promise<WorkOrder> {
+  await tx.$queryRaw`SELECT 1 FROM "WorkOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+  const encargo = await tx.workOrder.findUnique({ where: { id, venueId } })
+  if (!encargo) throw encargoNoEncontrado()
+  return encargo
+}
+
+/**
+ * La cuenta sin cerrar (o `null`) y luego el encargo, tomados: para quien ya trae su transacción. Si otra cuenta nace, se cierra o se reabre
+ * en ese momento, truena, y quien llama lo repite todo con `repitiendoSiCambiaLaCuenta`: pedirla ya con el encargo tomado sería el orden
+ * al revés.
+ */
+export async function tomarCuentaYEncargo(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  id: string,
+): Promise<{ encargo: WorkOrder; abierta: Order | null }> {
+  const antes = await cuentaSinCerrar(tx, venueId, id)
+  if (antes) await lockExistingOrderForPayment(tx, { venueId, orderId: antes.id })
+  const encargo = await tomarEncargo(tx, venueId, id)
+  const abierta = await cuentaSinCerrar(tx, venueId, id)
+  if (abierta?.id !== antes?.id) throw new OtraCuenta()
+  return { encargo, abierta }
+}
+
+/** `fn` corre más de una vez si la cuenta sin cerrar cambia mientras se toma: cada vuelta es su propia transacción. */
+export async function repitiendoSiCambiaLaCuenta<T>(venueId: string, id: string, fn: () => Promise<T>): Promise<T> {
+  for (let intento = 1; ; intento++) {
+    try {
+      return await fn()
+    } catch (error) {
+      const choque = esChoqueDelUnico(error, CUENTA_SIN_CERRAR)
+      if (!choque && !(error instanceof OtraCuenta)) throw error
+      if (intento < INTENTOS) continue
+      if (choque) logger.warn('[encargos] conEncargo: la cuenta sin cerrar chocó en todos los intentos', { venueId, id, error })
+      throw encargoCambiado()
+    }
+  }
+}
+
 /**
  * Quien escribe sube `version` dentro de `fn`. Hoy hay dos excepciones, que no cambian ninguna cotización: subir una foto y mover una
  * pieza de etapa.
  *
  * `cerrado: 'dejar'` es para contestarle a la liga del cliente y para saber si una foto que se subía alcanzó a guardarse.
  *
- * `conCuenta: true` toma y entrega también su cuenta sin cerrar, o `null` si no hay. Si otra nace, se cierra o se reabre en ese momento,
- * todo se repite desde el principio: pedirla ya con el encargo tomado sería el orden al revés. `fn` puede correr más de una vez.
+ * `conCuenta: true` toma y entrega también su cuenta sin cerrar, o `null` si no hay (`tomarCuentaYEncargo`). `fn` puede correr más de una vez.
  */
 export function conEncargo<T>(
   venueId: string,
@@ -70,32 +119,19 @@ export async function conEncargo<T>(
   { expectedVersion, cerrado = 'rechazar', conCuenta }: Opciones & { conCuenta?: true },
   fn: (tx: TxConReintento, encargo: WorkOrder, cuenta: Order | null) => Promise<T>,
 ): Promise<T> {
-  const otraCuenta = encargoCambiado()
-  for (let intento = 1; ; intento++) {
-    try {
-      return await withDeadlockRetry(
-        async tx => {
-          const antes = conCuenta ? await cuentaSinCerrar(tx, venueId, id) : null
-          if (antes) await lockExistingOrderForPayment(tx, { venueId, orderId: antes.id })
-          await tx.$queryRaw`SELECT 1 FROM "WorkOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
-          const encargo = await tx.workOrder.findUnique({ where: { id, venueId } })
-          if (!encargo) throw encargoNoEncontrado()
-          if (expectedVersion !== undefined && encargo.version !== expectedVersion) throw encargoCambiado()
-          if (cerrado === 'rechazar' && estaCerrado(encargo)) throw encargoCerrado()
-          const cuenta = conCuenta ? await cuentaSinCerrar(tx, venueId, id) : null
-          if (cuenta?.id !== antes?.id) throw otraCuenta
-          return fn(tx, encargo, cuenta)
-        },
-        { etiqueta: 'conEncargo', ...ORDER_LOCK_WAIT_BUDGET },
-      )
-    } catch (error) {
-      if (error !== otraCuenta && !esChoqueDelUnico(error, CUENTA_SIN_CERRAR)) throw error
-      if (intento < INTENTOS) continue
-      if (error !== otraCuenta)
-        logger.warn('[encargos] conEncargo: la cuenta sin cerrar chocó en todos los intentos', { venueId, id, error })
-      throw otraCuenta
-    }
-  }
+  return repitiendoSiCambiaLaCuenta(venueId, id, () =>
+    withDeadlockRetry(
+      async tx => {
+        const { encargo, abierta } = conCuenta
+          ? await tomarCuentaYEncargo(tx, venueId, id)
+          : { encargo: await tomarEncargo(tx, venueId, id), abierta: null }
+        if (expectedVersion !== undefined && encargo.version !== expectedVersion) throw encargoCambiado()
+        if (cerrado === 'rechazar' && estaCerrado(encargo)) throw encargoCerrado()
+        return fn(tx, encargo, abierta)
+      },
+      { etiqueta: 'conEncargo', ...ORDER_LOCK_WAIT_BUDGET },
+    ),
+  )
 }
 
 /** La aprobada, la mandada y el borrador, leídas con el encargo ya tomado. */
