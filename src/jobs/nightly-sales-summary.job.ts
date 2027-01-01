@@ -7,7 +7,8 @@
  * to 1 ms before 4:00 a. m. of the next day (hz:117e7d39:D6, `diaDeNegocio.ts`): a 1:30 a. m. sale belongs to the day before.
  *
  * - One venue: its full summary (`datosDelResumen`). Two or more: one table with the figures of «Todos mis negocios».
- * - Nothing sold or refunded that day: no email.
+ * - On top, what stands out from yesterday («Para revisar», `porRevisar/correo.ts`), read once for everyone.
+ * - Nothing sold or refunded that day, and nothing to review: no email.
  * - Whoever failed gets one more try at the end; if their sales (or some venue's) still can't be read, the email says so, never $0.
  *
  * Can also be triggered manually via runNow() for testing: with a venueId, only that venue and its people.
@@ -18,6 +19,7 @@ import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import { armarPanel } from '../services/negocios/panelDeNegocios.service'
 import { avisoSinLectura, correoDeVariasSucursales } from '../services/negocios/correoDeVariasSucursales'
+import { bloqueParaRevisar, leerParaElCorreo, NADA_QUE_REVISAR } from '../services/negocios/porRevisar/correo'
 import type { SucursalDelPanel } from '../services/negocios/sucursalesDelDueno'
 import { destinatariosDelResumen, type Destinatario } from '../services/notifications/resumenDiario'
 import { getSalesSummary, type SalesSummaryMetrics } from '../services/dashboard/sales-summary.dashboard.service'
@@ -132,8 +134,8 @@ interface JobResult {
 /** Un correo ya armado: mandarlo otra vez manda el mismo. */
 interface CorreoArmado {
   enviar: () => Promise<boolean>
-  /** Es de varias sucursales y alguna no se pudo leer. */
-  aMedias?: boolean
+  /** Le faltan las ventas de alguna sucursal, o algo de lo que hay que revisar. */
+  aMedias: boolean
 }
 
 const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -220,27 +222,49 @@ export class NightlySalesSummaryJob {
         return datos
       }
 
+      const todas = [...new Map(personas.flatMap(p => p.sucursales.map(s => [s.id, s] as const))).values()]
+      let porRevisar = await leerParaElCorreo(todas, now)
+      /** Nunca truena: por esto nadie se queda sin sus ventas. */
+      const paraRevisarDe = (persona: Destinatario) => {
+        try {
+          return bloqueParaRevisar(porRevisar, persona)
+        } catch (error) {
+          logger.error('📧 [RESUMEN] No se pudo armar lo que hay que revisar de una persona', { staffId: persona.staffId, error })
+          return NADA_QUE_REVISAR
+        }
+      }
+
       const llaveDe = (persona: Destinatario) =>
         conLlave ? `resumen-ventas-${persona.staffId}-${diaReportado(persona.sucursales[0], now)}` : undefined
 
-      /** `null`: ayer no vendió ni reembolsó. Truena si no se pudieron leer sus ventas. */
+      /** `null`: ayer no vendió ni reembolsó, y no hay nada que revisar. Truena si no se pudieron leer sus ventas. */
       const armar = async (persona: Destinatario): Promise<CorreoArmado | null> => {
         const { email, sucursales } = persona
         const ligas = ligasDe(persona)
         const idempotencyKey = llaveDe(persona)
+        const paraRevisar = paraRevisarDe(persona)
         if (sucursales.length === 1) {
           const { data, weeklyChange } = await datosDe(sucursales[0])
-          if (data.metrics.grossSales === 0 && data.metrics.refunds === 0 && !data.legacyUnavailable) return null
-          const opciones = { unsubscribeUrl: ligas.baja, idempotencyKey }
-          return { enviar: () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, opciones) }
+          const sinVentas = data.metrics.grossSales === 0 && data.metrics.refunds === 0 && !data.legacyUnavailable
+          if (sinVentas && !paraRevisar.hayAvisos) return null
+          const opciones = { unsubscribeUrl: ligas.baja, idempotencyKey, paraRevisar }
+          return {
+            enviar: () => emailService.sendSalesSummaryEmail(email, data, weeklyChange, opciones),
+            aMedias: paraRevisar.aMedias,
+          }
         }
         const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now, { sinCuentas: true }) // el correo no dice a qué cuenta entró
-        const correo = correoDeVariasSucursales(panel, ligas)
-        return correo && { enviar: () => mandarCorreo(email, correo, ligas.baja, idempotencyKey), aMedias: panel.incomplete.length > 0 }
+        const correo = correoDeVariasSucursales(panel, ligas, paraRevisar)
+        return (
+          correo && {
+            enviar: () => mandarCorreo(email, correo, ligas.baja, idempotencyKey),
+            aMedias: panel.incomplete.length > 0 || paraRevisar.aMedias,
+          }
+        )
       }
       const mandarAviso = async (persona: Destinatario): Promise<boolean> => {
         const ligas = ligasDe(persona)
-        const correo = avisoSinLectura(persona.sucursales, diaReportado(persona.sucursales[0], now), ligas)
+        const correo = avisoSinLectura(persona.sucursales, diaReportado(persona.sucursales[0], now), ligas, paraRevisarDe(persona))
         return mandarCorreo(persona.email, correo, ligas.baja, llaveDe(persona))
       }
 
@@ -276,10 +300,11 @@ export class NightlySalesSummaryJob {
       }
       const anotar = ({ sucursales }: Destinatario) => sucursales.forEach(s => enviadas.add(s.id))
 
-      const fallas: { persona: Destinatario; correo?: CorreoArmado }[] = []
+      const fallas: { persona: Destinatario; correo?: CorreoArmado | null }[] = []
       for (const persona of personas) {
         const correo = await leer(persona)
-        if (correo === null) continue
+        // Sin ventas, pero algo no se pudo revisar: se vuelve a ver antes de darlo por un día sin nada.
+        if (correo === null && !paraRevisarDe(persona).aMedias) continue
         if (correo && !correo.aMedias) {
           const salio = await mandar(persona, correo.enviar)
           if (salio) anotar(persona)
@@ -289,15 +314,18 @@ export class NightlySalesSummaryJob {
       }
 
       const hayQueReleer = ({ correo }: (typeof fallas)[number]) => !correo || correo.aMedias
-      if (fallas.some(hayQueReleer)) await esperar(ESPERA_ANTES_DE_RELEER_MS)
+      if (fallas.some(hayQueReleer)) {
+        await esperar(ESPERA_ANTES_DE_RELEER_MS)
+        porRevisar = await leerParaElCorreo(todas, now, porRevisar)
+      }
 
       // Una vuelta más. Si lo que falló fue el envío, sale el mismo correo: con otro, su llave lo rechazaría.
       for (const falla of fallas) {
         const { persona } = falla
         const releido = hayQueReleer(falla) ? await leer(persona) : falla.correo
-        if (releido === null) continue
-        // Si ahora no se pudo leer nada, sale lo que se leyó a medias. Va con sus ventas y dice cuáles faltan: no es un error.
-        const correo = releido ?? falla.correo
+        // Si ahora no se pudieron leer sus ventas, sale lo que se leyó a medias. Va con ellas y dice qué falta: no es un error.
+        const correo = releido === undefined ? falla.correo : releido
+        if (correo === null) continue
         const salio = await mandar(persona, correo?.enviar ?? (() => mandarAviso(persona)))
         if (correo && salio) anotar(persona)
         else if (salio !== null) errors++

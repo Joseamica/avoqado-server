@@ -192,6 +192,59 @@ describe('destinatariosDelResumen', () => {
     expect(await correoDe(id)).toEqual([a1])
   })
 
+  describe('qué puede ver cada quien en «Para revisar»', () => {
+    const DEL_CORREO = ['reports:read', 'cash-drawer:view-expected', 'activity:read']
+    const puedeVer = async (staffId: string, venueId: string) => {
+      const yo = (await destinatariosDelResumen()).find(d => d.staffId === staffId)!
+      return DEL_CORREO.filter(permiso => yo.puede(permiso, venueId))
+    }
+    let org: string, suya: string, deFabrica: string, sinCaja: string, conConjunto: string, id: string
+    beforeAll(async () => {
+      org = await negocio()
+      suya = await sucursal(await negocio())
+      ;[deFabrica, sinCaja, conConjunto] = [await sucursal(org), await sucursal(org), await sucursal(org)]
+      const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: suya }, select: { organizationId: true } })
+      id = await persona({
+        organizaciones: [
+          [organizationId, 'OWNER'],
+          [org, 'MEMBER'],
+        ],
+        fichas: [[suya, 'OWNER'], ...[deFabrica, sinCaja, conConjunto].map((v): [string, StaffRole] => [v, 'ADMIN'])],
+      })
+      for (const v of [deFabrica, sinCaja, conConjunto]) await fila(id, v, true)
+      // En la suya, el puesto de dueño recortado no le quita nada: es su negocio.
+      for (const [venueId, role] of [[sinCaja, 'ADMIN'] as const, [suya, 'OWNER'] as const]) {
+        await prisma.venueRolePermission.create({ data: { venueId, role, modifiedBy: id, exactPermissions: ['reports:read'] } })
+      }
+      const { id: permissionSetId } = await prisma.permissionSet.create({
+        data: { venueId: conConjunto, name: 'Contralor', permissions: ['activity:read'] },
+        select: { id: true },
+      })
+      await prisma.staffVenue.updateMany({ where: { staffId: id, venueId: conConjunto }, data: { permissionSetId } })
+    })
+    afterAll(() => prisma.venueRolePermission.deleteMany({ where: { modifiedBy: id } }))
+
+    it('en la suya, todo; donde administra, lo de su puesto en esa sucursal o lo de su Conjunto de Permisos', async () => {
+      expect(await correoDe(id)).toEqual([suya, deFabrica, sinCaja, conConjunto].sort())
+      expect(await puedeVer(id, suya)).toEqual(DEL_CORREO)
+      expect(await puedeVer(id, deFabrica)).toEqual(['reports:read', 'cash-drawer:view-expected'])
+      expect(await puedeVer(id, sinCaja)).toEqual(['reports:read'])
+      expect(await puedeVer(id, conConjunto)).toEqual(['activity:read'])
+      expect(await puedeVer(id, a1)).toEqual([]) // de otro negocio
+    })
+
+    it('si no se pueden leer los puestos, el correo sale igual y donde administra no ve nada de eso', async () => {
+      const lectura = jest.spyOn(prisma.venueRolePermission, 'findMany').mockRejectedValue(new Error('falla de prueba'))
+      try {
+        expect(await correoDe(id)).toEqual([suya, deFabrica, sinCaja, conConjunto].sort())
+        expect(await puedeVer(id, suya)).toEqual(DEL_CORREO)
+        expect(await puedeVer(id, deFabrica)).toEqual([])
+      } finally {
+        lectura.mockRestore()
+      }
+    })
+  })
+
   it('un gerente que lo tenía prendido no lo recibe, igual que hoy', async () => {
     const id = await persona({ organizaciones: [[a, 'MEMBER']], fichas: [[a1, 'MANAGER']] })
     await fila(id, a1, true)

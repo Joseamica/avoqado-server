@@ -389,9 +389,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/negocios/sucursalesDelDueno.ts': 1,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
   // El correo de ventas de la mañana (corre una vez al día y reemplaza la lectura por sucursal del trabajo nocturno): sus dueños y
-  // administradores, 4 tipos de su preferencia y los ids de las sucursales de sus negocios. Un `take` dejaría a alguien sin su correo o
-  // mandaría el de un negocio con marca blanca.
-  'src/services/notifications/resumenDiario.ts': 3,
+  // administradores, 4 tipos de su preferencia, los ids de las sucursales de sus negocios y 2 puestos por sucursal. Un `take` dejaría a
+  // alguien sin su correo o mandaría el de un negocio con marca blanca.
+  'src/services/notifications/resumenDiario.ts': 4,
   'src/services/onboarding/demoCleanup.service.ts': 5,
   'src/services/onboarding/demoSeed.service.ts': 1,
   'src/services/onboarding/venueCreation.service.ts': 1,
