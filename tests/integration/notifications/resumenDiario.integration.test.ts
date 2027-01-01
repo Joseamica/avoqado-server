@@ -231,14 +231,19 @@ describe('destinatariosDelResumen', () => {
       expect(await puedeVer(id, sinCaja)).toEqual(['reports:read'])
       expect(await puedeVer(id, conConjunto)).toEqual(['activity:read'])
       expect(await puedeVer(id, a1)).toEqual([]) // de otro negocio
+      expect((await destinatariosDelResumen()).find(d => d.staffId === id)!.permisosSinLeer).toBe(false)
     })
 
-    it('si no se pueden leer los puestos, el correo sale igual y donde administra no ve nada de eso', async () => {
+    it('si no se pueden leer los puestos, el correo sale igual: manda su Conjunto, y donde iba su puesto no ve nada y queda marcado', async () => {
       const lectura = jest.spyOn(prisma.venueRolePermission, 'findMany').mockRejectedValue(new Error('falla de prueba'))
       try {
         expect(await correoDe(id)).toEqual([suya, deFabrica, sinCaja, conConjunto].sort())
         expect(await puedeVer(id, suya)).toEqual(DEL_CORREO)
+        expect(await puedeVer(id, conConjunto)).toEqual(['activity:read'])
         expect(await puedeVer(id, deFabrica)).toEqual([])
+        const marca = async (soloVenueId?: string) =>
+          (await destinatariosDelResumen(soloVenueId)).find(d => d.staffId === id)!.permisosSinLeer
+        expect([await marca(), await marca(suya), await marca(conConjunto), await marca(deFabrica)]).toEqual([true, false, false, true])
       } finally {
         lectura.mockRestore()
       }

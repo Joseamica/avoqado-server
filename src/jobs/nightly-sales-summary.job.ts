@@ -17,7 +17,7 @@
 import { CronJob } from 'cron'
 import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
-import { armarPanel } from '../services/negocios/panelDeNegocios.service'
+import { armarPanel, type PanelDeNegocios } from '../services/negocios/panelDeNegocios.service'
 import { avisoSinLectura, correoDeVariasSucursales } from '../services/negocios/correoDeVariasSucursales'
 import { bloqueParaRevisar, leerParaElCorreo, NADA_QUE_REVISAR } from '../services/negocios/porRevisar/correo'
 import type { SucursalDelPanel } from '../services/negocios/sucursalesDelDueno'
@@ -216,6 +216,8 @@ export class NightlySalesSummaryJob {
 
       // Lo de una sucursal se calcula una vez, aunque sea de dos personas. Lo que tronó no se guarda: se vuelve a leer.
       const leidos = new Map<string, DatosDelResumen>()
+      /** Igual con las de varias, por persona, si se leyeron todas: una relectura a medias no reemplaza a la completa. */
+      const paneles = new Map<string, PanelDeNegocios>()
       const datosDe = async (sucursal: SucursalDelPanel) => {
         const datos = leidos.get(sucursal.id) ?? (await datosDelResumen(sucursal, now))
         leidos.set(sucursal.id, datos)
@@ -239,7 +241,7 @@ export class NightlySalesSummaryJob {
 
       /** `null`: ayer no vendió ni reembolsó, y no hay nada que revisar. Truena si no se pudieron leer sus ventas. */
       const armar = async (persona: Destinatario): Promise<CorreoArmado | null> => {
-        const { email, sucursales } = persona
+        const { staffId, email, sucursales } = persona
         const ligas = ligasDe(persona)
         const idempotencyKey = llaveDe(persona)
         const paraRevisar = paraRevisarDe(persona)
@@ -253,7 +255,8 @@ export class NightlySalesSummaryJob {
             aMedias: paraRevisar.aMedias,
           }
         }
-        const panel = await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now, { sinCuentas: true }) // el correo no dice a qué cuenta entró
+        const panel = paneles.get(staffId) ?? (await armarPanel(sucursales, { period: NIGHTLY_REPORT_DAY }, now, { sinCuentas: true })) // el correo no dice a qué cuenta entró
+        if (panel.incomplete.length === 0) paneles.set(staffId, panel)
         const correo = correoDeVariasSucursales(panel, ligas, paraRevisar)
         return (
           correo && {
@@ -326,7 +329,9 @@ export class NightlySalesSummaryJob {
         // Si ahora no se pudieron leer sus ventas, sale lo que se leyó a medias. Va con ellas y dice qué falta: no es un error.
         const correo = releido === undefined ? falla.correo : releido
         if (correo === null) continue
-        const salio = await mandar(persona, correo?.enviar ?? (() => mandarAviso(persona)))
+        let salio = await mandar(persona, correo?.enviar ?? (() => mandarAviso(persona)))
+        // Quien llegó aquí por una lectura no ha tenido su segundo intento de envío.
+        if (salio === false && correo && hayQueReleer(falla)) salio = await mandar(persona, correo.enviar)
         if (correo && salio) anotar(persona)
         else if (salio !== null) errors++
       }

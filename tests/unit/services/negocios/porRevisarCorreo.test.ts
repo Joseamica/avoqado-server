@@ -3,9 +3,12 @@
  * en `tests/unit/jobs/nightly-sales-por-persona.test.ts`.
  */
 import { FRONTEND_URL } from '@/config/env'
+import emailService from '@/services/email.service'
+import { avisoSinLectura, correoDeVariasSucursales } from '@/services/negocios/correoDeVariasSucursales'
+import type { PanelDeNegocios } from '@/services/negocios/panelDeNegocios.service'
 import { leerPorRevisar, type LoLeido } from '@/services/negocios/porRevisar'
 import type { AvisoDeCaja } from '@/services/negocios/porRevisar/caja'
-import { bloqueParaRevisar, leerParaElCorreo } from '@/services/negocios/porRevisar/correo'
+import { bloqueParaRevisar, leerParaElCorreo, type BloqueParaRevisar } from '@/services/negocios/porRevisar/correo'
 import type { AvisoDeVentas } from '@/services/negocios/porRevisar/ventas'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import type { Destinatario } from '@/services/notifications/resumenDiario'
@@ -58,7 +61,7 @@ const leido = (avisos: LoLeido['avisos'] = [], sinLeer: Partial<LoLeido['sinLeer
 })
 const varios = (n: number) => Array.from({ length: n }, (_, i) => ventas('VOIDS', 'a', { amount: 5000 - i, staffId: `s${i}` }))
 const bloque = (l: LoLeido, sucursales: SucursalDelPanel[], esDuenoDeTodas = true, puede: Destinatario['puede'] = () => true) =>
-  bloqueParaRevisar(l, { sucursales, esDuenoDeTodas, puede })
+  bloqueParaRevisar(l, { sucursales, esDuenoDeTodas, puede, permisosSinLeer: false })
 
 beforeEach(() => leer.mockReset().mockResolvedValue(leido()))
 
@@ -138,9 +141,9 @@ describe('bloqueParaRevisar', () => {
   })
 
   it.each([
-    [{ sales: ['a'] }, 'No pudimos revisar las cancelaciones de ayer.'],
+    [{ sales: ['a'] }, 'No pudimos revisar las cancelaciones ni los reembolsos de ayer.'],
     [{ cash: ['a'] }, 'No pudimos revisar la caja de ayer.'],
-    [{ sales: ['a'], cash: ['a'], stock: ['a'] }, 'No pudimos revisar las cancelaciones ni la caja de ayer.'],
+    [{ sales: ['a'], cash: ['a'], stock: ['a'] }, 'No pudimos revisar las cancelaciones, los reembolsos ni la caja de ayer.'],
   ])('sin leer %j, lo dice y no cuenta como aviso', (sinLeer, frase) => {
     const b = bloque(leido([], sinLeer), [A])
     expect(b).toMatchObject({ hayAvisos: false, aMedias: true, text: `Para revisar\n${frase}` })
@@ -178,6 +181,31 @@ describe('bloqueParaRevisar', () => {
     expect(sinActividad.html).not.toContain('<a ')
   })
 
+  it('la caja lleva liga sólo si puede ver los turnos, que es lo que pide esa página', () => {
+    const sinTurnos = bloque(leido([caja('CASH_SHORT_AGAIN')]), [A], false, permiso => permiso !== 'shifts:read')
+    expect(sinTurnos.text).toBe('Para revisar\n- La caja salió corta 3 veces en 14 días: $180 ayer.')
+  })
+
+  it.each([
+    ['una cancelada', { cancelled: 1 }, '/settings/activity-log?dia=2026-12-30&persona=s1'],
+    ['un producto anulado', { voided: 1 }, '/settings/activity-log?dia=2026-12-30&persona=s1'],
+    ['sólo descuentos y cortesías, que no salen en Actividad', {}, '/reports/discounts'],
+  ])('a dónde lleva con %s', (_n, tipos, ruta) => {
+    const kinds = { cancelled: 0, voided: 0, comped: 2, discounted: 3, ...tipos }
+    expect(bloque(leido([ventas('VOIDS', 'a', { kinds })]), [A]).text.split('\n  ')[1]).toBe(`${FRONTEND_URL}/venues/a${ruta}`)
+  })
+
+  it('si no se leyeron sus permisos en alguna, dice que no se pudo revisar; lo suyo sale, y no pide otra lectura', () => {
+    const l = leido([caja('CASH_SHORT_AGAIN', 'a'), caja('CASH_SHORT_AGAIN', 'b')])
+    const persona = { esDuenoDeTodas: false, permisosSinLeer: true, puede: (_p: string, id: string) => id === 'a' }
+    const frase = 'No pudimos revisar las cancelaciones, los reembolsos ni la caja de ayer.'
+    expect(bloqueParaRevisar(l, { ...persona, sucursales: [A, B] })).toMatchObject({
+      aMedias: false,
+      text: `Para revisar\n- Sucursal a: La caja salió corta 3 veces en 14 días: $180 ayer.\n  ${FRONTEND_URL}/venues/a/shifts?sesion=corte-a\n${frase}`,
+    })
+    expect(bloqueParaRevisar(l, { ...persona, sucursales: [B] })).toMatchObject({ hayAvisos: false, text: `Para revisar\n${frase}` })
+  })
+
   it('lo que viene de la base va escapado en el HTML y en las ligas, y tal cual en el texto', () => {
     const rara = sucursal('a', { name: '<b>Norte</b> & "Sur"', slug: 'norte"&x' })
     const l = leido([
@@ -198,5 +226,37 @@ describe('bloqueParaRevisar', () => {
 
   it('no acusa a nadie: sin rojo', () => {
     expect(bloque(leido(varios(4), { cash: ['a'] }), [A, B]).html).not.toMatch(/#ef4444|#dc2626|red/i)
+  })
+})
+
+describe('en las tres plantillas', () => {
+  const ligas = { panel: 'https://panel.test', baja: 'https://baja.test', preferencias: 'https://avisos.test' }
+  const cifras = { netSales: 100, grossSales: 100, discounts: 0, refunds: 0, unpaid: 0, transactions: 1, salesCount: 1, averageSale: 100 }
+  const panel = {
+    period: { from: '2026-12-30' },
+    totals: [{ currency: 'MXN', current: cifras, compare: cifras }],
+    venues: [{ venueId: 'a', name: 'Centro', currency: 'MXN', state: 'open', current: cifras, compare: cifras }],
+  } as unknown as PanelDeNegocios
+  const deUna = async (paraRevisar?: BloqueParaRevisar) => {
+    const envio = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
+    const datos = { venueName: 'Centro', venueTimezone: 'America/Mexico_City', reportDate: T, metrics: cifras, categoryBreakdown: [] }
+    await emailService.sendSalesSummaryEmail('a@correo-de-prueba.mx', { ...datos, orderSources: [] } as never, 0, { paraRevisar })
+    const [{ html, text }] = envio.mock.calls[0]
+    envio.mockRestore()
+    return { html: html!, text: text! }
+  }
+
+  it.each([
+    ['una sucursal', deUna],
+    ['varias', async (b?: BloqueParaRevisar) => correoDeVariasSucursales(panel, ligas, b)!],
+    ['sin sus ventas', async (b?: BloqueParaRevisar) => avisoSinLectura([A], '2026-12-30', ligas, b)],
+  ])('sin avisos el correo es el de siempre, y con avisos sólo se le agrega el bloque: %s', async (_n, plantilla) => {
+    const deSiempre = await plantilla()
+    expect(deSiempre.html + deSiempre.text).not.toContain('Para revisar')
+    expect(await plantilla(bloque(leido(), [A]))).toEqual(deSiempre)
+    const b = bloque(leido([caja('CASH_SHORT_AGAIN')]), [A])
+    const conAviso = await plantilla(b)
+    expect(conAviso.html.replace(b.html, '')).toBe(deSiempre.html)
+    expect(conAviso.text.replace(b.text, '').replace(/\n{3,}/, '\n\n')).toBe(deSiempre.text)
   })
 })

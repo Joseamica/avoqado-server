@@ -9,7 +9,7 @@ import type { Destinatario } from '@/services/notifications/resumenDiario'
 
 export interface BloqueParaRevisar {
   hayAvisos: boolean
-  /** Algo de esta persona no se pudo leer. */
+  /** Algo de esta persona no se pudo leer, y vale la pena releerlo. */
   aMedias: boolean
   html: string
   text: string
@@ -38,11 +38,15 @@ export async function leerParaElCorreo(sucursales: SucursalDelPanel[], T: Date, 
   return todo
 }
 
-/** Dónde se revisa. Sin permiso de ver Actividad no hay liga: el panel le cerraría la puerta. */
-function ligaDe(aviso: AvisoPorRevisar, slug: string): string | null {
+/** Dónde se revisa. Sin el permiso de esa página no hay liga: el panel le cerraría la puerta. */
+function ligaDe(aviso: AvisoPorRevisar, slug: string, puede: Destinatario['puede']): string | null {
   const panel = `${FRONTEND_URL}/venues/${encodeURIComponent(slug)}`
-  if ('sessionId' in aviso) return `${panel}/shifts?sesion=${encodeURIComponent(aviso.sessionId)}`
+  if ('sessionId' in aviso) {
+    return puede('shifts:read', aviso.venueId) ? `${panel}/shifts?sesion=${encodeURIComponent(aviso.sessionId)}` : null
+  }
   if (!('activity' in aviso) || !aviso.activity) return null
+  // Un descuento de mostrador o una cortesía dada como descuento no dejan renglón en Actividad.
+  if (aviso.kinds && aviso.kinds.cancelled + aviso.kinds.voided === 0) return `${panel}/reports/discounts`
   const persona = aviso.staffId ? `&persona=${encodeURIComponent(aviso.staffId)}` : ''
   return `${panel}/settings/activity-log?dia=${encodeURIComponent(aviso.day)}${persona}`
 }
@@ -50,7 +54,7 @@ function ligaDe(aviso: AvisoPorRevisar, slug: string): string | null {
 /** El mismo bloque en los tres correos; vacío si no hay nada que decir. */
 export function bloqueParaRevisar(
   leido: LoLeido,
-  { sucursales, esDuenoDeTodas, puede }: Pick<Destinatario, 'sucursales' | 'esDuenoDeTodas' | 'puede'>,
+  { sucursales, esDuenoDeTodas, puede, permisosSinLeer }: Omit<Destinatario, 'staffId' | 'email'>,
 ): BloqueParaRevisar {
   const { items, total, unread } = juntarPorRevisar(leido, sucursales, puede)
   const deVarias = sucursales.length > 1
@@ -59,12 +63,15 @@ export function bloqueParaRevisar(
   const tope = conPanel ? 3 : 10
   const renglones = items.slice(0, tope).map(aviso => {
     const { name, slug, currency } = sucursales.find(s => s.id === aviso.venueId)!
-    return { texto: frasePorRevisar(aviso, currency, deVarias ? name : undefined), liga: ligaDe(aviso, slug) }
+    return { texto: frasePorRevisar(aviso, currency, deVarias ? name : undefined), liga: ligaDe(aviso, slug, puede) }
   })
-  const sinLeer = [...(unread.includes('sales') ? ['las cancelaciones'] : []), ...(unread.includes('cash') ? ['la caja'] : [])]
+  const sinLeer = [
+    ...(permisosSinLeer || unread.includes('sales') ? ['las cancelaciones', 'los reembolsos'] : []),
+    ...(permisosSinLeer || unread.includes('cash') ? ['la caja'] : []),
+  ]
   const notas = [
     ...(total > tope ? [`Y ${total - tope} más${conPanel ? ' en tu panel' : ''}.`] : []),
-    ...(sinLeer.length > 0 ? [`No pudimos revisar ${sinLeer.join(' ni ')} de ayer.`] : []),
+    ...(sinLeer.length > 0 ? [`No pudimos revisar ${sinLeer.join(', ').replace(/, ([^,]+)$/, ' ni $1')} de ayer.`] : []),
   ]
   if (renglones.length + notas.length === 0) return NADA_QUE_REVISAR
 
@@ -72,7 +79,7 @@ export function bloqueParaRevisar(
     ` <a href="${escapeHtml(liga)}" style="color: #1a73e8; text-decoration: none; white-space: nowrap;">Ver detalle</a>`
   return {
     hayAvisos: total > 0,
-    aMedias: sinLeer.length > 0,
+    aMedias: unread.includes('sales') || unread.includes('cash'),
     html: `
     <div style="border: 1px solid #f59e0b; border-radius: 8px; background-color: #fffbeb; padding: 16px; margin: 0 0 24px 0; font-size: 14px; color: #000; overflow-wrap: anywhere;">
       <strong>Para revisar</strong>${[

@@ -88,6 +88,7 @@ const persona = (
   sucursales,
   esDuenoDeTodas,
   puede,
+  permisosSinLeer: false,
 })
 
 /** Dueño de un negocio demo: su dirección es nuestra y no tiene buzón. */
@@ -536,6 +537,35 @@ describe('lo que hay que revisar', () => {
       expect(pausas).toBe(DIEZ_SEGUNDOS + 1)
     })
 
+    it('la caja truena y además falla el primer envío: se repite el mismo correo y le llega, una vez', async () => {
+      leerCaja.mockRejectedValue(new Error('conexión perdida'))
+      envio.mockResolvedValueOnce(false)
+      ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([ANA])
+      await correrElCron()
+      // El segundo sí salió, y no hay un tercero. Con la misma llave, aunque el primero hubiera salido.
+      expect(llaves()).toEqual(['resumen-ventas-ana-2026-12-30', 'resumen-ventas-ana-2026-12-30'])
+      expect(correos()[1]).toEqual(correos()[0])
+      expect(correos()[0].text).toContain('Ventas netas: $100.00')
+    })
+
+    describe('varias sucursales ya leídas completas: no se releen, aunque ahora la base falle', () => {
+      beforeEach(() => leerCaja.mockRejectedValueOnce(new Error('conexión perdida')).mockResolvedValue([cajaCorta(1)]))
+
+      it('con ventas: una relectura a medias no reemplaza a la completa', async () => {
+        leerPanel.mockResolvedValueOnce(panelDe(VARIAS, 100)).mockResolvedValue(panelDe(VARIAS, 100, ['sucursal-2']))
+        expect(await correr([persona('luz', VARIAS)])).toMatchObject({ emailsSent: 1, errors: 0 })
+        expect(correos()[0].text).toContain(CAJA)
+        expect(correos()[0].text).toContain('- Sucursal 2: $100.00')
+      })
+
+      it('sin ventas ayer: el aviso que apareció al releer la caja sí sale', async () => {
+        leerPanel.mockResolvedValueOnce(panelDe(VARIAS, 0)).mockRejectedValue(new Error('falla de prueba'))
+        expect(await correr([persona('luz', VARIAS)])).toMatchObject({ emailsSent: 1, errors: 0 })
+        expect(correos()[0].text).toContain(CAJA)
+        expect(correos()[0].text).not.toContain('No pudimos')
+      })
+    })
+
     it('truena las dos: lo dice, y las ventas salen igual, sin contar como error', async () => {
       leerCaja.mockRejectedValue(new Error('conexión perdida'))
       expect(await correr([ANA])).toEqual({ venuesProcessed: 1, emailsSent: 1, errors: 0 })
@@ -604,24 +634,6 @@ describe('lo que hay que revisar', () => {
     await correr([ANA])
     expect(correos()[0].html).toContain('con la sesión de &lt;b&gt;Ana&lt;/b&gt; &amp; Co.')
     expect(correos()[0].html).not.toContain('<b>Ana')
-  })
-
-  it.each([
-    ['una sucursal', [sucursal(1)]],
-    ['varias', VARIAS],
-  ])('sin nada que revisar, el correo es el de siempre, letra por letra: %s', async (_n, suyas) => {
-    const deSiempre = ({ html, text }: { html?: string; text?: string }) => [html, text].map(c => c!.replace(/token=[^"\s]+/g, ''))
-    await correr([persona('ana', suyas)])
-    const [sinNada] = correos()
-    expect(`${sinNada.html}${sinNada.text}`).not.toMatch(/Para revisar|undefined/)
-    leerCaja.mockResolvedValue([cajaCorta(1)])
-    await correr([persona('ana', suyas)])
-    const { html, text } = correos()[1]
-    const sinBloque = {
-      html: html!.replace(/\n {4}<div [^>]*>\n {6}<strong>Para revisar<\/strong>.*\n.*\n {4}<\/div>/, ''),
-      text: text!.replace(/Para revisar\n- .*\n {2}.*\n\n/, ''),
-    }
-    expect(deSiempre(sinBloque)).toEqual(deSiempre(sinNada))
   })
 })
 

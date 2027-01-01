@@ -25,6 +25,8 @@ export interface Destinatario {
   esDuenoDeTodas: boolean
   /** En las suyas, todo; en las que administra, lo que dé su ficha. */
   puede: (permiso: string, venueId: string) => boolean
+  /** En alguna de este correo no se supo qué puede: ahí `puede` dice que no. */
+  permisosSinLeer: boolean
 }
 
 const RESUMEN = NotificationType.DAILY_SALES_SUMMARY
@@ -145,14 +147,16 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
       prisma.$queryRaw<{ id: string }[]>`SELECT v."id" FROM "Venue" v WHERE v."id" = ANY(${ids}::text[]) AND ${VENUE_HAS_MONEY_SQL}`,
     ]),
   )
-  // Aparte: sólo decide qué ve en «Para revisar» quien no es dueño. Si falla, no ve nada de eso, pero el correo sale.
+  // Aparte: sólo decide qué ve en «Para revisar» quien no es dueño. Si falla, su correo sale y dice que no se pudo revisar.
   const puestos = await conReintento(() =>
     prisma.venueRolePermission.findMany({
       where: { venueId: { in: idsDeFicha }, role: FICHAS.where.role },
       select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
     }),
   ).catch(error => {
-    logger.error('📧 [RESUMEN] No se pudieron leer los permisos de los puestos: quien administra no verá qué revisar', { error })
+    logger.error('📧 [RESUMEN] No se pudieron leer los permisos de los puestos: a quien administra se le dice que no se pudo revisar', {
+      error,
+    })
     return null
   })
   const yaVendieron = new Set(conDinero.map(v => v.id))
@@ -172,12 +176,24 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
       const nacePrendido = suyas.has(s.id) && !marcaBlanca.has(s.organizationId)
       return leToca(s) && correoPrendido(preferenciaDelResumen(filasDe.get(staffId) ?? [], s.id, nacePrendido))
     })
+    if (sucursales.length === 0) return []
+    // Con Conjunto de Permisos no hace falta su puesto. Sin los dos no se adivina con la lista de fábrica: el dueño pudo quitarle algo.
+    const conocidas = new Map(venues.filter(f => puestoDe || f.permissionSet).map(f => [f.venueId, f]))
     const puede: Destinatario['puede'] = (permiso, id) => {
-      const ficha = venues.find(f => f.venueId === id)
-      if (suyas.has(id) || !ficha || !puestoDe) return suyas.has(id)
-      return evaluatePermissionList(resolveStaffVenuePermissions(ficha, puestoDe.get(`${id}:${ficha.role}`)), permiso)
+      const ficha = conocidas.get(id)
+      if (suyas.has(id) || !ficha) return suyas.has(id)
+      return evaluatePermissionList(resolveStaffVenuePermissions(ficha, puestoDe?.get(`${id}:${ficha.role}`)), permiso)
     }
-    return sucursales.length > 0 ? [{ staffId, email, sucursales, esDuenoDeTodas: sucursales.every(s => suyas.has(s.id)), puede }] : []
+    return [
+      {
+        staffId,
+        email,
+        sucursales,
+        esDuenoDeTodas: sucursales.every(s => suyas.has(s.id)),
+        puede,
+        permisosSinLeer: sucursales.some(s => !suyas.has(s.id) && !conocidas.has(s.id)),
+      },
+    ]
   })
 }
 
