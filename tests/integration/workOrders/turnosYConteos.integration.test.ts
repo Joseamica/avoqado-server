@@ -1,6 +1,8 @@
 import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
 import { promisify } from 'util'
+import { createManualPayment } from '@/services/dashboard/manualPayment.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
 import { SharedQueryService } from '@/services/dashboard/shared-query.service'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
@@ -84,6 +86,7 @@ describe('Encargos: en qué turno es venta', () => {
       cuentas: orders.map((o: any) => ({ id: o.id, total: o.total, atendio: o.staffId })),
       cobros: stats.totalPayments,
       ventasDe: stats.totalOrders,
+      promedio: stats.avgOrderValue,
       piezas: topProducts.length,
       personas: Object.fromEntries(staffBreakdown.map((p: any) => [p.staffId, { dinero: p.sales, ventas: p.ordersCount }])),
     }
@@ -112,6 +115,7 @@ describe('Encargos: en qué turno es venta', () => {
         cuentas: [],
         cobros: 1,
         ventasDe: 0,
+        promedio: 0,
         piezas: 0,
         personas: { [ana]: { dinero: 60, ventas: 0 } },
       })
@@ -129,6 +133,7 @@ describe('Encargos: en qué turno es venta', () => {
         cuentas: [{ id: orderId, total: 120, atendio: vendedora }],
         cobros: 1,
         ventasDe: 1,
+        promedio: 120, // lo que vendió, aunque en este turno sólo entraron $60
         piezas: 1,
         personas: { [beto]: { dinero: 60, ventas: 1 } },
       }
@@ -241,6 +246,31 @@ describe('Encargos: en qué turno es venta', () => {
     expect(await enLaTerminal()).toEqual({ [ana]: { dinero: 60, ventas: 0 } })
     await manual({ venueId: v, staffId: beto, orderId })
     expect(await enLaTerminal()).toEqual({ [ana]: { dinero: 60, ventas: 0 }, [beto]: { dinero: 60, ventas: 1 } })
+  })
+
+  it('el ticket promedio es de lo que vendió el turno: ni los abonos ni sus devoluciones, y la propina tampoco', async () => {
+    const A = await abrir()
+    const promedio = async () => (await detalle(A)).promedio
+    const pagar = async (orderId: string, pesos: string, tipAmount = '0') => {
+      const source = 'OTHER' as const
+      const monto = { orderId, amount: pesos, tipAmount, taxAmount: '0', discountAmount: '0' }
+      return (await createManualPayment(v, ana, { ...monto, method: 'BANK_TRANSFER', source })).id
+    }
+    const devolver = (paymentId: string, pesos: number) =>
+      issueRefund({ venueId: v, paymentId, amount: pesos * 100, reason: 'CUSTOMER_REQUEST', staffId: ana })
+    const collar = await pagar((await normal(100)).id, '100')
+    const { id: orderId } = await encargo({ total: 120 })
+    const abono = await pagar(orderId, '60')
+    expect(await promedio()).toBe(100)
+    await devolver(abono, 60)
+    expect(await promedio()).toBe(100)
+    const saldo = await pagar(orderId, '120', '15')
+    expect(await promedio()).toBe(110)
+    // Ya es venta: lo que se le devuelve baja el promedio, igual que en la de al lado.
+    await devolver(saldo, 135)
+    expect(await promedio()).toBe(50)
+    await devolver(collar, 30)
+    expect(await promedio()).toBe(35)
   })
 
   it('una cuenta sin renglones: el abono tampoco cuenta como venta', async () => {

@@ -12,6 +12,7 @@ import { calculateCashReconciliation, calculateCashReconciliationFromExpected } 
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
+import { totalSinPropinaDeLaCabecera } from '../shared/cuentaConAbono'
 import { cobroQueLaLiquido } from '../shared/cuentaDeEncargo'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
@@ -410,6 +411,10 @@ const ORDEN_DEL_DETALLE = {
   orderNumber: true,
   total: true,
   subtotal: true,
+  discountAmount: true,
+  taxAmount: true,
+  serviceChargeAmount: true,
+  contratoDePrecio: true,
   status: true,
   table: { select: { id: true, number: true } },
   createdAt: true,
@@ -507,7 +512,8 @@ function leerElTurnoDelDetalle(db: Prisma.TransactionClient, venueId: string, sh
           orderId: true,
           createdAt: true,
           // R3 (Codex #5 del cierre): la marca de cuenta de tarjetas; su cobro no es venta del turno ni del empleado.
-          order: { select: ORDEN_DE_TARJETAS_SELECT },
+          // Y si es de un encargo, desde cuándo es venta (`createdAt` de una pagada).
+          order: { select: { ...ORDEN_DE_TARJETAS_SELECT, workOrderId: true, paymentStatus: true, createdAt: true } },
           type: true,
         },
         orderBy: {
@@ -801,6 +807,19 @@ export async function getShiftById(
     calculatedTotalSales > 0 ? calculatedTotalSales : shift.status === 'CLOSED' ? Number(shift.totalSales) : Number(respaldo ?? 0)
   const finalTotalTips = calculatedTotalTips > 0 ? calculatedTotalTips : Number(shift.totalTips)
 
+  // Lo vendido, para el ticket promedio: lo cobrado, pero cada encargo entra con su total en el turno en que es venta y no con sus abonos. Lo
+  // que se le devuelve ya vendido sí resta, como en cualquier venta.
+  const cobradoDeEncargos = shift.payments
+    .filter(({ order, type, createdAt }) => {
+      const reembolso = type === 'REFUND' && order?.paymentStatus === 'PAID' && createdAt > order.createdAt
+      return order?.workOrderId && !reembolso
+    })
+    .reduce((suma, p) => suma + Number(p.amount), 0)
+  const vendidoDeEncargos = ordenesDeVenta
+    .filter(order => order.workOrderId)
+    .reduce((suma, order) => suma + totalSinPropinaDeLaCabecera(order).toNumber(), 0)
+  const vendido = finalTotalSales - cobradoDeEncargos + vendidoDeEncargos
+
   // Aditivos, como `cashDrawer`: si truenan, el detalle no se vuelve un 500. `TOO_MANY` sólo se muestra: la corrección la
   // rechaza con su propio CASH_COUNT_TOO_MANY, contando igual que aquí.
   let countCorrection: {
@@ -871,7 +890,7 @@ export async function getShiftById(
       totalPayments: shift.payments.length,
       totalOrders: ordenesDeVenta.length,
       totalProducts: topProducts.reduce((sum, p) => sum + p.quantity, 0),
-      avgOrderValue: ordenesDeVenta.length > 0 ? Number((finalTotalSales / ordenesDeVenta.length).toFixed(2)) : 0,
+      avgOrderValue: ordenesDeVenta.length > 0 ? Number((vendido / ordenesDeVenta.length).toFixed(2)) : 0,
       avgTipPercentage: finalTotalSales > 0 ? Number(((finalTotalTips / finalTotalSales) * 100).toFixed(1)) : 0,
     },
   }
