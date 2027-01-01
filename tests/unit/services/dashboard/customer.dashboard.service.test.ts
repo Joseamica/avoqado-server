@@ -92,6 +92,19 @@ describe('Customer Dashboard Service', () => {
   })
 
   describe('getCustomers', () => {
+    it('🔴 trae el consentimiento y la fecha: el panel edita desde la lista y sin ellos los enseña vacíos (hz:2d85d6fc:D15)', async () => {
+      const fila = createMockCustomer({ id: 'c1', birthDate: new Date('1990-05-10'), marketingConsent: true })
+      prismaMock.$transaction.mockResolvedValue([[fila, createMockCustomer({ id: 'c2', birthDate: null })], 2] as any)
+      prismaMock.$queryRaw.mockResolvedValueOnce([] as any)
+      const { data } = await getCustomers('venue-123')
+      expect(prismaMock.customer.findMany.mock.calls[0][0]?.select).toMatchObject({ birthDate: true, marketingConsent: true })
+      // Sólo el día: con hora, un panel sin actualizar deja apagado «Guardar Cambios».
+      expect(data.map(c => [c.birthDate, c.marketingConsent])).toEqual([
+        ['1990-05-10', true],
+        [null, expect.anything()],
+      ])
+    })
+
     it('should return paginated customers with correct metadata', async () => {
       const mockCustomers = [
         createMockCustomer({ id: 'customer-1', email: 'customer1@test.com' }),
@@ -929,6 +942,61 @@ describe('Customer Dashboard Service', () => {
 
       const updateCallData = prismaMock.customer.update.mock.calls[0][0].data
       expect(updateCallData).not.toHaveProperty('marketingConsent')
+    })
+  })
+
+  describe('updateCustomer — la bitácora dice sólo lo que cambió (hz:2d85d6fc:D16)', () => {
+    const ficha = {
+      firstName: 'Rosa',
+      lastName: 'Lirio',
+      phone: '+525544102263',
+      email: null,
+      birthDate: new Date('1990-05-10'),
+      tags: ['vip'],
+    }
+    const guardar = async (data: Record<string, unknown>, queda: Record<string, unknown>, bajoCandado = {}) => {
+      prismaMock.customer.findFirst.mockResolvedValueOnce(createMockCustomer(ficha) as any).mockResolvedValue(null)
+      prismaMock.$queryRaw.mockResolvedValue([{ active: true, phone: ficha.phone, email: null, ...bajoCandado }])
+      prismaMock.customer.update.mockResolvedValue(createMockCustomer({ ...ficha, ...queda }) as any)
+      await updateCustomer('venue-123', 'customer-123', data as any, 'staff-7')
+      return logActionMock.mock.calls.map(([x]) => x).filter(x => x.action === 'CUSTOMER_UPDATED')
+    }
+    // Lo que manda el panel: la ficha entera, aunque sólo se haya tocado el apellido.
+    const todo = { firstName: 'Rosa', lastName: 'Lirio', phone: '5544102263', birthDate: new Date('1990-05-10'), tags: ['vip'], email: '' }
+
+    it('🔴 corregir el apellido anota el apellido, no la ficha entera', async () => {
+      const [fila] = await guardar({ ...todo, lastName: 'Pérez' }, { lastName: 'Pérez' })
+      expect(fila.data.fields).toEqual(['lastName'])
+    })
+
+    it('guardar sin cambiar nada no deja renglón', async () => {
+      expect(await guardar(todo, {})).toEqual([])
+    })
+
+    it('🔴 el teléfono se compara con el de ese instante: la llegada en el kiosco pregunta aquí si alguien lo cambió', async () => {
+      // Otra persona lo cambió después de leer la ficha: éste guarda el de antes y eso también es un cambio de teléfono.
+      const [fila] = await guardar(todo, {}, { phone: '+525500000000' })
+      expect(fila.data.fields).toEqual(['phone'])
+    })
+
+    it('🔴 lo demás también se compara con lo de ese instante: regresar el apellido que otra persona acababa de cambiar sí se anota', async () => {
+      const [fila] = await guardar(todo, {}, { lastName: 'Pérez' })
+      expect(fila.data.fields).toEqual(['lastName'])
+      const releida = (prismaMock.$queryRaw.mock.calls[0][0] as unknown as readonly string[]).join('')
+      for (const campo of ['firstName', 'lastName', 'birthDate', 'gender', 'customerGroupId', 'notes', 'tags'])
+        expect(releida).toContain(`"${campo}"`)
+    })
+
+    it('🔴 quitar la fecha de nacimiento la borra y se anota', async () => {
+      const [fila] = await guardar({ ...todo, birthDate: null }, { birthDate: null })
+      expect((prismaMock.customer.update.mock.calls[0][0] as any).data.birthDate).toBeNull()
+      expect(fila.data.fields).toEqual(['birthDate'])
+    })
+
+    it('fecha de nacimiento y etiquetas: cambian si son otras', async () => {
+      const nuevo = { birthDate: new Date('1991-05-10'), tags: ['vip', 'nueva'] }
+      const [fila] = await guardar({ ...todo, ...nuevo }, nuevo)
+      expect(fila.data.fields).toEqual(['birthDate', 'tags'])
     })
   })
 

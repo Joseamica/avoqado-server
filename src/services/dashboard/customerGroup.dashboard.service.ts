@@ -160,6 +160,7 @@ export async function createCustomerGroup(
     description?: string
     color?: string
     autoAssignRules?: any
+    active?: boolean
   },
 ) {
   // Check for duplicate name in venue
@@ -181,6 +182,7 @@ export async function createCustomerGroup(
       description: data.description,
       color: data.color || '#6B7280', // Default gray
       autoAssignRules: data.autoAssignRules,
+      active: data.active,
     },
     include: {
       _count: {

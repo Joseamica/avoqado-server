@@ -23,6 +23,7 @@ export const CreateCustomerGroupSchema = z.object({
       .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe ser un código hexadecimal válido, por ejemplo #FF5733')
       .optional(),
     autoAssignRules: z.record(z.any()).optional(), // JSON object for automatic group criteria
+    active: z.boolean().optional(),
   }),
 })
 

@@ -13,6 +13,7 @@ import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { runWithContext } from '../../../../src/observability/executionContext'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import { CreateCustomerGroupSchema } from '../../../../src/schemas/dashboard/customerGroup.schema'
 
 // Helper to create mock customer group
 const createMockCustomerGroup = (overrides: Record<string, any> = {}) => ({
@@ -210,6 +211,16 @@ describe('CustomerGroup Dashboard Service', () => {
   })
 
   describe('createCustomerGroup', () => {
+    it('🔴 un grupo creado con «Activo» apagado nace apagado (hz:2d85d6fc:D15)', async () => {
+      prismaMock.customerGroup.findFirst.mockResolvedValue(null)
+      prismaMock.customerGroup.create.mockResolvedValue({ ...createMockCustomerGroup({ active: false }), _count: { customers: 0 } } as any)
+      const { body } = CreateCustomerGroupSchema.parse({ body: { name: 'Vecinos', active: false } })
+
+      await createCustomerGroup('venue-123', body)
+
+      expect(prismaMock.customerGroup.create.mock.calls.at(-1)![0].data).toMatchObject({ name: 'Vecinos', active: false })
+    })
+
     it('should create customer group with default color', async () => {
       const mockGroup = {
         ...createMockCustomerGroup({ name: 'New Group', color: '#6B7280' }),
