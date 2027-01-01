@@ -283,21 +283,27 @@ describe('Encargos: entregar y perdonar', () => {
       expect(await delHistorial(id, 'WORK_ORDER_DELIVERED')).toEqual([{ folio: 'E-0001', quoteNumber: 1 }])
     })
 
-    it('le cobran una parte en ese momento: no se fía más de lo que debe', async () => {
+    it.each([
+      [
+        'fía',
+        (id: string, vista: number) =>
+          entregar(v, id, { expectedVersion: vista, expectedRemaining: D(700), dueOn: EL_1_DE_MARZO }, quien()),
+      ],
+      ['perdona', (id: string, vista: number) => perdonar(v, id, { expectedVersion: vista, amount: D(700), reason: 'x' }, quien())],
+    ])('le cobran una parte en ese momento: no se %s más de lo que debe', async (_que, hacer) => {
       const { id, orderId } = await abonado(1)
       const expectedVersion = await version(id)
-      const pedido = { expectedVersion, expectedRemaining: D(700), dueOn: EL_1_DE_MARZO }
       // Por «Pago manual», que cobra en su primera transacción: `abonar` abre antes la cuenta en otra.
       const pesos = { orderId, amount: '200', tipAmount: '0', taxAmount: '0', discountAmount: '0' }
       const cobrar = () => createManualPayment(v, staffId, { ...pesos, method: 'BANK_TRANSFER', source: 'OTHER' })
-      const [cobrada, entregada] = await cruzar(
+      const [cobrada, tarde] = await cruzar(
         prisma,
         () => cobrar().then(() => 'cobrada'),
-        () => entregar(v, id, pedido, quien()).catch(e => e.code),
+        () => hacer(id, expectedVersion).catch(e => e.code),
         /WITH RECURSIVE/,
       )
-      expect([cobrada, entregada]).toEqual(['cobrada', 'WORK_ORDER_CHANGED'])
-      expect(await fila(id)).toMatchObject({ status: 'ACCEPTED', orders: [{ payLater: false }] })
+      expect([cobrada, tarde]).toEqual(['cobrada', 'WORK_ORDER_CHANGED'])
+      expect(await fila(id)).toMatchObject({ status: 'ACCEPTED', orders: [{ payLater: false, paymentStatus: 'PARTIAL' }] })
     })
 
     it('un Adicional que nace ya entregado se debe desde que nació, con su día', async () => {
