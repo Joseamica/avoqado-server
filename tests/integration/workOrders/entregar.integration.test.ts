@@ -22,7 +22,7 @@ import { fichaDe } from '@/services/workOrders/vista'
 import { diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
 import { cruzar } from '../../__helpers__/candadosDePostgres'
-import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, pieza, reloj } from '../../__helpers__/encargos'
 import { fotoQuieta, loQueCambio } from '../../__helpers__/loQueCambio'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -108,6 +108,19 @@ describe('Encargos: entregar y perdonar', () => {
   /** Los renglones del reporte del panel, con su rango. */
   const enElPanel = async () =>
     Object.entries((await getPayLaterAgingReport(v)).orders).flatMap(([rango, filas]) => filas.map(f => ({ rango, ...f })))
+  /** Una venta fiada sin encargo. */
+  const porCobrar = (customerId: string, saldo: number, createdAt = new Date()) =>
+    prisma.order.create({
+      data: {
+        ...{ subtotal: saldo, taxAmount: 0, total: saldo, remainingBalance: saldo },
+        venueId: v,
+        orderNumber: `N-${randomUUID()}`,
+        payLater: true,
+        status: 'CONFIRMED',
+        createdAt,
+        orderCustomers: { create: { customerId, isPrimary: true } },
+      },
+    })
   const esperandoEnLaTerminal = (orderId: string) =>
     prisma.order.update({ where: { id: orderId }, data: { terminalRequestedAt: new Date() } })
   /** Un cambio de precio sin aprobar. */
@@ -198,6 +211,22 @@ describe('Encargos: entregar y perdonar', () => {
       await sinEscribir(() => entrega(id, 700, '2026-01-15'), { ...mal, message: 'Ese día ya pasó. Escoge hoy o uno después.' })
     })
 
+    it.each([
+      ['America/Tijuana', '2026-12-30T07:30:00.000Z', '2026-12-29', '2026-12-28'], // 23:30 allá; en México ya es día 30
+      ['America/Cancun', '2026-12-30T05:30:00.000Z', '2026-12-30', '2026-12-29'], // 00:30 allá; en México sigue siendo día 29
+    ])('«hoy» es el de su sucursal, también cerca de la medianoche: %s', async (zona, ahora, hoy, ayer) => {
+      await prisma.venue.update({ where: { id: v }, data: { timezone: zona } })
+      const id = await encargo()
+      reloj(ahora)
+      try {
+        await sinEscribir(() => entrega(id, 1000, ayer), { statusCode: 400, message: 'Ese día ya pasó. Escoge hoy o uno después.' })
+        await entrega(id, 1000, hoy)
+      } finally {
+        jest.useRealTimers()
+      }
+      expect(await fila(id)).toMatchObject({ status: 'DELIVERED', creditDueOn: new Date(`${hoy}T00:00:00.000Z`) })
+    })
+
     it('sale en «Cuentas por cobrar» del panel y de la terminal, con los días contados desde la entrega', async () => {
       const { id, orderId } = await abonado(70)
       expect([await enElPanel(), (await cuentasPorCobrar(v, {})).cuentas]).toEqual([[], []])
@@ -220,6 +249,13 @@ describe('Encargos: entregar y perdonar', () => {
       expect((await getPayLaterAgingReport(v)).summary).toMatchObject({ aging_31_60_count: 1, aging_31_60_total: 700, total_count: 1 })
       const { cuentas } = await cuentasPorCobrar(v, {})
       expect(cuentas).toMatchObject([{ id: orderId, orderNumber: 'E-0001', saldoCents: 70000, createdAt: deliveredAt }])
+    })
+
+    it('en el panel, primero la que se debe desde hace más, por la fecha que enseña', async () => {
+      const { id, orderId } = await abonado(70)
+      await entrega(id, 700, EL_1_DE_MARZO)
+      const normales = [await porCobrar(await cliente(v), 100, haceDias(5)), await porCobrar(await cliente(v), 100, haceDias(20))]
+      expect((await enElPanel()).map(o => o.id)).toEqual([normales[1].id, normales[0].id, orderId])
     })
 
     it('una cuenta normal por cobrar sale como siempre, sin nada de encargos', async () => {
@@ -364,6 +400,37 @@ describe('Encargos: entregar y perdonar', () => {
       const { orders } = await fila(id)
       expect(await deshacer(id)).toMatchObject({ status: 'ACCEPTED', money: { received: 1000, remaining: 0 } })
       expect((await fila(id)).orders).toEqual(orders)
+    })
+
+    it('con la principal pagada y un Adicional que se debe: el Adicional deja de salir por cobrar y la venta no cambia', async () => {
+      const id = await encargo()
+      const cobro = await abono(id, 1000, 1000)
+      await entrega(id, 0)
+      await regresarDinero(v, id, cobro, { moneyKey: randomUUID(), seenRefundable: D(1000), amount: D(400), how: 'SAME' as const }, quien())
+      const { id: devolucion } = await prisma.payment.findFirstOrThrow({ where: { order: { workOrderId: id }, type: 'REFUND' } })
+      await todaviaLoDebe(v, id, devolucion, { expectedVersion: await version(id), dueOn: EL_1_DE_MARZO }, quien())
+      const [principal] = (await fila(id)).orders
+      expect(await enElPanel()).toMatchObject([{ orderNumber: 'E-0001-2', remainingBalance: 400 }])
+
+      expect(await deshacer(id)).toMatchObject({ status: 'ACCEPTED', money: { received: 600, remaining: 400 } })
+      expect(await enElPanel()).toEqual([])
+      const { creditDueOn, orders } = await fila(id)
+      expect([creditDueOn, orders[0]]).toEqual([null, principal])
+      expect(orders[1]).toMatchObject({ orderNumber: 'E-0001-2', payLater: false, paymentStatus: 'PENDING' })
+    })
+
+    it('la deshacen dos personas a la vez: una sola vez', async () => {
+      const { id } = await abonado(1)
+      await entrega(id, 700, EL_1_DE_MARZO)
+      const pedido = { expectedVersion: await version(id) }
+      const [una, otra] = await cruzar(
+        prisma,
+        () => deshacerEntrega(v, id, pedido, quien()).then(f => f.status),
+        () => deshacerEntrega(v, id, pedido, quien()).catch(e => e.code),
+        /WITH RECURSIVE/,
+      )
+      expect([una, otra]).toEqual(['ACCEPTED', 'WORK_ORDER_CHANGED'])
+      expect(await delHistorial(id, 'WORK_ORDER_DELIVERY_UNDONE')).toHaveLength(1)
     })
 
     it('lo que no está entregado no se deshace', async () => {
@@ -535,23 +602,12 @@ describe('Encargos: entregar y perdonar', () => {
   })
 
   describe('«Liquidar saldo» del cliente', () => {
-    const normal = (customerId: string, saldo: number) =>
-      prisma.order.create({
-        data: {
-          ...{ subtotal: saldo, taxAmount: 0, total: saldo, remainingBalance: saldo },
-          venueId: v,
-          orderNumber: `N-${randomUUID()}`,
-          payLater: true,
-          status: 'CONFIRMED',
-          orderCustomers: { create: { customerId, isPrimary: true } },
-        },
-      })
     const enLaLista = async (customerId: string) => (await getCustomers(v, 1, 50)).data.find(c => c.id === customerId)!
     const liquidar = (customerId: string) => settleCustomerBalance(v, customerId, undefined, staffId)
 
     it('dice aparte lo que debe en encargos, en la lista, en la ficha y al liquidar lo demás', async () => {
       const customerId = await cliente(v)
-      await normal(customerId, 100)
+      await porCobrar(customerId, 100)
       await entrega(await encargo(1000, customerId), 1000, EL_1_DE_MARZO)
       await entrega((await abonado(1, 300, 800.5, customerId)).id, 500.5, EL_1_DE_MARZO)
       await abonado(1, 300, 5000, customerId) // en el taller: todavía no es deuda
@@ -579,7 +635,7 @@ describe('Encargos: entregar y perdonar', () => {
 
     it('quien no debe encargos recibe lo de siempre', async () => {
       const [debe, nada] = [await cliente(v), await cliente(v)]
-      await normal(debe, 100)
+      await porCobrar(debe, 100)
       for (const id of [debe, nada]) {
         expect(await enLaLista(id)).not.toHaveProperty('pendingInWorkOrders')
         expect(await getCustomerById(v, id)).not.toHaveProperty('pendingInWorkOrders')

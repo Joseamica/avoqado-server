@@ -57,6 +57,8 @@ export async function getPayLaterAgingReport(venueId: string) {
     },
     orderBy: { createdAt: 'asc' }, // Oldest first
   })
+  // La de un encargo se debe desde que se entregó: se ordena por la fecha que se enseña. Las demás quedan como llegaron.
+  payLaterOrders.sort((a, b) => +debeDesde(a) - +debeDesde(b))
 
   // Categorize by age
   const aging_0_30 = payLaterOrders.filter(o => daysOld(o) <= 30)
