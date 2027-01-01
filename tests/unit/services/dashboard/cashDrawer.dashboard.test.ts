@@ -316,3 +316,26 @@ describe('varias cajas (aditivo, Task 11): cada gaveta dice su caja', () => {
     expect(findMany.mock.calls[0][0].include).toMatchObject({ cashRegister: { select: { name: true } } })
   })
 })
+
+// hz:fefe1a4f:D11: la misma regla del aviso de caja — se nombra la caja si hay alguna `CashRegister` sin archivar.
+describe('variasCajas', () => {
+  it.each([
+    ['sin cajas extra', [], false],
+    ['con una caja extra', [{ venueId: VENUE, archivedAt: null }], true],
+    ['si la única extra está archivada', [{ venueId: VENUE, archivedAt: new Date('2026-08-01T00:00:00.000Z') }], false],
+    ['si la caja extra es de otra sucursal', [{ venueId: 'venue-2', archivedAt: null }], false],
+  ])('%s → %s', async (_caso, cajas, esperado) => {
+    ;(prismaMock as any).cashRegister.count.mockImplementation(
+      async ({ where }: any) => cajas.filter((c: any) => c.venueId === where.venueId && c.archivedAt === where.archivedAt).length,
+    )
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest.fn().mockResolvedValue([sesion(), sesion({ id: 'session-2' })]),
+      count: jest.fn().mockResolvedValue(2),
+    }
+
+    expect((await getDrawerStatus(VENUE)).variasCajas).toBe(esperado)
+    expect((await getDrawerSessions(VENUE, { page: 1, pageSize: 20 })).variasCajas).toBe(esperado)
+    // Una consulta por respuesta, no una por corte.
+    expect((prismaMock as any).cashRegister.count).toHaveBeenCalledTimes(2)
+  })
+})
