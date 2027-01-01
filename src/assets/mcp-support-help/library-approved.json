@@ -1861,7 +1861,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "ccc5e6735dc0c641c3d740386206f208dd69249a10fd4d3e90a1a34199d6ca6b",
+      "sha256": "4c072363cba9eb3d9203224dee3d56eb3820df8e0ff02ee7b3224d1094a7df93",
       "requiredPermissions": [
         "reservations:update"
       ],
