@@ -225,16 +225,31 @@ describe('cancelaciones · los mínimos', () => {
 })
 
 describe('cancelaciones · la venta soltada en la pantalla de cobro', () => {
-  it.each([
-    ['la terminal, con «Atrás»', a(8), { camino: 'TPV_COBRAR_ATRAS_SIN_COBRO', reason: 'La cajera regresó en Cobrar antes de cobrar' }],
-    ['ANDROID y WINDOWS, al dejar el cobro con tarjeta', a(8), { reason: 'Cobro con tarjeta cancelado en el POS' }],
-    ['las demás: antes de 10 minutos y sin mandar nada', masTarde(a(6), 10 * MINUTO - 1), { reason: null }],
-  ])('%s: 200 no avisan ni cuentan', async (_nombre, createdAt, data) => {
+  const ALTO_AL_COBRO = { reason: 'Cobro con tarjeta cancelado en el POS' }
+
+  it.each<[string, Date, Prisma.InputJsonObject, Orden]>([
+    ['la terminal, con «Atrás»', a(8), { camino: 'TPV_COBRAR_ATRAS_SIN_COBRO', reason: 'La cajera regresó en Cobrar antes de cobrar' }, {}],
+    ['ANDROID y WINDOWS, al dejar el cobro con tarjeta', a(8), ALTO_AL_COBRO, { source: 'AVOQADO_ANDROID' }],
+    ['las demás: antes de 10 minutos y sin mandar nada', masTarde(a(6), 10 * MINUTO - 1), { reason: null }, {}],
+  ])('%s: 200 no avisan ni cuentan', async (_nombre, createdAt, data, orden) => {
     const v = await sucursal()
     const p = await persona(v)
-    await canceladas(v, p, 200, 100, {}, { createdAt, data })
+    await canceladas(v, p, 200, 100, orden, { createdAt, data })
     expect(await avisos(v)).toEqual([])
     await canceladas(v, p, 5, 120)
+    expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
+  })
+
+  it.each<[string, Orden, Date | null]>([
+    ['una cuenta de la terminal', { source: 'TPV' }, null],
+    ['una cuenta de ANDROID con algo ya enviado', { source: 'AVOQADO_ANDROID' }, a(6)],
+  ])('teclear ese motivo en %s no la esconde', async (_nombre, orden, sentToKitchenAt) => {
+    const v = await sucursal()
+    const p = await persona(v)
+    const ids = await canceladas(v, p, 5, 120, orden, { data: ALTO_AL_COBRO })
+    await prisma.orderItem.createMany({
+      data: ids.map(orderId => ({ orderId, productName: 'Café', quantity: 1, unitPrice: 120, taxAmount: 0, total: 120, sentToKitchenAt })),
+    })
     expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { cancelled: 5 })])
   })
 
@@ -263,7 +278,7 @@ describe('cancelaciones · la venta soltada en la pantalla de cobro', () => {
           data: { orderId, lineSubtotalGivenAway: 120 },
         })
     }
-    await regala(await canceladas(v, p, 5, 0, {}, { data: { reason: 'Cobro con tarjeta cancelado en el POS' } }))
+    await regala(await canceladas(v, p, 5, 0, { source: 'AVOQADO_ANDROID' }, { data: ALTO_AL_COBRO }))
     expect(await avisos(v)).toEqual([])
     await regala(await ventas(v, 5, 0))
     expect(await avisos(v)).toEqual([aviso(v, p, 5, 600, { comped: 5 })])
@@ -390,7 +405,14 @@ describe('cancelaciones · la primera vez que la venta quedó cancelada', () => 
     [
       'se soltó en la pantalla de cobro',
       async (v: string) =>
-        canceladas(v, await persona(v, 'Dos'), 1, 120, {}, { data: { reason: 'Cobro con tarjeta cancelado en el POS' }, createdAt: a(7) }),
+        canceladas(
+          v,
+          await persona(v, 'Dos'),
+          1,
+          120,
+          { source: 'AVOQADO_ANDROID' },
+          { data: { reason: 'Cobro con tarjeta cancelado en el POS' }, createdAt: a(7) },
+        ),
     ],
     [
       'le habían anulado todos los productos',

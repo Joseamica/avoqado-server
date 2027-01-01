@@ -56,13 +56,16 @@ const dejoCancelada = (fila: 'al' | 'c' | 'antes') =>
   )
 
 /** La cancelación de una venta que sólo se soltó en la pantalla de cobro. Sin marca se reconoce por el tiempo: así llega de iOS y de las
- *  apps viejas. Puede dar `NULL`: se usa con `IS TRUE` o `IS NOT TRUE`. */
+ *  apps viejas. El motivo solo no basta, porque al cancelar se puede teclear: la venta debe ser de ANDROID (WINDOWS manda lo mismo) y no
+ *  haber enviado nada. Puede dar `NULL`: se usa con `IS TRUE` o `IS NOT TRUE`. */
 const soltada = (fila: 'al' | 'c') => {
   const f = Prisma.raw(fila)
-  return Prisma.sql`(${f}.data->>'camino' = ${CAMINO_ATRAS_SIN_COBRO} OR ${f}.data->>'reason' = ${MOTIVO_COBRO_SOLTADO}
-    OR (${f}."createdAt" - COALESCE(o."clientCreatedAt", o."createdAt") < INTERVAL '10 minutes' AND NOT EXISTS (
-      SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id
-        AND (i."sentToKitchenAt" IS NOT NULL OR i."sentAt" IS NOT NULL OR i."printedAt" IS NOT NULL))))`
+  return Prisma.sql`(${f}.data->>'camino' = ${CAMINO_ATRAS_SIN_COBRO}
+    OR ((${f}.data->>'reason' = ${MOTIVO_COBRO_SOLTADO} AND o.source = 'AVOQADO_ANDROID'
+        OR ${f}."createdAt" - COALESCE(o."clientCreatedAt", o."createdAt") < INTERVAL '10 minutes')
+      AND NOT EXISTS (
+        SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id
+          AND (i."sentToKitchenAt" IS NOT NULL OR i."sentAt" IS NOT NULL OR i."printedAt" IS NOT NULL))))`
 }
 
 /**
