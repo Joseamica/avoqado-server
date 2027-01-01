@@ -122,6 +122,7 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     // Una cuenta de encargo no se separa.
     'workOrderId',
     'invoicedOutsideAt',
+    'terminalRequestedAt',
   ],
   renglon: [
     'orderId',
