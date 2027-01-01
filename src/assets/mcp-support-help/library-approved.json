@@ -1765,7 +1765,7 @@
       ]
     },
     "dashboard/reportes/ver-cuando-cae-el-dinero": {
-      "sha256": "3e37345e8b591972c21c934e564c6e6a63e24f5b2bf505d9504d48bdae0c8d1b",
+      "sha256": "a0fbbac462bde4299abfcfe6fbc425523f651f78235950b8cb788cbfd9d16c92",
       "requiredPermissions": [
         "settlements:read"
       ],
@@ -2187,7 +2187,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "195db1da88644670245e57506fc753fa1c53cfed98cb59850329c6732ebe94b2",
+      "sha256": "24b0710aa6ba95435b5ee6b4abcee5dcf1f41a5ee60a5f6debb44b913fdd984c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2305,7 +2305,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "9bb4ab88e9ffddec26b0801ce1c647372ce5af710ec30da70dffdfe4e7713a42",
+      "sha256": "2ae535bdd06443cd01043c4a95b0912ff55fb30b17463e87653c4183cd3dc87f",
       "requiredPermissions": [
         "discounts:apply"
       ],

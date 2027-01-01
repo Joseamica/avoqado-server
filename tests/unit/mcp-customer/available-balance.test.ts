@@ -94,6 +94,23 @@ describe('available_balance — faithful mapping', () => {
     expect(out.window).toBe('all-time') // no dates → all time
   })
 
+  it('dice cuánto falta descontar; con 0 o con un rango de fechas no lo manda (hz:8095744c:D16)', async () => {
+    const con = async (pendingDeduction: number, rango = {}) => {
+      mockBalance.mockResolvedValue({
+        totalSales: 0,
+        totalFees: 0,
+        availableNow: 94.5,
+        pendingSettlement: -94.5,
+        estimatedNextSettlement: { date: null, amount: 0 },
+        pendingDeduction,
+      })
+      return parse(await call('available_balance', { venueId: 'v1', ...rango })).pendingDeduction
+    }
+    expect(await con(94.5)).toBe(94.5)
+    expect(await con(0)).toBeUndefined()
+    expect(await con(94.5, { fromDate: '2026-12-31' })).toBeUndefined()
+  })
+
   it('passes the card breakdown through with pending/settled distinct from net', async () => {
     const out = parse(await call('available_balance', { venueId: 'v1' }))
     const c = out.byCardType[0]

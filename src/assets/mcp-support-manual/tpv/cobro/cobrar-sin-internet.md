@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.11.1
 sourceRepo: avoqado-tpv
-sourceRef: 85e8709cb01645267e929f9b365c498edd2d73fd
+sourceRef: c69f5bd264be419ab5153ac4983f22037f630624
 deviceTested: 2026-11-18
 keywords:
   - sin internet
@@ -30,6 +30,8 @@ keywords:
   - ticket pendiente después de cobrar en efectivo
   - no sale el código QR del cobro en efectivo
   - email y whatsapp apagados en el recibo
+  - se queda en registrando pago en efectivo
+  - el registro quedó en cola
 ---
 
 ## Antes de empezar
@@ -46,7 +48,8 @@ Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin
 ## Problemas frecuentes
 
 - Si arriba sale «Cobro aprobado de … por subir: no lo cobres otra vez» (con «Sin internet», «Sin conexión con Avoqado», «1 pago pendiente», «Falta subir lo cobrado» o «Subiendo lo cobrado»), la tarjeta sí pasó, aunque la caja diga que quedó sin confirmar: no la cobres otra vez, ni con tarjeta ni en efectivo. Sube solo al volver la conexión y el aviso se quita. Si ya la cobraste otra vez, haz el reembolso del segundo cobro.
-- En la PAX, si al terminar un cobro en efectivo dice «Ticket pendiente» o el cuadro del código QR sale vacío, el cobro quedó guardado: no lo cobres otra vez. Desde la versión siguiente a la 2.25.1, deja esa pantalla a la vista: al volver la conexión sale solo el código QR y se prenden *Email* y *WhatsApp*. En versiones anteriores la pantalla no cambia aunque el cobro ya se haya enviado: búscalo en *Pagos*.
+- Si «Registrando pago en efectivo...» tarda, Avoqado no contesta: espera sin salir. Desde la versión siguiente a la 2.25.1 son menos de 30 segundos; en anteriores, un minuto o más.
+- Si al terminar un cobro en efectivo dice «Ticket pendiente» (PAX), «El registro quedó EN COLA» (Nexgo) o el cuadro del código QR sale vacío, el cobro quedó guardado: no lo cobres otra vez. Desde la versión siguiente a la 2.25.1, deja esa pantalla a la vista: al volver la conexión sale solo el código QR con *Email* y *WhatsApp*. En versiones anteriores, búscalo en *Pagos*.
 - Si *Pago rápido* sale apagado con *Abre la caja primero* (en la versión 2.25.1 y anteriores, *Sin conexión*), falta abrir la caja y se puede sin internet: toca *Caja* y *Abrir caja*, y el botón se prende.
 - En la PAX, si sale «Sin conexión con el servidor.» con «No se pudo confirmar que la caja esté abierta. Intenta de nuevo cuando regrese la conexión.», el cobro no se hizo: cóbralo cuando regrese la conexión.
 - En la PAX, si al cobrar con *Tarjeta* sale «Sin conexión con el servidor: no se cobró.», la tarjeta no se cobró. Si abajo dice «¿Cobrar en efectivo?», toca *Cobrar en Efectivo*, o *Reintentar* cuando regrese la conexión. Si dice «Vuelve a mandar el cobro cuando regrese la conexión.», ese cobro lo mandó el punto de venta: toca *Cancelar* y vuelve a mandarlo desde ahí. En versiones anteriores salía «No hay caja abierta» aunque la caja estuviera abierta: revisa la conexión, no hace falta abrir otra caja.

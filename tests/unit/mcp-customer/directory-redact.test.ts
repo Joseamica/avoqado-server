@@ -144,6 +144,14 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(redactDirectoryResult(asText(deHoy), 'otra_herramienta'))).toEqual(deHoy)
   })
 
+  // hz:8095744c:D16: lo que falta descontar de los depósitos nace sólo en el MCP libre.
+  it('🔴 available_balance certificado: sin `pendingDeduction`; otra herramienta lo conserva', () => {
+    const revisado = { venueId: 'v1', pendingSettlement: 193, estimatedNextSettlement: { date: null, amount: 0 } }
+    const deHoy = { ...revisado, pendingDeduction: 94.5 }
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'available_balance'))).toEqual(revisado)
+    expect(parsed(redactDirectoryResult(asText(deHoy), 'otra_herramienta'))).toEqual(deHoy)
+  })
+
   // hz:5e629f81:D4 (Codex r3): surtir en presentación vive sólo en el MCP libre; el certificado responde lo que se revisó.
   it('🔴 traslados y presentaciones certificados: sin precio de surtido, área, ubicación ni presentación', () => {
     const revisado = { id: 'i1', quantityRequested: '21.96', quantityDispatched: '21.96', quantityReceived: '0', unit: 'KILOGRAM' }
