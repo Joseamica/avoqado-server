@@ -175,6 +175,8 @@ const LECTORES: Inventario = {
   'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/ventaCobradaDosVeces.ts': 'FINANCIERO: casos de dinero',
   'services/negocios/avisosDelPanel.ts': 'FINANCIERO: ¿llegó o se movió una cuenta desde el último cobro?; la pagada ya es venta',
+  'services/negocios/porRevisar/ventas.ts':
+    'FINANCIERO: cancelaciones y reembolsos de ayer fuera de lo normal; de Order, sólo importes ya hechos',
   'services/negocios/productosDelPanel.ts':
     'FINANCIERO: lo más vendido de varias sucursales, con el importe de «Ventas por artículo», sólo de cuentas cobradas',
   'services/negocios/ventasPorSucursal.ts': 'FINANCIERO: ventas de varias sucursales, iguales al Inicio y al Resumen de ventas',

@@ -47,6 +47,7 @@ export async function getActivityLog(req: Request, res: Response, next: NextFunc
       searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
+      businessDay: req.query.businessDay as string | undefined,
     })
     res.json({ success: true, data: result })
   } catch (err) {
@@ -104,6 +105,7 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
+      businessDay: req.query.businessDay as string | undefined,
     }
 
     const total = await countVenueActivityLogsForExport(filters)
