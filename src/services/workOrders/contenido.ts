@@ -1,0 +1,169 @@
+/**
+ * Lo que dice la cuenta de un encargo: el único código que le cambia los renglones y el total, la deja en $0 o la cierra sin un cobro nuevo.
+ *
+ * La base niega esos cambios (`cuentaDeEncargoGuard`) salvo con `avoqado.encargo` encendida, y sólo se enciende aquí, alrededor de la
+ * escritura. Una cuenta ya cerrada no se reescribe nunca. Nada aquí toma candados: la cuenta y el encargo llegan tomados por `conEncargo`.
+ */
+import { Prisma, type Order, type WorkOrder } from '@prisma/client'
+import logger from '@/config/logger'
+import { ConflictError } from '@/errors/AppError'
+import { applySalePosting } from '@/services/inventory/inventoryPosting.service'
+import { onOrderPaid } from '@/services/referrals/referralQualification.service'
+import { filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
+import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
+import { computeOrderBalance, esVentaCerrada, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
+import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { settleStandalonePaymentInTx } from '@/services/tpv/payment.tpv.service'
+import type { TxConReintento } from '@/utils/serializableRetry'
+import type { RenglonDeCuenta } from './cuenta'
+import type { TasaDeEncargo } from './tipos'
+
+/** `primeraVez`: esta llamada la cerró y le tocan sus efectos. `staffId`: nadie, si la cerró el cliente al aprobar desde su liga. */
+export interface CierreSinCobro {
+  cuenta: Order
+  staffId: string | null
+  primeraVez: boolean
+  postingId: string | null
+}
+
+export const filasDeRenglones = (renglones: RenglonDeCuenta[]) =>
+  renglones.map((r, sequence) => ({ ...r, categoryName: 'Encargos', taxAmount: 0, sequence }))
+
+const pesos = (importe: Prisma.Decimal) => importe.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+
+/** Como está ahora en la base, no como la traía quien llama. */
+async function leer(tx: TxConReintento, { id, venueId }: Pick<Order, 'id' | 'venueId'>) {
+  const { payments, ...cuenta } = await tx.order.findFirstOrThrow({
+    where: { id, venueId, workOrderId: { not: null } },
+    include: { payments: { where: { status: 'COMPLETED' }, select: PAGO_PARA_SALDO_SELECT } },
+  })
+  return { cuenta, payments }
+}
+
+/** Si la base rechaza la escritura ya no se puede apagar, ni hace falta: se apaga sola al deshacer la transacción o su SAVEPOINT. */
+async function conPermiso<T>(tx: TxConReintento, escritura: () => Promise<T>): Promise<T> {
+  const poner = (valor: 'on' | 'off') => tx.$executeRaw`SELECT set_config('avoqado.encargo', ${valor}, true)`
+  await poner('on')
+  try {
+    const hecho = await escritura()
+    await poner('off')
+    return hecho
+  } catch (error) {
+    await poner('off').catch(() => undefined)
+    throw error
+  }
+}
+
+/**
+ * Cambia todo lo que dice la cuenta: sus renglones, su descuento y sus totales. No toca sus cobros, su fecha ni su estado: si `falta` es
+ * $0, quien llama la cierra con `cerrarSinCobroEnTx` en la misma transacción.
+ *
+ * `descuento` es lo que se le perdona: una fila como las demás de una venta. El motor de descuentos no toca una cuenta con abonos.
+ */
+export async function reescribirCuentaEnTx(
+  tx: TxConReintento,
+  { id, venueId }: Order,
+  { renglones, descuento }: { renglones: RenglonDeCuenta[]; descuento?: { nombre: string; monto: Prisma.Decimal } },
+): Promise<{ cuenta: Order; falta: Prisma.Decimal }> {
+  const { cuenta: antes, payments } = await leer(tx, { id, venueId })
+  if (esVentaCerrada(antes.paymentStatus))
+    throw new ConflictError(`La cuenta ${antes.orderNumber} ya está cerrada: no se le cambia nada.`, 'WORK_ORDER_CHANGED')
+
+  const importes = {
+    subtotal: Prisma.Decimal.sum(0, ...renglones.map(r => r.total)),
+    discountAmount: descuento?.monto ?? new Prisma.Decimal(0),
+  }
+  const { total, paidAmount, remainingBalance, tipAmount } = computeOrderBalance({ ...antes, ...importes }, payments)
+  // Por debajo de lo recibido, el dinero del cliente se quedaría sin venta ni devolución que lo explique.
+  if (paidAmount.greaterThan(total))
+    throw new ConflictError(
+      `Ya recibiste ${pesos(paidAmount.minus(tipAmount))} de ${antes.orderNumber}. Devuelve ${pesos(paidAmount.minus(total))} antes de bajar el precio.`,
+      'WORK_ORDER_PRICE_BELOW_PAID',
+    )
+
+  await tx.orderDiscount.deleteMany({ where: { orderId: id } })
+  await tx.orderItem.deleteMany({ where: { orderId: id } })
+  const cuenta = await conPermiso(tx, () =>
+    tx.order.update({
+      where: { id, venueId },
+      data: {
+        ...importes,
+        ...{ total, paidAmount, remainingBalance, tipAmount },
+        version: { increment: 1 },
+        items: { create: filasDeRenglones(renglones) },
+      },
+    }),
+  )
+  if (descuento) {
+    const fila = { orderId: id, montoPesos: descuento.monto.toNumber(), appliedById: null, delCatalogo: { name: descuento.nombre } }
+    await tx.orderDiscount.create({ data: filaDeDescuentoDeCuenta(fila) })
+    await sincronizarRepartos(tx, id)
+  }
+  return { cuenta, falta: cuenta.remainingBalance }
+}
+
+/**
+ * La deja en $0, con todo el dinero ya regresado: ni venta ni deuda. El renglón de $0 conserva la tasa: sin él, el IVA de sus abonos y
+ * devoluciones se recalcularía al 16 %. Queda `REFUNDED` y no cancelada, para que un cobro que llegue tarde no la reabra.
+ */
+export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cuenta: Order): Promise<void> {
+  const cero = new Prisma.Decimal(0)
+  const renglon = { productName: 'Encargo cancelado', quantity: 1, unitPrice: cero, total: cero, satProductKey: null, satUnitKey: null }
+  await reescribirCuentaEnTx(tx, cuenta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
+  await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: { paymentStatus: 'REFUNDED', payLater: false } })
+}
+
+/**
+ * La que ya no debe nada se vuelve venta de hoy, sin cobro, turno ni caja. Sobre una ya cerrada no hace nada. `conEfectos: false` al
+ * cancelar quedándose con una parte: ni puntos ni sello.
+ */
+export async function cerrarSinCobroEnTx(
+  tx: TxConReintento,
+  cuenta: Order,
+  { staffId, conEfectos }: { staffId: string | null; conEfectos: boolean },
+): Promise<CierreSinCobro> {
+  const { cuenta: antes, payments } = await leer(tx, cuenta)
+  if (esVentaCerrada(antes.paymentStatus)) return { cuenta: antes, staffId, primeraVez: false, postingId: null }
+  const { remainingBalance } = computeOrderBalance(antes, payments)
+  if (remainingBalance.greaterThan(0))
+    throw new ConflictError(
+      `A ${antes.orderNumber} todavía le faltan ${pesos(remainingBalance)}: no se puede cerrar.`,
+      'WORK_ORDER_CHANGED',
+    )
+
+  const { id, venueId } = antes
+  const sinDinero = { amount: new Prisma.Decimal(0), tipAmount: new Prisma.Decimal(0), shiftId: null }
+  const { firstSettlement, postingId } = await settleStandalonePaymentInTx(
+    tx,
+    venueId,
+    id,
+    sinDinero,
+    staffId ?? undefined,
+    false,
+    conEfectos,
+    undefined,
+    true,
+  )
+  return { cuenta: await tx.order.findUniqueOrThrow({ where: { id, venueId } }), staffId, primeraVez: firstSettlement, postingId }
+}
+
+/**
+ * Después del commit, lo mismo que hace quien cobra el último abono: vale, puntos y sello, y referido. Nunca truena: la cuenta ya está
+ * cerrada, y los dos primeros los retoma su barrido.
+ */
+export async function trasCerrarSinCobro(venueId: string, { cuenta, staffId, primeraVez, postingId }: CierreSinCobro): Promise<void> {
+  if (!primeraVez) return
+  const orderId = cuenta.id
+  const orderTotal = cuenta.total.minus(cuenta.tipAmount).toNumber()
+  const efectos = {
+    vale: async () => postingId && applySalePosting(postingId, staffId),
+    lealtad: () => awardLoyaltyForPaidOrder({ venueId, orderId, orderTotal, staffId }),
+    referido: () => onOrderPaid({ orderId, venueId }),
+  }
+  for (const [efecto, hacer] of Object.entries(efectos))
+    try {
+      await hacer()
+    } catch (error) {
+      logger.error('[encargos] La cuenta quedó cerrada sin cobro y falló un efecto de la venta', { venueId, orderId, efecto, error })
+    }
+}

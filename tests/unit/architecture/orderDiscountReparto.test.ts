@@ -136,6 +136,8 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: ['registrarCortesiasEnTx(', 'buildItemDiscountRow(', 'filaDeDescuentoDeCatalogoEnCuenta(', 'filaDeDescuentoDeCuenta(', SYNC],
   },
+  // Encargos: «Saldo perdonado» reemplaza a la que hubiera; sus renglones son nuevos y la fila se reparte entre ellos.
+  'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': { clase: 'ESCRIBE', marcas: ['filaDeDescuentoDeCuenta(', SYNC] },
   // hz:afea9bc6:D2: su fila «Cortesía», compartida con la venta de vales (que la marca `deValeV7`).
   'src/services/mobile/order.mobile.service.ts#registrarCortesiasEnTx': { clase: 'ESCRIBE', marcas: ['filaDeCortesias(', SYNC] },
   // hz:2eb4740a:D15: la cuenta de una cita nace con el descuento que se pone solo; no hay resto histórico ni otras filas que repartir.
@@ -345,6 +347,10 @@ const BASE_DEL_MINIMO = 'src/services/dashboard/discountEngine.service.ts#baseDe
 
 type Origen = { origen: 'FILAS' | 'RECALCULO' | 'CERO' | 'RENGLON' | 'D8'; nota: string }
 const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
+  'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': {
+    origen: 'FILAS',
+    nota: 'encargo: el importe de su única fila («Saldo perdonado»), o cero sin ella; las de antes se borran en la misma transacción',
+  },
   'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx': {
     origen: 'FILAS',
     nota: 'Rebajas heredadas con filas espejo en la misma transacción.',
@@ -734,9 +740,14 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
     clase: 'CREACION',
     nota: 'cuenta de tarjetas de regalo (R11): orden y un renglón por sobre en la misma transacción, sin filas de descuento',
   },
-  'src/services/workOrders/cuenta.ts#abrirCuentaEnTx': {
+  'src/services/workOrders/cuenta.ts#crearCuenta': {
     clase: 'CREACION',
-    nota: 'cuenta de un encargo: orden y un renglón por cada uno aprobado en la misma alta, sin filas de descuento',
+    nota: 'cuenta de un encargo, la principal o un Adicional: orden y renglones en la misma alta, sin filas de descuento',
+  },
+  'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': {
+    clase: 'SINCRONIZA',
+    marcas: [SYNC],
+    nota: 'cuenta de un encargo: reemplaza todos sus renglones y sus filas de descuento, y reparte la nueva',
   },
   // Órdenes que nunca llevan filas con reparto.
   'src/services/delivery-channels/core/lineRemoval.service.ts#applyLineRemoval': {

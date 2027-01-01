@@ -645,9 +645,14 @@
     "categoria": "PLATAFORMA",
     "motivo": "hz:e313e873:D1: sólo sube la versión (no cambia productos ni importes); su único llamador es el retiro de reparto (PLATAFORMA). Subir la versión de una anulada no la edita: hace que quien la tenga abierta relea."
   },
-  "services/workOrders/cuenta.ts#abrirCuentaEnTx": {
+  "services/workOrders/cuenta.ts#crearCuenta": {
     "clase": "EXCEPCION",
     "categoria": "CREA_CUENTA",
-    "motivo": "Sólo escribe la cuenta nueva de un encargo en su misma transacción; si ya hay una sin cerrar la devuelve sin tocarla."
+    "motivo": "Sólo escribe la cuenta nueva de un encargo (la principal o un Adicional), en su misma transacción."
+  },
+  "services/workOrders/contenido.ts#reescribirCuentaEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "PLATAFORMA",
+    "motivo": "La cuenta de un encargo nunca llega a CANCELLED: lo niega la base (`cuentaDeEncargoGuard`). Ésta rechaza con 409 la que ya se cerró, PAID o REFUNDED, leída con la cuenta tomada por `conEncargo`."
   }
 }

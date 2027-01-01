@@ -1539,6 +1539,11 @@ export async function settleStandalonePaymentInTx(
   efectosDeCierre = true,
   /** La hora capturada del cobro de la cola (`horaDeLaVentaDeLaCola`); si salda, `loyaltySaleAt` junto con `loyaltyEligibleAt`. */
   horaCapturada?: Date,
+  /**
+   * La salda un cambio de la cuenta y no un cobro (un encargo perdonado o rebajado, `workOrders/contenido.ts`). Sin importe que restar, sus
+   * abonos ya la cubrían «desde antes»: es la primera vez por muchos que haya. Quien llama ya revisó que siguiera sin cerrar.
+   */
+  sinCobro = false,
 ): Promise<CommittedStandaloneSettlement> {
   // One specific invoice, not a tenant list: its entire item snapshot is required
   // to preserve the stock obligation without silently truncating a paid invoice.
@@ -1595,7 +1600,7 @@ export async function settleStandalonePaymentInTx(
   })
   // Codex r10 #6: la reasignación guarda así los totales del ORIGEN dentro de su transacción (`efectosDeCierre = false`): ni
   // lealtad, ni marca de cocina, ni vale de inventario — el origen ya los tuvo cuando se saldó.
-  const firstSettlement = efectosDeCierre && saldada && !cobro.cerrada && !(paid.cobros > 1 && previous.isFullyPaid)
+  const firstSettlement = efectosDeCierre && saldada && !cobro.cerrada && (sinCobro || !(paid.cobros > 1 && previous.isFullyPaid))
   // hz:fb02e3e1:D7: la venta de «Cobrar» de la app que se paga en partes en la terminal: la caja ya mandó la comanda con ésta.
   const comandaConElAbono =
     marcarCocina && efectosDeCierre && entraDinero && !cobro.cerrada && !reabiertaDeCancelada && seCocinaConElPrimerPago(order)

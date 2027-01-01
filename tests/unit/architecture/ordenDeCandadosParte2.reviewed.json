@@ -1707,7 +1707,7 @@
     "src/services/workOrders/candado.ts#conEncargo": {
       "etiqueta": "conEncargo",
       "cantidad": 1,
-      "nota": "Encargos: con `conCuenta`, primero su cuenta sin cerrar (`lockExistingOrderForPayment`); luego toma la fila de WorkOrder y corre el `fn` de quien llama. Hoy sólo lo piden las pruebas, con `abrirCuentaEnTx`, que crea una Order nueva y no toma otra que exista. Esta prueba no sigue ese `fn`: cada uno sólo puede tocar la base con el tx que recibe (hoy guardarBorrador y quitarCambio; en cotizacion.service.ts mandar, aprobarPorPersonal, aprobarPorLiga, moverFecha, otraLiga y cancelar; en tablero.service.ts moverPieza; y en fotos.service.ts subirFoto y borrarFoto, que escriben y borran su archivo fuera de ella). Aprobar y moverPieza toman después los ajustes FOR SHARE, igual que guardarBorrador."
+      "nota": "Encargos: con `conCuenta`, primero su cuenta sin cerrar (`lockExistingOrderForPayment`); luego toma la fila de WorkOrder y corre el `fn` de quien llama. Hoy sólo lo piden las pruebas, con `cuenta.ts` y `contenido.ts`: crean una Order nueva o escriben la que ya traen tomada, y no toman otra que exista. Esta prueba no sigue ese `fn`: cada uno sólo puede tocar la base con el tx que recibe (hoy guardarBorrador y quitarCambio; en cotizacion.service.ts mandar, aprobarPorPersonal, aprobarPorLiga, moverFecha, otraLiga y cancelar; en tablero.service.ts moverPieza; y en fotos.service.ts subirFoto y borrarFoto, que escriben y borran su archivo fuera de ella). Aprobar y moverPieza toman después los ajustes FOR SHARE, igual que guardarBorrador."
     }
   },
   "efectosRevisados": {

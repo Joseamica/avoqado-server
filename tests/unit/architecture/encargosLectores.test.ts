@@ -575,8 +575,8 @@ function problemas(archivos: Archivo[], { cuentas = {}, aMano = {}, yaLaTraen = 
   for (const [ruta, { esparcidas }] of leidos)
     for (const r of esparcidas) mal.push(`${ruta}:${r}: la pieza va dentro de AND, nunca con \`...\``)
   for (const { ruta, codigo } of archivos)
-    if (/avoqado\.encargo\b/.test(codigo) && !/(^|\/)workOrders\//.test(ruta))
-      mal.push(`${ruta}: \`avoqado.encargo\` abre la cuenta de un encargo, y eso sólo lo hace workOrders/`)
+    if (/avoqado\.encargo\b/.test(codigo) && ruta !== 'services/workOrders/contenido.ts')
+      mal.push(`${ruta}: \`avoqado.encargo\` abre la cuenta de un encargo, y eso sólo lo hace workOrders/contenido.ts`)
   return mal.sort()
 }
 
@@ -745,10 +745,11 @@ describe('la guardia, contra textos inventados', () => {
     expect(de(porRenglon('AND: [YA_ES_VENTA]'), { aMano })).toEqual([])
   })
 
-  it('`avoqado.encargo` sólo lo nombra workOrders/', () => {
+  it('`avoqado.encargo` sólo lo nombra workOrders/contenido.ts', () => {
     const codigo = "tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`"
     expect(de(codigo)).toHaveLength(1)
-    expect(de(codigo, {}, 'services/workOrders/cuenta.service.ts')).toEqual([])
+    expect(de(codigo, {}, 'services/workOrders/cuenta.ts')).toHaveLength(1)
+    expect(de(codigo, {}, 'services/workOrders/contenido.ts')).toEqual([])
   })
 
   it('contesta lo mismo sin importar el orden de los archivos', () => {
