@@ -57,6 +57,7 @@ describe('Stores Analysis sales export routes', () => {
 
   beforeEach(() => {
     prismaMock.venue.findUnique.mockResolvedValue({ organizationId: ORG_ID, timezone: 'America/Cancun' } as any)
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv' } as any) // supervisor o más; quién no pasa: storesAnalysis.lecturas
     getPageSpy.mockResolvedValue({ rows: [], nextCursor: null, total: 0 })
     logActionMock.mockResolvedValue(undefined)
   })
