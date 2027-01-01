@@ -5324,6 +5324,12 @@ model OrderItem {
   appliedDiscountId String?
   appliedDiscount   Discount? @relation("OrderItemAppliedDiscount", fields: [appliedDiscountId], references: [id], onDelete: SetNull)
 
+  /// Descuento de un grupo de clientes (hz:2eb4740a:D14): con qué se decide otra vez el automático de lo enviado si cambia el cliente.
+  /// Los que le quitaron a mano (ids de `Discount`): ésos no regresan. No salen en ninguna respuesta (`serverOnlyOmit`): se piden por su nombre.
+  automaticosQuitados String[]  @default([])
+  /// Cuándo se agregó, según el aparato y nunca después de llegar; en la cuenta de una cita, la hora de la cita. `null` = no lo dijo.
+  agregadoEn          DateTime?
+
   /// La promoción de la que nació esta línea. Las líneas de promoción quedan
   /// FUERA de los descuentos automáticos y se retiran juntas.
   orderPromotionId String?

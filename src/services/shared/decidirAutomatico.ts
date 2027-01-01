@@ -13,8 +13,10 @@ import {
   CAMPOS_PARA_ENTRAR_SOLO,
   CAMPOS_QUE_SE_FIRMAN,
   esMonto,
+  grupoDe,
   loQueSeFirma,
   motivoNoEntraSolo,
+  rebajaDe,
   tipoYValor,
   type Rebaja,
 } from './descuentoSoloEnLaCaja'
@@ -27,7 +29,15 @@ export interface AutoDiscountDelRenglon {
   /** Cuándo se agregó el producto (ISO), con el reloj del aparato. */
   addedAt?: string
 }
-export type MotivoSinComprobar = 'HORA' | 'PRODUCTO_NO_PARTICIPA' | 'DESCUENTO_CAMBIO' | 'DESCUENTO_BORRADO'
+/** Lo que el aparato dice de un renglón, lleve o no descuento (hz:2eb4740a:D14). */
+export interface LoQueDiceElRenglon {
+  /** Los automáticos que le quitaron a mano antes de enviarlo (ids de descuento). */
+  removedAutoDiscounts?: string[] | null
+  /** Cuándo se agregó (ISO), con el reloj del aparato. */
+  addedAt?: string | null
+  autoDiscount?: AutoDiscountDelRenglon | null
+}
+export type MotivoSinComprobar = 'HORA' | 'PRODUCTO_NO_PARTICIPA' | 'CLIENTE_NO_ES_DEL_GRUPO' | 'DESCUENTO_CAMBIO' | 'DESCUENTO_BORRADO'
 export type DecisionAutomatica =
   | {
       entra: true
@@ -65,6 +75,28 @@ const noEsFecha = (hora: unknown) => typeof hora !== 'string' || Number.isNaN(Da
 export const conHoraDeLaVenta = (a: AutoDiscountDelRenglon, horaDeLaVenta: Date): AutoDiscountDelRenglon =>
   noEsFecha(a.addedAt) ? { ...a, addedAt: horaDeLaVenta.toISOString() } : a
 
+const UN_MES_MS = 30 * 86_400_000
+
+/**
+ * hz:2eb4740a:D14 · lo que se guarda en el renglón para poder decidir otra vez su descuento si cambia el cliente. Lo que no cuadre se ignora y
+ * nunca tira la venta. La hora no pasa de la llegada, y una de hace más de un mes es un reloj sin poner: vale como si no la hubiera mandado.
+ */
+export function loQueRecuerda(r: LoQueDiceElRenglon, llegada: Date): { automaticosQuitados?: string[]; agregadoEn?: Date } {
+  const quitados: unknown = r.removedAutoDiscounts
+  const cuadra =
+    Array.isArray(quitados) &&
+    quitados.length > 0 &&
+    quitados.length <= 20 &&
+    quitados.every(id => typeof id === 'string' && /^[\w-]{1,40}$/.test(id))
+  const hora = [r.addedAt, r.autoDiscount?.addedAt]
+    .map(h => (noEsFecha(h) ? NaN : Date.parse(h!)))
+    .find(ms => ms > llegada.getTime() - UN_MES_MS)
+  return {
+    ...(cuadra ? { automaticosQuitados: [...new Set<string>(quitados)].sort() } : {}),
+    ...(hora !== undefined ? { agregadoEn: new Date(Math.min(hora, llegada.getTime())) } : {}),
+  }
+}
+
 function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string | null }): boolean {
   if (d.scope === 'ITEM') return d.targetItemIds.length === 0 || d.targetItemIds.includes(producto.id)
   if (d.scope === 'CATEGORY')
@@ -72,21 +104,44 @@ function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string
   return true // otro alcance ya no se pone solo: es DESCUENTO_CAMBIO
 }
 
-/** Para el rastro. Entre dos % sobra decir el tipo; si alguno es un monto, sin él un `value: 10` no dice si son pesos o por ciento. */
-const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja) => ({
+/**
+ * Para el rastro. Entre dos % sobra decir el tipo; si alguno es un monto, sin él un `value: 10` no dice si son pesos o por ciento. El grupo,
+ * sólo si la firmada o la de hoy tienen uno.
+ */
+const comoEstaHoy = (hoy: DescuentoDeHoy, firmada: Rebaja, grupoFirmado: string | null) => ({
   name: hoy.name,
   value: Number(hoy.value),
   active: hoy.active,
   ...(esMonto(firmada) || hoy.type === 'FIXED_AMOUNT' ? { type: hoy.type } : {}),
+  ...(grupoFirmado || hoy.customerGroupId ? { customerGroupId: hoy.customerGroupId } : {}),
 })
 
-/** Decide todos los renglones con UNA lectura de `Discount`. La llave es de quien llama. */
+/**
+ * hz:2eb4740a:D14 · el grupo de HOY de esa persona. `null`: sin cliente, sin grupo, o el grupo está eliminado. Si su ficha se juntó con otra,
+ * el de la que quedó.
+ */
+export async function grupoDelCliente(
+  db: Pick<Prisma.TransactionClient, 'customer'>,
+  venueId: string,
+  customerId: string | null | undefined,
+): Promise<string | null> {
+  if (!customerId) return null
+  const customerGroup = { where: { active: true }, select: { id: true } }
+  const ficha = await db.customer.findFirst({
+    where: { id: customerId, venueId },
+    select: { customerGroup, juntadaCon: { select: { customerGroup } } },
+  })
+  return (ficha?.juntadaCon ?? ficha)?.customerGroup?.id ?? null
+}
+
+/** Decide todos los renglones con UNA lectura de `Discount`. La llave es de quien llama. `grupoId`: el del cliente (`grupoDelCliente`). */
 export async function decidirAutomaticos(
   db: Db,
   venueId: string,
   zona: string,
   renglones: Array<{ llave: string; autoDiscount: AutoDiscountDelRenglon; producto: { id: string; categoryId: string | null } }>,
   llegada: Date,
+  grupoId: string | null,
 ): Promise<Map<string, DecisionAutomatica>> {
   const leidos = renglones.map(r => ({ ...r, regla: leerFirmaDeReglaDeCaja(r.autoDiscount.firma, venueId) }))
   const ids = [...new Set(leidos.flatMap(r => (r.regla ? [r.regla.id] : [])))]
@@ -111,11 +166,13 @@ export async function decidirAutomaticos(
           ? 'HORA'
           : !participa(hoy, producto)
             ? 'PRODUCTO_NO_PARTICIPA'
-            : !hoy.autoApplyInPos || motivoNoEntraSolo(hoy) !== null || !isDeepStrictEqual(firmado, loQueSeFirma(hoy))
-              ? 'DESCUENTO_CAMBIO'
-              : null
+            : ![null, grupoId].includes(grupoDe(regla))
+              ? 'CLIENTE_NO_ES_DEL_GRUPO'
+              : !hoy.autoApplyInPos || motivoNoEntraSolo(hoy) !== null || !isDeepStrictEqual(firmado, loQueSeFirma(hoy))
+                ? 'DESCUENTO_CAMBIO'
+                : null
       const { id: discountId, name } = regla
-      const rebaja: Rebaja = esMonto(regla) ? { montoCents: regla.montoCents } : { value: regla.value }
+      const rebaja = rebajaDe(regla)
       return [
         llave,
         {
@@ -131,7 +188,7 @@ export async function decidirAutomaticos(
             ...rebaja,
             addedAt: hora.toISOString(),
             emitidaEn: emitidaEn.toISOString(),
-            ...(hoy ? { hoy: comoEstaHoy(hoy, rebaja) } : {}),
+            ...(hoy ? { hoy: comoEstaHoy(hoy, rebaja, grupoDe(regla)) } : {}),
           },
         },
       ]

@@ -22,9 +22,10 @@ function crearTx(orden: Record<string, unknown>, reembolsos = 0) {
       aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null, tipAmount: null } }),
     },
     orderCustomer: { findFirst: jest.fn().mockResolvedValue(null) },
+    orderDiscount: { findMany: jest.fn().mockResolvedValue([]) },
     order: {
       count: jest.fn(async () => 0),
-      findFirst: jest.fn().mockResolvedValue({ id: 'order', status: 'CONFIRMED', customerName: null, ...orden }),
+      findFirst: jest.fn().mockResolvedValue({ id: 'order', status: 'CONFIRMED', customerName: null, orderDiscounts: [], ...orden }),
       update: jest.fn().mockImplementation(async (a: { data: Record<string, unknown> }) => ({
         customerName: a.data.customerName ?? null,
         specialRequests: null,

@@ -275,6 +275,12 @@ const CUENTAS: Lista = {
     buscar: 'NO-APLICA: parte de los dos cobros de una venta de la caja; la cuenta sólo da su folio',
   },
   'services/negocios/avisosDelPanel.ts': { 'SIN_VENTAS ventasEn': 'EN-CURSO: abonar, abrir o mover la cuenta de un encargo no es vender' },
+  'services/negocios/porRevisar/ventas.ts': {
+    sqlVeces:
+      'NO-APLICA: canceladas, anulados, cortesías y descuentos; la de un encargo no se cancela ni lleva cocina, cortesía o descuento',
+    cancelaciones: 'NO-APLICA: las cuentas sólo dicen qué días trabajó cada persona, y abrir un encargo también es trabajar',
+    reembolsos: 'POR-ID: la cuenta de cada reembolso; el de un abono antes de su venta lo aparta sqlAdelantado',
+  },
   'services/negocios/productosDelPanel.ts': { sqlVendidoEnLaZona: 'NO-VENTA: lo más vendido del panel de negocios' },
   'services/negocios/ventasPorSucursal.ts': {
     ventasPorSucursal: 'NO-VENTA: las ventas del panel de negocios, copia de la cabecera del Resumen',

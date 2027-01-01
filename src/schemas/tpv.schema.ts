@@ -588,6 +588,9 @@ export const addOrderItemsSchema = z.object({
           catalogAt: z.unknown().optional(),
           // El descuento que la terminal puso sola (hz:2eb4740a:D13): `{ firma, addedAt }`. Su forma y su firma las revisa el servicio.
           autoDiscount: z.unknown().optional(),
+          // Qué automáticos le quitaron a mano y cuándo se agregó (hz:2eb4740a:D14). Lo que no cuadre se ignora (`loQueRecuerda`).
+          removedAutoDiscounts: z.unknown().optional(),
+          addedAt: z.unknown().optional(),
         }),
       )
       .min(1, { message: 'Debe proporcionar al menos un producto.' }),
@@ -615,6 +618,9 @@ const createOrderWithItemsItemSchema = z
     catalogAt: z.unknown().optional(),
     // El descuento que la terminal puso sola (hz:2eb4740a:D13): `{ firma, addedAt }`. Su forma y su firma las revisa el servicio.
     autoDiscount: z.unknown().optional(),
+    // Qué automáticos le quitaron a mano y cuándo se agregó (hz:2eb4740a:D14). Lo que no cuadre se ignora (`loQueRecuerda`).
+    removedAutoDiscounts: z.unknown().optional(),
+    addedAt: z.unknown().optional(),
   })
   .refine(data => !!data.productId || (!!data.name && data.unitPrice != null), {
     message: 'Cada producto debe tener productId o name + unitPrice.',

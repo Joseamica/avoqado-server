@@ -547,6 +547,56 @@ describe('H8 · el escaneo dice cuántos premios por cobrar hay en total', () =>
       expect('ficha' in r).toBe(false)
     })
   })
+
+  // hz:2eb4740a:D14: y de qué grupo es, para que la caja ponga sola la rebaja de su grupo.
+  describe('🔴 D14: el escaneo dice de qué grupo es', () => {
+    const VIP = { id: 'g1', name: 'VIP' }
+    beforeEach(() => jest.spyOn(fichas, 'descuentosDeLosClientes').mockResolvedValue(new Map()))
+    afterEach(() => jest.restoreAllMocks())
+    const escanear = (conFicha = true) => scanWalletPass('v1', 'tok-qr', { conFicha, aceptaCombos: true })
+
+    it('con grupo: viaja en la ficha; se busca el suyo, en este negocio y sin eliminar', async () => {
+      prismaMock.customerGroup.findFirst.mockResolvedValue(VIP as any)
+
+      expect((await escanear()).ficha).toEqual({ descuentoDelCliente: null, customerGroup: VIP })
+      expect(prismaMock.customerGroup.findFirst).toHaveBeenCalledWith({
+        where: { venueId: 'v1', active: true, customers: { some: { id: 'c1' } } },
+        select: { id: true, name: true },
+      })
+    })
+
+    it('sin grupo o con el grupo eliminado: null', async () => {
+      prismaMock.customerGroup.findFirst.mockResolvedValue(null)
+      expect((await escanear()).ficha).toEqual({ descuentoDelCliente: null, customerGroup: null })
+    })
+
+    it('sin «ver clientes» no se lee', async () => {
+      await escanear(false)
+      expect(prismaMock.customerGroup.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('si leerlo falla, el escaneo sale igual con su descuento y el grupo no viaja (null diría que no tiene)', async () => {
+      prismaMock.customerGroup.findFirst.mockRejectedValue(new Error('base caída'))
+      const r = await escanear()
+      expect(r.customer?.firstName).toBe('Ana')
+      expect(r.ficha).toEqual({ descuentoDelCliente: null })
+      expect(r.ficha).not.toHaveProperty('customerGroup')
+    })
+
+    it('si tarda más de 1 s, el escaneo no lo espera', async () => {
+      jest.useFakeTimers()
+      try {
+        prismaMock.customerGroup.findFirst.mockReturnValue(new Promise(() => {}) as any)
+        const escaneo = escanear()
+        await jest.advanceTimersByTimeAsync(1000)
+        const r = await escaneo
+        expect(r.found).toBe(true)
+        expect(r.ficha).not.toHaveProperty('customerGroup')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+  })
 })
 
 /**

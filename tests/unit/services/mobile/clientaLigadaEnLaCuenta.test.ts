@@ -47,12 +47,16 @@ describe('D6 · detalle de la cuenta del POS: la clienta LIGADA va aparte de la 
     expect(d.customerDisplayName).toBe('Beto Ruiz')
   })
 
-  it('pide a la clienta ligada en la MISMA consulta (sin otra ida a la base) y sólo su nombre', async () => {
+  it('pide a la clienta ligada en la MISMA consulta (sin otra ida a la base): sólo su nombre y su grupo vigente', async () => {
     prismaMock.order.findUnique.mockResolvedValue(cuenta({ customerId: 'beto', customer: BETO }))
     await getOrder('v1', 'o1')
     expect(prismaMock.order.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        include: expect.objectContaining({ customer: { select: { firstName: true, lastName: true } } }),
+        include: expect.objectContaining({
+          customer: {
+            select: { firstName: true, lastName: true, customerGroup: { where: { active: true }, select: { id: true, name: true } } },
+          },
+        }),
       }),
     )
   })
@@ -80,5 +84,22 @@ describe('D6 · detalle de la cuenta del POS: la clienta LIGADA va aparte de la 
     )
     const d = await getOrder('v1', 'o1')
     expect([d.customerName, d.customerDisplayName]).toEqual(['Cumpleaños', 'Ana López'])
+  })
+})
+
+// hz:2eb4740a:D14: la tablet pone sola la rebaja de un grupo si la cuenta le dice de cuál es su clienta.
+describe('D14 · detalle de la cuenta del POS: de qué grupo es la clienta ligada', () => {
+  const VIP = { id: 'g1', name: 'VIP' }
+
+  it('con grupo: viaja su id y su nombre', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(cuenta({ customerId: 'beto', customer: { ...BETO, customerGroup: VIP } }))
+    expect((await getOrder('v1', 'o1')).customerGroup).toEqual(VIP)
+  })
+
+  it('sin grupo (o eliminado: la consulta no lo trae) y sin clienta: null, no ausente', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(cuenta({ customerId: 'beto', customer: { ...BETO, customerGroup: null } }))
+    expect((await getOrder('v1', 'o1')).customerGroup).toBeNull()
+    prismaMock.order.findUnique.mockResolvedValue(cuenta({ customerId: null, customer: null }))
+    expect((await getOrder('v1', 'o1')).customerGroup).toBeNull()
   })
 })

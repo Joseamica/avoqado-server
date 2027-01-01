@@ -15,7 +15,7 @@ import { zonaValida } from '@/utils/datetime'
 import { venueMonthKey } from '@/utils/venueDateKeys'
 import { getVenueTimezone } from './commission/commission-utils'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
@@ -98,6 +98,9 @@ interface CustomerListItem extends PendienteEnEncargos {
   tags: string[]
   active: boolean
   createdAt: Date
+  /** 'YYYY-MM-DD' */
+  birthDate: string | null
+  marketingConsent?: boolean
   pendingOrderCount: number // Count of pay-later orders
   pendingBalance: number // Total balance pending
   /** Otro cliente activo del negocio se ve igual; sólo para quien no ve el contacto (hz:e255fb63:D1). */
@@ -142,9 +145,9 @@ interface UpdateCustomerRequest {
   phone?: string
   firstName?: string
   lastName?: string
-  birthDate?: Date
+  birthDate?: Date | null
   gender?: string
-  customerGroupId?: string
+  customerGroupId?: string | null
   notes?: string
   tags?: string[]
   marketingConsent?: boolean
@@ -332,6 +335,9 @@ export async function getCustomers(
         tags: true,
         active: true,
         createdAt: true,
+        // El panel edita desde la lista: sin estos dos, la ficha los enseñaba vacíos (hz:2d85d6fc:D15).
+        birthDate: true,
+        marketingConsent: true,
       },
     }),
     prisma.customer.count({ where: whereCondition }),
@@ -362,6 +368,8 @@ export async function getCustomers(
   return {
     data: filasDeLaPagina.map(customer => ({
       ...customer,
+      // Sólo el día: con hora, un panel sin actualizar deja apagado «Guardar Cambios».
+      birthDate: customer.birthDate?.toISOString().slice(0, 10) ?? null,
       totalSpent: customer.totalSpent.toNumber(),
       averageOrderValue: customer.averageOrderValue.toNumber(),
       // Map backend field names to frontend expected names
@@ -722,8 +730,11 @@ export async function updateCustomer(
   customerId: string,
   recibido: UpdateCustomerRequest,
   performedBy?: string,
-  /** `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos. */
-  opciones: { sinContacto?: boolean } = {},
+  /**
+   * `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos.
+   * `puedeCambiarGrupo` (hz:2eb4740a:D14): tiene `customer-groups:update`. Quien llama sin decirlo, no puede.
+   */
+  opciones: { sinContacto?: boolean; puedeCambiarGrupo?: boolean } = {},
 ) {
   // Check if customer exists and belongs to this venue
   const existingCustomer = await prisma.customer.findFirst({
@@ -731,6 +742,7 @@ export async function updateCustomer(
       id: customerId,
       venueId, // ✅ CRITICAL: Multi-tenant filter
     },
+    include: { customerGroup: { select: { name: true } } },
   })
 
   if (!existingCustomer) {
@@ -753,6 +765,15 @@ export async function updateCustomer(
   const normalizedEmail = data.email?.toLowerCase() || undefined
   const existingNormalizedEmail = existingCustomer.email?.toLowerCase()
   await exigirContactoLibre(venueId, existingCustomer, data)
+
+  // hz:2eb4740a:D14: un grupo da rebaja. El panel reenvía el campo en cada guardado: sólo cuenta si es OTRO. Si es el mismo ni se escribe,
+  // para no deshacer lo que un gerente cambió después de la lectura de arriba.
+  const grupo = data.customerGroupId || null
+  const cambiaDeGrupo = data.customerGroupId !== undefined && grupo !== existingCustomer.customerGroupId
+  if (cambiaDeGrupo && !opciones.puedeCambiarGrupo) {
+    const que = grupo ? 'poner a un cliente en un grupo' : 'sacar a un cliente de su grupo'
+    throw new ForbiddenError(`No tienes permiso para ${que}. Pídeselo a un gerente.`, 'PERMISSION_DENIED')
+  }
 
   // Validate customerGroupId if provided
   if (data.customerGroupId) {
@@ -807,17 +828,18 @@ export async function updateCustomer(
     ((!!phone && !(existingCustomer.phone && phonesMatch(phone, existingCustomer.phone))) ||
       (!!normalizedEmail && normalizedEmail !== existingNormalizedEmail))
 
-  const updatedCustomer = await withDeadlockRetry(
+  const { vigente, updatedCustomer } = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
-        SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+        SELECT "active", "phone", "email", "firstName", "lastName", "birthDate", "gender", "customerGroupId", "notes", "tags"
+        FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
       // Otra persona pudo llenar el contacto después de la lectura de arriba.
       if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
       // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
       if (phone && phone !== vigente.phone && !phonesMatch(phone, vigente.phone)) await olvidarLigasEnviadas(tx, { venueId, customerId })
-      return tx.customer.update({
+      const updatedCustomer = await tx.customer.update({
         where: { id: customerId },
         data: {
           email: normalizedEmail,
@@ -827,7 +849,7 @@ export async function updateCustomer(
           lastName: data.lastName,
           birthDate: data.birthDate,
           gender: data.gender,
-          customerGroupId: data.customerGroupId,
+          customerGroupId: cambiaDeGrupo ? grupo : undefined,
           notes: data.notes,
           tags: data.tags,
           // 🔴 marketingConsent ya NO se escribe aquí (Task 5) — sólo consent.service lo escribe,
@@ -838,6 +860,7 @@ export async function updateCustomer(
           customerGroup: true,
         },
       })
+      return { vigente, updatedCustomer }
     },
     { etiqueta: 'updateCustomer' },
   ).catch(error => {
@@ -851,14 +874,29 @@ export async function updateCustomer(
     customerId,
   })
 
-  logAction({
-    venueId,
-    staffId: performedBy,
-    action: 'CUSTOMER_UPDATED',
-    entity: 'Customer',
-    entityId: customerId,
-    data: { email: updatedCustomer.email, phone: updatedCustomer.phone, fields: Object.keys(data) },
-  })
+  // Sólo lo que cambió (hz:2d85d6fc:D16): el panel manda la ficha entera. Se compara contra lo leído bajo el candado: con
+  // `fields` la llegada en el kiosco sabe si alguien los cambió (`sesionDeLlegada.ts`).
+  const comparable = (v: unknown) => JSON.stringify(v || null)
+  const antes: Record<string, unknown> = { ...existingCustomer, ...vigente }
+  const despues: Record<string, unknown> = updatedCustomer
+  const fields = Object.keys(data).filter(k => comparable(antes[k]) !== comparable(despues[k]))
+  if (fields.length > 0) {
+    logAction({
+      venueId,
+      staffId: performedBy,
+      action: 'CUSTOMER_UPDATED',
+      entity: 'Customer',
+      entityId: customerId,
+      data: {
+        email: updatedCustomer.email,
+        phone: updatedCustomer.phone,
+        fields,
+        ...(cambiaDeGrupo && {
+          customerGroup: { antes: existingCustomer.customerGroup?.name ?? null, despues: updatedCustomer.customerGroup?.name ?? null },
+        }),
+      },
+    })
+  }
 
   return consentWarning ? { ...updatedCustomer, consentWarning } : updatedCustomer
 }

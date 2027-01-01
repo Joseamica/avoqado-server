@@ -16,7 +16,7 @@ const MENSAJE = 'Sólo un gerente o superior con permiso puede asignar un client
 let sentencias: string[]
 
 function orden(over: Record<string, unknown> = {}) {
-  return { id: ORDER, venueId: VENUE, status: 'COMPLETED', paymentStatus: 'PAID', customerId: null, items: [], ...over }
+  return { id: ORDER, venueId: VENUE, status: 'COMPLETED', paymentStatus: 'PAID', customerId: null, items: [], orderDiscounts: [], ...over }
 }
 
 beforeEach(() => {

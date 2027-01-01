@@ -67,6 +67,7 @@ const fila = (o: Record<string, unknown> = {}) =>
     maxUsesPerCustomer: null,
     minQuantity: null,
     customerGroupId: null,
+    customerGroup: null,
     requiresApproval: false,
     source: null,
     couponCodes: [],
@@ -214,7 +215,13 @@ describe('antes del «sí»', () => {
   it.each([
     ['una condición', { minPurchaseAmount: new Prisma.Decimal(100) }, 0, TEXTO_NO_ENTRA_SOLO.COMPRA_MINIMA],
     ['clientes asignados', { customerDiscounts: [{ id: 'a1' }] }, 0, TEXTO_NO_ENTRA_SOLO.CLIENTES],
-    // hz:2eb4740a:D14: la puerta de los montos sigue cerrada, con el texto de siempre.
+    // hz:2eb4740a:D14: la puerta de los montos y la de los grupos siguen cerradas, con el texto de siempre.
+    [
+      'ser de un grupo de clientes',
+      { customerGroupId: 'g1', customerGroup: { active: true } },
+      0,
+      'Para un grupo de clientes todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
+    ],
     [
       'ser de monto',
       { type: 'FIXED_AMOUNT', value: new Prisma.Decimal(10) },

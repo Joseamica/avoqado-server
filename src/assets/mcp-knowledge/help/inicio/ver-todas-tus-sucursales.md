@@ -7,7 +7,7 @@ dashboardRoutes:
   - home
 roles:
   - OWNER
-lastVerified: 2026-12-26
+lastVerified: 2026-12-31
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - cambiar-sucursal
@@ -19,9 +19,9 @@ keywords:
 
 ## Antes de empezar
 
-Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. Con otro rol, como Gerente, entras a tu sucursal.
+Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. Con otro rol, como Gerente, entras a tu sucursal y ves juntas, en **Todas mis sucursales**, las que están en Pro y donde ves **Reportes**.
 
-Si vendes con varios negocios (una cafetería y una estética), la pantalla se llama **Todos mis negocios**. Si tienes uno solo, **Todas mis sucursales**. Si tienes otro que todavía no vende, lleva el nombre del que sí vende.
+Si vendes con varios negocios (una cafetería y una estética), la pantalla se llama **Todos mis negocios**. Si tienes uno solo, **Todas mis sucursales**.
 
 ## Pasos
 
@@ -29,19 +29,19 @@ Si vendes con varios negocios (una cafetería y una estética), la pantalla se l
 2. Elige la fecha (hasta 366 días) y, en **Sucursales**, cuáles quieres sumar.
 3. Si tienes varios negocios, toca uno en **Tus negocios** para ver sus sucursales, o elige **Todas en una lista**. La lista se ordena por **Más ventas**, **Las que más bajan** o **Más tiempo sin vender**.
 4. Toca una sucursal para abrir su Inicio.
-5. Para regresar, usa «atrás» en tu navegador o toca el nombre de la sucursal, arriba del menú, y elige **Todos mis negocios**, **Todas mis sucursales** o el nombre del negocio. En el teléfono, abre antes el menú.
+5. Para regresar, usa «atrás» en tu navegador o toca el nombre de la sucursal, arriba del menú, y elige **Todos mis negocios**, **Todas mis sucursales** o el nombre del negocio.
 
 ## Qué cuentan las cifras
 
 - **El día** va de 4:00 a. m. a 4:00 a. m., en la hora de cada sucursal. Lo vendido a la 1:00 a. m. es del día anterior.
-- **Hoy** se compara con el mismo día de la semana pasada, hasta esta misma hora. Varios días, con el periodo anterior. Arriba dice contra qué.
+- **Hoy** se compara con el mismo día de la semana pasada, hasta esta misma hora. Varios días, con el periodo anterior.
 - **Ventas netas** es lo vendido menos descuentos, cortesías y reembolsos. No suma propinas ni la venta de tarjetas de regalo. Lo que sigue **sin cobrar** sale aparte.
 - **Sucursales:** una **Suspendida** suma lo que vendió. Una **Cerrada** sale sólo si vendió en esas fechas o en las que se comparan. La que nunca ha vendido dice «por abrir». Los almacenes no salen.
 - **Productos y servicios más vendidos:** los 5 que más dinero dejaron, sumando tus sucursales. No incluye paquetes de clases.
 
 ## Qué hago con cada aviso
 
-**Necesita tu atención** sólo sale con la fecha **Hoy**.
+**Necesita tu atención** sólo sale con la fecha **Hoy**. Los de caja, cancelaciones y reembolsos son de ayer; los de agotados, de este momento. Su liga abre justo lo que hay que revisar.
 
 - **«No nos ha llegado ninguna venta…»:** lleva 2 horas o más sin ventas, y las dos semanas anteriores, ese día y a esa hora, sí vendía. Llama a la sucursal. Si está vendiendo sin internet, sus ventas llegan al volver la conexión. Si muchas dejan de vender a la vez, como en un día festivo, sale un solo aviso con **Ver cuáles**.
 - **«La terminal… no se conecta»:** cobró hoy y dejó de conectarse, pero la sucursal siguió cobrando. Pide que revisen si está prendida y con internet.

@@ -26,7 +26,7 @@ keywords:
 2. Si salen pantallas antes del pago (propina u otra), complétalas; la propina se salta con *Sin propina*. Antes de la versión 2.25.4 también sale la calificación, que se salta con *Saltar*.
 3. En *Método de pago*, toca *Efectivo*.
 4. En *Confirmar pago en efectivo*, revisa el monto y toca *Confirmar*.
-5. Cuando el cobro pasa, se ve el recibo: toca *Nuevo Pago* para el siguiente cobro. Si sale «¿Cómo te atendimos?», es opcional.
+5. Cuando el cobro pasa, se ve el recibo: toca *Nuevo pago* para el siguiente cobro. Si sale «¿Cómo te atendimos?», es opcional.
 
 ## Problemas frecuentes
 

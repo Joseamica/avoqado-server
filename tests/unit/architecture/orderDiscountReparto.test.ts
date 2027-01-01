@@ -303,6 +303,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false },'],
   },
+  // hz:2eb4740a:D14: al cambiar al cliente, el automático de cada producto ya enviado se cambia por el que le toca, con su fila espejo.
+  'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx': {
+    clase: 'ESCRIBE',
+    marcas: [HISTORICO, 'revertirDescuentoDelRenglon(', 'filaDelAutomatico(', 'noRebajarDosVecesEnTx(', 'recalculateOrderTotals('],
+  },
   // hz:2eb4740a:D16: dar otra cortesía o quitar una deja las filas de la cuenta sin cortesías menos lo que tapan las que siguen; quien la
   // llama recalcula después.
   'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx': {
@@ -764,10 +769,19 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
     clase: 'SIN_FILAS',
     nota: 'venta de un solo artículo sin descuentos (lo exige cuentaQueSigueAlCobro): no hay filas con reparto',
   },
+  'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx': {
+    clase: 'SINCRONIZA',
+    marcas: [HISTORICO, 'noRebajarDosVecesEnTx(', RECALC],
+    nota: 'hz:2eb4740a:D14: cambia el automático de cada producto enviado al cambiar al cliente; el recálculo sincroniza. Las importadas ni las lee (R11)',
+  },
   // No mueven total ni descuento.
   'src/services/kds/kitchenTicketAuthoring.service.ts#authorKitchenTickets': {
     clase: 'METADATA',
     nota: 'marca las comandas del renglón; no mueve total ni descuento',
+  },
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#recordarQueSeQuitoEnTx': {
+    clase: 'METADATA',
+    nota: 'hz:2eb4740a:D14: anota qué automático le quitaron a mano al renglón; no mueve total ni descuento',
   },
   'src/services/mobile/areaTicketV7.mobile.service.ts#soltarValesDeCuentasCanceladas': {
     clase: 'METADATA',
@@ -804,7 +818,7 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/shared/repartoDescuentoTx.ts#revertirDescuentoDelRenglon': {
     clase: 'NO_INVALIDA',
-    nota: 'sólo BAJA el descuento del renglón cuyo espejo se quita (la capacidad de los demás repartos crece); sus dos llamadores (removeDiscountFromOrder, removeOrderDiscount) sincronizan o recalculan después',
+    nota: 'sólo BAJA el descuento del renglón cuyo espejo se quita (la capacidad de los demás repartos crece); sus tres llamadores (removeDiscountFromOrder, removeOrderDiscount, moverLoEnviadoAlClienteEnTx) sincronizan o recalculan después',
   },
 }
 

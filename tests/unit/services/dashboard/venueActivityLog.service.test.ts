@@ -11,6 +11,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     activityLog: { count: jest.fn(), findMany: jest.fn() },
     venue: { findUnique: jest.fn() },
     staffVenue: { findMany: jest.fn() },
+    customer: { findMany: jest.fn() },
   },
 }))
 
@@ -18,6 +19,7 @@ const mockPrisma = prisma as unknown as {
   activityLog: { count: jest.Mock; findMany: jest.Mock }
   venue: { findUnique: jest.Mock }
   staffVenue: { findMany: jest.Mock }
+  customer: { findMany: jest.Mock }
 }
 
 describe('queryVenueActivityLogs', () => {
@@ -111,7 +113,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
   beforeEach(() => jest.clearAllMocks())
 
   /** Una página con un renglón por cada `data`; `nombres` = lo que hay en la base de las membresías buscadas. */
-  function leer(data: unknown[], nombres: Record<string, [string, string]> = { [GERENTE]: ['Gerente', 'Prueba'] }) {
+  function leer(data: unknown[], nombres: Record<string, [string, string]> = { [GERENTE]: ['Gerente', 'Prueba'] }, de = {}) {
     mockPrisma.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Sucursal Centro' })
     mockPrisma.activityLog.count.mockResolvedValue(data.length)
     mockPrisma.activityLog.findMany.mockResolvedValue(
@@ -125,6 +127,7 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
         createdAt: new Date(),
         staff: null,
         venueId: 'v1',
+        ...de,
       })),
     )
     mockPrisma.staffVenue.findMany.mockImplementation(async ({ where }: any) =>
@@ -212,7 +215,74 @@ describe('queryVenueActivityLogs · personas (quién autorizó)', () => {
     expect(mockPrisma.staffVenue.findMany.mock.calls.map(([q]) => q.where)).toEqual([{ id: { in: [GERENTE] }, venueId: 'v1' }])
   })
 
+  describe('clientes (hz:2d85d6fc:D16)', () => {
+    const ROSA = id('r')
+    const ANA = id('n')
+    const clientes = (...filas: Array<[string, string | null, string | null]>) =>
+      mockPrisma.customer.findMany.mockResolvedValue(filas.map(([x, firstName, lastName]) => ({ id: x, firstName, lastName })))
+
+    it('🔴 el cliente de un renglón y los de un lote salen con su nombre, buscados sólo en esa sucursal', async () => {
+      clientes([ROSA, 'Rosa', 'Lirio'], [ANA, 'Ana', null])
+      const { personas } = await leer([{ customerId: ROSA }, { customerIds: [ROSA, ANA] }, { orderId: id('o') }])
+
+      expect(personas).toEqual({ [ROSA]: 'Rosa Lirio', [ANA]: 'Ana' })
+      expect(mockPrisma.customer.findMany.mock.calls.map(([q]: any) => q.where)).toEqual([{ id: { in: [ROSA, ANA] }, venueId: 'v1' }])
+    })
+
+    it('🔴 la ficha de la que habla el renglón también, aunque no venga en sus datos', async () => {
+      clientes([ROSA, 'Rosa', 'Lirio'])
+      expect((await leer([null], {}, { entity: 'Customer', entityId: ROSA })).personas).toEqual({ [ROSA]: 'Rosa Lirio' })
+    })
+
+    it('🔴 un teléfono o un correo puesto como nombre no sale por aquí: quien lee puede no tener permiso de verlo', async () => {
+      clientes([ROSA, '55 4410 2263', null], [ANA, 'ana@ejemplo.mx', 'Ruiz'])
+      expect((await leer([{ customerIds: [ROSA, ANA] }])).personas).toEqual({})
+    })
+  })
+
   it('una persona sin nombre no entra en personas', async () => {
     expect((await leer([{ autorizadoPor: GERENTE }], { [GERENTE]: ['', ' '] })).personas).toEqual({})
+  })
+})
+
+// hz:fefe1a4f:D11: el aviso cuenta por día de negocio (4:00 a 3:59 del día siguiente); Actividad tiene que enseñar lo mismo.
+describe('buildVenueActivityLogWhere · businessDay', () => {
+  // 2026-12-04 es viernes: 1:00 a. m. del sábado en cada zona.
+  it.each([
+    ['America/Mexico_City', '2026-12-05T07:00:00.000Z', '2026-12-04T10:00:00.000Z', '2026-12-05T09:59:59.999Z'],
+    ['America/Tijuana', '2026-12-05T09:00:00.000Z', '2026-12-04T12:00:00.000Z', '2026-12-05T11:59:59.999Z'],
+  ])('%s: la 1:00 a. m. del sábado es del viernes, no del sábado', (zona, cancelacion, desde, hasta) => {
+    const rango = (businessDay: string) =>
+      buildVenueActivityLogWhere({ venueId: 'v1', businessDay }, zona).createdAt as { gte: Date; lte: Date }
+    const t = new Date(cancelacion)
+
+    expect(rango('2026-12-04')).toEqual({ gte: new Date(desde), lte: new Date(hasta) })
+    expect(t >= rango('2026-12-04').gte && t <= rango('2026-12-04').lte).toBe(true)
+    expect(t >= rango('2026-12-05').gte).toBe(false)
+  })
+
+  it('gana a startDate y endDate', () => {
+    const solo = buildVenueActivityLogWhere({ venueId: 'v1', businessDay: '2026-12-04' }, 'America/Mexico_City')
+    const junto = buildVenueActivityLogWhere(
+      { venueId: 'v1', businessDay: '2026-12-04', startDate: '2026-01-01', endDate: '2026-01-31' },
+      'America/Mexico_City',
+    )
+    expect(junto).toEqual(solo)
+  })
+
+  // El último: `?businessDay[]=…` en la descarga, que no pasa por Zod, entrega un arreglo y la expresión lo aceptaba.
+  it.each(['ayer', '2026-02-30', '2026-12-04T00:00:00Z', [['2026-12-04']] as unknown as string])(
+    '«%s» no es un día: 400 en español',
+    businessDay => {
+      expect(() => buildVenueActivityLogWhere({ venueId: 'v1', businessDay }, 'America/Mexico_City')).toThrow(
+        expect.objectContaining({ statusCode: 400, message: expect.stringContaining('Fecha inválida') }),
+      )
+    },
+  )
+
+  it('sin businessDay, el día sigue cortando a medianoche', () => {
+    expect(
+      buildVenueActivityLogWhere({ venueId: 'v1', startDate: '2026-12-04', endDate: '2026-12-04' }, 'America/Mexico_City').createdAt,
+    ).toEqual({ gte: new Date('2026-12-04T06:00:00.000Z'), lte: new Date('2026-12-05T05:59:59.999Z') })
   })
 })

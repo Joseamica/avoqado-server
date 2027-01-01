@@ -190,6 +190,24 @@ describe('🔴 la cuenta de la cita nace con el descuento que toca a la hora de 
     expect(await usos(id)).toBe(0)
   })
 
+  // hz:2eb4740a:D14 · 20 % para todos y 30 % sólo para su grupo.
+  it.each([
+    ['alguien del grupo: su cuenta nace con el de su grupo', true, true, ['210.00', 1]],
+    ['alguien que no es del grupo: el de todos', false, true, ['240.00', 0]],
+    ['alguien de un grupo que el dueño eliminó: el de todos', true, false, ['240.00', 0]],
+  ])('llega %s', async (_caso, esDelGrupo, active, [total, usosDelGrupo]) => {
+    const corte = await servicio(300)
+    const grupo = await prisma.customerGroup.create({ data: { venueId: m.venueId, name: 'Mis clientas', active } })
+    const customer = await prisma.customer.create({
+      data: { venueId: m.venueId, firstName: 'Ana', customerGroupId: esDelGrupo ? grupo.id : null },
+    })
+    await marca()
+    const delGrupo = await marca({ name: 'El de su grupo', value: 30, customerGroupId: grupo.id })
+    const cuenta = await llega(await cita(corte, { customerId: customer.id }))
+    expect([enPesos(cuenta.total), await usos(delGrupo)]).toEqual([total, usosDelGrupo])
+    expect(cuenta.orderDiscounts.map(d => d.name)).toEqual([usosDelGrupo ? 'El de su grupo' : 'Martes de corte'])
+  })
+
   it.each([
     ['otro servicio', () => ({ targetItemIds: ['otro'] })],
     ['«Caja» sin marcar', () => ({ autoApplyInPos: false })],

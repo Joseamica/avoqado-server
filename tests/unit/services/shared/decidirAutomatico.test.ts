@@ -12,6 +12,8 @@ import {
   decidirAutomaticos,
   desligarBorradosEnTx,
   filaDelAutomatico,
+  grupoDelCliente,
+  loQueRecuerda,
   soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
   type DecisionAutomatica,
@@ -52,6 +54,7 @@ const hoy = (cambio: object = {}) => ({
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   source: null,
   couponCodes: [],
@@ -65,14 +68,23 @@ const hoy = (cambio: object = {}) => ({
 })
 const findMany = prismaMock.discount.findMany as jest.Mock
 
-type Caso = { firmada?: Partial<ReglaDeCaja>; addedAt?: unknown; emitida?: Date; llegada?: Date; venue?: string; producto?: object }
-async function decidir({ firmada, addedAt, emitida = EMITIDA, llegada = LLEGADA, venue = 'venue-1', producto }: Caso = {}) {
+type Caso = {
+  firmada?: Partial<ReglaDeCaja>
+  addedAt?: unknown
+  emitida?: Date
+  llegada?: Date
+  venue?: string
+  producto?: object
+  /** El grupo de hoy del cliente de la venta. */
+  grupoId?: string | null
+}
+async function decidir({ firmada, addedAt, emitida = EMITIDA, llegada = LLEGADA, venue = 'venue-1', producto, grupoId = null }: Caso = {}) {
   const autoDiscount = {
     firma: firmarReglaDeCaja(venue, { ...REGLA, ...firmada }, emitida),
     ...(addedAt === undefined ? {} : { addedAt }),
   } as AutoDiscountDelRenglon
   const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: 'c1', ...producto } }
-  return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], llegada)).get('r1')!
+  return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], llegada, grupoId)).get('r1')!
 }
 
 beforeEach(() => findMany.mockReset().mockResolvedValue([hoy()]))
@@ -155,7 +167,7 @@ describe('🔴 un monto por pieza (hz:2eb4740a:D14)', () => {
       addedAt: '2026-12-28T19:30:00.000Z',
     }
     const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: 'c1' } }
-    return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA)).get('r1') as Extract<
+    return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA, null)).get('r1') as Extract<
       DecisionAutomatica,
       { entra: true }
     >
@@ -225,6 +237,111 @@ describe('🔴 un monto por pieza (hz:2eb4740a:D14)', () => {
   })
 })
 
+describe('🔴 la regla de un grupo de clientes (hz:2eb4740a:D14)', () => {
+  const deHoy = (cambio: object = {}) =>
+    hoy({ value: new Prisma.Decimal(30), customerGroupId: 'grupo-a', customerGroup: { active: true }, ...cambio })
+  const decidirDeGrupo = async (
+    grupoId: string | null,
+    { addedAt = '2026-12-28T19:30:00.000Z', ...firmada }: Record<string, unknown> = {},
+  ) => {
+    const regla = { ...SIN_REBAJA, customerGroupId: 'grupo-a', requiere: ['GRUPO'], porcentaje: 30, ...firmada } as ReglaDeCaja
+    const autoDiscount = { firma: firmarReglaDeCaja('venue-1', regla, EMITIDA), addedAt } as AutoDiscountDelRenglon
+    const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: 'c1' } }
+    return (await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA, grupoId)).get('r1') as Extract<
+      DecisionAutomatica,
+      { entra: true }
+    >
+  }
+  beforeEach(() => findMany.mockResolvedValue([deHoy()]))
+
+  it('la clienta es del grupo ⇒ entra con lo firmado, sin rastro', async () => {
+    const decision = await decidirDeGrupo('grupo-a')
+    expect(decision).toMatchObject({ ...LIMPIO, rebaja: { value: 30 } })
+    expect(decision.rebaja).toEqual({ value: 30 })
+  })
+
+  it('con monto: entra con sus pesos por pieza, sin rastro', async () => {
+    findMany.mockResolvedValue([deHoy({ type: 'FIXED_AMOUNT', value: new Prisma.Decimal(10) })])
+    const { rebaja, sinComprobar } = await decidirDeGrupo('grupo-a', { porcentaje: undefined, montoCents: 1000 })
+    expect([rebaja, sinComprobar]).toEqual([{ montoCents: 1000 }, null])
+  })
+
+  it.each([
+    ['es de otro grupo', 'grupo-b'],
+    ['no es de ningún grupo, o la venta no tiene cliente', null],
+  ])('la clienta %s ⇒ entra igual (es lo que vio), CLIENTE_NO_ES_DEL_GRUPO', async (_n, grupoId) => {
+    const decision = await decidirDeGrupo(grupoId)
+    expect(decision).toMatchObject({ ...LIMPIO, rebaja: { value: 30 }, sinComprobar: 'CLIENTE_NO_ES_DEL_GRUPO' })
+    expect(decision.rastro).toMatchObject({ motivo: 'CLIENTE_NO_ES_DEL_GRUPO', discountId: 'd1', value: 30 })
+  })
+
+  it.each([
+    ['ahora es de otro grupo', { customerGroupId: 'grupo-b' }],
+    ['ahora es para todos', { customerGroupId: null, customerGroup: null }],
+    ['el grupo se eliminó', { customerGroup: { active: false } }],
+    ['el % bajó', { value: new Prisma.Decimal(10) }],
+  ])('el dueño lo cambió: %s ⇒ DESCUENTO_CAMBIO', async (_n, cambio) => {
+    findMany.mockResolvedValue([deHoy(cambio)])
+    expect(await decidirDeGrupo('grupo-a')).toMatchObject({ entra: true, rebaja: { value: 30 }, sinComprobar: 'DESCUENTO_CAMBIO' })
+  })
+
+  it('con varios motivos queda uno: borrado, hora, producto, cliente, cambio', async () => {
+    const fueraDeHora = { timeFrom: '17:00', timeUntil: '18:00' }
+    findMany.mockResolvedValue([])
+    expect(await decidirDeGrupo('grupo-b', fueraDeHora)).toMatchObject({ sinComprobar: 'DESCUENTO_BORRADO' })
+    findMany.mockResolvedValue([deHoy({ targetItemIds: ['p2'], name: 'Otro' })])
+    expect(await decidirDeGrupo('grupo-b', fueraDeHora)).toMatchObject({ sinComprobar: 'HORA' })
+    expect(await decidirDeGrupo('grupo-b')).toMatchObject({ sinComprobar: 'PRODUCTO_NO_PARTICIPA' })
+    findMany.mockResolvedValue([deHoy({ name: 'Otro' })])
+    expect(await decidirDeGrupo('grupo-b')).toMatchObject({ sinComprobar: 'CLIENTE_NO_ES_DEL_GRUPO' })
+    expect(await decidirDeGrupo('grupo-a')).toMatchObject({ sinComprobar: 'DESCUENTO_CAMBIO' })
+  })
+
+  it('la que es para todos no mira de quién es la venta', async () => {
+    findMany.mockResolvedValue([hoy()])
+    expect(await decidir({ grupoId: 'grupo-b' })).toMatchObject(LIMPIO)
+  })
+
+  it.each<[string, () => Promise<DecisionAutomatica>, string | null, string | null]>([
+    ['a otro grupo', () => decidirDeGrupo('grupo-a'), 'grupo-b', 'grupo-b'],
+    ['a todos', () => decidirDeGrupo('grupo-a'), null, null],
+    ['de todos a un grupo', () => decidir(), 'grupo-b', 'grupo-b'],
+  ])('el dueño lo pasó %s ⇒ el rastro dice de qué grupo es hoy', async (_n, venta, customerGroupId, esHoy) => {
+    findMany.mockResolvedValue([hoy({ customerGroupId })])
+    expect((await venta()).rastro).toMatchObject({ hoy: { customerGroupId: esHoy } })
+  })
+})
+
+describe('`grupoDelCliente`: el grupo de hoy (hz:2eb4740a:D14)', () => {
+  const findFirst = prismaMock.customer.findFirst as jest.Mock
+  const leer = (customerId: string | null | undefined) => grupoDelCliente(prismaMock as any, 'venue-1', customerId)
+  beforeEach(() => findFirst.mockReset())
+
+  it.each([
+    ['es de uno', { customerGroup: { id: 'grupo-a' }, juntadaCon: null }, 'grupo-a'],
+    ['no es de ninguno, o su grupo está eliminado', { customerGroup: null, juntadaCon: null }, null],
+    [
+      'su ficha se juntó con otra: el de la que quedó',
+      { customerGroup: null, juntadaCon: { customerGroup: { id: 'grupo-b' } } },
+      'grupo-b',
+    ],
+    ['se juntó y la que quedó no es de ninguno', { customerGroup: { id: 'grupo-a' }, juntadaCon: { customerGroup: null } }, null],
+    ['no es de este negocio', null, null],
+  ])('%s', async (_n, ficha, grupoId) => {
+    findFirst.mockResolvedValue(ficha)
+    expect(await leer('c1')).toBe(grupoId)
+    const vivo = { where: { active: true }, select: { id: true } }
+    expect(findFirst.mock.calls).toEqual([
+      [{ where: { id: 'c1', venueId: 'venue-1' }, select: { customerGroup: vivo, juntadaCon: { select: { customerGroup: vivo } } } }],
+    ])
+  })
+
+  it.each([null, undefined, ''])('sin cliente (%p) no pregunta nada', async customerId => {
+    expect(await leer(customerId)).toBeNull()
+    expect(findFirst).not.toHaveBeenCalled()
+  })
+})
+
 describe('la hora en que se agregó, en la zona del negocio', () => {
   /** La base trae la misma ventana que la firma: aquí sólo se mide la hora. */
   const aLas = (addedAt: unknown, firmada: Partial<ReglaDeCaja>, caso: Caso = {}) => {
@@ -276,6 +393,60 @@ describe('la hora en que se agregó, en la zona del negocio', () => {
   })
 })
 
+describe('`loQueRecuerda`: qué se le quitó a mano y cuándo se agregó (hz:2eb4740a:D14)', () => {
+  const antes = (ms: number) => new Date(LLEGADA.getTime() - ms).toISOString()
+  const recuerda = (r: object) => loQueRecuerda(r, LLEGADA)
+
+  it('hasta 20 ids, sin repetir y siempre en el mismo orden', () => {
+    expect(recuerda({ removedAutoDiscounts: ['HF', 'auto-1', 'HF'] })).toEqual({ automaticosQuitados: ['HF', 'auto-1'] })
+    const veinte = Array.from({ length: 20 }, (_, i) => `d${i}`)
+    expect(recuerda({ removedAutoDiscounts: veinte }).automaticosQuitados).toHaveLength(20)
+    expect(recuerda({ removedAutoDiscounts: ['x'.repeat(40)] })).toEqual({ automaticosQuitados: ['x'.repeat(40)] })
+  })
+
+  it.each<[string, unknown]>([
+    ['no es una lista', 5],
+    ['un texto suelto', 'HF'],
+    ['ninguno', []],
+    ['21', Array.from({ length: 21 }, (_, i) => `d${i}`)],
+    ['uno de 41 letras', ['HF', 'x'.repeat(41)]],
+    ['uno vacío', ['']],
+    ['uno que no es texto', ['HF', 5]],
+    // Postgres no guarda un NUL: tumbaría la venta.
+    ['uno que no parece un id', ['HF\u0000']],
+  ])('%s: ninguno', (_n, removedAutoDiscounts) => {
+    expect(recuerda({ removedAutoDiscounts })).toEqual({})
+  })
+
+  it('la hora que dice la caja; si falta, la de su descuento automático', () => {
+    const [seis58, siete] = [antes(180_000), antes(60_000)]
+    expect(recuerda({ addedAt: seis58 })).toEqual({ agregadoEn: new Date(seis58) })
+    expect(recuerda({ addedAt: seis58, autoDiscount: { firma: 'x', addedAt: siete } })).toEqual({ agregadoEn: new Date(seis58) })
+    expect(recuerda({ addedAt: null, autoDiscount: { firma: 'x', addedAt: siete } })).toEqual({ agregadoEn: new Date(siete) })
+  })
+
+  it('nunca después de la llegada: el reloj del aparato puede ir adelantado', () => {
+    expect(recuerda({ addedAt: antes(-3_600_000) })).toEqual({ agregadoEn: LLEGADA })
+    expect(recuerda({ addedAt: '+275760-09-13T00:00:00.000Z' })).toEqual({ agregadoEn: LLEGADA })
+  })
+
+  it.each<[string, unknown]>([
+    ['no es texto', 123],
+    ['no es una fecha', 'ayer'],
+    // `Date.parse('5')` es mayo de 2001, y el año −1 lo rechaza la base: tumbaría la venta.
+    ['un número en texto', '5'],
+    ['de antes de Cristo', '-000001-01-01T00:00:00.000Z'],
+    ['un reloj sin poner', '1970-01-01T00:00:00.000Z'],
+    ['ausente', undefined],
+  ])('%s: ninguna', (_n, addedAt) => {
+    expect(recuerda({ addedAt })).toEqual({})
+  })
+
+  it('una ronda que esperó días sin internet conserva la suya', () => {
+    expect(recuerda({ addedAt: antes(20 * 86_400_000) })).toEqual({ agregadoEn: new Date(antes(20 * 86_400_000)) })
+  })
+})
+
 describe('🔴 lo que no firmamos no entra', () => {
   it('la firma de otro negocio ⇒ FIRMA, y no pregunta por ningún descuento', async () => {
     expect(await decidir({ venue: 'venue-2' })).toEqual({ entra: false, motivo: 'FIRMA', rastro: { motivo: 'FIRMA' } })
@@ -291,7 +462,7 @@ describe('🔴 lo que no firmamos no entra', () => {
     ['firma alterada', { firma: 'a.b.c' }],
   ])('mal formado (%s) ⇒ FIRMA, sin lanzar', async (_n, autoDiscount: any) => {
     const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: null } }
-    const decisiones = await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA)
+    const decisiones = await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA, null)
     expect(decisiones.get('r1')).toMatchObject({ entra: false, motivo: 'FIRMA' })
   })
 })
@@ -309,6 +480,7 @@ it('una sola lectura para todos los renglones, sólo de este negocio y sin repet
     ZONA,
     [renglon('a', {}), renglon('b', { value: 30 }), renglon('c', { id: 'd2' })],
     LLEGADA,
+    null,
   )
   expect(findMany).toHaveBeenCalledTimes(1)
   expect(findMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['d1', 'd2'] }, venueId: 'venue-1' }, take: 2 })

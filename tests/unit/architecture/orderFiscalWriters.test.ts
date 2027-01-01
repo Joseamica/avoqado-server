@@ -250,6 +250,7 @@ const MOBILE_T1 = 'tests/integration/mobile/mobileMoney.atomic.integration.test.
 const MOBILE_T4 = 'tests/integration/mobile/mobileWriters.atomic.integration.test.ts'
 const PRODUCTO = 'tests/integration/mobile/separarConDescuentoDeProducto.int.test.ts'
 const EN_MESAS = 'tests/integration/mobile/automaticoEnMesas.integration.test.ts'
+const GRUPO_EN_MESAS = 'tests/integration/mobile/grupoEnMesas.integration.test.ts'
 const KDS = 'tests/integration/mobile/outOfStock.test.ts'
 const POS = 'tests/integration/pos-sync/posSyncWriters.atomic.integration.test.ts'
 const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
@@ -456,6 +457,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/shared/repartoDescuentoTx.ts#conservarDescuentoHistorico': {
     class: 'CALLER_LOCKED',
     callers: [
+      'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx',
       'src/services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount',
       'src/services/dashboard/discountEngine.service.ts#applyManualDiscount',
       // W7 A1, B (founder, 12-nov): quitar en la TPV recalcula como el móvil y conserva antes el resto histórico (R7-1).
@@ -489,6 +491,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/shared/repartoDescuentoTx.ts#revertirDescuentoDelRenglon': {
     class: 'CALLER_LOCKED',
     callers: [
+      'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
       'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
     ],
@@ -496,6 +499,17 @@ const WRITERS: Record<string, Writer> = {
       REPARTO,
       'revertirDescuentoDelRenglon',
       'quitar un descuento de artículo deja el renglón sin descuento y la cuenta cobra completo (móvil)',
+    ),
+  },
+  // hz:2eb4740a:D14: al cambiar al cliente de una mesa, lo ya enviado cambia de descuento automático; vuelve a tomar la cuenta (COBRO) antes de
+  // escribir, aunque quien la llama ya la tenga.
+  'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx': {
+    class: 'LOCKED',
+    lock: LOCK,
+    proof: proof(
+      GRUPO_EN_MESAS,
+      'attachCustomerToOrder',
+      'dos cambios de cliente en la misma cuenta: el segundo espera y decide con lo que dejó el primero',
     ),
   },
   // hz:2eb4740a:D16: al quitar una cortesía vuelve al renglón el descuento que ella tapó; lo usan los dos «Quitar» y dar otra cortesía, con
@@ -630,6 +644,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
     class: 'CALLER_LOCKED',
     callers: [
+      'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx',
       'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
       'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
@@ -638,6 +653,15 @@ const WRITERS: Record<string, Writer> = {
       ...proof(EN_MESAS, 'mergeOrders', 'al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces'),
       ...proof(EN_MESAS, 'addItemsToOrder', 'la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo'),
     ],
+  },
+  // hz:2eb4740a:D14: los dos «Quitar» anotan en el producto cuál le quitaron. No mueve dinero.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#recordarQueSeQuitoEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
+      'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+    ],
+    proof: proof(EN_MESAS, 'removeOrderDiscount', 'cada producto recuerda el suyo, una sola vez, y se lo lleva a la cuenta separada'),
   },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',
@@ -707,6 +731,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals': {
     class: 'CALLER_LOCKED',
     callers: [
+      'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx',
       'src/services/mobile/comp-item.mobile.service.ts#compOrderItemInTransaction',
       'src/services/mobile/comp-item.mobile.service.ts#compWholeOrderInTransaction',
       'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
@@ -2120,6 +2145,10 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
     // La cuenta de un encargo nace en Avoqado, y ésta sólo acepta una con `workOrderId` (`leer`).
     'src/services/workOrders/contenido.ts#reescribirCuentaEnTx',
   ])
+  // hz:2eb4740a:D14: es automático y no rechaza: su lectura ni siquiera trae las que no nacieron en Avoqado.
+  const LAS_SALTA_AL_LEER: Record<string, string> = {
+    'src/services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx': "originSystem: 'AVOQADO'",
+  }
   const rearman = [
     ...new Set(calls.filter(c => c.callee === 'sincronizarRepartos' || c.callee === 'recalculateOrderTotals').map(c => c.owner)),
   ].filter(o => !EXENTOS.has(o))
@@ -2130,7 +2159,8 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
   })
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''
-    expect({ key, guarda: MARCAS.some(m => cuerpo.includes(m)) }).toEqual({ key, guarda: true })
+    const marcas = LAS_SALTA_AL_LEER[key] ? [LAS_SALTA_AL_LEER[key]] : MARCAS
+    expect({ key, guarda: marcas.some(m => cuerpo.includes(m)) }).toEqual({ key, guarda: true })
   })
   it('la regla de separar (`exigirQueSePuedaSeparar`) rechaza las importadas', () => {
     expect(code.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar')).toContain('rechazarSiEsImportada(')

@@ -1,49 +1,49 @@
 {
   "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
+  "sourceRef": "cb62f4208915c9dc88c00924cc3c95457542f871",
   "version": "2.16.0",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 409,
+      "linea": 434,
       "cita": "CartDetailsSheet("
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 207,
+      "linea": 241,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 203,
+      "linea": 237,
       "cita": ".clickable(enabled = !necesitaInternet, onClick = onCustomerTap)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 127,
+      "linea": 140,
       "cita": "text = \"Recientes\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 106,
-      "cita": "placeholder = { Text(\"Buscar por nombre, teléfono o email\") },"
+      "linea": 116,
+      "cita": "placeholder = { Text(\"Buscar por nombre, teléfono o correo\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 88,
+      "linea": 98,
       "cita": "text = if (hasSelectedCustomer) \"Cambiar cliente\" else \"Agregar cliente\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 97,
+      "linea": 107,
       "cita": "Text(\"Quitar\")"
     }
   ],
@@ -53,19 +53,29 @@
     {
       "afirmacion": "Sin red: Necesita internet arriba del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 216
+      "linea": 250
     }
   ],
   "rutas": [
     {
       "ruta": "Sin resultados",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 255
+      "linea": 269
     },
     {
       "ruta": "Sin recientes",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt",
-      "linea": 238
+      "linea": 252
+    },
+    {
+      "ruta": "No se pudo buscar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt",
+      "linea": 48
+    },
+    {
+      "ruta": "Sin permiso de ver clientes",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/DestinoDelTicket.kt",
+      "linea": 50
     }
   ],
   "aparato": {

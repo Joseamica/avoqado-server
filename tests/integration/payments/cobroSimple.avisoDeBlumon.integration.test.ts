@@ -732,6 +732,8 @@ describe('el reverso confirmado que llega tarde gana', () => {
       idempotencyKey: expect.stringMatching(/^refund:/),
       referenceNumber: folio,
       processedById: f.duenoId,
+      // Por este texto la reconoce «Para revisar» (`porRevisar/ventas.ts`): si cambia aquí, cambia allá.
+      processorData: { refundReason: 'Blumon canceló el cobro' },
     })
     const avisos = await avisosAlDueno(pago.id)
     expect(avisos).toHaveLength(1)

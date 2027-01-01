@@ -13,6 +13,7 @@ import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { fromZonedTime } from 'date-fns-tz'
+import { finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
 import { personSearchWhere } from '../../mcp/personSearch'
 import { normalizeLegacyActivityActor, preserveUnknownStaffId } from '../../lib/activityAuditActor'
 import { personasDeLaBitacora } from './activityLog.personas'
@@ -332,6 +333,8 @@ export interface QueryVenueActivityLogsParams {
   searchActions?: string
   startDate?: string
   endDate?: string
+  /** Día de negocio `AAAA-MM-DD` (de 4:00 a 3:59 del día siguiente): así cuentan los avisos que enlazan aquí. Gana a `startDate`/`endDate`. */
+  businessDay?: string
   page?: number
   pageSize?: number
 }
@@ -349,10 +352,12 @@ export function buildVenueActivityLogWhere(params: QueryVenueActivityLogsParams,
   if (params.search) {
     where.OR = busquedaEnLaBitacora(params.search, params.searchActions)
   }
-  if (params.startDate || params.endDate) {
+  const venueTz = venueTimezone || 'America/Mexico_City'
+  if (params.businessDay) {
+    where.createdAt = { gte: inicioDelDiaDeNegocio(params.businessDay, venueTz), lte: finDelDiaDeNegocio(params.businessDay, venueTz) }
+  } else if (params.startDate || params.endDate) {
     // Parse the bare YYYY-MM-DD in the VENUE timezone (pass a STRING, not new Date()) so a
     // venue-local day range is correct under any host TZ (prod runs UTC). See critical-warnings.md.
-    const venueTz = venueTimezone || 'America/Mexico_City'
     const createdAt: Record<string, Date> = {}
     if (params.startDate) createdAt.gte = fromZonedTime(`${params.startDate}T00:00:00.000`, venueTz)
     if (params.endDate) createdAt.lte = fromZonedTime(`${params.endDate}T23:59:59.999`, venueTz)
