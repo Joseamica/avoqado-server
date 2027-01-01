@@ -8,6 +8,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
+  - MANAGER
 lastVerified: 2026-12-31
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
@@ -37,9 +38,9 @@ keywords:
 
 ## Antes de empezar
 
-Los ves si eres **Propietario**, en **Necesita tu atención** de la pantalla que junta tus sucursales, con la fecha **Hoy**. Lo de ayer también llega en el correo de la mañana, aunque tengas una sola sucursal. Si eres **Administrador**, préndelo en **Configuración > Notificaciones**.
+Salen en **Necesita tu atención** de la pantalla que junta tus sucursales, con la fecha **Hoy**. El **Propietario** ve todos; el **Gerente** de varias, los que su puesto ve. Lo de ayer también le llega al Propietario en el correo de la mañana, aunque tenga una sola; el **Administrador** lo prende en **Configuración > Notificaciones**.
 
-Cancelaciones, reembolsos, caja y productos agotados vienen en el plan **Pro**; insumos, en el que trae inventario. Si a una sucursal le falta Pro, la pantalla lo dice: «No revisamos cancelaciones, reembolsos, productos agotados ni caja en…».
+Cancelaciones, reembolsos, caja y productos agotados vienen en el plan **Pro**; insumos, en el que trae inventario. Si a una sucursal tuya le falta Pro, la pantalla dice «No revisamos…».
 
 Un aviso no acusa a nadie: dice qué se salió de lo normal para que lo mires.
 

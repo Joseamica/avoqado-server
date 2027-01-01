@@ -1239,7 +1239,7 @@
       ]
     },
     "dashboard/inicio/a-que-cuenta-se-cobro": {
-      "sha256": "8934ebf69ebf3660ca2d7286a91fb585080f01c1f0d488dabe149bc6aa9e32a8",
+      "sha256": "96632edce0532aa3ccf8c2ac8c84dca9bbcab27f455497f0944561c339b471c5",
       "requiredPermissions": []
     },
     "dashboard/inicio/cambiar-contrasena": {
@@ -1269,11 +1269,11 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/que-revisar-de-ayer": {
-      "sha256": "ca8b9d9fd957ad88e9925eccf3a99908f2da3328f79a69f630ab320cdc062e55",
+      "sha256": "a150c13b593d11c46174f1e5fd4679459ba7e998b8ab71d1453c298a0586b8cf",
       "requiredPermissions": []
     },
     "dashboard/inicio/tus-sucursales-juntas-si-eres-gerente": {
-      "sha256": "419fb049e2b3a476e1ece747fc6894e547edf8b5291d06ab721d8a42d73e12da",
+      "sha256": "789e471b286d8ccdd3a98bc212ef9bd5d68dcff6adccf447304eade2a73f965b",
       "requiredPermissions": []
     },
     "dashboard/inicio/ver-todas-tus-sucursales": {

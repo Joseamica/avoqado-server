@@ -71,6 +71,7 @@ Ve sólo las sucursales que le diste. Para que deje de ver una, quítalo del equ
 - **Dice «1 sucursal más no sale aquí: su plan no incluye verlas juntas»:** esa sucursal no está en Pro. El Propietario puede cambiar su plan.
 - **Dice «Ya no tienes varias sucursales para ver juntas»:** te quitaron una o cambió tu rol. Toca **Ir a mi sucursal**.
 - **Dice «Ya no puedes ver una de esas sucursales»:** en el filtro quedó una que ya no es tuya. Toca **Ver todas las sucursales**.
+- **Dice «Sin avisos en lo que puedes ver»:** en alguna sucursal tu puesto no ve la caja, las existencias o las terminales, o su plan no las revisa. Pregúntale al Propietario si hay algo más.
 - **Un aviso no trae botón para abrirlo:** tu puesto no abre esa pantalla. Pídele al Propietario que lo revise.
 
 ## Cuándo pedir ayuda
