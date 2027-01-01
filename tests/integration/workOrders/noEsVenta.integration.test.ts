@@ -374,7 +374,8 @@ describe('Encargos: lo que todavía no es venta no sale en ventas', () => {
       sinPeriodo: true,
     },
     'L20 · ficha del cliente': {
-      lee: () => getCustomerById(v, customerId),
+      // Sus ventas. Lo que debe uno entregado va aparte, en `pendingInWorkOrders` (`entregar.integration`).
+      lee: async () => ({ ...(await getCustomerById(v, customerId)), pendingInWorkOrders: undefined }),
       dice: ({ orders }) => [orders.length, suma(orders, 'total')],
       sube: [1, 100],
       sinPeriodo: true,
