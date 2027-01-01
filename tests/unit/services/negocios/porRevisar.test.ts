@@ -161,7 +161,7 @@ describe('lo que no se pudo leer', () => {
       items: [],
       total: 0,
       unread: ['sales', 'cash', 'stock'],
-      withoutPlan: { sales: 0, cash: 0 },
+      withoutPlan: { sales: [], cash: [] },
     })
     expect(ventas).not.toHaveBeenCalled()
   })
@@ -209,10 +209,10 @@ describe('qué ve cada persona', () => {
     caja.mockRejectedValue(new Error('conexión perdida'))
     ventas.mockRejectedValue(new Error('conexión perdida'))
     const leido = await leerPorRevisar([A, B], T)
-    expect(juntarPorRevisar(leido, [A, B])).toMatchObject({ unread: ['sales', 'cash'], withoutPlan: { sales: 1, cash: 1 } })
+    expect(juntarPorRevisar(leido, [A, B])).toMatchObject({ unread: ['sales', 'cash'], withoutPlan: { sales: ['b'], cash: ['b'] } })
     expect(juntarPorRevisar(leido, [A, B], sin('cash-drawer:view-expected'))).toMatchObject({
       unread: ['sales'],
-      withoutPlan: { sales: 1, cash: 0 },
+      withoutPlan: { sales: ['b'], cash: [] },
     })
   })
 
@@ -282,8 +282,14 @@ describe('orden y tope', () => {
 describe('las frases', () => {
   const frase = (a: AvisoDeVentas | AvisoDeCaja | AvisoPorRevisar, currency = 'MXN', nombre?: string) =>
     frasePorRevisar({ activity: true, ...a } as AvisoPorRevisar, currency, nombre)
-  const tiposDeCancelacion = (cancelled: number, voided: number, comped: number, discounted: number) =>
-    cancelaciones('a', 1240, { kinds: { cancelled, voided, comped, discounted } })
+  /** `count`: ventas distintas. Si no se dice, cada una es de un solo tipo. */
+  const tiposDeCancelacion = (
+    cancelled: number,
+    voided: number,
+    comped: number,
+    discounted: number,
+    count = cancelled + voided + comped + discounted,
+  ) => cancelaciones('a', 1240, { count, kinds: { cancelled, voided, comped, discounted } })
   const sinNombre = { staffId: null, staffName: null }
 
   it.each<[string, AvisoDeVentas | AvisoDeCaja | AvisoPorRevisar]>([
@@ -293,6 +299,10 @@ describe('las frases', () => {
     ],
     ['1 venta cancelada y 4 con descuento por $1,240 con la sesión de Luis P.', tiposDeCancelacion(1, 0, 0, 4)],
     ['2 ventas con productos cancelados y 1 con cortesía por $1,240 con la sesión de Luis P.', tiposDeCancelacion(0, 2, 1, 0)],
+    // Una venta puede ser de varios tipos: 5 canceladas que además llevaban descuento son 5 ventas, no 10.
+    ['En 5 ventas: 5 canceladas y 5 con descuento por $1,240 con la sesión de Luis P.', tiposDeCancelacion(5, 0, 0, 5, 5)],
+    ['En 6 ventas: 1 cancelada, 4 con cortesía y 2 con descuento por $1,240 con la sesión de Luis P.', tiposDeCancelacion(1, 0, 4, 2, 6)],
+    ['En 1 venta: 1 con productos cancelados y 1 con descuento por $1,240 con la sesión de Luis P.', tiposDeCancelacion(0, 1, 0, 1, 1)],
     ['5 ventas canceladas por $600 en una misma sesión.', cancelaciones('a', 600, sinNombre)],
     ['5 ventas canceladas por $600.50 con la sesión de Uno Alfa.', cancelaciones('a', 600.5, { staffName: 'Uno Alfa' })],
     ['3 reembolsos por $900 con la sesión de Luis P.', reembolsos('a')],
@@ -304,7 +314,7 @@ describe('las frases', () => {
       'La caja Barra sale corta por los $2,000 del fondo. Al cerrar, cuenta también el fondo.',
       corte('a', 'CASH_SHORT_BY_FLOAT', 2000, { registerName: 'Barra' }),
     ],
-    ['La caja cerró con $180 menos el 30 de diciembre.', corte('a', 'CASH_DIFFERENCE', -180, { day: '2025-12-30' })],
+    ['La caja cerró con $180 de menos el 30 de diciembre.', corte('a', 'CASH_DIFFERENCE', -180, { day: '2025-12-30' })],
     ['La caja cerró con $180 de más el 1 de enero.', corte('a', 'CASH_DIFFERENCE', 180, { day: '2026-01-01' })],
     ['La caja de anoche se cerró sola, sin conteo.', corte('a', 'CASH_NOT_COUNTED')],
     ['La caja Barra de anoche se cerró sola, sin conteo.', corte('a', 'CASH_NOT_COUNTED', undefined, { registerName: 'Barra' })],

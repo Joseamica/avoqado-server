@@ -12,15 +12,20 @@ const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? un
 const importe = (n: number, currency: string) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(Math.abs(n))
 
-/** Sólo los tipos que hubo; el primero dice que son ventas. */
-function cancelaciones({ cancelled, voided, comped, discounted }: NonNullable<AvisoDeVentas['kinds']>): string {
+/** Sólo los tipos que hubo. Una venta puede ser de varios: si se enciman, primero se dice cuántas ventas son. */
+function cancelaciones({ count, kinds }: AvisoDeVentas): string {
+  const { cancelled, voided, comped, discounted } = kinds!
+  const seEnciman = cancelled + voided + comped + discounted > count
   const tipos: [number, string][] = [
     [cancelled, cancelled === 1 ? 'cancelada' : 'canceladas'],
     [voided, 'con productos cancelados'],
     [comped, 'con cortesía'],
     [discounted, 'con descuento'],
   ]
-  return enLista(tipos.filter(([n]) => n > 0).map(([n, cual], i) => `${i === 0 ? cuantos(n, 'venta', 'ventas') : n} ${cual}`))
+  const lista = enLista(
+    tipos.filter(([n]) => n > 0).map(([n, cual], i) => `${i === 0 && !seEnciman ? cuantos(n, 'venta', 'ventas') : n} ${cual}`),
+  )
+  return seEnciman ? `En ${cuantos(count, 'venta', 'ventas')}: ${lista}` : lista
 }
 
 function texto(a: AvisoPorRevisar, currency: string): string {
@@ -29,7 +34,7 @@ function texto(a: AvisoPorRevisar, currency: string): string {
   const caja = 'registerName' in a && a.registerName ? `La caja ${a.registerName.replace(/^caja\s+/i, '')}` : null
   switch (a.type) {
     case 'VOIDS':
-      return `${cancelaciones(a.kinds!)} por ${cuanto} ${a.staffName ? `con la sesión de ${a.staffName}` : 'en una misma sesión'}.`
+      return `${cancelaciones(a)} por ${cuanto} ${a.staffName ? `con la sesión de ${a.staffName}` : 'en una misma sesión'}.`
     case 'REFUNDS':
       return `${cuantos(a.count, 'reembolso', 'reembolsos')} por ${cuanto}${a.staffName ? ` con la sesión de ${a.staffName}` : ''}.`
     case 'CASH_SHORT_AGAIN':
@@ -38,7 +43,7 @@ function texto(a: AvisoPorRevisar, currency: string): string {
       return `${caja ?? 'Tu caja'} sale corta por los ${cuanto} del fondo. Al cerrar, cuenta también el fondo.`
     case 'CASH_DIFFERENCE': {
       const dia = DateTime.fromISO(a.day, { locale: 'es' }).toFormat("d 'de' MMMM")
-      return `${caja ?? 'La caja'} cerró con ${cuanto} ${a.amount! < 0 ? 'menos' : 'de más'} el ${dia}.`
+      return `${caja ?? 'La caja'} cerró con ${cuanto} ${a.amount! < 0 ? 'de menos' : 'de más'} el ${dia}.`
     }
     case 'CASH_NOT_COUNTED':
       return `${caja ?? 'La caja'} de anoche se cerró sola, sin conteo.`

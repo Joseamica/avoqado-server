@@ -357,6 +357,8 @@ describe('avisos', () => {
 })
 
 describe('lo que conviene revisar', () => {
+  const LO_QUE_TRAE =
+    '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.'
   const review = (o: Partial<PorRevisar> = {}): PorRevisar => ({
     items: [
       {
@@ -375,7 +377,7 @@ describe('lo que conviene revisar', () => {
     ],
     total: 3,
     unread: [],
-    withoutPlan: { sales: 0, cash: 0 },
+    withoutPlan: { sales: [], cash: [] },
     ...o,
   })
   const conReview = (o: Partial<PorRevisar> = {}) => mockArmarPanel.mockResolvedValue(panel({ review: review(o) }))
@@ -388,10 +390,11 @@ describe('lo que conviene revisar', () => {
       total: 3,
       items: [
         'Sucursal v1: 1 venta cancelada y 4 con descuento por $1,240 con la sesión de Luis P.',
-        'Sucursal v2: La caja cerró con $180 menos el 12 de junio.',
+        'Sucursal v2: La caja cerró con $180 de menos el 12 de junio.',
         'Sucursal v2: 12 productos agotados.',
       ],
     })
+    expect(out.notes).toContain(LO_QUE_TRAE)
     expect(out.notes.join(' ')).toMatch(/En `review`, las ventas canceladas y los reembolsos son de ayer/)
     expect(out.alerts).toEqual(alerts)
   })
@@ -402,11 +405,11 @@ describe('lo que conviene revisar', () => {
     expect(out.notes.join(' ')).not.toContain('review')
   })
 
-  it('sin nada que revisar no explica nada', async () => {
+  it('sin nada que revisar sólo dice que eso no es «todo bien»', async () => {
     conReview({ items: [], total: 0 })
     const out = await conDos()()
     expect(out.review).toEqual({ total: 0, items: [] })
-    expect(out.notes).toHaveLength(1)
+    expect(out.notes).toEqual([expect.stringContaining(AVISO), LO_QUE_TRAE])
   })
 
   it.each<[PorRevisar['unread'], string]>([
@@ -414,16 +417,23 @@ describe('lo que conviene revisar', () => {
     [['sales', 'cash', 'stock'], 'las ventas canceladas y los reembolsos, la caja y lo agotado'],
   ])('lo que no se pudo leer se dice: %j', async (unread, cuales) => {
     conReview({ items: [], total: 0, unread })
-    expect((await conDos()()).notes).toContain(`No se pudo revisar en todas las sucursales: ${cuales}. No digas que todo está en orden.`)
+    expect((await conDos()()).notes).toContain(`No se pudo revisar en todas las sucursales: ${cuales}.`)
   })
 
   it.each<[PorRevisar['withoutPlan'], string]>([
-    [{ sales: 2, cash: 1 }, 'las ventas canceladas, los reembolsos y los productos agotados de 2 sucursales, y la caja de 1'],
-    [{ sales: 1, cash: 0 }, 'las ventas canceladas, los reembolsos y los productos agotados de 1 sucursal'],
-    [{ sales: 0, cash: 1 }, 'la caja de 1 sucursal'],
+    [
+      { sales: ['v1', 'v2'], cash: ['v1'] },
+      'las ventas canceladas, los reembolsos y los productos agotados de 2 sucursales, y la caja de 1',
+    ],
+    [{ sales: ['v1'], cash: [] }, 'las ventas canceladas, los reembolsos y los productos agotados de 1 sucursal'],
+    // En la v2 no puede ver existencias: de lo agotado ahí no se le habla.
+    [{ sales: ['v2'], cash: [] }, 'las ventas canceladas y los reembolsos de 1 sucursal'],
+    [{ sales: [], cash: ['v1'] }, 'la caja de 1 sucursal'],
   ])('lo que el plan no trae se dice, sin nombrar planes: %j', async (withoutPlan, que) => {
     conReview({ items: [], total: 0, withoutPlan })
-    expect((await conDos()()).notes).toContain(`No se revisa, porque su plan no lo trae: ${que}. No digas que no hubo.`)
+    const out = await conectar({ v1: ['reports:read', 'inventory:read'], v2: ['reports:read'] }, [V1, V2])()
+    expect(out.notes).toContain(`No se revisa, porque su plan no lo trae: ${que}.`)
+    expect(out.review).toEqual({ total: 0, items: [] }) // los ids de `withoutPlan` no viajan
   })
 
   it('con 100 viajan 50 y el total es el de verdad', async () => {

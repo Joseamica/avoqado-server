@@ -130,10 +130,12 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
       const cuentas = p.accounts?.accounts ?? []
 
       // Los productos agotados vienen en el mismo plan que las cancelaciones.
-      const { sales = 0, cash = 0 } = p.review?.withoutPlan ?? {}
+      const { sales = [], cash = [] } = p.review?.withoutPlan ?? {}
+      const agotados = sales.some(id => guard.tienePermiso('inventory:read', id))
       const sinPlan = [
-        sales > 0 && `las ventas canceladas, los reembolsos y los productos agotados de ${enSucursales(sales)}`,
-        cash > 0 && `la caja de ${sales > 0 ? cash : enSucursales(cash)}`,
+        sales.length > 0 &&
+          `las ventas canceladas${agotados ? ', los reembolsos y los productos agotados' : ' y los reembolsos'} de ${enSucursales(sales.length)}`,
+        cash.length > 0 && `la caja de ${sales.length > 0 ? cash.length : enSucursales(cash.length)}`,
       ].filter(Boolean)
       const nombres = sinLeer.slice(0, TOPE).join(', ') + (sinLeer.length > TOPE ? ` y ${sinLeer.length - TOPE} más` : '')
       const notes = [
@@ -149,11 +151,12 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
           `Se listan ${venues.length} de ${p.venues.length} sucursales, las que más vendieron; los totales son de todas las leídas. Para ver otra, búscala con list_my_venues y usa daily_sales o compare_sales_periods con su venueId.`,
         p.topProducts === null && 'No se pudieron leer los productos más vendidos: no digas que no hubo.',
         p.alerts === null && 'No se pudieron leer los avisos: no digas que todo está en orden.',
+        p.review &&
+          '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.',
         !!p.review?.items.length &&
           'En `review`, las ventas canceladas y los reembolsos son de ayer y lo agotado es de este momento: no los mezcles con las cifras de hoy. «Con la sesión de» alguien no quiere decir que lo hizo esa persona.',
-        !!p.review?.unread.length &&
-          `No se pudo revisar en todas las sucursales: ${enLista(p.review.unread.map(g => SIN_REVISAR[g]))}. No digas que todo está en orden.`,
-        sinPlan.length > 0 && `No se revisa, porque su plan no lo trae: ${sinPlan.join(', y ')}. No digas que no hubo.`,
+        !!p.review?.unread.length && `No se pudo revisar en todas las sucursales: ${enLista(p.review.unread.map(g => SIN_REVISAR[g]))}.`,
+        sinPlan.length > 0 && `No se revisa, porque su plan no lo trae: ${sinPlan.join(', y ')}.`,
         p.accounts &&
           'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`). Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
         !!p.accounts?.foreign.length && 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.',

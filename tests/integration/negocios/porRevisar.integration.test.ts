@@ -172,7 +172,7 @@ it('cada sucursal, lo que trae su plan; suspendida o cerrada, nada', async () =>
   expect(de(p, gratis)).toEqual([])
   expect(de(p, pro)).toEqual(['VOIDS', 'CASH_DIFFERENCE', 'PRODUCTS_OUT'])
   expect(de(p, exenta)).toEqual(TODOS)
-  expect(p).toMatchObject({ total: 7, unread: [], withoutPlan: { sales: 1, cash: 1 } })
+  expect(p).toMatchObject({ total: 7, unread: [], withoutPlan: { sales: [gratis.id], cash: [gratis.id] } })
 })
 
 it('el «ayer» de cada una es el de su zona', async () => {
@@ -222,7 +222,7 @@ describe('en el panel', () => {
     try {
       expect(await armarPanel([s], { period: 'today' }, T)).toEqual({
         ...completo,
-        review: { items: [], total: 0, unread: ['sales', 'cash', 'stock'], withoutPlan: { sales: 0, cash: 0 } },
+        review: { items: [], total: 0, unread: ['sales', 'cash', 'stock'], withoutPlan: { sales: [], cash: [] } },
       })
     } finally {
       espia.mockRestore()

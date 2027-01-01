@@ -27,8 +27,8 @@ export interface PorRevisar {
   total: number
   /** Lo que no se pudo leer en alguna de sus sucursales: no es «no hubo nada». */
   unread: Grupo[]
-  /** En cuántas de sus sucursales el plan no trae ese grupo. */
-  withoutPlan: { sales: number; cash: number }
+  /** Los ids de sus sucursales cuyo plan no trae ese grupo. */
+  withoutPlan: { sales: string[]; cash: string[] }
 }
 
 /** Lo de varias sucursales, completo. `sinLeer` y `sinPlan` dicen de cuáles (sus ids). */
@@ -119,7 +119,7 @@ export function juntarPorRevisar(
     items: items.slice(0, TOPE_DE_AVISOS),
     total: items.length,
     unread: (Object.keys(PERMISOS) as Grupo[]).filter(grupo => sinLeer[grupo].some(ve(grupo))),
-    withoutPlan: { sales: sinPlan.sales.filter(ve('sales')).length, cash: sinPlan.cash.filter(ve('cash')).length },
+    withoutPlan: { sales: sinPlan.sales.filter(ve('sales')), cash: sinPlan.cash.filter(ve('cash')) },
   }
 }
 
