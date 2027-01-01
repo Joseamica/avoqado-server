@@ -7,6 +7,11 @@
  */
 jest.mock('@/services/dashboard/sales-summary.dashboard.service', () => ({ getSalesSummary: jest.fn() }))
 jest.mock('@/services/notifications/resumenDiario', () => ({ destinatariosDelResumen: jest.fn() }))
+// «Para revisar» se lee antes que las ventas: aquí se comería la primera respuesta de `$queryRaw`, que es la de las categorías.
+jest.mock('@/services/negocios/porRevisar', () => ({
+  ...jest.requireActual('@/services/negocios/porRevisar'),
+  leerPorRevisar: async () => ({ avisos: [], sinLeer: { sales: [], cash: [], stock: [] }, sinPlan: { sales: [], cash: [] } }),
+}))
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: { sendSalesSummaryEmail: jest.fn().mockResolvedValue(true) },

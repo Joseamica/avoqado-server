@@ -9,14 +9,30 @@ jest.mock('@/services/negocios/panelDeNegocios.service', () => ({
   armarPanel: jest.fn(),
 }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn() }))
+// Lo que hay que revisar: sus lectores y los planes, de mentira; cómo se junta y se reparte, de verdad.
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venuesWithFeatureAccess: async (ids: string[]) => new Set(ids),
+}))
+jest.mock('@/services/negocios/porRevisar/ventas', () => ({ avisosDeVentas: jest.fn() }))
+jest.mock('@/services/negocios/porRevisar/caja', () => ({
+  ...jest.requireActual('@/services/negocios/porRevisar/caja'),
+  avisosDeCaja: jest.fn(),
+}))
+jest.mock('@/services/negocios/porRevisar/existencias', () => ({ avisosDeExistencias: async () => [] }))
 
 import logger from '@/config/logger'
 import { FRONTEND_URL } from '@/config/env'
+import type { FilaDeRol } from '@/lib/permisosDelRol'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 import { NightlySalesSummaryJob } from '@/jobs/nightly-sales-summary.job'
 import { scheduleJob } from '@/observability/jobContext'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import emailService from '@/services/email.service'
 import { armarPanel, type Cifras, type PanelDeNegocios } from '@/services/negocios/panelDeNegocios.service'
+import { avisosDeCaja, type AvisoDeCaja } from '@/services/negocios/porRevisar/caja'
+import { avisosDeVentas, type AvisoDeVentas } from '@/services/negocios/porRevisar/ventas'
 import type { SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { destinatariosDelResumen, type Destinatario } from '@/services/notifications/resumenDiario'
 import { verifyUnsubscribeToken } from '@/utils/unsubscribeToken'
@@ -25,6 +41,8 @@ import { prismaMock } from '@tests/__helpers__/setup'
 const envio = jest.spyOn(emailService, 'sendEmail')
 const leerResumen = getSalesSummary as jest.Mock
 const leerPanel = armarPanel as jest.Mock
+const leerCancelaciones = jest.mocked(avisosDeVentas)
+const leerCaja = jest.mocked(avisosDeCaja)
 
 const LAS_7_02 = new Date('2026-12-31T13:02:00.000Z') // CDMX; se reporta el 30
 const AYER = '2026-12-30T10:00:00.000Z' // cuando empieza el 30
@@ -59,11 +77,18 @@ const sucursal = (n: number | string, organizationId = 'org-1'): SucursalDelPane
   currency: 'MXN',
   status: 'ACTIVE',
 })
-const persona = (staffId: string, sucursales: SucursalDelPanel[], esDuenoDeTodas = true): Destinatario => ({
+const persona = (
+  staffId: string,
+  sucursales: SucursalDelPanel[],
+  esDuenoDeTodas = true,
+  puede: Destinatario['puede'] = () => true,
+): Destinatario => ({
   staffId,
   email: `${staffId}@correo-de-prueba.mx`,
   sucursales,
   esDuenoDeTodas,
+  puede,
+  permisosSinLeer: false,
 })
 
 /** Dueño de un negocio demo: su dirección es nuestra y no tiene buzón. */
@@ -132,6 +157,8 @@ beforeEach(() => {
   envio.mockReset().mockResolvedValue(true)
   leerResumen.mockReset().mockResolvedValue(resumen(100))
   leerPanel.mockReset().mockImplementation(async (sucursales: SucursalDelPanel[]) => panelDe(sucursales, 100))
+  leerCancelaciones.mockReset().mockResolvedValue([])
+  leerCaja.mockReset().mockResolvedValue([])
   ;(prismaMock.$queryRaw as jest.Mock).mockReset().mockResolvedValue([])
 })
 afterEach(() => {
@@ -384,6 +411,229 @@ describe('la llave de envío', () => {
     await correrElCron()
     expect(correos()[0].text).toContain(SIN_LECTURA)
     expect(llaves()).toEqual(['resumen-ventas-ana-2026-12-30'])
+  })
+})
+
+describe('lo que hay que revisar', () => {
+  const canceladas = (n: number, o: Partial<AvisoDeVentas> = {}): AvisoDeVentas => ({
+    type: 'VOIDS',
+    venueId: `sucursal-${n}`,
+    day: '2026-12-30',
+    staffId: 'luis',
+    staffName: 'Luis P.',
+    count: 5,
+    amount: 1240,
+    kinds: { cancelled: 1, voided: 0, comped: 0, discounted: 4 },
+    ...o,
+  })
+  const cajaCorta = (n: number): AvisoDeCaja => ({
+    type: 'CASH_SHORT_AGAIN',
+    venueId: `sucursal-${n}`,
+    day: '2026-12-30',
+    sessionId: `corte-${n}`,
+    registerName: null,
+    amount: -180,
+    times: 3,
+  })
+  const CANCELADAS = '1 venta cancelada y 4 con descuento por $1,240'
+  const CAJA = 'La caja salió corta 3 veces en 14 días: $180 ayer.'
+  const SIN_REVISAR_LA_CAJA = 'No pudimos revisar la caja de ayer.'
+  /** Lo que da su puesto de ADMINISTRADOR: el de fábrica, o con la lista que le dejó el dueño. */
+  const deAdministrador = (fila?: FilaDeRol) => (permiso: string) =>
+    evaluatePermissionList(resolveStaffVenuePermissions({ role: 'ADMIN' }, fila), permiso)
+  const sinVentas = () => {
+    leerResumen.mockResolvedValue(resumen(0))
+    leerPanel.mockImplementation(async (sucursales: SucursalDelPanel[]) => panelDe(sucursales, 0))
+  }
+  const VARIAS = [sucursal(1), sucursal(2)]
+
+  it('una sucursal: va arriba de las cifras, sin su nombre y con la liga para revisarlo', async () => {
+    leerCancelaciones.mockResolvedValue([canceladas(1)])
+    await correr([ANA])
+    const [{ html, text }] = correos()
+    expect(text).toContain(
+      `Para revisar\n- ${CANCELADAS} con la sesión de Luis P.\n  ${FRONTEND_URL}/venues/sucursal-1/settings/activity-log?dia=2026-12-30&persona=luis\n`,
+    )
+    for (const cuerpo of [html!, text!]) {
+      expect(cuerpo.indexOf('Para revisar')).toBeGreaterThan(-1)
+      expect(cuerpo.indexOf('Para revisar')).toBeLessThan(cuerpo.indexOf('Ventas netas'))
+    }
+  })
+
+  it('dueño de varias con 7: los 3 primeros, con el nombre de su sucursal, y «Y 4 más en tu panel.»', async () => {
+    leerCancelaciones.mockResolvedValue([1, 2, 1, 2, 1].map((n, i) => canceladas(n, { amount: 900 - i })))
+    leerCaja.mockResolvedValue([cajaCorta(1), cajaCorta(2)])
+    await correr([persona('ana', VARIAS)])
+    const [{ html, text }] = correos()
+    expect(text!.match(/^- .*(?:salió corta|canceladas?).*$/gm)).toEqual([
+      `- Sucursal 1: ${CAJA}`,
+      `- Sucursal 2: ${CAJA}`,
+      '- Sucursal 1: 1 venta cancelada y 4 con descuento por $900 con la sesión de Luis P.',
+    ])
+    for (const cuerpo of [html, text]) expect(cuerpo).toContain('Y 4 más en tu panel.')
+    expect(text!.indexOf('Para revisar')).toBeLessThan(text!.indexOf('Ventas netas'))
+  })
+
+  it.each([
+    ['una sucursal', [sucursal(1)]],
+    ['varias', VARIAS],
+  ])('sin ventas ayer y con algo que revisar, el correo sale: %s', async (_n, suyas) => {
+    sinVentas()
+    leerCaja.mockResolvedValue([cajaCorta(1)])
+    expect(await correr([persona('ana', suyas)])).toMatchObject({ emailsSent: 1, errors: 0 })
+    expect(correos()[0].text).toContain(CAJA)
+  })
+
+  it('se lee una sola vez para todos, aunque dos sean dueños de la misma', async () => {
+    leerCaja.mockResolvedValue([cajaCorta(1)])
+    await correr([ANA, persona('eva', [sucursal(1)]), persona('luz', VARIAS)])
+    expect(leerCaja.mock.calls.map(([ids]) => ids)).toEqual([['sucursal-1', 'sucursal-2']])
+    expect(leerCancelaciones).toHaveBeenCalledTimes(1)
+    expect(correos().map(c => c.text!.includes(CAJA))).toEqual([true, true, true])
+    expect(pausas).toBe(3)
+  })
+
+  it('el ADMINISTRADOR de fábrica ve las cancelaciones, sin quién y sin liga', async () => {
+    leerCancelaciones.mockResolvedValue([canceladas(1)])
+    await correr([persona('ana', [sucursal(1)], false, deAdministrador())])
+    const [{ html, text }] = correos()
+    expect(text).toContain(`- ${CANCELADAS} en una misma sesión.\n`)
+    for (const cuerpo of [html, text]) expect(cuerpo).not.toMatch(/Luis|luis|activity-log/)
+  })
+
+  it('un ADMINISTRADOR al que le quitaron ver la caja no la ve, ni como «no pudimos revisar»', async () => {
+    const sinCaja = persona('ana', [sucursal(1)], false, deAdministrador({ exactPermissions: ['reports:read'] }))
+    leerCaja.mockResolvedValue([cajaCorta(1)])
+    await correr([sinCaja])
+    leerCaja.mockRejectedValue(new Error('conexión perdida'))
+    await correr([sinCaja])
+    expect(correos()).toHaveLength(2)
+    for (const { html, text } of correos()) expect(`${html}${text}`).not.toMatch(/Para revisar|caja/i)
+    expect(pausas).toBe(1) // lo que falló no era suyo: no espera
+  })
+
+  it('dueño en una y ADMINISTRADOR en otra: cada una con lo suyo', async () => {
+    const admin = deAdministrador()
+    leerCancelaciones.mockResolvedValue([canceladas(1), canceladas(2)])
+    await correr([persona('ana', VARIAS, false, (permiso, id) => id === 'sucursal-1' || admin(permiso))])
+    const { text } = correos()[0]
+    expect(text).toContain(
+      `- Sucursal 1: ${CANCELADAS} con la sesión de Luis P.\n  ${FRONTEND_URL}/venues/sucursal-1/settings/activity-log`,
+    )
+    expect(text).toContain(`- Sucursal 2: ${CANCELADAS} en una misma sesión.\n`)
+    expect(text).not.toContain('sucursal-2/settings')
+  })
+
+  describe('cuando algo no se pudo leer', () => {
+    it.each([
+      ['una sucursal', [sucursal(1)]],
+      ['varias', VARIAS],
+    ])('la caja truena una vez: espera, la relee y sale completa: %s', async (_n, suyas) => {
+      leerCaja.mockRejectedValueOnce(new Error('conexión perdida')).mockResolvedValue([cajaCorta(1)])
+      expect(await correr([persona('ana', suyas)])).toMatchObject({ emailsSent: 1, errors: 0 })
+      expect(correos()).toHaveLength(1)
+      expect(correos()[0].text).toContain(CAJA)
+      expect(correos()[0].text).not.toContain('No pudimos')
+      expect(pausas).toBe(DIEZ_SEGUNDOS + 1)
+    })
+
+    it('la caja truena y además falla el primer envío: se repite el mismo correo y le llega, una vez', async () => {
+      leerCaja.mockRejectedValue(new Error('conexión perdida'))
+      envio.mockResolvedValueOnce(false)
+      ;(destinatariosDelResumen as jest.Mock).mockResolvedValue([ANA])
+      await correrElCron()
+      // El segundo sí salió, y no hay un tercero. Con la misma llave, aunque el primero hubiera salido.
+      expect(llaves()).toEqual(['resumen-ventas-ana-2026-12-30', 'resumen-ventas-ana-2026-12-30'])
+      expect(correos()[1]).toEqual(correos()[0])
+      expect(correos()[0].text).toContain('Ventas netas: $100.00')
+    })
+
+    describe('varias sucursales ya leídas completas: no se releen, aunque ahora la base falle', () => {
+      beforeEach(() => leerCaja.mockRejectedValueOnce(new Error('conexión perdida')).mockResolvedValue([cajaCorta(1)]))
+
+      it('con ventas: una relectura a medias no reemplaza a la completa', async () => {
+        leerPanel.mockResolvedValueOnce(panelDe(VARIAS, 100)).mockResolvedValue(panelDe(VARIAS, 100, ['sucursal-2']))
+        expect(await correr([persona('luz', VARIAS)])).toMatchObject({ emailsSent: 1, errors: 0 })
+        expect(correos()[0].text).toContain(CAJA)
+        expect(correos()[0].text).toContain('- Sucursal 2: $100.00')
+      })
+
+      it('sin ventas ayer: el aviso que apareció al releer la caja sí sale', async () => {
+        leerPanel.mockResolvedValueOnce(panelDe(VARIAS, 0)).mockRejectedValue(new Error('falla de prueba'))
+        expect(await correr([persona('luz', VARIAS)])).toMatchObject({ emailsSent: 1, errors: 0 })
+        expect(correos()[0].text).toContain(CAJA)
+        expect(correos()[0].text).not.toContain('No pudimos')
+      })
+    })
+
+    it('truena las dos: lo dice, y las ventas salen igual, sin contar como error', async () => {
+      leerCaja.mockRejectedValue(new Error('conexión perdida'))
+      expect(await correr([ANA])).toEqual({ venuesProcessed: 1, emailsSent: 1, errors: 0 })
+      const [{ html, text }] = correos()
+      for (const cuerpo of [html, text]) expect(cuerpo).toContain(SIN_REVISAR_LA_CAJA)
+      expect(text).toContain('Ventas netas: $100.00')
+      expect(leerCaja).toHaveBeenCalledTimes(2)
+    })
+
+    it('sin ventas y sin avisos, no se manda un correo sólo para decirlo; si al releer sí hay algo, sale', async () => {
+      sinVentas()
+      leerCaja.mockRejectedValue(new Error('conexión perdida'))
+      expect(await correr([ANA, persona('luz', VARIAS)])).toEqual({ venuesProcessed: 0, emailsSent: 0, errors: 0 })
+
+      leerCaja
+        .mockReset()
+        .mockRejectedValueOnce(new Error('conexión perdida'))
+        .mockResolvedValue([cajaCorta(1)])
+      expect(await correr([ANA])).toMatchObject({ emailsSent: 1, errors: 0 })
+    })
+
+    it('fallan sus ventas: el aviso lleva igual lo que hay que revisar y lo que no se pudo', async () => {
+      fallaLeer('sucursal-1', Infinity)
+      leerCancelaciones.mockResolvedValue([canceladas(1)])
+      leerCaja.mockRejectedValue(new Error('conexión perdida'))
+      expect(await correr([ANA])).toMatchObject({ emailsSent: 1, errors: 1 })
+      const { html, text } = correos()[0]
+      for (const cuerpo of [html, text]) {
+        expect(cuerpo).toContain(SIN_LECTURA)
+        expect(cuerpo).toContain(`${CANCELADAS} con la sesión de Luis P.`)
+        expect(cuerpo).toContain(SIN_REVISAR_LA_CAJA)
+      }
+    })
+
+    it('falla al armarlo: sus ventas salen sin el bloque, y las de los demás también', async () => {
+      leerCancelaciones.mockResolvedValue([canceladas(1)])
+      const rota = persona('ana', [sucursal(1)], true, () => {
+        throw new Error('falla de prueba')
+      })
+      expect(await correr([rota, LUZ])).toEqual({ venuesProcessed: 2, emailsSent: 2, errors: 0 })
+      expect(correos()[0].text).toContain('Ventas netas: $100.00')
+      expect(correos()[0].text).not.toContain('Para revisar')
+    })
+  })
+
+  it('falla el envío: se repite el MISMO correo, aunque entre tanto se haya releído la caja de otra', async () => {
+    const TIJUANA = { ...sucursal(2), timezone: 'America/Tijuana' }
+    leerCancelaciones.mockImplementation(async ids => (ids.includes('sucursal-1') ? [canceladas(1)] : []))
+    let falla = true
+    leerCaja.mockImplementation(async ids => {
+      if (ids.includes('sucursal-2') && falla) {
+        falla = false
+        throw new Error('conexión perdida')
+      }
+      return []
+    })
+    envio.mockResolvedValueOnce(false)
+    await correr([ANA, persona('luz', [TIJUANA])])
+    expect(para()).toEqual(['ana@correo-de-prueba.mx', 'ana@correo-de-prueba.mx', 'luz@correo-de-prueba.mx'])
+    expect(correos()[1]).toEqual(correos()[0])
+    expect(correos()[0].text).toContain(CANCELADAS)
+  })
+
+  it('un nombre con < y & no rompe el HTML', async () => {
+    leerCancelaciones.mockResolvedValue([canceladas(1, { staffName: '<b>Ana</b> & Co' })])
+    await correr([ANA])
+    expect(correos()[0].html).toContain('con la sesión de &lt;b&gt;Ana&lt;/b&gt; &amp; Co.')
+    expect(correos()[0].html).not.toContain('<b>Ana')
   })
 })
 

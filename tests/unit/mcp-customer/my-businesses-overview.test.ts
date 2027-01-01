@@ -10,6 +10,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import { registerMyBusinessesOverviewTool } from '../../../src/mcp/tools/myBusinessesOverview'
 import type { PanelAccounts } from '../../../src/services/negocios/cuentasPorSucursal'
 import type { Cifras, PanelDeNegocios, RenglonDeSucursal } from '../../../src/services/negocios/panelDeNegocios.service'
+import type { PorRevisar } from '../../../src/services/negocios/porRevisar'
 import { SIN_ALMACENES } from '../../../src/services/venueSalesGuard'
 
 const mockArmarPanel = jest.fn()
@@ -352,6 +353,93 @@ describe('avisos', () => {
     mockArmarPanel.mockResolvedValue(panel({ alerts: { items, total: 100 } }))
     const { alerts } = await conDos()()
     expect([alerts.items.length, alerts.total]).toEqual([50, 100])
+  })
+})
+
+describe('lo que conviene revisar', () => {
+  const LO_QUE_TRAE =
+    '`review` sólo trae lo que esta persona puede ver y lo que revisa el plan de cada sucursal: que algo no salga no quiere decir que no pasó.'
+  const review = (o: Partial<PorRevisar> = {}): PorRevisar => ({
+    items: [
+      {
+        type: 'VOIDS',
+        venueId: 'v1',
+        day: '2026-06-12',
+        staffId: 's9',
+        staffName: 'Luis P.',
+        count: 5,
+        amount: 1240,
+        kinds: { cancelled: 1, voided: 0, comped: 0, discounted: 4 },
+        activity: true,
+      },
+      { type: 'CASH_DIFFERENCE', venueId: 'v2', day: '2026-06-12', sessionId: 'c1', registerName: null, amount: -180 },
+      { type: 'PRODUCTS_OUT', venueId: 'v2', count: 12 },
+    ],
+    total: 3,
+    unread: [],
+    withoutPlan: { sales: [], cash: [] },
+    ...o,
+  })
+  const conReview = (o: Partial<PorRevisar> = {}) => mockArmarPanel.mockResolvedValue(panel({ review: review(o) }))
+
+  it('va en frases, cada una con su sucursal, y dice que no es de las cifras de hoy; los avisos quedan igual', async () => {
+    const { alerts } = await conDos()()
+    conReview()
+    const out = await conDos()()
+    expect(out.review).toEqual({
+      total: 3,
+      items: [
+        'Sucursal v1: 1 venta cancelada y 4 con descuento por $1,240 con la sesión de Luis P.',
+        'Sucursal v2: La caja cerró con $180 de menos el 12 de junio.',
+        'Sucursal v2: 12 productos agotados.',
+      ],
+    })
+    expect(out.notes).toContain(LO_QUE_TRAE)
+    expect(out.notes.join(' ')).toMatch(/En `review`, las ventas canceladas y los reembolsos son de ayer/)
+    expect(out.alerts).toEqual(alerts)
+  })
+
+  it('fuera de hoy no viaja, ni sus notas', async () => {
+    const out = await conDos()({ period: 'yesterday' })
+    expect(out).not.toHaveProperty('review')
+    expect(out.notes.join(' ')).not.toContain('review')
+  })
+
+  it('sin nada que revisar sólo dice que eso no es «todo bien»', async () => {
+    conReview({ items: [], total: 0 })
+    const out = await conDos()()
+    expect(out.review).toEqual({ total: 0, items: [] })
+    expect(out.notes).toEqual([expect.stringContaining(AVISO), LO_QUE_TRAE])
+  })
+
+  it.each<[PorRevisar['unread'], string]>([
+    [['cash'], 'la caja'],
+    [['sales', 'cash', 'stock'], 'las ventas canceladas y los reembolsos, la caja y lo agotado'],
+  ])('lo que no se pudo leer se dice: %j', async (unread, cuales) => {
+    conReview({ items: [], total: 0, unread })
+    expect((await conDos()()).notes).toContain(`No se pudo revisar en todas las sucursales: ${cuales}. No digas que todo está en orden.`)
+  })
+
+  it.each<[PorRevisar['withoutPlan'], string]>([
+    [
+      { sales: ['v1', 'v2'], cash: ['v1'] },
+      'las ventas canceladas, los reembolsos y los productos agotados de 2 sucursales, y la caja de 1',
+    ],
+    [{ sales: ['v1'], cash: [] }, 'las ventas canceladas, los reembolsos y los productos agotados de 1 sucursal'],
+    // En la v2 no puede ver existencias: de lo agotado ahí no se le habla.
+    [{ sales: ['v2'], cash: [] }, 'las ventas canceladas y los reembolsos de 1 sucursal'],
+    [{ sales: [], cash: ['v1'] }, 'la caja de 1 sucursal'],
+  ])('lo que el plan no trae se dice, sin nombrar planes: %j', async (withoutPlan, que) => {
+    conReview({ items: [], total: 0, withoutPlan })
+    const out = await conectar({ v1: ['reports:read', 'inventory:read'], v2: ['reports:read'] }, [V1, V2])()
+    expect(out.notes).toContain(`No se revisa, porque su plan no lo trae: ${que}.`)
+    expect(out.review).toEqual({ total: 0, items: [] }) // los ids de `withoutPlan` no viajan
+  })
+
+  it('con 100 viajan 50 y el total es el de verdad', async () => {
+    conReview({ items: Array.from({ length: 100 }, () => ({ type: 'PRODUCTS_OUT' as const, venueId: 'v1', count: 1 })), total: 130 })
+    const out = await conDos()()
+    expect([out.review.items.length, out.review.total]).toEqual([50, 130])
   })
 })
 
