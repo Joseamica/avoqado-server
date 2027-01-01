@@ -139,6 +139,27 @@ export interface FichaVista {
   cancelledAt: string | null
   cancelReason: string | null
   costsVisible: boolean // el permiso de quien la lee: sin él, una pieza sin `costs` no quiere decir que no los tenga
+  money?: DineroVista // sólo con una versión aprobada: antes no hay nada que cobrar
+}
+export interface DineroVista {
+  agreed: number
+  receivedBefore: number // lo que ya había dado antes de que el negocio usara Avoqado
+  received: number // lo que se quedó el negocio: sin propina, sin `receivedBefore` y sin lo que devolvió
+  remaining: number
+  accounts: { orderId: string; folio: string; additional: boolean; state: 'OPEN' | 'PAID' | 'VOID'; total: number; remaining: number }[]
+  movements: MovimientoVista[] // del más nuevo al más viejo
+}
+export interface MovimientoVista {
+  id: string
+  kind: 'PAYMENT' | 'REFUND'
+  at: string
+  amount: number // siempre positivo y sin propina: `kind` da el signo
+  tip: number
+  method: string
+  by: string | null
+  register: string | null // la caja a la que entró o de la que salió, si fue efectivo
+  manual: boolean // anotado a mano: no lo cobró una terminal ni el punto de venta
+  orderId: string
 }
 /** Sólo en aprobados: se entrega hoy (en la zona de la sucursal), o su día ya pasó y falta por terminar. */
 export type CuandoDeEntrega = 'today' | 'late' | null

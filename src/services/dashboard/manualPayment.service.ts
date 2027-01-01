@@ -17,6 +17,7 @@ import { applySalePosting, createSalePostingInTx } from '@/services/inventory/in
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
 import { cajaDelPago } from '@/services/shared/cajaDelAparato'
+import { laPeticionDijoSuCaja, prepararCajaDelCobro } from '@/services/shared/cajaDelCobro'
 import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
@@ -45,6 +46,9 @@ import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderBalance'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { loVistoCambio } from '@/services/shared/loVistoCambio'
+import { encargoCambiado } from '@/services/workOrders/candado'
+import { revisarAbono } from '@/services/workOrders/contenido'
+import { anotarAbonoEnTx } from '@/services/workOrders/dinero'
 
 /**
  * 🔴 R7-1 (ronda 7 post-QA de sellos tardíos; decisión del founder del 16-oct, «como Square»): una venta cobrada queda CERRADA. El
@@ -93,6 +97,10 @@ export function cuentaConEstePago(
 }
 
 type PagoPedido = CreateManualPaymentInput & { idempotencyKey?: string; visto?: string }
+/** Lo que sólo sabe quien cobra desde el encargo; nunca viene del cuerpo. `expectedRemaining`: lo que faltaba en su pantalla. */
+interface DeEncargo {
+  expectedRemaining: Prisma.Decimal
+}
 const huellaDelPago = (venueId: string, staffId: string, input: PagoPedido) =>
   operationHash({
     ...input,
@@ -145,6 +153,7 @@ export async function createManualPayment(
   /** `visto`: `loQueAutorizaElPago` como se enseñó. Si con el candado puesto ya es otra cosa, no se guarda nada. */
   input: PagoPedido,
   retryAttempt = 0,
+  deEncargo?: DeEncargo,
 ): Promise<Payment> {
   const amount = new Prisma.Decimal(input.amount)
   const tipAmount = new Prisma.Decimal(input.tipAmount ?? '0')
@@ -393,9 +402,12 @@ export async function createManualPayment(
         aggregatedTipAmount = saldoCanonico.tipAmount
         anchorOrderTotal = saldoCanonico.total
 
+        // Dos abonos con la misma cifra a la vista: con la cuenta tomada, el segundo ya ve otra.
+        if (deEncargo && !saldoAntes.remainingBalance.equals(deEncargo.expectedRemaining)) throw encargoCambiado()
         if (saldoCanonico.paidAmount.greaterThan(anchorOrderTotal)) {
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
+        if (esDeEncargo) revisarAbono(order, amount, saldoAntes.remainingBalance)
 
         // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`marcarLaCuenta`), así que `order` es la de hoy.
         if (input.visto && loQueAutorizaElPago(order, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
@@ -500,6 +512,8 @@ export async function createManualPayment(
       // settlement reports total the actual cash collected, not just the sale price.
       const grossWithTip = cobrado.plus(tipAmount)
 
+      // Sólo quien dijo en qué caja cobra (un encargo): los demás cobros a mano se guardan como siempre.
+      if (laPeticionDijoSuCaja()) await prepararCajaDelCobro(tx, venueId, { clientCreatedAt: null })
       const payment = await tx.payment.create({
         data: {
           venueId,
@@ -559,6 +573,7 @@ export async function createManualPayment(
         horaDelCobro: payment.horaDelCobro ?? null,
         efectivo: paymentCountsAsDrawerCash(payment),
       })
+      if (esDeEncargo) await anotarAbonoEnTx(tx, payment.id, staffId)
 
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,
@@ -703,7 +718,7 @@ export async function createManualPayment(
           throw new ConflictError('Conflicto de concurrencia. Reintenta con la misma llave de idempotencia.', 'PAYMENT_RETRY_REQUIRED')
         await new Promise(resolve => setTimeout(resolve, 50 * 2 ** retryAttempt))
         // Fresh invocation resets every post-commit effect; the outer attempt must not repeat them.
-        const retried = await createManualPayment(venueId, staffId, input, retryAttempt + 1)
+        const retried = await createManualPayment(venueId, staffId, input, retryAttempt + 1, deEncargo)
         return { replay: retried }
       }
     }

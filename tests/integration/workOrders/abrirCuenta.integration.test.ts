@@ -9,7 +9,7 @@ import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
 import type { BorradorInput, CrearInput, RenglonInput } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 import { cruzar, enEspera, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
-import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
 
 /** Encargos, bloque 1a-2: abrir la cuenta con lo aprobado (R5) y cuánto falta (R6). */
 describe('Encargos: abrir la cuenta', () => {
@@ -282,9 +282,27 @@ describe('Encargos: abrir la cuenta', () => {
       const { id } = await pagada(e, 800)
       expect(await saldo(e)).toEqual([1000, 800, 0])
       await devolver(id, 100, false)
-      expect(await saldo(e)).toEqual([1000, 800, 0])
+      expect(await saldo(e)).toEqual([1000, 700, 0])
       await cuentaDeEncargo(e, { total: 200, abonos: [{ importe: 50, cuando: lunes }] })
-      expect(await saldo(e)).toEqual([1000, 850, 150])
+      expect(await saldo(e)).toEqual([1000, 750, 150])
+    })
+
+    it('devuelto entero un cobro con propina: recibido $0, y no menos la propina', async () => {
+      const e = await deRenglones([{ concept: 'Trabajo', quantity: 1, unitPrice: 1000 }])
+      const cobro = { importe: 1000, propina: 100, cuando: lunes }
+      const cuenta = await cuentaDeEncargo(e, { total: 1000, abonos: [cobro], pagadaEn: lunes })
+      expect(await saldo(e)).toEqual([1000, 1000, 0])
+      await mover(cuenta, -1000, lunes, { tipAmount: -100, netAmount: -1100 })
+      expect(await saldo(e)).toEqual([1000, 0, 0])
+    })
+
+    it('lo recibido antes de usar Avoqado ya no se debe, y no es algo que se recibió aquí', async () => {
+      const e = await deRenglones([{ concept: 'Trabajo', quantity: 1, unitPrice: 1000 }])
+      const conAntes = (receivedBefore: number) => prisma.workOrder.update({ where: { id: e.id }, data: { receivedBefore } })
+      await conAntes(300)
+      expect(await saldo(e)).toEqual([1000, 0, 700])
+      await conAntes(1200)
+      expect(await saldo(e)).toEqual([1000, 0, 0])
     })
   })
 })

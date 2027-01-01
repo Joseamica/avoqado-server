@@ -7,7 +7,7 @@ import { Router, type RequestHandler } from 'express'
 import multer from 'multer'
 import * as ctrl from '@/controllers/dashboard/workOrder.dashboard.controller'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
-import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { checkAnyPermission, checkPermission } from '@/middlewares/checkPermission.middleware'
 import { validateRequest } from '@/middlewares/validation'
 import { preserveContext } from '@/observability/preserveContext'
 import { soloVenueSchema } from '@/schemas/common/giftCard.common.schema'
@@ -45,6 +45,13 @@ router.get('/', validateRequest(forma.listarSchema), checkPermission('work-order
 router.post('/', validateRequest(forma.crearEncargoSchema), checkPermission('work-orders:manage'), ctrl.create)
 router.get('/board', validateRequest(soloVenueSchema), checkPermission('work-orders:read'), ctrl.board)
 router.get('/board/:column', validateRequest(forma.columnaSchema), checkPermission('work-orders:read'), ctrl.boardColumn)
+// La escogen al recibir y al regresar efectivo.
+router.get(
+  '/cash-registers',
+  validateRequest(soloVenueSchema),
+  checkAnyPermission(['work-orders:collect', 'work-orders:refund']),
+  ctrl.cashRegisters,
+)
 router.get('/:id', validateRequest(forma.encargoSchema), checkPermission('work-orders:read'), ctrl.getOne)
 router.get('/:id/history', validateRequest(forma.historialSchema), checkPermission('work-orders:read'), ctrl.history)
 router.put('/:id/draft', validateRequest(forma.guardarBorradorSchema), checkPermission('work-orders:manage'), ctrl.saveDraft)
@@ -54,6 +61,7 @@ router.post('/:id/approve', validateRequest(forma.aprobarSchema), checkPermissio
 router.put('/:id/promised', validateRequest(forma.moverFechaSchema), checkPermission('work-orders:manage'), ctrl.movePromised)
 router.post('/:id/new-link', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.newLink)
 router.post('/:id/cancel', validateRequest(forma.cancelarSchema), checkPermission('work-orders:manage'), ctrl.cancel)
+router.post('/:id/payments', validateRequest(forma.abonarSchema), checkPermission('work-orders:collect'), ctrl.addPayment)
 router.post('/:id/items/:itemId/move', validateRequest(forma.moverPiezaSchema), checkPermission('work-orders:manage'), ctrl.moveItem)
 // El permiso va antes de la foto: a quien no puede, no se le leen 8 MB a memoria.
 router.post(

@@ -32,9 +32,22 @@ export const filasDeRenglones = (renglones: RenglonDeCuenta[]) =>
 const pesos = (importe: Prisma.Decimal) => importe.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
 /** Un centavo no se puede cobrar: para quien cobra la cuenta ya está saldada, y se quedaría abierta o se cerraría sin puntos, sello ni vale. */
-export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, folio: string): void {
+export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, remedio: string, details?: { suggested: number }): void {
   if (falta.greaterThan(0) && falta.lessThanOrEqualTo(FULL_PAYMENT_TOLERANCE))
-    throw new BadRequestError(`Con eso faltaría ${pesos(falta)}. Cambia el importe de ${folio}.`, 'WORK_ORDER_AMOUNT')
+    throw new BadRequestError(`Con eso faltaría ${pesos(falta)}. ${remedio}`, 'WORK_ORDER_AMOUNT', details)
+}
+
+/**
+ * Lo que detiene un abono anotado a mano, con la cuenta tomada: el mismo texto en Encargos, en «Pago manual» y en el asistente. La terminal
+ * y el punto de venta no pasan por aquí: ahí el dinero ya entró.
+ */
+export function revisarAbono({ terminalRequestedAt }: Pick<Order, 'terminalRequestedAt'>, abono: Prisma.Decimal, falta: Prisma.Decimal) {
+  if (terminalRequestedAt)
+    throw new ConflictError('Está esperando en la terminal. Toca «Quitar» para anotar un abono.', 'WORK_ORDER_AT_TERMINAL')
+  const cabe = { suggested: falta.toNumber() }
+  if (abono.greaterThan(falta))
+    throw new BadRequestError(`Es más de lo que falta. Anota ${pesos(falta)} o menos.`, 'WORK_ORDER_AMOUNT', cabe)
+  sinUnCentavoPorCobrar(falta.minus(abono), `Anota ${pesos(falta)}.`, cabe)
 }
 
 /** Como está ahora en la base, no como la traía quien llama. */
@@ -94,7 +107,7 @@ export async function reescribirCuentaEnTx(
       `Ya recibiste ${pesos(paidAmount.minus(tipAmount))} de ${antes.orderNumber}. Devuelve ${pesos(paidAmount.minus(total))} antes de bajar el precio.`,
       'WORK_ORDER_PRICE_BELOW_PAID',
     )
-  sinUnCentavoPorCobrar(remainingBalance, antes.orderNumber)
+  sinUnCentavoPorCobrar(remainingBalance, `Cambia el importe de ${antes.orderNumber}.`)
 
   await tx.orderDiscount.deleteMany({ where: { orderId: id } })
   await tx.orderItem.deleteMany({ where: { orderId: id } })

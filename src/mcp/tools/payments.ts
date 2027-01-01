@@ -42,6 +42,7 @@ import {
   MENSAJE_VENTA_YA_COBRADA,
   pagoYaRegistrado,
 } from '@/services/dashboard/manualPayment.service'
+import { revisarAbono } from '@/services/workOrders/contenido'
 import { FOLIO_CERRADO, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import { DE_QUE_ENCARGO, encargoDelCobro } from '@/services/shared/cuentaDeEncargo'
 import {
@@ -2224,6 +2225,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 serviceChargeAmount: true,
                 taxAmount: true,
                 contratoDePrecio: true,
+                workOrderId: true,
+                terminalRequestedAt: true,
                 payments: { where: { status: TransactionStatus.COMPLETED }, select: PAGO_PARA_SALDO_SELECT },
                 customerId: true,
                 customer: nombre,
@@ -2337,6 +2340,13 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           'quien la registra'
         if (debe && conEste && conEste.paidAmount.greaterThan(conEste.total))
           return text({ ok: false, error: `El pago excede el saldo pendiente. Pendiente: ${debe.toFixed(2)}` })
+        // La de un encargo, con los mismos frenos que al registrarlo.
+        if (cuenta?.workOrderId && debe)
+          try {
+            revisarAbono(cuenta, new Prisma.Decimal(money2(amount)), debe)
+          } catch (err) {
+            return text(porQueNo(err))
+          }
 
         // Sólo al quedar pagada entrega, premia y descuenta.
         const salda = !orderId || !!conEste?.isFullyPaid

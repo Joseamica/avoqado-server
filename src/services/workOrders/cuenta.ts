@@ -12,6 +12,7 @@ import {
   esVentaCerrada,
   FOLIO_PAID_STATUSES,
   FULL_PAYMENT_TOLERANCE,
+  isRefundPayment,
   PAGO_PARA_SALDO_SELECT,
 } from '@/services/shared/orderBalance'
 import type { UnicoParcial } from '@/services/shared/turnoDeCaja'
@@ -62,7 +63,7 @@ export function renglonesDeLoAprobado(encargo: WorkOrder, cotizacion: Cotizacion
   const ivaTratamiento = encargo.ivaTratamiento as TasaDeEncargo
   const folio = folioDeEncargo(encargo.number)
   const falta = cotizacion.total.minus(encargo.receivedBefore ?? 0)
-  sinUnCentavoPorCobrar(falta, folio)
+  sinUnCentavoPorCobrar(falta, `Cambia el importe de ${folio}.`)
   if (encargo.receivedBefore?.greaterThan(0)) {
     if (!falta.greaterThan(0)) return []
     const productName = `Saldo de ${folio} · ${cotizacion.items[0].title}`
@@ -198,16 +199,21 @@ export async function abrirAdicionalEnTx(
 }
 
 /**
- * Lo acordado, lo recibido por ello (sin propina) y lo que falta: sin cuenta, todo lo aprobado; con una sin cerrar, su saldo; con todas
- * cerradas, nada.
+ * Lo acordado, lo recibido por ello y lo que falta, también cuenta por cuenta. Lo recibido es lo que se quedó el negocio: sin propina y sin
+ * lo que devolvió. Falta: sin cuenta, lo aprobado menos lo que ya se había recibido antes de usar Avoqado; con una sin cerrar, su saldo; con
+ * todas cerradas, nada.
  */
 export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueId }: Pick<WorkOrder, 'id' | 'venueId'>) {
-  const { acceptedQuote, orders } = await db.workOrder.findUniqueOrThrow({
+  const { acceptedQuote, receivedBefore, orders } = await db.workOrder.findUniqueOrThrow({
     where: { id, venueId },
     select: {
       acceptedQuote: { select: { total: true } },
+      receivedBefore: true,
       orders: {
+        orderBy: { createdAt: 'asc' },
         select: {
+          id: true,
+          orderNumber: true,
           subtotal: true,
           discountAmount: true,
           serviceChargeAmount: true,
@@ -220,13 +226,29 @@ export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueI
       },
     },
   })
-  const acordado = acceptedQuote?.total ?? new Prisma.Decimal(0)
-  let recibido = new Prisma.Decimal(0)
-  let falta = orders.length ? new Prisma.Decimal(0) : acordado
-  for (const { payments, ...cuenta } of orders) {
-    const saldo = computeOrderBalance(cuenta, payments)
-    recibido = recibido.plus(saldo.paidAmount).minus(saldo.tipAmount)
-    if (!esVentaCerrada(cuenta.paymentStatus) && cuenta.status !== 'CANCELLED') falta = saldo.remainingBalance
+  const nada = new Prisma.Decimal(0)
+  const cuentas = orders.map(({ payments, ...cuenta }) => {
+    const { total, tipAmount, paidAmount, remainingBalance } = computeOrderBalance(cuenta, payments)
+    const cerrada = esVentaCerrada(cuenta.paymentStatus) || cuenta.status === 'CANCELLED'
+    // Lo devuelto que volvió a deberse ya viene restado de lo pagado.
+    const devuelto = payments.filter(isRefundPayment).map(p => p.amount.abs().minus(p.reopenedAmount ?? 0))
+    return {
+      id: cuenta.id,
+      orderNumber: cuenta.orderNumber,
+      paymentStatus: cuenta.paymentStatus,
+      cerrada,
+      total: total.minus(tipAmount),
+      recibido: paidAmount.minus(tipAmount).minus(Prisma.Decimal.sum(0, ...devuelto)),
+      falta: cerrada ? nada : remainingBalance,
+    }
+  })
+  const acordado = acceptedQuote?.total ?? nada
+  return {
+    acordado,
+    recibido: Prisma.Decimal.sum(0, ...cuentas.map(c => c.recibido)),
+    falta: cuentas.length
+      ? Prisma.Decimal.sum(0, ...cuentas.map(c => c.falta))
+      : Prisma.Decimal.max(0, acordado.minus(receivedBefore ?? 0)),
+    cuentas,
   }
-  return { acordado, recibido, falta }
 }

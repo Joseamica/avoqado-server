@@ -1,7 +1,9 @@
 // Encargos: controller del panel. Delgado: la ruta ya validó y revisó el permiso.
+import { Prisma } from '@prisma/client'
 import type { Request, Response } from 'express'
 import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
 import { veElContacto } from '@/middlewares/veElContacto'
+import { abonar, cajasParaCobrar } from '@/services/workOrders/abonar.service'
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
@@ -96,6 +98,16 @@ export async function moveItem(req: Request, res: Response<FichaVista>) {
 
 export async function cancel(req: Request, res: Response<FichaVista>) {
   return res.json(await cancelar(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function cashRegisters(req: Request, res: Response<Awaited<ReturnType<typeof cajasParaCobrar>>>) {
+  return res.json(await cajasParaCobrar(req.params.venueId))
+}
+
+export async function addPayment(req: Request, res: Response<FichaVista>) {
+  const { amount, expectedRemaining, note, ...abono } = req.body
+  const pesos = { amount: new Prisma.Decimal(amount), expectedRemaining: new Prisma.Decimal(expectedRemaining) }
+  return res.json(await abonar(req.params.venueId, req.params.id, { ...abono, ...pesos, note: note ?? undefined }, await actorDe(req)))
 }
 
 export async function uploadPhoto(req: Request, res: Response<{ photoId: string }>) {

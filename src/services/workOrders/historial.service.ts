@@ -6,7 +6,8 @@ import { encargoNoEncontrado } from './candado'
 const TOPE = 100
 
 /** Lo único que sale de un paso, a cualquier nivel: si alguno llegara a guardar la llave de la liga, un costo o la ruta de una foto, aquí se queda. */
-const SE_ENSENA = 'folio quoteNumber draftNumber via name photoId piece from to before after promisedOn promisedTime'.split(' ')
+const SE_ENSENA =
+  'folio quoteNumber draftNumber via name photoId piece from to before after promisedOn promisedTime amount method register'.split(' ')
 
 interface Paso {
   id: string

@@ -33,7 +33,7 @@ export const estaCerrado = ({ status }: Pick<WorkOrder, 'status'>) => status ===
 export const encargoCerrado = (details?: { approved: boolean }) =>
   new ConflictError('Este encargo ya se entregó o se canceló.', 'WORK_ORDER_CLOSED', details)
 
-const encargoCambiado = () => new ConflictError('Este encargo cambió mientras lo editabas. Vuelve a abrirlo.', 'WORK_ORDER_CHANGED')
+export const encargoCambiado = () => new ConflictError('Este encargo cambió mientras lo editabas. Vuelve a abrirlo.', 'WORK_ORDER_CHANGED')
 
 interface Opciones {
   expectedVersion?: number
@@ -110,7 +110,7 @@ export const anotarPaso = (
   tx: Prisma.TransactionClient,
   { id, venueId, number }: Pick<WorkOrder, 'id' | 'venueId' | 'number'>,
   action: string,
-  quoteNumber: number,
+  quoteNumber: number | undefined,
   quien: { staffId: string | null; ip?: string },
   ademas: Prisma.InputJsonObject = {},
 ) =>

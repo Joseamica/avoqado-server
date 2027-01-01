@@ -4,14 +4,14 @@
  */
 import fs from 'fs'
 import path from 'path'
+import { Prisma } from '@prisma/client'
 import express from 'express'
 import request from 'supertest'
 
 const mockPermisos: string[] = []
 let mockSinPermiso = false
-jest.mock('@/middlewares/checkPermission.middleware', () => ({
-  ...jest.requireActual('@/middlewares/checkPermission.middleware'),
-  checkPermission: (permiso: string) =>
+jest.mock('@/middlewares/checkPermission.middleware', () => {
+  const pide = (permiso: string) =>
     Object.assign(
       (_req: any, res: any, next: any) => {
         mockPermisos.push(permiso)
@@ -19,8 +19,13 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
         next()
       },
       { requiredPermission: permiso },
-    ),
-}))
+    )
+  return {
+    ...jest.requireActual('@/middlewares/checkPermission.middleware'),
+    checkPermission: pide,
+    checkAnyPermission: (permisos: string[]) => pide(permisos.join(' o ')),
+  }
+})
 const mockTienePermiso = jest.fn()
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({
   ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
@@ -72,6 +77,12 @@ jest.mock('@/services/workOrders/tablero.service', () => ({
 }))
 const mockHistorial = jest.fn()
 jest.mock('@/services/workOrders/historial.service', () => ({ historialDe: (...args: unknown[]) => mockHistorial(...args) }))
+const mockAbonar = jest.fn()
+const mockCajas = jest.fn()
+jest.mock('@/services/workOrders/abonar.service', () => ({
+  abonar: (...args: unknown[]) => mockAbonar(...args),
+  cajasParaCobrar: (...args: unknown[]) => mockCajas(...args),
+}))
 const mockFicha = jest.fn()
 jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
 
@@ -84,6 +95,7 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/', 'work-orders:manage'],
   ['get', '/board', 'work-orders:read'],
   ['get', '/board/:column', 'work-orders:read'],
+  ['get', '/cash-registers', 'work-orders:collect o work-orders:refund'],
   ['get', '/:id', 'work-orders:read'],
   ['get', '/:id/history', 'work-orders:read'],
   ['put', '/:id/draft', 'work-orders:manage'],
@@ -93,6 +105,7 @@ const TABLA: Array<[string, string, string]> = [
   ['put', '/:id/promised', 'work-orders:manage'],
   ['post', '/:id/new-link', 'work-orders:manage'],
   ['post', '/:id/cancel', 'work-orders:manage'],
+  ['post', '/:id/payments', 'work-orders:collect'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -365,6 +378,53 @@ describe('Encargos: rutas del panel', () => {
         expect((await mover(cuerpo)).status).toBe(400)
       expect(mockPermisos).toEqual([])
       expect(mockMoverPieza).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('abonar', () => {
+    const ABONO = { moneyKey: '33333333-3333-4333-8333-333333333333', amount: 300.1, method: 'CASH', expectedRemaining: 1000 }
+    const abonar = (cuerpo: object) => request(app).post(`${B}/e1/payments`).send(cuerpo)
+
+    it('llega a su servicio con los pesos exactos y sólo lo que se mandó', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      mockAbonar.mockResolvedValue({ id: 'e1' })
+      const caja = 'c'.padEnd(25, '1')
+      const bien = await abonar({ ...ABONO, cashRegister: caja, note: ' Anticipo ' })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      for (const extra of [{}, { note: '  ', cashRegister: 'PRINCIPAL' }]) expect((await abonar({ ...ABONO, ...extra })).status).toBe(200)
+      const llega = { ...ABONO, amount: new Prisma.Decimal('300.1'), expectedRemaining: new Prisma.Decimal(1000), note: undefined }
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      expect(mockAbonar.mock.calls).toEqual([
+        ['v1', 'e1', { ...llega, cashRegister: caja, note: 'Anticipo' }, actor],
+        ['v1', 'e1', llega, actor],
+        ['v1', 'e1', { ...llega, cashRegister: 'PRINCIPAL' }, actor],
+      ])
+    })
+
+    it.each<[string, object, string]>([
+      ['sin llave', { moneyKey: undefined }, 'Falta el dato «moneyKey»'],
+      ['una llave que no es', { moneyKey: 'otra' }, 'La llave del abono no es válida'],
+      ['$0', { amount: 0 }, 'El importe debe ser mayor a 0'],
+      ['un importe negativo', { amount: -5 }, 'El importe va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['medio centavo', { amount: 1.005 }, 'El importe va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['un importe como texto', { amount: '300' }, 'Escribe el importe con números'],
+      ['otra forma de pago', { method: 'GIFT_CARD' }, 'Escoge cómo pagó'],
+      ['sin lo que falta', { expectedRemaining: undefined }, 'Falta lo que falta'],
+      ['una caja que no es', { cashRegister: 'NINGUNA' }, 'Escoge una caja de la lista'],
+      ['una nota larga', { note: 'x'.repeat(201) }, '200'],
+      ['propina', { tipAmount: 50 }, 'Hay un campo que no se esperaba'],
+    ])('%s → 400 antes de revisar el permiso', async (_que, cambio, mensaje) => {
+      const r = await abonar({ ...ABONO, ...cambio })
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      expect(mockPermisos).toEqual([])
+      expect(mockAbonar).not.toHaveBeenCalled()
+    })
+
+    it('las cajas para escoger', async () => {
+      mockCajas.mockResolvedValue({ open: [], usesCash: false })
+      const r = await request(app).get(`${B}/cash-registers`)
+      expect([r.status, r.body, mockCajas.mock.calls]).toEqual([200, { open: [], usesCash: false }, [['v1']]])
+      expect(mockFicha).not.toHaveBeenCalled()
     })
   })
 

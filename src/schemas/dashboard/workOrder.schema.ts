@@ -206,6 +206,20 @@ export const cancelarSchema = z.object({
   body: z.object({ expectedVersion, reason: texto('Escribe por qué se cancela', 500) }).strict(CAMPO_DE_MAS),
 })
 
+export const abonarSchema = z.object({
+  params: encargoParams,
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave del abono no es válida'),
+      amount: numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0'),
+      method: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'DEBIT_CARD'], { errorMap: () => ({ message: 'Escoge cómo pagó' }) }),
+      cashRegister: z.literal('PRINCIPAL').or(z.string().cuid('Escoge una caja de la lista')).optional(),
+      expectedRemaining: numero('lo que falta', 2),
+      note: opcional(texto('Escribe la nota', 200)).optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
 export const piezaSchema = z.object({ params: encargoParams.extend({ itemId: id }) })
 
 /** Lo que acompaña a la foto. La foto misma la revisa el servicio, por sus bytes. */
