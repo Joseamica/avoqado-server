@@ -316,6 +316,14 @@ async function activePromotersByVenue(venueIds: string[], from: Date, to?: Date)
   return new Map(rows.map(r => [r.venueId, r.n]))
 }
 
+/** Ficha activa de promotor en alguna de esas tiendas: los mismos puestos que SOLO_PROMOTORES. */
+const fichaDePromotor = (venueIds: string[]) =>
+  ({ venueId: { in: venueIds }, active: true, role: { in: ['CASHIER', 'WAITER'] } }) satisfies Prisma.StaffVenueWhereInput
+
+/** Cuántas PERSONAS son promotoras en esas tiendas: con ficha en dos cuenta una vez, igual que los conteos con que se compara (hz:9a550935:D1). */
+const promotersCount = (venueIds: string[]): Promise<number> =>
+  prisma.staff.count({ where: { venues: { some: fichaDePromotor(venueIds) } } })
+
 /** Promotores distintos con checada en la ventana en cualquiera de las tiendas (en dos tiendas cuenta una vez). */
 async function activePromotersCount(venueIds: string[], from: Date, to?: Date): Promise<number> {
   if (venueIds.length === 0) return 0
@@ -541,13 +549,7 @@ class OrganizationDashboardService {
     // Count promoters (distinct staff with a check-in in range — counted in Postgres)
     const [activePromoters, totalPromoters] = await Promise.all([
       activePromotersCount(venueIds, todayStart, rangeEnd),
-      prisma.staffVenue.count({
-        where: {
-          venueId: { in: venueIds },
-          active: true,
-          role: { in: ['CASHIER', 'WAITER'] },
-        },
-      }),
+      promotersCount(venueIds),
     ])
 
     // Count active stores (stores with sales in range)
@@ -1353,7 +1355,10 @@ class OrganizationDashboardService {
   }
 
   /**
-   * Get online staff (promoters with active TimeEntry today)
+   * Get online staff (active TimeEntry today)
+   *
+   * `onlineStaff` trae a TODOS los que están dentro, también gerentes. Los conteos son sólo de promotores, personas distintas en
+   * los dos lados de «3/5»: contar a cualquiera contra un total de cajeros y meseros daba 5/4 (hz:9a550935:D1).
    *
    * "Hoy" es el día civil del venue (medianoche en `timezone`), no el del host: en
    * producción (UTC) la medianoche del host son las 18:00 de AYER en México.
@@ -1392,7 +1397,9 @@ class OrganizationDashboardService {
         venueId: true,
         clockInTime: true,
         jobRole: true,
-        staff: { select: { firstName: true, lastName: true } },
+        staff: {
+          select: { firstName: true, lastName: true, venues: { where: fichaDePromotor(venueIds), select: { venueId: true } } },
+        },
         venue: { select: { name: true } },
       },
       orderBy: {
@@ -1400,14 +1407,7 @@ class OrganizationDashboardService {
       },
     })
 
-    // Get total staff count (CASHIER and WAITER roles)
-    const totalStaff = await prisma.staffVenue.count({
-      where: {
-        venueId: { in: venueIds },
-        active: true,
-        role: { in: ['CASHIER', 'WAITER'] },
-      },
-    })
+    const totalStaff = await promotersCount(venueIds)
 
     // Build online staff list
     const onlineStaff: OnlineStaffMember[] = activeTimeEntries.map(entry => ({
@@ -1422,28 +1422,31 @@ class OrganizationDashboardService {
     // Bulk query: staff counts per venue (replaces N individual count queries)
     const staffCountsByVenue = await prisma.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: venueIds }, active: true, role: { in: ['CASHIER', 'WAITER'] } },
+      where: fichaDePromotor(venueIds),
       _count: true,
     })
     const staffCountsMap = new Map(staffCountsByVenue.map(r => [r.venueId, r._count]))
 
-    // Pre-build online counts per venue from in-memory data
-    const onlineCountsByVenue = new Map<string, number>()
+    // Promotores dentro de SU tienda, sin repetir a quien tenga dos checadas abiertas
+    const onlinePromoters = new Set<string>()
+    const onlineByVenue = new Map(venueIds.map(id => [id, new Set<string>()]))
     for (const entry of activeTimeEntries) {
-      onlineCountsByVenue.set(entry.venueId, (onlineCountsByVenue.get(entry.venueId) || 0) + 1)
+      if (!entry.staff.venues.some(ficha => ficha.venueId === entry.venueId)) continue
+      onlinePromoters.add(entry.staffId)
+      onlineByVenue.get(entry.venueId)?.add(entry.staffId)
     }
 
     const byVenue = venues.map(venue => ({
       venueId: venue.id,
       venueName: venue.name,
-      onlineCount: onlineCountsByVenue.get(venue.id) || 0,
+      onlineCount: onlineByVenue.get(venue.id)?.size ?? 0,
       totalCount: staffCountsMap.get(venue.id) || 0,
     }))
 
     return {
-      onlineCount: activeTimeEntries.length,
+      onlineCount: onlinePromoters.size,
       totalCount: totalStaff,
-      percentageOnline: totalStaff > 0 ? Math.round((activeTimeEntries.length / totalStaff) * 100) : 0,
+      percentageOnline: totalStaff > 0 ? Math.round((onlinePromoters.size / totalStaff) * 100) : 0,
       byVenue,
       onlineStaff,
     }

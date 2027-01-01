@@ -112,7 +112,7 @@ export function registerWhiteLabelOpsTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'staff_online',
-    'Personal actualmente en turno (con check-in y sin check-out hoy) por tienda. Responde "¿quién está trabajando ahora?". Nota: cuenta solo promotores (CASHIER/WAITER) y usa medianoche del servidor. White-label.',
+    'Personal actualmente en turno (con check-in y sin check-out hoy) por tienda. Responde "¿quién está trabajando ahora?". Nota: onlineCount y totalCount cuentan solo promotores (CASHIER/WAITER), cada persona una vez; onlineStaff lista a todos los que están dentro, también gerentes. White-label.',
     {},
     async () => {
       const orgId = requireOrgTeamsRead()

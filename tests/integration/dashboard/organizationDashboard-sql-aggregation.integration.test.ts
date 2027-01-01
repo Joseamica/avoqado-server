@@ -1202,6 +1202,23 @@ describe('Los que conservan su findMany con select quirúrgico', () => {
     })
   })
 
+  it('🔴 promotores en línea: el gerente que checó sale en la lista pero no en el conteo, y quien tiene dos tiendas es UNA persona (hz:9a550935:D1)', async () => {
+    const checada = await prisma.timeEntry.create({ data: { staffId: mario, venueId: v1, clockInTime: hoy, status: 'CLOCKED_IN' } })
+    const ficha = await prisma.staffVenue.create({ data: { staffId: ana, venueId: v2, role: 'CASHIER' } })
+    try {
+      const online = await svc.getOnlineStaff(orgId)
+      expect(online).toMatchObject({ onlineCount: 2, totalCount: 3, percentageOnline: 67 })
+      expect(online.byVenue.find(v => v.venueId === v1)).toMatchObject({ onlineCount: 1, totalCount: 2 })
+      expect(online.byVenue.find(v => v.venueId === v2)).toMatchObject({ onlineCount: 1, totalCount: 2 })
+      expect(online.onlineStaff.map(s => s.staffId).sort()).toEqual([ana, carla, mario].sort())
+      // «Tiendas» compara igual: personas contra personas, nunca contra fichas.
+      expect(await svc.getVisionGlobalSummary(orgId, TZ)).toMatchObject({ activePromoters: 2, totalPromoters: 3 })
+    } finally {
+      await prisma.staffVenue.delete({ where: { id: ficha.id } })
+      await prisma.timeEntry.delete({ where: { id: checada.id } })
+    }
+  })
+
   it('getClosingReportData arma el reporte del día con el pago cobrado y el promotor', async () => {
     const report = await svc.getClosingReportData(orgId, DIA)
     expect(report.rows).toHaveLength(5) // la de las 00:30 del 12 queda fuera
