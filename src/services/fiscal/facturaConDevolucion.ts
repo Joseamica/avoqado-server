@@ -217,14 +217,24 @@ export async function devueltasCompletas(
 ): Promise<Set<string>> {
   const pagado = new Map(ventas.filter(v => v.paidCents > 0).map(v => [v.orderId, v.paidCents]))
   const devueltas = new Set<string>()
-  if (!pagado.size) return devueltas
+  for (const [id, cents] of await devueltoPorVenta(db, venueId, [...pagado.keys()]))
+    if (cents >= (pagado.get(id) ?? Infinity)) devueltas.add(id)
+  return devueltas
+}
+
+/** Lo devuelto de cada venta en centavos (sin propina, y sin lo que volvió a deberse). Las que no tienen devoluciones no salen. */
+export async function devueltoPorVenta(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
+  orderIds: string[],
+): Promise<Map<string, number>> {
+  if (!orderIds.length) return new Map()
   const filas = await db.$queryRaw<Array<{ orderId: string; devueltoCents: bigint | number }>>`
     SELECT "orderId", (SUM(ABS(amount) - COALESCE("reopenedAmount", 0)) * 100)::bigint AS "devueltoCents"
     FROM "Payment"
-    WHERE "venueId" = ${venueId} AND "orderId" = ANY(${[...pagado.keys()]}::text[]) AND type = 'REFUND' AND status = 'COMPLETED'
+    WHERE "venueId" = ${venueId} AND "orderId" = ANY(${orderIds}::text[]) AND type = 'REFUND' AND status = 'COMPLETED'
     GROUP BY "orderId"`
-  for (const f of filas) if (Number(f.devueltoCents) >= (pagado.get(f.orderId) ?? Infinity)) devueltas.add(f.orderId)
-  return devueltas
+  return new Map(filas.map(f => [f.orderId, Number(f.devueltoCents)]))
 }
 
 /**
