@@ -115,6 +115,11 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
       expect(r.totalsByCurrency[0].workOrderAdvances).toBe(r.workOrderAdvances)
       return { ventas: r.gross, cobros: r.completedCount, abonos: r.workOrderAdvances }
     },
+    sales_by_payment_method: async (venueId, _zona, dia) => {
+      const { netSales: n, workOrderPayments } = await tool('sales_by_payment_method', { venueId, fromDate: dia, toDate: dia })
+      expect(centavos(n.byMethod.reduce((t: number, m: any) => t + m.total, 0))).toBe(n.total)
+      return { ventas: n.total, abonos: workOrderPayments?.total }
+    },
     'L55 · sales_comparison, ayer contra hoy': async venueId => {
       const { current: c } = await tool('sales_comparison', { venueId, days: 1 })
       return { ventas: c.gross, cobros: c.transactions, abonos: c.workOrderAdvances }
@@ -212,8 +217,8 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
         sales_comparison: await tool('sales_comparison', { days: 1 }),
         revenue_by_venue: await tool('revenue_by_venue', { days: 1 }),
         sinEncargos: await Promise.all(
-          ['daily_sales', 'sales_comparison', 'today_overview', 'sales_by_channel', 'compare_sales_periods'].map(t =>
-            tool(t, { venueId: z }),
+          ['daily_sales', 'sales_comparison', 'today_overview', 'sales_by_channel', 'compare_sales_periods', 'sales_by_payment_method'].map(
+            t => tool(t, { venueId: z }),
           ),
         ),
         semanal: await tool('sales_comparison', { venueId: v, days: 7 }),
@@ -306,6 +311,52 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
     expect(nota).toContain('workOrderAdvances')
     // El lunes hubo abonos y ninguna venta de encargos.
     expect(todas.lunes.daily_sales).not.toHaveProperty('workOrderNote')
+  })
+
+  describe('sales_by_payment_method', () => {
+    const porForma = async (venueId: string, fromDate: string, toDate = fromDate) =>
+      tool('sales_by_payment_method', { venueId, fromDate, toDate })
+
+    it('el día del abono no hay venta: su dinero va aparte, con su propina, y la nota lo dice', async () => {
+      const lunes = await porForma(w, LUNES)
+      expect(lunes.grossCollected).toEqual({ total: 420, byMethod: [{ method: 'CREDIT_CARD', total: 420, count: 1 }] })
+      expect(lunes.netSales).toEqual({ total: 0, byMethod: [] })
+      expect(lunes.workOrderPayments).toEqual({ total: 420, count: 1 })
+      expect(lunes.note).toMatch(/workOrderPayments = .*todavía no son venta/)
+      // De lunes a jueves el encargo seguía sin pagarse, aunque hoy ya esté pagado.
+      expect(await porForma(v, LUNES, '2026-03-05')).toMatchObject({ netSales: { total: 0 }, workOrderPayments: { total: 300, count: 1 } })
+    })
+
+    it('el día en que queda pagado entran todos sus cobros, cada uno en su forma de pago, sin nota', async () => {
+      const viernes = await porForma(v, VIERNES)
+      expect(viernes.grossCollected).toEqual({ total: 750, byMethod: [{ method: 'CREDIT_CARD', total: 750, count: 1 }] })
+      expect(viernes.netSales).toEqual({
+        total: 1000,
+        byMethod: [
+          { method: 'CREDIT_CARD', total: 700, count: 1 },
+          { method: 'CASH', total: 300, count: 1 },
+        ],
+      })
+      // La que se perdonó, aunque ese día no entró nada de ella, junto a una venta normal de $50.
+      expect((await porForma(w, VIERNES)).netSales.byMethod).toEqual([
+        { method: 'CREDIT_CARD', total: 400, count: 1 },
+        { method: 'CASH', total: 50, count: 1 },
+      ])
+      expect(JSON.stringify(viernes)).not.toMatch(/work_?order/i)
+    })
+
+    it('lo devuelto después de la venta se resta en su día, y en la semana nada se cuenta dos veces', async () => {
+      expect((await porForma(v, SABADO)).netSales).toEqual({ total: -100, byMethod: [{ method: 'CASH', total: -100, count: 1 }] })
+      const semana = await porForma(v, LUNES, SABADO)
+      expect(semana.netSales).toEqual({
+        total: 900,
+        byMethod: [
+          { method: 'CREDIT_CARD', total: 700, count: 1 },
+          { method: 'CASH', total: 200, count: 2 },
+        ],
+      })
+      expect(semana).not.toHaveProperty('workOrderPayments')
+    })
   })
 
   it('el dinero de cada comercio es todo el que le cayó ese día, con sus abonos y propinas', () => {
@@ -424,5 +475,26 @@ describe('Encargos: lo que contestan el asistente, Inicio y el historial de la t
       byMethod: { CASH: -20, WORK_ORDER_ADVANCES_APPLIED: 20 },
       workOrderNote: dia.workOrderNote,
     })
+    // Por forma de pago, lo cobrado de más cuenta hasta que se devuelve, como en cualquier venta cobrada dos veces.
+    const porForma = async (date: string) => (await tool('sales_by_payment_method', { venueId: w, fromDate: date, toDate: date })).netSales
+    expect(await porForma('2026-03-09')).toEqual({ total: -20, byMethod: [{ method: 'CASH', total: -20, count: 1 }] })
+    expect(await porForma(DOMINGO)).toEqual({ total: 160, byMethod: [{ method: 'CASH', total: 160, count: 3 }] })
+  })
+
+  // También al final: un encargo cancelado con su abono devuelto.
+  it('sales_by_payment_method: el abono de un encargo cancelado nunca fue venta, y lo devuelto se resta de los abonos', async () => {
+    const [martes, miercoles] = ['2026-03-10', '2026-03-11']
+    const cuenta = await encargo(w, 500, 200, {})
+    await prisma.payment.updateMany({ where: { orderId: cuenta.id }, data: { createdAt: a(martes) } })
+    await mover(cuenta, -200, a(miercoles))
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+      await tx.order.update({ where: { id: cuenta.id }, data: { status: 'CANCELLED' } })
+    })
+    const deDia = (fromDate: string, toDate = fromDate) => tool('sales_by_payment_method', { venueId: w, fromDate, toDate })
+    const sinVentas = { total: 0, byMethod: [] }
+    expect(await deDia(martes)).toMatchObject({ netSales: sinVentas, workOrderPayments: { total: 200, count: 1 } })
+    expect(await deDia(miercoles)).toMatchObject({ netSales: sinVentas, workOrderPayments: { total: -200, count: 0 } })
+    expect(await deDia(martes, miercoles)).toMatchObject({ netSales: sinVentas, workOrderPayments: { total: 0, count: 1 } })
   })
 })
