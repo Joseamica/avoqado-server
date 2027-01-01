@@ -2121,6 +2121,10 @@
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
         "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+      },
+      {
+        "pagina": "windows/cobro/cobrar-un-importe-suelto",
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/AvoqadoModalBottomSheet.kt": [
@@ -5268,7 +5272,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -6308,7 +6312,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -6612,7 +6616,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       },
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
@@ -6692,7 +6696,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt": [
@@ -9502,7 +9506,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -11700,7 +11704,7 @@
       },
       {
         "pagina": "windows/cobro/cobrar-un-importe-suelto",
-        "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9"
+        "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",

@@ -1,67 +1,79 @@
 {
   "pagina": "windows/cobro/cobrar-un-importe-suelto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "03ba45a3463274a471a2ac0b4e0110635053d3d9",
-  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae",
+  "version": "rama feat/teclado-fisico-importe sobre develop (saldrá en la 2.25.88)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 123,
+      "linea": 146,
       "cita": "KEYPAD(\"Teclado\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/NumericKeypadView.kt",
-      "linea": 38,
+      "linea": 43,
       "cita": "val siguiente = actual.toLong() * 10 + digito"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/NumericKeypadView.kt",
-      "linea": 120,
+      "linea": 136,
       "cita": "val quickAmounts = listOf(50, 100, 200, 500)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt",
+      "linea": 240,
+      "cita": "CIFRAS.forEach { (tecla, cifra) -> AtajoDeTeclado(tecla, activo)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/NumericKeypadView.kt",
-      "linea": 100,
+      "linea": 116,
       "cita": "text = if (noteText.isNotEmpty()) noteText else \"+ Nota\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3056,
+      "linea": 3176,
       "cita": "title = \"Agregar nota\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 962,
+      "linea": 1046,
       "cita": "name = currentNote.ifBlank { \"Otro importe\" },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/NumericKeypadView.kt",
-      "linea": 152,
+      "linea": 169,
       "cita": "listOf(\"C\", \"0\", \"+\"),"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt",
+      "linea": 242,
+      "cita": "AtajoDeTeclado(Key.Plus, activo) { siEsDePersona(agregar) }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1375,
+      "linea": 1399,
       "cita": "title = \"Agregar importe personalizado\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 517,
+      "linea": 531,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3802,
+      "linea": 3951,
       "cita": "text = \"Ver carrito\","
     }
   ],
@@ -69,7 +81,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 161
+      "linea": 162
     }
   ],
   "plan": [],
@@ -78,12 +90,12 @@
     {
       "ruta": "Mesa › Acciones › Importe personalizado",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3100
+      "linea": 3216
     },
     {
       "ruta": "Mesa: el monto va en pesos",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3226
+      "linea": 3342
     },
     {
       "ruta": "El renglón de importe suelto no lleva producto",
@@ -93,20 +105,23 @@
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien, con la PAX A910S en lo que lleva tarjeta",
-    "version": "2.25.87 (etiqueta v2.25.87-157, 03ba45a34), paquete de escritorio de prueba, contra el SERVIDOR 739196a460 (el publicado) en una base desechable, con un relevo de red para cortar a cada aparato por separado. apkSha256 es el del ZIP",
-    "apkSha256": "165a03ea245daf864785dcad8d26fd21b49f913f3caf73f3dbc99a3afed33768",
-    "fecha": "2026-12-30",
+    "aparato": "POS de WINDOWS en el ESCRITORIO del Alien",
+    "version": "4887832b7, paquete de escritorio de prueba, contra un SERVIDOR local con base de prueba y un relevo para cortarle la red. apkSha256 es el del ZIP",
+    "apkSha256": "c6b31d9fccd67674be325d881f22a5fdf2e41ee378138ff7e6942fdb6c21870b",
+    "fecha": "2026-12-31",
     "fotos": [
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/2-teclas-8-5.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/3-con-nota.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/4-en-la-venta.png",
-      "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/6-cobrado.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/22-mas-con-mayus.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/12-nota-escrita.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/13-nota-guardada.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/24-cobro.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/28-cobrado.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/29-servidor-colgado.png",
+      "docs/audit/2026-12-31-teclado-fisico-importe/fotos/31-cobrado-sin-red.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/mesa-2-hoja.png",
       "docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/windows/cobro/cobrar-un-importe-suelto/mesa-4-en-la-cuenta.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrida completa, también en la cuenta de una mesa. El teclado de la computadora no escribe importes. Reporte: docs/audit/2026-12-25-soporte-como-persona/guias-que-faltan/aparatos/reporte.md."
+    "nota": "Recorrida con el teclado de la computadora: números, Retroceso, «+», nota y cobro en efectivo, con y sin internet. La cuenta de una mesa no cambió: se vio el 30-dic en la 2.25.87. Reporte: docs/audit/2026-12-31-teclado-fisico-importe/reporte.md."
   },
   "codex": {
     "lote": 28,
