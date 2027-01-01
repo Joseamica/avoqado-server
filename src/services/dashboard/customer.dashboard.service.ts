@@ -346,6 +346,8 @@ export async function getCustomers(
   return {
     data: filasDeLaPagina.map(customer => ({
       ...customer,
+      // Sólo el día: con hora, un panel sin actualizar deja apagado «Guardar Cambios».
+      birthDate: customer.birthDate?.toISOString().slice(0, 10) ?? null,
       totalSpent: customer.totalSpent.toNumber(),
       averageOrderValue: customer.averageOrderValue.toNumber(),
       // Map backend field names to frontend expected names

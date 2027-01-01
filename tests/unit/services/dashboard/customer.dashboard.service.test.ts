@@ -93,9 +93,16 @@ describe('Customer Dashboard Service', () => {
 
   describe('getCustomers', () => {
     it('🔴 trae el consentimiento y la fecha: el panel edita desde la lista y sin ellos los enseña vacíos (hz:2d85d6fc:D15)', async () => {
-      prismaMock.$transaction.mockResolvedValue([[], 0] as any)
-      await getCustomers('venue-123')
+      const fila = createMockCustomer({ id: 'c1', birthDate: new Date('1990-05-10'), marketingConsent: true })
+      prismaMock.$transaction.mockResolvedValue([[fila, createMockCustomer({ id: 'c2', birthDate: null })], 2] as any)
+      prismaMock.$queryRaw.mockResolvedValueOnce([] as any)
+      const { data } = await getCustomers('venue-123')
       expect(prismaMock.customer.findMany.mock.calls[0][0]?.select).toMatchObject({ birthDate: true, marketingConsent: true })
+      // Sólo el día: con hora, un panel sin actualizar deja apagado «Guardar Cambios».
+      expect(data.map(c => [c.birthDate, c.marketingConsent])).toEqual([
+        ['1990-05-10', true],
+        [null, expect.anything()],
+      ])
     })
 
     it('should return paginated customers with correct metadata', async () => {
