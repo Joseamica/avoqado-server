@@ -56,6 +56,8 @@ beforeAll(async () => {
   // hz:d9cc7052:D1: la base de un pedido de plataforma lee lo que la plataforma liquidó (`source`, `processorData` de `Payment`).
   // Al final y con IF NOT EXISTS para no mover las columnas que los INSERT de arriba llenan por posición.
   await client.query('ALTER TABLE pg_temp."Payment" ADD COLUMN IF NOT EXISTS "processorData" jsonb, ADD COLUMN IF NOT EXISTS source text')
+  // hz:57ef22f9: «pagada pero abierta» deja fuera la cuenta de un encargo devuelta, así que lee `workOrderId`.
+  await client.query('ALTER TABLE pg_temp."Order" ADD COLUMN IF NOT EXISTS "workOrderId" text')
 })
 
 afterAll(async () => {

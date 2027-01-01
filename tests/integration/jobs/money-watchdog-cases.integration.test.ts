@@ -54,6 +54,8 @@ beforeAll(async () => {
   // hz:d9cc7052:D1: la base de un pedido de plataforma lee lo que la plataforma liquidó (`source`, `processorData` de `Payment`).
   // Al final y con IF NOT EXISTS para no mover las columnas que los INSERT de arriba llenan por posición.
   await client.query('ALTER TABLE pg_temp."Payment" ADD COLUMN IF NOT EXISTS "processorData" jsonb, ADD COLUMN IF NOT EXISTS source text')
+  // hz:57ef22f9: «pagada pero abierta» deja fuera la cuenta de un encargo devuelta, así que lee `workOrderId`.
+  await client.query('ALTER TABLE pg_temp."Order" ADD COLUMN IF NOT EXISTS "workOrderId" text')
 })
 
 afterAll(async () => {
@@ -133,6 +135,20 @@ async function casos() {
 describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zone => {
   beforeEach(async () => {
     await client.query(`SELECT set_config('TimeZone', $1, true)`, [zone])
+  })
+
+  // hz:57ef22f9: el encargo cancelado con todo de regreso queda en $0 y `REFUNDED`; sus cobros «cubren» $0 y no es una venta sin cerrar.
+  it('a work order account refunded down to $0 opens no case; the same account without a work order still does', async () => {
+    await cuenta()
+    await cobro('p1', 100)
+    await client.query(
+      `INSERT INTO pg_temp."Payment" VALUES ('r1', 'order', 'venue', -100, 0, 'COMPLETED', 'REFUND', 'AVOQADO', $1::timestamp, 100)`,
+      [HOY],
+    )
+    await client.query(`UPDATE pg_temp."Order" SET status = 'CONFIRMED', "paymentStatus" = 'REFUNDED', subtotal = 0, total = 0`)
+    expect(await casos()).toEqual([expect.objectContaining({ check: 'PAGADA PERO ABIERTA', order_id: 'order' })])
+    await client.query(`UPDATE pg_temp."Order" SET "workOrderId" = 'encargo'`)
+    expect(await casos()).toEqual([])
   })
 
   it('sobrepago opens one row with venue_id and monto 50.00', async () => {
