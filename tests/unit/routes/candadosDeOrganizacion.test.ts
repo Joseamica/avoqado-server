@@ -5,7 +5,7 @@
  */
 import { prismaMock } from '@tests/__helpers__/setup'
 import { checkOrgAccess, requireOrgOwner as ownerDashboard } from '@/routes/dashboard/organizationDashboard.routes'
-import { requireOrgOwner as ownerConfig, requireOrgStaff } from '@/routes/dashboard/organizationConfig.routes'
+import { requireOrgOwner as ownerConfig, soloSupervisorOMasDeLaOrg } from '@/routes/dashboard/organizationConfig.routes'
 
 function correr(mw: any, authContext: Record<string, unknown>) {
   const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
@@ -22,7 +22,7 @@ describe.each([
   ['checkOrgAccess', checkOrgAccess],
   ['requireOrgOwner (dashboard)', ownerDashboard],
   ['requireOrgOwner (config)', ownerConfig],
-  ['requireOrgStaff', requireOrgStaff],
+  ['soloSupervisorOMasDeLaOrg', soloSupervisorOMasDeLaOrg],
 ])('%s', (_nombre, mw) => {
   it('🔴 un token que DICE superadmin sin fila activa de superadmin NO pasa', async () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null as any)

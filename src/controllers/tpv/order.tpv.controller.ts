@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
+import { UnauthorizedError } from '../../errors/AppError'
 
 import logger from '../../config/logger'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
@@ -10,6 +11,8 @@ import { veElContacto } from '@/middlewares/veElContacto'
 import { cuentasPorCobrar } from '../../services/tpv/cuentasPorCobrar.service'
 import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
+import { parseHttpOperation } from '../../services/mobile/http-operation.mobile.service'
+import { sendHttpOperationReply } from '../mobile/http-operation.mobile.controller'
 
 export async function getOrders(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -273,15 +276,28 @@ export async function compItems(
     const venueId: string = req.params.venueId
     const orderId: string = req.params.orderId
     const { itemIds, reason, staffId, notes } = req.body
+    // D5: el autor es la sesión; `staffId` del cuerpo sigue siendo el vendedor elegido en la terminal.
+    const performedBy = req.authContext?.userId
+    const cortesia = { itemIds: itemIds || [], reason, staffId, notes, performedBy }
 
-    const updatedOrder = await orderTpvService.compItems(venueId, orderId, {
-      itemIds: itemIds || [],
-      reason,
-      staffId,
-      notes,
-      // D5: el autor es la sesión; `staffId` del cuerpo sigue siendo el vendedor elegido en la terminal.
-      performedBy: req.authContext?.userId,
-    })
+    // hz:552def0b:D1: la de toda la cuenta con la llave del toque se decide una sola vez, también si la cola la reenvía. Una terminal
+    // anterior no manda llave, y los productos sueltos nunca van a la cola: siguen igual.
+    const operation = cortesia.itemIds.length === 0 ? parseHttpOperation(req.body) : undefined
+    if (operation) {
+      if (!performedBy) throw new UnauthorizedError('Autenticación requerida')
+      const reply = await orderTpvService.cortesiaDeCuentaConRecibo(venueId, orderId, { ...cortesia, performedBy }, operation)
+      if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.envelope.action === 'compWholeOrder') {
+        res.status(200).json({
+          success: true,
+          data: { id: orderId, ...reply.envelope.originalResponse.body.data },
+          message: 'Comped entire order',
+          httpOperation: { ...operation, outcome: 'APPLIED' },
+        })
+      } else sendHttpOperationReply(res, operation, reply)
+      return
+    }
+
+    const updatedOrder = await orderTpvService.compItems(venueId, orderId, cortesia)
 
     res.status(200).json({
       success: true,

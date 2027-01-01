@@ -1031,19 +1031,11 @@ class OrganizationDashboardService {
     const venueGpsMap = new Map(venuesWithGps.map(v => [v.id, v]))
     for (const entry of gpsEntries) {
       const venue = venueGpsMap.get(entry.venueId)
-      if (!venue || !entry.clockInLatitude || !entry.clockInLongitude) continue
+      const fuera =
+        venue && this.entradaFueraDeRango(entry, venue, venue.settings?.geofenceRadiusMeters ?? orgAttendanceConfig?.geofenceRadiusMeters)
 
-      const distance = this.calculateDistance(
-        Number(venue.latitude),
-        Number(venue.longitude),
-        Number(entry.clockInLatitude),
-        Number(entry.clockInLongitude),
-      )
-
-      // Resolve geofence: venue config > org config > 500m default
-      const radiusKm = ((venue as any).settings?.geofenceRadiusMeters ?? orgAttendanceConfig?.geofenceRadiusMeters ?? 500) / 1000
-
-      if (distance > radiusKm) {
+      if (venue && fuera) {
+        const { distance, radiusKm } = fuera
         anomalies.push({
           id: `gps-violation-${entry.id}`,
           type: 'GPS_VIOLATION',
@@ -1063,6 +1055,27 @@ class OrganizationDashboardService {
     })
 
     return anomalies
+  }
+
+  /**
+   * ¿La entrada se marcó lejos de su sucursal? Una sola regla para los avisos y para la bitácora (hz:56d62e6e:D4).
+   * `null` = dentro del radio, o no se puede saber (falta la ubicación de la checada o la de la sucursal).
+   * `radioMetros`: el de la sucursal o, si no tiene, el de la organización; sin ninguno, 500 m.
+   */
+  private entradaFueraDeRango(
+    checada: { clockInLatitude: unknown; clockInLongitude: unknown },
+    sucursal: { latitude: unknown; longitude: unknown },
+    radioMetros: number | null | undefined,
+  ): { distance: number; radiusKm: number } | null {
+    if (!checada.clockInLatitude || !checada.clockInLongitude || !sucursal.latitude || !sucursal.longitude) return null
+    const distance = this.calculateDistance(
+      Number(sucursal.latitude),
+      Number(sucursal.longitude),
+      Number(checada.clockInLatitude),
+      Number(checada.clockInLongitude),
+    )
+    const radiusKm = (radioMetros ?? 500) / 1000
+    return distance > radiusKm ? { distance, radiusKm } : null
   }
 
   /**
@@ -2269,7 +2282,7 @@ class OrganizationDashboardService {
     // Get all venues in organization
     const venues = await prisma.venue.findMany({
       where: { organizationId: orgId },
-      select: { id: true, name: true, timezone: true },
+      select: { id: true, name: true, timezone: true, latitude: true, longitude: true },
     })
 
     // A caller-supplied venueId must belong to THIS org — using it verbatim would let a
@@ -2311,7 +2324,7 @@ class OrganizationDashboardService {
     const [venueSettingsList, orgAttendanceConfig] = await Promise.all([
       prisma.venueSettings.findMany({
         where: { venueId: { in: venueIds } },
-        select: { venueId: true, expectedCheckInTime: true, latenessThresholdMinutes: true },
+        select: { venueId: true, expectedCheckInTime: true, latenessThresholdMinutes: true, geofenceRadiusMeters: true },
       }),
       prisma.organizationAttendanceConfig.findUnique({
         where: { organizationId: orgId },
@@ -2323,13 +2336,16 @@ class OrganizationDashboardService {
         {
           expectedCheckInTime: s.expectedCheckInTime ?? orgAttendanceConfig?.expectedCheckInTime ?? '09:00',
           latenessThresholdMinutes: s.latenessThresholdMinutes ?? orgAttendanceConfig?.latenessThresholdMinutes ?? 30,
+          geofenceRadiusMeters: s.geofenceRadiusMeters ?? orgAttendanceConfig?.geofenceRadiusMeters,
         },
       ]),
     )
     const defaultAttendanceSettings = {
       expectedCheckInTime: orgAttendanceConfig?.expectedCheckInTime ?? '09:00',
       latenessThresholdMinutes: orgAttendanceConfig?.latenessThresholdMinutes ?? 30,
+      geofenceRadiusMeters: orgAttendanceConfig?.geofenceRadiusMeters,
     }
+    const sucursalPorId = new Map(venues.map(v => [v.id, v]))
 
     // Checadas, ventas y efectivo del día, por grupo de sucursales de la misma zona (cada uno con SU día). Una sucursal está en un solo
     // grupo, así que juntar los resultados no repite ni pierde nada.
@@ -2488,6 +2504,7 @@ class OrganizationDashboardService {
       const aSetting = attendanceSettingsMap.get(sv.venueId) || defaultAttendanceSettings
       const [expH, expM] = aSetting.expectedCheckInTime.split(':').map(Number)
       const deadlineMin = expH * 60 + expM + aSetting.latenessThresholdMinutes
+      const sucursal = sucursalPorId.get(sv.venueId)
 
       // Transform all time entries for this staff member
       const allTimeEntries = staffTimeEntries.map(te => {
@@ -2516,6 +2533,8 @@ class OrganizationDashboardService {
           validationStatus: te.validationStatus,
           cashSales: teCashSales,
           isLate,
+          // De cualquier día: los avisos (`getCrossStoreAnomalies`) sólo leen las de hoy (hz:56d62e6e:D4).
+          fueraDeRango: !!sucursal && this.entradaFueraDeRango(te, sucursal, aSetting.geofenceRadiusMeters) !== null,
           salidaOlvidada: te.salidaOlvidada,
           // La agregó un gerente: no trae foto ni ubicación a propósito (quién y por qué, sólo en Asistencia).
           agregadaAMano: te.agregadaAMano,

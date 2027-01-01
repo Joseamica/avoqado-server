@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { getRawMaterials } from '@/services/dashboard/rawMaterial.service'
 import prisma from '@/utils/prismaClient'
 
@@ -108,8 +109,8 @@ describe('getRawMaterials · lastRestockAt (hz:ca369b5a:D3)', () => {
 
   it('con el filtro «stock bajo», sólo pregunta por los que quedaron en el listado; sin filas, no consulta', async () => {
     ;(prisma.rawMaterial.findMany as jest.Mock).mockResolvedValue([
-      insumo('bajo', { currentStock: 1, reorderPoint: 2 }),
-      insumo('lleno', { currentStock: 9, reorderPoint: 2 }),
+      insumo('bajo', { currentStock: new Prisma.Decimal(1), reorderPoint: new Prisma.Decimal(2) }),
+      insumo('lleno', { currentStock: new Prisma.Decimal(9), reorderPoint: new Prisma.Decimal(2) }),
     ])
     ;(prisma.rawMaterialMovement.groupBy as jest.Mock).mockResolvedValue([])
 

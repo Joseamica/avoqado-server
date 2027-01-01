@@ -48,6 +48,8 @@ export interface EmisorInput {
    * interruptor del NEGOCIO: el comercio agregado sigue el suyo. Default false.
    */
   globalDelNegocio?: boolean
+  /** Opt-in (hz:eebc2dd4:D2): una factura global por cada forma de pago, en vez de una sola por periodo. Default false. */
+  globalPorFormaDePago?: boolean
   /**
    * Opt-in: el cliente se factura solo con el QR del ticket. Es el interruptor del NEGOCIO: vale para lo cobrado sin terminal y para todo
    * comercio que nadie haya agregado (columna `autofacturaSinComercio`; hz:b0c28cec:D3 y hz:9d7aece9:D2). Default false.
@@ -184,6 +186,7 @@ export async function upsertEmisor(input: EmisorInput, deps: FiscalConfigDeps = 
   // resetea el valor si el cliente no lo mandó (a diferencia de los campos de arriba).
   if (input.invoiceCashSales !== undefined) data.invoiceCashSales = input.invoiceCashSales
   if (input.includeOffTerminalSalesInGlobal !== undefined) data.includeOffTerminalSalesInGlobal = input.includeOffTerminalSalesInGlobal
+  if (input.globalPorFormaDePago !== undefined) data.globalPorFormaDePago = input.globalPorFormaDePago
   if (input.includeCashInAccounting !== undefined) data.includeCashInAccounting = input.includeCashInAccounting
   if (input.isnRate !== undefined) data.isnRate = input.isnRate
 

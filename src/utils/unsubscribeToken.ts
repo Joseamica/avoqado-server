@@ -20,8 +20,8 @@ import { esFirmaNuestra } from './llavesParaLeer'
  *   category (idempotent, reversible from the dashboard). Minimal blast radius.
  */
 
-export type EmailUnsubscribeCategory = 'INVENTORY' | 'RESERVATIONS' | 'ANNOUNCEMENTS' | 'PLAN'
-const CATEGORIES: readonly EmailUnsubscribeCategory[] = ['INVENTORY', 'RESERVATIONS', 'ANNOUNCEMENTS', 'PLAN']
+export type EmailUnsubscribeCategory = 'INVENTORY' | 'RESERVATIONS' | 'ANNOUNCEMENTS' | 'PLAN' | 'SALES'
+const CATEGORIES: readonly EmailUnsubscribeCategory[] = ['INVENTORY', 'RESERVATIONS', 'ANNOUNCEMENTS', 'PLAN', 'SALES']
 
 interface UnsubscribePayload {
   v: 1

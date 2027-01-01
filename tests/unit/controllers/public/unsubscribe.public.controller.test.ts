@@ -106,12 +106,28 @@ describe('GET /unsubscribe (ANNOUNCEMENTS es global)', () => {
     expect(res.body).not.toContain('Mindform')
   })
 
-  it('las otras categorías siguen con el negocio', async () => {
-    mockVerify.mockReturnValue(VALID)
+  it.each(['INVENTORY', 'RESERVATIONS', 'PLAN'])('%s sigue con el negocio y con su frase de siempre', async category => {
+    mockVerify.mockReturnValue({ ...VALID, category })
     mockCtx.mockResolvedValue(CTX)
     const res = mockRes()
     await getUnsubscribePage({ query: { token: 't' }, originalUrl: '/x' } as any, res, jest.fn())
     await flush()
-    expect(res.body).toContain('Mindform')
+    expect(res.body).toContain(CTX.venueName)
+    expect(res.body).toContain('Seguirás viendo estas alertas dentro del panel.')
+  })
+})
+
+describe('GET /unsubscribe (SALES es de la persona)', () => {
+  it('no nombra al negocio y dice que las ventas siguen en el panel, sin apagar nada', async () => {
+    mockVerify.mockReturnValue({ ...VALID, category: 'SALES' })
+    mockCtx.mockResolvedValue({ ...CTX, categoryLabel: 'resúmenes diarios de ventas' })
+    const res = mockRes()
+    await getUnsubscribePage({ query: { token: 't' }, originalUrl: '/x' } as any, res, jest.fn())
+    await flush()
+    expect(res.body).toContain('¿Dejar de recibir resúmenes diarios de ventas?')
+    expect(res.body).toContain('Tus ventas siguen en el panel.')
+    expect(res.body).not.toContain('Seguirás viendo estas alertas')
+    expect(res.body).not.toContain(CTX.venueName)
+    expect(mockUnsub).not.toHaveBeenCalled()
   })
 })

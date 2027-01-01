@@ -785,6 +785,8 @@ export const compItemsSchema = z.object({
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
     staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
     notes: z.string().optional(),
+    /** hz:552def0b:D1: la llave del toque; su forma la valida `parseHttpOperation`. */
+    httpOperation: z.unknown().optional(),
   }),
 })
 
@@ -864,6 +866,8 @@ export const applyPredefinedDiscountSchema = z.object({
   body: z.object({
     discountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }),
     authorizedById: z.string().cuid({ message: 'El ID del autorizador debe ser un CUID válido.' }).optional(),
+    /** hz:nube0000:na12cf2a: la llave del toque; su forma la valida `parseHttpOperation`. */
+    httpOperation: z.unknown().optional(),
   }),
 })
 

@@ -15,6 +15,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgEnComandosCriticos } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
+import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
 import {
   soloQuienPuedeAsignarComerciosAlCrear,
   soloQuienPuedeCambiarComerciosDeLaTerminal,
@@ -169,8 +170,8 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
 }
 
 /**
- * ¿Puede esta sesión leer el «Registro de actividad» de TODA la organización? (hz:7dcf398f:D1). Con `checkOrgAccess`
- * solo, una cajera de UNA sucursal leía por la API quién hizo qué en TODAS las sucursales.
+ * ¿Puede esta sesión leer lo de TODA la organización? (bitácora: hz:7dcf398f:D1; ventas, cierre, comercios, terminales…:
+ * hz:b18b3ed3:D1). Con `checkOrgAccess` solo, una cajera de UNA sucursal leía por la API lo de TODAS las sucursales.
  *
  * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
  *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
@@ -179,12 +180,14 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
  *   - superadmin de verdad (en la base, aunque su token diga otro puesto);
  *   - el dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
  *     fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
- *     no viera sucursal por sucursal (`activity:read`, sólo OWNER).
+ *     no viera sucursal por sucursal.
  *
- * Es quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
- * ésa deja fuera a la cuenta vieja, que hoy sí la usa.
+ * Es quien abre esas pantallas en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
+ * ésa deja fuera a la cuenta vieja, que hoy sí las usa. Las de «Auditoría de promotores» las abre también el gerente:
+ * llevan `requireOrgManager` y el módulo, porque sin él el gerente de UNA sucursal leería las demás. Una GET nueva lleva
+ * su puerta: lo vigila `lecturasDeLaOrganizacion.routes.test.ts`.
  */
-async function puedeLeerLaBitacoraDeLaOrg(sesion: any, orgId: string): Promise<boolean> {
+async function puedeLeerLoDeTodaLaOrg(sesion: any, orgId: string): Promise<boolean> {
   if (!sesion?.userId || !orgId) return false
   if (sesion.isImpersonating) {
     if (!(await esSuperadminReal(sesion.realUserId ?? sesion.userId))) return false
@@ -198,11 +201,11 @@ async function puedeLeerLaBitacoraDeLaOrg(sesion: any, orgId: string): Promise<b
 
 async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {
   try {
-    if (await puedeLeerLaBitacoraDeLaOrg((req as any).authContext, req.params.orgId)) return next()
+    if (await puedeLeerLoDeTodaLaOrg((req as any).authContext, req.params.orgId)) return next()
     return res.status(403).json({
       success: false,
       error: 'owner_required',
-      message: 'Sólo el dueño del negocio puede ver el registro de actividad.',
+      message: 'Sólo el dueño del negocio puede ver esta información.',
     })
   } catch (error) {
     next(error)
@@ -300,6 +303,7 @@ router.get(
   '/:orgId/vision-global',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -325,6 +329,7 @@ router.get(
   '/:orgId/store-performance',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -348,43 +353,55 @@ router.get(
  * GET /dashboard/organizations/:orgId/anomalies
  * Returns: Cross-store operational anomalies
  */
-router.get('/:orgId/anomalies', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
+router.get(
+  '/:orgId/anomalies',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
 
-    const anomalies = await organizationDashboardService.getCrossStoreAnomalies(orgId)
+      const anomalies = await organizationDashboardService.getCrossStoreAnomalies(orgId)
 
-    res.json({
-      success: true,
-      data: {
-        anomalies,
-      },
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: {
+          anomalies,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/managers
  * Returns: List of managers in the organization
  */
-router.get('/:orgId/managers', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
+router.get(
+  '/:orgId/managers',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
 
-    const managers = await organizationDashboardService.getOrgManagers(orgId)
+      const managers = await organizationDashboardService.getOrgManagers(orgId)
 
-    res.json({
-      success: true,
-      data: {
-        managers,
-      },
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: {
+          managers,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/managers/:managerId
@@ -394,6 +411,7 @@ router.get(
   '/:orgId/managers/:managerId',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, managerId } = req.params
@@ -422,20 +440,26 @@ router.get(
  * GET /dashboard/organizations/:orgId/staff/online
  * Returns: Online staff count and details (staff with active TimeEntry)
  */
-router.get('/:orgId/staff/online', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
+router.get(
+  '/:orgId/staff/online',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
 
-    const onlineStaff = await organizationDashboardService.getOnlineStaff(orgId)
+      const onlineStaff = await organizationDashboardService.getOnlineStaff(orgId)
 
-    res.json({
-      success: true,
-      data: onlineStaff,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: onlineStaff,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/activity-feed
@@ -446,6 +470,7 @@ router.get(
   '/:orgId/activity-feed',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -471,6 +496,7 @@ router.get(
   '/:orgId/stock-summary',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -495,6 +521,7 @@ router.get(
   '/:orgId/charts/revenue-vs-target',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -519,6 +546,7 @@ router.get(
   '/:orgId/charts/volume-vs-target',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -543,6 +571,7 @@ router.get(
   '/:orgId/insights/top-promoter',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -567,6 +596,7 @@ router.get(
   '/:orgId/insights/worst-attendance',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -638,6 +668,8 @@ router.get(
   '/:orgId/staff/attendance',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireOrgManager,
+  requireSerializedInventoryOrg,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -670,6 +702,8 @@ router.get(
   '/:orgId/staff/:staffId/sales-trend',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireOrgManager,
+  requireSerializedInventoryOrg,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, staffId } = req.params
@@ -694,6 +728,8 @@ router.get(
   '/:orgId/staff/:staffId/sales-mix',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireOrgManager,
+  requireSerializedInventoryOrg,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, staffId } = req.params
@@ -718,6 +754,8 @@ router.get(
   '/:orgId/staff/:staffId/attendance-calendar',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireOrgManager,
+  requireSerializedInventoryOrg,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, staffId } = req.params
@@ -784,15 +822,21 @@ router.patch(
 /**
  * GET /dashboard/organizations/:orgId/zones
  */
-router.get('/:orgId/zones', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
-    const zones = await organizationDashboardService.getZones(orgId)
-    res.json({ success: true, data: { zones } })
-  } catch (error) {
-    next(error)
-  }
-})
+router.get(
+  '/:orgId/zones',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
+      const zones = await organizationDashboardService.getZones(orgId)
+      res.json({ success: true, data: { zones } })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * POST /dashboard/organizations/:orgId/zones
@@ -893,34 +937,40 @@ function parseListParam(value: unknown): string[] | undefined {
   return items.length > 0 ? items : undefined
 }
 
-router.get('/:orgId/terminals', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
-    const { page, pageSize, venueId, status, type, versionStatus, search, sortBy, sortOrder } = req.query
+router.get(
+  '/:orgId/terminals',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
+      const { page, pageSize, venueId, status, type, versionStatus, search, sortBy, sortOrder } = req.query
 
-    const sortByValue = typeof sortBy === 'string' && SORT_BY_WHITELIST.has(sortBy) ? sortBy : undefined
-    const sortOrderValue = sortOrder === 'asc' || sortOrder === 'desc' ? sortOrder : undefined
+      const sortByValue = typeof sortBy === 'string' && SORT_BY_WHITELIST.has(sortBy) ? sortBy : undefined
+      const sortOrderValue = sortOrder === 'asc' || sortOrder === 'desc' ? sortOrder : undefined
 
-    const result = await organizationDashboardService.getOrgTerminals(orgId, {
-      page: page ? parseInt(page as string, 10) : undefined,
-      pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
-      venueIds: parseListParam(venueId),
-      statuses: parseListParam(status),
-      types: parseListParam(type),
-      versionStatuses: parseListParam(versionStatus),
-      search: typeof search === 'string' ? search : undefined,
-      sortBy: sortByValue,
-      sortOrder: sortOrderValue,
-    })
+      const result = await organizationDashboardService.getOrgTerminals(orgId, {
+        page: page ? parseInt(page as string, 10) : undefined,
+        pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
+        venueIds: parseListParam(venueId),
+        statuses: parseListParam(status),
+        types: parseListParam(type),
+        versionStatuses: parseListParam(versionStatus),
+        search: typeof search === 'string' ? search : undefined,
+        sortBy: sortByValue,
+        sortOrder: sortOrderValue,
+      })
 
-    res.json({
-      success: true,
-      data: result,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: result,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/terminals-locations
@@ -1014,6 +1064,7 @@ router.get(
   '/:orgId/terminals/app-versions',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const raw = typeof req.query.environment === 'string' ? req.query.environment.toUpperCase() : 'PRODUCTION'
@@ -1034,6 +1085,7 @@ router.get(
   '/:orgId/terminals/:terminalId',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   validateRequest(GetOrgTerminalSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1570,6 +1622,7 @@ router.get(
   '/:orgId/merchant-accounts',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   validateRequest(GetOrgMerchantAccountsSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1600,6 +1653,7 @@ router.get(
   '/:orgId/reports/closing-report',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -1630,6 +1684,7 @@ router.get(
   '/:orgId/reports/closing-report/export',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params

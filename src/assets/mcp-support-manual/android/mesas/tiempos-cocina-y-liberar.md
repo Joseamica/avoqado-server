@@ -61,7 +61,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 1. Desde la caja: en *Más › Servicio y entregas* (o en la cuenta, *⋯* del tiempo › *Ver preparación y liberar*) toca *Liberar*, elige cuántos y confirma. Con impresora sale el ticket «LIBERAR»; con sólo pantalla, no.
 2. Para que la cocina libere: en el panel, *Configuración › Tiempos de servicio*, prende *La cocina puede liberar tiempos desde su pantalla* (viene apagado). La pantalla de cocina lo nota en un minuto.
 3. En *Más › Pantalla de cocina*, cada producto avanza con *Preparar* y *Marcar listo* (eliges cuántos); con el interruptor prendido también sale *Liberar*, sin ticket. Sin tiempos, un solo botón *Listo*.
-4. Con todo «Listo» (o entregado o cancelado), la comanda sale sola a *Recientes* una hora. Desde la versión 2.25.64: *Terminar comanda* abajo de sus productos la quita de un toque; confirma con *Terminar*.
+4. Con todo «Listo» o entregado, la comanda sale sola a *Recientes* una hora; si lo último se canceló, toca *Enterado*. *Terminar comanda*, abajo de sus productos, la quita de un toque: confirma con *Terminar*.
 5. Para regresarla si se marcó o se terminó por error: en la pantalla de cocina toca *Recientes* y luego *Deshacer*. Lo que estaba «Listo» vuelve a «Preparando».
 6. La entrega a la mesa se sigue marcando con *Entregar* en *Servicio y entregas*.
 

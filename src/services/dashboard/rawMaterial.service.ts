@@ -173,7 +173,7 @@ export async function getRawMaterials(venueId: string, filters?: RawMaterialFilt
   })
 
   if (filters?.lowStock) {
-    rawMaterials = rawMaterials.filter(rm => rm.currentStock <= rm.reorderPoint)
+    rawMaterials = rawMaterials.filter(rm => rm.currentStock.lte(rm.reorderPoint))
   }
 
   const ultimaEntrada = await lastRestockByRawMaterial(

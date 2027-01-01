@@ -248,7 +248,7 @@ describe('listOrgSaleVerifications — filtro numberAlert', () => {
   it('una venta cobrada exactamente en toDate sale igual con y sin filtro: los dos extremos llegan sin moverse', async () => {
     montarLista([])
     await listOrgSaleVerifications(ORG, { pageNumber: 1, pageSize: 20, fromDate: from, toDate: to })
-    const sinFiltro = whereDeLaLista().createdAt
+    const sinFiltro = whereDeLaLista().AND
 
     jest.clearAllMocks()
     enabled.mockResolvedValue(true)
@@ -256,8 +256,13 @@ describe('listOrgSaleVerifications — filtro numberAlert', () => {
     montarLista([])
     await listOrgSaleVerifications(ORG, { pageNumber: 1, pageSize: 20, fromDate: from, toDate: to, numberAlert: 'any' })
 
-    expect(sinFiltro).toEqual({ gte: from, lte: to })
-    expect(whereDeLaLista().createdAt).toEqual(sinFiltro)
+    // Por la fecha del cobro; sólo una venta regresada y vuelta a subir, por la suya (playtelecom/saleDate.ts).
+    const extremos = { gte: from, lte: to }
+    const reiniciada = { originalCreatedAt: { not: null } }
+    expect(sinFiltro).toEqual({
+      OR: [{ createdAt: extremos, NOT: { saleVerification: reiniciada } }, { saleVerification: { ...reiniciada, createdAt: extremos } }],
+    })
+    expect(whereDeLaLista().AND).toEqual(sinFiltro)
     expect(alertIds.mock.calls[0][2]).toEqual({ from, to })
   })
 

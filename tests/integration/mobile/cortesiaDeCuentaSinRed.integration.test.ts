@@ -8,7 +8,9 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { cancelOrder, mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { compItems as cortesiaEnLaTpv } from '@/controllers/tpv/order.tpv.controller'
+import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
+import { cancelOrder, mergeOrders, removeOrderDiscount, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents, TOPE_BASE_DE_LA_COLA } from '@/services/mobile/sync.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import { CORTESIA_EN_OTRA_CUENTA } from '@/services/shared/llaveDelDescuentoDeMesa'
@@ -70,13 +72,14 @@ const subir = async (
   type: 'ADD_ITEMS' | 'COMP_ORDER' | 'APPLY_DISCOUNT' | 'PAY_CASH',
   payload: Record<string, unknown>,
   id: string = randomUUID(),
+  { deviceId = randomUUID(), de, puede = true }: { deviceId?: string; de?: string; puede?: boolean } = {},
 ) => {
   const [ack] = await processIntents({
     venueId: venueId!,
     staffId,
-    deviceId: randomUUID(),
-    authorizeIntent: () => true,
-    intents: [{ id, type, payload }],
+    deviceId,
+    authorizeIntent: () => puede,
+    intents: [{ id, type, payload, ...(de ? { staffId: de } : {}) }],
   })
   return ack
 }
@@ -346,5 +349,140 @@ describe('«Cortesía en la cuenta» sin internet · regala sólo lo que vio la 
       message: YA_NO_ESTAN,
     })
     expect(await foto(otra.orderId)).toEqual(sinElla)
+  })
+})
+
+/**
+ * 🔴 hz:552def0b:D1 · una cortesía por toque. La TPV manda en su POST la llave con que ese toque iría a la cola: quien llega primero decide y
+ * el otro recibe lo mismo. Antes, si se perdía la respuesta y un GERENTE quitaba la cortesía, la cola la volvía a dar.
+ */
+describe('hz:552def0b:D1 · «Dar de cortesía» a toda la cuenta desde la terminal: una por toque', () => {
+  const aparato = randomUUID()
+
+  /** El POST de la terminal, por su controlador. `llave: null` = una terminal de hoy. */
+  const post = async (orderId: string, llave: string | null = randomUUID(), itemIds: string[] = []) => {
+    let status = 200
+    let body: any
+    let error: unknown
+    const res: any = { status: (c: number) => ((status = c), res), json: (b: unknown) => ((body = b), res) }
+    const httpOperation = llave ? { httpOperation: { version: 1, id: llave, deviceId: aparato } } : {}
+    const req: any = {
+      params: { venueId, orderId },
+      authContext: { userId: staffId },
+      body: { itemIds, reason: MOTIVO, staffId, ...httpOperation },
+    }
+    await cortesiaEnLaTpv(req, res, ((e: unknown) => (error = e)) as any)
+    return { llave: llave!, status, body, error }
+  }
+  const cola = (orderId: string, llave: string, vistos: string[], extra: { de?: string; puede?: boolean } = {}) =>
+    subir('COMP_ORDER', { orderId, reason: MOTIVO, baseItemIds: vistos }, llave, { deviceId: aparato, ...extra })
+  const filaDeCortesia = (orderId: string) =>
+    prisma.orderDiscount.findFirstOrThrow({ where: { orderId, isComp: true }, select: { id: true } })
+  const recibos = (llave: string) => prisma.posSyncIntent.count({ where: { venueId, idempotencyKey: `http:v1:${llave}` } })
+  const cuenta = async () => {
+    const { orderId, renglones } = await mesaCon('tacos', 'agua')
+    return { orderId, vistos: renglones.map(r => r.id) }
+  }
+  const quitaElGerente = async (orderId: string) => {
+    const { id } = await filaDeCortesia(orderId)
+    expect(await removeDiscountFromOrder(orderId, id, staffId, venueId)).toMatchObject({ success: true })
+  }
+
+  it.each([
+    ['la terminal', quitaElGerente],
+    ['el POS', async (orderId: string) => removeOrderDiscount(venueId!, orderId, (await filaDeCortesia(orderId)).id, staffId)],
+  ])('🔴 entró, se perdió la respuesta y el GERENTE la quitó en %s ⇒ el reenvío es ACKED y no la revive', async (_, quitarla) => {
+    const { orderId, vistos } = await cuenta()
+    const { llave, status, error } = await post(orderId)
+    expect({ status, error }).toEqual({ status: 200, error: undefined })
+    expect(await cobra(orderId)).toBe(0)
+    await quitarla(orderId)
+    expect(await cobra(orderId)).toBe(150)
+    const antes = await foto(orderId)
+
+    expect(await cola(orderId, llave, vistos)).toMatchObject({ status: 'ACKED', result: { orderId } })
+
+    expect(await foto(orderId)).toEqual(antes)
+    expect(await recibos(llave)).toBe(1)
+    // Otro toque, a propósito, sí la da.
+    expect(await cola(orderId, randomUUID(), vistos)).toMatchObject({ status: 'ACKED' })
+    expect(await cobra(orderId)).toBe(0)
+  })
+
+  it.each([
+    ['entró otra persona', { de: 'otra-persona' }],
+    ['a quien la dio ya le quitaron el permiso', { puede: false }],
+  ])('🔴 ya había entrado y, al volver la red, %s ⇒ ACKED, no «por revisar»', async (_, quien) => {
+    const { orderId, vistos } = await cuenta()
+    const { llave } = await post(orderId)
+    await quitaElGerente(orderId)
+    const antes = await foto(orderId)
+    expect(await cola(orderId, llave, vistos, quien)).toMatchObject({ status: 'ACKED', result: { orderId } })
+    expect(await foto(orderId)).toEqual(antes)
+    // Una que nunca entró se sigue rechazando.
+    expect(await cola(orderId, randomUUID(), vistos, quien)).toMatchObject({ status: 'REJECTED' })
+    expect(await foto(orderId)).toEqual(antes)
+  })
+
+  it('🔴 la cola la dio primero, otra caja agregó $90 y llega tarde el POST de ese toque ⇒ los $90 se cobran', async () => {
+    const { orderId, vistos } = await cuenta()
+    const llave = randomUUID()
+    expect(await cola(orderId, llave, vistos)).toMatchObject({ status: 'ACKED' })
+    await agregar(orderId, 'postre')
+    const antes = await foto(orderId)
+    expect(await post(orderId, llave)).toMatchObject({ status: 200, error: undefined })
+    expect(await foto(orderId)).toEqual(antes)
+    expect(await cobra(orderId)).toBe(90)
+  })
+
+  it('🔴 el mismo POST dos veces ⇒ contesta lo mismo, con lo que lee la terminal, una fila y una bitácora', async () => {
+    const { orderId } = await cuenta()
+    const primero = await post(orderId)
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    expect(primero.body).toMatchObject({ success: true, data: { id: orderId, total: 0, version }, message: 'Comped entire order' })
+    expect(await post(orderId, primero.llave)).toEqual(primero)
+    expect(await prisma.orderDiscount.count({ where: { orderId } })).toBe(1)
+    await new Promise(r => setTimeout(r, 300)) // la bitácora se escribe después de contestar
+    expect(await prisma.activityLog.count({ where: { venueId, entityId: orderId, action: 'ITEM_COMPED' } })).toBe(1)
+  })
+
+  it('🔴 el POST y el reenvío del mismo toque a la vez ⇒ una cortesía y un recibo', async () => {
+    const { orderId, vistos } = await cuenta()
+    const llave = randomUUID()
+    const [p, c] = await Promise.all([post(orderId, llave), cola(orderId, llave, vistos)])
+    expect(p).toMatchObject({ status: 200, error: undefined })
+    expect(c).toMatchObject({ status: 'ACKED' })
+    expect([await cobra(orderId), await recibos(llave)]).toEqual([0, 1])
+  })
+
+  it('el «no» se dice con su texto y sin escribir; el reenvío dice lo mismo', async () => {
+    const { orderId, vistos } = await cuenta()
+    expect(await subir('PAY_CASH', { orderId, amountCents: 5_000 })).toMatchObject({ status: 'ACKED' })
+    const antes = await foto(orderId)
+    const { llave, status, body } = await post(orderId)
+    expect({ status, body }).toMatchObject({ status: 400, body: { success: false, message: expect.any(String) } })
+    expect(await cola(orderId, llave, vistos)).toMatchObject({ status: 'REJECTED', message: body.message })
+    expect(await foto(orderId)).toEqual(antes)
+  })
+
+  it('otra caja ya la había dado por el mismo motivo ⇒ el POST lo dice en español y el reenvío no deja nada «por revisar»', async () => {
+    const { orderId, vistos } = await cuenta()
+    await porSuRuta(orderId)
+    const antes = await foto(orderId)
+    const { llave, status, body } = await post(orderId)
+    expect({ status, body }).toMatchObject({ status: 400, body: { message: 'La cuenta no tiene productos por dar de cortesía' } })
+    expect(await cola(orderId, llave, vistos)).toMatchObject({ status: 'ACKED' })
+    expect(await foto(orderId)).toEqual(antes)
+  })
+
+  it('una terminal de hoy (sin llave) y un producto suelto siguen igual: la cuenta completa en la respuesta y sin recibo', async () => {
+    const recibosAntes = await prisma.posSyncIntent.count({ where: { venueId, type: 'HTTP_OP_V1' } })
+    const { orderId, vistos } = await cuenta()
+    const suelto = await post(orderId, randomUUID(), [vistos[0]])
+    expect(suelto.body).toMatchObject({ success: true, data: { id: orderId, items: expect.any(Array) }, message: 'Comped 1 item(s)' })
+    expect(await cobra(orderId)).toBe(50)
+    expect((await post(orderId, null)).body).toMatchObject({ success: true, data: { id: orderId, items: expect.any(Array) } })
+    expect(await cobra(orderId)).toBe(0)
+    expect(await prisma.posSyncIntent.count({ where: { venueId, type: 'HTTP_OP_V1' } })).toBe(recibosAntes)
   })
 })

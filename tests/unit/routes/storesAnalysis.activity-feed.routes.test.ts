@@ -63,6 +63,7 @@ describe('Stores Analysis activity feed bounds and scope', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.venue.findUnique.mockResolvedValue({ organizationId: ORG_ID } as any)
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv' } as any) // supervisor o más; quién no pasa: storesAnalysis.lecturas
     getActivityFeedSpy.mockResolvedValue({ events: [], total: 0 })
   })
 

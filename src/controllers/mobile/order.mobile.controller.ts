@@ -29,7 +29,7 @@ import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
 import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
-import { aplicarDescuentoConRecibo, referenciasDeLoRetirado } from '@/services/mobile/descuentoConRecibo.mobile.service'
+import { aplicarDescuentoConRecibo, cortesiaDeCuentaConRecibo } from '@/services/mobile/descuentoConRecibo.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
@@ -1161,43 +1161,9 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
         'AUTORIZACION_CON_OPERACION',
       )
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'compWholeOrder', refs: { orderId }, payload: { reason } })
-    if (!parsed.success || parsed.data.action !== 'compWholeOrder')
+    if (!manifestSchema.safeParse({ action: 'compWholeOrder', refs: { orderId }, payload: { reason } }).success)
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const { compWholeOrderInTransaction } = await import('../../services/mobile/comp-item.mobile.service')
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason: manifest.payload.reason, staffId, captureBenefits: true })
-      const auditData = {
-        reason: manifest.payload.reason,
-        items: r.items.length,
-        amount: r.compedAmount,
-        orderNumber: r.order.orderNumber,
-        ...(r.recorte.retiradas.length ? { descuentosRetirados: r.recorte.retiradas } : {}),
-      }
-      if (!r.recorte.benefits) throw new Error('Missing in-transaction benefit capture')
-      return {
-        audit: auditData,
-        response: {
-          status: 200,
-          body: {
-            success: true,
-            data: { itemsComped: r.items.length, compedAmount: r.compedAmount, reason: manifest.payload.reason, ...r.totals },
-          },
-        },
-        effects: { discountBenefits: r.recorte.benefits },
-        affectedRefs: [
-          { kind: 'Order', id: orderId },
-          ...r.items.map(x => ({ kind: 'OrderItem' as const, id: x.id })),
-          ...referenciasDeLoRetirado(r.recorte.retiradas, r.recorte.benefits),
-        ],
-      }
-    })
-    const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
-      avisarQueCambioLaCuenta(venueId, orderId)
-      void logAction({ action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
-    }
+    const reply = await cortesiaDeCuentaConRecibo({ venueId, orderId, reason, staffId, operation })
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
