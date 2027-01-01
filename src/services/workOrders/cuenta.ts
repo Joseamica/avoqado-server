@@ -16,7 +16,7 @@ import {
 } from '@/services/shared/orderBalance'
 import type { UnicoParcial } from '@/services/shared/turnoDeCaja'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { filasDeRenglones, reescribirCuentaEnTx } from './contenido'
+import { filasDeRenglones, reescribirCuentaEnTx, sinUnCentavoPorCobrar } from './contenido'
 import { folioDeEncargo } from './reglas'
 import type { TasaDeEncargo } from './tipos'
 
@@ -60,10 +60,12 @@ function clavesDeTodos({ items }: Pick<CotizacionConRenglones, 'items'>) {
  */
 export function renglonesDeLoAprobado(encargo: WorkOrder, cotizacion: CotizacionConRenglones): RenglonDeCuenta[] {
   const ivaTratamiento = encargo.ivaTratamiento as TasaDeEncargo
+  const folio = folioDeEncargo(encargo.number)
+  const falta = cotizacion.total.minus(encargo.receivedBefore ?? 0)
+  sinUnCentavoPorCobrar(falta, folio)
   if (encargo.receivedBefore?.greaterThan(0)) {
-    const falta = cotizacion.total.minus(encargo.receivedBefore)
     if (!falta.greaterThan(0)) return []
-    const productName = `Saldo de ${folioDeEncargo(encargo.number)} · ${cotizacion.items[0].title}`
+    const productName = `Saldo de ${folio} · ${cotizacion.items[0].title}`
     return [{ productName, quantity: 1, unitPrice: falta, total: falta, ivaTratamiento, ...clavesDeTodos(cotizacion) }]
   }
   return cotizacion.items.flatMap(pieza =>
@@ -188,9 +190,11 @@ export async function abrirAdicionalEnTx(
     })
     return (await reescribirCuentaEnTx(tx, abierta, { renglones: [...(items as RenglonDeCuenta[]), nuevo] })).cuenta
   }
-  // Las cuentas de un encargo no se borran: cuántos Adicionales hay dice cuál sigue.
-  const hay = await tx.order.count({ where: { venueId, workOrderId, orderNumber: { startsWith: `${folio}-` } } })
-  return crearCuenta(tx, encargo, { orderNumber: `${folio}-${hay + 2}`, renglones: [nuevo], creadaPor })
+  // Las cuentas de un encargo no se borran: la primera es la principal, y cuántas hay dice cuál sigue. Antes de la principal no cabe un
+  // Adicional: ella ya no se podría abrir. Llegar aquí así es un error de quien llama.
+  const hay = await tx.order.count({ where: { venueId, workOrderId } })
+  if (!hay) throw new Error(`${folio} todavía no tiene cuenta: no lleva Adicional.`)
+  return crearCuenta(tx, encargo, { orderNumber: `${folio}-${hay + 1}`, renglones: [nuevo], creadaPor })
 }
 
 /**

@@ -1,6 +1,7 @@
 import { Prisma, type Order, type WorkOrder } from '@prisma/client'
 import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
+import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
@@ -100,6 +101,12 @@ describe('Encargos: el contenido de la cuenta', () => {
         payments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
     })
+  /** El mismo de abonar: un centavo no se puede cobrar, porque para quien cobra la cuenta ya está saldada. */
+  const unCentavo = (e: WorkOrder) => ({
+    statusCode: 400,
+    code: 'WORK_ORDER_AMOUNT',
+    message: `Con eso faltaría $0.01. Cambia el importe de ${folioDeEncargo(e.number)}.`,
+  })
   const importes = (o: Order) => [o.subtotal, o.discountAmount, o.total, o.paidAmount, o.remainingBalance, o.tipAmount].map(Number)
   const vales = (orderId: string) => prisma.inventoryPosting.count({ where: { venueId: v, sourceId: orderId } })
   const encendida = async (tx: Prisma.TransactionClient) => {
@@ -176,29 +183,69 @@ describe('Encargos: el contenido de la cuenta', () => {
       expect(importes(cuenta)).toEqual([1500, 0, 1500, 200, 1300, 0])
     })
 
-    it('el descuento es una fila de la venta, con su nombre y su parte en cada renglón; reescribir otra vez no lo repite', async () => {
-      const { e, cuenta } = await conAbonos(2)
-      const contenido = {
-        renglones: [renglon(600), renglon(400)],
-        descuento: { nombre: 'Saldo perdonado', monto: new Prisma.Decimal(800) },
-      }
-      for (let i = 0; i < 2; i++) await con(e, (tx, _, abierta) => reescribirCuentaEnTx(tx, abierta!, contenido))
+    it.each([
+      ['IVA_16', 0.16],
+      ['IVA_8', 0.08],
+      ['IVA_0', 0],
+      ['EXENTO', 0],
+    ] as const)(
+      'el descuento con %s es una fila de la venta, con su parte en cada renglón; reescribir otra vez no lo repite',
+      async (ivaTratamiento, tasa) => {
+        const { e, cuenta } = await conAbonos(2, { ivaTratamiento })
+        const contenido = {
+          renglones: [renglon(600, { ivaTratamiento }), renglon(400, { ivaTratamiento })],
+          descuento: { nombre: 'Saldo perdonado', monto: new Prisma.Decimal(800) },
+        }
+        for (let i = 0; i < 2; i++) await con(e, (tx, _, abierta) => reescribirCuentaEnTx(tx, abierta!, contenido))
 
-      const { items, orderDiscounts, ...despues } = await completa(cuenta.id)
-      expect(importes(despues)).toEqual([1000, 800, 200, 200, 0, 0])
-      expect(orderDiscounts).toMatchObject([{ name: 'Saldo perdonado', type: 'FIXED_AMOUNT', discountId: null, couponCodeId: null }])
-      expect(+orderDiscounts[0].amount).toBe(800)
-      expect(JSON.stringify(orderDiscounts[0].reparto)).toContain(items[1].id)
-      // En la cabecera y en su fila, nunca además en el renglón: así nadie lo resta dos veces. Para la factura y el IVA son $200.
-      expect(items.map(i => [+i.total, +i.discountAmount])).toEqual([
-        [600, 0],
-        [400, 0],
-      ])
-      const { mezcla, aproximada } = mezclaDeLaOrden(items as never, { ...despues, orderDiscounts } as never)
-      expect({ mezcla, aproximada }).toEqual({
-        mezcla: [{ tratamiento: 'IVA_16', tasa: 0.16, grossCents: 20000 }],
-        aproximada: false,
+        const { items, orderDiscounts, ...despues } = await completa(cuenta.id)
+        expect(importes(despues)).toEqual([1000, 800, 200, 200, 0, 0])
+        expect(orderDiscounts).toMatchObject([{ name: 'Saldo perdonado', type: 'FIXED_AMOUNT', discountId: null, couponCodeId: null }])
+        expect(+orderDiscounts[0].amount).toBe(800)
+        expect(JSON.stringify(orderDiscounts[0].reparto)).toContain(items[1].id)
+        // En la cabecera y en su fila, nunca además en el renglón: así nadie lo resta dos veces. Para la factura y el IVA son $200.
+        expect(items.map(i => [+i.total, +i.discountAmount])).toEqual([
+          [600, 0],
+          [400, 0],
+        ])
+        const { mezcla, aproximada } = mezclaDeLaOrden(items as never, { ...despues, orderDiscounts } as never)
+        expect({ mezcla, aproximada }).toEqual({
+          mezcla: [{ tratamiento: ivaTratamiento, tasa, grossCents: 20000 }],
+          aproximada: false,
+        })
+      },
+    )
+
+    it('por qué se perdonó y quién lo hizo salen en «Descuentos aplicados»', async () => {
+      const { e, cuenta } = await conAbonos(2)
+      const { id: appliedById } = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: v, staffId } })
+      const descuento = { nombre: 'Saldo perdonado', monto: new Prisma.Decimal(800), reason: 'Se entregó tarde', appliedById }
+      await con(e, async (tx, _, abierta) => {
+        const r = await reescribirCuentaEnTx(tx, abierta!, { renglones: [renglon(1000)], descuento })
+        return cerrarSinCobroEnTx(tx, r.cuenta, { staffId, conEfectos: false })
       })
+      const { rows } = await listarDescuentosAplicados(v, { reason: 'Se entregó tarde' })
+      expect(rows).toMatchObject([
+        { orderId: cuenta.id, name: 'Saldo perdonado', amount: 800, reason: 'Se entregó tarde', appliedBy: 'Persona Prueba' },
+      ])
+    })
+
+    it.each([5, 0])('con %i abonos de $100, nunca deja $0.01 por cobrar: 400 y nada cambia; $0.02 sí', async n => {
+      const { e, cuenta } = await conAbonos(n)
+      const antes = await completa(cuenta.id)
+      const reescribir = (total: number, perdonado = 0) =>
+        con(e, (tx, _, abierta) =>
+          reescribirCuentaEnTx(tx, abierta!, {
+            renglones: [renglon(total)],
+            descuento: perdonado ? { nombre: 'Saldo perdonado', monto: new Prisma.Decimal(perdonado) } : undefined,
+          }),
+        )
+      const recibido = n * 100
+      await expect(reescribir(recibido + 0.01)).rejects.toMatchObject(unCentavo(e))
+      await expect(reescribir(recibido + 300.01, 300)).rejects.toMatchObject(unCentavo(e))
+      expect(await completa(cuenta.id)).toEqual(antes)
+      expect(+(await reescribir(recibido + 0.02)).falta).toBe(0.02)
+      expect(+(await reescribir(recibido)).falta).toBe(0)
     })
 
     it('por menos de lo ya recibido: 409 y nada cambia. Primero se devuelve', async () => {
@@ -223,7 +270,7 @@ describe('Encargos: el contenido de la cuenta', () => {
         message: `La cuenta ${folioDeEncargo(e.number)} ya está cerrada: no se le cambia nada.`,
       }
       await expect(enTx(tx => reescribirCuentaEnTx(tx, cuenta, { renglones: [renglon(1200)] }))).rejects.toMatchObject(error)
-      await expect(enTx(tx => dejarEnCeroEnTx(tx, e, cuenta))).rejects.toMatchObject(error)
+      await expect(enTx(tx => dejarEnCeroEnTx(tx, e, cuenta, 'Encargo cancelado'))).rejects.toMatchObject(error)
       // Ni con la foto de cuando seguía abierta.
       const vieja = { ...cuenta, paymentStatus: 'PARTIAL' as const }
       await expect(enTx(tx => reescribirCuentaEnTx(tx, vieja, { renglones: [renglon(1200)] }))).rejects.toMatchObject(error)
@@ -458,7 +505,7 @@ describe('Encargos: el contenido de la cuenta', () => {
         await issueRefund({ venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
       return { e, cuenta }
     }
-    const enCero = (e: WorkOrder) => con(e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!))
+    const enCero = (e: WorkOrder) => con(e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Encargo cancelado'))
     const sobrepagos = async (orderId: string) =>
       (await prisma.$queryRawUnsafe<{ check: string; order_id: string }[]>(buildWatchdogSql().casos)).filter(f =>
         Object.values(f).includes(orderId),
@@ -536,7 +583,7 @@ describe('Encargos: el contenido de la cuenta', () => {
     for (const { id } of await prisma.payment.findMany({ where: { orderId: cancelado.cuenta.id } }))
       await issueRefund({ venueId: v, paymentId: id, amount: 10000, reason: 'CANCELLED_ORDER', staffId })
     expect(await foto()).toEqual(antes)
-    await con(cancelado.e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!))
+    await con(cancelado.e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Encargo cancelado'))
     expect(await foto()).toEqual(antes)
 
     // Y lo perdonado sale en «Descuentos» de hoy una sola vez: $1,200.50 − $1,000.50.
@@ -584,6 +631,15 @@ describe('Encargos: el contenido de la cuenta', () => {
     it('$0 antes: como si no dijera nada', async () => {
       const { items } = await completa((await con(await conAntes(0), abrirCuentaEnTx)).id)
       expect(items).toMatchObject([{ productName: 'Anillo · Hechura' }])
+    })
+
+    it('si sólo falta $0.01 no se abre: 400; con $0.02, sí', async () => {
+      const deUnCentavo = [{ concept: 'Hechura', quantity: 1, unitPrice: 0.01 }]
+      for (const e of [await conAntes(999.99), await encargo(deUnCentavo)]) {
+        await expect(con(e, abrirCuentaEnTx)).rejects.toMatchObject(unCentavo(e))
+        expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(0)
+      }
+      expect(importes(await con(await conAntes(999.98), abrirCuentaEnTx))).toEqual([0.02, 0, 0.02, 0, 0.02, 0])
     })
 
     it('si lo de antes cubre todo, no hay cuenta que abrir', async () => {
@@ -681,6 +737,26 @@ describe('Encargos: el contenido de la cuenta', () => {
       )
       expect(otra.id).toBe(una.id)
       expect(importes(otra)).toEqual([300, 0, 300, 0, 300, 0])
+    })
+
+    it('sin que haya existido la principal truena, y la principal todavía se puede abrir', async () => {
+      const e = await encargo()
+      const error = await adicional(e, 100).catch(err => err)
+      expect(error).toMatchObject({ message: `${folioDeEncargo(e.number)} todavía no tiene cuenta: no lleva Adicional.` })
+      // Es un error de quien llama, no algo que se le explique a una persona.
+      expect(error).not.toHaveProperty('statusCode')
+      expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(0)
+      expect(await con(e, abrirCuentaEnTx)).toMatchObject({ orderNumber: folioDeEncargo(e.number) })
+    })
+
+    it('uno sin abonos que ya no va queda en $0 con el texto de quien lo quita, y el siguiente sigue la cuenta', async () => {
+      const { e, pagada } = await yaPagada()
+      const antes = await completa(pagada.id)
+      const { id } = await adicional(e, 200)
+      await con(e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Adicional sin efecto'))
+      expect(await completa(id)).toMatchObject({ paymentStatus: 'REFUNDED', items: [{ productName: 'Adicional sin efecto' }] })
+      expect(await completa(pagada.id)).toEqual(antes)
+      expect(await adicional(e, 50)).toMatchObject({ orderNumber: `${folioDeEncargo(e.number)}-3` })
     })
 
     it.each([0, 0.01, -5])('de $%d no se abre: nadie podría cobrarlo', async monto => {

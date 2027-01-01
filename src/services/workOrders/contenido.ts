@@ -6,12 +6,12 @@
  */
 import { Prisma, type Order, type WorkOrder } from '@prisma/client'
 import logger from '@/config/logger'
-import { ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { applySalePosting } from '@/services/inventory/inventoryPosting.service'
 import { onOrderPaid } from '@/services/referrals/referralQualification.service'
 import { filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
-import { computeOrderBalance, esVentaCerrada, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
+import { computeOrderBalance, esVentaCerrada, FULL_PAYMENT_TOLERANCE, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import { settleStandalonePaymentInTx } from '@/services/tpv/payment.tpv.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -30,6 +30,12 @@ export const filasDeRenglones = (renglones: RenglonDeCuenta[]) =>
   renglones.map((r, sequence) => ({ ...r, categoryName: 'Encargos', taxAmount: 0, sequence }))
 
 const pesos = (importe: Prisma.Decimal) => importe.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+
+/** Un centavo no se puede cobrar: para quien cobra la cuenta ya está saldada, y se quedaría abierta o se cerraría sin puntos, sello ni vale. */
+export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, folio: string): void {
+  if (falta.greaterThan(0) && falta.lessThanOrEqualTo(FULL_PAYMENT_TOLERANCE))
+    throw new BadRequestError(`Con eso faltaría ${pesos(falta)}. Cambia el importe de ${folio}.`, 'WORK_ORDER_AMOUNT')
+}
 
 /** Como está ahora en la base, no como la traía quien llama. */
 async function leer(tx: TxConReintento, { id, venueId }: Pick<Order, 'id' | 'venueId'>) {
@@ -54,6 +60,14 @@ async function conPermiso<T>(tx: TxConReintento, escritura: () => Promise<T>): P
   }
 }
 
+/** `appliedById` es su membresía en el negocio (`StaffVenue`, la da `membresiaDeQuienLlama`), no su `Staff`. */
+export interface DescuentoDeCuenta {
+  nombre: string
+  monto: Prisma.Decimal
+  reason?: string
+  appliedById?: string
+}
+
 /**
  * Cambia todo lo que dice la cuenta: sus renglones, su descuento y sus totales. No toca sus cobros, su fecha ni su estado: si `falta` es
  * $0, quien llama la cierra con `cerrarSinCobroEnTx` en la misma transacción.
@@ -63,7 +77,7 @@ async function conPermiso<T>(tx: TxConReintento, escritura: () => Promise<T>): P
 export async function reescribirCuentaEnTx(
   tx: TxConReintento,
   { id, venueId }: Order,
-  { renglones, descuento }: { renglones: RenglonDeCuenta[]; descuento?: { nombre: string; monto: Prisma.Decimal } },
+  { renglones, descuento }: { renglones: RenglonDeCuenta[]; descuento?: DescuentoDeCuenta },
 ): Promise<{ cuenta: Order; falta: Prisma.Decimal }> {
   const { cuenta: antes, payments } = await leer(tx, { id, venueId })
   if (esVentaCerrada(antes.paymentStatus))
@@ -80,6 +94,7 @@ export async function reescribirCuentaEnTx(
       `Ya recibiste ${pesos(paidAmount.minus(tipAmount))} de ${antes.orderNumber}. Devuelve ${pesos(paidAmount.minus(total))} antes de bajar el precio.`,
       'WORK_ORDER_PRICE_BELOW_PAID',
     )
+  sinUnCentavoPorCobrar(remainingBalance, antes.orderNumber)
 
   await tx.orderDiscount.deleteMany({ where: { orderId: id } })
   await tx.orderItem.deleteMany({ where: { orderId: id } })
@@ -95,8 +110,9 @@ export async function reescribirCuentaEnTx(
     }),
   )
   if (descuento) {
-    const fila = { orderId: id, montoPesos: descuento.monto.toNumber(), appliedById: null, delCatalogo: { name: descuento.nombre } }
-    await tx.orderDiscount.create({ data: filaDeDescuentoDeCuenta(fila) })
+    const { nombre: name, monto, reason, appliedById = null } = descuento
+    const fila = filaDeDescuentoDeCuenta({ orderId: id, montoPesos: monto.toNumber(), appliedById, delCatalogo: { name } })
+    await tx.orderDiscount.create({ data: { ...fila, reason } })
     await sincronizarRepartos(tx, id)
   }
   return { cuenta, falta: cuenta.remainingBalance }
@@ -104,11 +120,12 @@ export async function reescribirCuentaEnTx(
 
 /**
  * La deja en $0, con todo el dinero ya regresado: ni venta ni deuda. El renglón de $0 conserva la tasa: sin él, el IVA de sus abonos y
- * devoluciones se recalcularía al 16 %. Queda `REFUNDED` y no cancelada, para que un cobro que llegue tarde no la reabra.
+ * devoluciones se recalcularía al 16 %. Queda `REFUNDED` y no cancelada, para que un cobro que llegue tarde no la reabra. `texto` es lo que dice
+ * ese renglón: el encargo se canceló, o sigue vivo y sólo esta cuenta ya no va.
  */
-export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cuenta: Order): Promise<void> {
+export async function dejarEnCeroEnTx(tx: TxConReintento, encargo: WorkOrder, cuenta: Order, texto: string): Promise<void> {
   const cero = new Prisma.Decimal(0)
-  const renglon = { productName: 'Encargo cancelado', quantity: 1, unitPrice: cero, total: cero, satProductKey: null, satUnitKey: null }
+  const renglon = { productName: texto, quantity: 1, unitPrice: cero, total: cero, satProductKey: null, satUnitKey: null }
   await reescribirCuentaEnTx(tx, cuenta, { renglones: [{ ...renglon, ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo }] })
   await tx.order.update({ where: { id: cuenta.id, venueId: cuenta.venueId }, data: { paymentStatus: 'REFUNDED', payLater: false } })
 }
@@ -149,7 +166,7 @@ export async function cerrarSinCobroEnTx(
 
 /**
  * Después del commit, lo mismo que hace quien cobra el último abono: vale, puntos y sello, y referido. Nunca truena: la cuenta ya está
- * cerrada, y los dos primeros los retoma su barrido.
+ * cerrada, y los dos primeros los retoma su barrido. Si el proceso muere aquí, el referido no lo retoma nadie: igual que en «Pago manual».
  */
 export async function trasCerrarSinCobro(venueId: string, { cuenta, staffId, primeraVez, postingId }: CierreSinCobro): Promise<void> {
   if (!primeraVez) return
