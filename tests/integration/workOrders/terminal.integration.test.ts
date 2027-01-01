@@ -43,6 +43,14 @@ const D = (n: number) => new Prisma.Decimal(n)
 /** La versión desde la que cada marca cobra encargos. Sus números no son los mismos. */
 const MINIMAS = { PAX: 147, NEXGO: 900 }
 
+/** Cuántas filas de `TerminalHealth` leyó la base, según su plan: las que usó y las que tuvo que descartar. */
+const latidosLeidos = (nodo: unknown): number => {
+  if (!nodo || typeof nodo !== 'object') return 0
+  const n = nodo as Record<string, any>
+  const suyos = n['Relation Name'] === 'TerminalHealth' ? (n['Actual Rows'] + (n['Rows Removed by Filter'] ?? 0)) * n['Actual Loops'] : 0
+  return Object.values(n).reduce((suma: number, hijo) => suma + latidosLeidos(hijo), suyos)
+}
+
 /** Encargos, bloque 1a-3a, tarea 9: mandar lo que falta a la terminal y quitarlo de ahí. */
 describe('Encargos: cobrar con la terminal', () => {
   const { sucursal, persona, cliente, ajustar, mandar, aprobar, limpiar } = escenarioDeEncargos()
@@ -71,14 +79,21 @@ describe('Encargos: cobrar con la terminal', () => {
     if (app !== null) await diceSuVersion(id, app)
     return id
   }
-  const diceSuVersion = (terminalId: string, appVersionCode: number) =>
-    prisma.terminalHealth.create({
-      data: {
-        ...{ venueId: v, terminalId, appVersionCode, appVersion: '2.0.0', timestamp: new Date(), blumonEnv: 'SANDBOX', uptimeMinutes: 1 },
-        ...{ healthScore: 100, memoryTotalMB: 1, memoryAvailableMB: 1, memoryUsagePercent: 1, socketConnected: true, online: true },
-        ...{ storageTotalMB: 1, storageAvailableMB: 1, storageUsagePercent: 1, manufacturer: 'x', model: 'x', osVersion: 'x' },
-      },
-    })
+  const latido = (terminalId: string, appVersionCode: number, createdAt = new Date()) => ({
+    ...{
+      venueId: v,
+      terminalId,
+      appVersionCode,
+      createdAt,
+      timestamp: createdAt,
+      appVersion: '2.0.0',
+      blumonEnv: 'SANDBOX',
+      uptimeMinutes: 1,
+    },
+    ...{ healthScore: 100, memoryTotalMB: 1, memoryAvailableMB: 1, memoryUsagePercent: 1, socketConnected: true, online: true },
+    ...{ storageTotalMB: 1, storageAvailableMB: 1, storageUsagePercent: 1, manufacturer: 'x', model: 'x', osVersion: 'x' },
+  })
+  const diceSuVersion = (terminalId: string, app: number) => prisma.terminalHealth.create({ data: latido(terminalId, app) })
 
   const quien = (): Actor => ({ staffId, verCostos: false, verLiga: true, devolver: true, fiar: true, sacarEfectivo: true })
   const precio = (total: number) => borrador({ pieces: [pieza({ lines: [{ concept: 'Trabajo', quantity: 1, unitPrice: total }] })] })
@@ -122,13 +137,13 @@ describe('Encargos: cobrar con la terminal', () => {
   const CAMBIO = { statusCode: 409, code: 'WORK_ORDER_CHANGED' }
 
   /** La terminal cobra con tarjeta, o intenta. */
-  const cobraLaTerminal = (orderId: string, importe: number, status: 'COMPLETED' | 'FAILED' = 'COMPLETED') =>
+  const cobraLaTerminal = (orderId: string, importe: number, status: 'COMPLETED' | 'FAILED' = 'COMPLETED', llave = randomUUID()) =>
     recordOrderPayment(
       v,
       orderId,
       {
         ...{ venueId: v, staffId, amount: importe * 100, tip: 0, status, method: 'CREDIT_CARD', source: 'TPV', splitType: 'FULLPAYMENT' },
-        ...{ authorizationNumber: '123456', referenceNumber: randomUUID(), idempotencyKey: randomUUID() },
+        ...{ authorizationNumber: '123456', referenceNumber: llave, idempotencyKey: llave },
         ...{ paidProductsId: [], currency: 'MXN', isInternational: false },
       } as unknown as Parameters<typeof recordOrderPayment>[2],
       staffId,
@@ -433,7 +448,7 @@ describe('Encargos: cobrar con la terminal', () => {
       await manda(id)
       await sinEscribir(intenta, {
         ...{ statusCode: 409, code: 'WORK_ORDER_AT_TERMINAL' },
-        message: `Está esperando en la terminal. Toca «Quitar» para ${para}.`,
+        message: `Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para ${para}.`,
       })
       await quita(id)
       await intenta()
@@ -497,6 +512,39 @@ describe('Encargos: cobrar con la terminal', () => {
       expect(await vigilante()).toEqual([])
     })
 
+    it.each<[que: string, hace: (id: string) => Promise<unknown>, deMas: number]>([
+      ['abonar una parte', id => abono(id, 300), 300],
+      ['abonar todo', id => abono(id, 1000), 1000],
+      [
+        'bajar el precio',
+        async id => {
+          await guardarBorrador(v, id, { expectedVersion: (await ficha(id)).version, draft: precio(800) }, quien())
+          await mandar(id)
+          await aprobarPorPersonal(v, id, { expectedVersion: (await ficha(id)).version, quoteNumber: 2 }, quien())
+        },
+        200,
+      ],
+    ])('y %s con la tarjeta pasando: el cobro se registra una vez y el vigilante abre su caso', async (_que, hace, deMas) => {
+      const id = await encargo()
+      await manda(id)
+      const [{ id: orderId }] = await cuentas(id)
+      await quita(id)
+      await hace(id)
+      expect(await vigilante()).toEqual([])
+
+      const llave = randomUUID()
+      await cobraLaTerminal(orderId, 1000, 'COMPLETED', llave)
+      // Si no le llegó la respuesta, la terminal lo repite.
+      await cobraLaTerminal(orderId, 1000, 'COMPLETED', llave)
+      expect(await prisma.payment.findMany({ where: { order: { workOrderId: id }, method: 'CREDIT_CARD' } })).toMatchObject([
+        { orderId, amount: D(1000), status: 'COMPLETED' },
+      ])
+      const casos = await vigilante()
+      expect(casos).toMatchObject([{ check: 'SOBREPAGO', order_id: orderId, monto: D(deMas) }])
+      await abrirCasosDelVigilante(casos)
+      expect(await prisma.moneyAnomaly.findMany({ where: { venueId: v } })).toMatchObject([{ category: 'WATCHDOG_OVERPAYMENT' }])
+    })
+
     it('y cancelar con la tarjeta pasando: el cobro se registra y el vigilante abre su caso', async () => {
       const id = await encargo()
       await abono(id, 300)
@@ -556,10 +604,36 @@ describe('Encargos: cobrar con la terminal', () => {
       expect(await terminalesQueSirven(await sucursal())).toEqual({ any: false, needsUpdate: 0 })
     })
 
-    it('mientras no salga la app que los cobra, ninguna sirve', async () => {
+    it('de cada terminal la base lee un solo latido, aunque guarde muchos, y manda el más nuevo', async () => {
+      await terminal({ brand: 'NEXGO', app: MINIMAS.NEXGO })
+      const terminales = await prisma.terminal.findMany({ where: { venueId: v } })
+      const ayer = Date.now() - 24 * 60 * 60 * 1000
+      const historial = terminales.flatMap(({ id }) => [...Array(50).keys()].map(i => latido(id, 1, new Date(ayer - i * 300_000))))
+      await prisma.terminalHealth.createMany({ data: historial })
+
+      const consulta = jest.spyOn(prisma, '$queryRaw')
+      const sirven = await terminalesQueSirven(v)
+      const [[partes, ...valores]] = consulta.mock.calls as unknown as [TemplateStringsArray, ...unknown[]][]
+      consulta.mockRestore()
+      expect(sirven).toEqual({ any: true, needsUpdate: 0 })
+
+      const plan = await prisma.$transaction(async tx => {
+        // Con tan pocos datos la base prefiere leer la tabla entera: se le pide el camino que toma con meses de latidos.
+        await tx.$executeRaw`SET LOCAL enable_seqscan = off`
+        await tx.$executeRaw`SET LOCAL enable_bitmapscan = off`
+        await tx.$executeRaw`SET LOCAL enable_sort = off`
+        return tx.$queryRaw`EXPLAIN (ANALYZE, FORMAT JSON) ${Prisma.sql(partes, ...valores)}`
+      })
+      expect(latidosLeidos(plan)).toBe(terminales.length)
+    })
+
+    it('mientras no salga la app que los cobra, ninguna sirve, y no se lee ninguna versión', async () => {
       minimas.mockRestore()
       await terminal({ app: 999_999 })
+      const consulta = jest.spyOn(prisma, '$queryRaw')
       expect(await terminalesQueSirven(v)).toEqual({ any: false, needsUpdate: 2 })
+      expect(consulta).not.toHaveBeenCalled()
+      consulta.mockRestore()
       const id = await encargo()
       await sinEscribir(() => manda(id), { statusCode: 409, code: 'WORK_ORDER_NO_TERMINAL', message: ACTUALIZA })
     })

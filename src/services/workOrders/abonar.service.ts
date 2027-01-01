@@ -10,6 +10,7 @@ import { CODIGO_VENTA_YA_COBRADA, createManualPayment } from '@/services/dashboa
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { usaCaja } from '@/services/shared/cajaPorDefecto'
+import { conSuUltimaVersionSql } from '@/services/shared/ultimaVersionDeLaTerminal'
 import { versionConCuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '@/utils/serializableRetry'
@@ -149,17 +150,22 @@ async function cobrar(venueId: string, id: string, p: AbonoInput, actor: Actor):
  * ha dicho su versión no sirve todavía.
  */
 export async function terminalesQueSirven(venueId: string): Promise<{ any: boolean; needsUpdate: number }> {
-  const minimas: Record<string, number | undefined> = versionConCuentasPorCobrar()
   const terminales = await prisma.terminal.findMany({
     where: { venueId, type: 'TPV_ANDROID', status: 'ACTIVE' },
     take: 200,
-    select: { brand: true, config: true, healthMetrics: { take: 1, orderBy: { createdAt: 'desc' }, select: { appVersionCode: true } } },
+    select: { id: true, config: true },
   })
   // «Cobrar» está prendido si nadie lo apagó (`DEFAULT_TPV_SETTINGS`).
   const conCobrar = terminales.filter(t => (t.config as { settings?: { showCheckout?: boolean } } | null)?.settings?.showCheckout !== false)
-  const alDia = conCobrar.filter(({ brand, healthMetrics: [salud] }) => {
+  const minimas: Record<string, number | undefined> = versionConCuentasPorCobrar()
+  // Mientras ninguna marca tenga esa versión, no hay qué comparar.
+  if (!Object.keys(minimas).length) return { any: false, needsUpdate: conCobrar.length }
+  const versiones = await prisma.$queryRaw<{ brand: string | null; appVersionCode: number | null }[]>`
+    SELECT t.brand, h."appVersionCode" FROM "Terminal" t ${conSuUltimaVersionSql}
+    WHERE t."venueId" = ${venueId} AND t.id = ANY(${conCobrar.map(t => t.id)}::text[])`
+  const alDia = versiones.filter(({ brand, appVersionCode }) => {
     const minima = minimas[normalizeTerminalBrand(brand) ?? '']
-    return !!minima && !!salud && salud.appVersionCode >= minima
+    return !!minima && appVersionCode !== null && appVersionCode >= minima
   })
   return { any: alDia.length > 0, needsUpdate: conCobrar.length - alDia.length }
 }

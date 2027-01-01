@@ -297,7 +297,7 @@ describe('Encargos: cancelar con dinero', () => {
       await sinEscribir(() => cancela(id, 300), {
         statusCode: 409,
         code: 'WORK_ORDER_AT_TERMINAL',
-        message: 'Está esperando en la terminal. Toca «Quitar» para cancelar.',
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para cancelar.',
       })
     })
 

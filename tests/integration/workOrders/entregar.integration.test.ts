@@ -194,7 +194,7 @@ describe('Encargos: entregar y perdonar', () => {
       await sinEscribir(() => entrega(id, 700, EL_1_DE_MARZO), {
         statusCode: 409,
         code: 'WORK_ORDER_AT_TERMINAL',
-        message: 'Está esperando en la terminal. Toca «Quitar» para entregar.',
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para entregar.',
       })
     })
   })
@@ -557,7 +557,7 @@ describe('Encargos: entregar y perdonar', () => {
       await sinEscribir(() => perdona(id, 700), {
         statusCode: 409,
         code: 'WORK_ORDER_AT_TERMINAL',
-        message: 'Está esperando en la terminal. Toca «Quitar» para perdonar.',
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para perdonar.',
       })
     })
 

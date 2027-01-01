@@ -47,7 +47,7 @@ export function sinEsperarEnLaTerminal(cuenta: Pick<Order, 'terminalRequestedAt'
   throw new ConflictError(
     para === null
       ? 'Te están cobrando este encargo. Intenta en unos minutos.'
-      : `Está esperando en la terminal. Toca «Quitar» para ${para}.`,
+      : `Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para ${para}.`,
     'WORK_ORDER_AT_TERMINAL',
   )
 }

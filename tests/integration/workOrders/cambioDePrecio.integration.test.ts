@@ -329,7 +329,10 @@ describe('Encargos: cambiar lo acordado con dinero de por medio', () => {
       await esperandoEnLaTerminal(id)
       const espera = { statusCode: 409, code: 'WORK_ORDER_AT_TERMINAL' }
       await sinEscribir(() => apruebaElCliente(id), { ...espera, message: 'Te están cobrando este encargo. Intenta en unos minutos.' })
-      await sinEscribir(() => aprueba(id), { ...espera, message: 'Está esperando en la terminal. Toca «Quitar» para aprobar el cambio.' })
+      await sinEscribir(() => aprueba(id), {
+        ...espera,
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para aprobar el cambio.',
+      })
       // Ya aprobada, repetir el toque contesta igual aunque lo estén cobrando.
       await prisma.order.updateMany({ where: { workOrderId: id }, data: { terminalRequestedAt: null } })
       await apruebaElCliente(id)
@@ -693,7 +696,7 @@ describe('Encargos: cambiar lo acordado con dinero de por medio', () => {
       await esperandoEnLaTerminal(id)
       await sinEscribir(() => antesDeAvoqado(id, 300), {
         ...{ statusCode: 409, code: 'WORK_ORDER_AT_TERMINAL' },
-        message: 'Está esperando en la terminal. Toca «Quitar» para cambiar lo recibido antes.',
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para cambiar lo recibido antes.',
       })
       const vieja = { expectedVersion: (await version(id)) - 1, amount: D(300) }
       await sinEscribir(() => cambiarLoRecibidoAntes(v, id, vieja, quien()), CAMBIO)

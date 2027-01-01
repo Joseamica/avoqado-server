@@ -9,6 +9,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { normalizeTerminalBrand } from '@/lib/providerDeviceCompatibility'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
 import { OBSERVADOR_POS_DESDE, POS_SIN_APARATO_MUESTREO_MS } from '@/services/mobile/deviceRegistry.service'
+import { conSuUltimaVersionSql } from '@/services/shared/ultimaVersionDeLaTerminal'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 
@@ -69,11 +70,7 @@ export async function aparatosVistos(db: DbLectura, venueId: string, desde: Date
     const pagina = await db.$queryRaw<AparatoParaIva[]>`
       SELECT t.id, t.name, t.type::text AS type, t.brand, t.version, h."appVersionCode"
       FROM "Terminal" t
-      LEFT JOIN LATERAL (
-        SELECT th."appVersionCode" FROM "TerminalHealth" th
-        WHERE th."venueId" = t."venueId" AND th."terminalId" = t.id
-        ORDER BY th."createdAt" DESC LIMIT 1
-      ) h ON true
+      ${conSuUltimaVersionSql}
       WHERE t."venueId" = ${venueId} AND t.type::text = ANY(${TIPOS_QUE_IMPRIMEN}::text[])
         AND t."lastHeartbeat" >= ${utcTs(desde)} AND t.id > ${cursor}
       ORDER BY t.id LIMIT ${PAGINA}`

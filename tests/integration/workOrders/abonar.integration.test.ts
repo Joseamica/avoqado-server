@@ -347,7 +347,7 @@ describe('Encargos: abonar', () => {
       const mal = {
         statusCode: 409,
         code: 'WORK_ORDER_AT_TERMINAL',
-        message: 'Está esperando en la terminal. Toca «Quitar» para anotar un abono.',
+        message: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para anotar un abono.',
       }
       await expect(abono(id, pedir(300, 1000))).rejects.toMatchObject(mal)
       const aMano = { orderId, amount: '300', tipAmount: '0', method: 'CASH', source: 'POS' } as const
@@ -451,7 +451,7 @@ describe('Encargos: abonar', () => {
       const vista = await registrar(300)
       expect(vista).toMatchObject({ requiresConfirmation: true })
       await prisma.order.update({ where: { id: orderId }, data: { terminalRequestedAt: new Date() } })
-      const espera = { ok: false, error: 'Está esperando en la terminal. Toca «Quitar» para anotar un abono.' }
+      const espera = { ok: false, error: 'Este encargo está esperando en la terminal. En Encargos, toca «Quitar» para anotar un abono.' }
       expect(await registrar(300)).toEqual(espera)
       const si = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
       expect(await mundo.c.call('record_manual_payment', si)).toEqual(espera)
