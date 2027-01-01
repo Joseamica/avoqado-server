@@ -7,6 +7,7 @@ import { abonar, cajasParaCobrar, mandarALaTerminal, quitarDeLaTerminal } from '
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { cambiarLoRecibidoAntes } from '@/services/workOrders/cambioDePrecio'
+import type { LoQuePuede } from '@/services/workOrders/candado'
 import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
 import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
 import { corregirAbono, regresarDinero, todaviaLoDebe } from '@/services/workOrders/devolver.service'
@@ -19,18 +20,27 @@ import type { ColumnaDelTablero, FichaVista, ListaVista, RespuestaDeAjustes, Tar
 import { fichaDe } from '@/services/workOrders/vista'
 import { staffDe } from '@/utils/giftCardRequest'
 
-/** Lo que quien hace la petición puede ver en esta sucursal: los costos y la ganancia, y la liga del cliente. */
-const loQueVe = async (req: Request) => {
-  const tiene = await permisosEnElVenue(req, req.params.venueId, ['work-orders:view-costs', 'work-orders:manage'])
-  return { verCostos: tiene['work-orders:view-costs'], verLiga: tiene['work-orders:manage'] }
+const PERMISOS = {
+  verCostos: 'work-orders:view-costs',
+  verLiga: 'work-orders:manage',
+  cobrar: 'work-orders:collect',
+  devolver: 'work-orders:refund',
+  fiar: 'work-orders:credit',
+  sacarEfectivo: 'payments:refund-to-cash',
+} as const satisfies Record<keyof LoQuePuede, string>
+
+/** Lo que quien hace la petición puede ver y hacer en esta sucursal, con una sola lectura de su puesto. */
+const loQuePuede = async (req: Request) => {
+  const tiene = await permisosEnElVenue(req, req.params.venueId, Object.values(PERMISOS))
+  return Object.fromEntries(Object.entries(PERMISOS).map(([que, permiso]) => [que, tiene[permiso]])) as Record<keyof LoQuePuede, boolean>
 }
 
-const actorDe = async (req: Request) => ({ staffId: staffDe(req), ...(await loQueVe(req)) })
+const actorDe = async (req: Request) => ({ staffId: staffDe(req), ...(await loQuePuede(req)) })
 
 export async function getSettings(req: Request, res: Response<RespuestaDeAjustes>) {
   // Escondida contesta aquí y no con 404: es como el panel sabe que no debe enseñar nada.
   if (!seOfrecenEncargos()) return res.json({ available: false })
-  return res.json({ available: true, ...(await leerAjustes(req.params.venueId, await loQueVe(req))) })
+  return res.json({ available: true, ...(await leerAjustes(req.params.venueId, await loQuePuede(req))) })
 }
 
 export async function updateSettings(req: Request, res: Response<RespuestaDeAjustes>) {
@@ -63,13 +73,11 @@ export async function history(req: Request, res: Response<Awaited<ReturnType<typ
 }
 
 export async function create(req: Request, res: Response<FichaVista>) {
-  const { venueId } = req.params
-  const { 'work-orders:refund': devolver } = await permisosEnElVenue(req, venueId, ['work-orders:refund'])
-  return res.status(201).json(await crearEncargo(venueId, req.body, { ...(await actorDe(req)), devolver }))
+  return res.status(201).json(await crearEncargo(req.params.venueId, req.body, await actorDe(req)))
 }
 
 export async function getOne(req: Request, res: Response<FichaVista>) {
-  return res.json(await fichaDe(req.params.venueId, req.params.id, await loQueVe(req)))
+  return res.json(await fichaDe(req.params.venueId, req.params.id, await loQuePuede(req)))
 }
 
 export async function saveDraft(req: Request, res: Response<FichaVista>) {
@@ -102,10 +110,8 @@ export async function moveItem(req: Request, res: Response<FichaVista>) {
 }
 
 export async function cancel(req: Request, res: Response<FichaVista>) {
-  const { venueId, id } = req.params
   const pedido = { ...req.body, keep: new Prisma.Decimal(req.body.keep ?? 0) }
-  const { 'work-orders:refund': devolver } = await permisosEnElVenue(req, venueId, ['work-orders:refund'])
-  return res.json(await cancelar(venueId, id, pedido, { ...(await actorDe(req)), devolver }))
+  return res.json(await cancelar(req.params.venueId, req.params.id, pedido, await actorDe(req)))
 }
 
 export async function cashRegisters(req: Request, res: Response<Awaited<ReturnType<typeof cajasParaCobrar>>>) {
@@ -131,8 +137,7 @@ export async function refundPayment(req: Request, res: Response<FichaVista>) {
   const { venueId, id, paymentId } = req.params
   const { amount, seenRefundable, ...como } = req.body
   const pesos = { amount: new Prisma.Decimal(amount), seenRefundable: new Prisma.Decimal(seenRefundable) }
-  const { 'payments:refund-to-cash': sacarEfectivo } = await permisosEnElVenue(req, venueId, ['payments:refund-to-cash'])
-  return res.json(await regresarDinero(venueId, id, paymentId, { ...como, ...pesos }, { ...(await actorDe(req)), sacarEfectivo }))
+  return res.json(await regresarDinero(venueId, id, paymentId, { ...como, ...pesos }, await actorDe(req)))
 }
 
 export async function correctPayment(req: Request, res: Response<FichaVista>) {
@@ -153,10 +158,8 @@ export async function updateReceivedBefore(req: Request, res: Response<FichaVist
 }
 
 export async function deliver(req: Request, res: Response<FichaVista>) {
-  const { venueId, id } = req.params
   const pedido = { ...req.body, expectedRemaining: new Prisma.Decimal(req.body.expectedRemaining) }
-  const { 'work-orders:credit': fiar } = await permisosEnElVenue(req, venueId, ['work-orders:credit'])
-  return res.json(await entregar(venueId, id, pedido, { ...(await actorDe(req)), fiar }))
+  return res.json(await entregar(req.params.venueId, req.params.id, pedido, await actorDe(req)))
 }
 
 export async function undoDelivery(req: Request, res: Response<FichaVista>) {

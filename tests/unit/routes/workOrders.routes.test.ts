@@ -154,6 +154,19 @@ app.use((e: any, _req: express.Request, res: express.Response, _next: express.Ne
 )
 const B = '/venues/v1/work-orders'
 
+/** Lo que los servicios saben de quien pide, y el permiso que lo da. */
+const SU_PERMISO = {
+  'work-orders:view-costs': 'verCostos',
+  'work-orders:manage': 'verLiga',
+  'work-orders:collect': 'cobrar',
+  'work-orders:refund': 'devolver',
+  'work-orders:credit': 'fiar',
+  'payments:refund-to-cash': 'sacarEfectivo',
+}
+const conTodoEn = (puede: boolean) => Object.fromEntries(Object.values(SU_PERMISO).map(que => [que, puede]))
+const SIN_NADA = conTodoEn(false)
+const CON_TODO = conTodoEn(true)
+
 const AJUSTES = {
   enabled: true,
   preset: 'general',
@@ -245,27 +258,27 @@ describe('Encargos: rutas del panel', () => {
     const leida = await request(app).get(`${B}/settings`)
     expect(leida.body).toEqual({ available: true, version: 3 })
     expect(mockTienePermiso).toHaveBeenCalledWith('v1', 'work-orders:view-costs')
-    expect(mockLeer).toHaveBeenCalledWith('v1', { verCostos: false, verLiga: false })
+    expect(mockLeer).toHaveBeenCalledWith('v1', SIN_NADA)
 
     mockTienePermiso.mockResolvedValue(true)
     mockGuardar.mockResolvedValue({ version: 4 })
     const guardada = await request(app).put(`${B}/settings`).send(AJUSTES)
     expect(guardada.body).toEqual({ available: true, version: 4 })
-    expect(mockGuardar).toHaveBeenCalledWith('v1', AJUSTES, { staffId: 'persona-1', verCostos: true, verLiga: true })
+    expect(mockGuardar).toHaveBeenCalledWith('v1', AJUSTES, { staffId: 'persona-1', ...CON_TODO })
   })
 
   it('prendida: crea (201), abre, guarda y quita con lo que esta persona puede ver', async () => {
-    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+    const actor = { staffId: 'persona-1', ...SIN_NADA }
     mockTienePermiso.mockResolvedValue(false)
     mockCrear.mockResolvedValue({ id: 'e1' })
     const creada = await request(app).post(B).send(ALTA)
     expect([creada.status, creada.body]).toEqual([201, { id: 'e1' }])
-    expect(mockCrear).toHaveBeenCalledWith('v1', ALTA, { ...actor, devolver: false })
+    expect(mockCrear).toHaveBeenCalledWith('v1', ALTA, actor)
 
     mockFicha.mockResolvedValue({ id: 'e1', version: 1 })
     const abierta = await request(app).get(`${B}/e1`)
     expect([abierta.status, abierta.body]).toEqual([200, { id: 'e1', version: 1 }])
-    expect(mockFicha).toHaveBeenCalledWith('v1', 'e1', { verCostos: false, verLiga: false })
+    expect(mockFicha).toHaveBeenCalledWith('v1', 'e1', SIN_NADA)
 
     mockGuardarBorrador.mockResolvedValue({ version: 2 })
     const guardada = await request(app).put(`${B}/e1/draft`).send({ expectedVersion: 1, draft: BORRADOR })
@@ -276,25 +289,20 @@ describe('Encargos: rutas del panel', () => {
     const quitada = await request(app).post(`${B}/e1/discard-change`).send({ expectedVersion: 2 })
     expect([quitada.status, quitada.body]).toEqual([200, { version: 3 }])
     expect(mockQuitar).toHaveBeenCalledWith('v1', 'e1', 2, actor)
-    const loQueVe = [
-      ['v1', 'work-orders:view-costs'],
-      ['v1', 'work-orders:manage'],
-    ]
-    expect(mockTienePermiso.mock.calls).toEqual([['v1', 'work-orders:refund'], ...Array(4).fill(loQueVe).flat()])
+    // Cada petición los pregunta una sola vez, y nada más éstos.
+    const unaVez = Object.keys(SU_PERMISO).map(permiso => ['v1', permiso])
+    expect(mockTienePermiso.mock.calls).toEqual(Array(4).fill(unaVez).flat())
   })
 
-  it('la liga la ve quien administra encargos y los costos quien puede ver costos: cada cosa por su permiso', async () => {
-    mockFicha.mockResolvedValue({ id: 'e1' })
-    for (const [permiso, ve] of [
-      ['work-orders:read', { verCostos: false, verLiga: false }],
-      ['work-orders:view-costs', { verCostos: true, verLiga: false }],
-      ['work-orders:manage', { verCostos: false, verLiga: true }],
-    ] as const) {
+  it.each([['work-orders:read', null], ...Object.entries(SU_PERMISO)])(
+    'con sólo %s, la ficha sale para alguien que puede: %s',
+    async (permiso, que) => {
+      mockFicha.mockResolvedValue({ id: 'e1' })
       mockTienePermiso.mockImplementation(async (_venueId: string, pedido: string) => pedido === permiso)
       await request(app).get(`${B}/e1`)
-      expect(mockFicha).toHaveBeenLastCalledWith('v1', 'e1', ve)
-    }
-  })
+      expect(mockFicha).toHaveBeenCalledWith('v1', 'e1', que ? { ...SIN_NADA, [que]: true } : SIN_NADA)
+    },
+  )
 
   it.each<['post' | 'put', string, jest.Mock, Record<string, unknown>, unknown, Record<string, unknown>]>([
     ['post', 'send', mockMandar, { expectedVersion: 2 }, 2, {}],
@@ -323,7 +331,7 @@ describe('Encargos: rutas del panel', () => {
       servicio.mockResolvedValue({ version: 3 })
       const bien = await pedir(cuerpo)
       expect([bien.status, bien.body]).toEqual([200, { version: 3 }])
-      expect(servicio.mock.calls).toEqual([['v1', 'e1', llega, { staffId: 'persona-1', verCostos: true, verLiga: true }]])
+      expect(servicio.mock.calls).toEqual([['v1', 'e1', llega, { staffId: 'persona-1', ...CON_TODO }]])
 
       mockPermisos.length = 0
       expect([(await pedir(mal)).status, (await pedir({ ...cuerpo, token: 'x' })).status]).toEqual([400, 400])
@@ -343,6 +351,7 @@ describe('Encargos: rutas del panel', () => {
         0,
         ['v1', { view: 'overdue', stageId: 's1', q: 'José', page: 2, pageSize: 20, sinContacto: false }],
       ],
+      ['?view=owed', 0, ['v1', { view: 'owed', page: 1, pageSize: 50, sinContacto: false }]],
       ['/board', 1, ['v1']],
       ['/board/quoted', 2, ['v1', 'quoted', 1, 20]],
       ['/board/s1?page=3&pageSize=5', 2, ['v1', 's1', 3, 5]],
@@ -391,7 +400,7 @@ describe('Encargos: rutas del panel', () => {
       const mover = (cuerpo: object) => request(app).post(`${B}/e1/items/p1/move`).send(cuerpo)
       const bien = await mover({ to: 'ready' })
       expect([bien.status, bien.body]).toEqual([200, { version: 3 }])
-      expect(mockMoverPieza.mock.calls).toEqual([['v1', 'e1', 'p1', 'ready', { staffId: 'persona-1', verCostos: false, verLiga: false }]])
+      expect(mockMoverPieza.mock.calls).toEqual([['v1', 'e1', 'p1', 'ready', { staffId: 'persona-1', ...SIN_NADA }]])
 
       mockPermisos.length = 0
       for (const cuerpo of [{}, { to: '' }, { to: null }, { to: ' \0' }, { to: 'ready', expectedVersion: 1 }])
@@ -413,7 +422,7 @@ describe('Encargos: rutas del panel', () => {
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       for (const extra of [{}, { note: '  ', cashRegister: 'PRINCIPAL' }]) expect((await abonar({ ...ABONO, ...extra })).status).toBe(200)
       const llega = { ...ABONO, amount: new Prisma.Decimal('300.1'), expectedRemaining: new Prisma.Decimal(1000), note: undefined }
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      const actor = { staffId: 'persona-1', ...SIN_NADA }
       expect(mockAbonar.mock.calls).toEqual([
         ['v1', 'e1', { ...llega, cashRegister: caja, note: 'Anticipo' }, actor],
         ['v1', 'e1', llega, actor],
@@ -460,7 +469,7 @@ describe('Encargos: rutas del panel', () => {
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       expect((await regresar({ ...REGRESO, how: 'SAME' })).status).toBe(200)
       const llega = { ...REGRESO, seenRefundable: new Prisma.Decimal('500.1'), amount: new Prisma.Decimal('300.1') }
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false, sacarEfectivo }
+      const actor = { staffId: 'persona-1', ...SIN_NADA, sacarEfectivo }
       expect(mockRegresar.mock.calls).toEqual([
         ['v1', 'e1', 'p1', { ...llega, cashRegister: caja, dueOn: '2099-03-01' }, actor],
         ['v1', 'e1', 'p1', { ...llega, how: 'SAME' }, actor],
@@ -493,7 +502,7 @@ describe('Encargos: rutas del panel', () => {
     it('llegan a su servicio con los pesos exactos; que no haya entrado nada, también se vale', async () => {
       mockTienePermiso.mockResolvedValue(false)
       for (const mock of [mockCorregir, mockTodaviaLoDebe]) mock.mockResolvedValue({ id: 'e1' })
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      const actor = { staffId: 'persona-1', ...SIN_NADA }
       const bien = await corregir({ ...CORRECCION, dueOn: '2099-03-01' })
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       expect((await corregir({ ...CORRECCION, actualAmount: 0 })).status).toBe(200)
@@ -536,7 +545,7 @@ describe('Encargos: rutas del panel', () => {
       mockCrear.mockResolvedValue({ id: 'e1' })
       const pedido = { ...ALTA, receivedBefore: 300.1 }
       expect((await request(app).post(B).send(pedido)).status).toBe(201)
-      expect(mockCrear).toHaveBeenCalledWith('v1', pedido, { staffId: 'persona-1', verCostos: false, verLiga: false, devolver })
+      expect(mockCrear).toHaveBeenCalledWith('v1', pedido, { staffId: 'persona-1', ...SIN_NADA, devolver })
     })
 
     it('corregirlo llega con los pesos exactos; que no fuera nada, también se vale', async () => {
@@ -545,7 +554,7 @@ describe('Encargos: rutas del panel', () => {
       const bien = await cambiar({ expectedVersion: 3, amount: 300.1 })
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       expect((await cambiar({ expectedVersion: 3, amount: 0 })).status).toBe(200)
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      const actor = { staffId: 'persona-1', ...SIN_NADA }
       expect(mockLoDeAntes.mock.calls).toEqual(
         ['300.1', 0].map(amount => ['v1', 'e1', { expectedVersion: 3, amount: new Prisma.Decimal(amount) }, actor]),
       )
@@ -575,7 +584,7 @@ describe('Encargos: rutas del panel', () => {
   describe('mandar a la terminal y quitarlo', () => {
     const mandar = (cuerpo: object) => request(app).post(`${B}/e1/terminal`).send(cuerpo)
     const VISTO = { expectedVersion: 3, expectedRemaining: 700.1 }
-    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+    const actor = { staffId: 'persona-1', ...SIN_NADA }
 
     it('mandar llega con los pesos exactos, y quitar no pide nada', async () => {
       mockTienePermiso.mockResolvedValue(false)
@@ -617,7 +626,7 @@ describe('Encargos: rutas del panel', () => {
       const bien = await mandar('deliver', { ...PIDE.deliver, dueOn: '2099-03-01' })
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       expect((await mandar('deliver', { ...PIDE.deliver, expectedRemaining: 0 })).status).toBe(200)
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false, fiar }
+      const actor = { staffId: 'persona-1', ...SIN_NADA, fiar }
       expect(mockEntregar.mock.calls).toEqual([
         ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal('700.1'), dueOn: '2099-03-01' }, actor],
         ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal(0) }, actor],
@@ -633,7 +642,7 @@ describe('Encargos: rutas del panel', () => {
       expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
       // Sin decirlo, el negocio no se queda con nada.
       expect((await mandar('cancel', PIDE.cancel)).status).toBe(200)
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: true, devolver }
+      const actor = { staffId: 'persona-1', ...SIN_NADA, verLiga: true, devolver }
       expect(mockCancelar.mock.calls).toEqual(
         ['200.1', 0].map(keep => ['v1', 'e1', { ...PIDE.cancel, keep: new Prisma.Decimal(keep) }, actor]),
       )
@@ -642,7 +651,7 @@ describe('Encargos: rutas del panel', () => {
     it('deshacer y perdonar llegan a su servicio', async () => {
       mockTienePermiso.mockResolvedValue(false)
       for (const mock of [mockDeshacer, mockPerdonar]) mock.mockResolvedValue({ id: 'e1' })
-      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      const actor = { staffId: 'persona-1', ...SIN_NADA }
       expect((await mandar('undo-delivery', PIDE['undo-delivery'])).body).toEqual({ id: 'e1' })
       expect(mockDeshacer.mock.calls).toEqual([['v1', 'e1', { expectedVersion: 3 }, actor]])
       expect((await mandar('forgive', { ...PIDE.forgive, reason: ' Cliente de siempre ' })).body).toEqual({ id: 'e1' })
@@ -705,7 +714,7 @@ describe('Encargos: rutas del panel', () => {
     const LLAVE = '22222222-2222-4222-8222-222222222222'
     const TOPE = 8 * 1024 * 1024
     const ruta = `${B}/e1/items/p1/photos`
-    const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+    const actor = { staffId: 'persona-1', ...SIN_NADA }
     const subir = (foto: Buffer, campos: Record<string, string> = { clientKey: LLAVE }, campo = 'photo') => {
       const peticion = request(app).post(ruta)
       for (const [nombre, valor] of Object.entries(campos)) peticion.field(nombre, valor)

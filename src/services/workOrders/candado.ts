@@ -22,13 +22,17 @@ export interface Actor {
   verCostos: boolean
   /** La liga aprueba en nombre del cliente: sólo la ve quien administra encargos. */
   verLiga: boolean
+  /** Puede anotar abonos y mandarlo a la terminal (`work-orders:collect`). */
+  cobrar?: boolean
   /** Puede entregar efectivo de la caja por un cobro que no entró a ella (`payments:refund-to-cash`). */
   sacarEfectivo?: boolean
   /** Puede entregar debiendo (`work-orders:credit`). */
   fiar?: boolean
-  /** Puede cancelar uno que recibió dinero y anotar lo recibido antes de usar Avoqado (`work-orders:refund`). */
+  /** Puede regresar dinero, cancelar uno que recibió y anotar lo recibido antes de usar Avoqado (`work-orders:refund`). */
   devolver?: boolean
 }
+/** Lo que se necesita para enseñarle una ficha. */
+export type LoQuePuede = Omit<Actor, 'staffId'>
 
 /** La persona que se guarda, o nadie: el cliente desde su liga y la cuenta maestra no son personas del negocio. */
 export const personaDe = ({ staffId }: { staffId: string | null }) => normalizeLegacyActivityActor(staffId, undefined).staffId

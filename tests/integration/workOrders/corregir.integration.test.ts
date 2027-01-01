@@ -68,7 +68,7 @@ describe('Encargos: corregir un abono', () => {
   })
   afterAll(limpiar)
 
-  const quien = (): Actor => ({ staffId, verCostos: false, verLiga: false, sacarEfectivo: true })
+  const quien = (): Actor => ({ staffId, verCostos: false, verLiga: false, devolver: true, sacarEfectivo: true })
   const encargo = async (total = 1000, deQuien?: string) => {
     const draft = borrador({ pieces: [pieza({ lines: [{ concept: 'Trabajo', quantity: 1, unitPrice: total }] })] })
     const { id } = await crearEncargo(v, alta(deQuien ?? (await cliente(v)), { draft }), quien())

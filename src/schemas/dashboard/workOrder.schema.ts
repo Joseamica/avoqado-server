@@ -312,7 +312,7 @@ export const listarSchema = z.object({
   params: venueParams,
   query: z
     .object({
-      view: z.enum(['active', 'today', 'tomorrow', 'overdue', 'quoted', 'cancelled', 'all']).default('active'),
+      view: z.enum(['active', 'today', 'tomorrow', 'overdue', 'owed', 'quoted', 'cancelled', 'all']).default('active'),
       stageId: id.optional(),
       q: z.string().trim().max(100, 'Busca con hasta 100 caracteres').regex(SE_PUEDE_GUARDAR, NO_SE_PUEDE_GUARDAR).optional(),
       ...pagina(50),

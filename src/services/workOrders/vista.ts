@@ -2,10 +2,19 @@
 import { Prisma, type WorkOrderFile } from '@prisma/client'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
-import { encargoNoEncontrado } from './candado'
-import { dineroDe } from './dinero'
+import { terminalesQueSirven } from './abonar.service'
+import { encargoNoEncontrado, type LoQuePuede } from './candado'
+import { accionesDe, dineroDe, leerDinero } from './dinero'
 import { ligasDeFotos } from './fotos.service'
-import { diaDeLaFecha, estaVencida, estadoDeCotizacion, folioDeEncargo, soloLasQueCuentan, versionesQueCuentan } from './reglas'
+import {
+  diaDeLaFecha,
+  estaVencida,
+  estadoDeCotizacion,
+  folioDeEncargo,
+  hayCambioPendiente,
+  soloLasQueCuentan,
+  versionesQueCuentan,
+} from './reglas'
 import type { CostoInput, CotizacionVista, FichaVista, PiezaVista, TasaDeEncargo } from './tipos'
 
 /** La página donde el cliente ve y aprueba. Las pantallas la comparten tal cual; nunca arman el host. */
@@ -72,21 +81,19 @@ const leer = (venueId: string, id: string) =>
         encargo,
         versiones,
         fotos: await fotosDe(tx, [...new Set(versiones.flatMap(v => v.items.map(p => p.itemId)))]),
-        dinero: encargo.acceptedQuoteId ? await dineroDe(tx, encargo) : null,
+        dinero: encargo.acceptedQuoteId ? await leerDinero(tx, encargo) : null,
       }
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
 
-export async function fichaDe(
-  venueId: string,
-  id: string,
-  { verCostos, verLiga }: { verCostos: boolean; verLiga: boolean },
-): Promise<FichaVista> {
+export async function fichaDe(venueId: string, id: string, quien: LoQuePuede): Promise<FichaVista> {
+  const { verCostos, verLiga } = quien
   const { encargo, versiones, fotos, dinero } = await leer(venueId, id)
-  const { aprobada, mandada, borrador } = versionesQueCuentan(encargo, versiones)
-  // Firmar tarda y no necesita la base: ya con la lectura cerrada.
-  const ligas = await ligasDeFotos(fotos)
+  const cuentan = versionesQueCuentan(encargo, versiones)
+  const { aprobada, mandada, borrador } = cuentan
+  // Firmar tarda y no necesita la base, y las terminales son las de ahora: ya con la lectura cerrada.
+  const [ligas, terminal] = await Promise.all([ligasDeFotos(fotos), dinero && terminalesQueSirven(venueId)])
 
   const ahora = new Date()
   const cotizacion = (v: Version | null): CotizacionVista | null => {
@@ -139,6 +146,8 @@ export async function fichaDe(
     cancelledAt: instante(encargo.cancelledAt),
     cancelReason: encargo.cancelReason,
     costsVisible: verCostos,
-    ...(dinero && { money: dinero }),
+    ...(encargo.receivedBefore?.greaterThan(0) && { receivedBefore: encargo.receivedBefore.toNumber() }),
+    ...(dinero && terminal && { money: dineroDe(encargo, dinero, { zona: encargo.venue.timezone, terminal, quien }) }),
+    actions: accionesDe(encargo, dinero, { conCambio: hayCambioPendiente(cuentan), conTerminal: !!terminal?.any, quien }),
   }
 }

@@ -1,5 +1,5 @@
 // Reglas puras de Encargos: sin base de datos ni reloj propio.
-import { Prisma, type WorkOrder, type WorkOrderQuote } from '@prisma/client'
+import { Prisma, type Payment, type WorkOrder, type WorkOrderQuote } from '@prisma/client'
 import { zonaValida } from '@/utils/datetime'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import type { CotizacionVista, RenglonInput } from './tipos'
@@ -86,3 +86,17 @@ export const estadoDeCotizacion = (
   if (v.withdrawnAt) return 'WITHDRAWN'
   return v.id === currentQuoteId ? 'SENT' : 'REPLACED'
 }
+
+/**
+ * Lo que una corrección deja en su fila (`processorData`): `corrige` en el abono de menos, `correccion` en la devolución de más, y de cuánto a
+ * cuánto. `debidaEn` va en la devolución que ya se debe en otra cuenta, el Adicional.
+ */
+interface DeLaCorreccion {
+  corrige?: string
+  correccion?: true
+  before?: number
+  after?: number
+  originalPaymentId?: string
+  debidaEn?: string
+}
+export const deLaCorreccion = (p: Pick<Payment, 'processorData'>) => (p.processorData ?? {}) as DeLaCorreccion

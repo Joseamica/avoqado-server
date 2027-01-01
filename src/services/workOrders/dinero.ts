@@ -3,15 +3,21 @@ import { Prisma, type Payment, type WorkOrder } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
 import { capturaDeLasMarcas, cashSaleDrawerLocalId } from '@/services/shared/cashDrawerPosting'
+import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { isRefundPayment } from '@/services/shared/orderBalance'
 import type { OrigenDelCobro } from '@/services/shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
-import { anotarPaso } from './candado'
+import { anotarPaso, type LoQuePuede } from './candado'
 import { esAdicional, saldoDelEncargo } from './cuenta'
-import type { DineroVista } from './tipos'
+import { formasDeRegresar } from './formasDeRegresar'
+import { deLaCorreccion, diaDe } from './reglas'
+import type { AccionDeDinero, DineroVista, MovimientoVista } from './tipos'
 
-/** Un encargo no junta tantos movimientos. Ninguna cifra sale de una lista recortada, así que el tope no cambiaría ninguna. */
+/**
+ * Un encargo no junta tantos movimientos. Y el tope no cambiaría ninguna cifra: las del encargo no salen de esta lista, y lo que corrige o
+ * regresa un abono es más nuevo que él.
+ */
 const MOVIMIENTOS = 500
 
 const CAJA_DEL_PAGO = {
@@ -31,20 +37,6 @@ const cajaDe = (pago: Prisma.PaymentGetPayload<{ select: typeof CAJA_DEL_PAGO }>
   paymentCountsAsDrawerCash(pago)
     ? (pago.cashRegister?.name ?? (capturaDeLasMarcas(pago.posRawData).sesionId ? NOMBRE_DE_LA_PRINCIPAL : null))
     : null
-
-/**
- * Lo que una corrección deja en su fila (`processorData`): `corrige` en el abono de menos, `correccion` en la devolución de más, y de cuánto a
- * cuánto. `debidaEn` va en la devolución que ya se debe en otra cuenta, el Adicional.
- */
-interface DeLaCorreccion {
-  corrige?: string
-  correccion?: true
-  before?: number
-  after?: number
-  originalPaymentId?: string
-  debidaEn?: string
-}
-export const deLaCorreccion = (p: Pick<Payment, 'processorData'>) => (p.processorData ?? {}) as DeLaCorreccion
 
 /** Lo que necesita quien escribe una corrección, de más o de menos. En pesos. */
 export interface Correccion extends OrigenDelCobro {
@@ -102,44 +94,75 @@ export async function origenDelCobro(tx: Prisma.TransactionClient, pago: Payment
   return { sesionId: evento?.sessionId ?? capturaDeLasMarcas(pago.posRawData).sesionId ?? null, shiftId }
 }
 
-export async function dineroDe(db: Prisma.TransactionClient, encargo: WorkOrder): Promise<DineroVista> {
-  const { id, venueId, receivedBefore } = encargo
-  const { acordado, recibido, falta, cuentas } = await saldoDelEncargo(db, encargo)
-  const pagos = await db.payment.findMany({
-    where: { venueId, order: { workOrderId: id }, status: 'COMPLETED' },
+/**
+ * El abono original de cada movimiento: el de una devolución, o el de una corrección aunque corrija a otra. Él mismo, si no viene de ninguno.
+ */
+export function abonosOriginales<P extends Pick<Payment, 'id' | 'processorData'>>(pagos: P[]): Map<string, P> {
+  const porId = new Map(pagos.map(p => [p.id, p]))
+  const originalDe = (p: P): P => {
+    const { corrige, originalPaymentId } = deLaCorreccion(p)
+    const otro = porId.get(corrige ?? originalPaymentId ?? '')
+    return otro ? originalDe(otro) : p
+  }
+  return new Map(pagos.map(p => [p.id, originalDe(p)]))
+}
+
+const MOVIMIENTO = {
+  ...CAJA_DEL_PAGO,
+  id: true,
+  type: true,
+  createdAt: true,
+  amount: true,
+  tipAmount: true,
+  reopenedAmount: true,
+  reopenedTipAmount: true,
+  processorData: true,
+  orderId: true,
+  processedBy: { select: { firstName: true, lastName: true } },
+  // Lo demás que pide la regla de por dónde se regresa.
+  source: true,
+  externalSource: true,
+  tenderSatFormaPago: true,
+  cashMachineRef: true,
+  tenderType: { select: { systemKind: true } },
+} satisfies Prisma.PaymentSelect
+type Movimiento = Prisma.PaymentGetPayload<{ select: typeof MOVIMIENTO }>
+
+/** Lo que dice la base del dinero de un encargo aprobado, todo del mismo momento si `db` es una lectura repetible. */
+export const leerDinero = async (db: Prisma.TransactionClient, encargo: WorkOrder) => ({
+  ...(await saldoDelEncargo(db, encargo)),
+  pagos: await db.payment.findMany({
+    where: { venueId: encargo.venueId, order: { workOrderId: encargo.id }, status: 'COMPLETED' },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: MOVIMIENTOS,
-    select: {
-      ...CAJA_DEL_PAGO,
-      id: true,
-      type: true,
-      createdAt: true,
-      amount: true,
-      tipAmount: true,
-      reopenedAmount: true,
-      reopenedTipAmount: true,
-      processorData: true,
-      orderId: true,
-      processedBy: { select: { firstName: true, lastName: true } },
-    },
-  })
-  return {
-    agreed: acordado.toNumber(),
-    receivedBefore: receivedBefore?.toNumber() ?? 0,
-    received: recibido.toNumber(),
-    remaining: falta.toNumber(),
-    accounts: cuentas.map(c => ({
-      orderId: c.id,
-      folio: c.orderNumber,
-      additional: esAdicional(encargo, c),
-      // La que se canceló sin quedarse con nada queda en $0 y reembolsada.
-      state: !c.cerrada ? 'OPEN' : c.paymentStatus !== 'PAID' && c.total.isZero() ? 'VOID' : 'PAID',
-      total: c.total.toNumber(),
-      remaining: c.falta.toNumber(),
-    })),
-    movements: pagos.map(p => ({
+    select: MOVIMIENTO,
+  }),
+})
+export type DineroLeido = Awaited<ReturnType<typeof leerDinero>>
+
+/** `mueve`: si quien lo lee puede regresar dinero y la terminal no lo está esperando. */
+function movimientosDe(
+  pagos: Movimiento[],
+  { vivo, mueve, quien }: { vivo: boolean; mueve: boolean; quien: LoQuePuede },
+): MovimientoVista[] {
+  const originales = abonosOriginales(pagos)
+  // Un abono con sus correcciones, de más y de menos: lo mismo que contesta `cuantoEntro`.
+  const entro = new Map<string, Prisma.Decimal>()
+  for (const p of pagos) {
+    const { id } = originales.get(p.id)!
+    if (!isRefundPayment(p) || deLaCorreccion(p).correccion) entro.set(id, p.amount.plus(entro.get(id) ?? 0))
+  }
+  return pagos.map(p => {
+    const { corrige, correccion, debidaEn } = deLaCorreccion(p)
+    const esRegreso = isRefundPayment(p)
+    const original = originales.get(p.id)!
+    const esOriginal = original === p
+    // Lo que de ese cobro, y no de sus correcciones, deja regresar «Regresar»: venta y propina.
+    const yaSalio = centavosYaDevueltos({ processorData: p.processorData })
+    const queda = esRegreso ? 0 : Math.max(0, p.amount.plus(p.tipAmount).times(100).toNumber() - yaSalio)
+    return {
       id: p.id,
-      kind: isRefundPayment(p) ? 'REFUND' : 'PAYMENT',
+      kind: esRegreso ? 'REFUND' : 'PAYMENT',
       at: p.createdAt.toISOString(),
       amount: p.amount.abs().toNumber(),
       tip: p.tipAmount.abs().toNumber(),
@@ -147,10 +170,84 @@ export async function dineroDe(db: Prisma.TransactionClient, encargo: WorkOrder)
       by: nombreDeLaClienta(p.processedBy),
       register: cajaDe(p),
       manual: seAnotoAMano(p),
-      stillOwedAvailable: encargo.status !== 'CANCELLED' && nadieLaDebe(p),
+      correction: !!(corrige || correccion),
+      of: esOriginal ? null : original.id,
+      enteredAmount: (entro.get(p.id) ?? p.amount).abs().toNumber(),
+      reopened: !!(p.reopenedAmount?.greaterThan(0) || debidaEn),
+      refundable: queda / 100,
+      refundWays: mueve && queda > 0 ? formasDeRegresar({ ...p, tenderSystemKind: p.tenderType?.systemKind }, !!quien.sacarEfectivo) : [],
+      correctable: mueve && vivo && esOriginal && !esRegreso && seAnotoAMano(p),
+      stillOwedAvailable: mueve && vivo && nadieLaDebe(p),
       orderId: p.orderId!,
-    })),
+    }
+  })
+}
+
+/** El dinero de la ficha, para quien la lee. `zona`: la de la sucursal. */
+export function dineroDe(
+  encargo: WorkOrder,
+  { pagos, cuentas, ...saldo }: DineroLeido,
+  { zona, terminal, quien }: { zona: string; terminal: DineroVista['terminal']; quien: LoQuePuede },
+): DineroVista {
+  const mueve = !!quien.devolver && !saldo.esperando
+  return {
+    agreed: saldo.acordado.toNumber(),
+    receivedBefore: encargo.receivedBefore?.toNumber() ?? 0,
+    received: saldo.recibido.toNumber(),
+    forgiven: saldo.perdonado.toNumber(),
+    returned: saldo.regresado.toNumber(),
+    remaining: saldo.falta.toNumber(),
+    depositMissing: saldo.anticipoQueFalta.toNumber(),
+    deliveredAt: encargo.deliveredAt?.toISOString() ?? null,
+    dueOn: saldo.vence,
+    terminal,
+    atTerminal: saldo.esperando && { since: saldo.esperando.toISOString() },
+    accounts: cuentas.map(c => {
+      // La que se canceló sin quedarse con nada queda en $0 y reembolsada.
+      const state = !c.cerrada ? 'OPEN' : c.paymentStatus !== 'PAID' && c.total.isZero() ? 'VOID' : 'PAID'
+      return {
+        orderId: c.id,
+        folio: c.orderNumber,
+        additional: esAdicional(encargo, c),
+        state,
+        total: c.total.toNumber(),
+        remaining: c.falta.toNumber(),
+        // Al quedar pagada, la base le pone a la cuenta la fecha de ese momento.
+        saleOn: state === 'PAID' ? diaDe(c.createdAt, zona) : null,
+      }
+    }),
+    movements: movimientosDe(pagos, { vivo: encargo.status !== 'CANCELLED', mueve, quien }),
   }
+}
+
+/**
+ * Lo que se le puede hacer ahora: las mismas condiciones con que cada acción contesta que no. `dinero` es `null` sin nada aprobado. Mientras
+ * espera en la terminal, sólo quitarlo de ahí.
+ */
+export function accionesDe(
+  { status }: Pick<WorkOrder, 'status'>,
+  dinero: DineroLeido | null,
+  { conCambio, conTerminal, quien }: { conCambio: boolean; conTerminal: boolean; quien: LoQuePuede },
+): AccionDeDinero[] {
+  const { cobrar, verLiga: administra, fiar, devolver } = quien
+  if (dinero?.esperando) return cobrar ? ['TERMINAL_REMOVE'] : []
+  const debe = !!dinero?.falta.greaterThan(0)
+  const aprobado = status === 'ACCEPTED'
+  const entregado = status === 'DELIVERED'
+  const huboCobro = !!dinero?.huboCobro
+  const sinCobros = (aprobado || status === 'QUOTED') && !huboCobro
+  const puede: [AccionDeDinero, boolean | undefined][] = [
+    ['COLLECT', cobrar && debe],
+    ['TERMINAL', cobrar && debe && aprobado && conTerminal],
+    ['DELIVER', administra && aprobado && !debe && !conCambio],
+    ['DELIVER_OWING', administra && fiar && aprobado && debe && !conCambio],
+    ['UNDO_DELIVERY', administra && entregado],
+    ['FORGIVE', fiar && debe],
+    ['CANCEL', administra && sinCobros],
+    ['CANCEL_WITH_MONEY', administra && devolver && aprobado && huboCobro],
+    ['RECEIVED_BEFORE', devolver && sinCobros],
+  ]
+  return puede.flatMap(([accion, si]) => (si ? [accion] : []))
 }
 
 /** En la misma transacción que el cobro o la devolución: un movimiento, un renglón del historial. Una corrección sólo dice de cuánto a cuánto. */

@@ -17,8 +17,8 @@ import {
 } from '@/services/shared/orderBalance'
 import type { UnicoParcial } from '@/services/shared/turnoDeCaja'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { filasDeRenglones, reescribirCuentaEnTx, sinUnCentavoPorCobrar } from './contenido'
-import { folioDeEncargo } from './reglas'
+import { esperaEnLaTerminal, filasDeRenglones, reescribirCuentaEnTx, sinUnCentavoPorCobrar } from './contenido'
+import { deLaCorreccion, diaDeLaFecha, folioDeEncargo } from './reglas'
 import type { TasaDeEncargo } from './tipos'
 
 /** El índice de «una sola cuenta sin cerrar por encargo». `cuentaSinCerrar` filtra con su misma condición. */
@@ -207,34 +207,47 @@ export async function abrirAdicionalEnTx(
 }
 
 /**
- * Lo acordado, lo recibido por ello y lo que falta, también cuenta por cuenta. Lo recibido es lo que se quedó el negocio: sin propina y sin
- * lo que devolvió. Falta: sin cuenta, lo aprobado menos lo que ya se había recibido antes de usar Avoqado; con una sin cerrar, su saldo; con
- * todas cerradas, nada.
+ * Lo que hay que leer de un encargo para decir su dinero (`saldoDe`). Con ella, 100 encargos cuestan las mismas consultas que uno. Las
+ * cuentas y sus cobros van sin tope: ninguna cifra sale de una lista recortada.
  */
-export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueId }: Pick<WorkOrder, 'id' | 'venueId'>) {
-  const { acceptedQuote, receivedBefore, orders } = await db.workOrder.findUniqueOrThrow({
-    where: { id, venueId },
+export const PARA_SU_SALDO = {
+  status: true,
+  receivedBefore: true,
+  creditDueOn: true,
+  acceptedQuote: { select: { total: true, depositAmount: true } },
+  orders: {
+    orderBy: { createdAt: 'asc' },
     select: {
-      acceptedQuote: { select: { total: true } },
-      receivedBefore: true,
-      orders: {
-        orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          orderNumber: true,
-          subtotal: true,
-          discountAmount: true,
-          serviceChargeAmount: true,
-          contratoDePrecio: true,
-          taxAmount: true,
-          status: true,
-          paymentStatus: true,
-          payments: { where: { status: 'COMPLETED' }, select: PAGO_PARA_SALDO_SELECT },
-        },
+      id: true,
+      orderNumber: true,
+      createdAt: true,
+      terminalRequestedAt: true,
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      contratoDePrecio: true,
+      taxAmount: true,
+      status: true,
+      paymentStatus: true,
+      payments: {
+        where: { status: 'COMPLETED' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { ...PAGO_PARA_SALDO_SELECT, id: true, createdAt: true, method: true, processorData: true },
       },
     },
-  })
+  },
+} satisfies Prisma.WorkOrderSelect
+export type ParaSuSaldo = Prisma.WorkOrderGetPayload<{ select: typeof PARA_SU_SALDO }>
+
+/**
+ * Lo acordado, lo recibido por ello y lo que falta, también cuenta por cuenta. Lo recibido es lo que se quedó el negocio: sin propina y sin
+ * lo que devolvió. Falta: sin cuenta, lo aprobado menos lo que ya se había recibido antes de usar Avoqado; con una sin cerrar, su saldo; con
+ * todas cerradas, o cancelado, nada.
+ */
+export function saldoDe({ status, receivedBefore, creditDueOn, acceptedQuote, orders }: ParaSuSaldo) {
   const nada = new Prisma.Decimal(0)
+  const suma = (importes: Prisma.Decimal[]) => Prisma.Decimal.sum(0, ...importes)
+  const cancelado = status === 'CANCELLED'
   const cuentas = orders.map(({ payments, ...cuenta }) => {
     const { total, tipAmount, paidAmount, remainingBalance } = computeOrderBalance(cuenta, payments)
     const cerrada = esVentaCerrada(cuenta.paymentStatus) || cuenta.status === 'CANCELLED'
@@ -243,22 +256,51 @@ export async function saldoDelEncargo(db: Prisma.TransactionClient, { id, venueI
     return {
       id: cuenta.id,
       orderNumber: cuenta.orderNumber,
+      createdAt: cuenta.createdAt,
       paymentStatus: cuenta.paymentStatus,
       cerrada,
       total: total.minus(tipAmount),
-      recibido: paidAmount.minus(tipAmount).minus(Prisma.Decimal.sum(0, ...devuelto)),
+      recibido: paidAmount.minus(tipAmount).minus(suma(devuelto)),
       falta: cerrada ? nada : remainingBalance,
     }
   })
   const acordado = acceptedQuote?.total ?? nada
+  const recibido = suma(cuentas.map(c => c.recibido))
+  const porCobrar = cuentas.length ? suma(cuentas.map(c => c.falta)) : Prisma.Decimal.max(0, acordado.minus(receivedBefore ?? 0))
+  const falta = cancelado ? nada : porCobrar
+  const delAnticipo = (acceptedQuote?.depositAmount ?? nada).minus(recibido).minus(receivedBefore ?? 0)
+  // Una corrección no es dinero que salió. Vivo, tampoco cuenta lo que volvió a deberse; cancelado, ya nadie debe nada.
+  const salio = orders.flatMap(o => o.payments).filter(p => isRefundPayment(p) && !deLaCorreccion(p).correccion)
+  const sinDeberse = cancelado ? salio : salio.filter(p => !deLaCorreccion(p).debidaEn)
   return {
     acordado,
-    recibido: Prisma.Decimal.sum(0, ...cuentas.map(c => c.recibido)),
-    falta: cuentas.length
-      ? Prisma.Decimal.sum(0, ...cuentas.map(c => c.falta))
-      : Prisma.Decimal.max(0, acordado.minus(receivedBefore ?? 0)),
+    recibido,
+    /** A la cuenta de un encargo sólo le pone descuento «Perdonar». */
+    perdonado: suma(orders.map(o => o.discountAmount)),
+    regresado: suma(sinDeberse.map(p => p.amount.abs().minus(cancelado ? 0 : (p.reopenedAmount ?? 0)))),
+    falta,
+    /** Sólo aprobado: después de entregar ya no se cobra un anticipo, sino el saldo. */
+    anticipoQueFalta: status === 'ACCEPTED' ? Prisma.Decimal.max(0, Prisma.Decimal.min(falta, delAnticipo)) : nada,
+    /** Qué día paga lo que debe. Queda guardado aunque después lo pague o se lo perdonen; deshacer la entrega sí lo borra. */
+    vence: creditDueOn && falta.greaterThan(0) ? diaDeLaFecha(creditDueOn) : null,
     /** Entró dinero a alguna, aunque ya se haya regresado. */
     huboCobro: orders.some(o => o.payments.length > 0),
+    /** Desde cuándo lo espera la terminal. */
+    esperando: orders.map(esperaEnLaTerminal).find(Boolean) ?? null,
     cuentas,
   }
+}
+export type Saldo = ReturnType<typeof saldoDe>
+
+export const saldoDelEncargo = async (db: Prisma.TransactionClient, { id, venueId }: Pick<WorkOrder, 'id' | 'venueId'>): Promise<Saldo> =>
+  saldoDe(await db.workOrder.findUniqueOrThrow({ where: { id, venueId }, select: PARA_SU_SALDO }))
+
+/** El de cada uno de éstos que ya se aprobó: antes no hay nada que cobrar. */
+export async function saldosDe(db: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<Map<string, Saldo>> {
+  const encargos = await db.workOrder.findMany({
+    where: { venueId, id: { in: ids }, acceptedQuoteId: { not: null } },
+    take: ids.length,
+    select: { id: true, ...PARA_SU_SALDO },
+  })
+  return new Map(encargos.map(({ id, ...encargo }) => [id, saldoDe(encargo)]))
 }

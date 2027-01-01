@@ -365,7 +365,10 @@ const CUENTAS: Lista = {
   'services/workOrders/cambioDePrecio.ts': {
     ajustarCuentaEnTx: 'NO-APLICA: sólo pregunta si UN encargo ya tuvo cuenta, para abrirle un Adicional y no otra principal',
   },
-  'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de UN encargo, a propósito, para abrirla o decir cuánto falta',
+  'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de encargos, a propósito, para abrirla o decir cuánto falta',
+  'services/workOrders/lista.service.ts': {
+    POR_COBRAR: 'NO-APLICA: sólo las cuentas de encargos, a propósito: lo que deben los entregados, en la lista de Encargos',
+  },
 }
 
 /**

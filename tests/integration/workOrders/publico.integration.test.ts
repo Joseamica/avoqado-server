@@ -157,6 +157,14 @@ describe('Encargos: la página del cliente', () => {
         status: 'ACCEPTED',
         itemNoun: 'anillo',
         howToPay: 'Transferencia o efectivo',
+        ready: false,
+        taxIncluded: true,
+        received: 0,
+        forgiven: 0,
+        remaining: 302.03,
+        depositMissing: 100.5,
+        dueOn: null,
+        payments: [],
         promisedOn: '2099-12-31',
         promisedTime: '17:00',
         agreed: {
@@ -527,7 +535,25 @@ describe('Encargos: la página del cliente', () => {
       expect(Array.isArray(v)).toBe(true)
       v.forEach(leer)
     }
-    llaves(data, 'business', 'folio', 'status', 'itemNoun', 'howToPay', 'promisedOn', 'promisedTime', 'agreed', 'quote')
+    const dinero = ['received', 'forgiven', 'remaining', 'depositMissing']
+    if (data.agreed && data.status === 'CANCELLED') dinero.push('kept', 'returned')
+    llaves(
+      data,
+      ...['business', 'folio', 'status', 'itemNoun', 'howToPay', 'promisedOn', 'promisedTime', 'agreed', 'quote', 'ready', 'taxIncluded'],
+      ...(data.agreed ? [...dinero, 'dueOn', 'payments'] : []),
+    )
+    siONo(data.ready)
+    siONo(data.taxIncluded)
+    if (data.agreed) {
+      for (const k of dinero) numero(data[k])
+      oNulo(dia, data.dueOn)
+      lista(data.payments, p => {
+        llaves(p, 'on', 'label', 'amount')
+        dia(p.on)
+        texto(p.label)
+        numero(p.amount)
+      })
+    }
     expect(data).not.toHaveProperty('costsVisible') // eso habla del permiso de quien abre el panel
     llaves(data.business, 'name', 'logo', 'contactPhone', 'timezone')
     for (const v of [data.business.name, data.business.timezone, data.folio, data.itemNoun]) texto(v)

@@ -43,7 +43,7 @@ export interface SeccionDeLaFila {
   etiqueta: string
 }
 
-const NOMBRE_DEL_METODO: Record<string, string> = {
+export const NOMBRE_DEL_METODO: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta de crédito',
   DEBIT_CARD: 'Tarjeta de débito',

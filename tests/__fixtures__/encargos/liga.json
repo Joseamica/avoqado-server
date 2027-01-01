@@ -1,0 +1,77 @@
+{
+  "success": true,
+  "data": {
+    "business": {
+      "name": "Taller de prueba",
+      "logo": null,
+      "contactPhone": "+525500000001",
+      "timezone": "America/Mexico_City"
+    },
+    "folio": "E-0001",
+    "status": "ACCEPTED",
+    "itemNoun": "mueble",
+    "howToPay": "En efectivo o por transferencia",
+    "ready": false,
+    "taxIncluded": true,
+    "received": 900,
+    "forgiven": 0,
+    "remaining": 600,
+    "depositMissing": 100,
+    "dueOn": null,
+    "payments": [
+      {
+        "on": "2027-01-10",
+        "label": "Efectivo",
+        "amount": 500
+      },
+      {
+        "on": "2027-01-10",
+        "label": "Transferencia",
+        "amount": 200
+      }
+    ],
+    "promisedOn": "2099-12-31",
+    "promisedTime": "17:00",
+    "agreed": {
+      "number": 1,
+      "total": 1500,
+      "promisedOn": "2099-12-31",
+      "promisedTime": "17:00",
+      "acceptedAt": "2027-01-10T18:02:00.000Z",
+      "acceptedByName": null
+    },
+    "quote": {
+      "number": 1,
+      "approvable": false,
+      "expired": false,
+      "total": 1500,
+      "depositAmount": 1000,
+      "validUntil": "2099-12-31",
+      "promisedOn": "2099-12-31",
+      "promisedTime": "17:00",
+      "terms": null,
+      "pieces": [
+        {
+          "title": "Mesa",
+          "fields": [],
+          "lines": [
+            {
+              "concept": "Hechura",
+              "quantity": 1,
+              "unitPrice": 1200,
+              "amount": 1200
+            },
+            {
+              "concept": "Barniz",
+              "quantity": 2,
+              "unitPrice": 150,
+              "amount": 300
+            }
+          ],
+          "total": 1500,
+          "photos": []
+        }
+      ]
+    }
+  }
+}

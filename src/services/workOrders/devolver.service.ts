@@ -8,19 +8,13 @@
  */
 import { Prisma, type Order, type Payment, type WorkOrder } from '@prisma/client'
 import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
-import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueRefund, listRefundsForPayment } from '@/services/dashboard/refund.dashboard.service'
-import {
-  decidirDestinoDelReembolso,
-  errorDeNoAdmitido,
-  esTenderDeSaldo,
-  type DecisionDelReembolso,
-} from '@/services/shared/destinoDelReembolso'
+import { errorDeNoAdmitido } from '@/services/shared/destinoDelReembolso'
 import { FULL_PAYMENT_TOLERANCE, isRefundPayment } from '@/services/shared/orderBalance'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
-import { devolverConEfectivo, type CobroParaDevolver } from '@/services/tpv/terminalRefundTarget'
+import type { CobroParaDevolver } from '@/services/tpv/terminalRefundTarget'
 import prisma from '@/utils/prismaClient'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { cajasAbiertas, conSuCaja, llaveDeOtraCosa, unaSolaVez } from './abonar.service'
@@ -37,13 +31,11 @@ import {
 } from './candado'
 import { pesos, sinEsperarEnLaTerminal } from './contenido'
 import { abrirAdicionalEnTx, cuentaSinCerrar } from './cuenta'
-import { anotarMovimientoEnTx, cuantoEntro, deLaCorreccion, nadieLaDebe, origenDelCobro, seAnotoAMano } from './dinero'
-import { estaVencida, fechaDelDia } from './reglas'
-import type { FichaVista } from './tipos'
+import { anotarMovimientoEnTx, cuantoEntro, nadieLaDebe, origenDelCobro, seAnotoAMano } from './dinero'
+import { decidir, medioDe, pideSacarEfectivo } from './formasDeRegresar'
+import { deLaCorreccion, estaVencida, fechaDelDia } from './reglas'
+import type { ComoSeRegresa, FichaVista } from './tipos'
 import { fichaDe } from './vista'
-
-/** `SAME`: por la misma forma en que pagó. */
-export type ComoSeRegresa = 'CASH' | 'BANK_TRANSFER' | 'SAME'
 
 export interface RegresoInput {
   moneyKey: string
@@ -56,31 +48,6 @@ export interface RegresoInput {
   /** `AAAA-MM-DD`: qué día paga lo que vuelve a deber, si el encargo ya se entregó. */
   dueOn?: string
 }
-
-/** Por dónde saldría: sin decirlo (`undefined`) es por donde entró. */
-const medioDe = (cobro: CobroParaDevolver, how: ComoSeRegresa) => devolverConEfectivo(cobro, how === 'SAME' ? undefined : how)
-
-/** La misma regla que las demás puertas, ya dicho que viene de Encargos. */
-const decidir = (cobro: CobroParaDevolver, how: ComoSeRegresa): DecisionDelReembolso =>
-  decidirDestinoDelReembolso({
-    entrada: 'PANEL',
-    origen: cobro.cashMachineRef ? 'MAQUINA' : 'ORDINARIO',
-    medio: medioDe(cobro, how),
-    esCreditoDeCambio: isExchangeCreditTenderKind(cobro.tenderSystemKind),
-    esSaldo: esTenderDeSaldo(cobro.tenderSystemKind),
-    cobro,
-    viaEncargo: true,
-  })
-
-const pideSacarEfectivo = (d: DecisionDelReembolso) => d.admitido && d.permisoRequerido === 'payments:refund-to-cash'
-
-/** Las formas que se ofrecen para regresar un abono. «Igual que pagó» no se repite si ya está por su nombre. */
-export const formasDeRegresar = (cobro: CobroParaDevolver, sacarEfectivo: boolean): ComoSeRegresa[] =>
-  (['CASH', 'BANK_TRANSFER', 'SAME'] as const).filter(how => {
-    if (how === 'SAME' && (['CASH', 'BANK_TRANSFER'] as const).some(otra => medioDe(cobro, otra) === medioDe(cobro, 'SAME'))) return false
-    const d = decidir(cobro, how)
-    return d.admitido && (sacarEfectivo || !pideSacarEfectivo(d))
-  })
 
 export async function regresarDinero(venueId: string, id: string, paymentId: string, p: RegresoInput, actor: Actor): Promise<FichaVista> {
   const yaQuedo = async () => {

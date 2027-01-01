@@ -4,15 +4,18 @@
  * Todo sale campo por campo, nunca una fila entera: un dato nuevo no llega a la calle hasta que alguien lo escriba aquí. El borrador ni
  * se lee.
  */
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { ServiceUnavailableError } from '@/errors/AppError'
-import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
+import { isDemoVenue, NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { TRACKING_TOKEN_PATTERN } from '@/services/online-ordering/trackingToken'
+import { NOMBRE_DEL_METODO } from '@/services/shared/seccionDelCobro'
 import prisma from '@/utils/prismaClient'
 import { estaCerrado } from './candado'
+import { PARA_SU_SALDO, saldoDe, type ParaSuSaldo } from './cuenta'
+import { abonosOriginales } from './dinero'
 import { seOfrecenEncargos } from './disponibles'
 import { ligasDeFotos } from './fotos.service'
-import { diaDeLaFecha, estaVencida, folioDeEncargo } from './reglas'
+import { diaDe, diaDeLaFecha, estaVencida, folioDeEncargo } from './reglas'
 import type { EncargoPublico, PiezaVista } from './tipos'
 
 /** La liga abre desde que se mandó la primera cotización, y sólo mientras el negocio opera: suspendido o cerrado, ni se lee ni se aprueba. */
@@ -34,13 +37,46 @@ const entregaDe = ({ promisedOn, promisedTime }: { promisedOn: Date | null; prom
   promisedTime,
 })
 
+/**
+ * Un renglón por abono, como quedó: con sus correcciones y sin lo que se le regresó. Suman lo que el negocio se quedó, y el que se le
+ * regresó completo no sale.
+ */
+function abonosDe({ orders }: Pick<ParaSuSaldo, 'orders'>, zona: string): NonNullable<EncargoPublico['payments']> {
+  const pagos = orders.flatMap(o => o.payments).sort((a, b) => +a.createdAt - +b.createdAt)
+  const originales = abonosOriginales(pagos)
+  const quedo = new Map<string, Prisma.Decimal>()
+  for (const p of pagos) {
+    const { id } = originales.get(p.id)!
+    quedo.set(id, p.amount.plus(quedo.get(id) ?? 0))
+  }
+  return pagos.flatMap(({ id, createdAt, method }) => {
+    const amount = quedo.get(id)?.toNumber() ?? 0
+    return amount > 0 ? [{ on: diaDe(createdAt, zona), label: NOMBRE_DEL_METODO[method], amount }] : []
+  })
+}
+
+/** El dinero de un encargo aprobado. Uno que trae dinero de antes de usar Avoqado no dice qué pasó con él al cancelarse: no lo sabemos. */
+function dineroDelCliente(encargo: ParaSuSaldo, zona: string): Partial<EncargoPublico> {
+  const { recibido, perdonado, regresado, falta, anticipoQueFalta, vence } = saldoDe(encargo)
+  const antes = encargo.receivedBefore ?? new Prisma.Decimal(0)
+  return {
+    received: recibido.plus(antes).toNumber(),
+    forgiven: perdonado.toNumber(),
+    remaining: falta.toNumber(),
+    depositMissing: anticipoQueFalta.toNumber(),
+    dueOn: vence,
+    payments: abonosDe(encargo, zona),
+    ...(encargo.status === 'CANCELLED' && antes.isZero() && { kept: recibido.toNumber(), returned: regresado.toNumber() }),
+  }
+}
+
 export async function leerEncargoPublico(token: string): Promise<EncargoPublico | null> {
   const encargo = await prisma.workOrder.findUnique({
     where: suLiga(token),
     select: {
+      ...PARA_SU_SALDO,
       id: true,
       number: true,
-      status: true,
       promisedOn: true,
       promisedTime: true,
       acceptedQuoteId: true,
@@ -49,16 +85,23 @@ export async function leerEncargoPublico(token: string): Promise<EncargoPublico 
           name: true,
           logo: true,
           timezone: true,
+          status: true,
           workOrderSettings: { select: { itemNoun: true, howToPay: true, contactPhone: true } },
         },
       },
       acceptedQuote: {
-        select: { number: true, total: true, promisedOn: true, promisedTime: true, acceptedAt: true, acceptedByName: true },
+        select: {
+          ...PARA_SU_SALDO.acceptedQuote.select,
+          ...{ number: true, promisedOn: true, promisedTime: true, acceptedAt: true, acceptedByName: true },
+        },
       },
+      // Las piezas vivas que todavía no están listas.
+      _count: { select: { items: { where: { addedAt: { not: null }, removedAt: null, readyAt: null } } } },
       currentQuote: {
         select: {
           id: true,
           number: true,
+          ivaTratamiento: true,
           total: true,
           depositAmount: true,
           validUntil: true,
@@ -93,17 +136,23 @@ export async function leerEncargoPublico(token: string): Promise<EncargoPublico 
   const yaAprobada = vigente.id === encargo.acceptedQuoteId
   const validUntil = diaDeLaFecha(vigente.validUntil)
   const expired = !yaAprobada && estaVencida(validUntil, new Date(), venue.timezone)
+  // Un ejemplo no recibe dinero ni llamadas de nadie.
+  const demo = isDemoVenue(venue.status)
   return {
     business: {
       name: venue.name,
       logo: venue.logo,
-      contactPhone: venue.workOrderSettings?.contactPhone ?? null,
+      contactPhone: (!demo && venue.workOrderSettings?.contactPhone) || null,
       timezone: venue.timezone,
     },
     folio: folioDeEncargo(encargo.number),
     status: encargo.status,
     itemNoun: venue.workOrderSettings?.itemNoun ?? 'pieza',
-    howToPay: venue.workOrderSettings?.howToPay ?? null,
+    howToPay: (!demo && venue.workOrderSettings?.howToPay) || null,
+    ...(demo && { demo }),
+    ready: encargo.status === 'ACCEPTED' && encargo._count.items === 0,
+    taxIncluded: vigente.ivaTratamiento === 'IVA_16' || vigente.ivaTratamiento === 'IVA_8',
+    ...(aprobada && dineroDelCliente(encargo, venue.timezone)),
     ...entregaDe(encargo),
     agreed: aprobada && {
       number: aprobada.number,

@@ -92,6 +92,7 @@ describe('Encargos: tablero e historial', () => {
         pieces: 2,
         changePending: true,
         when: null,
+        depositMissing: false,
       }
       expect((await columnas()).map(c => c.cards)).toEqual([
         [

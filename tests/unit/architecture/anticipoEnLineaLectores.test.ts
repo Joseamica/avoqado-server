@@ -342,6 +342,7 @@ const LECTORES: Record<string, Decision> = {
   'services/workOrders/cuenta.ts': 'IGUAL: lo que falta de la cuenta de un encargo; ninguna nace de una reserva, así que no lleva anticipo',
   'services/workOrders/devolver.service.ts': 'NO-SUMA: lee un abono de un encargo para regresarlo; ninguno nace de una reserva',
   'services/workOrders/dinero.ts': 'NO-SUMA: lista los movimientos de un encargo; las sumas las hace cuenta.ts',
+  'services/workOrders/formasDeRegresar.ts': 'NO-SUMA: por dónde se puede regresar un abono de un encargo; no lee ninguna fila',
 }
 
 function archivosTs(dir: string): string[] {

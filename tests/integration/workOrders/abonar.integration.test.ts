@@ -75,11 +75,16 @@ describe('Encargos: abonar', () => {
   describe('el dinero que entra', () => {
     it('el primero abre la cuenta y la deja a medias; el que liquida, pagada; y la ficha lo va diciendo', async () => {
       const id = await encargo()
+      const sinMas = {
+        ...{ forgiven: 0, returned: 0, depositMissing: 0, deliveredAt: null, dueOn: null },
+        ...{ terminal: { any: false, needsUpdate: 0 }, atTerminal: null },
+      }
       expect((await fichaDe(v, id, quien())).money).toEqual({
         agreed: 1000,
         receivedBefore: 0,
         received: 0,
         remaining: 1000,
+        ...sinMas,
         accounts: [],
         movements: [],
       })
@@ -99,6 +104,13 @@ describe('Encargos: abonar', () => {
         by: 'Persona Prueba',
         register: null,
         manual: true,
+        correction: false,
+        of: null,
+        enteredAmount: 300,
+        reopened: false,
+        refundable: 300,
+        refundWays: [], // sin el permiso de regresar
+        correctable: false,
         stillOwedAvailable: false,
         orderId: cuenta.id,
       }
@@ -107,7 +119,8 @@ describe('Encargos: abonar', () => {
         receivedBefore: 0,
         received: 300,
         remaining: 700,
-        accounts: [{ ...ella, state: 'OPEN', remaining: 700 }],
+        ...sinMas,
+        accounts: [{ ...ella, state: 'OPEN', remaining: 700, saleOn: null }],
         movements: [transferencia],
       })
 
@@ -117,8 +130,9 @@ describe('Encargos: abonar', () => {
         receivedBefore: 0,
         received: 1000,
         remaining: 0,
-        accounts: [{ ...ella, state: 'PAID', remaining: 0 }],
-        movements: [{ ...transferencia, amount: 700, method: 'CREDIT_CARD' }, transferencia],
+        ...sinMas,
+        accounts: [{ ...ella, state: 'PAID', remaining: 0, saleOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }],
+        movements: [{ ...transferencia, amount: 700, enteredAmount: 700, refundable: 700, method: 'CREDIT_CARD' }, transferencia],
       })
       expect(await cuentas(id)).toMatchObject([{ id: cuenta.id, paymentStatus: 'PAID', status: 'COMPLETED' }])
       expect(await enElHistorial(id)).toEqual([
