@@ -9,6 +9,8 @@
  * —nunca sumando renglones— y la base y el IVA por tratamiento como diferencia de composiciones, con los MISMOS
  * helpers que la póliza de la venta. Todo en UNA transacción: retiro, reembolso, reprecio.
  *
+ * Lo que la foto trae de nuevo o con otra cantidad sólo va a la cocina (`cambiosEnCocina.service.ts`); la venta no lo recibe todavía.
+ *
  * Lo que NO hace, a propósito: cobrar de más cuando el proveedor SUBE venta o propina, ni
  * reclasificar IVA sin movimiento de dinero. Esos casos quedan bloqueados y visibles
  * (`Order.deliveryReconcileBlocked`) hasta que una persona decida.
@@ -23,6 +25,7 @@ import { mezclaPorTratamiento } from '@/services/fiscal/mezclaDeOrden'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { bloquearCobroParaReembolso, writeRefundInTx } from '@/services/shared/writeRefundInTx'
 
+import { avisarCambiosALaCocina } from './cambiosEnCocina.service'
 import { CANDADO_TX_TIMEOUT_MS, withDeliveryOrderLockConReintento } from './deliveryOrderLock'
 import { applyLineRemoval } from './lineRemoval.service'
 import { assertDeliveryMoneyInvariants } from './money'
@@ -204,6 +207,19 @@ export async function reconcileDeliveryOrderFromProvider(
             lineId: { in: ausentes.map(f => f.externalLineId!) },
           },
           data: { settlement: 'ACCREDITED' },
+        })
+      }
+
+      // hz:0a8a6dbd:D6: y lo que la foto trae de NUEVO o con otra cantidad va a la cocina, también si el dinero espera a una persona.
+      // Con el pedido ya cerrado en el proveedor no hay nada que preparar.
+      if (!foto.providerClosed) {
+        await avisarCambiosALaCocina(tx, {
+          orderId,
+          venueId,
+          provider: ctx.provider,
+          items: foto.items,
+          trigger: opts.trigger,
+          eventId: opts.eventId,
         })
       }
 

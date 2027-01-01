@@ -325,6 +325,9 @@ describe('el «listo» de Rappi contra Postgres: a lo más 3 llamadas, aunque el
     // SUPERADMIN mueve el vínculo a la tienda B.
     await prisma.deliveryChannelLink.update({ where: { id: manual.id }, data: { externalLocationId: tiendaB } })
 
+    // La cocina ya la marcó: con una comanda por preparar el «listo» no sale (hz:0a8a6dbd:D6).
+    await prisma.kdsOrder.updateMany({ where: { orderId: order.id }, data: { status: KdsOrderStatus.READY } })
+
     // Cinco intentos (el KDS y el barrido reintentan): con el 424 real, cada uno que sale cuenta.
     const desenlaces: string[] = []
     for (let i = 0; i < 5; i++) desenlaces.push((await markDeliveryOrderReady(venueId!, order.id)).outcome)

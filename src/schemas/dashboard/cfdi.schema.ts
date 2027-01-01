@@ -161,6 +161,8 @@ const upsertEmisorBodyShape = z.object({
   invoiceCashSales: z.boolean().optional(),
   // Opt-in (ajuste del founder, 7-oct): incluir en la factura global las ventas cobradas fuera de la terminal. Default false.
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
+  // hz:9d7aece9:D3: el interruptor del negocio para la factura global: también lo cobrado con comercios que nadie ha agregado. Default false.
+  globalDelNegocio: z.boolean({ invalid_type_error: 'Incluir los comercios que no has agregado debe ser sí o no' }).optional(),
   // hz:9d7aece9:D2: el interruptor del negocio para el QR del ticket. `autofacturaSinComercio` = su nombre en los paneles anteriores.
   autofacturaDelNegocio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
@@ -192,7 +194,10 @@ const upsertMerchantConfigBodyShape = z.object({
   facturacionEnabled: z.boolean({ required_error: 'El campo facturacionEnabled es requerido' }),
   // hz:0e700fcf:D1: opcional. Sin él es un ALTA: nace como la tenían las ventas de ese comercio, y si ya estaba agregado no lo pisa.
   autofacturaEnabled: z.boolean().optional(),
-  includeInGlobal: z.boolean({ required_error: 'El campo includeInGlobal es requerido' }),
+  // hz:9d7aece9:D3: opcional. Sin él, un alta nace con lo del negocio.
+  includeInGlobal: z.boolean({ invalid_type_error: 'Incluir en global debe ser sí o no' }).optional(),
+  // hz:9d7aece9:D3: la casilla del aviso: prende o apaga el del negocio en el mismo guardado.
+  globalDelNegocio: z.boolean({ invalid_type_error: 'Incluir los comercios que no has agregado debe ser sí o no' }).optional(),
   // Opt-out: excluir este merchant de los libros fiscales. Default true en el servicio.
   includeInAccounting: z.boolean().optional(),
 })
@@ -350,6 +355,7 @@ export const listCfdisSchema = z.object({
       .pipe(z.boolean())
       .optional(),
     receptorRfc: z.string().trim().optional(),
+    search: z.string().trim().max(100, 'La búsqueda admite hasta 100 letras').optional(),
     from: diaCalendario.optional(),
     to: diaCalendario.optional(),
     page: z.coerce

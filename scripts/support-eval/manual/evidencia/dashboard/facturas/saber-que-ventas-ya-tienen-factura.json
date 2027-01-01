@@ -1,0 +1,190 @@
+{
+  "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1270,
+      "cita": "title: t('sidebar:salesMenu.title', { defaultValue: 'Ventas' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 500,
+      "cita": "title: t('sidebar:salesMenu.orders', { defaultValue: 'Historial de ventas' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1748,
+      "cita": "<ExportDialog"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 1106,
+      "cita": "...(puedeVerFacturas ? [{ id: 'factura', label: t('columns.customerInvoice'), defaultSelected: true }] : []),"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 22,
+      "cita": "\"customerInvoice\": \"Factura del cliente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/export-dialog.tsx",
+      "linea": 250,
+      "cita": "{t('exportDialog.export', { defaultValue: 'Exportar' })}"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
+      "linea": 93,
+      "cita": "{ id: 'factura', label: 'Factura del cliente', value: facturaParaExportar, factura: true },"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
+      "linea": 67,
+      "cita": "if (!actual) return ''"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1058,
+      "cita": "title: t('sidebar:facturacionMenu.invoices'),"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 41,
+      "cita": "\"invoices\": \"Facturas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 139,
+      "cita": "function buscarFactura(texto: string): Prisma.CfdiWhereInput {"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 659,
+      "cita": "{t('list.buscarEnTodo')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 36,
+      "cita": "\"buscarEnTodo\": \"Buscar en todas las fechas\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 37,
+      "cita": "\"fechasDeLaFactura\": \"Las fechas son las de la factura. Para saber qué ventas de un mes ya tienen factura, exporta Historial de ventas con la columna «Factura del cliente».\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 283,
+      "cita": "const ticket = ticketDeLaVenta(row.original.orderNumber)"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 33,
+      "cita": "\"ticket\": \"Ticket #{{ticket}}\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:view",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 773
+    },
+    {
+      "permiso": "cfdi:view",
+      "archivo": "avoqado-server/src/middlewares/puedeVerFacturas.ts",
+      "linea": 13
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
+      "linea": 109
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 194
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "src/pages/Order/Orders.tsx",
+      "linea": 236
+    },
+    {
+      "featureCode": "CFDI",
+      "archivo": "avoqado-server/src/middlewares/puedeVerFacturas.ts",
+      "linea": 17
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: en cancelación",
+      "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
+      "linea": 70
+    },
+    {
+      "ruta": "Problema: la global no cuenta",
+      "archivo": "avoqado-server/src/services/fiscal/facturaDeLaVenta.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: sin permiso o sin facturación, la columna no sale",
+      "archivo": "avoqado-server/src/controllers/dashboard/exports.dashboard.controller.ts",
+      "linea": 61
+    },
+    {
+      "ruta": "Problema: No encontramos facturas",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 35
+    },
+    {
+      "ruta": "Problema: Exportar en Facturas",
+      "archivo": "src/pages/Cfdi/facturasExcel.ts",
+      "linea": 19
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base desechable",
+    "fecha": "2026-12-31",
+    "fotos": ["workspace: docs/audit/2026-12-31-facturas-world-tea/full-testing/screenshots/"],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 10,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

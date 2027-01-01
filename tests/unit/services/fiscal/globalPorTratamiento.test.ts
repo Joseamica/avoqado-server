@@ -618,6 +618,59 @@ describe('C1 · pertenenciaAlEmisor — una sola regla para candidatos, conteos 
   })
 })
 
+describe('hz:9d7aece9:D3 · un comercio que nadie ha agregado (una terminal nueva) sigue el interruptor del negocio', () => {
+  const e = { id: 'e1', invoiceCashSales: false, includeOffTerminalSalesInGlobal: false, globalDelNegocio: false }
+  const delNegocio = { ...e, globalDelNegocio: true }
+  const ok = { fiscalEmisorId: 'e1', facturacionEnabled: true, includeInGlobal: true }
+  const tarjeta = (config: any) => ({ method: 'CREDIT_CARD', conComercio: true, config })
+  const nueva = tarjeta(null)
+  const efectivo = { method: 'CASH', conComercio: false, config: null }
+  const saldo = { method: 'OTHER', conComercio: false, config: null, saldoDeRegalo: true }
+  const credito = (origenDelCredito?: any) => ({
+    method: 'OTHER',
+    conComercio: false,
+    config: null,
+    systemKind: 'EXCHANGE_CREDIT',
+    origenDelCredito,
+  })
+  it.each([
+    ['🔴 prendido: la terminal nueva entra desde su primera venta', [nueva], delNegocio, true, 'CANDIDATA'],
+    ['🔴 apagado, un RFC: queda fuera por el comercio, no «sin RFC»', [nueva], e, true, 'COMERCIO_FUERA'],
+    ['🔴 prendido: terminal nueva + una agregada que entra', [nueva, tarjeta(ok)], delNegocio, true, 'CANDIDATA'],
+    [
+      '🔴 prendido: una agregada con la suya apagada sigue fuera (es una excepción)',
+      [tarjeta({ ...ok, includeInGlobal: false })],
+      delNegocio,
+      true,
+      'COMERCIO_FUERA',
+    ],
+    [
+      '🔴 prendido: terminal nueva + una agregada con la suya apagada',
+      [nueva, tarjeta({ ...ok, includeInGlobal: false })],
+      delNegocio,
+      true,
+      'COMERCIO_FUERA',
+    ],
+    ['🔴 prendido: terminal nueva + efectivo, sin «facturar efectivo»', [nueva, efectivo], delNegocio, true, 'EFECTIVO'],
+    [
+      '🔴 prendido: terminal nueva + efectivo, con «facturar efectivo»',
+      [nueva, efectivo],
+      { ...delNegocio, invoiceCashSales: true },
+      true,
+      'CANDIDATA',
+    ],
+    ['🔴 prendido con VARIOS RFC: no aplica, nadie sabe de cuál es', [nueva], delNegocio, false, 'SIN_EMISOR'],
+    ['🔴 prendido: el efectivo solo NO entra por este interruptor (tiene el suyo)', [efectivo], delNegocio, true, 'SIN_TERMINAL'],
+    ['🔴 prendido: el canje con saldo cuenta con la global encendida', [saldo], delNegocio, true, 'CANDIDATA'],
+    ['🔴 prendido con varios RFC: el canje con saldo no es de nadie', [saldo], delNegocio, false, 'SIN_EMISOR'],
+    ['🔴 un «Cambio» cuya venta de origen se cobró con la terminal nueva', [credito(nueva)], delNegocio, true, 'CANDIDATA'],
+    ['🔴 un «Cambio» SIN venta de origen comprobable no hereda', [credito()], delNegocio, true, 'SIN_EMISOR'],
+    ['🔴 …ni junto a una terminal nueva: la venta entera queda fuera', [credito(), nueva], delNegocio, true, 'COMERCIO_FUERA'],
+  ])('%s', (_n, pagos, emisor, unSolo, esperado) => {
+    expect(pertenenciaAlEmisor(pagos as any, emisor as any, unSolo as boolean)).toBe(esperado)
+  })
+})
+
 // C1 · Tarea 11: `CORREGIDA_DESPUES` ya tiene camino (la complementaria); el texto lo dice.
 import { TEXTO_EXCLUSION_GLOBAL as TEXTOS_T11 } from '../../../../src/services/fiscal/globalPorTratamiento'
 describe('C1 · Tarea 11 — el texto de CORREGIDA_DESPUES', () => {

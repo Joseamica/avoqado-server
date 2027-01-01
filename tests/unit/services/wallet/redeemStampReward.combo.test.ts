@@ -1,7 +1,7 @@
 /**
  * 🔴 DINERO. S4 (hz:ca384958:D3): un premio combo (más de una parte) sólo se canjea en la CAJA que lo declara, con red, al crear la
- * venta con un método inmediato y con la generación que escaneó. Panel, MCP y tienda no lo canjean. Un premio de UNA parte sigue
- * exactamente como hoy en todos lados.
+ * venta con un método inmediato y con la generación que escaneó, o en la tienda en línea (hz:8095744c:D14), siempre completo. Panel y MCP
+ * no lo canjean. Un premio de UNA parte sigue exactamente como hoy en todos lados.
  */
 import {
   canjearPremioEnTx,
@@ -210,17 +210,40 @@ describe('S4 · la caja que no declara combos', () => {
 })
 
 describe('S4 · panel, MCP y tienda', () => {
-  it.each([['PANEL'], ['MCP'], ['TIENDA']] as const)(
-    '%s no canjea un combo: STAMP_REWARD_ONLY_AT_CHECKOUT y el premio sigue PENDING',
-    async tipo => {
-      await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen: { tipo } })).rejects.toMatchObject({
-        statusCode: 400,
-        code: 'STAMP_REWARD_ONLY_AT_CHECKOUT',
-        message: 'Este premio se canjea en la caja al cobrar',
-      })
-      noQuemo()
-    },
-  )
+  it.each([['PANEL'], ['MCP']] as const)('%s no canjea un combo: STAMP_REWARD_ONLY_AT_CHECKOUT y el premio sigue PENDING', async tipo => {
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen: { tipo } })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'STAMP_REWARD_ONLY_AT_CHECKOUT',
+      message: 'Este premio se canjea en la caja al cobrar',
+    })
+    noQuemo()
+  })
+
+  it('hz:8095744c:D14 · la tienda canjea el combo completo: UNA fila dirigida a sus dos renglones, y el Latte no se toca', async () => {
+    const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen: { tipo: 'TIENDA' } })
+    expect(r.discountAmount).toBe(135)
+    expect(prismaMock.stampReward.updateMany).toHaveBeenCalledTimes(1)
+    expect(prismaMock.orderDiscount.create).toHaveBeenCalledTimes(1)
+    const fila = prismaMock.orderDiscount.create.mock.calls[0][0]!.data as any
+    expect(fila.reparto).toMatchObject({ alcance: 'DIRIGIDO', regalo: true, renglones: { 'oi-pan': 9000, 'oi-cafe': 4500 } })
+  })
+
+  it('hz:8095744c:D14 · en la tienda, si falta una parte no se canjea ni se quema: dice qué agregar', async () => {
+    prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES.filter(r => r.id !== 'oi-pan') as any)
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen: { tipo: 'TIENDA' } })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_MISSING_PARTS',
+      message: 'Agrega Pan para usar el premio',
+    })
+    noQuemo()
+  })
+
+  it('hz:8095744c:D14 · un combo ilegible tampoco se canjea en la tienda (falla cerrado)', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premio([PAN, { tipo: 'RARO' }]) as any)
+    await expect(canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', { origen: { tipo: 'TIENDA' } })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_PARTS_UNREADABLE',
+    })
+    noQuemo()
+  })
 
   it('panel y MCP siguen canjeando un premio de una parte sobre una cuenta pendiente (regresión)', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue(UNA_PARTE as any)
@@ -254,7 +277,7 @@ describe('S4 · panel, MCP y tienda', () => {
     expect(r).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar' })
   })
 
-  it('la cotización (premiosEnLaCuentaEnTx) no ofrece un combo y no rompe con parts = null de JSON', async () => {
+  it('hz:8095744c:D14 · la cotización (premiosEnLaCuentaEnTx) valora un combo sin decir UN renglón, y no rompe con parts = null de JSON', async () => {
     prismaMock.stampReward.findMany.mockResolvedValue([
       { id: 'rw-combo', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [PAN, CAFE] },
       { id: 'rw-cafe', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [CAFE] },
@@ -263,8 +286,17 @@ describe('S4 · panel, MCP y tienda', () => {
 
     const vistos = await premiosEnLaCuentaEnTx(tx, 'v1', 'o1', ['rw-combo', 'rw-cafe', 'rw-monto'])
 
-    expect(vistos.has('rw-combo')).toBe(false)
+    expect(vistos.get('rw-combo')).toEqual({ monto: 135, renglonId: null, faltante: null, ilegible: false })
     expect(vistos.get('rw-cafe')).toMatchObject({ monto: 45, renglonId: 'oi-cafe' })
     expect(vistos.get('rw-monto')).toMatchObject({ monto: 20 })
+  })
+
+  it('hz:8095744c:D14 · la cotización de un combo al que le falta una parte dice cuál', async () => {
+    prismaMock.orderItem.findMany.mockResolvedValue(RENGLONES.filter(r => r.id !== 'oi-pan') as any)
+    prismaMock.stampReward.findMany.mockResolvedValue([
+      { id: 'rw-combo', rewardType: 'FREE_PRODUCT', rewardValue: null, parts: [PAN, CAFE] },
+    ] as any)
+    const vistos = await premiosEnLaCuentaEnTx(tx, 'v1', 'o1', ['rw-combo'])
+    expect(vistos.get('rw-combo')).toEqual({ monto: 0, renglonId: null, faltante: 'Agrega Pan para usar el premio', ilegible: false })
   })
 })

@@ -234,6 +234,59 @@ describe('getAvailableBalance — estimatedNextSettlement recomputes live (match
   })
 })
 
+describe('getAvailableBalance — pendingDeduction: lo que falta descontar por devoluciones (hz:8095744c:D16)', () => {
+  const movimiento = (net: number, dia: string) => ({
+    amount: net,
+    tipAmount: 0,
+    createdAt: new Date('2026-07-01T14:00:00Z'),
+    merchantAccountId: 'm2', // sin regla: se usa la fecha guardada
+    transactionCost: { venueChargeAmount: 0, venueFixedFee: 0, transactionType: 'CREDIT' },
+    transaction: { status: 'PENDING', estimatedSettlementDate: new Date(`${dia}T18:00:00Z`), netSettlementAmount: net },
+  })
+  const enLinea = (neto: number) => ({
+    amount: neto,
+    tipAmount: 0,
+    feeAmount: 0,
+    createdAt: new Date(),
+    merchantAccountId: null,
+    ecommerceMerchantId: 'e1',
+    fundsFlow: 'AVOQADO_PROCESSED',
+    transactionCost: null,
+    transaction: null,
+  })
+  const saldoCon = async (...pagos: unknown[]) => {
+    ;(prismaMock.venue.findUnique as jest.Mock).mockResolvedValue({ timezone: 'America/Mexico_City' })
+    ;(prismaMock.payment.findMany as jest.Mock).mockResolvedValueOnce(pagos)
+    ;(prismaMock.settlementConfiguration.findMany as jest.Mock).mockResolvedValue([])
+    const s = await getAvailableBalance(VENUE)
+    return { proximo: s.estimatedNextSettlement.amount, enCamino: s.pendingSettlement, falta: s.pendingDeduction }
+  }
+
+  it('sin próximo depósito, dice cuánto se restará, aunque un pago en línea deje «En camino» en positivo', async () => {
+    expect(await saldoCon(movimiento(-94.5, '2099-01-03'))).toEqual({ proximo: 0, enCamino: -94.5, falta: 94.5 })
+    expect(await saldoCon(movimiento(-94.5, '2099-01-03'), enLinea(500))).toEqual({ proximo: 0, enCamino: 405.5, falta: 94.5 })
+  })
+
+  it('con próximo depósito, dice cuánto trae ya descontado de otros días; lo de su propio día no cuenta', async () => {
+    expect(await saldoCon(movimiento(-94.5, '2099-01-03'), movimiento(287.5, '2099-01-04'))).toMatchObject({ proximo: 193, falta: 94.5 })
+    expect(await saldoCon(movimiento(-94.5, '2099-01-04'), movimiento(287.5, '2099-01-04'))).toMatchObject({ proximo: 193, falta: 0 })
+  })
+
+  it('dos días de ventas que no alcanzan a cubrirla: suma lo que falta de verdad', async () => {
+    expect(await saldoCon(movimiento(-100, '2099-01-03'), movimiento(30.1, '2099-01-04'))).toMatchObject({ proximo: 0, falta: 69.9 })
+    expect(await saldoCon(movimiento(-100, '2099-01-03'), movimiento(30.1, '2099-01-04'), movimiento(200, '2099-01-05'))).toMatchObject({
+      proximo: 130.1,
+      falta: 69.9,
+    })
+  })
+
+  it('sin devoluciones, o con todo devuelto el mismo día, es 0 (nunca -0)', async () => {
+    expect((await saldoCon(movimiento(100, '2099-01-03'))).falta).toBe(0)
+    expect((await saldoCon(movimiento(100, '2099-01-03'), movimiento(-100, '2099-01-03'))).falta).toBe(0)
+    expect((await saldoCon()).falta).toBe(0)
+  })
+})
+
 describe('getSettlementTimeline — recompute-on-read settlement dates', () => {
   const TZ = 'America/Mexico_City'
   const range = { from: new Date('2026-07-01T00:00:00Z'), to: new Date('2026-07-10T00:00:00Z') }

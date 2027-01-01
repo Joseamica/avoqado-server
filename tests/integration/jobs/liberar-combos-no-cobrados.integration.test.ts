@@ -228,6 +228,32 @@ describe('la vuelta propia de la limpieza', () => {
     expect(await estado(v.orderId)).not.toBe('CANCELLED')
   })
 
+  it('hz:8095744c:D14 · un pedido en línea con combo y la tarjeta rechazada hace 11 min: no la toca (tiene su plazo); la de mostrador sí', async () => {
+    const enLinea = await venta({ metodo: null })
+    await solicitud(enLinea.orderId, { minutos: 11 })
+    await prisma.onlineOrder.create({
+      data: {
+        venueId,
+        orderId: enLinea.orderId,
+        trackingToken: `tt-${randomUUID()}`,
+        requestHash: 'h',
+        status: 'ACCEPTED',
+        paymentMode: 'PAY_AT_PICKUP',
+        acceptDeadlineAt: hace(5),
+      },
+    })
+    const mostrador = await venta()
+    await solicitud(mostrador.orderId, { minutos: 11 })
+
+    await vuelta()
+
+    expect(await estado(enLinea.orderId)).toBe('PENDING')
+    expect((await premio(enLinea.rewardId)).status).toBe('REDEEMED')
+    expect(await estado(mostrador.orderId)).toBe('CANCELLED')
+    // Y elegida antes de ser pedido en línea (o a mano), tampoco: la misma regla se relee bajo el candado.
+    await expect(liberarComboNoCobrado(await candidata(enLinea), hace(10))).resolves.toBe('seQueda')
+  })
+
   it('sin ningún cobro, de tarjeta, con 11 min: la cancela (SIN_COBRO_10_MIN); con 9 min: no', async () => {
     const vieja = await venta({ minutos: 11 })
     const nueva = await venta({ minutos: 9 })

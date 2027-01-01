@@ -223,8 +223,14 @@ export async function uploadEmisorCsd(
     csdStatus: 'ACTIVE',
     csdExpiresAt: result.csdExpiresAt,
     csdLastCheckedAt: new Date(),
+    // hz:9d7aece9:D3: con el PRIMER sello empieza a poder timbrar: lo que cerró antes lo facturó alguien más. Igual si la global se prendió con el
+    // sello ya vencido (Codex código r2 #4). En una renovación normal no se toca: ahí sí toca recuperar lo que se quedó sin timbrar.
+    ...(emisor.csdStatus === 'NONE' || prendioLaGlobalSinSello(emisor) ? { globalDesde: new Date() } : {}),
   })
 }
+
+const prendioLaGlobalSinSello = (e: { csdExpiresAt?: Date | null; globalDesde?: Date | null }): boolean =>
+  !!e.csdExpiresAt && !!e.globalDesde && e.csdExpiresAt <= e.globalDesde
 
 // hz:b0c28cec:D1 — qué le decimos al dueño por cada rechazo de Facturapi al subir el CSD. Se decide por el `code` estable
 // (docs.facturapi.io → Errores, `OrganizationSettingsErrorCode`), nunca por el texto, que Facturapi puede cambiar.
