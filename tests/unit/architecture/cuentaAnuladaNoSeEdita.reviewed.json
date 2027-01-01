@@ -548,7 +548,7 @@
   "services/tpv/order.tpv.service.ts#applyDiscount": {
     "clase": "EDITOR"
   },
-  "services/tpv/order.tpv.service.ts#compItems": {
+  "services/tpv/order.tpv.service.ts#compItemsInTx": {
     "clase": "EDITOR"
   },
   "services/tpv/order.tpv.service.ts#createAndAddCustomerToOrder": {

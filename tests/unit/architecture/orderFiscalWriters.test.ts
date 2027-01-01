@@ -325,7 +325,7 @@ const WRITERS: Record<string, Writer> = {
     proof: [...T2('addItemsToOrder'), ...proof(CAPTURE, 'addItemsToOrder', 'freezes the complete operation')],
   },
   'src/services/tpv/order.tpv.service.ts#removeOrderItem': { class: 'LOCKED', lock: LOCK, proof: T2('removeOrderItem') },
-  'src/services/tpv/order.tpv.service.ts#compItems': {
+  'src/services/tpv/order.tpv.service.ts#compItemsInTx': {
     class: 'LOCKED',
     lock: LOCK,
     proof: [...T2('compItems'), ...proof(CAPTURE, 'compItems', 'freezes the complete operation')],
@@ -411,7 +411,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
       'src/services/tpv/order.tpv.service.ts#applyDiscount',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
       'src/services/tpv/order.tpv.service.ts#createOrderWithItems',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
@@ -454,7 +454,7 @@ const WRITERS: Record<string, Writer> = {
       // hz:3d4be3d8:D3: la primera fila de un descuento automático en la ronda.
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
       'src/services/tpv/order.tpv.service.ts#applyDiscount',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
       // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx (ver «El canje del premio: la cadena»).
@@ -486,7 +486,7 @@ const WRITERS: Record<string, Writer> = {
     callers: [
       'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
     ],
     proof: proof(QUITAR_CORTESIA, 'compItems', 'la promoción terminó y la apagaron: vuelve igual'),
   },
@@ -498,7 +498,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/shared/descuentoTapado.ts#reponerLoTapadoEnTx',
       'src/services/shared/repartoDescuentoTx.ts#recortarDescuentosDeRenglones',
       'src/services/shared/repartoDescuentoTx.ts#sincronizarRepartos',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
     ],
     proof: proof(QUITAR_CORTESIA, 'compItems', 'la clienta se va y regresa: su descuento exclusivo se fue con ella'),
   },
@@ -511,7 +511,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/comp-item.mobile.service.ts#compOrderItemInTransaction',
       'src/services/mobile/comp-item.mobile.service.ts#compWholeOrderInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
     ],
@@ -640,7 +640,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
       'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
       'src/services/tpv/order.tpv.service.ts#applyDiscount',
-      'src/services/tpv/order.tpv.service.ts#compItems',
+      'src/services/tpv/order.tpv.service.ts#compItemsInTx',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
     ],

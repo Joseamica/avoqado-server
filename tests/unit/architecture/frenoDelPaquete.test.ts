@@ -47,7 +47,7 @@ const FRENADAS: Record<string, number> = {
   'services/promotions/promotion.service.ts#applyPromotionInTransaction': 1,
   'services/promotions/promotion.service.ts#removePromotionFromOrder': 1,
   // Regalar.
-  'services/tpv/order.tpv.service.ts#compItems': 1,
+  'services/tpv/order.tpv.service.ts#compItemsInTx': 1,
   'services/mobile/comp-item.mobile.service.ts#compOrderItemInTransaction': 1,
   'services/mobile/comp-item.mobile.service.ts#compWholeOrderInTransaction': 1,
   'services/mobile/cortesia-pendiente.mobile.service.ts#revisarCortesiaPendiente': 1,
