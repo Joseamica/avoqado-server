@@ -159,7 +159,7 @@ export interface MovimientoVista {
   by: string | null
   register: string | null // la caja a la que entró o de la que salió, si fue efectivo
   manual: boolean // anotado a mano: no lo cobró una terminal ni el punto de venta
-  stillOwedAvailable?: boolean // una devolución que nadie debe: se puede decir «Todavía lo debe»
+  stillOwedAvailable: boolean // una devolución que nadie debe: se puede decir «Todavía lo debe»
   orderId: string
 }
 /** Sólo en aprobados: se entrega hoy (en la zona de la sucursal), o su día ya pasó y falta por terminar. */

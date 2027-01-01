@@ -99,6 +99,7 @@ describe('Encargos: abonar', () => {
         by: 'Persona Prueba',
         register: null,
         manual: true,
+        stillOwedAvailable: false,
         orderId: cuenta.id,
       }
       expect(primera.money).toEqual({
