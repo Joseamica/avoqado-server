@@ -92,6 +92,12 @@ describe('Customer Dashboard Service', () => {
   })
 
   describe('getCustomers', () => {
+    it('🔴 trae el consentimiento y la fecha: el panel edita desde la lista y sin ellos los enseña vacíos (hz:2d85d6fc:D15)', async () => {
+      prismaMock.$transaction.mockResolvedValue([[], 0] as any)
+      await getCustomers('venue-123')
+      expect(prismaMock.customer.findMany.mock.calls[0][0]?.select).toMatchObject({ birthDate: true, marketingConsent: true })
+    })
+
     it('should return paginated customers with correct metadata', async () => {
       const mockCustomers = [
         createMockCustomer({ id: 'customer-1', email: 'customer1@test.com' }),
@@ -964,6 +970,20 @@ describe('Customer Dashboard Service', () => {
       // Otra persona lo cambió después de leer la ficha: éste guarda el de antes y eso también es un cambio de teléfono.
       const [fila] = await guardar(todo, {}, { phone: '+525500000000' })
       expect(fila.data.fields).toEqual(['phone'])
+    })
+
+    it('🔴 lo demás también se compara con lo de ese instante: regresar el apellido que otra persona acababa de cambiar sí se anota', async () => {
+      const [fila] = await guardar(todo, {}, { lastName: 'Pérez' })
+      expect(fila.data.fields).toEqual(['lastName'])
+      const releida = (prismaMock.$queryRaw.mock.calls[0][0] as unknown as readonly string[]).join('')
+      for (const campo of ['firstName', 'lastName', 'birthDate', 'gender', 'customerGroupId', 'notes', 'tags'])
+        expect(releida).toContain(`"${campo}"`)
+    })
+
+    it('🔴 quitar la fecha de nacimiento la borra y se anota', async () => {
+      const [fila] = await guardar({ ...todo, birthDate: null }, { birthDate: null })
+      expect((prismaMock.customer.update.mock.calls[0][0] as any).data.birthDate).toBeNull()
+      expect(fila.data.fields).toEqual(['birthDate'])
     })
 
     it('fecha de nacimiento y etiquetas: cambian si son otras', async () => {

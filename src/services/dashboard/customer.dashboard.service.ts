@@ -141,7 +141,7 @@ interface UpdateCustomerRequest {
   phone?: string
   firstName?: string
   lastName?: string
-  birthDate?: Date
+  birthDate?: Date | null
   gender?: string
   customerGroupId?: string | null
   notes?: string
@@ -306,6 +306,9 @@ export async function getCustomers(
         tags: true,
         active: true,
         createdAt: true,
+        // El panel edita desde la lista: sin estos dos, la ficha los enseñaba vacíos (hz:2d85d6fc:D15).
+        birthDate: true,
+        marketingConsent: true,
       },
     }),
     prisma.customer.count({ where: whereCondition }),
@@ -801,7 +804,8 @@ export async function updateCustomer(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
-        SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+        SELECT "active", "phone", "email", "firstName", "lastName", "birthDate", "gender", "customerGroupId", "notes", "tags"
+        FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
       // Otra persona pudo llenar el contacto después de la lectura de arriba.
       if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
@@ -842,7 +846,7 @@ export async function updateCustomer(
     customerId,
   })
 
-  // Sólo lo que cambió (hz:2d85d6fc:D16): el panel manda la ficha entera. El teléfono y el correo van contra los de bajo el candado: con
+  // Sólo lo que cambió (hz:2d85d6fc:D16): el panel manda la ficha entera. Se compara contra lo leído bajo el candado: con
   // `fields` la llegada en el kiosco sabe si alguien los cambió (`sesionDeLlegada.ts`).
   const comparable = (v: unknown) => JSON.stringify(v || null)
   const antes: Record<string, unknown> = { ...existingCustomer, ...vigente }
