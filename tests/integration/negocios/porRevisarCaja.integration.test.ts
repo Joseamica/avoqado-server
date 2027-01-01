@@ -220,7 +220,7 @@ describe('la caja que se cerró sola (CASH_NOT_COUNTED)', () => {
   })
 })
 
-describe('el último corte no cuadra (CASH_DIFFERENCE)', () => {
+describe('un corte no cuadra (CASH_DIFFERENCE)', () => {
   /** Ahora mismo, con los escritores de verdad: abre con $500, entran $1,000 y cierra contando `contado`. */
   async function corteDeHoy(venueId: string, contado: number) {
     await openSession({ venueId, staffId, staffName: QUIEN, startingAmount: 500 })
@@ -275,37 +275,48 @@ describe('el último corte no cuadra (CASH_DIFFERENCE)', () => {
     expect(resumen(await revisar(sobran50, sobranCasi, faltanCasi))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: id, amount: 50 }])
   })
 
-  it('manda el último corte contado desde ayer, no los de antes', async () => {
-    const [yaCuadro, descuadro, deAntes] = [await sucursal(), await sucursal(), await sucursal()]
-    await corte(yaCuadro, -300, { h: 10 })
-    await corte(yaCuadro, 0, { h: 20 })
-    await corte(descuadro, -300, { h: 10 })
-    const ultimo = await corte(descuadro, -70, { h: 20 })
+  it('avisa por cada corte contado desde ayer, aunque otro de la misma caja haya cuadrado después', async () => {
+    const [cuadroDespues, dosVeces, contoCeroDespues, deAntes] = [await sucursal(), await sucursal(), await sucursal(), await sucursal()]
+    const deLaManana = await corte(cuadroDespues, -300, { h: 10 })
+    await corte(cuadroDespues, 0, { h: 20 })
+    const [primero, segundo] = [await corte(dosVeces, -300, { h: 10 }), await corte(dosVeces, -70, { h: 20 })]
     // Se firmó después de T: esta lectura no lo ve.
-    await corte(descuadro, 0, { dias: -1, h: 14 })
+    await corte(dosVeces, -90, { dias: -1, h: 14 })
+    const antesDelCero = await corte(contoCeroDespues, 200, { h: 10 })
+    await corte(contoCeroDespues, 0, { h: 20, enCero: true })
     await corte(deAntes, -300, { dias: 1 })
-    expect(resumen(await revisar(yaCuadro, descuadro, deAntes))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: ultimo, amount: -70 }])
+
+    expect(resumen(await revisar(cuadroDespues))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: deLaManana, amount: -300 }])
+    expect(resumen(await revisar(dosVeces))).toEqual([
+      { type: 'CASH_DIFFERENCE', sessionId: primero, amount: -300 },
+      { type: 'CASH_DIFFERENCE', sessionId: segundo, amount: -70 },
+    ])
+    expect(resumen(await revisar(contoCeroDespues))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: antesDelCero, amount: 200 }])
+    expect(await revisar(deAntes)).toEqual([])
   })
 
-  it('falta o sobra justo el fondo, o contó $0: no avisa, aunque algo llegue tarde', async () => {
-    const [elFondo, sobraElFondo, enCero, casiElFondo] = [await sucursal(), await sucursal(), await sucursal(), await sucursal()]
+  it('falta o sobra el fondo, con $10 de margen, o contó $0: no avisa, aunque algo llegue tarde', async () => {
+    const [elFondo, enElMargen, enCero, fuera] = [await sucursal(), await sucursal(), await sucursal(), await sucursal()]
     const delFondo = await corte(elFondo, -1000)
-    await corte(sobraElFondo, 1000)
+    // Sólo dos faltantes por caja: con tres ya sería «corta por el fondo».
+    for (const casi of [-1010, -990, 990, 1010]) await corte(enElMargen, casi)
     const deCero = await corte(enCero, 0, { enCero: true })
-    const id = await corte(casiElFondo, -999)
     await tarde(payIn, elFondo, delFondo, 300)
     await tarde(payIn, enCero, deCero, 300)
-    expect(resumen(await revisar(elFondo, sobraElFondo, enCero, casiElFondo))).toEqual([
-      { type: 'CASH_DIFFERENCE', sessionId: id, amount: -999 },
-    ])
+    expect(await revisar(elFondo, enElMargen, enCero)).toEqual([])
+
+    for (const diferencia of [-1011, -989, 989, 1011]) await corte(fuera, diferencia)
+    expect((await revisar(fuera)).map(x => x.amount).sort((x, y) => x! - y!)).toEqual([-1011, -989, 989, 1011])
   })
 
-  it('sin fondo no hay fondo que falte: una caja que cuadró y a la que le llega tarde una entrada sí avisa', async () => {
-    const venueId = await sucursal()
-    const id = await corte(venueId, 0, { fondo: 0 })
-    expect(await revisar(venueId)).toEqual([])
-    await tarde(payIn, venueId, id, 80)
-    expect(resumen(await revisar(venueId))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: id, amount: -80 }])
+  it('sin fondo, o con uno de $10, no hay fondo que falte: si cuadró y le llega tarde una entrada, sí avisa', async () => {
+    for (const fondo of [0, 10]) {
+      const venueId = await sucursal()
+      const id = await corte(venueId, 0, { fondo })
+      expect(await revisar(venueId)).toEqual([])
+      await tarde(payIn, venueId, id, 80)
+      expect(resumen(await revisar(venueId))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: id, amount: -80 }])
+    }
   })
 })
 
@@ -389,13 +400,31 @@ describe('la caja que sale corta seguido', () => {
 
   it('corta siempre por el fondo: el tercero lo dice, con el fondo, y no se mezcla con los otros faltantes', async () => {
     const [fondo, mezcla] = [await sucursal(), await sucursal()]
-    await cortes(fondo, -1000, [6, 3])
+    await corte(fondo, -995, { dias: 6 })
+    await corte(fondo, -1000, { dias: 3 })
     await cortes(mezcla, -1000, [6, 3])
-    const [id, otro] = [await corte(fondo, -1000), await corte(mezcla, -60)]
+    const [id, otro] = [await corte(fondo, -1005), await corte(mezcla, -60)]
     expect(await revisar(fondo)).toEqual([
       { type: 'CASH_SHORT_BY_FLOAT', venueId: fondo, day: DIA, sessionId: id, registerName: null, amount: 1000, times: 3 },
     ])
     expect(resumen(await revisar(mezcla))).toEqual([{ type: 'CASH_DIFFERENCE', sessionId: otro, amount: -60 }])
+  })
+
+  it('si sobró el fondo, no sale corta por el fondo, aunque lo que llegue tarde la deje corta', async () => {
+    const [sobro, falto] = [await sucursal(), await sucursal()]
+    for (const venueId of [sobro, falto]) await cortes(venueId, -1000, [6, 3])
+    await tarde(payIn, sobro, await corte(sobro, 1000), 1100)
+    await tarde(payIn, falto, await corte(falto, -1000), 1100)
+    expect(tipos(await revisar(sobro, falto))).toEqual(['CASH_SHORT_BY_FLOAT'])
+  })
+
+  it('el último milisegundo de ayer es de ayer', async () => {
+    const [contado, sinContar] = [await sucursal(), await sucursal()]
+    await cortes(contado, -60, [6, 3])
+    const id = await corte(contado, -60)
+    await prisma.cashDrawerSession.update({ where: { id }, data: { closedAt: AYER.hasta } })
+    await abierta(sinContar, AYER.hasta, [120], { status: 'CLOSED', closedAt: a(30) })
+    expect(tipos(await revisar(contado, sinContar))).toEqual(['CASH_NOT_COUNTED', 'CASH_SHORT_AGAIN'])
   })
 })
 

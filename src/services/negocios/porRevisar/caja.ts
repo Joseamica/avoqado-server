@@ -21,6 +21,7 @@ export type AvisoDeCaja = {
   venueId: string
   /** Día de negocio, `AAAA-MM-DD`: el de la apertura si nadie contó; si no, el del corte. */
   day: string
+  /** El corte. Una caja puede tener varios avisos iguales el mismo día, uno por corte: lo único que los distingue es esto. */
   sessionId: string
   /** Sólo si la sucursal tiene más de una caja. */
   registerName: string | null
@@ -30,7 +31,8 @@ export type AvisoDeCaja = {
   times?: number
 }
 
-const AVISAR = { pesos: 50, veces: 3, enDias: 14 } as const
+/** `margenDelFondo`: quien no contó el fondo también se equivoca por unos pesos. Medido el 31-dic: entre $10 y $50 del fondo, ninguno. */
+const AVISAR = { pesos: 50, veces: 3, enDias: 14, margenDelFondo: 10 } as const
 /** El lunes de la semana de ayer queda hasta 6 días atrás, y sus 14 días, 13 más. */
 const HISTORIA_MS = 21 * 24 * 60 * 60 * 1000
 
@@ -57,8 +59,10 @@ interface Corte extends CajaCerrada {
   diferencia: Prisma.Decimal
 }
 
-/** Le falta (o le sobra) justo el fondo: casi siempre, que no lo contaron. Se mira lo que se firmó, sin lo que llegó después. */
-const igualAlFondo = (c: Corte) => c.startingAmount.gt(0) && c.overShort!.abs().equals(c.startingAmount)
+/** Le falta (o le sobra) el fondo: casi siempre, que no lo contaron. Se mira lo que se firmó, sin lo que llegó después. Un fondo que cabe en
+ *  el margen no cuenta: hasta un corte que cuadró se le parecería. */
+const igualAlFondo = (c: Corte) =>
+  c.startingAmount.gt(AVISAR.margenDelFondo) && c.overShort!.abs().minus(c.startingAmount).abs().lte(AVISAR.margenDelFondo)
 /** Contó $0: cerró sin contar. */
 const enCero = (c: Corte) => c.actualAmount!.isZero()
 const esCorto = (c: Corte) => c.diferencia.lte(-AVISAR.pesos)
@@ -99,7 +103,7 @@ export async function avisosDeCaja(venueIds: string[], ayer: { desde: Date; hast
     WHERE s."venueId" = ANY(${venueIds}::text[]) AND s.status = 'CLOSED'
       AND s."closedAt" >= ${utcTs(new Date(ayer.desde.getTime() - HISTORIA_MS))} AND s."closedAt" <= ${utcTs(T)}
     ORDER BY s."venueId", s."closedAt", s.id`
-  const fueAyer = (d: Date) => d >= ayer.desde && d < ayer.hasta
+  const fueAyer = (d: Date) => d >= ayer.desde && d <= ayer.hasta
 
   const avisos: AvisoDeCaja[] = []
   const porCaja = new Map<string, Corte[]>()
@@ -117,20 +121,20 @@ export async function avisosDeCaja(venueIds: string[], ayer: { desde: Date; hast
   for (const cortes of porCaja.values()) {
     const cortos = cortes.filter(c => esCorto(c) && !enCero(c))
     const seguido = repetidos(cortos.filter(c => !igualAlFondo(c))).filter(c => fueAyer(c.closedAt))
-    const porElFondo = repetidos(cortos.filter(igualAlFondo)).filter(c => fueAyer(c.closedAt))
+    const porElFondo = repetidos(cortos.filter(c => igualAlFondo(c) && c.overShort!.isNegative())).filter(c => fueAyer(c.closedAt))
+    const conDiferencia = cortes.filter(
+      c =>
+        c.closedAt >= ayer.desde &&
+        c.diferencia.abs().gte(AVISAR.pesos) &&
+        !enCero(c) &&
+        !igualAlFondo(c) &&
+        !seguido.some(s => s.sessionId === c.sessionId),
+    )
     avisos.push(
       ...seguido.map(c => aviso('CASH_SHORT_AGAIN', c, c.day, c.diferencia, c.times)),
       ...porElFondo.map(c => aviso('CASH_SHORT_BY_FLOAT', c, c.day, c.startingAmount, c.times)),
+      ...conDiferencia.map(c => aviso('CASH_DIFFERENCE', c, c.day, c.diferencia)),
     )
-    const ultimo = cortes[cortes.length - 1]
-    if (
-      ultimo.closedAt >= ayer.desde &&
-      ultimo.diferencia.abs().gte(AVISAR.pesos) &&
-      !enCero(ultimo) &&
-      !igualAlFondo(ultimo) &&
-      !seguido.some(c => c.sessionId === ultimo.sessionId)
-    )
-      avisos.push(aviso('CASH_DIFFERENCE', ultimo, ultimo.day, ultimo.diferencia))
   }
   return avisos
 }
