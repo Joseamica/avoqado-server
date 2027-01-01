@@ -239,7 +239,7 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v1',
           clockInTime: new Date('2026-02-13T09:00:00Z'),
           jobRole: 'CASHIER',
-          staff: { id: 's1', firstName: 'Juan', lastName: 'Perez' },
+          staff: { id: 's1', firstName: 'Juan', lastName: 'Perez', venues: [{ venueId: 'v1' }] },
           venue: { id: 'v1', name: 'Store A' },
         },
         {
@@ -247,7 +247,7 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v1',
           clockInTime: new Date('2026-02-13T09:30:00Z'),
           jobRole: 'WAITER',
-          staff: { id: 's2', firstName: 'Ana', lastName: 'Lopez' },
+          staff: { id: 's2', firstName: 'Ana', lastName: 'Lopez', venues: [{ venueId: 'v1' }] },
           venue: { id: 'v1', name: 'Store A' },
         },
         {
@@ -255,13 +255,13 @@ describe('OrganizationDashboardService', () => {
           venueId: 'v2',
           clockInTime: new Date('2026-02-13T10:00:00Z'),
           jobRole: null,
-          staff: { id: 's3', firstName: 'Pedro', lastName: 'Garcia' },
+          staff: { id: 's3', firstName: 'Pedro', lastName: 'Garcia', venues: [{ venueId: 'v2' }] },
           venue: { id: 'v2', name: 'Store B' },
         },
       ])
 
       // Total staff count across all venues
-      prismaMock.staffVenue.count.mockResolvedValue(8)
+      prismaMock.staff.count.mockResolvedValue(8)
 
       // Bulk staff counts per venue (groupBy)
       prismaMock.staffVenue.groupBy.mockResolvedValue([
@@ -998,7 +998,26 @@ describe('CEDIS fase 0: mapa de calor de ventas y lista de gerentes', () => {
 
     const [gerente] = await organizationDashboardService.getOrgManagers(orgId)
 
-    expect(gerente).toMatchObject({ id: 'g1', storeCount: 1, activeStores: 1, todaySales: 100 })
+    expect(gerente).toMatchObject({ id: 'g1', storeCount: 1, activeStores: 1, todaySales: 100, stores: [{ id: 'v1', todaySales: 100 }] })
     expect(prismaMock.staffVenue.findMany.mock.calls[0][0]!.include.venue.select).toMatchObject({ operationalRole: true })
+  })
+
+  it('🔴 gerentes: cada uno trae SUS tiendas con su venta, para no contar dos veces la que comparten (hz:20588f57:D2)', async () => {
+    const ficha = (staffId: string, venueId: string) => ({
+      staffId,
+      venueId,
+      staff: { id: staffId, firstName: staffId, lastName: '', email: null },
+      venue: { id: venueId, operationalRole: 'STORE' },
+    })
+    prismaMock.staffVenue.findMany.mockResolvedValueOnce([ficha('g1', 'v1'), ficha('g1', 'v2'), ficha('g2', 'v1')] as any)
+    prismaMock.order.groupBy.mockResolvedValueOnce([{ venueId: 'v1', _sum: { total: 100.1 } }] as any)
+
+    const gerentes = await organizationDashboardService.getOrgManagers(orgId)
+
+    expect(gerentes.find(g => g.id === 'g1')!.stores).toEqual([
+      { id: 'v1', todaySales: 100.1 },
+      { id: 'v2', todaySales: 0 },
+    ])
+    expect(gerentes.find(g => g.id === 'g2')!.stores).toEqual([{ id: 'v1', todaySales: 100.1 }])
   })
 })
