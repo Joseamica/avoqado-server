@@ -316,6 +316,22 @@ export async function deleteCustomerGroup(venueId: string, groupId: string) {
 }
 
 /**
+ * Bitácora de meter o sacar en lote: entrar a un grupo cambia lo que paga la persona (hz:2eb4740a:D14). Si nadie cambió, no hay nada
+ * que contar. Hasta 100 ids, que son los que acepta la ruta; `total` siempre va completo.
+ */
+function registrarLote(action: string, venueId: string, group: { id: string; name: string }, cambiados: { id: string }[]) {
+  if (cambiados.length === 0) return
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action,
+    entity: 'CustomerGroup',
+    entityId: group.id,
+    data: { name: group.name, total: cambiados.length, customerIds: cambiados.slice(0, 100).map(c => c.id) },
+  })
+}
+
+/**
  * Assign customers to a group
  */
 export async function assignCustomersToGroup(venueId: string, groupId: string, customerIds: string[]) {
@@ -344,20 +360,24 @@ export async function assignCustomersToGroup(venueId: string, groupId: string, c
     throw new BadRequestError('Uno o más clientes no existen en este negocio')
   }
 
-  // Assign customers to group
-  await withDeadlockRetry(
+  // Assign customers to group. Sólo a quien no estaba ya en él: lo que regresa es quién cambió de verdad (hz:2eb4740a:D14).
+  const metidos = await withDeadlockRetry(
     tx =>
-      tx.customer.updateMany({
+      tx.customer.updateManyAndReturn({
         where: {
           id: { in: customerIds },
           venueId,
+          // Con `not` a secas, SQL deja fuera a quien no tiene grupo (null).
+          OR: [{ customerGroupId: null }, { customerGroupId: { not: groupId } }],
         },
         data: {
           customerGroupId: groupId,
         },
+        select: { id: true },
       }),
     { etiqueta: 'assignCustomersToGroup' },
   )
+  registrarLote('CUSTOMERS_ASSIGNED_TO_GROUP', venueId, group, metidos)
 
   return {
     success: true,
@@ -383,9 +403,9 @@ export async function removeCustomersFromGroup(venueId: string, groupId: string,
   }
 
   // Remove customers from group (set customerGroupId to null)
-  const result = await withDeadlockRetry(
+  const sacados = await withDeadlockRetry(
     tx =>
-      tx.customer.updateMany({
+      tx.customer.updateManyAndReturn({
         where: {
           id: { in: customerIds },
           venueId,
@@ -394,14 +414,16 @@ export async function removeCustomersFromGroup(venueId: string, groupId: string,
         data: {
           customerGroupId: null,
         },
+        select: { id: true },
       }),
     { etiqueta: 'removeCustomersFromGroup' },
   )
+  registrarLote('CUSTOMERS_REMOVED_FROM_GROUP', venueId, group, sacados)
 
   return {
     success: true,
-    message: `${result.count} customer(s) removed from group "${group.name}"`,
-    removedCount: result.count,
+    message: `${sacados.length} customer(s) removed from group "${group.name}"`,
+    removedCount: sacados.length,
   }
 }
 

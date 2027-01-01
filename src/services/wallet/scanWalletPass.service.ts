@@ -34,8 +34,9 @@ export interface ScanWalletPassResult {
    * hz:9520ac8a:D4 · B: lo de su ficha que la caja necesita al escanear, como al elegirla en «Clientes» (misma regla). `ficha` sólo
    * viaja si se pudo leer: `descuentoDelCliente: null` = ya no tiene (la caja lo quita); sin `ficha` (servidor viejo o la lectura
    * falló), la caja conserva lo que ya sabía de ESA clienta (Codex B r1 #6).
+   * hz:2eb4740a:D14: `customerGroup`, su grupo (`null` = sin grupo, o eliminado); sin el campo, no se pudo leer.
    */
-  ficha?: { descuentoDelCliente: DescuentoDelCliente | null }
+  ficha?: { descuentoDelCliente: DescuentoDelCliente | null; customerGroup?: { id: string; name: string } | null }
   stampsEarned?: number
   stampsRequired?: number
   rewardLabel?: string
@@ -203,7 +204,7 @@ export async function tarjetaParaLaCaja(
   customerId: string,
   opciones: { aceptaCombos?: boolean; conFicha?: boolean } = {},
 ): Promise<ScanWalletPassResult> {
-  const [customer, estado, { premios, total }, regla, stampThisSale, descuentos] = await Promise.all([
+  const [customer, estado, { premios, total }, regla, stampThisSale, descuentos, customerGroup] = await Promise.all([
     prisma.customer.findFirst({
       // hz:575c6f3a:D1: el pase de una ficha eliminada ya no identifica a nadie en la caja.
       where: { id: customerId, venueId, active: true },
@@ -230,6 +231,16 @@ export async function tarjetaParaLaCaja(
     opciones.conFicha
       ? conPlazo(descuentosDeLosClientes(venueId, [customerId]), PLAZO_DEL_PRONOSTICO_MS).catch(() => undefined)
       : undefined,
+    // hz:2eb4740a:D14: aparte, para que si falla o tarda no se lleve el descuento.
+    opciones.conFicha
+      ? conPlazo(
+          prisma.customerGroup.findFirst({
+            where: { venueId, active: true, customers: { some: { id: customerId } } },
+            select: { id: true, name: true },
+          }),
+          PLAZO_DEL_PRONOSTICO_MS,
+        ).catch(() => undefined)
+      : undefined,
   ])
 
   if (!customer) return { found: false }
@@ -242,7 +253,14 @@ export async function tarjetaParaLaCaja(
     // teléfono ahí, se filtraría por aquí sin que nada avise. Dos candados: la
     // consulta y el mapeo.
     customer: { id: customer.id, firstName: customer.firstName, lastName: customer.lastName },
-    ...(descuentos === undefined ? {} : { ficha: { descuentoDelCliente: descuentos.get(customer.id) ?? null } }),
+    ...(descuentos === undefined
+      ? {}
+      : {
+          ficha: {
+            descuentoDelCliente: descuentos.get(customer.id) ?? null,
+            ...(customerGroup === undefined ? {} : { customerGroup }),
+          },
+        }),
     stampsEarned: estado.stampsEarned,
     stampsRequired: estado.stampsRequired,
     rewardLabel: estado.rewardLabel,

@@ -11,6 +11,7 @@ import {
   aplicarDescuentosDelMotorEnTx,
   cotizarLaLista,
 } from '../../../../src/services/dashboard/discountEngine.service'
+import { filaDelAutomatico } from '../../../../src/services/shared/decidirAutomatico'
 import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
@@ -2065,6 +2066,31 @@ describe('Discount Engine Service', () => {
       // subtotal 35 - discount 0 + tax 0 + serviceCharge 20 + tip 0 = 55
       expect(prismaMock.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ total: 55 }) }))
       expect(result.newOrderTotal).toBe(55)
+    })
+
+    it('🔴 hz:2eb4740a:D14 · «Quitar» en la terminal uno que se puso solo: su producto se acuerda de cuál', async () => {
+      const fila = filaDelAutomatico({
+        orderId: 'order-123',
+        itemId: 'cafe',
+        decision: {
+          entra: true,
+          discountId: 'd1',
+          name: 'Tardes',
+          rebaja: { value: 20 },
+          sinComprobar: null,
+          rastro: { discountId: 'd1' },
+        },
+        pesos: 10,
+      })
+      const order = { id: 'order-123', venueId: 'venue-123', subtotal: 50, discountAmount: 10, taxAmount: 0, tipAmount: 0, total: 40 }
+      prismaMock.$transaction.mockImplementation(async (callback: (tx: typeof prismaMock) => Promise<any>) => callback(prismaMock))
+      prismaMock.orderDiscount.findFirst.mockResolvedValue({ id: 'od-1', ...fila } as any)
+      prismaMock.order.findUnique.mockResolvedValue({ ...order, paidAmount: 0 } as any)
+
+      expect(await removeDiscountFromOrder('order-123', 'od-1')).toMatchObject({ success: true })
+      expect(prismaMock.orderItem.updateMany.mock.calls.map(([c]: any) => [c.where.id, c.data])).toEqual([
+        ['cafe', { automaticosQuitados: { push: 'd1' } }],
+      ])
     })
 
     it('should return error for non-existent discount', async () => {

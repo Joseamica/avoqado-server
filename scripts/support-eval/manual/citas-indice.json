@@ -16245,6 +16245,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/customer.dashboard.controller.ts": [
+      {
+        "pagina": "dashboard/clientes/agregar-o-editar-cliente",
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/exports.dashboard.controller.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
@@ -16542,7 +16548,7 @@
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/configurar-puntos-de-lealtad",
@@ -17266,7 +17272,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
@@ -18733,10 +18739,6 @@
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       },
       {
-        "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
-      },
-      {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -18846,7 +18848,7 @@
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/clases-que-le-quedan",
@@ -19660,7 +19662,7 @@
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -19788,7 +19790,7 @@
     "avoqado-web-dashboard:src/locales/es/customers.json": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/clases-que-le-quedan",
@@ -20341,6 +20343,10 @@
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
       {
+        "pagina": "dashboard/clientes/agregar-o-editar-cliente",
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
+      },
+      {
         "pagina": "dashboard/equipo/quitar-un-permiso-a-un-puesto",
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       },
@@ -20486,7 +20492,7 @@
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/clases-que-le-quedan",
@@ -21200,7 +21206,7 @@
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/clases-que-le-quedan",
@@ -21224,7 +21230,7 @@
     "avoqado-web-dashboard:src/pages/Customers/Customers.tsx": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
@@ -21242,7 +21248,7 @@
     "avoqado-web-dashboard:src/pages/Customers/components/CustomerForm.tsx": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
@@ -21258,7 +21264,7 @@
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Delivery/components/DeliveryLivePanel.tsx": [
@@ -23016,7 +23022,7 @@
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       },
       {
         "pagina": "dashboard/clientes/clases-que-le-quedan",
@@ -23357,6 +23363,12 @@
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
         "sourceRef": "581ac9e7400c23894458b4a4e4680985ecaaf443"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/customer.service.ts": [
+      {
+        "pagina": "dashboard/clientes/agregar-o-editar-cliente",
+        "sourceRef": "aec30ae72949a0bb90936272ca376fbbc79dacf9"
       }
     ],
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [

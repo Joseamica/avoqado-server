@@ -317,6 +317,34 @@ describe('🔴 hz:2eb4740a:D14 · «$10 menos» en cada pieza, en «Cobrar»', (
   })
 })
 
+describe('🔴 hz:2eb4740a:D14 · lo que cada producto recuerda, en «Cobrar»: qué le quitaron a mano y cuándo se agregó', () => {
+  it.each<[string, (items: object[], externalId: string) => Promise<Venta>]>([
+    ['la terminal', (items, externalId) => vender(items, 300, 290, { externalId })],
+    ['la caja', (items, externalId) => enLaCaja(items, { externalId })],
+    ['la cola', (items, externalId) => deLaCola(items, externalId)],
+  ])('por %s: se guarda, lo que no cuadra se ignora, y la misma venta otra vez es la misma', async (_n, mandar) => {
+    const p = await producto()
+    const [externalId, seis58] = [randomUUID(), new Date(Date.now() - 180_000)]
+    const suyo = firmada()
+    const carrito = (addedAt: Date, removedAutoDiscounts: string[]) => [
+      renglon(p.id, suyo, { externalId: randomUUID() }),
+      renglon(p.id, null, { externalId: randomUUID(), quantity: 2, addedAt: addedAt.toISOString(), removedAutoDiscounts }),
+      renglon(p.id, null, { externalId: randomUUID(), quantity: 3, addedAt: 'ayer', removedAutoDiscounts: ['x'.repeat(41)] }),
+    ]
+    const venta = await mandar(carrito(seis58, ['HF']), externalId)
+    expect(dinero(venta)).toEqual([300, 10, 290])
+    expect(JSON.stringify(venta)).not.toMatch(/automaticosQuitados|agregadoEn/)
+    expect((await deLaCola(carrito(new Date(), ['OTRO']), externalId)).id).toBe(venta.id)
+
+    const select = { quantity: true, automaticosQuitados: true, agregadoEn: true }
+    expect(await prisma.orderItem.findMany({ where: { orderId: venta.id }, orderBy: { quantity: 'asc' }, select, take: 5 })).toEqual([
+      { quantity: 1, automaticosQuitados: [], agregadoEn: new Date(suyo.addedAt) },
+      { quantity: 2, automaticosQuitados: ['HF'], agregadoEn: seis58 },
+      { quantity: 3, automaticosQuitados: [], agregadoEn: null },
+    ])
+  })
+})
+
 describe('🔴 el dueño y otra terminal, en el mismo segundo', () => {
   const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
   const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>

@@ -1,0 +1,465 @@
+{
+  "zona": "America/Mexico_City",
+  "producto": {
+    "id": "cafe",
+    "categoryId": "bebidas",
+    "precioCents": 5000
+  },
+  "reglas": [
+    {
+      "id": "G10",
+      "name": "Todos los días",
+      "value": 10,
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": null,
+      "timeUntil": null,
+      "firma": "firma-G10"
+    },
+    {
+      "id": "HF",
+      "name": "Hora feliz",
+      "value": 20,
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": "18:00",
+      "timeUntil": "18:59",
+      "firma": "firma-HF"
+    },
+    {
+      "id": "A30",
+      "name": "Empleados",
+      "customerGroupId": "A",
+      "porcentaje": 30,
+      "requiere": [
+        "GRUPO"
+      ],
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": null,
+      "timeUntil": null,
+      "firma": "firma-A30"
+    },
+    {
+      "id": "A5",
+      "name": "Empleados, poquito",
+      "customerGroupId": "A",
+      "montoCents": 250,
+      "requiere": [
+        "GRUPO"
+      ],
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": null,
+      "timeUntil": null,
+      "firma": "firma-A5"
+    },
+    {
+      "id": "B15",
+      "name": "Socios",
+      "customerGroupId": "B",
+      "porcentaje": 15,
+      "requiere": [
+        "GRUPO"
+      ],
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": null,
+      "timeUntil": null,
+      "firma": "firma-B15"
+    },
+    {
+      "id": "C12",
+      "name": "$12 menos en cafés",
+      "customerGroupId": "C",
+      "montoCents": 1200,
+      "requiere": [
+        "GRUPO"
+      ],
+      "priority": 0,
+      "scope": "ITEM",
+      "productIds": [],
+      "categoryIds": [],
+      "validFrom": null,
+      "validUntil": null,
+      "daysOfWeek": [],
+      "timeFrom": null,
+      "timeUntil": null,
+      "firma": "firma-C12"
+    }
+  ],
+  "casos": [
+    {
+      "nombre": "eligen a la del grupo: entra el suyo",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": null,
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "A30"
+    },
+    {
+      "nombre": "el del grupo rebaja más que la hora feliz que traía",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "A30"
+    },
+    {
+      "nombre": "la hora feliz rebaja más que el del grupo: se queda",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "B",
+      "queda": "HF"
+    },
+    {
+      "nombre": "la quitan: vuelve la hora feliz con la que se pidió",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A30",
+        "grupoId": "A",
+        "value": 30
+      },
+      "quitadas": [],
+      "grupo": null,
+      "queda": "HF"
+    },
+    {
+      "nombre": "la quitan fuera de la hora feliz: entra la de todos los días",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A30",
+        "grupoId": "A",
+        "value": 30
+      },
+      "quitadas": [],
+      "grupo": null,
+      "queda": "G10"
+    },
+    {
+      "nombre": "cambian a alguien de otro grupo: entra el de ese grupo",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A30",
+        "grupoId": "A",
+        "value": 30
+      },
+      "quitadas": [],
+      "grupo": "B",
+      "queda": "B15"
+    },
+    {
+      "nombre": "cambian a otra del mismo grupo: igual",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A30",
+        "grupoId": "A",
+        "value": 30
+      },
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "A30"
+    },
+    {
+      "nombre": "del mismo grupo, aunque hoy haya uno mayor: igual",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A5",
+        "grupoId": "A",
+        "montoCents": 250
+      },
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "A5"
+    },
+    {
+      "nombre": "se lo quitaron a mano: no regresa, ni entra la general que no traía",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": null,
+      "quitadas": [
+        "A30"
+      ],
+      "grupo": "A",
+      "queda": null
+    },
+    {
+      "nombre": "le quitaron la hora feliz: el del grupo sí entra",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": null,
+      "quitadas": [
+        "HF"
+      ],
+      "grupo": "A",
+      "queda": "A30"
+    },
+    {
+      "nombre": "sin grupo y sin descuento: el SERVIDOR no le pone una general",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": null,
+      "quitadas": [],
+      "grupo": null,
+      "queda": null
+    },
+    {
+      "nombre": "sin grupo y con la general: igual",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "G10",
+        "grupoId": null,
+        "value": 10
+      },
+      "quitadas": [],
+      "grupo": null,
+      "queda": "G10"
+    },
+    {
+      "nombre": "la quitan y la general se había quitado a mano: ninguno",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "A30",
+        "grupoId": "A",
+        "value": 30
+      },
+      "quitadas": [
+        "G10"
+      ],
+      "grupo": null,
+      "queda": null
+    },
+    {
+      "nombre": "traía la general y eligen a la del grupo",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "G10",
+        "grupoId": null,
+        "value": 10
+      },
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "A30"
+    },
+    {
+      "nombre": "la que trae ya la borró el dueño y rebaja más: nunca sube el precio",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "V50",
+        "grupoId": null,
+        "value": 50
+      },
+      "quitadas": [],
+      "grupo": "A",
+      "queda": "V50"
+    },
+    {
+      "nombre": "la que trae ya la borró el dueño y no hay grupo: igual",
+      "hora": "2026-12-29T01:03:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "V50",
+        "grupoId": null,
+        "value": 50
+      },
+      "quitadas": [],
+      "grupo": null,
+      "queda": "V50"
+    },
+    {
+      "nombre": "sin extras, $12 rebajan más que 20 %: entra el del grupo",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 5000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "C",
+      "queda": "C12"
+    },
+    {
+      "nombre": "con $20 de extras, 20 % rebaja más que $12: se queda",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 7000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "C",
+      "queda": "HF"
+    },
+    {
+      "nombre": "tres piezas: $12 en cada una rebajan más que 20 %",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 15000,
+        "piezas": 3,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "C",
+      "queda": "C12"
+    },
+    {
+      "nombre": "medio kilo: $6 rebajan más que 20 %",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 2500,
+        "piezas": 1,
+        "gramos": 500
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "C",
+      "queda": "C12"
+    },
+    {
+      "nombre": "lo mismo no es más: un empate se queda como está",
+      "hora": "2026-12-29T00:58:00.000Z",
+      "renglon": {
+        "baseCents": 6000,
+        "piezas": 1,
+        "gramos": null
+      },
+      "trae": {
+        "id": "HF",
+        "grupoId": null,
+        "value": 20
+      },
+      "quitadas": [],
+      "grupo": "C",
+      "queda": "HF"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ const order = {
   customerId: null,
   customerName: null,
   orderCustomers: [],
+  orderDiscounts: [],
   subtotal: 100,
   discountAmount: 0,
   serviceChargeAmount: 0,

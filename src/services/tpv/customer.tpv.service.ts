@@ -329,6 +329,11 @@ export async function getCustomerForCheckout(venueId: string, customerId: string
 // QUICK CREATE OPERATIONS
 // ==========================================
 
+/** hz:2eb4740a:D14: quien ya existía viene con su grupo, si no está eliminado. */
+const CON_SU_GRUPO = {
+  customerGroup: { where: { active: true }, select: { id: true, name: true, color: true } },
+} as const
+
 /**
  * Quick create a customer during checkout
  * Minimal required data - can be completed later in dashboard
@@ -349,10 +354,10 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
     const normalizedPhone = data.phone.replace(/[\s\-()]/g, '')
     // hz:575c6f3a:D2: tal cual y luego el mismo número escrito de otra forma («+52 55…», con espacios), como el alta del panel.
     // Antes era `contains`: no veía esas formas y unos dígitos sueltos regresaban a OTRA persona cuyo teléfono los contenía.
-    let existingByPhone = await prisma.customer.findFirst({ where: { venueId, phone: normalizedPhone } })
+    let existingByPhone = await prisma.customer.findFirst({ where: { venueId, phone: normalizedPhone }, include: CON_SU_GRUPO })
     if (!existingByPhone) {
       const id = await findCustomerIdByPhone(prisma, venueId, normalizedPhone)
-      if (id) existingByPhone = await prisma.customer.findFirst({ where: { id, venueId } })
+      if (id) existingByPhone = await prisma.customer.findFirst({ where: { id, venueId }, include: CON_SU_GRUPO })
     }
 
     if (existingByPhone) {
@@ -371,7 +376,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
           loyaltyPoints: existingByPhone.loyaltyPoints,
           totalVisits: existingByPhone.totalVisits,
           totalSpent: existingByPhone.totalSpent.toNumber(),
-          customerGroup: null,
+          customerGroup: existingByPhone.customerGroup,
         },
       ])
       return conDescuento
@@ -385,6 +390,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
         venueId,
         email: mismoCorreo(data.email),
       },
+      include: CON_SU_GRUPO,
     })
 
     if (existingByEmail) {
@@ -403,7 +409,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
           loyaltyPoints: existingByEmail.loyaltyPoints,
           totalVisits: existingByEmail.totalVisits,
           totalSpent: existingByEmail.totalSpent.toNumber(),
-          customerGroup: null,
+          customerGroup: existingByEmail.customerGroup,
         },
       ])
       return conDescuento

@@ -26,6 +26,7 @@ const D = (n: number) => new Prisma.Decimal(n)
 const SIN_CUPON = 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento, desde el panel, para poder darle un cupón.'
 /** El de antes de los montos: mientras la puerta siga cerrada, quien lo intenta lee lo mismo (hz:2eb4740a:D14). */
 const SOLO_EN_PORCENTAJE = 'Por ahora sólo un descuento en porcentaje se pone solo en la caja: éste lo escoge tu equipo al cobrar.'
+const SIN_GRUPO = 'Para un grupo de clientes todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.'
 const SIN_CLIENTE = 'Este descuento se pone solo en la caja para todos. Quita «Caja» en el descuento para poder asignarlo a un cliente.'
 
 /** Un % de productos que sí puede ponerse solo; `o` lo cambia. */
@@ -45,6 +46,7 @@ const fila = (o: Record<string, unknown> = {}) =>
     maxUsesPerCustomer: null,
     minQuantity: null,
     customerGroupId: null,
+    customerGroup: null,
     requiresApproval: false,
     getDiscountPercent: null,
     source: null,
@@ -94,6 +96,7 @@ const candados = () =>
 const NUEVO = { name: 'Martes', type: 'PERCENTAGE', value: 20, scope: 'ITEM', targetItemIds: ['p1'] }
 
 beforeEach(() => {
+  prismaMock.customerGroup.findFirst.mockResolvedValue({ id: 'g1' } as any)
   prismaMock.discount.count.mockResolvedValue(0)
   prismaMock.discount.create.mockImplementation(async ({ data }: any) => fila({ ...data, id: 'nuevo' }))
 })
@@ -108,6 +111,12 @@ describe('Crear en el panel', () => {
   it('🔴 marcado y de monto → 400 con el texto de siempre, y no se crea: la puerta sigue cerrada', async () => {
     const r = await crear({ ...NUEVO, type: 'FIXED_AMOUNT', value: 10, autoApplyInPos: true })
     expect(r).toEqual({ status: 400, message: SOLO_EN_PORCENTAJE, code: 'AUTO_POS_NO_APLICA' })
+    expect(prismaMock.discount.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 marcado y para un grupo de clientes → 400 con el texto de siempre, y no se crea: la puerta sigue cerrada', async () => {
+    const r = await crear({ ...NUEVO, customerGroupId: 'g1', autoApplyInPos: true })
+    expect(r).toEqual({ status: 400, message: SIN_GRUPO, code: 'AUTO_POS_NO_APLICA' })
     expect(prismaMock.discount.create).not.toHaveBeenCalled()
   })
 
@@ -164,6 +173,12 @@ describe.each([
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 
+  it('🔴 ponerle un grupo de clientes → 400 con el texto de siempre y cómo guardarlo', async () => {
+    guardado(fila({ autoApplyInPos: true }))
+    expect(await guardar({ customerGroupId: 'g1' })).toEqual({ status: 400, message: SIN_GRUPO + quita, code: 'AUTO_POS_NO_APLICA' })
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
   it('cambiarle el nombre → se guarda y no toca la marca; toma su fila y no hace esperar a todo el negocio', async () => {
     guardado(fila({ autoApplyInPos: true }), { otros: 200 })
     expect((await guardar({ name: 'Miércoles' })).message).toBeUndefined()
@@ -215,6 +230,12 @@ describe('Marcarlo y desmarcarlo en el panel', () => {
   it('🔴 marcar uno de monto → 400 con el texto de siempre: la puerta sigue cerrada', async () => {
     guardado(fila({ type: 'FIXED_AMOUNT', value: D(10) }))
     expect(await editar({ autoApplyInPos: true })).toEqual({ status: 400, message: SOLO_EN_PORCENTAJE, code: 'AUTO_POS_NO_APLICA' })
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 marcar uno de un grupo de clientes → 400 con el texto de siempre: la puerta sigue cerrada', async () => {
+    guardado(fila({ customerGroupId: 'g1', customerGroup: { active: true } }))
+    expect(await editar({ autoApplyInPos: true })).toEqual({ status: 400, message: SIN_GRUPO, code: 'AUTO_POS_NO_APLICA' })
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 

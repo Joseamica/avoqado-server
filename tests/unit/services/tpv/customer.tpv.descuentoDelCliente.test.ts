@@ -2,6 +2,8 @@ const mockDescuentos = jest.fn()
 jest.mock('@/services/shared/descuentoDelCliente.service', () => ({
   descuentosDeLosClientes: (...a: unknown[]) => mockDescuentos(...a),
 }))
+const mockIdPorTelefono = jest.fn()
+jest.mock('@/services/public/customerPhoneLookup', () => ({ findCustomerIdByPhone: (...a: unknown[]) => mockIdPorTelefono(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -77,6 +79,35 @@ describe('descuentoDelCliente en los clientes de la TPV', () => {
     const r = await quickCreateCustomer('v1', { email: 'a@b.com' })
     expect(r.descuentoDelCliente).toEqual(d)
     expect(r.id).toBe('a')
+  })
+
+  // hz:2eb4740a:D14: el alta rápida que encuentra a alguien decía siempre «sin grupo».
+  describe('D14: el alta rápida que encuentra a alguien dice de qué grupo es', () => {
+    const VIP = { id: 'g1', name: 'VIP', color: '#FFD700' }
+    const SOLO_VIGENTE = { customerGroup: { where: { active: true }, select: { id: true, name: true, color: true } } }
+    beforeEach(() => mockDescuentos.mockResolvedValue(new Map()))
+
+    it.each([
+      ['por su teléfono', { phone: '555' }],
+      ['por su correo', { email: 'a@b.com' }],
+    ])('%s', async (_como, datos) => {
+      p.customer.findFirst.mockResolvedValue({ ...fila('a'), customerGroup: VIP })
+      expect((await quickCreateCustomer('v1', datos)).customerGroup).toEqual(VIP)
+      // Un grupo eliminado no se trae.
+      expect(p.customer.findFirst).toHaveBeenCalledWith(expect.objectContaining({ include: SOLO_VIGENTE }))
+    })
+
+    it('por el mismo teléfono escrito de otra forma', async () => {
+      p.customer.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...fila('a'), customerGroup: VIP })
+      mockIdPorTelefono.mockResolvedValue('a')
+      expect((await quickCreateCustomer('v1', { phone: '555' })).customerGroup).toEqual(VIP)
+      expect(p.customer.findFirst).toHaveBeenLastCalledWith({ where: { id: 'a', venueId: 'v1' }, include: SOLO_VIGENTE })
+    })
+
+    it('sin grupo: null', async () => {
+      p.customer.findFirst.mockResolvedValue(fila('a'))
+      expect((await quickCreateCustomer('v1', { phone: '555' })).customerGroup).toBeNull()
+    })
   })
 
   it('si la consulta del descuento truena, la búsqueda sigue y avisa', async () => {

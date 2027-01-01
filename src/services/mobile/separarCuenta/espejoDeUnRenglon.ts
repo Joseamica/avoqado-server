@@ -44,6 +44,23 @@ function sonDelMismoDescuento(a: DelCatalogo, b: DelCatalogo): boolean {
   return deA && deB ? deA === deB : a.name === b.name && a.type === b.type
 }
 
+/**
+ * hz:2eb4740a:D14 · «Quitar» a mano el que la caja puso solo: su producto recuerda cuál fue, para que ése no regrese al decidir otra vez (cambia
+ * el cliente de la mesa). Va antes de borrar la fila.
+ */
+export async function recordarQueSeQuitoEnTx(
+  tx: Prisma.TransactionClient,
+  fila: Fila & DelCatalogo & { isAutomatic: boolean },
+): Promise<void> {
+  const renglon = fila.isAutomatic ? renglonDelEspejo(fila) : null
+  const descuento = deQueDescuento(fila)
+  if (!renglon || !descuento) return
+  await tx.orderItem.updateMany({
+    where: { id: renglon, NOT: { automaticosQuitados: { has: descuento } } },
+    data: { automaticosQuitados: { push: descuento } },
+  })
+}
+
 /** El reparto de un descuento con esos productos fuera, porque ya traen ese MISMO descuento. `null` = no cambia. */
 export function sinLosYaRebajados(fila: DelCatalogo, espejos: Array<Fila & DelCatalogo>): RepartoDescuento | null {
   const reparto = leerReparto(fila.reparto)

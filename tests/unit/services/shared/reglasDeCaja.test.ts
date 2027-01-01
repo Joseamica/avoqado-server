@@ -24,8 +24,17 @@ const SIN_REBAJA = {
 }
 const regla = (cambio: Partial<ReglaConAlcance> = {}): ReglaConAlcance => ({ ...SIN_REBAJA, value: 20, ...cambio })
 const deMonto = (montoCents: number, cambio: Partial<typeof SIN_REBAJA> = {}): ReglaConAlcance => ({ ...SIN_REBAJA, montoCents, ...cambio })
-const elegida = (reglas: ReglaConAlcance[], hora = MARTES_11AM, producto: Parameters<typeof elegirRegla>[1] = CORTE) =>
-  elegirRegla(reglas, producto, hora, ZONA)?.id ?? null
+const deGrupo = (
+  customerGroupId: string,
+  rebaja: { porcentaje: number } | { montoCents: number },
+  cambio: Partial<typeof SIN_REBAJA> = {},
+) => ({ ...SIN_REBAJA, customerGroupId, requiere: ['GRUPO'], ...rebaja, ...cambio }) as ReglaConAlcance
+const elegida = (
+  reglas: ReglaConAlcance[],
+  hora = MARTES_11AM,
+  producto: Parameters<typeof elegirRegla>[1] = CORTE,
+  grupoId: string | null = null,
+) => elegirRegla(reglas, producto, hora, ZONA, grupoId)?.id ?? null
 
 it.each<[string, Partial<ReglaConAlcance>, string | null]>([
   ['su producto', {}, 'd1'],
@@ -72,6 +81,38 @@ it('la prioridad manda sobre lo que baja, y sólo compite la que entra a esa hor
   expect(elegida([...queNoEntran, regla({ id: 'la-que-toca', value: 1 })])).toBe('la-que-toca')
 })
 
+describe('🔴 las de un grupo de clientes (hz:2eb4740a:D14)', () => {
+  const lista = [
+    regla({ id: 'general', value: 20 }),
+    deGrupo('A', { porcentaje: 30 }, { id: 'de-a' }),
+    deGrupo('B', { montoCents: 9000 }, { id: 'de-b' }),
+  ]
+  const paraElGrupo = (grupoId: string | null, reglas = lista) => elegida(reglas, MARTES_11AM, CORTE, grupoId)
+
+  it('sin grupo nunca sale una de grupo, aunque sea la única', () => {
+    expect(paraElGrupo(null)).toBe('general')
+    expect(paraElGrupo(null, lista.slice(1))).toBeNull()
+  })
+
+  it('con grupo compiten las suyas con las de todos; las de otro grupo, nunca', () => {
+    expect(paraElGrupo('A')).toBe('de-a')
+    expect(paraElGrupo('B')).toBe('de-b')
+    expect(paraElGrupo('C')).toBe('general')
+    expect(paraElGrupo('C', lista.slice(1))).toBeNull()
+  })
+
+  it('no tiene ventaja por ser de un grupo: manda la prioridad y luego lo que más baja', () => {
+    expect(paraElGrupo('A', [regla({ id: 'primero', value: 1, priority: 1 }), ...lista])).toBe('primero')
+    expect(paraElGrupo('A', [deMonto(9000, { id: 'fuerte' }), ...lista])).toBe('fuerte')
+    expect(paraElGrupo('A', [deGrupo('A', { porcentaje: 20 }, { id: 'z' }), regla({ id: 'a' })])).toBe('a')
+  })
+
+  it('tiene sus productos y sus horas, como las demás', () => {
+    expect(paraElGrupo('A', [deGrupo('A', { porcentaje: 30 }, { productIds: ['tinte'] })])).toBeNull()
+    expect(paraElGrupo('A', [deGrupo('A', { porcentaje: 30 }, { daysOfWeek: [3] })])).toBeNull()
+  })
+})
+
 it('un servicio de $0 (sus extras sí se cobran): entre 10 % y 20 % gana el 20 %, como antes', () => {
   expect(elegida([regla({ id: 'a', value: 10 }), regla({ id: 'b' })], MARTES_11AM, { ...CORTE, precioCents: 0 })).toBe('b')
 })
@@ -84,6 +125,6 @@ it('🔴 cruza la medianoche: «martes de 22:00 a 02:00» cuenta para el miérco
 
 it('la hora es la del negocio: el martes a las 23:30 en Tijuana todavía es martes', () => {
   const martes = [regla({ daysOfWeek: [2] })]
-  expect(elegirRegla(martes, CORTE, new Date('2027-01-06T07:30:00.000Z'), 'America/Tijuana')?.id).toBe('d1')
-  expect(elegirRegla(martes, CORTE, new Date('2027-01-06T07:30:00.000Z'), ZONA)).toBeNull()
+  expect(elegirRegla(martes, CORTE, new Date('2027-01-06T07:30:00.000Z'), 'America/Tijuana', null)?.id).toBe('d1')
+  expect(elegirRegla(martes, CORTE, new Date('2027-01-06T07:30:00.000Z'), ZONA, null)).toBeNull()
 })

@@ -4,7 +4,7 @@ import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
-import { tipoYValor } from '@/services/shared/descuentoSoloEnLaCaja'
+import { rebajaDe, tipoYValor } from '@/services/shared/descuentoSoloEnLaCaja'
 import { buildItemDiscountRow } from '@/services/shared/discount.service'
 import { computeOrderBalance, PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
@@ -418,6 +418,7 @@ export async function createOrderFromReservation(
         total: line.total,
         ...(line.automatico ? { discountAmount: line.automatico.pesos, appliedDiscountId: line.automatico.regla.id } : {}),
         sequence: i,
+        agregadoEn: reservation.startsAt, // la hora con la que se decidió su descuento (hz:2eb4740a:D14)
         ...(line.notes ? { notes: line.notes } : {}),
       },
       select: { id: true },
@@ -438,7 +439,7 @@ export async function createOrderFromReservation(
       const fila = buildItemDiscountRow({
         orderId: created.id,
         itemId: item.id,
-        discount: { id: regla.id, name: regla.name, ...tipoYValor(regla) },
+        discount: { id: regla.id, name: regla.name, ...tipoYValor(rebajaDe(regla)) },
         discountAmountPesos: pesos,
         appliedById: null,
         automatico: true,

@@ -1,14 +1,16 @@
 /**
- * hz:3d4be3d8:D3: qué descuento del catálogo puede ponerse solo en la caja: un % o un monto (hz:2eb4740a:D14) de productos o de categorías, sin
- * condiciones. Quién puede PRENDER uno de monto lo decide la puerta: `discount.autoApplyInPos.test.ts`.
+ * hz:3d4be3d8:D3: qué descuento del catálogo puede ponerse solo en la caja: un % o un monto de productos o de categorías, para todos o para un
+ * grupo de clientes (hz:2eb4740a:D14). Quién puede PRENDER uno de monto o de un grupo lo decide la puerta: `discount.autoApplyInPos.test.ts`.
  */
 import { Prisma } from '@prisma/client'
 
 import {
   CAMPOS_PARA_ENTRAR_SOLO,
+  grupoDe,
   loQueSeFirma,
   motivoNoEntraSolo,
   MotivoNoEntraSolo,
+  rebajaDe,
   TEXTO_NO_ENTRA_SOLO,
 } from '@/services/shared/descuentoSoloEnLaCaja'
 
@@ -27,6 +29,7 @@ const valida: Fila = {
   maxUsesPerCustomer: null,
   minQuantity: null,
   customerGroupId: null,
+  customerGroup: null,
   requiresApproval: false,
   source: null,
   couponCodes: [],
@@ -62,7 +65,7 @@ describe('motivoNoEntraSolo', () => {
     [{ maxTotalUses: 10 }, 'TOPE_DE_USOS'],
     [{ maxUsesPerCustomer: 1 }, 'TOPE_DE_USOS'],
     [{ minQuantity: 2 }, 'CANTIDAD_MINIMA'],
-    [{ customerGroupId: 'g' }, 'GRUPO'],
+    [{ customerGroupId: 'g', customerGroup: { active: false } }, 'GRUPO'], // eliminado
     [{ requiresApproval: true }, 'APROBACION'],
     [{ couponCodes: [{ id: 'c' }] }, 'CUPON'],
     [{ customerDiscounts: [{ id: 'a' }] }, 'CLIENTES'],
@@ -107,6 +110,27 @@ describe('motivoNoEntraSolo', () => {
     expect(firmado).not.toHaveProperty('value')
   })
 
+  it('🔴 el de un grupo de clientes entra solo, y se firma con su grupo y sin `value`', () => {
+    const deGrupo = { ...valida, customerGroupId: 'g-1', customerGroup: { active: true } }
+    expect(motivoNoEntraSolo(deGrupo)).toBeNull()
+    const vigencia = { validFrom: null, validUntil: null, daysOfWeek: [], timeFrom: null, timeUntil: null }
+    const firma = (cambio: Partial<Fila>) => loQueSeFirma({ ...deGrupo, id: 'd1', name: 'Café', ...vigencia, ...cambio })
+    const base = { id: 'd1', name: 'Café', customerGroupId: 'g-1', requiere: ['GRUPO'], ...vigencia }
+    const [pct, monto] = [firma({ value: D('12.345') }), firma({ type: 'FIXED_AMOUNT', value: D('1.005') })]
+    expect(pct).toStrictEqual({ ...base, porcentaje: 12.35 })
+    expect(monto).toStrictEqual({ ...base, montoCents: 101 })
+    expect([pct, monto].map(grupoDe)).toEqual(['g-1', 'g-1'])
+    expect([pct, monto].map(rebajaDe)).toStrictEqual([{ value: 12.35 }, { montoCents: 101 }])
+  })
+
+  it('el de todos no dice ningún grupo, y su rebaja es la que trae', () => {
+    const vigencia = { validFrom: null, validUntil: null, daysOfWeek: [], timeFrom: null, timeUntil: null }
+    const pct = loQueSeFirma({ ...valida, id: 'd1', name: 'Café', ...vigencia })
+    expect(pct).toStrictEqual({ id: 'd1', name: 'Café', value: 20, ...vigencia })
+    expect(grupoDe(pct)).toBeNull()
+    expect(rebajaDe(pct)).toStrictEqual({ value: 20 })
+  })
+
   // Las filas como las crean de verdad: traen alcance de cuenta, topes y cupón, pero lo que hay que decir es cómo se usan.
   it('un premio de referidos se dice como premio, no por su alcance, sus topes ni su cupón', () => {
     const premio: Fila = {
@@ -143,6 +167,7 @@ describe('motivoNoEntraSolo', () => {
     expect(textos).toHaveLength(14)
     textos.forEach(texto => expect(texto.trim()).not.toBe(''))
     expect(TEXTO_NO_ENTRA_SOLO.MONTO).toBe('El monto debe ser mayor que $0 y menor que $1,000,000.')
+    expect(TEXTO_NO_ENTRA_SOLO.GRUPO).toBe('El grupo de clientes de este descuento ya no existe.')
     expect(TEXTO_NO_ENTRA_SOLO.TIPO).toBe('Una cortesía no se pone sola en la caja: la escoge tu equipo al cobrar.')
   })
 })

@@ -553,11 +553,24 @@ const reglaEnPorcentaje = z.object({
 export const MONTO_MAXIMO_CENTS = 99_999_999
 /** hz:2eb4740a:D14 — la de un monto por pieza (o por kilo). Con un `value` al lado no se lee: diría dos rebajas. */
 const reglaEnMonto = reglaEnPorcentaje.extend({ value: z.never().optional(), montoCents: z.number().int().min(1).max(MONTO_MAXIMO_CENTS) })
-export type ReglaDeCaja = Omit<z.infer<typeof reglaEnPorcentaje>, 'value'> & Rebaja
+/**
+ * hz:2eb4740a:D14 — la de un grupo de clientes, en % o en monto. Nunca lleva `value`: con él, quien no conoce los grupos se la pondría a todos.
+ */
+const DE_GRUPO = { value: z.never().optional(), customerGroupId: z.string().min(1), requiere: z.tuple([z.literal('GRUPO')]) }
+const reglaDeGrupoEnPorcentaje = reglaEnPorcentaje.extend({ ...DE_GRUPO, porcentaje: reglaEnPorcentaje.shape.value })
+const reglaDeGrupoEnMonto = reglaEnMonto.extend({ ...DE_GRUPO, porcentaje: z.never().optional() })
 
-/** Cada forma se firma con su `type`, para que quien sólo conoce el % (una versión anterior del SERVIDOR) no lea un monto como otra cosa. */
-export const formaDeLaRegla = (regla: object) =>
-  'montoCents' in regla ? { type: 'regla-caja-monto', esquema: reglaEnMonto } : { type: 'regla-caja', esquema: reglaEnPorcentaje }
+type CamposDeLaRegla = Omit<z.infer<typeof reglaEnPorcentaje>, 'value'>
+type DeGrupo = { customerGroupId: string; requiere: ['GRUPO'] }
+/** Cuánto rebaja se lee con `rebajaDe`, y de qué grupo es con `grupoDe` (`descuentoSoloEnLaCaja.ts`). */
+export type ReglaDeCaja = CamposDeLaRegla & (Rebaja | (DeGrupo & ({ porcentaje: number } | { montoCents: number })))
+
+/** Cada forma se firma con su `type`, para que quien no la conoce (una versión anterior del SERVIDOR) no la lea como otra cosa. */
+export const formaDeLaRegla = (regla: object) => {
+  if ('customerGroupId' in regla)
+    return { type: 'regla-caja-grupo', esquema: 'montoCents' in regla ? reglaDeGrupoEnMonto : reglaDeGrupoEnPorcentaje }
+  return 'montoCents' in regla ? { type: 'regla-caja-monto', esquema: reglaEnMonto } : { type: 'regla-caja', esquema: reglaEnPorcentaje }
+}
 
 /**
  * hz:3d4be3d8:D3 — la firma de un descuento que la caja pone sola. Baja con el catálogo, la caja la guarda en el renglón y la regresa con la
