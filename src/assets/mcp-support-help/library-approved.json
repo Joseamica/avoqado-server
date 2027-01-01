@@ -2633,7 +2633,7 @@
       ]
     },
     "windows/cobro/cobrar-un-importe-suelto": {
-      "sha256": "666f7691b7d2b68bf55a8e797413eb5858e79da4b03b027854f16d0c8bbbcf11",
+      "sha256": "1befb44d408e9dbaf8bf5abf659ad48ab790c912f7ab5a4d4c60184fdd1272f6",
       "requiredPermissions": [
         "payments:create"
       ]
