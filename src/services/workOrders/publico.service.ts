@@ -55,7 +55,10 @@ function abonosDe({ orders }: Pick<ParaSuSaldo, 'orders'>, zona: string): NonNul
   })
 }
 
-/** El dinero de un encargo aprobado. Uno que trae dinero de antes de usar Avoqado no dice qué pasó con él al cancelarse: no lo sabemos. */
+/**
+ * El dinero de un encargo aprobado. «Recibido» ya trae lo de antes de usar Avoqado, y lo que se le regresó sin que lo deba va aparte: así al
+ * cliente le cierra la suma. Cancelado uno que trae dinero de antes, no dice con cuánto se quedó el negocio: no lo sabemos.
+ */
 function dineroDelCliente(encargo: ParaSuSaldo, zona: string): Partial<EncargoPublico> {
   const { recibido, perdonado, regresado, falta, anticipoQueFalta, vence } = saldoDe(encargo)
   const antes = encargo.receivedBefore ?? new Prisma.Decimal(0)
@@ -66,6 +69,8 @@ function dineroDelCliente(encargo: ParaSuSaldo, zona: string): Partial<EncargoPu
     depositMissing: anticipoQueFalta.toNumber(),
     dueOn: vence,
     payments: abonosDe(encargo, zona),
+    ...(antes.greaterThan(0) && { receivedBefore: antes.toNumber() }),
+    ...(regresado.greaterThan(0) && { returned: regresado.toNumber() }),
     ...(encargo.status === 'CANCELLED' && antes.isZero() && { kept: recibido.toNumber(), returned: regresado.toNumber() }),
   }
 }

@@ -268,14 +268,14 @@ export interface EncargoPublico {
   demo?: boolean // sólo en un negocio de demostración
   // El dinero, sólo con una versión aprobada: antes, el anticipo se lee de `quote`.
   received?: number // también lo que ya había dado antes de que el negocio usara Avoqado
+  receivedBefore?: number // cuánto de `received` es de entonces; sólo si lo hay
+  returned?: number // lo que se le regresó y ya no debe; sólo si lo hay, o cancelado junto con `kept`
   forgiven?: number
   remaining?: number
   depositMissing?: number
   dueOn?: string | null
   payments?: { on: string; label: string; amount: number }[] // uno por abono, ya corregido y sin lo que se le regresó; sin propina
-  // Sólo cancelado, y sólo si todo el dinero pasó por Avoqado.
-  kept?: number
-  returned?: number
+  kept?: number // sólo cancelado, y sólo si todo el dinero pasó por Avoqado
   agreed: {
     number: number
     total: number

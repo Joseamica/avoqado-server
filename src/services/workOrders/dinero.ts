@@ -225,7 +225,7 @@ export function dineroDe(
  * espera en la terminal, sólo quitarlo de ahí.
  */
 export function accionesDe(
-  { status }: Pick<WorkOrder, 'status'>,
+  { status, receivedBefore }: Pick<WorkOrder, 'status' | 'receivedBefore'>,
   dinero: DineroLeido | null,
   { conCambio, conTerminal, quien }: { conCambio: boolean; conTerminal: boolean; quien: LoQuePuede },
 ): AccionDeDinero[] {
@@ -236,6 +236,8 @@ export function accionesDe(
   const entregado = status === 'DELIVERED'
   const huboCobro = !!dinero?.huboCobro
   const sinCobros = (aprobado || status === 'QUOTED') && !huboCobro
+  // Aprobado, lo recibido antes sale de lo que falta: con todo perdonado, sólo se puede bajar el que ya había.
+  const cabeOtroDeAntes = !dinero || debe || !!receivedBefore?.greaterThan(0)
   const puede: [AccionDeDinero, boolean | undefined][] = [
     ['COLLECT', cobrar && debe],
     ['TERMINAL', cobrar && debe && aprobado && conTerminal],
@@ -245,7 +247,7 @@ export function accionesDe(
     ['FORGIVE', fiar && debe],
     ['CANCEL', administra && sinCobros],
     ['CANCEL_WITH_MONEY', administra && devolver && aprobado && huboCobro],
-    ['RECEIVED_BEFORE', devolver && sinCobros],
+    ['RECEIVED_BEFORE', devolver && sinCobros && cabeOtroDeAntes],
   ]
   return puede.flatMap(([accion, si]) => (si ? [accion] : []))
 }

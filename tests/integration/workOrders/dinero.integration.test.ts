@@ -42,12 +42,13 @@ const EL_1_DE_MARZO = '2099-03-01'
 /** Encargos, bloque 1a-3a, tarea 11: lo que dicen del dinero la ficha, la lista, el tablero y la liga del cliente. */
 describe('Encargos: el dinero en las pantallas', () => {
   const { sucursal, persona, cliente, ajustar, mandar, aprobar, limpiar } = escenarioDeEncargos()
-  const antes = process.env.WORK_ORDERS_AVAILABLE
+  const { WORK_ORDERS_AVAILABLE, WORK_ORDER_PAGE_BASE_URL } = process.env
   let v = ''
   let staffId = ''
   let minimas: jest.SpyInstance
   beforeAll(() => {
     process.env.WORK_ORDERS_AVAILABLE = 'true'
+    delete process.env.WORK_ORDER_PAGE_BASE_URL // `ficha.json` trae la dirección de siempre
   })
   beforeEach(async () => {
     minimas = jest.spyOn(listaDeLaTerminal, 'versionConCuentasPorCobrar').mockReturnValue({ PAX: 147 })
@@ -64,8 +65,9 @@ describe('Encargos: el dinero en las pantallas', () => {
     await prisma.cashRegister.deleteMany({ where: { venueId: v } })
   })
   afterAll(async () => {
-    if (antes === undefined) delete process.env.WORK_ORDERS_AVAILABLE
-    else process.env.WORK_ORDERS_AVAILABLE = antes
+    for (const [cual, antes] of Object.entries({ WORK_ORDERS_AVAILABLE, WORK_ORDER_PAGE_BASE_URL }))
+      if (antes === undefined) delete process.env[cual]
+      else process.env[cual] = antes
     await limpiar()
   })
 
@@ -297,7 +299,7 @@ describe('Encargos: el dinero en las pantallas', () => {
       expect(suya).not.toHaveProperty('returned')
     })
 
-    it('entregado o aprobado, la liga no manda `kept` ni `returned`', async () => {
+    it('entregado o aprobado, la liga no manda `kept`; ni `returned`, si no se le regresó nada', async () => {
       const id = await encargo()
       await abona(id, 1000)
       for (const suya of [await liga(id), (await entrega(id), await liga(id))]) {
@@ -443,6 +445,26 @@ describe('Encargos: el dinero en las pantallas', () => {
         },
         ['COLLECT', 'TERMINAL', 'DELIVER_OWING', 'FORGIVE', 'CANCEL_WITH_MONEY'],
         ['COLLECT', 'TERMINAL'],
+      ],
+      [
+        'perdonado entero, sin un peso: lo recibido antes ya no cabe en nada',
+        async () => {
+          const id = await encargo()
+          await perdona(id)
+          return id
+        },
+        ['DELIVER', 'CANCEL'],
+        ['DELIVER', 'CANCEL'],
+      ],
+      [
+        'perdonado lo que faltaba de lo recibido antes, que todavía se puede bajar',
+        async () => {
+          const id = await encargo({ antes: 300 })
+          await perdona(id)
+          return id
+        },
+        ['DELIVER', 'CANCEL', 'RECEIVED_BEFORE'],
+        ['DELIVER', 'CANCEL'],
       ],
       [
         'pagado',
@@ -684,8 +706,49 @@ describe('Encargos: el dinero en las pantallas', () => {
     it('sin nada aprobado no manda el dinero: un anticipo en $0 desaparecería justo cuando hay que pedirlo', async () => {
       const suya = await liga(await cotizado({ antes: 200 }))
       expect(suya).toMatchObject({ agreed: null, quote: { depositAmount: 300 } })
-      for (const campo of ['depositMissing', 'remaining', 'received', 'forgiven', 'payments', 'dueOn', 'kept', 'returned'])
+      for (const campo of [
+        'depositMissing',
+        'remaining',
+        'received',
+        'receivedBefore',
+        'forgiven',
+        'payments',
+        'dueOn',
+        'kept',
+        'returned',
+      ])
         expect(suya).not.toHaveProperty(campo)
+    })
+
+    it('le cierra la suma: acordado = recibido (con lo de antes) + lo que se le regresó y ya no debe + perdonado + falta', async () => {
+      const cierra = async (id: string) => {
+        const { agreed, received, returned, receivedBefore, forgiven, remaining } = await liga(id)
+        expect(received! + (returned ?? 0) + forgiven! + remaining!).toBe(agreed!.total)
+        return { received, returned, receivedBefore }
+      }
+      const id = await encargo({ antes: 200 })
+      expect(await cierra(id)).toEqual({ received: 200, returned: undefined, receivedBefore: 200 })
+      const abono = await abona(id, 500)
+      await regresa(id, abono, 500, 100) // vuelve a deberse: no es lo que se le regresó
+      expect(await cierra(id)).toEqual({ received: 600, returned: undefined, receivedBefore: 200 })
+      const resto = await abona(id, 400)
+      await regresa(id, resto, 400, 300)
+      expect(await cierra(id)).toEqual({ received: 700, returned: 300, receivedBefore: 200 })
+
+      const sinAntes = await encargo()
+      await regresa(sinAntes, await abona(sinAntes, 1000), 1000, 300)
+      expect(await cierra(sinAntes)).toEqual({ received: 700, returned: 300, receivedBefore: undefined })
+      await entrega(sinAntes)
+      expect(await cierra(sinAntes)).toMatchObject({ returned: 300 })
+    })
+
+    it('cancelado con algo de antes: dice lo que se le regresó por aquí, no con cuánto se quedó el negocio', async () => {
+      const id = await encargo({ antes: 200 })
+      await regresa(id, await abona(id, 300), 300, 100)
+      await cancela(id, 200)
+      const suya = await liga(id)
+      expect(suya).toMatchObject({ status: 'CANCELLED', receivedBefore: 200, returned: 100 })
+      expect(suya).not.toHaveProperty('kept')
     })
 
     it('un renglón por abono, ya corregido y con lo que se le regresó: suman lo recibido; en la ficha salen todos', async () => {

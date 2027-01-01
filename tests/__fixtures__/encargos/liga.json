@@ -30,6 +30,7 @@
         "amount": 200
       }
     ],
+    "receivedBefore": 200,
     "promisedOn": "2099-12-31",
     "promisedTime": "17:00",
     "agreed": {
