@@ -4,6 +4,7 @@
  */
 import { escapeHtml } from '@/controllers/public/publicHtml'
 import { TOPE_DE_SUCURSALES, type Cifras, type PanelDeNegocios, type RenglonDeSucursal } from '@/services/negocios/panelDeNegocios.service'
+import { NADA_QUE_REVISAR, type BloqueParaRevisar } from '@/services/negocios/porRevisar/correo'
 
 interface Ligas {
   panel: string
@@ -83,8 +84,14 @@ function enumerar(nombres: string[]): string {
   return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`
 }
 
-/** Lo que comparten los dos correos: asunto, encabezado, botón y pie. */
-function armar(sucursales: { name: string }[], dia: string, ligas: Ligas, cuerpo: { html: string; text: string }): Correo {
+/** Lo que comparten los dos correos: asunto, encabezado, lo que hay que revisar, botón y pie. */
+function armar(
+  sucursales: { name: string }[],
+  dia: string,
+  ligas: Ligas,
+  paraRevisar: BloqueParaRevisar,
+  cuerpo: { html: string; text: string },
+): Correo {
   const fecha = fechaLarga(dia)
   const titulo = `Ventas de ${sucursales.length === 1 ? sucursales[0].name : `tus ${sucursales.length} sucursales`}`
   const subject = `${fecha} - ${titulo}`
@@ -106,7 +113,7 @@ function armar(sucursales: { name: string }[], dia: string, ligas: Ligas, cuerpo
     </div>
 
     <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2; overflow-wrap: anywhere;">${escapeHtml(titulo)}</h1>
-    <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">${fecha}</p>
+    <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">${fecha}</p>${paraRevisar.html}
 ${cuerpo.html}
     <div style="margin: 32px 0;">
       <a href="${escapeHtml(ligas.panel)}" style="display: inline-block; background-color: #000000; color: #ffffff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">Ver mis negocios</a>
@@ -136,7 +143,7 @@ ${cuerpo.html}
 ${titulo}
 ${fecha}
 
-${cuerpo.text}
+${paraRevisar.text && `${paraRevisar.text}\n\n`}${cuerpo.text}
 
 Ver mis negocios: ${ligas.panel}
 
@@ -191,12 +198,12 @@ function seccion({ nombre, venta, cambio }: Renglon, renglones: Renglon[]): { ht
   return { html, text }
 }
 
-/** `null` si ayer nadie vendió ni reembolsó y todo se pudo leer: no hay nada que contar. */
-export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas): Correo | null {
+/** `null` si ayer nadie vendió ni reembolsó, todo se pudo leer y no hay nada que revisar: no hay nada que contar. */
+export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas, paraRevisar = NADA_QUE_REVISAR): Correo | null {
   // Una cerrada, suspendida o que nunca ha vendido sale sólo si ayer se movió: sin ella, la tabla no sumaría el total.
   const venues = panel.venues.filter(v => v.state === 'open' || !v.current || seMovio(v.current))
   const sinLeer = venues.filter(v => !v.current)
-  if (sinLeer.length === 0 && !venues.some(v => seMovio(v.current))) return null
+  if (sinLeer.length === 0 && !venues.some(v => seMovio(v.current)) && !paraRevisar.hayAvisos) return null
 
   const variasMonedas = new Set(venues.map(v => v.currency)).size > 1
   const secciones = panel.totals.flatMap(({ currency, current, compare }) => {
@@ -221,7 +228,7 @@ export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas): 
       : null
   const recorte = panel.truncated ? `Este correo suma tus primeras ${TOPE_DE_SUCURSALES} sucursales.` : null
 
-  return armar(venues, panel.period.from, ligas, {
+  return armar(venues, panel.period.from, ligas, paraRevisar, {
     html: `${
       aviso
         ? `
@@ -237,9 +244,9 @@ export function correoDeVariasSucursales(panel: PanelDeNegocios, ligas: Ligas): 
 }
 
 /** Cuando ni al segundo intento se pudieron leer las ventas. `fecha` es el día reportado, 'AAAA-MM-DD'. */
-export function avisoSinLectura(sucursales: { name: string }[], fecha: string, ligas: Ligas): Correo {
+export function avisoSinLectura(sucursales: { name: string }[], fecha: string, ligas: Ligas, paraRevisar = NADA_QUE_REVISAR): Correo {
   const texto = 'No pudimos leer tus ventas de ayer. Míralas en tu panel.'
-  return armar(sucursales, fecha, ligas, {
+  return armar(sucursales, fecha, ligas, paraRevisar, {
     html: `
     <p style="margin: 0; font-size: 16px; color: #000;">${texto}</p>
 `,

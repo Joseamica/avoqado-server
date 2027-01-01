@@ -1277,8 +1277,12 @@
       "sha256": "a659a6c8400d6844d2bfbe518b20570429b2ea96d4f45272eca9600326ac7cf6",
       "requiredPermissions": []
     },
+    "dashboard/inicio/que-revisar-de-ayer": {
+      "sha256": "ca8b9d9fd957ad88e9925eccf3a99908f2da3328f79a69f630ab320cdc062e55",
+      "requiredPermissions": []
+    },
     "dashboard/inicio/ver-todas-tus-sucursales": {
-      "sha256": "b1d5492070cbe2e78125b2e61f6ae1a4737902fb99cc3b6aa7f9c508c1d615eb",
+      "sha256": "27e15d9dcf8ecb8fc0595bd934036fb7b7dde4bd0fa5767532dd3316bb492c62",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
@@ -1723,7 +1727,7 @@
       ]
     },
     "dashboard/reportes/correo-de-ventas-de-cada-manana": {
-      "sha256": "f5f7d211a4354af875e4a7666a68f0fd50d62c71c4a8c77b3e5010be576caf25",
+      "sha256": "006fb791892af7f6ad1445971b0b53ff8de652dd347f237f09db823967431b89",
       "requiredPermissions": []
     },
     "dashboard/reportes/dia-de-negocio": {

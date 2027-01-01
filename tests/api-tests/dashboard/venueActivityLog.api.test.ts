@@ -42,6 +42,8 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   }),
   getVenueDistinctActions: jest.fn().mockResolvedValue([]),
   getVenueDistinctEntities: jest.fn().mockResolvedValue([]),
+  countVenueActivityLogsForExport: jest.fn().mockResolvedValue(0),
+  fetchVenueActivityLogsForExport: jest.fn().mockResolvedValue({ logs: [], personas: {} }),
 }))
 
 let app: Express
@@ -158,6 +160,21 @@ describe('GET /api/v1/dashboard/venues/:venueId/activity-log', () => {
     expect(res.body.success).toBe(true)
     expect(res.body.data).toBeDefined()
     expect(Array.isArray(res.body.data.logs)).toBe(true)
+  })
+
+  // hz:fefe1a4f:D11: Zod tira lo que su esquema no declara; sin esto el filtro se perdería sin ningún error.
+  it('businessDay llega al servicio, en la lista y en la descarga', async () => {
+    mockFeatureEnabled()
+    const auth = `Bearer ${makeToken('OWNER')}`
+    const servicio = jest.requireMock('@/services/dashboard/activity-log.service')
+
+    await request(app).get(`${BASE}?businessDay=2026-12-04`).set('Authorization', auth)
+    await request(app).get(`${BASE}/export?businessDay=2026-12-04&format=csv`).set('Authorization', auth)
+
+    const pedido = expect.objectContaining({ venueId: VENUE_ID, businessDay: '2026-12-04' })
+    expect(servicio.queryVenueActivityLogs).toHaveBeenLastCalledWith(pedido)
+    expect(servicio.countVenueActivityLogsForExport).toHaveBeenLastCalledWith(pedido)
+    expect(servicio.fetchVenueActivityLogsForExport).toHaveBeenLastCalledWith(pedido)
   })
 
   it('403: FREE venue (no VENUE_AUDIT_LOG feature) + OWNER token → checkFeatureAccess blocks', async () => {

@@ -3467,7 +3467,11 @@ Avoqado Dashboard
       legacyUnavailable?: true
     },
     _weeklyChange: number = 0,
-    { unsubscribeUrl, idempotencyKey }: { unsubscribeUrl?: string; idempotencyKey?: string } = {},
+    {
+      unsubscribeUrl,
+      idempotencyKey,
+      paraRevisar = { html: '', text: '' },
+    }: { unsubscribeUrl?: string; idempotencyKey?: string; paraRevisar?: { html: string; text: string } } = {},
   ): Promise<boolean> {
     const currency = data.venueCurrency || 'MXN'
 
@@ -3568,7 +3572,7 @@ Avoqado Dashboard
       <p style="margin: 16px 0 0 0;">
         <a href="${data.dashboardUrl}" style="color: #1a73e8; text-decoration: none; font-size: 14px;">Abrir Dashboard</a>
       </p>
-    </div>
+    </div>${paraRevisar.html}
     ${
       avisoCobrosQr
         ? `
@@ -3790,7 +3794,7 @@ Avoqado Dashboard
 Resumen de ventas - ${data.venueName}
 ${reportDateCapitalized}
 ${reportDateFormatted}${businessHours} (${venueZoneLabel})
-${avisoCobrosQr ? `\nAVISO: ${avisoCobrosQr.queFallo} ${avisoCobrosQr.queHacer}\n` : ''}
+${paraRevisar.text && `\n${paraRevisar.text}\n`}${avisoCobrosQr ? `\nAVISO: ${avisoCobrosQr.queFallo} ${avisoCobrosQr.queHacer}\n` : ''}
 METRICAS CLAVE
 --------------
 Ventas netas: ${formatCurrency(data.metrics.netSales)}

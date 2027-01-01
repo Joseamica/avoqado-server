@@ -11,6 +11,8 @@ export const activityLogQuerySchema = z.object({
     searchActions: z.string().optional(),
     startDate: z.string().optional(),
     endDate: z.string().optional(),
+    // La fecha la valida el filtro (`inicioDelDiaDeNegocio`): así responde igual la descarga, que no pasa por aquí.
+    businessDay: z.string().optional(),
   }),
 })
 

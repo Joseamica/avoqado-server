@@ -96,6 +96,8 @@ export interface DrawerAnomaly {
 export interface DrawerStatus {
   open: DrawerSessionView | null
   anomalies: DrawerAnomaly[]
+  /** La sucursal tiene cajas además de la principal: sólo entonces la pantalla nombra la caja de cada corte. */
+  variasCajas: boolean
 }
 
 function sumByType(events: Array<{ type: string; amount: unknown }>, type: string): number {
@@ -150,6 +152,9 @@ function toView(session: any, incluirEsperado = false, tardios?: LoQueLlegoDespu
 // hz:de3ca3e4:D1 (plan v11 C): sólo los movimientos del corte; lo que llegó después de firmar va aparte (`llegoDespues`).
 const EVENTS_INCLUDE = { events: eventosDelCorte({ orderBy: { createdAt: 'asc' as const } }), cashRegister: { select: { name: true } } }
 
+/** La misma regla del aviso de caja (`negocios/porRevisar/caja.ts`): hay alguna caja extra sin archivar. */
+const tieneVariasCajas = async (venueId: string) => (await prisma.cashRegister.count({ where: { venueId, archivedAt: null } })) > 0
+
 /** La caja de AHORA: la sesión abierta (si hay) y las anomalías que el dueño debe saber. */
 export async function getDrawerStatus(venueId: string, incluirEsperado = false): Promise<DrawerStatus> {
   const open = await prisma.cashDrawerSession.findMany({
@@ -174,7 +179,7 @@ export async function getDrawerStatus(venueId: string, incluirEsperado = false):
 
   // `open` sigue siendo una (el contrato de siempre): la de la principal si está abierta; si no, la más reciente.
   const principal = porCaja.get('')?.[0] ?? open[0]
-  return { open: principal ? toView(principal, incluirEsperado) : null, anomalies }
+  return { open: principal ? toView(principal, incluirEsperado) : null, anomalies, variasCajas: await tieneVariasCajas(venueId) }
 }
 
 export interface DrawerSessionsQuery {
@@ -194,7 +199,7 @@ export async function getDrawerSessions(
   const skip = (page - 1) * pageSize
   const where = { venueId, ...(sesionId ? { id: sesionId } : {}) }
 
-  const [rows, total] = await Promise.all([
+  const [rows, total, variasCajas] = await Promise.all([
     prisma.cashDrawerSession.findMany({
       where,
       include: EVENTS_INCLUDE,
@@ -203,11 +208,13 @@ export async function getDrawerSessions(
       take: pageSize,
     }),
     prisma.cashDrawerSession.count({ where }),
+    tieneVariasCajas(venueId),
   ])
 
   const tardios = await llegoDespuesDe(prisma, venueId, rows, { sesionId, cursor: llegoDespuesCursor })
   return {
     sessions: rows.map(r => toView(r, incluirEsperado, tardios.get(r.id))),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    variasCajas,
   }
 }

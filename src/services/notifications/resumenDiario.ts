@@ -4,6 +4,9 @@
  */
 import { NotificationChannel, NotificationType, type Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 import { VENUE_HAS_MONEY_SQL } from '@/services/crm/realVenueSql'
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import { MODULE_CODES, moduleService } from '@/services/modules/module.service'
@@ -20,6 +23,10 @@ export interface Destinatario {
   sucursales: SucursalDelPanel[]
   /** Todas las de este correo son suyas (no sólo las administra). */
   esDuenoDeTodas: boolean
+  /** En las suyas, todo; en las que administra, lo que dé su ficha. */
+  puede: (permiso: string, venueId: string) => boolean
+  /** En alguna de este correo no se supo qué puede: ahí `puede` dice que no. */
+  permisosSinLeer: boolean
 }
 
 const RESUMEN = NotificationType.DAILY_SALES_SUMMARY
@@ -55,7 +62,7 @@ export const correoPrendido = (p: PreferenciaDelResumen): boolean => p.enabled &
 /** Las fichas de quien puede recibirlo. */
 const FICHAS = {
   where: { active: true, role: { in: ['OWNER', 'ADMIN'] } },
-  select: { role: true, venueId: true, venue: { select: { organizationId: true } } },
+  select: { role: true, venueId: true, permissionSetId: true, permissionSet: true, venue: { select: { organizationId: true } } },
   orderBy: { venueId: 'asc' },
 } satisfies Prisma.Staff$venuesArgs
 type Ficha = Prisma.StaffVenueGetPayload<{ select: (typeof FICHAS)['select'] }>
@@ -140,7 +147,20 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
       prisma.$queryRaw<{ id: string }[]>`SELECT v."id" FROM "Venue" v WHERE v."id" = ANY(${ids}::text[]) AND ${VENUE_HAS_MONEY_SQL}`,
     ]),
   )
+  // Aparte: sólo decide qué ve en «Para revisar» quien no es dueño. Si falla, su correo sale y dice que no se pudo revisar.
+  const puestos = await conReintento(() =>
+    prisma.venueRolePermission.findMany({
+      where: { venueId: { in: idsDeFicha }, role: FICHAS.where.role },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
+    }),
+  ).catch(error => {
+    logger.error('📧 [RESUMEN] No se pudieron leer los permisos de los puestos: a quien administra se le dice que no se pudo revisar', {
+      error,
+    })
+    return null
+  })
   const yaVendieron = new Set(conDinero.map(v => v.id))
+  const puestoDe = puestos && new Map(puestos.map(p => [`${p.venueId}:${p.role}`, p]))
   const filasDe = new Map<string, FilaDePreferencia[]>()
   for (const fila of filas) filasDe.set(fila.staffId, [...(filasDe.get(fila.staffId) ?? []), fila])
 
@@ -156,7 +176,24 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
       const nacePrendido = suyas.has(s.id) && !marcaBlanca.has(s.organizationId)
       return leToca(s) && correoPrendido(preferenciaDelResumen(filasDe.get(staffId) ?? [], s.id, nacePrendido))
     })
-    return sucursales.length > 0 ? [{ staffId, email, sucursales, esDuenoDeTodas: sucursales.every(s => suyas.has(s.id)) }] : []
+    if (sucursales.length === 0) return []
+    // Con Conjunto de Permisos no hace falta su puesto. Sin los dos no se adivina con la lista de fábrica: el dueño pudo quitarle algo.
+    const conocidas = new Map(venues.filter(f => puestoDe || f.permissionSet).map(f => [f.venueId, f]))
+    const puede: Destinatario['puede'] = (permiso, id) => {
+      const ficha = conocidas.get(id)
+      if (suyas.has(id) || !ficha) return suyas.has(id)
+      return evaluatePermissionList(resolveStaffVenuePermissions(ficha, puestoDe?.get(`${id}:${ficha.role}`)), permiso)
+    }
+    return [
+      {
+        staffId,
+        email,
+        sucursales,
+        esDuenoDeTodas: sucursales.every(s => suyas.has(s.id)),
+        puede,
+        permisosSinLeer: sucursales.some(s => !suyas.has(s.id) && !conocidas.has(s.id)),
+      },
+    ]
   })
 }
 

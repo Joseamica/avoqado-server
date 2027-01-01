@@ -34,7 +34,8 @@ export function horaValida(hora: unknown): number {
 
 /** «AAAA-MM-DD» real → su medianoche como milisegundos «UTC ingenuos». Una fecha irreal (30-feb) no se recorre: se rechaza. */
 function diaValido(dia: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || addCivilDays(dia, 0) !== dia) {
+  // La expresión convierte a texto: un `?dia[]=…` (arreglo) la pasaría y tronaría después con 500.
+  if (typeof dia !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || addCivilDays(dia, 0) !== dia) {
     throw new BadRequestError(`Fecha inválida: ${dia}. Usa AAAA-MM-DD.`)
   }
   const [anio, mes, d] = dia.split('-').map(Number)
