@@ -8,6 +8,7 @@ import { ForbiddenError } from '@/errors/AppError'
 import type { ConsultaDelPanel } from '@/schemas/dashboard/panelDeNegocios.schema'
 import { esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { esSuperadminReal } from '@/services/access/rolVigente'
+import { PERMISOS_DE_LOS_AVISOS } from '@/services/negocios/avisosDelPanel'
 import { armarPanel } from '@/services/negocios/panelDeNegocios.service'
 import { sucursalesDeLaOrganizacion, sucursalesDelDueno, type SucursalDelPanel } from '@/services/negocios/sucursalesDelDueno'
 import { sucursalesDelPanel } from '@/services/negocios/sucursalesDelGerente'
@@ -29,10 +30,14 @@ async function responder(req: Request, res: Response, suyas: SucursalDelPanel[],
   }))
   const panel = await armarPanel(elegidas, periodo, undefined, { puede: deGerente?.puede })
   const managed = deGerente ? suyas.filter(s => !deGerente.propias.has(s.id)).map(s => s.id) : []
-  // El plan de una sucursal ajena no es cosa suya: lo que le falta ahí no se le ofrece.
+  // En alguna elegida hay avisos que no le salen, por su puesto o por el plan: la pantalla no debe decir «todo en orden».
+  let alertsLimited = false
   if (deGerente && panel.review) {
     const { sales, cash } = panel.review.withoutPlan
     const esPropia = (id: string) => deGerente.propias.has(id)
+    alertsLimited =
+      [...sales, ...cash].some(id => !esPropia(id)) || elegidas.some(s => PERMISOS_DE_LOS_AVISOS.some(p => !deGerente.puede(p, s.id)))
+    // El plan de una sucursal ajena no es cosa suya: lo que le falta ahí no se le ofrece.
     panel.review.withoutPlan = { sales: sales.filter(esPropia), cash: cash.filter(esPropia) }
   }
   res.json({
@@ -41,6 +46,7 @@ async function responder(req: Request, res: Response, suyas: SucursalDelPanel[],
       ...panel,
       venueOptions,
       ...(managed.length > 0 && { managed }),
+      ...(alertsLimited && { alertsLimited }),
       ...(deGerente && deGerente.sinPlan > 0 && { withoutPlan: { venues: deGerente.sinPlan } }),
     },
   })

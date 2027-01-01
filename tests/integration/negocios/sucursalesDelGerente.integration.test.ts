@@ -509,7 +509,26 @@ describe('GET /my-businesses/overview', () => {
     expect(data.managed).toEqual([deGerente])
     expect(data.review.withoutPlan).toEqual({ sales: [propia], cash: [propia] })
     expect((await armarPanel((await sucursalesDelPanel(id)).sucursales, { period: 'today' })).review!.withoutPlan.cash).toContain(deGerente)
+    // Lo que se le quitó no se calla del todo; lo que le falta a la suya ya lo dice `review.withoutPlan`.
+    expect(data.alertsLimited).toBe(true)
+    expect((await verMisNegocios(id, `?venueIds=${propia}`)).body.data).not.toHaveProperty('alertsLimited')
   })
+
+  it.each(['cash-drawer:view-expected', 'inventory:read', 'tpv:read'])(
+    'al gerente de fábrica no le dice que le faltan avisos; sin %s, sí: sólo con «hoy» y si eligió esa sucursal',
+    async permiso => {
+      const org = await negocio()
+      const [v1, v2] = [await sucursal(org), await sucursal(org)]
+      const id = await gerenteDe(v1, v2)
+      const limitados = async (consulta = '') => (await verMisNegocios(id, consulta)).body.data.alertsLimited
+      expect(await limitados()).toBeUndefined()
+      await puesto(v1, 'MANAGER', [permiso])
+      expect(await limitados()).toBe(true)
+      expect(await limitados(`?venueIds=${v1}`)).toBe(true)
+      expect(await limitados(`?venueIds=${v2}`)).toBeUndefined()
+      expect(await limitados('?period=yesterday')).toBeUndefined()
+    },
+  )
 
   it('al dueño le contesta lo mismo que antes, sin campos nuevos', async () => {
     const org = await negocio()
@@ -627,6 +646,23 @@ describe('la sesión y la ruta contestan lo mismo', () => {
       ],
     })
     await coinciden(id, undefined)
+  })
+
+  it('dueña de un negocio con marca blanca y gerente en otro: la sesión no la ofrece, y la ruta sí abre', async () => {
+    const [suyo, ajeno] = [await negocio(), await negocio()]
+    const [propia, deGerente] = [await sucursal(suyo), await sucursal(ajeno)]
+    const id = await persona({
+      organizaciones: [[suyo, 'OWNER']],
+      fichas: [
+        [propia, 'OWNER'],
+        [deGerente, 'MANAGER'],
+      ],
+    })
+    await prisma.organizationModule.create({ data: { organizationId: suyo, moduleId: marcaBlanca, enabled: true, enabledBy: 'prueba' } })
+    expect(await sesionDe(id)).not.toHaveProperty('zonePanel')
+    expect(renglones(await verMisNegocios(id))).toEqual([propia, deGerente].sort())
+    await prisma.organizationModule.updateMany({ where: { organizationId: suyo }, data: { enabled: false } })
+    await coinciden(id, 2)
   })
 
   it('dos que ya vendieron y una que no: cuenta las tres; con una sola que ya vendió no la ofrece, y la ruta sí abre', async () => {

@@ -24,6 +24,13 @@ export const AVISOS = {
 } as const
 const TOPE_DE_AVISOS = 100
 
+/**
+ * Lo que pide algún aviso, aquí o en «Para revisar». A quien le falte uno, una lista vacía no le quiere decir «todo en orden». Un aviso que
+ * pida otro permiso no compila hasta que esté aquí.
+ */
+export const PERMISOS_DE_LOS_AVISOS = ['reports:read', 'cash-drawer:view-expected', 'inventory:read', 'tpv:read'] as const
+export type PermisoDeAviso = (typeof PERMISOS_DE_LOS_AVISOS)[number]
+
 export type PanelAlert =
   | { type: 'NO_SALES'; venueId: string; since: string; expected: number }
   /** `venues`: las `count` que callan, de la que lleva más tiempo sin vender a la que menos. */
@@ -138,7 +145,7 @@ export async function avisosDelPanel(
   sucursales: SucursalDelPanel[],
   rangos: Map<string, RangoDeZona>,
   T: Date,
-  puede: (permiso: string, venueId: string) => boolean = () => true,
+  puede: (permiso: PermisoDeAviso, venueId: string) => boolean = () => true,
 ): Promise<PanelAlerts> {
   // De la que también cobra por el QR anterior no se afirma nada: esos cobros viven en otra base.
   const vigiladas = sucursales.filter(s => !NON_OPERATIONAL_VENUE_STATUSES.includes(s.status) && !sumsLegacyQrPayments(s.id))

@@ -5,6 +5,7 @@
 import logger from '@/config/logger'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
+import type { PermisoDeAviso } from '@/services/negocios/avisosDelPanel'
 import { avisosDeCaja, type AvisoDeCaja } from '@/services/negocios/porRevisar/caja'
 import { avisosDeExistencias, type AvisoDeExistencias } from '@/services/negocios/porRevisar/existencias'
 import { avisosDeVentas, type AvisoDeVentas } from '@/services/negocios/porRevisar/ventas'
@@ -102,7 +103,7 @@ export async function leerPorRevisar(sucursales: SucursalDelPanel[], T: Date): P
 export function juntarPorRevisar(
   { avisos, sinLeer, sinPlan }: LoLeido,
   sucursales: SucursalDelPanel[],
-  puede: (permiso: string, venueId: string) => boolean = () => true,
+  puede: (permiso: PermisoDeAviso | 'activity:read', venueId: string) => boolean = () => true,
 ): PorRevisar {
   const suyas = new Set(sucursales.map(s => s.id))
   const ve = (grupo: Grupo) => (venueId: string) => suyas.has(venueId) && puede(PERMISOS[grupo], venueId)

@@ -890,13 +890,14 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       const candidatas = enrichedVenues
         .filter(v => directVenueIds.has(v.id) && !esSuya(v) && !conMarcaBlanca(v) && veReportes.has(v.id))
         .map(v => v.id)
-      const propias = isOwner ? enrichedVenues.filter(esSuya).map(v => v.id) : []
+      const propias = isOwner ? enrichedVenues.filter(esSuya) : []
       // Casi todos trabajan en una sola sucursal: a ésos no les cuesta ninguna consulta.
-      if (candidatas.length > 0 && candidatas.length + propias.length >= 2) {
+      // Con marca blanca en lo suyo no se ofrece: el panel regresa a ese dueño a su sucursal.
+      if (candidatas.length > 0 && candidatas.length + propias.length >= 2 && !propias.some(conMarcaBlanca)) {
         zonePanel = panel
           ? await zonaDeLaSesion(
               candidatas.filter(id => panel.get(id) === true),
-              propias,
+              propias.map(v => v.id),
               staff.id,
             )
           : null
