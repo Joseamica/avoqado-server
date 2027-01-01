@@ -140,6 +140,13 @@ describe('guardia: ninguna lectura de toda la organización queda abierta a cual
     expect(todas).toEqual(expect.arrayContaining([...DEL_DUENO, ...DE_PROMOTORES]))
   })
 
+  it('🔴 y nada entra por donde esta lista no mira: un sub-router o un `router.all` nuevo se revisa a mano', () => {
+    const sinVer = [...(panelDeLaOrg as any).stack, ...(ajustesDeLaOrg as any).stack].filter(capa => !capa.route || capa.route.methods._all)
+    // Revisado: pide supervisor (celularesDeCampo.routes.test.ts).
+    const nuevas = sinVer.filter(capa => capa.route || !capa.regexp.test(`/${ORG}/celulares-de-campo`) || capa.regexp.fast_slash)
+    expect(nuevas.map(capa => capa.route?.path ?? String(capa.regexp))).toEqual([])
+  })
+
   it.each(todas)('🔴 GET %s: un mesero recibe 403 y no se lee nada', async ruta => {
     const res = await pedir(ruta, sesion('mesero'))
     expect(res.status).toBe(403)
