@@ -153,6 +153,22 @@ describe('Encargos: ajustes', () => {
     expect(await ver()).toMatchObject({ configured: false, stages: [] })
   })
 
+  it('la clave de producto y la de unidad del SAT van las dos o ninguna; con una sola → 400 y no se guarda nada', async () => {
+    const juntas = { satProductKey: '54101600', satUnitKey: 'H87' }
+    const falta = {
+      statusCode: 400,
+      message: 'Pon la clave de producto y la clave de unidad del SAT, o deja las dos vacías.',
+    }
+    for (const sola of [{ satUnitKey: null }, { satProductKey: null }])
+      await expect(guardar({ ...juntas, ...sola })).rejects.toMatchObject(falta)
+    expect(await ver()).toMatchObject({ configured: false, stages: [] })
+
+    expect(await guardar(juntas)).toMatchObject({ version: 1, ...juntas })
+    await expect(guardar({ satUnitKey: 'H87', expectedVersion: 1 })).rejects.toMatchObject(falta)
+    expect(await ver()).toMatchObject({ version: 1, ...juntas })
+    expect(await guardar({ expectedVersion: 1 })).toMatchObject({ version: 2, satProductKey: null, satUnitKey: null })
+  })
+
   it('sin ninguna etapa, prendido o con encargos vivos → 400 «Deja al menos una etapa.»', async () => {
     const sinEtapas = { statusCode: 400, message: 'Deja al menos una etapa.' }
     await expect(guardar({ enabled: true, stages: [] })).rejects.toMatchObject(sinEtapas)

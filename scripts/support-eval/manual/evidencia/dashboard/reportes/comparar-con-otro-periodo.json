@@ -1,73 +1,73 @@
 {
   "pagina": "dashboard/reportes/comparar-con-otro-periodo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f",
-  "version": "develop (rama feat/resumen-ventas-comparar, sin publicar)",
+  "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397",
+  "version": "develop + rama feat/encargos-1a2 (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 914,
+      "linea": 959,
       "cita": "title: t('sidebar:reportsMenu.salesSummary'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 116,
+      "linea": 117,
       "cita": "\"salesSummary\": \"Resumen de Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1975,
+      "linea": 1963,
       "cita": "<span className=\"text-muted-foreground\">{t('salesSummary.compare.label')}</span>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1001,
+      "linea": 1051,
       "cita": "\"label\": \"Comparar con\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1987,
+      "linea": 1975,
       "cita": "{t(`salesSummary.compare.options.${opcion}`)}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1004,
+      "linea": 1054,
       "cita": "\"previous_period\": \"Periodo anterior\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1005,
+      "linea": 1055,
       "cita": "\"previous_year\": \"Mismo periodo del año pasado\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2229,
+      "linea": 2222,
       "cita": "{t('salesSummary.compare.thisPeriod')}: <span className=\"text-foreground\">{ventanaActual}</span>"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2234,
+      "linea": 2227,
       "cita": "{comparado.untilSameTime && <p>{t('salesSummary.compare.untilSameTimeNote')}</p>}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 1179,
+      "linea": 1155,
       "cita": "<AntesDelPeriodo"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1014,
+      "linea": 1064,
       "cita": "\"before\": \"antes\","
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1016,
+      "linea": 1066,
       "cita": "\"new\": \"nuevo\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2219,
+      "linea": 2212,
       "cita": "{t('salesSummary.compare.headline', { amount: pesos(comparado.summary.totalCollected) })}"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Reports/components/PeriodBreakdownTable.tsx",
-      "linea": 244,
+      "linea": 263,
       "cita": "{t('salesSummary.compare.versus', { window: comparado.ventana })}"
     }
   ],
@@ -105,14 +105,14 @@
     {
       "permiso": "reports:read",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 917
+      "linea": 962
     }
   ],
   "plan": [
     {
       "featureCode": "ADVANCED_REPORTS",
       "archivo": "src/pages/Reports/SalesSummary.tsx",
-      "linea": 2020
+      "linea": 1998
     }
   ],
   "sinInternet": [],
@@ -120,7 +120,12 @@
     {
       "ruta": "QR anterior: el otro periodo no trae esos cobros y no se calcula el cambio",
       "archivo": "src/locales/es/reports.json",
-      "linea": 1009
+      "linea": 1059
+    },
+    {
+      "ruta": "Problema: «Ya lo habías recibido» dice cuánto fue antes, sin cambio",
+      "archivo": "src/pages/Reports/SalesSummary.tsx",
+      "linea": 2453
     }
   ],
   "aparato": {

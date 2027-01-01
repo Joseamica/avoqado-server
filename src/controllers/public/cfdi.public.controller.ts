@@ -14,6 +14,7 @@ import { ConflictError } from '../../errors/AppError'
 import { Request, Response } from 'express'
 import {
   fueraDelMesEnCurso,
+  motivosQueCierranElQr,
   motivosQueCierranElQrSinComercio,
   MOTIVO_QR_CSD_NO_ACTIVO,
   MOTIVO_QR_FUERA_DEL_MES,
@@ -33,6 +34,7 @@ import { env } from '../../config/env'
 import { timbreEnDuda } from '../../services/fiscal/timbreEnDuda'
 import { motivoAutofacturaEnGlobal } from '../../services/fiscal/cfdiExtraccion.service'
 import { formaDeLaApp } from '../../services/fiscal/formaDePagoComprobada.service'
+import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura } from '../../services/shared/cuentaDeEncargo'
 
 /** Public base URL of THIS API — used to build the zip download link we send over
  *  WhatsApp. Prod: api.avoqado.io; dev: set BASE_URL to the tunnel (ngrok) URL. */
@@ -130,6 +132,8 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
                 venueId: true,
                 paymentStatus: true,
                 createdAt: true,
+                workOrderId: true,
+                invoicedOutsideAt: true,
               },
             },
           },
@@ -145,6 +149,12 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
 
     // 2. Order must be fully paid
     if (order.paymentStatus !== 'PAID') {
+      // A quien paga un encargo se le dice qué le falta: es de su cuenta, no un motivo interno del negocio.
+      const deEncargo = order.workOrderId ? porQueNoSeFactura(order) : null
+      if (deEncargo) {
+        res.status(400).json({ code: deEncargo, error: NO_SE_FACTURA[deEncargo] })
+        return
+      }
       res.status(409).json({ error: 'La cuenta aún no está pagada.' })
       return
     }
@@ -300,6 +310,11 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
       return
     }
     const message = err instanceof Error ? err.message : String(err)
+    if (err instanceof NoSeFacturaError) {
+      logger.info('[cfdi.public] autofactura no disponible por un motivo interno', { accessKey, motivo: message })
+      res.status(400).json({ error: NO_SE_PUEDE_EN_LINEA.message })
+      return
+    }
 
     // Merchant disabled autofactura/facturacion — surface as 403, not 500
     if (/no habilitada/i.test(message)) {
@@ -327,6 +342,27 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
 
 // ─── GET /receipt/:accessKey/cfdi ────────────────────────────────────────────
 
+/**
+ * ¿El cliente se podrá facturar solo, con alguna de las formas de cobrar del negocio? El recibo de un abono promete la factura para cuando
+ * se pague completo, y con qué se pagará el resto todavía no se sabe. Igual que al facturar: lo que se cobra sin comercio usa el RFC del
+ * negocio sólo si hay uno, y sin un sello vigente no se timbra.
+ */
+const ofreceAutofactura = async (venueId: string) => {
+  const rfcs = await prisma.fiscalEmisor.findMany({
+    where: { venueId },
+    select: {
+      autofacturaSinComercio: true,
+      csdStatus: true,
+      csdExpiresAt: true,
+      merchantConfigs: { where: { facturacionEnabled: true, autofacturaEnabled: true }, select: { id: true }, take: 1 },
+    },
+    take: 50,
+  })
+  return rfcs.some(
+    r => (r.merchantConfigs.length > 0 || (r.autofacturaSinComercio && rfcs.length === 1)) && !motivosQueCierranElQr(r, null).length,
+  )
+}
+
 export async function getAutofacturaStatusController(req: Request<{ accessKey: string }>, res: Response): Promise<void> {
   const { accessKey } = req.params
 
@@ -344,6 +380,8 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
                 venueId: true,
                 paymentStatus: true,
                 createdAt: true,
+                workOrderId: true,
+                invoicedOutsideAt: true,
               },
             },
           },
@@ -407,13 +445,17 @@ export async function getAutofacturaStatusController(req: Request<{ accessKey: s
     // «factúrala con tu contador»). Van al log; el comercio los ve en su dashboard (422 al facturar, `lastError` del intento).
     // C2-pulido · G1: `TIMBRE_EN_DUDA` es NUEVO y opcional (el mismo código que ya trae el 409 del POST). Un recibo que no lo conoce no
     // pinta nada (lo trata como «no disponible»), que ya no es el formulario.
+    // Encargos: `ENCARGO_SIN_PAGAR`, nuevo y opcional igual (el mismo código del 400 del POST).
+    const encargoSinPagar = porQueNoSeFactura(order) === 'ENCARGO_SIN_PAGAR' && (await ofreceAutofactura(order.venueId))
     const autofacturaUnavailable = autofacturaAvailable
       ? undefined
       : enDuda
         ? { kind: 'TIMBRE_EN_DUDA' as const }
-        : habilitada
-          ? { kind: 'FISCAL_BLOCK' as const }
-          : { kind: 'DISABLED' as const }
+        : encargoSinPagar
+          ? { kind: 'ENCARGO_SIN_PAGAR' as const }
+          : habilitada
+            ? { kind: 'FISCAL_BLOCK' as const }
+            : { kind: 'DISABLED' as const }
     if (autofacturaUnavailable?.kind === 'FISCAL_BLOCK') {
       logger.info('[cfdi.public] autofactura no disponible por bloqueo fiscal', { orderId: order.id, venueId: order.venueId, motivos })
     }

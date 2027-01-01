@@ -9,8 +9,11 @@
 import { Prisma } from '@prisma/client'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlFilaEsperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
+import { sqlYaEsVenta } from '@/services/shared/cuentaDeEncargo'
+import { sqlHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { pagadoQueCubreSql } from '@/services/shared/pagadaPeroAbierta'
+import { diaDeNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 
 export type AliasDeOrden = '"Order"' | 'o'
 
@@ -88,6 +91,7 @@ export function sqlCuentaCobrada(o: AliasDeOrden): string {
  *    devuelto). Con dinero —también sólo propina— sí: vuelve a ser cobrable en «Cuentas abiertas» (Codex B3 r2 #3, r3 F4);
  *  - la orden testigo de un cobro con cripto que no se completó (`b4bit`: sin renglones) y no está cobrada. Sin renglones por otra
  *    razón sí es cuenta: la mesa que sólo debe un descorche (Codex B3 r2 #2) y la cabecera de SoftRestaurant (r1 #4).
+ * La de un encargo, en cualquier estado, no es cuenta hasta quedar pagada (`cuentaDeEncargo.ts`): lo que debe no es «Sin cobrar».
  * El `CASE` corta antes de las subconsultas en toda cuenta que no es `PENDING` (casi todas).
  */
 export function sqlEsCuenta(o: AliasDeOrden): string {
@@ -98,7 +102,7 @@ export function sqlEsCuenta(o: AliasDeOrden): string {
   const conDinero = `(SELECT COALESCE(SUM(CASE WHEN pn.type = 'REFUND' THEN -(ABS(COALESCE(pn."reopenedAmount", 0)) + ABS(COALESCE(pn."reopenedTipAmount", 0))) ELSE pn.amount + pn."tipAmount" END), 0) FROM "Payment" pn WHERE pn."orderId" = ${o}.id AND pn.status = 'COMPLETED') > 0`
   const testigoDeCripto = `NOT EXISTS (SELECT 1 FROM "OrderItem" oi WHERE oi."orderId" = ${o}.id) AND EXISTS (SELECT 1 FROM "Payment" px WHERE px."orderId" = ${o}.id AND px.method = 'CRYPTOCURRENCY' AND px.status <> 'COMPLETED')`
   // Lo cobrado en el negocio siempre es cuenta (y venta): una sola vez, después de las razones por las que una PENDING no lo es.
-  return `(CASE WHEN ${o}.status IN ('CANCELLED', 'DELETED') THEN FALSE WHEN ${o}.status <> 'PENDING' THEN TRUE WHEN ${o}."originSystem" = 'DELIVERY_PLATFORM' AND ${o}."providerAcceptedAt" IS NULL THEN FALSE ELSE (CASE WHEN ${o}.source = 'KIOSK' THEN FALSE ELSE (CASE ${pedidoEnLinea} WHEN 0 THEN FALSE WHEN 1 THEN ${conDinero} ELSE NOT (${testigoDeCripto}) END) END) OR ${cobrada} END)`
+  return `(CASE WHEN ${o}.status IN ('CANCELLED', 'DELETED') THEN FALSE WHEN NOT ${sqlYaEsVenta(o)} THEN FALSE WHEN ${o}.status <> 'PENDING' THEN TRUE WHEN ${o}."originSystem" = 'DELIVERY_PLATFORM' AND ${o}."providerAcceptedAt" IS NULL THEN FALSE ELSE (CASE WHEN ${o}.source = 'KIOSK' THEN FALSE ELSE (CASE ${pedidoEnLinea} WHEN 0 THEN FALSE WHEN 1 THEN ${conDinero} ELSE NOT (${testigoDeCripto}) END) END) OR ${cobrada} END)`
 }
 
 /**
@@ -125,14 +129,29 @@ export function sqlCuentaQueEsVenta(o: AliasDeOrden): string {
 }
 
 /**
+ * ¿El cobro `p` es dinero adelantado de la cuenta `o`? Es de un encargo que todavía no es venta, o que lo fue en un día de negocio posterior.
+ * Con `REFUNDED` nunca lo fue: se canceló en $0. Lo cobrado y lo devuelto se miden igual, cada uno en su día.
+ *
+ * Es la única definición: el Resumen de ventas lo enseña ese día como «Abonos de encargos» y lo resta el día de la venta, así que la suma de
+ * los dos es lo que entró en cualquier rango de días de negocio completos (con las salvedades de `workOrderPayments`, en `SalesSummaryMetrics`).
+ * Compara días y no horas porque la fecha de la venta la pone la base al liquidar, instantes después de su último cobro. `zona` es la de la
+ * sucursal.
+ */
+export function sqlAdelantado(p: string, o: string, zona: string): string {
+  const dia = (hora: string) => diaDeNegocioSqlRaw(zona, hora)
+  return `(${o}."workOrderId" IS NOT NULL AND (${o}."paymentStatus" <> 'PAID' OR ${dia(sqlHoraReal(p))} < ${dia(`${o}."createdAt"`)}))`
+}
+
+/**
  * D1 · la comisión de terceros (Rappi, Uber, DiDi, tipos de pago propios) de UN cobro, congelada al cobrar y con signo. En la vista de
  * ventas sólo si su cuenta es venta (Codex r1 #5: el cobro tardío de una cuenta de Rappi ya cancelada no resta lo que la cabecera no
- * suma); en la vista de movimientos, la de todo cobro del filtro. `p` es el alias del cobro (vacío = sin calificar).
+ * suma); en la vista de movimientos, la de todo cobro del filtro. `p` es el alias del cobro (vacío = sin calificar). La de un abono de
+ * encargo se resta con su venta (`sqlLateralDelAbono`): aquí movería el mes en que se dejó, ya cerrado.
  */
-export function sqlComisionDeTerceros(p: string, vistaDeMovimientos: boolean): string {
-  const a = p ? `${p}.` : `"Payment".`
-  if (vistaDeMovimientos) return `COALESCE(${a}"tenderCommissionAmount", 0)`
-  return `(CASE WHEN ${a}"tenderCommissionAmount" IS NULL THEN 0 WHEN EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}"orderId" AND ${sqlCuentaQueEsVenta('o')}) THEN ${a}"tenderCommissionAmount" ELSE 0 END)`
+export function sqlComisionDeTerceros(p: string, vistaDeMovimientos: boolean, zona: string): string {
+  const a = p || '"Payment"'
+  if (vistaDeMovimientos) return `COALESCE(${a}."tenderCommissionAmount", 0)`
+  return `(CASE WHEN ${a}."tenderCommissionAmount" IS NULL THEN 0 WHEN EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}."orderId" AND ${sqlCuentaQueEsVenta('o')} AND NOT ${sqlAdelantado(a, 'o', zona)}) THEN ${a}."tenderCommissionAmount" ELSE 0 END)`
 }
 
 /**
@@ -142,10 +161,35 @@ export function sqlComisionDeTerceros(p: string, vistaDeMovimientos: boolean): s
  * nadie aceptó y el abono de un folio por pagar (Codex B3 r1 #1). Una cuenta cancelada, borrada o `REFUNDED` sigue como antes.
  * Una `PAID` siempre está cobrada: sólo queda fuera si sigue `PENDING` y no es cuenta (así la `PAID` cerrada, casi todas, no evalúa
  * nada más; medido a 100×). `p` es el alias del cobro (vacío = `"Payment"` sin alias).
+ *
+ * De un encargo no cuenta, nunca, lo adelantado: se queda en sus abonos aunque su cuenta ya sea venta, o el mes en que se dejó cambiaría al
+ * liquidar. 🔴 Son dos condiciones aparte, y no un `CASE` ni un `OR` de las dos, por el plan de la consulta (medido a 100,000 ventas): el `CASE`
+ * leía completa la tabla de cuentas y el `OR` cotizaba dos veces la segunda, que en los periodos cruzaba el umbral de JIT.
  */
-export function sqlCobroDeCuentaSinCobrar(p: string): string {
-  const a = p ? `${p}.` : `"Payment".`
-  return `EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}"orderId" AND o.status NOT IN ('CANCELLED', 'DELETED') AND o."paymentStatus" IN ('PENDING', 'PARTIAL', 'PAID') AND NOT (CASE WHEN o."paymentStatus" = 'PAID' AND o.status <> 'PENDING' THEN TRUE ELSE ${sqlEsCuenta('o')} AND ${sqlCuentaCobrada('o')} END))`
+export function sqlCobroDeCuentaSinCobrar(p: string, zona: string): string {
+  const a = p || '"Payment"'
+  const deEncargo = `o."workOrderId" IS NULL OR ${sqlAdelantado(a, 'o', zona)}`
+  const deLasDemas = `o."workOrderId" IS NOT NULL OR (o.status NOT IN ('CANCELLED', 'DELETED') AND o."paymentStatus" IN ('PENDING', 'PARTIAL', 'PAID') AND NOT (CASE WHEN o."paymentStatus" = 'PAID' AND o.status <> 'PENDING' THEN TRUE ELSE ${sqlEsCuenta('o')} AND ${sqlCuentaCobrada('o')} END))`
+  return `EXISTS (SELECT 1 FROM "Order" o WHERE o.id = ${a}."orderId" AND (${deEncargo}) AND (${deLasDemas}))`
+}
+
+/**
+ * Lo adelantado de la cuenta `"Order"` si es de un encargo: su importe (sin propina, que las ventas tampoco traen) y las comisiones que
+ * costó. Va en el mismo enunciado que sus ventas y se resta con la misma bandera `cuenta.es_venta`: el día de la venta y en su barra. Aparte
+ * de `SQL_LATERAL_DEL_ANTICIPO`, que comparten dos detectores de dinero. Límite conocido: la comisión de los abonos de un encargo que se cancela
+ * en $0 no sale en el Resumen, porque nunca hay venta de la cual restarla.
+ */
+export function sqlLateralDelAbono(zona: string): string {
+  return `LEFT JOIN LATERAL (
+        SELECT SUM(p.amount) FILTER (WHERE p.status = 'COMPLETED') AS aplicado,
+               SUM(${SQL_COMISION_DEL_COBRO}) AS comision,
+               SUM(p."tenderCommissionAmount") FILTER (WHERE p.status = 'COMPLETED') AS terceros
+        FROM "Payment" p
+        LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
+        WHERE "Order"."workOrderId" IS NOT NULL AND p."orderId" = "Order".id
+          AND (tc.id IS NOT NULL OR p.status = 'COMPLETED')
+          AND ${sqlAdelantado('p', '"Order"', zona)}
+      ) abono ON TRUE`
 }
 
 /**

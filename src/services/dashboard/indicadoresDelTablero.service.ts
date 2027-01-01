@@ -8,7 +8,7 @@
  *   «Sin cobrar»); el reparto que el negocio no ha aceptado tampoco. Precedente del 18-oct: «órdenes» = cuentas COBRADAS. Los
  *   cobros del QR anterior no traen cuenta: suman transacciones y no órdenes. Al revés, una cuenta pagada sólo con «Pagado en
  *   línea» (el anticipo de una reserva, hz:fa9494ad:D14) es venta y cuenta como orden, pero no suma transacción: ese cobro no
- *   es dinero nuevo y «Transacciones» no lo cuenta.
+ *   es dinero nuevo y «Transacciones» no lo cuenta. Un encargo es orden el día en que queda pagado completo, no el de sus abonos.
  * - Artículos: los renglones que siguen en la cuenta (un renglón retirado se conserva para auditoría y no cuenta).
  * - Comensales: sólo cuentas de MESA de verdad (sin las fichas de barra, «Sin mesa»). La venta de mostrador («Cobrar») guarda 1
  *   sin preguntar (Codex r1 #6, r2 #5).
@@ -48,14 +48,19 @@ export async function getIndicadoresDelTablero(
   const [[cuentas], reservas] = await Promise.all([
     prisma.$queryRaw<Array<{ ordenes: unknown; piezas: unknown; clientes: unknown; conComensales: unknown; comensales: unknown }>>`
       WITH pagadas AS (
-        SELECT DISTINCT p."orderId" AS id
+        SELECT p."orderId" AS id
         FROM "Payment" p
+        JOIN "Order" o ON o."id" = p."orderId" AND o."workOrderId" IS NULL
         WHERE p."venueId" = ${venueId}
-          AND p."orderId" IS NOT NULL
           AND p."status" = 'COMPLETED'
           AND p."type" <> 'REFUND'
           AND ${sqlRangoHoraRealSql('p', fromDate, toDate)}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
+        UNION
+        -- Un encargo es orden el día en que quedó pagado completo, haya cobro ese día o no.
+        SELECT o."id"
+        FROM "Order" o
+        WHERE o."venueId" = ${venueId} AND o."workOrderId" IS NOT NULL AND ${sqlRangoHoraRealSql('o', fromDate, toDate)}
       ),
       cuentas AS (
         -- Las cuentas que son VENTA con la regla entera del Resumen (\`sqlCuentaQueEsVenta\`, la misma del correo nocturno y de los

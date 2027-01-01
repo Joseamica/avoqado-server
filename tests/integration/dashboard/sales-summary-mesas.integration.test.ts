@@ -171,7 +171,7 @@ async function sumaPorDia(venueId: string, k: Metrica): Promise<number> {
 
 /** El correo nocturno («Origen del pedido» y «Desglose por categoría») tiene que sumar las ventas netas de la cabecera. */
 async function correoCuadra(venueId: string, netSales: number | null | undefined) {
-  const origen = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO))
+  const origen = await getOrderSourcesBreakdown(venueId, new Date(FROM), new Date(TO), TZ)
   expect(origen.reduce((s, o) => s + Math.round(o.netSales * 100), 0)).toBe(cents(netSales))
 }
 

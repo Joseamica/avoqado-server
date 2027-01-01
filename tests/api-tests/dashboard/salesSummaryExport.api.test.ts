@@ -336,6 +336,20 @@ describe('GET /api/v1/dashboard/reports/venues/:venueId/sales-summary/export', (
   // ── D13 (carril E): el archivo trae lo que se marcó y lo que se ve ──
   const filtrosDelReporte = () => mockGetSalesSummary.mock.calls[0][1] as { reportType: string; includeMerchantBreakdown?: boolean }
 
+  it('el archivo trae lo cobrado por adelantado, como la pantalla', async () => {
+    mockVenueHasFeatureAccess.mockResolvedValue(true)
+    const report = makeFakeReport()
+    mockGetSalesSummary.mockResolvedValue({ ...report, summary: { ...report.summary, workOrderPayments: 300, workOrderPaymentsCount: 1 } })
+
+    const res = await request(app)
+      .get(exportUrl(`mode=summary&format=csv&sections=totals&${todayRange()}`))
+      .set(authHeader('OWNER'))
+
+    expect(res.status).toBe(200)
+    expect(mockGetSalesSummary.mock.calls[0][1]).toMatchObject({ includePrepaid: true })
+    expect(res.text).toContain('Abonos de encargos (no es venta),1,300')
+  })
+
   it('🔴 D13.2 · «Por periodo» pide el desglose del tipo de informe que se ve (reportType)', async () => {
     mockVenueHasFeatureAccess.mockResolvedValue(true)
     mockGetSalesSummary.mockResolvedValue({

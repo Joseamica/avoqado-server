@@ -433,8 +433,8 @@ const depsDelScript = (): DepsAplicar => ({
           },
           guardarTotales: async (ordenId, c, conEfectos) => {
             const pago = c
-              ? { id: c.id, amount: D((c.amount ?? 0).toString()), tipAmount: D((c.tipAmount ?? 0).toString()) }
-              : { amount: D(0), tipAmount: D(0) }
+              ? { id: c.id, amount: D((c.amount ?? 0).toString()), tipAmount: D((c.tipAmount ?? 0).toString()), shiftId: null }
+              : { amount: D(0), tipAmount: D(0), shiftId: null }
             await settleStandalonePaymentInTx(tx, venueId, ordenId, pago, undefined, false, conEfectos)
           },
           fijarCompletadoEn: async (id, cuando) => {

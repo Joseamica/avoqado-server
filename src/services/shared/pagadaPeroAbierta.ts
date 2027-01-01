@@ -115,7 +115,8 @@ export function liquidadoPorLaPlataformaSql(o: string): string {
  *    NULL). Es el lado conservador: un tipo desconocido no basta para declarar cobrada una
  *    orden, pero tampoco se ignora al sumar lo que ya entró;
  *  - la pagada con tarjeta que espera a que ella llegue (hz:be9ff982:D1) la cierra su propio cobro, sin vale ni comanda: aquí no se
- *    toca hasta «Ya llegó».
+ *    toca hasta «Ya llegó»;
+ *  - la de un encargo que quedó en $0 (`REFUNDED`: cancelado con todo de regreso) no: sus abonos cubren $0, y cerrarla la haría venta.
  *
  * `o`, el alias de `Order`, sale de una lista cerrada, nunca de entrada de usuario: se interpola
  * sin parametrizar y acaba dentro de un `$queryRawUnsafe`.
@@ -130,7 +131,8 @@ export function criterioPagadaPeroAbiertaSql(o: '"Order"' | 'o' = 'o'): string {
     ) OR (${pedidoDePlataformaPagadoYAceptadoSql(o)}
       AND ${o}.total = 0 AND ${o}."remainingBalance" = 0 AND (${baseQueDebeCubrirseSql(o)}) = 0))
     AND ${pagadoQueCubreSql(o)} >= ${baseQueDebeCubrirseSql(o)} - 0.01
-    AND ${sqlNoEsperaLlegada(`${o}.id`).sql}`
+    AND ${sqlNoEsperaLlegada(`${o}.id`).sql}
+    AND (${o}."workOrderId" IS NULL OR ${o}."paymentStatus" <> 'REFUNDED')`
 }
 
 /**
@@ -305,7 +307,8 @@ type Db = Pick<PrismaClient, '$queryRaw'> | Pick<Prisma.TransactionClient, '$que
  * 🔴 `since` acota por `Order.createdAt` y es lo que hace barato el tic del barrido: el
  * criterio no tiene índice que sirva (`status NOT IN (...)`, `updatedAt <`), así que sin tope
  * cada pasada recorrería la historia entera de órdenes no terminales. El barrido periódico
- * pasa una ventana corta; el rezago viejo lo alcanza el script a mano, que pide la suya.
+ * pasa una ventana corta; el rezago viejo lo alcanza el script a mano, que pide la suya. La de un encargo entra aunque sea más vieja: nace
+ * con su primer abono y se liquida semanas después.
  *
  * 🔴 Una cuenta con el IVA SEPARADO (`taxAmount > 0`) nunca se propone para reparar, aunque cumpla
  * el criterio. El reparador (`reconcileOrderFromPayments`) reescribe el total con la convención
@@ -340,7 +343,7 @@ export async function findPaidButOpenOrders(
       AND COALESCE(o."taxAmount", 0) <= 0
       AND NOT (${Prisma.raw(esDeUnaPlataformaSql('o'))})
       AND o."updatedAt" < ${utcTs(antesDe)}
-      ${opts.since ? Prisma.sql`AND o."createdAt" >= ${utcTs(opts.since)}` : Prisma.empty}
+      ${opts.since ? Prisma.sql`AND (o."createdAt" >= ${utcTs(opts.since)} OR o."workOrderId" IS NOT NULL)` : Prisma.empty}
     ORDER BY o."createdAt" ASC
     LIMIT ${opts.limit}
   `

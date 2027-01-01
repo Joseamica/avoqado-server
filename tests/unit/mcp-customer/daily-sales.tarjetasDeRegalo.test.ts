@@ -25,6 +25,7 @@ jest.mock('@/services/legacy/mergedPayments.service', () => ({ fetchPaymentsForA
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    $queryRawUnsafe: async () => [], // sin encargos
     payment: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
     $queryRaw: jest.fn().mockResolvedValue([]),
     venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])), findMany: jest.fn() },

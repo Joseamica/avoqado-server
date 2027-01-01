@@ -10,7 +10,12 @@ import { getDiscountStats } from '@/services/dashboard/discount.dashboard.servic
 
 const D = (v: number) => new Prisma.Decimal(v)
 const VENUE = 'venue-123'
-const VIVA = { venueId: VENUE, status: { notIn: ['CANCELLED', 'DELETED'] } }
+// Ni la de un encargo que todavía no es venta.
+const VIVA = {
+  venueId: VENUE,
+  status: { notIn: ['CANCELLED', 'DELETED'] },
+  AND: [{ OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }] }],
+}
 const sqlDe = (llamada: any[]) => Prisma.sql(llamada[0], ...llamada.slice(1))
 
 beforeEach(() => {

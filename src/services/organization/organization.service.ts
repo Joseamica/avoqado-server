@@ -14,6 +14,7 @@
 
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
+import { ajusteDeEncargos, encargosDeSucursales, sumarEncargos } from '../dashboard/salesSummaryCobradoPorAdelantado'
 import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
 import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
@@ -26,6 +27,7 @@ import {
   type AccionesSobreMiembro,
 } from '../access/accionesSobreMiembro'
 import { FILA_DE_SUPERADMIN, rangoParaMostrar, rangoSegunSusCargos } from '../access/rangoEnLaSucursal'
+import { sqlYaEsVenta, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
@@ -36,7 +38,7 @@ import {
 
 // hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
 // Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
-const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } }
+const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] }, AND: [YA_ES_VENTA] }
 // Una devolución no es una transacción (misma regla que el resumen de ventas). Un cobro viejo sin tipo sí cuenta.
 const SOLO_COBROS = { OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
 // hz:fa9494ad:D14: «Pagado en línea» (lo que la clienta pagó al reservar, aplicado al llegar) y su reverso no son ingreso del día,
@@ -477,6 +479,7 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
       logo: true,
       city: true,
       status: true,
+      timezone: true,
     },
   })
 
@@ -515,15 +518,23 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
     prisma.payment.count({ where: previousCobros }),
   ])
 
+  // El ticket promedio es de VENTAS: el importe que se enseña es lo cobrado, con abonos de encargos que todavía no lo son.
+  const [ajuste, ajusteAnterior] = (
+    await Promise.all([
+      encargosDeSucursales(venues, from, to),
+      encargosDeSucursales(venues, previousPeriodDates.from, previousPeriodDates.to),
+    ])
+  ).map(encargos => ajusteDeEncargos(sumarEncargos(encargos)).importe)
+
   // Calculate current period metrics
   const totalRevenue = currentPayments._sum.amount?.toNumber() || 0
   const totalOrders = currentOrders._count
-  const averageTicketSize = totalOrders > 0 ? totalRevenue / totalOrders : 0
+  const averageTicketSize = totalOrders > 0 ? (totalRevenue + ajuste) / totalOrders : 0
 
   // Calculate previous period metrics
   const prevRevenue = previousPayments._sum.amount?.toNumber() || 0
   const prevOrders = previousOrders._count
-  const prevAverageTicketSize = prevOrders > 0 ? prevRevenue / prevOrders : 0
+  const prevAverageTicketSize = prevOrders > 0 ? (prevRevenue + ajusteAnterior) / prevOrders : 0
 
   // Get metrics per venue using groupBy (optimized: 4 queries instead of N×4)
   const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue, cobros] = await Promise.all([
@@ -706,6 +717,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
         AND o.status NOT IN ('CANCELLED', 'DELETED')
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         AND ${sqlRangoHoraRealSql('o', from, to)}
       GROUP BY 1`,
     prisma.$queryRaw<Array<{ date: string; revenue: number }>>`
@@ -724,6 +736,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
         AND o.status NOT IN ('CANCELLED', 'DELETED')
+        AND ${Prisma.raw(sqlYaEsVenta('o'))}
         AND ${sqlRangoHoraRealSql('o', previousPeriodDates.from, previousPeriodDates.to)}
       GROUP BY 1`,
   ])
@@ -941,13 +954,14 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
       name: true,
       slug: true,
       logo: true,
+      timezone: true,
     },
   })
 
   // Get metrics for all venues using bulk groupBy queries (avoids N+1)
   const venueIds = venues.map(v => v.id)
 
-  const [paymentsByVenue, ordersByVenue, cobros] = await Promise.all([
+  const [paymentsByVenue, ordersByVenue, cobros, encargos] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
       where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA }, from, to),
@@ -965,15 +979,17 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
         to,
       ),
     ),
+    encargosDeSucursales(venues, from, to),
   ])
 
   const paymentsMap = new Map(paymentsByVenue.map(p => [p.venueId, p]))
   const ordersMap = new Map(ordersByVenue.map(o => [o.venueId, o]))
+  const ajustes = new Map(encargos.map(e => [e.venueId, ajusteDeEncargos(e).importe]))
 
   const venueMetricsData = venues.map(venue => {
     const revenue = paymentsMap.get(venue.id)?._sum.amount?.toNumber() || 0
     const orders = ordersMap.get(venue.id)?._count || 0
-    const averageTicketSize = orders > 0 ? revenue / orders : 0
+    const averageTicketSize = orders > 0 ? (revenue + (ajustes.get(venue.id) ?? 0)) / orders : 0 // de ventas, no de lo cobrado
 
     return {
       venue,

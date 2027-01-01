@@ -122,7 +122,7 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
       prismaMock,
       VENUE,
       'order-1',
-      { id: 'pay-linea', amount: pago.amount, tipAmount: pago.tipAmount },
+      { id: 'pay-linea', amount: pago.amount, tipAmount: pago.tipAmount, shiftId: null },
       'staff-recepcion',
     )
     expect(enqueuePaymentCommissionInTx).toHaveBeenCalledWith(prismaMock, 'pay-linea')

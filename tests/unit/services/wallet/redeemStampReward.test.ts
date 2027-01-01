@@ -1098,9 +1098,9 @@ describe('Ronda 2 · vistaPreviaDelCanjeEnTx con el dinero del pedido congelado'
 
   it('🔴 cuenta de un pedido con tarjeta apartada ⇒ ok:false con el texto del canje, sin leer el premio', async () => {
     jest.clearAllMocks()
-    prismaMock.onlineOrder.findFirst.mockResolvedValue({
-      paymentMode: 'CARD_ONLINE',
-      charge: { id: 'ch1', status: 'AUTHORIZED', paymentIntentId: 'pi' },
+    prismaMock.order.findUnique.mockResolvedValue({
+      paymentStatus: 'PENDING',
+      onlineOrder: { paymentMode: 'CARD_ONLINE', charge: { status: 'AUTHORIZED' } },
     } as any)
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
@@ -1114,7 +1114,7 @@ describe('Ronda 2 · vistaPreviaDelCanjeEnTx con el dinero del pedido congelado'
 
   it('un pedido con la tarjeta ya cobrada (o sin pedido en línea) sigue la vista previa normal', async () => {
     jest.clearAllMocks()
-    prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
+    prismaMock.order.findUnique.mockResolvedValue({ paymentStatus: 'PENDING', onlineOrder: null } as any)
     prismaMock.order.findFirst.mockResolvedValue({ ...ORDEN, orderNumber: 'A-1', status: 'CONFIRMED', originSystem: 'AVOQADO' } as any)
     prismaMock.stampReward.findFirst.mockResolvedValue(PREMIO_MONTO as any)
     prismaMock.orderDiscount.findMany.mockResolvedValue([])

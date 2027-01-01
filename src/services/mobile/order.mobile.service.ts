@@ -13,6 +13,7 @@ import {
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { exigirQueNoSeaDeEncargo, NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -293,6 +294,7 @@ import {
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
   type CapturedPaymentChannel,
+  ventaDeEncargoEnSuTurnoTx,
 } from '../shared/paymentShiftClaim'
 import { avisarVentaSinRed, type AvisoVentaSinRed, type DatosDelAviso } from './avisoDeVentaSinRed'
 import { faltasDeLosExtrasDeLaVenta, marcarExtrasFueraDeReglaEnTx } from '../menus/extrasDeLaVenta'
@@ -1128,6 +1130,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       { NOT: { onlineOrder: { is: { paymentMode: 'CARD_ONLINE', charge: { isNot: { status: 'CAPTURED' } } } } } },
       // Tienda híbrida (T11): un folio por pagar se cobra desde la lista de folios de la caja, no desde aquí.
       NO_ES_FOLIO_POR_PAGAR,
+      NO_ESTA_EN_CURSO,
       // hz:be9ff982:D1: una caja sin actualizar reimprimiría la comanda de la pagada que nunca llegó. Lista y conteo, igual que `getOrder`.
       ...(input.pagadosAlLlegar ? [] : [NO_RETENIDA_HASTA_LLEGADA]),
     ],
@@ -4731,9 +4734,11 @@ export async function updateOrderDetailsInTransaction(
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, status: true, customerName: true, customerId: true },
+    select: { id: true, status: true, customerName: true, customerId: true, workOrderId: true },
   })
   if (!order) throw new NotFoundError('Order not found')
+  // El freno de arriba sólo mira los comensales; el nombre, la nota y el tipo tampoco se cambian por fuera.
+  exigirQueNoSeaDeEncargo(order.workOrderId)
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
@@ -7843,6 +7848,7 @@ export async function registrarAbonoEnTx(
       cashTipDue: true,
       version: true,
       areaTicketCode: true,
+      workOrderId: true,
       tableId: true,
       // hz:fb02e3e1:D7: con `source`, si la cocina la recibe con su primer pago.
       payLater: true,
@@ -8190,6 +8196,7 @@ export async function registrarAbonoEnTx(
     // sin turno que se relee tras el claim. Todo por `entradaDelClaim` (Codex r5 código #1).
     ...entradaDelClaim(ventaDeLaCola),
   })
+  if (saldaAqui && fresh.workOrderId) await ventaDeEncargoEnSuTurnoTx(tx, { orderId, shiftId: shiftClaim.shiftId })
 
   // Rappi 2b: el tipo de pago del canal (lo creó la ingesta) para congelar su comisión en el cobro en efectivo.
   // Codex código r1 #4: también cuando el cobro llega con el «Efectivo» del catálogo (método CASH); un vale que cuenta como efectivo
@@ -11002,9 +11009,11 @@ export async function returnGiftBalanceAndCancelOrder(
       }
       const cuenta = await tx.order.findUnique({
         where: { id: orderId, venueId },
-        select: { id: true, status: true, paymentStatus: true, source: true, posRawData: true },
+        select: { id: true, status: true, paymentStatus: true, source: true, posRawData: true, workOrderId: true },
       })
       if (!cuenta) throw new NotFoundError('Order not found')
+      // Este camino cancela con abonos y no pasa por el guardia de cancelar.
+      exigirQueNoSeaDeEncargo(cuenta.workOrderId)
       /** El tender de regalo y los pagos vivos de la cuenta (uno de más para saber si pasan del tope). */
       const leerCobros = async () => ({
         tender: await tx.venueTenderType.findFirst({ where: { venueId, systemKind: 'GIFT_CARD' }, select: { id: true } }),

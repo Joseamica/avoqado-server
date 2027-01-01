@@ -439,7 +439,7 @@ describe('Inventory / PMIX reports, nightly email, command center, organization'
   })
 
   it('nightly order-sources breakdown: 2 orders, 250 net', async () => {
-    const rows = await getOrderSourcesBreakdown(venueId, FROM, TO)
+    const rows = await getOrderSourcesBreakdown(venueId, FROM, TO, TZ)
     expect(rows.reduce((s, r) => s + r.orders, 0)).toBe(2)
     expect(rows.reduce((s, r) => s + r.netSales, 0)).toBe(250)
   })

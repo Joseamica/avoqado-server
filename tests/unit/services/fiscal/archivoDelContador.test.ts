@@ -88,6 +88,17 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
     expect(parte.motivo).toContain('$100.00')
   })
 
+  it('la que el contador ya facturó (encargos) no le falta, tampoco si se devolvió; una factura de Avoqado manda', () => {
+    for (const devueltoCents of [0, 1600, 11600])
+      expect(clasificarVenta(venta({ porFuera: true, vaALaGlobal: true, devueltoCents }))).toEqual({
+        estado: 'FACTURADA',
+        factura: 'Ya la facturó tu contador.',
+        iva: [],
+      })
+    expect(clasificarVenta(venta({ porFuera: true, individuales: [factura()] }))).toMatchObject({ factura: 'A-7' })
+    expect(clasificarVenta(venta({ porFuera: true, globales: [factura({ serie: 'G' })] }))).toMatchObject({ estado: 'EN_GLOBAL' })
+  })
+
   it('con varios RFC, lo que no se sabe de cuál es se revisa', () => {
     expect(clasificarVenta(venta({ pertenencia: 'SIN_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.SIN_RFC })
     expect(clasificarVenta(venta({ pertenencia: 'DOS_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.DOS_RFC })

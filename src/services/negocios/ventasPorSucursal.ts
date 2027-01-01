@@ -7,7 +7,8 @@
  */
 import { Prisma } from '@prisma/client'
 import { foldGiveawaysIntoSummary } from '@/services/dashboard/salesGiveaways'
-import { sqlCargosDeLaCuenta, sqlLateralDeLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
+import { encargosPorCubeta } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
+import { sqlAdelantado, sqlCargosDeLaCuenta, sqlLateralDeLaCuenta, sqlNoEsAjusteDeLaApp } from '@/services/dashboard/salesSummaryPoblacion'
 import { sqlPaymentIsNotExchangeCredit } from '@/services/exchanges/exchangeMarks'
 import { sqlDevueltoDeLoCobradoDeMas } from '@/services/dashboard/devueltoDeLoCobradoDeMas'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
@@ -33,18 +34,30 @@ export interface FilaDeVentas {
   /** «Sin cobrar»: lo que deben las cuentas abiertas, sin propina. */
   unpaid: number
   transactions: number
-  /** Ventas: una pagada en varios cobros cuenta una vez, en la cubeta del primero. */
+  /** Ventas: una pagada en varios cobros cuenta una vez, en la cubeta del primero; un encargo, en la del día en que quedó pagado. */
   salesCount: number
   /** Lo cobrado, sin propina. */
   charged: number
+  /** Lo de `salesCount`: lo cobrado, y de un encargo toda su venta el día en que quedó pagado, no sus abonos. */
+  salesAmount: number
 }
 
 type Totales = Omit<FilaDeVentas, 'venueId' | 'cubeta'>
 type Suma = Prisma.Decimal | null
 type Llave = { venueId: string; cubeta: string }
 
-const EN_CERO: Totales = { grossSales: 0, discounts: 0, refunds: 0, netSales: 0, unpaid: 0, transactions: 0, salesCount: 0, charged: 0 }
-const IMPORTES = ['grossSales', 'discounts', 'refunds', 'netSales', 'unpaid', 'charged'] as const
+const EN_CERO: Totales = {
+  grossSales: 0,
+  discounts: 0,
+  refunds: 0,
+  netSales: 0,
+  unpaid: 0,
+  transactions: 0,
+  salesCount: 0,
+  charged: 0,
+  salesAmount: 0,
+}
+const IMPORTES = ['grossSales', 'discounts', 'refunds', 'netSales', 'unpaid', 'charged', 'salesAmount'] as const
 
 const centavos = (pesos: Suma | number): number => Math.round(Number(pesos ?? 0) * 100)
 
@@ -70,7 +83,7 @@ export async function ventasPorSucursal(
   const tz = zonaDelCalculo(zona)
   const rango = (alias: string) => sqlRangoHoraReal(alias, utcTsParam(2), utcTsParam(3))
 
-  const [cuentas, reembolsos, cobros] = await Promise.all([
+  const [cuentas, reembolsos, cobros, encargos] = await Promise.all([
     // Copia del enunciado 1 de `getSalesSummary` (`grossSalesResult`); los compara `ventasPorSucursal.integration.test.ts`.
     prisma.$queryRawUnsafe<Array<Llave & { ventas: Suma; descuentos: Suma; promos_centavos: Suma; cortesias: Suma; sin_cobrar: Suma }>>(
       `
@@ -110,6 +123,7 @@ export async function ventasPorSucursal(
         AND ${rango('p')}
         AND p.type = 'REFUND'
         AND p.status = 'COMPLETED'
+        AND NOT ${sqlAdelantado('p', 'o', tz)}
         AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
@@ -122,12 +136,13 @@ export async function ventasPorSucursal(
     ),
     // Copia de `paymentAggregateRows` de `getBasicMetricsData`; los compara `ventasPorSucursal.integration.test.ts`. `<> 'REFUND'`
     // deja fuera los cobros viejos sin tipo, igual que allá.
-    prisma.$queryRawUnsafe<Array<Llave & { cobrado: Suma; cobros: number; num_ventas: number }>>(
+    prisma.$queryRawUnsafe<Array<Llave & { cobrado: Suma; vendido: Suma; cobros: number; num_ventas: number }>>(
       `
       SELECT c."venueId", c.cubeta, SUM(c.amount) AS cobrado, COUNT(*)::int AS cobros,
-             (COUNT(*) FILTER (WHERE c.primero_de_su_venta))::int AS num_ventas
+             SUM(c.amount) FILTER (WHERE NOT c.de_encargo) AS vendido,
+             (COUNT(*) FILTER (WHERE c.primero_de_su_venta AND NOT c.de_encargo))::int AS num_ventas
       FROM (
-      SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta, p.amount,
+      SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta, p.amount, o."workOrderId" IS NOT NULL AS de_encargo,
              ROW_NUMBER() OVER (PARTITION BY p."orderId" ORDER BY ${sqlHoraReal('p')}, p.id) = 1 AS primero_de_su_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
@@ -146,6 +161,7 @@ export async function ventasPorSucursal(
       desde,
       hasta,
     ),
+    encargosPorCubeta(venueIds, tz, desde, hasta, alias => sqlCubeta(cubeta, tz, alias)),
   ])
 
   const filas = new Map<string, FilaDeVentas>()
@@ -166,7 +182,15 @@ export async function ventasPorSucursal(
     f.unpaid = centavos(r.sin_cobrar) / 100
   }
   for (const r of reembolsos) fila(r).refunds = centavos(r.reembolsos) / 100
-  for (const r of cobros) Object.assign(fila(r), { charged: centavos(r.cobrado) / 100, transactions: r.cobros, salesCount: r.num_ventas })
+  for (const r of cobros) {
+    const salesAmount = centavos(r.vendido) / 100
+    Object.assign(fila(r), { charged: centavos(r.cobrado) / 100, transactions: r.cobros, salesCount: r.num_ventas, salesAmount })
+  }
+  for (const e of encargos) {
+    const f = fila(e)
+    f.salesCount += e.numero
+    f.salesAmount = (centavos(f.salesAmount) + centavos(e.ventas)) / 100
+  }
   for (const f of filas.values()) f.netSales = (centavos(f.grossSales) - centavos(f.discounts) - centavos(f.refunds)) / 100
   return [...filas.values()]
 }

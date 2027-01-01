@@ -37,7 +37,8 @@ function makeTx(
       }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    order: { findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }) },
+    // Con `OR` pregunta si la cuenta es de tarjetas de regalo o de un encargo: aquí, mercancía.
+    order: { findFirst: jest.fn(async ({ where }: any) => (where.OR ? null : { shiftId: turnoDeLaOrden })) },
     activityLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
@@ -51,7 +52,6 @@ function makeTx(
         return a && where.type === 'OPEN' ? { sessionId: a.sessionId } : null
       }),
     },
-    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     cashDrawerSession: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
         const caja: any = cajas.find(

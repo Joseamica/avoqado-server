@@ -88,6 +88,7 @@ import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
+import { exigirQueNoSeaDeEncargo, NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -240,7 +241,12 @@ export async function getOrders(
     // Cambio de producto: la cuenta apartada de un cambio se cobra sólo por la diferencia, desde el cambio (exchangeMarks.ts).
     // Pedidos en línea fase 2 (Codex r2 #1): un pedido pagado con tarjeta en línea no se le ofrece a la terminal para cobrarlo
     // (sí los de pagar al recoger y las cuentas sin pedido en línea).
-    AND: [WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO, { onlineOrder: { isNot: { paymentMode: 'CARD_ONLINE' } } }, NO_ES_FOLIO_POR_PAGAR],
+    AND: [
+      WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO,
+      { onlineOrder: { isNot: { paymentMode: 'CARD_ONLINE' } } },
+      NO_ES_FOLIO_POR_PAGAR,
+      NO_ESTA_EN_CURSO,
+    ],
   }
 
   // 🥝 KIOSK filtering: Exclude abandoned KIOSK orders from regular TPV order list
@@ -3420,6 +3426,7 @@ export async function updateGuestInfo(
       if (!order) {
         throw new NotFoundError('Order not found')
       }
+      exigirQueNoSeaDeEncargo(order.workOrderId)
       // «Cobrada»: la regla compartida (R11-2: también con los cobros capturados que ya la cubren), sólo cuando decide algo.
       const fijaCliente = guestInfo.customerId !== undefined
       if (fijaCliente)

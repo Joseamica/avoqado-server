@@ -10,6 +10,7 @@ import {
 } from '@/services/dashboard/order.dashboard.service'
 import { facturaDeLaVenta } from '@/services/fiscal/facturaDeLaVenta'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
+import { NO_SE_FACTURA } from '@/services/shared/cuentaDeEncargo'
 import type { BusinessCategory } from '@/utils/businessCategory'
 import { categoryOfVenueType } from '@/utils/venueTypeCategory'
 import { fechaEnElArchivo } from '../horaDelNegocio'
@@ -61,10 +62,13 @@ const NOMBRE_DEL_ESTATUS: Record<string, string> = {
   CANCELLED: 'Cancelado',
 }
 
-/** La factura que cuenta de la venta (la misma regla de «Ya facturada»), como la enseña Facturas; la global no cuenta. hz:eebc2dd4:D1 */
+/**
+ * La factura que cuenta de la venta (la misma regla de «Ya facturada»), como la enseña Facturas; la global no cuenta. hz:eebc2dd4:D1
+ * El encargo que facturó el contador lo dice: vacía, quien factura con este archivo lo facturaría otra vez.
+ */
 function facturaParaExportar(r: FilaOrden): string {
   const actual = facturaDeLaVenta(r.cfdis)
-  if (!actual) return ''
+  if (!actual) return r.invoicedOutsideAt ? NO_SE_FACTURA.FACTURADA_POR_FUERA : ''
   const { serie, folio, uuid } = actual.factura
   const nombre = [serie, folio].filter(Boolean).join('-') || uuid || 'Sí'
   return actual.estado === 'EN_CANCELACION' ? `${nombre} (en cancelación)` : nombre

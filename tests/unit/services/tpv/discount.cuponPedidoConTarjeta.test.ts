@@ -14,19 +14,17 @@ beforeEach(() => {
     subtotal: new Prisma.Decimal(250),
     total: new Prisma.Decimal(250),
     orderDiscounts: [],
+    onlineOrder: { paymentMode: 'CARD_ONLINE', charge: { status: 'AUTHORIZED' } },
   } as any)
 })
 
 it('aplicar un cupón a un pedido de tarjeta sin cobrar → 409 ONLINE_ORDER_PAID_BY_CARD y nada se escribe', async () => {
-  prismaMock.onlineOrder.findFirst.mockResolvedValue({
-    paymentMode: 'CARD_ONLINE',
-    charge: { id: 'ch1', status: 'AUTHORIZED', paymentIntentId: 'pi_1' },
-  } as any)
   await expect(applyCouponCode('v1', 'o-web', 'DIEZ', 'sv1')).rejects.toMatchObject({
     statusCode: 409,
     code: 'ONLINE_ORDER_PAID_BY_CARD',
   })
-  expect(prismaMock.order.findUnique).not.toHaveBeenCalled()
+  // La única lectura es la de la guarda.
+  expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(1)
   expect(prismaMock.order.update).not.toHaveBeenCalled()
   expect(prismaMock.orderDiscount.create).not.toHaveBeenCalled()
 })

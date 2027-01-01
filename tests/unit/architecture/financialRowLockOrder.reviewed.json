@@ -1546,6 +1546,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:801a9cf9:D2. El sobre de la clienta, DESPUÉS de la Order, de todos los cobros y de los sobres de regalo que recuperan saldo, y ANTES del primer turno; `writeRefundInTx` lo reentra."
+    },
+    "src/services/workOrders/candado.ts#conEncargo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:57ef22f9 (encargos). Con `conCuenta`, la única cuenta sin cerrar del encargo, antes de su `WorkOrder`. Si cambió mientras se tomaba, la transacción termina y se repite entera: nunca suma otra Order. PostgreSQL real: candadoConCuenta."
     }
   }
 }

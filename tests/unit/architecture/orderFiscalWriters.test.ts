@@ -1250,6 +1250,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     class: 'METADATA',
     why: 'reopens the loyalty marks (processedAt/processingAt/lastError, eligibleAt if null) inside the customer-link tx',
   },
+  'src/services/shared/paymentShiftClaim.ts#ventaDeEncargoEnSuTurnoTx': {
+    class: 'METADATA',
+    why: 'the shift of a custom-order sale, once, in the transaction of the payment that settles it',
+    markers: ["paymentStatus: 'PAID', shiftId: null"],
+  },
   'src/jobs/kitchen-tickets-reconciliation.job.ts#KitchenTicketsReconciliationJob.runNow': {
     class: 'METADATA',
     why: 'KDS stage 3 sweep: only the kitchenPendingAt marker',
@@ -1370,6 +1375,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     markers: NEW_ORDER,
   },
   'src/services/b4bit/b4bit.service.ts#initiateCryptoPayment': { class: 'PRIVATE_CREATION', why: 'new crypto order', markers: NEW_ORDER },
+  'src/services/workOrders/cuenta.ts#abrirCuentaEnTx': {
+    class: 'PRIVATE_CREATION',
+    why: 'the account of a work order: one nested create of order, lines and customer, never updated afterwards',
+    markers: NEW_ORDER,
+  },
 }
 
 const LOCKING = new Set(['LOCKED', 'CALLER_LOCKED', 'PRIVATE_CREATION'])
@@ -1801,6 +1811,9 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // hz:433063d4:D18: «Retirar el paquete» y «El negocio absorbe»: la cuenta → los saldos de clases → la compra que se retira → la entrega
   // (renglones de paquete, sus casos retenidos y su CreditPack) → el caso. Sin dinero.
   'src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio': 1,
+  // hz:57ef22f9: con `conCuenta`, la cuenta sin cerrar de un encargo antes que el encargo. El mismo presupuesto para quien no la pide: esa
+  // transacción también espera a quien ya tiene el encargo.
+  'src/services/workOrders/candado.ts#conEncargo': 1,
 }
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
@@ -1844,11 +1857,6 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: '{ maxWait: 15_000, timeout: 120_000 }',
     reason:
       'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
-  },
-  'src/services/online-ordering/card/draft.service.ts#createCardOnlineDraft': {
-    options: 'TX_OPTIONS',
-    reason:
-      'hz:be9ff982:D1: takes NO Order lock (the draft has no Order yet); it is matched by name (`getSettings` of the online store vs the `getSettings` handler of the terminals panel). It locks its key, the admission and the store settings row; `TX_OPTIONS` is already 15 s / 5 s',
   },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
@@ -1938,7 +1946,9 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]
-      if (helpers.has(name) || HANDLER_HOMONYMS.has(key) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
+      // Quien abre su propia transacción no toma la cuenta en la de quien lo llama.
+      if (helpers.has(name) || HANDLER_HOMONYMS.has(key) || /\$transaction\(|withDeadlockRetry\(|withDeliveryOrderLock\(/.test(body))
+        continue
       if ([...(calleesByOwner.get(key) ?? [])].some(callee => helpers.has(callee))) {
         helpers.add(name)
         grew = true
@@ -2096,6 +2106,26 @@ describe('Mesas lock/budget scanner regressions', () => {
     expect(orderLockHelpers(new Map([[key, body.replace('FOR UPDATE', 'FOR SHARE')]]), [call]).has('lockTableOrderScope')).toBe(false)
     expect(hasOrderedOrderClaim(body.replace('"Order"', '"Table"'))).toBe(false)
     expect(hasOrderedOrderClaim(body.replace('ORDER BY "createdAt" DESC, id DESC', 'ORDER BY id'))).toBe(false)
+  })
+
+  it.each([
+    ['con el tx de quien lo llama, sí', 'cuerpo(tx)', true],
+    ['si abre la suya con withDeadlockRetry, no', "withDeadlockRetry(cuerpo, { etiqueta: 'conX', ...ORDER_LOCK_WAIT_BUDGET })", false],
+  ])('quien toma la cuenta hace que quien lo llama también la tome: %s', (_caso, corre, laToma) => {
+    const conX = `async function conX(tx) { const cuerpo = tx => lockExistingOrderForPayment(tx); return ${corre} }`
+    const code = new Map([
+      ['fixture.ts#conX', conX],
+      ['fixture.ts#llamador', 'async function llamador(tx) { await conX(tx) }'],
+    ])
+    const llama = (owner: string, callee: string): Call => ({
+      callee,
+      owner: `fixture.ts#${owner}`,
+      file: 'fixture.ts',
+      args: ['tx'],
+      argNodes: ts.factory.createNodeArray([ts.factory.createIdentifier('tx')]),
+    })
+    const helpers = orderLockHelpers(code, [llama('conX', 'lockExistingOrderForPayment'), llama('llamador', 'conX')])
+    expect([helpers.has('conX'), helpers.has('llamador')]).toEqual([laToma, laToma])
   })
 
   it('rejects a removed, reordered, conditional or foreign-client Venue fence', () => {

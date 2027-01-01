@@ -374,6 +374,7 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
       paymentMethod: typeof paymentMethod === 'string' ? (paymentMethod as PaymentMethodFilter) : undefined,
       cardType: typeof cardType === 'string' ? (cardType as CardTypeFilter) : undefined,
       includeMerchantBreakdown: reconciliationAllowed,
+      includePrepaid: true, // lo cobrado por adelantado, como la pantalla
       diaDeNegocio: pideDiaDeNegocio(req.query), // hz:117e7d39:D6: «Por periodo» igual que la pantalla
     }
     const report = await getSalesSummary(venueId, filters)

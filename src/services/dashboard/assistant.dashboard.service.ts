@@ -10,6 +10,8 @@ import { addCivilDays } from '../../utils/venueDateKeys'
 import { subDays } from 'date-fns'
 import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { cobroQueLaLiquido, NO_ESTA_EN_CURSO } from '../shared/cuentaDeEncargo'
+import { abonosDeEncargos, ajusteDeEncargos, encargosDelPeriodo } from './salesSummaryCobradoPorAdelantado'
 
 interface AssistantQuery {
   message: string
@@ -486,6 +488,20 @@ ${JSON.stringify(liveData, null, 2)}`
         _count: true,
       })
 
+      // Un encargo es venta el día en que queda pagado; lo que entró antes va aparte, en `workOrderAdvances`.
+      const [deHoy, deAyer, deLaSemana, delMes] = (
+        await Promise.all([
+          encargosDelPeriodo([venueId], tz, hoyInicio, hoyFin),
+          encargosDelPeriodo([venueId], tz, ayerInicio, ayerFin),
+          encargosDelPeriodo([venueId], tz, semanaInicio, semanaFin),
+          encargosDelPeriodo([venueId], tz, mesInicio, mesFin),
+        ])
+      ).map(r => r.get(venueId)!)
+      const ventas = (cobros: typeof paymentsHoy, encargos: typeof deHoy) => {
+        const { importe } = ajusteDeEncargos(encargos)
+        return importe ? Math.round((Number(cobros._sum.amount || 0) + importe) * 100) / 100 : Number(cobros._sum.amount || 0)
+      }
+
       // Log crítico para verificar qué venue está devolviendo
       logger.error('🚨 VENUE QUERY RESULT:', {
         inputVenueId: venueId,
@@ -497,10 +513,10 @@ ${JSON.stringify(liveData, null, 2)}`
       const salesData: any = {
         venueId,
         venue: venue?.name || 'Desconocido',
-        hoy: Number(paymentsHoy._sum.amount || 0),
-        ayer: Number(paymentsAyer._sum.amount || 0),
-        semana: Number(paymentsSemana._sum.amount || 0),
-        mes: Number(paymentsMes._sum.amount || 0),
+        hoy: ventas(paymentsHoy, deHoy),
+        ayer: ventas(paymentsAyer, deAyer),
+        semana: ventas(paymentsSemana, deLaSemana),
+        mes: ventas(paymentsMes, delMes),
         moneda: venue?.currency || 'MXN',
         periodo: {
           inicio: semanaInicio.toISOString(),
@@ -508,11 +524,15 @@ ${JSON.stringify(liveData, null, 2)}`
         },
         timeframe: timeframe || 'general',
         pagos: {
-          hoy: paymentsHoy._count,
-          ayer: paymentsAyer._count,
-          semana: paymentsSemana._count,
-          mes: paymentsMes._count,
+          hoy: paymentsHoy._count + ajusteDeEncargos(deHoy).cobros,
+          ayer: paymentsAyer._count + ajusteDeEncargos(deAyer).cobros,
+          semana: paymentsSemana._count + ajusteDeEncargos(deLaSemana).cobros,
+          mes: paymentsMes._count + ajusteDeEncargos(delMes).cobros,
         },
+        // Cualquiera de los cuatro: la semana puede empezar en el mes pasado.
+        ...([deHoy, deAyer, deLaSemana, delMes].some(e => abonosDeEncargos(e).workOrderAdvances !== undefined)
+          ? { workOrderAdvances: { hoy: deHoy.abonos, ayer: deAyer.abonos, semana: deLaSemana.abonos, mes: delMes.abonos } }
+          : {}),
         rangosFechas: {
           hoyInicio: hoyInicio.toISOString(),
           hoyFin: hoyFin.toISOString(),
@@ -618,7 +638,7 @@ ${JSON.stringify(liveData, null, 2)}`
                 },
               },
               ordersCreated: {
-                where: dondeHoraRealEntre({ venueId }, thirtyDaysAgo, null), // D4b: hora real
+                where: dondeHoraRealEntre({ venueId, workOrderId: null }, thirtyDaysAgo, null), // D4b: hora real
                 select: {
                   total: true,
                 },
@@ -628,12 +648,35 @@ ${JSON.stringify(liveData, null, 2)}`
         },
       })
 
+      // Encargos: lo cobrado es de quien lo cobró; la venta, de quien cobró el saldo que lo dejó pagado.
+      const cobrosDeEncargos = await prisma.payment.findMany({
+        where: dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const, order: { workOrderId: { not: null } } }, thirtyDaysAgo, null),
+        select: {
+          id: true,
+          amount: true,
+          processedById: true,
+          order: {
+            select: {
+              paymentStatus: true,
+              shiftId: true,
+              createdAt: true,
+              payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
+            },
+          },
+        },
+      })
+
       // Procesar datos para el ranking
       const ranking = staffRanking
         .map((staffVenue: any) => {
           const totalPropinas = staffVenue.staff.paymentsProcessed.reduce((sum: number, payment: any) => sum + Number(payment.tipAmount), 0)
-          const totalOrdenes = staffVenue.staff.ordersCreated.length
-          const totalVentas = staffVenue.staff.ordersCreated.reduce((sum: number, order: any) => sum + Number(order.total), 0)
+          const deEncargos = cobrosDeEncargos.filter(c => c.processedById === staffVenue.staffId)
+          const totalOrdenes =
+            staffVenue.staff.ordersCreated.length +
+            deEncargos.filter(c => c.order.paymentStatus === 'PAID' && cobroQueLaLiquido(c.order)?.id === c.id).length
+          const totalVentas =
+            staffVenue.staff.ordersCreated.reduce((sum: number, order: any) => sum + Number(order.total), 0) +
+            deEncargos.reduce((sum, c) => sum + Number(c.amount), 0)
 
           return {
             nombre: `${staffVenue.staff.firstName} ${staffVenue.staff.lastName}`,
@@ -874,6 +917,7 @@ ${JSON.stringify(liveData, null, 2)}`
             in: ['PENDING', 'CONFIRMED', 'PREPARING'],
           },
           ...NO_ESPERA_LLEGADA, // hz:be9ff982:D1: nadie tiene que atenderla hasta que llegue
+          AND: [NO_ESTA_EN_CURSO],
         },
       })
 

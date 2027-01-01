@@ -19,6 +19,8 @@ export interface PreStampInput {
    * receptor es el mismo Público en General de la global (Guía de llenado, ejemplo del SAT; medido en el sandbox, T1 de C2).
    */
   relacionadaConGlobal?: boolean
+  /** La venta es de un encargo: sus renglones no están en el menú, y su clave SAT se pone en Configuración › Encargos. */
+  esEncargo?: boolean
 }
 
 const RFC_RE = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i
@@ -65,7 +67,7 @@ export function validateBeforeStamp(input: PreStampInput): ReceptorValidationRes
     const ochoPorCiento = it.taxes.some(t => !t.withholding && t.type === 'IVA' && t.factor === 'Tasa' && Math.abs(t.rate - 0.08) < 1e-9)
     if (ochoPorCiento && it.satProductKey?.trim() === '01010101' && !input.isGlobal && !input.relacionadaConGlobal)
       reasons.push(
-        `Concepto ${n} ("${it.description}") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.`,
+        `Concepto ${n} ("${it.description}") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en ${input.esEncargo ? 'Configuración › Encargos' : 'el menú'} y vuelve a facturar.`,
       )
   })
 
