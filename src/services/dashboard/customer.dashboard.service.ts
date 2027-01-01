@@ -99,7 +99,7 @@ interface CustomerListItem {
   createdAt: Date
   /** 'YYYY-MM-DD' */
   birthDate: string | null
-  marketingConsent: boolean
+  marketingConsent?: boolean
   pendingOrderCount: number // Count of pay-later orders
   pendingBalance: number // Total balance pending
   /** Otro cliente activo del negocio se ve igual; sólo para quien no ve el contacto (hz:e255fb63:D1). */
