@@ -30,6 +30,7 @@ export const EMISOR_SEGURO_SELECT = {
   invoiceCashSales: true,
   includeOffTerminalSalesInGlobal: true,
   globalDelNegocio: true,
+  globalPorFormaDePago: true,
   autofacturaSinComercio: true,
   includeCashInAccounting: true,
   isnRate: true,

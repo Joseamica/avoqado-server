@@ -12,7 +12,9 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
-import { logAction } from '@/services/dashboard/activity-log.service'
+import { logAction, type LogActionParams } from '@/services/dashboard/activity-log.service'
+import { executeHttpOperation, type HttpOperation, type OperationReply } from '@/services/mobile/http-operation.mobile.service'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DiscountScope, DiscountType, Prisma } from '@prisma/client'
 import * as discountEngine from '@/services/dashboard/discountEngine.service'
 import * as couponService from '@/services/dashboard/coupon.dashboard.service'
@@ -241,6 +243,66 @@ export async function applyPredefinedDiscount(
   // D2: una regla que «requiere aprobación» sólo la aprueba ese autorizador, y el motor sólo lo acepta en una cortesía.
   const authorizedById = cortesia ? (cortesia.porPin ?? staffVenueId) : undefined
   return discountEngine.applyDiscountToOrder(orderId, discountId, staffVenueId, authorizedById, venueId, cortesia !== undefined)
+}
+
+/**
+ * 🔴 hz:nube0000:na12cf2a · un registro por toque, como el POS (`aplicarDescuentoConRecibo`, hz:a3cf9914:D23) y el cargo por servicio. La
+ * TPV manda en `httpOperation.id` el id con que ese toque iría a la cola: si el POST entró y se perdió la respuesta, el reenvío recibe este
+ * recibo. No revive lo que el GERENTE quitó ni sale «por revisar» porque llegó otra ronda. Las reglas siguen siendo las del motor.
+ */
+export async function aplicarPredefinidoConRecibo(p: {
+  venueId: string
+  orderId: string
+  discountId: string
+  staffId: string
+  staffVenueId: string | undefined
+  operation: HttpOperation
+  cortesia?: { porPin?: string }
+}): Promise<OperationReply> {
+  const { venueId, orderId, discountId, staffId, staffVenueId, cortesia } = p
+  // Uno borrado no puede probar su recibo (503 para siempre: la terminal lo guardaría como «sin conexión»). El texto del motor, antes de apartar nada.
+  if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
+    throw new NotFoundError('Este descuento ya no está disponible')
+  const manifest = { action: 'applyOrderDiscount' as const, refs: { orderId, discountId }, payload: {} }
+  const reply = await executeHttpOperation({ venueId, actorId: staffId, operation: p.operation, manifest }, async tx => {
+    const audits: LogActionParams[] = []
+    const autorizo = cortesia ? (cortesia.porPin ?? staffVenueId) : undefined
+    const r = await discountEngine.applyDiscountToOrderInTx(tx, audits, orderId, discountId, staffVenueId, autorizo, venueId, !!cortesia)
+    if (!r.success || !r.orderDiscountId) throw new BadRequestError(r.error ?? 'Este descuento no aplica a esta cuenta')
+    const fila = await tx.orderDiscount.findUniqueOrThrow({ where: { id: r.orderDiscountId }, select: { name: true } })
+    const cuenta = await tx.order.findUniqueOrThrow({
+      where: { id: orderId, venueId },
+      select: { subtotal: true, discountAmount: true, serviceChargeAmount: true, total: true, version: true },
+    })
+    return {
+      audit: audits,
+      response: {
+        status: 200 as const,
+        body: {
+          success: true as const,
+          data: {
+            orderDiscountId: r.orderDiscountId,
+            name: fila.name,
+            amount: r.amount,
+            subtotal: Number(cuenta.subtotal),
+            discountAmount: Number(cuenta.discountAmount),
+            serviceChargeAmount: Number(cuenta.serviceChargeAmount),
+            total: Number(cuenta.total),
+            version: cuenta.version,
+          },
+        },
+      },
+      affectedRefs: [
+        { kind: 'Order' as const, id: orderId },
+        { kind: 'OrderDiscount' as const, id: r.orderDiscountId },
+      ],
+    }
+  })
+  if (reply.kind === 'TERMINAL' && reply.appliedNow && reply.envelope.outcome === 'APPLIED') {
+    avisarQueCambioLaCuenta(venueId, orderId)
+    discountEngine.anotarDescuentosAplicados((reply.audit ?? []) as LogActionParams[])
+  }
+  return reply
 }
 
 // ==========================================

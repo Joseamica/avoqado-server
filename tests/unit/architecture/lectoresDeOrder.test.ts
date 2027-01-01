@@ -134,6 +134,7 @@ const LECTORES: Inventario = {
   'services/exchanges/exchangeTx.ts': 'NO-APLICA: candado de las cuentas de un cambio, por id',
   'services/fiscal/abonosDevueltos.ts': 'FINANCIERO: abonos que se volvieron a deber, para la factura global',
   'services/fiscal/admisionIva.ts': 'FINANCIERO: IVA',
+  'services/fiscal/archivoDelContador.service.ts': 'FINANCIERO: ventas del mes para la factura global del contador',
   'services/fiscal/autoPosting.service.ts': 'FINANCIERO: pólizas',
   'services/fiscal/cfdiGlobal.service.ts': 'FINANCIERO: factura global',
   'services/fiscal/cobradoDeLaOrden.ts': 'FINANCIERO: lo cobrado de una venta',

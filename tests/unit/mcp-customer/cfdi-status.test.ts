@@ -271,6 +271,7 @@ describe('cfdi_status — autofactura del ticket: el interruptor del negocio', (
     webhookConfiguredAt: T0,
     autofacturaSinComercio: false,
     globalDelNegocio: false,
+    globalPorFormaDePago: false,
     includeOffTerminalSalesInGlobal: false,
     csdStatus: 'ACTIVE',
     venue: { name: 'T' },
@@ -315,6 +316,18 @@ describe('cfdi_status — autofactura del ticket: el interruptor del negocio', (
         texto: expect.stringMatching(/Un comercio agregado en «Comercios» tiene su propio interruptor/),
       }),
     ])
+  })
+
+  // hz:eebc2dd4:D2: ¿sale una sola, o una por forma de pago?
+  it.each([
+    [false, false],
+    [true, true],
+  ])('🔴 facturaGlobal · una por forma de pago: %s ⇒ `unaPorFormaDePago` %s, y sólo prendida lo dice el texto', async (v, esperado) => {
+    rfcs([fila({ globalPorFormaDePago: v, globalDelNegocio: true })])
+    conteoMock().mockResolvedValue([{ venueId: 'v1', _count: { _all: 1 } }])
+    const [g] = (await leer()).facturaGlobal
+    expect(g.unaPorFormaDePago).toBe(esperado)
+    expect(/una factura por cada forma de pago/.test(g.texto)).toBe(esperado)
   })
 
   // hz:9d7aece9:D3: ¿Avoqado hace su factura global, y entra la terminal nueva?

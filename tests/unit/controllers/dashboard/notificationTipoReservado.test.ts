@@ -1,7 +1,7 @@
 /**
  * Plan Básico (revisión de Task 6, ronda 2, punto 1): los tres envíos del dashboard (`notifications:send`, MANAGER+) no
  * aceptan el tipo reservado para la preferencia de los avisos sin cobro: un solo envío al dueño crearía sola su fila [IN_APP]
- * y callaría «Tu prueba termina» / «Tu prueba terminó». 400 en español y no se manda nada.
+ * y callaría «Tu prueba termina» / «Tu prueba terminó». 400 en español y no se manda nada. Igual con el resumen diario de ventas.
  */
 import { createNotification, sendBulkNotification, sendVenueNotification } from '@/controllers/dashboard/notification.dashboard.controller'
 import * as notificationService from '@/services/dashboard/notification.dashboard.service'
@@ -33,9 +33,9 @@ async function correr(handler: any, r: any) {
   return next.mock.calls[0]?.[0] as (Error & { statusCode?: number }) | undefined
 }
 
-const aviso = { type: 'SUBSCRIPTION_CANCELLED', title: 'Hola', message: 'Prueba' }
+describe.each(['SUBSCRIPTION_CANCELLED', 'DAILY_SALES_SUMMARY'])('envíos del dashboard: el tipo reservado %s se rechaza', type => {
+  const aviso = { type, title: 'Hola', message: 'Prueba' }
 
-describe('envíos del dashboard: el tipo reservado de los avisos sin cobro se rechaza', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it.each([

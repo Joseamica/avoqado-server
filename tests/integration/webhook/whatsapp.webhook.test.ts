@@ -3,6 +3,7 @@ import { createHmac } from 'crypto'
 import request from 'supertest'
 
 import app from '@/app'
+import { sendServiceMessage } from '@/services/whatsapp.service'
 import prisma from '@/utils/prismaClient'
 import { hashActivationToken } from '@/utils/activationToken'
 
@@ -171,9 +172,73 @@ describe('POST /api/v1/webhooks/whatsapp (dispatch — integration with real DB)
     expect(ev).not.toBeNull()
     expect(ev?.messageType).toBe('text')
     expect(ev?.processedAt).not.toBeNull()
-    // Since venue-chat routing (dcf9c5a2), plain text without quote context is
-    // answered with the "no context" nudge instead of being silently ignored.
-    expect(ev?.routedAs).toBe('VENUE_REPLY_NO_CONTEXT')
+    // Nobody linked this phone to a venue chat: it is a customer, so the venue nudge is not for them (hz:b59097b3:D1).
+    expect(ev?.routedAs).toBe('IGNORED')
+    expect(ev?.replySentAt).not.toBeNull()
+  })
+
+  it('a phone linked to the venue chat still gets the "no context" nudge', async () => {
+    await prisma.venue.update({ where: { id: venueId }, data: { whatsappContactMode: 'RELAY', whatsappOptInPhone: '+525511112222' } })
+    await postWebhook(textMessagePayload('wamid.TEST_VENUE1'))
+    expect(await prisma.whatsappInboundEvent.findUnique({ where: { wamid: 'wamid.TEST_VENUE1' } })).toMatchObject({
+      routedAs: 'VENUE_REPLY_NO_CONTEXT',
+    })
+    expect((sendServiceMessage as jest.Mock).mock.calls[0][1]).toContain('¿A qué cliente le contestas?')
+  })
+
+  it('a customer answering their reminder is told which business to contact, once per hour', async () => {
+    const HORA = 3600_000
+    const enviar = sendServiceMessage as jest.Mock
+    const cita = (dias: number, guestPhone: string, venue: string) =>
+      prisma.reservation.create({
+        data: {
+          venueId: venue,
+          confirmationCode: `D1-${dias}-${Date.now()}`,
+          startsAt: new Date(Date.now() + dias * 24 * HORA),
+          endsAt: new Date(Date.now() + dias * 24 * HORA + HORA),
+          blockedEndsAt: new Date(Date.now() + dias * 24 * HORA + HORA),
+          duration: 60,
+          guestPhone,
+        },
+      })
+    const otro = await prisma.venue.create({
+      data: { organizationId: orgId, name: 'Estudio Sol', slug: `support-baseline-sol-${orgId}`, phone: '55 8765 4321' },
+    })
+    try {
+      // Saved without country code, as most reservations are. The next one wins over the far one and over the past one.
+      await cita(30, '5500001111', venueId)
+      await cita(-2, '5500001111', venueId)
+      await cita(1, '5500001111', otro.id)
+      const quote = textMessagePayload('wamid.TEST_CLIENTE1', '5215500001111', 'ya no puedo ir')
+      Object.assign(quote.entry[0].changes[0].value.messages[0], { context: { id: 'wamid.RECORDATORIO' } })
+      expect((await postWebhook(quote)).status).toBe(200)
+      expect((await postWebhook(quote)).status).toBe(200) // Meta retries the same delivery
+      expect((await postWebhook(textMessagePayload('wamid.TEST_CLIENTE2', '5215500001111', '¿hola?'))).status).toBe(200)
+
+      expect(enviar).toHaveBeenCalledTimes(1)
+      expect(enviar.mock.calls[0][1]).toContain('*Estudio Sol*, comunícate directo al +525587654321')
+      expect(await prisma.whatsappInboundEvent.findUnique({ where: { wamid: 'wamid.TEST_CLIENTE2' } })).toMatchObject({
+        routedAs: 'IGNORED',
+        replySentAt: null,
+      })
+
+      // Several photos sent together arrive as separate deliveries at the same time: one notice, not one per photo.
+      enviar.mockClear()
+      enviar.mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 150))
+        return { messageId: `wamid.OUT_${Date.now()}` }
+      })
+      const juntas = await Promise.all(
+        [1, 2, 3].map(n => postWebhook(textMessagePayload(`wamid.TEST_JUNTAS${n}`, '5215500002222', `foto ${n}`))),
+      )
+      expect(juntas.map(r => r.status)).toEqual([200, 200, 200])
+      expect(enviar).toHaveBeenCalledTimes(1)
+    } finally {
+      enviar.mockReset().mockResolvedValue({ messageId: 'wamid.TEST_REPLY' })
+      await prisma.reservation.deleteMany({ where: { venueId: { in: [venueId, otro.id] } } })
+      await prisma.venue.delete({ where: { id: otro.id } })
+      await prisma.whatsappContactWindow.deleteMany({ where: { phone: { in: ['+5215500001111', '+5215500002222'] } } })
+    }
   })
 
   it('skips duplicate wamid and returns 200', async () => {

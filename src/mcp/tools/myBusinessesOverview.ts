@@ -17,7 +17,7 @@ import type { McpScope } from '../scope'
 
 /** De cada lista viajan éstos y se dice cuántos hay: 500 renglones no caben en una plática. */
 const TOPE = 50
-/** Cuántas sucursales caben por nombre en la frase de un aviso. */
+/** Cuántas sucursales caben por nombre en la frase de un aviso o en una cuenta. */
 const TOPE_EN_LA_FRASE = 20
 
 /** El nombre de cada cifra como la ve el dueño en su panel. */
@@ -66,7 +66,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
   const guard = createGuard(scope)
   server.tool(
     'my_businesses_overview',
-    'Todas las sucursales del negocio juntas, con las cifras que el dueño ve en su panel: Ventas netas, Reembolsos, Sin cobrar, Transacciones y Venta media, contra el periodo anterior (un día suelto, contra el mismo día de la semana pasada); las sucursales, de la que más vendió a la que menos; los 5 productos y servicios más vendidos y, sólo con «hoy», los avisos (una sucursal que dejó de vender, una terminal sin conexión). Úsala para «¿cómo van mis sucursales?», «¿cómo van mis negocios hoy?», «¿cuánto llevamos entre todas?», «¿cuál vende más?» o «¿algo necesita mi atención?». Para UNA sola sucursal usa daily_sales, today_overview o compare_sales_periods con su venueId. daily_sales suma lo cobrado, que no es lo mismo que las Ventas netas: no tienen por qué coincidir. Sólo incluye el negocio de esta conexión y, de él, las sucursales donde esta persona puede ver reportes. Lee `notes` antes de contestar y dile a la persona lo que falta: lo que llega en null no se pudo leer (no es cero), y si `coverage.complete` es falso el total no es el de todas.',
+    'Todas las sucursales del negocio juntas, con las cifras que el dueño ve en su panel: Ventas netas, Reembolsos, Sin cobrar, Transacciones y Venta media, contra el periodo anterior (un día suelto, contra el mismo día de la semana pasada); las sucursales, de la que más vendió a la que menos; los 5 productos y servicios más vendidos; a qué cuenta se cobró y, sólo con «hoy», los avisos (una sucursal que dejó de vender, una terminal sin conexión). Úsala para «¿cómo van mis sucursales?», «¿cómo van mis negocios hoy?», «¿cuánto llevamos entre todas?», «¿cuál vende más?», «¿a qué cuenta entró?» o «¿algo necesita mi atención?». Para UNA sola sucursal usa daily_sales, today_overview o compare_sales_periods con su venueId. daily_sales suma lo cobrado, que no es lo mismo que las Ventas netas: no tienen por qué coincidir. Sólo incluye el negocio de esta conexión y, de él, las sucursales donde esta persona puede ver reportes. Lee `notes` antes de contestar y dile a la persona lo que falta: lo que llega en null no se pudo leer (no es cero), y si `coverage.complete` es falso el total no es el de todas.',
     {
       period: z.enum(['today', 'yesterday', 'custom']).optional().describe('Por default, hoy; con fechas, custom'),
       fromDate: DIA.optional().describe('Sólo con custom: primer día AAAA-MM-DD, incluido'),
@@ -95,7 +95,7 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
 
       let p: Awaited<ReturnType<typeof armarPanel>>
       try {
-        p = await armarPanel(sucursales, pedido)
+        p = await armarPanel(sucursales, pedido, undefined, { puede: guard.tienePermiso })
       } catch (error) {
         if (!(error instanceof AppError) || !error.isOperational) throw error
         return text({ ok: false, error: error.message })
@@ -116,6 +116,10 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
       const sinComparar = totals.filter(t => !t.compare).map(t => t.currency)
       const venues = [...p.venues].sort((a, b) => (b.current?.netSales ?? -Infinity) - (a.current?.netSales ?? -Infinity)).slice(0, TOPE)
 
+      // De la lista completa y no de `p.venues`: una cerrada sin ventas puede traer dinero en una cuenta.
+      const nombreDe = new Map(sucursales.map(s => [s.id, s.name]))
+      const cuentas = p.accounts?.accounts ?? []
+
       const nombres = sinLeer.slice(0, TOPE).join(', ') + (sinLeer.length > TOPE ? ` y ${sinLeer.length - TOPE} más` : '')
       const notes = [
         `Sólo incluye el negocio de esta conexión (${sucursales[0].organizationName}) y las sucursales donde puedes ver reportes. Si tienes otro negocio, se consulta con su propia conexión.`,
@@ -130,6 +134,11 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
           `Se listan ${venues.length} de ${p.venues.length} sucursales, las que más vendieron; los totales son de todas las leídas. Para ver otra, búscala con list_my_venues y usa daily_sales o compare_sales_periods con su venueId.`,
         p.topProducts === null && 'No se pudieron leer los productos más vendidos: no digas que no hubo.',
         p.alerts === null && 'No se pudieron leer los avisos: no digas que todo está en orden.',
+        p.accounts &&
+          'Lo de `accounts` lleva propina, ya tiene restados los reembolsos y va antes de comisiones: no coincide con Ventas netas ni con lo que deposita el banco. No incluye depósitos de reservas ni paquetes comprados en línea; `other` trae también tarjetas cobradas en otra terminal. `cash` ya trae el redondeo (`cashRounding`). Una cuenta sin `legalName` puede no tener razón social, tener varias o ser una que no puedes ver: no digas que no tiene.',
+        !!p.accounts?.foreign.length && 'Lo de `foreign` no está en `total`: no lo sumes ni lo conviertas.',
+        cuentas.length > TOPE && `Se listan ${TOPE} de ${cuentas.length} cuentas, las que más cobraron.`,
+        p.accounts === null && 'No se pudo leer a qué cuenta entró: no digas que no hubo.',
       ].filter(Boolean)
 
       return text({
@@ -161,6 +170,20 @@ export function registerMyBusinessesOverviewTool(server: McpServer, scope: McpSc
           alerts: p.alerts && { total: p.alerts.total, items: p.alerts.items.slice(0, TOPE).map(a => frase(a, id => porId.get(id))) },
         }),
         topProducts: p.topProducts && p.topProducts.map(({ organizationId: _, ...producto }) => producto),
+        ...(p.accounts !== undefined && {
+          accounts: p.accounts && {
+            ...p.accounts,
+            accountsTotal: cuentas.length,
+            // Sin afiliación o sin razón social el campo no viaja: en null diría que no se pudo leer.
+            accounts: cuentas.slice(0, TOPE).map(({ id: _, affiliation, legalName, venueIds, ...cuenta }) => ({
+              ...cuenta,
+              ...(affiliation && { affiliation }),
+              ...(legalName && { legalName }),
+              venues: venueIds.slice(0, TOPE_EN_LA_FRASE).map(id => nombreDe.get(id)),
+              venuesTotal: venueIds.length,
+            })),
+          },
+        }),
       })
     },
   )

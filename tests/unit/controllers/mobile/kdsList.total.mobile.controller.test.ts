@@ -72,8 +72,8 @@ describe('listKdsOrders controller — total en X-Total-Count', () => {
 
     expect(res.setHeader).toHaveBeenCalledWith('X-Total-Count', '1')
     expect(logger.warn).not.toHaveBeenCalled()
-    expect(listMock).toHaveBeenCalledWith('venue-1', 'COMPLETED', undefined, undefined, false)
-    expect(countMock).toHaveBeenCalledWith('venue-1', 'COMPLETED', undefined, false)
+    expect(listMock).toHaveBeenCalledWith('venue-1', 'COMPLETED', undefined, undefined, false, false)
+    expect(countMock).toHaveBeenCalledWith('venue-1', 'COMPLETED', undefined, false, false)
   })
 
   it('con stationId, las dos consultas lo reciben (tablero de UNA estación)', async () => {
@@ -82,7 +82,17 @@ describe('listKdsOrders controller — total en X-Total-Count', () => {
 
     await llamar({ stationId: 'st-barra' })
 
-    expect(listMock).toHaveBeenCalledWith('venue-1', undefined, 'st-barra', undefined, false)
-    expect(countMock).toHaveBeenCalledWith('venue-1', undefined, 'st-barra', false)
+    expect(listMock).toHaveBeenCalledWith('venue-1', undefined, 'st-barra', undefined, false, false)
+    expect(countMock).toHaveBeenCalledWith('venue-1', undefined, 'st-barra', false, false)
+  })
+
+  it('la pantalla con «Enterado» pide también lo cancelado, en las dos consultas', async () => {
+    listMock.mockResolvedValue([])
+    countMock.mockResolvedValue(0)
+
+    await llamar({ kitchenDoneVersion: '1', cancelNoticeVersion: '1' })
+
+    expect(listMock).toHaveBeenCalledWith('venue-1', undefined, undefined, undefined, true, true)
+    expect(countMock).toHaveBeenCalledWith('venue-1', undefined, undefined, true, true)
   })
 })

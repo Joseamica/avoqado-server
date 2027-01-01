@@ -32,6 +32,17 @@ import { zonaValida } from '../../utils/datetime'
  */
 export const MX_TZ = 'America/Mexico_City'
 
+/** Un mes de calendario del negocio (`AAAA-MM`), con el mismo corte que la global mensual: del día 1 al día 1 siguiente (exclusivo). */
+export function mesDeCalendario(mes: string, zona?: string | null): { periodStart: Date; periodEnd: Date; zona: string } {
+  const [anio, m] = mes.split('-').map(Number)
+  const tz = zonaValida(zona)
+  return {
+    periodStart: mxToUtc(anio, m, 1, tz),
+    periodEnd: m === 12 ? mxToUtc(anio + 1, 1, 1, tz) : mxToUtc(anio, m + 1, 1, tz),
+    zona: tz,
+  }
+}
+
 /** Result of a closed-period calculation. */
 export interface ClosedPeriod {
   /** Inclusive start of the closed period (UTC, for Prisma queries). */

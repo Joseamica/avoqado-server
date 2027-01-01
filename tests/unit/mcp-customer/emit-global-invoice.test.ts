@@ -410,3 +410,174 @@ describe('emit_global_invoice — ronda QA (hermanos): timbre en duda', () => {
     expect(r).not.toHaveProperty('enDuda')
   })
 })
+
+// ─── hz:eebc2dd4:D2 · una factura global por forma de pago ───
+describe('emit_global_invoice — una por forma de pago', () => {
+  const PROCESANDO = 'La factura de esta venta se está procesando; intenta de nuevo en unos minutos.'
+  const porTimbrar = (forma: string, extra: Record<string, unknown> = {}) => ({
+    forma,
+    estado: 'SIN_GLOBAL',
+    cfdiId: null,
+    intento: null,
+    ventas: 1,
+    totalCents: 11600,
+    taxCents: 1600,
+    motivo: null,
+    ...extra,
+  })
+  const yaEsta = (forma: string, estado = 'TIMBRADA') =>
+    porTimbrar(forma, { estado, cfdiId: `g-${forma}`, ventas: 0, totalCents: 0, taxCents: 0 })
+  const principal = (porForma: unknown[], extra: Record<string, unknown> = {}) =>
+    mockVistaPreviaPrincipal.mockResolvedValue({
+      periodo: PERIODO,
+      estado: 'SIN_GLOBAL',
+      cfdiId: null,
+      ventas: { n: porForma.length, completo: true },
+      motivo: null,
+      porForma,
+      ...extra,
+    })
+  const complementaria = (extra: Record<string, unknown>) =>
+    mockVistaPreviaComplementaria.mockResolvedValue({ ...VISTA_COMPLEMENTARIA, forma: '04', formasSinFactura: [], ...extra })
+  const pedir = { venueId: 'v1', tipo: 'PRINCIPAL', desde: PERIODO.desde }
+  const pedirComp = { venueId: 'v1', tipo: 'COMPLEMENTARIA', principalCfdiId: 'g-04' }
+  const salio = (forma: string, extra: Record<string, unknown> = {}) => ({
+    forma,
+    status: 'STAMPED',
+    candidateCount: 1,
+    cfdi: { id: `g-${forma}`, uuid: `U-${forma}`, serie: 'G', folio: forma, totalCents: 11600, taxCents: 1600, entrada: {} },
+    ...extra,
+  })
+  const resultado = (status: string, porForma: unknown[]) => ({ status, porForma, period: { meses: '05', anio: 2026 }, excluidas: {} })
+
+  it('🔴 la vista previa dice CADA factura que saldría, con su importe, y el total', async () => {
+    principal([porTimbrar('01'), porTimbrar('04', { ventas: 2, totalCents: 23200, taxCents: 3200 }), yaEsta('28')])
+    const r = parse(await call(pedir))
+    expect(r.message).toBe(
+      'Se timbran ante el SAT 2 facturas globales, una por forma de pago (ventas del 1 de mayo de 2026 al 31 de mayo de 2026), de tu RFC AAA010101AAA (Café): Efectivo, 1 venta por $116.00, con $16.00 de IVA; Tarjeta de crédito, 2 ventas por $232.00, con $32.00 de IVA. En total, 3 ventas por $348.00, con $48.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura. Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.',
+    )
+    expect(r).toMatchObject({ requiresConfirmation: true, ventas: { n: 3, completo: true }, totalMxn: 348, ivaMxn: 48 })
+    expect(r.porForma).toEqual([
+      { formaDePago: 'Efectivo', ventas: 1, totalMxn: 116, ivaMxn: 16 },
+      { formaDePago: 'Tarjeta de crédito', ventas: 2, totalMxn: 232, ivaMxn: 32 },
+    ])
+    expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
+  })
+  it('🔴 un intento anterior se dice en SU forma', async () => {
+    principal([
+      porTimbrar('04', { estado: 'SIN_TIMBRAR', intento: 'ENVIADA' }),
+      porTimbrar('28', { estado: 'SIN_TIMBRAR', intento: 'POR_PREGUNTAR' }),
+    ])
+    const { message } = parse(await call(pedir))
+    expect(message).toMatch(/Tarjeta de crédito, 1 venta por \$116\.00, con \$16\.00 de IVA \(ya se había mandado y no se supo/)
+    expect(message).toMatch(/Tarjeta de débito, 1 venta por \$116\.00, con \$16\.00 de IVA \(es otro intento/)
+  })
+  it('una que no cuadra se dice y no detiene a las demás; si ninguna puede, no hay confirmación; sin ventas, tampoco', async () => {
+    principal([porTimbrar('01'), porTimbrar('08', { motivo: 'no cuadra' })])
+    const r = parse(await call(pedir))
+    expect(r.message).toContain('Hoy no se podría timbrar Vales de despensa (papel): no cuadra')
+    expect(r.totalMxn).toBe(116)
+    principal([porTimbrar('08', { motivo: 'no cuadra' })])
+    expect(parse(await call(pedir))).toEqual({ ok: false, error: 'Vales de despensa (papel): no cuadra' })
+    principal([])
+    expect(parse(await call(pedir))).toEqual({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+  })
+  it('🔴 todas ya timbradas ⇒ manda a la COMPLEMENTARIA con el id de CADA forma', async () => {
+    principal([yaEsta('04'), yaEsta('28', 'CANCELADA')], { estado: 'TIMBRADA' })
+    for (const confirm of [undefined, true]) {
+      expect(parse(await call({ ...pedir, ...(confirm ? { confirm } : {}) }))).toMatchObject({
+        ok: false,
+        principales: [
+          { formaDePago: 'Tarjeta de crédito', principalCfdiId: 'g-04' },
+          { formaDePago: 'Tarjeta de débito', principalCfdiId: 'g-28' },
+        ],
+      })
+    }
+    expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
+  })
+  it('🔴 complementaria: dice la suya Y las formas que no tienen factura; sin las suyas y sin cupo, éstas salen igual', async () => {
+    complementaria({ hoy: { ...HOY, ventas: 1, totalCents: 11600, taxCents: 1600 }, formasSinFactura: [porTimbrar('08')] })
+    expect(parse(await call(pedirComp)).message).toContain(
+      'Tarjeta de crédito (complementaria de la G5), 1 venta por $116.00, con $16.00 de IVA; Vales de despensa (papel), 1 venta',
+    )
+    complementaria({
+      hoy: undefined,
+      siguienteLlave: null,
+      corregidasPendientes: { n: 0, completo: true },
+      formasSinFactura: [porTimbrar('08')],
+    })
+    const r = parse(await call(pedirComp))
+    expect(r.requiresConfirmation).toBe(true)
+    expect(r.message).toContain('Se timbra ante el SAT 1 factura global de una forma de pago')
+    complementaria({ hoy: { ...HOY, ventas: 0 }, corregidasPendientes: { n: 0, completo: true } })
+    expect(parse(await call(pedirComp))).toEqual({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+  })
+  it('🔴 al confirmar: cuáles salieron y cuál no; una auditoría por cada una NUEVA', async () => {
+    principal([porTimbrar('01'), porTimbrar('04'), porTimbrar('28')])
+    mockIssueGlobalForEmisor.mockResolvedValue(
+      resultado('STAMP_FAILED', [
+        salio('01', { yaTimbrada: true }),
+        salio('04'),
+        {
+          forma: '28',
+          status: 'STAMP_FAILED',
+          cfdi: { id: 'g-28', status: 'STAMP_FAILED', falloDefinitivo: true, lastError: 'Lo dijo el SAT' },
+        },
+      ]),
+    )
+    const r = parse(await call({ ...pedir, confirm: true }))
+    expect(r).toMatchObject({ ok: true, status: 'STAMPED' })
+    expect(r.message).toBe(
+      'Se timbró 1 factura global: Tarjeta de crédito G04 con 1 venta por $116.00, con $16.00 de IVA. Faltó Tarjeta de débito: Lo dijo el SAT',
+    )
+    expect(r.porForma.map((f: any) => [f.formaDePago, f.timbrada, f.motivo ?? null])).toEqual([
+      ['Efectivo', true, null],
+      ['Tarjeta de crédito', true, null],
+      ['Tarjeta de débito', false, 'Lo dijo el SAT'],
+    ])
+    expect(mockAudit.mock.calls.map(([, a]) => [a.action, a.entityId, a.venueId, a.data.formaPago])).toEqual([
+      ['CFDI_GLOBAL_ISSUED', 'g-04', 'v1', '04'],
+    ])
+  })
+  it('🔴 ninguna salió ⇒ ok: false con el motivo de cada una; ya estaban todas ⇒ no se reporta como nueva; nada se audita', async () => {
+    principal([porTimbrar('04'), porTimbrar('28')])
+    mockIssueGlobalForEmisor.mockResolvedValue(resultado('SKIPPED', [{ forma: '28', status: 'SKIPPED', reason: PROCESANDO }]))
+    expect(parse(await call({ ...pedir, confirm: true }))).toMatchObject({
+      ok: false,
+      motivo: 'Tarjeta de débito: Se está emitiendo; intenta en un minuto',
+    })
+    mockIssueGlobalForEmisor.mockResolvedValue(resultado('STAMPED', [salio('04', { yaTimbrada: true })]))
+    expect(parse(await call({ ...pedir, confirm: true }))).toMatchObject({ ok: true, yaTimbrada: true })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+  it('🔴 en duda: se marca y nunca sale el error crudo', async () => {
+    principal([porTimbrar('28')])
+    const cfdi = {
+      id: 'g-28',
+      status: 'STAMP_FAILED',
+      protocoloIva: 1,
+      enviadoAt: new Date(),
+      falloDefinitivo: false,
+      lastError: 'fetch failed',
+    }
+    mockIssueGlobalForEmisor.mockResolvedValue(resultado('STAMP_FAILED', [{ forma: '28', status: 'STAMP_FAILED', cfdi }]))
+    const r = parse(await call({ ...pedir, confirm: true }))
+    expect(r).toMatchObject({ ok: false, enDuda: true })
+    expect(JSON.stringify(r)).not.toContain('fetch failed')
+  })
+  it('🔴 si entre los dos pasos apareció otra forma, no se timbra nada: pide otra vista previa', async () => {
+    const c = await conectarPorElCatalogo(server => registerCfdiTools(server as never, scope), scope)
+    try {
+      principal([porTimbrar('04')])
+      const vista = await c.call('emit_global_invoice', pedir)
+      principal([porTimbrar('04'), porTimbrar('08')])
+      expect(await c.call('emit_global_invoice', { ...vista.confirmationArgs, confirmationToken: vista.confirmationToken })).toMatchObject({
+        ok: false,
+        stale: true,
+      })
+      expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
+    } finally {
+      await c.close()
+    }
+  })
+})

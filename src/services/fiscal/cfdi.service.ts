@@ -8,6 +8,7 @@ import {
   CFDI_VIVO,
   cfdiVivoSql,
   globalVivaDeLaOrden,
+  formaDeLaLlave,
   llavePrincipalDe,
   PREFIJO_EXTRACCION,
   type GlobalVivaDeLaOrden,
@@ -461,7 +462,7 @@ function vistaDeCancelacion<
 async function conSuPrincipal<T extends { id: string; isGlobal: boolean; idempotencyKey: string | null }>(
   venueId: string,
   filas: T[],
-): Promise<Array<Omit<T, 'idempotencyKey'> & { complementariaDe: string | null }>> {
+): Promise<Array<Omit<T, 'idempotencyKey'> & { complementariaDe: string | null; globalDeLaForma: string | null }>> {
   const llaves = [
     ...new Set(
       filas
@@ -497,7 +498,12 @@ async function conSuPrincipal<T extends { id: string; isGlobal: boolean; idempot
   }
   return filas.map(({ idempotencyKey, ...resto }) => {
     const k = resto.isGlobal && idempotencyKey ? llavePrincipalDe(idempotencyKey) : null
-    return { ...resto, complementariaDe: k === null ? null : (porLlave.get(k) ?? deLaEntrada.get(resto.id) ?? null) }
+    return {
+      ...resto,
+      complementariaDe: k === null ? null : (porLlave.get(k) ?? deLaEntrada.get(resto.id) ?? null),
+      // hz:eebc2dd4:D2 (aditivo): la clave SAT si es la global de UNA forma de pago; null en la de todas.
+      globalDeLaForma: resto.isGlobal ? formaDeLaLlave(idempotencyKey) : null,
+    }
   })
 }
 

@@ -163,6 +163,8 @@ const upsertEmisorBodyShape = z.object({
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
   // hz:9d7aece9:D3: el interruptor del negocio para la factura global: también lo cobrado con comercios que nadie ha agregado. Default false.
   globalDelNegocio: z.boolean({ invalid_type_error: 'Incluir los comercios que no has agregado debe ser sí o no' }).optional(),
+  // hz:eebc2dd4:D2: una factura global por cada forma de pago, en vez de una sola. Default false.
+  globalPorFormaDePago: z.boolean({ invalid_type_error: 'Una factura por forma de pago debe ser sí o no' }).optional(),
   // hz:9d7aece9:D2: el interruptor del negocio para el QR del ticket. `autofacturaSinComercio` = su nombre en los paneles anteriores.
   autofacturaDelNegocio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
@@ -266,6 +268,18 @@ export const emitGlobalComplementariaSchema = z.object({
     .object({})
     .strict('La complementaria se pide por el id de su factura global principal; no lleva datos (su periodo es el de la principal).')
     .default({}),
+})
+
+/** hz:eebc2dd4:D1: una página del archivo del mes para el contador. */
+export const paraElContadorSchema = z.object({
+  query: z.object({
+    mes: z
+      .string({ required_error: 'Falta el mes', invalid_type_error: 'El mes no es válido' })
+      .regex(/^20[2-9]\d-(0[1-9]|1[0-2])$/, 'El mes debe ir como 2026-12'),
+    /** El `corte` y el `siguiente` de la página anterior: todas las páginas de una descarga ven lo cobrado hasta el mismo momento. */
+    corte: z.string({ invalid_type_error: 'El corte no es válido' }).datetime({ message: 'El corte no es válido' }).optional(),
+    cursor: z.string({ invalid_type_error: 'El cursor no es válido' }).min(1, 'El cursor no es válido.').optional(),
+  }),
 })
 
 /**

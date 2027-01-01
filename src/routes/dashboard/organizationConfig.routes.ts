@@ -9,6 +9,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
 import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona } from '@/services/access/duenoDeEstaOrganizacion'
+import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
@@ -140,40 +141,20 @@ const orgCategoriesReadAccess = [...orgSettingsReadAccess, requireSerializedInve
 const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES'), requireSerializedInventoryOrg]
 
 /**
- * Middleware: Verify the authenticated user is ANY staff member in the target organization.
- * Used by lookup endpoints (like the promoter dropdown for SIM custody) where the
- * Supervisor — who holds MANAGER role, not OWNER — legitimately needs to see the
- * list of WAITER/CASHIER staff to assign SIMs to.
- * SUPERADMIN bypasses.
+ * Las listas de promotores y de supervisores (nombre, correo y teléfono del personal de TODAS las sucursales) llenan los
+ * selectores de la custodia de SIM y del detalle de ventas: las lee quien abre esas pantallas, supervisor o más, donde está su
+ * módulo. Antes bastaba ser empleado de la organización (hz:b18b3ed3:D1).
  */
-export async function requireOrgStaff(req: Request, res: Response, next: NextFunction) {
+export async function soloSupervisorOMasDeLaOrg(req: Request, res: Response, next: NextFunction) {
   try {
-    const { userId, role } = (req as any).authContext
-    const { orgId } = req.params
-
-    if (role === 'SUPERADMIN' && (await esSuperadminReal(userId))) return next()
-
-    const assignment = await prisma.staffVenue.findFirst({
-      where: {
-        staffId: userId,
-        venue: { organizationId: orgId },
-        active: true,
-        staff: { active: true },
-      },
-      select: { id: true },
-    })
-
-    if (!assignment) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'No perteneces a este negocio' })
-    }
-
-    next()
+    if (await esSupervisorOMasDeLaOrganizacion((req as any).authContext, req.params.orgId)) return next()
+    return res.status(403).json({ success: false, error: 'insufficient_role', message: MENSAJE_SE_REQUIERE_SUPERVISOR })
   } catch (error) {
     next(error)
   }
 }
 
-const orgStaffAccess = [authenticateTokenMiddleware, requireOrgStaff]
+const orgStaffListAccess = [authenticateTokenMiddleware, soloSupervisorOMasDeLaOrg, requireSerializedInventoryOrg]
 
 // =============================================================================
 // ORG GOALS
@@ -452,11 +433,11 @@ router.delete('/org-categories/:categoryId', orgCategoriesWriteAccess, async (re
  * the org (the business rule for "Promoter" in the PlayTelecom-style flow —
  * see `src/services/promoters/promoters.service.ts`).
  *
- * Accessible to any authenticated staff member of the org (including MANAGER,
- * who holds the "Supervisor" role in PlayTelecom terminology). The stricter
- * `/team` endpoint is reserved for OWNER-only team management operations.
+ * Supervisor or above (MANAGER holds the "Supervisor" role in PlayTelecom terminology),
+ * never floor staff. The stricter `/team` endpoint is reserved for OWNER-only team
+ * management operations.
  */
-router.get('/promoters', orgStaffAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/promoters', orgStaffListAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
 
@@ -525,14 +506,14 @@ router.get('/promoters', orgStaffAccess, async (req: Request, res: Response, nex
  * against, so the dropdown can never offer someone the service then rejects with
  * `SUPERVISOR_NOT_FOUND`.
  *
- * Accessible to any authenticated staff member of the org, mirroring `/promoters`.
+ * Supervisor or above, mirroring `/promoters`.
  * The actions these dropdowns feed (`sim-custody:assign-to-supervisor`,
  * `sim-custody:reassign-supervisor`) are granted to **ADMIN as well as OWNER**, so
  * gating the lookup with the OWNER-only `/team` endpoint left ADMIN with a silently
  * empty dropdown (403 swallowed by the query) — the bug this endpoint fixes, exactly
  * as `/promoters` fixed it one level down the chain for the Supervisor/MANAGER.
  */
-router.get('/supervisors', orgStaffAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/supervisors', orgStaffListAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
 

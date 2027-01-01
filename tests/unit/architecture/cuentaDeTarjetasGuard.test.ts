@@ -32,7 +32,7 @@ const SITIOS_MEDIDOS = [
   'services/tpv/discount.tpv.service.ts#applyCouponCode',
   'services/tpv/order.tpv.service.ts#addItemsToOrder',
   'services/tpv/order.tpv.service.ts#removeOrderItem',
-  'services/tpv/order.tpv.service.ts#compItems',
+  'services/tpv/order.tpv.service.ts#compItemsInTx',
   'services/tpv/order.tpv.service.ts#voidItems',
   'services/tpv/order.tpv.service.ts#applyDiscount',
   'services/dashboard/discountEngine.service.ts#applyEvaluatedDiscount',

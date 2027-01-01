@@ -42,7 +42,7 @@ export function organizacionesDelDueno(
   return [...deSusFichas].filter(id => activas.has(id))
 }
 
-async function leerSucursales(where: Prisma.VenueWhereInput): Promise<SucursalDelPanel[]> {
+export async function leerSucursales(where: Prisma.VenueWhereInput): Promise<SucursalDelPanel[]> {
   const venues = await prisma.venue.findMany({
     // Suspender y cerrar apagan `active`; lo apagado por otra razón no se enseña.
     where: { AND: [where, SIN_ALMACENES, { OR: [{ active: true }, { status: { in: NON_OPERATIONAL_VENUE_STATUSES } }] }] },

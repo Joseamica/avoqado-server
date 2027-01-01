@@ -334,6 +334,7 @@ describe('result shape', () => {
           orderNumber: null,
           saleDate: null,
           complementariaDe: null,
+          globalDeLaForma: null, // hz:eebc2dd4:D2, cambio A PROPÓSITO (aditivo): de qué forma de pago es una global por forma.
           estadoCancelacion: null,
           esExtraccion: false,
           facturaDelCliente: null,
@@ -371,6 +372,21 @@ describe('result shape', () => {
 // ─── C1 · Tarea 11 (contrato S6 del dashboard): el emisor y la principal de cada fila ──────────────────────────────
 
 describe('C1 · Tarea 11 — `fiscalEmisorId` y `complementariaDe` en cada fila (aditivos)', () => {
+  it('🔴 hz:eebc2dd4:D2: la global de UNA forma de pago dice cuál (también su complementaria); la de todas, null; la llave nunca sale', async () => {
+    const llave = 'cfdi-global-e1-2026-05-04'
+    const fila = (id: string, idempotencyKey: string) => ({ ...SAMPLE_CFDI, id, isGlobal: true, orderId: null, idempotencyKey })
+    findMany
+      .mockResolvedValueOnce([fila('una', llave), fila('credito', `${llave}-f04`), fila('tarde', `${llave}-f28-c2`)])
+      .mockResolvedValue([])
+    count.mockResolvedValue(3)
+    const r = await listCfdisForVenue({ venueId: VENUE_ID, page: 1, pageSize: 20 })
+    expect(r.cfdis.map((c: any) => [c.id, c.globalDeLaForma])).toEqual([
+      ['una', null],
+      ['credito', '04'],
+      ['tarde', '28'],
+    ])
+    expect(JSON.stringify(r)).not.toContain('cfdi-global')
+  })
   const global = (id: string, idempotencyKey: string) => ({
     ...SAMPLE_CFDI,
     id,
