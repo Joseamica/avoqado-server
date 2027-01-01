@@ -45,7 +45,7 @@ const ZONA = 'America/Tijuana'
 const DESFASE = '-08:00'
 const FONDO = 1000
 
-/** `encargo`: trabajo a la medida, por lo acordado. Sin él, una venta de mostrador que se paga en el momento. */
+/** `encargo`: trabajo a la medida, por lo acordado. Sin él, una venta de mostrador: se paga en el momento, menos la fiada. */
 const CUENTAS: Record<string, { total: number; iva: TasaDeEncargo; encargo?: true }> = {
   collar: { total: 116, iva: 'IVA_16' },
   libro: { total: 50, iva: 'IVA_0' },
@@ -53,6 +53,7 @@ const CUENTAS: Record<string, { total: number; iva: TasaDeEncargo; encargo?: tru
   pulsera: { total: 232, iva: 'IVA_16' },
   dije: { total: 174, iva: 'IVA_16' },
   broche: { total: 348, iva: 'IVA_16' },
+  fiada: { total: 145, iva: 'IVA_16' },
   abierto: { total: 2320, iva: 'IVA_16', encargo: true },
   mismoDia: { total: 1080, iva: 'IVA_8', encargo: true },
   dosMeses: { total: 1392, iva: 'IVA_16', encargo: true },
@@ -76,7 +77,7 @@ type Hecho = {
   quien?: 'ana' | 'beto'
   por?: 'panel' | 'terminal' | 'pos'
   /** Lo que se hace sin cobrar. */
-  hace?: 'entregar debiendo' | 'perdonar' | 'cancelar' | 'cancelar quedándose con una parte'
+  hace?: 'fiar' | 'entregar debiendo' | 'perdonar' | 'cancelar' | 'cancelar quedándose con una parte'
   /** Con esto quedó pagada completa: es venta de este día, por este total. */
   venta?: number
 }
@@ -93,6 +94,7 @@ const QUE_PASO: Hecho[] = [
   { dia: '2026-01-14', hora: '2026-01-15 01:00', cuenta: 'dosMeses',  importe: 464,  forma: 'BANK_TRANSFER', quien: 'beto', por: 'panel' },
   { dia: '2026-01-20', hora: '2026-01-20 12:00', cuenta: 'debiendo',  importe: 400,  forma: 'CASH',          quien: 'ana',  por: 'pos' },
   { dia: '2026-01-21', hora: '2026-01-21 12:00', cuenta: 'debiendo',  hace: 'entregar debiendo' },
+  { dia: '2026-01-21', hora: '2026-01-21 14:00', cuenta: 'fiada',     hace: 'fiar' },
   { dia: '2026-01-21', hora: '2026-01-21 16:00', cuenta: 'pulsera',   importe: 232,  forma: 'BANK_TRANSFER', quien: 'ana',  por: 'panel',    venta: 232 },
   { dia: '2026-01-22', hora: '2026-01-22 11:00', cuenta: 'perdonado', importe: 290,  forma: 'CASH',          quien: 'beto', por: 'panel' },
   { dia: '2026-01-22', hora: '2026-01-22 12:00', cuenta: 'cancelado', importe: 696,  forma: 'CASH',          quien: 'ana',  por: 'pos' },
@@ -147,6 +149,10 @@ const segunLaTabla = (dias: string[]) => {
   const yaRecibido = suma(ventas, h => suma(antes(h), o => o.importe))
   const propinas = suma(hechos, h => h.propina)
   const propinasDeAbonos = suma(abonos, h => h.propina)
+  // Una venta normal fiada sale en su día desde que se hace, aunque nadie la pague. Un encargo fiado, hasta que se paga.
+  const fiadas = hechos.filter(h => h.hace === 'fiar')
+  const totalFiado = suma(fiadas, h => CUENTAS[h.cuenta].total)
+  const enLista = [...ventas, ...fiadas]
   return {
     entro: suma(hechos, h => (h.importe ?? 0) + (h.propina ?? 0)),
     resumen: {
@@ -156,8 +162,8 @@ const segunLaTabla = (dias: string[]) => {
       yaRecibido,
       neto: total + propinas - propinasDeAbonos - yaRecibido,
       numeroDeVentas: ventas.length,
-      // Las ventas normales de esta tabla se pagan en el momento, y lo que debe un encargo no sale aquí, ni entregado debiendo.
-      sinCobrar: { importe: 0, cuentas: 0 },
+      // Lo que debe un encargo no sale aquí, ni entregado debiendo.
+      sinCobrar: { importe: totalFiado, cuentas: fiadas.length },
     },
     // Inicio enseña lo cobrado sin restar devoluciones: así es con cualquier venta. «Venta media» y las barras son de ventas.
     inicio: {
@@ -176,8 +182,11 @@ const segunLaTabla = (dias: string[]) => {
       ),
     },
     // Cada venta con toda su propina, también la que se dejó con un abono: el total de una cuenta la incluye, sea de encargo o no.
-    listaDeVentas: Object.fromEntries(ventas.map(h => [h.cuenta, { venta: h.venta, propina: propinaDe(h.cuenta) }])),
-    resumenDeLaLista: { numero: ventas.length, venta: total, propina: suma(ventas, h => propinaDe(h.cuenta)) },
+    listaDeVentas: Object.fromEntries(
+      enLista.map(h => [h.cuenta, { venta: h.venta ?? CUENTAS[h.cuenta].total, propina: propinaDe(h.cuenta) }]),
+    ),
+    renglonesDeLaLista: enLista.length,
+    resumenDeLaLista: { numero: enLista.length, venta: total + totalFiado, propina: suma(ventas, h => propinaDe(h.cuenta)) },
   }
 }
 
@@ -254,8 +263,14 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       ),
   }
 
-  /** Lo que Encargos todavía no hace solo (entregar, perdonar y cancelar llegan después): como lo dejará, según el diseño. */
+  /** Lo que no cobra. Lo que Encargos todavía no hace solo (entregar, perdonar y cancelar llegan después): como lo dejará, según el diseño. */
   const cerrarSinCobrar: Record<NonNullable<Hecho['hace']>, (id: string, h: Hecho) => Promise<unknown>> = {
+    // La venta normal que el POS manda a «Pagar después».
+    fiar: async id => {
+      const customerId = await cliente(v)
+      const suCliente = { customerId, orderCustomers: { create: { customerId, isPrimary: true } } }
+      return prisma.order.update({ where: { id }, data: { payLater: true, status: 'CONFIRMED', ...suCliente } })
+    },
     'entregar debiendo': id => prisma.order.update({ where: { id }, data: { payLater: true } }),
     perdonar: (id, { cuenta, venta }) =>
       cerrar(id, new Date(), { discountAmount: CUENTAS[cuenta].total - venta!, total: venta, remainingBalance: 0 }),
@@ -352,6 +367,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       listaDeVentas: Object.fromEntries(
         lista.data.map(o => [nombreDe(o.orderNumber), { venta: Number(o.total) - Number(o.tipAmount), propina: Number(o.tipAmount) }]),
       ),
+      renglonesDeLaLista: lista.data.length,
       resumenDeLaLista: { numero: total, venta: suma(groups, g => g.total - g.tipAmount), propina: suma(groups, g => g.tipAmount) },
     }
   }
@@ -506,9 +522,9 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const falta = (cuenta: string) =>
       hasta(cuenta).some(h => h.venta || h.hace === 'cancelar') ? 0 : CUENTAS[cuenta].total - suma(hasta(cuenta), h => h.importe)
     const encargos = Object.keys(CUENTAS).filter(c => CUENTAS[c].encargo && hasta(c).length > 0)
-    // En «Cuentas por cobrar» sólo sale lo entregado debiendo; lo que está en el taller, no.
+    // En «Cuentas por cobrar» sólo sale lo entregado debiendo, sea de encargo o no; lo que está en el taller, no.
     const fiado = suma(
-      encargos.filter(c => hasta(c).some(h => h.hace === 'entregar debiendo')),
+      Object.keys(CUENTAS).filter(c => hasta(c).some(h => h.hace === 'entregar debiendo' || h.hace === 'fiar')),
       falta,
     )
     expect(debian[dia]).toEqual({ enElPanel: fiado, enLaTerminal: fiado, encargos: Object.fromEntries(encargos.map(c => [c, falta(c)])) })
