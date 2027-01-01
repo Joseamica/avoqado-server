@@ -43,7 +43,7 @@ export interface EndOfDaySummary {
     transactionCount: number
     /**
      * `totalCents` entre las ventas: una pagada en varios cobros es una y una devolución no es otra (hz:57ef22f9:D5). Un encargo entra
-     * entero el día en que queda pagado; sus abonos, no.
+     * completo el día en que queda pagado, y antes sus abonos no; de la propina, sólo la de ese día: la de sus abonos de antes no entra.
      */
     averageTicketCents: number
     /** Per-tender totals (amount + tip), major-unit-free: cents. */
