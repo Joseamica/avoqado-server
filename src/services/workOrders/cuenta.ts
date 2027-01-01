@@ -138,7 +138,7 @@ const crearCuenta = (
   })
 }
 
-function loAprobado(tx: TxConReintento, { venueId, acceptedQuoteId }: WorkOrder): Promise<CotizacionConRenglones> {
+export function loAprobado(tx: TxConReintento, { venueId, acceptedQuoteId }: WorkOrder): Promise<CotizacionConRenglones> {
   if (!acceptedQuoteId) throw new BadRequestError('Este encargo todavía no está aprobado: no hay nada que cobrar.')
   return tx.workOrderQuote.findUniqueOrThrow({
     where: { id: acceptedQuoteId, workOrder: { venueId } },
@@ -185,15 +185,20 @@ export async function abrirAdicionalEnTx(
   if (!monto.greaterThan(FULL_PAYMENT_TOLERANCE)) throw new BadRequestError('Escribe un importe mayor a $0.01.', 'WORK_ORDER_AMOUNT')
   const { id: workOrderId, venueId } = encargo
   const folio = folioDeEncargo(encargo.number)
+  const ivaTratamiento = encargo.ivaTratamiento as TasaDeEncargo
   const nuevo: RenglonDeCuenta = {
     productName: `Adicional de ${folio}: ${motivo}`,
     quantity: 1,
     unitPrice: monto,
     total: monto,
-    ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo,
+    ivaTratamiento,
     ...clavesDeTodos(await loAprobado(tx, encargo)),
   }
-  if (abierta) return (await reescribirCuentaEnTx(tx, abierta, { renglones: [...(await renglonesDe(tx, abierta)), nuevo] })).cuenta
+  if (abierta) {
+    // Sin un solo cobro, el encargo pudo cambiar de tasa: una cuenta lleva una sola.
+    const suyos = (await renglonesDe(tx, abierta)).map(r => ({ ...r, ivaTratamiento }))
+    return (await reescribirCuentaEnTx(tx, abierta, { renglones: [...suyos, nuevo] })).cuenta
+  }
   // Las cuentas de un encargo no se borran: la primera es la principal, y cuántas hay dice cuál sigue. Antes de la principal no cabe un
   // Adicional: ella ya no se podría abrir. Llegar aquí así es un error de quien llama.
   const hay = await tx.order.count({ where: { venueId, workOrderId } })

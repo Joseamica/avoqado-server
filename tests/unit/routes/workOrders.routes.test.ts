@@ -42,6 +42,8 @@ jest.mock('@/services/workOrders/ajustes.service', () => ({
 const mockCrear = jest.fn()
 const mockGuardarBorrador = jest.fn()
 const mockQuitar = jest.fn()
+const mockLoDeAntes = jest.fn()
+jest.mock('@/services/workOrders/cambioDePrecio', () => ({ cambiarLoRecibidoAntes: (...args: unknown[]) => mockLoDeAntes(...args) }))
 jest.mock('@/services/workOrders/borrador.service', () => ({
   crearEncargo: (...args: unknown[]) => mockCrear(...args),
   guardarBorrador: (...args: unknown[]) => mockGuardarBorrador(...args),
@@ -125,6 +127,7 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/payments/:paymentId/refund', 'work-orders:refund'],
   ['post', '/:id/payments/:paymentId/correct', 'work-orders:refund'],
   ['post', '/:id/refunds/:refundId/still-owed', 'work-orders:refund'],
+  ['put', '/:id/received-before', 'work-orders:refund'],
   ['post', '/:id/deliver', 'work-orders:manage'],
   ['post', '/:id/undo-delivery', 'work-orders:manage'],
   ['post', '/:id/forgive', 'work-orders:credit'],
@@ -251,7 +254,7 @@ describe('Encargos: rutas del panel', () => {
     mockCrear.mockResolvedValue({ id: 'e1' })
     const creada = await request(app).post(B).send(ALTA)
     expect([creada.status, creada.body]).toEqual([201, { id: 'e1' }])
-    expect(mockCrear).toHaveBeenCalledWith('v1', ALTA, actor)
+    expect(mockCrear).toHaveBeenCalledWith('v1', ALTA, { ...actor, devolver: false })
 
     mockFicha.mockResolvedValue({ id: 'e1', version: 1 })
     const abierta = await request(app).get(`${B}/e1`)
@@ -267,14 +270,11 @@ describe('Encargos: rutas del panel', () => {
     const quitada = await request(app).post(`${B}/e1/discard-change`).send({ expectedVersion: 2 })
     expect([quitada.status, quitada.body]).toEqual([200, { version: 3 }])
     expect(mockQuitar).toHaveBeenCalledWith('v1', 'e1', 2, actor)
-    expect(mockTienePermiso.mock.calls).toEqual(
-      Array(4)
-        .fill([
-          ['v1', 'work-orders:view-costs'],
-          ['v1', 'work-orders:manage'],
-        ])
-        .flat(),
-    )
+    const loQueVe = [
+      ['v1', 'work-orders:view-costs'],
+      ['v1', 'work-orders:manage'],
+    ]
+    expect(mockTienePermiso.mock.calls).toEqual([['v1', 'work-orders:refund'], ...Array(4).fill(loQueVe).flat()])
   })
 
   it('la liga la ve quien administra encargos y los costos quien puede ver costos: cada cosa por su permiso', async () => {
@@ -519,6 +519,50 @@ describe('Encargos: rutas del panel', () => {
         expect((await debe(cuerpo)).status).toBe(400)
       expect(mockPermisos).toEqual([])
       expect(mockTodaviaLoDebe).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('lo recibido antes de usar Avoqado', () => {
+    const cambiar = (cuerpo: object) => request(app).put(`${B}/e1/received-before`).send(cuerpo)
+
+    it.each([false, true])('en el alta llega con su permiso de devolver: %s', async devolver => {
+      mockTienePermiso.mockImplementation(async (_, permiso) => permiso === 'work-orders:refund' && devolver)
+      mockCrear.mockResolvedValue({ id: 'e1' })
+      const pedido = { ...ALTA, receivedBefore: 300.1 }
+      expect((await request(app).post(B).send(pedido)).status).toBe(201)
+      expect(mockCrear).toHaveBeenCalledWith('v1', pedido, { staffId: 'persona-1', verCostos: false, verLiga: false, devolver })
+    })
+
+    it('corregirlo llega con los pesos exactos; que no fuera nada, también se vale', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      mockLoDeAntes.mockResolvedValue({ id: 'e1' })
+      const bien = await cambiar({ expectedVersion: 3, amount: 300.1 })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      expect((await cambiar({ expectedVersion: 3, amount: 0 })).status).toBe(200)
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      expect(mockLoDeAntes.mock.calls).toEqual(
+        ['300.1', 0].map(amount => ['v1', 'e1', { expectedVersion: 3, amount: new Prisma.Decimal(amount) }, actor]),
+      )
+    })
+
+    it('mal formado, o con algo de más → 400 antes de revisar el permiso', async () => {
+      const DE_0 = 'Lo recibido antes va de 0 a 99,999,999 y lleva hasta 2 decimales'
+      for (const [cambio, mensaje] of [
+        [{ amount: -1 }, DE_0],
+        [{ amount: 1.005 }, DE_0],
+        [{ amount: undefined }, 'Falta lo recibido antes'],
+        [{ expectedVersion: undefined }, 'Falta el dato «expectedVersion»'],
+        [{ devolver: true }, 'Hay un campo que no se esperaba'],
+      ] as const) {
+        const r = await cambiar({ expectedVersion: 3, amount: 300, ...cambio })
+        expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      }
+      const enElAlta = await request(app)
+        .post(B)
+        .send({ ...ALTA, receivedBefore: 1.005 })
+      expect([enElAlta.status, enElAlta.body.message]).toEqual([400, expect.stringContaining(DE_0)])
+      expect(mockPermisos).toEqual([])
+      expect([mockLoDeAntes, mockCrear].flatMap(m => m.mock.calls)).toEqual([])
     })
   })
 

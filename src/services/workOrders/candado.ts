@@ -26,7 +26,7 @@ export interface Actor {
   sacarEfectivo?: boolean
   /** Puede entregar debiendo (`work-orders:credit`). */
   fiar?: boolean
-  /** Puede cancelar uno que recibió dinero (`work-orders:refund`). */
+  /** Puede cancelar uno que recibió dinero y anotar lo recibido antes de usar Avoqado (`work-orders:refund`). */
   devolver?: boolean
 }
 

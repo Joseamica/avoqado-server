@@ -42,6 +42,7 @@ router.use(soloSiSeOfrecen)
 router.put('/settings', validateRequest(forma.guardarAjustesSchema), checkPermission('work-orders:configure'), ctrl.updateSettings)
 
 router.get('/', validateRequest(forma.listarSchema), checkPermission('work-orders:read'), ctrl.list)
+// Con algo recibido antes pide además `work-orders:refund`: lo revisa el servicio.
 router.post('/', validateRequest(forma.crearEncargoSchema), checkPermission('work-orders:manage'), ctrl.create)
 router.get('/board', validateRequest(soloVenueSchema), checkPermission('work-orders:read'), ctrl.board)
 router.get('/board/:column', validateRequest(forma.columnaSchema), checkPermission('work-orders:read'), ctrl.boardColumn)
@@ -80,6 +81,12 @@ router.post(
   validateRequest(forma.todaviaLoDebeSchema),
   checkPermission('work-orders:refund'),
   ctrl.stillOwed,
+)
+router.put(
+  '/:id/received-before',
+  validateRequest(forma.recibidoAntesSchema),
+  checkPermission('work-orders:refund'),
+  ctrl.updateReceivedBefore,
 )
 // Entregar debiendo pide además `work-orders:credit`: si debe, lo sabe el servicio.
 router.post('/:id/deliver', validateRequest(forma.entregarSchema), checkPermission('work-orders:manage'), ctrl.deliver)

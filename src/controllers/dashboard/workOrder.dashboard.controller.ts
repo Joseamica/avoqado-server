@@ -6,6 +6,7 @@ import { veElContacto } from '@/middlewares/veElContacto'
 import { abonar, cajasParaCobrar } from '@/services/workOrders/abonar.service'
 import { guardarAjustes, leerAjustes } from '@/services/workOrders/ajustes.service'
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
+import { cambiarLoRecibidoAntes } from '@/services/workOrders/cambioDePrecio'
 import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
 import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
 import { corregirAbono, regresarDinero, todaviaLoDebe } from '@/services/workOrders/devolver.service'
@@ -62,7 +63,9 @@ export async function history(req: Request, res: Response<Awaited<ReturnType<typ
 }
 
 export async function create(req: Request, res: Response<FichaVista>) {
-  return res.status(201).json(await crearEncargo(req.params.venueId, req.body, await actorDe(req)))
+  const { venueId } = req.params
+  const { 'work-orders:refund': devolver } = await permisosEnElVenue(req, venueId, ['work-orders:refund'])
+  return res.status(201).json(await crearEncargo(venueId, req.body, { ...(await actorDe(req)), devolver }))
 }
 
 export async function getOne(req: Request, res: Response<FichaVista>) {
@@ -133,6 +136,11 @@ export async function correctPayment(req: Request, res: Response<FichaVista>) {
 export async function stillOwed(req: Request, res: Response<FichaVista>) {
   const { venueId, id, refundId } = req.params
   return res.json(await todaviaLoDebe(venueId, id, refundId, req.body, await actorDe(req)))
+}
+
+export async function updateReceivedBefore(req: Request, res: Response<FichaVista>) {
+  const pedido = { ...req.body, amount: new Prisma.Decimal(req.body.amount) }
+  return res.json(await cambiarLoRecibidoAntes(req.params.venueId, req.params.id, pedido, await actorDe(req)))
 }
 
 export async function deliver(req: Request, res: Response<FichaVista>) {

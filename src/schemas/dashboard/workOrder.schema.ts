@@ -179,6 +179,7 @@ export const crearEncargoSchema = z.object({
         .max(64)
         .regex(SE_PUEDE_GUARDAR, NO_SE_PUEDE_GUARDAR),
       sellerStaffId: opcional(id).optional(),
+      receivedBefore: numero('lo recibido antes', 2).optional(),
       draft,
     })
     .strict(CAMPO_DE_MAS),
@@ -210,6 +211,11 @@ export const cancelarSchema = z.object({
       keep: numero('lo que se queda el negocio', 2).optional(),
     })
     .strict(CAMPO_DE_MAS),
+})
+
+export const recibidoAntesSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, amount: numero('lo recibido antes', 2) }).strict(CAMPO_DE_MAS),
 })
 
 const importeQueSeMueve = numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0')

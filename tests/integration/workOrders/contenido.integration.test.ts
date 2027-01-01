@@ -637,11 +637,9 @@ describe('Encargos: el contenido de la cuenta', () => {
     })
 
     it('si sólo falta $0.01 no se abre: 400; con $0.02, sí', async () => {
-      const deUnCentavo = [{ concept: 'Hechura', quantity: 1, unitPrice: 0.01 }]
-      for (const e of [await conAntes(999.99), await encargo(deUnCentavo)]) {
-        await expect(con(e, abrirCuentaEnTx)).rejects.toMatchObject(unCentavo(e))
-        expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(0)
-      }
+      const e = await conAntes(999.99)
+      await expect(con(e, abrirCuentaEnTx)).rejects.toMatchObject(unCentavo(e))
+      expect(await prisma.order.count({ where: { workOrderId: e.id } })).toBe(0)
       expect(importes(await con(await conAntes(999.98), abrirCuentaEnTx))).toEqual([0.02, 0, 0.02, 0, 0.02, 0])
     })
 

@@ -6,7 +6,7 @@
  */
 import { Prisma, type WorkOrder, type WorkOrderSettings } from '@prisma/client'
 import cuid from 'cuid'
-import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
@@ -15,7 +15,9 @@ import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ajustesParaEscribir } from './ajustes.service'
+import { exigirQueQuepaLoDeAntes, porQueNoCabe } from './cambioDePrecio'
 import { anotarPaso, personaDe, versionesDe, type Actor } from './candado'
+import { saldoDelEncargo } from './cuenta'
 import { conEncargoQuitandoFotos } from './fotos.service'
 import { exigirPermisoDeCostos, loQueSeGuarda } from './piezas'
 import { fechaDelDia, importeDelRenglon, queQuita, sinRepetir, soloLasQueCuentan, totalDeLaPieza, versionesQueCuentan } from './reglas'
@@ -42,6 +44,8 @@ async function vendedorDe(tx: Tx, venueId: string, elegido: string | null | unde
   return aqui?.staffId ?? null
 }
 
+const totalDe = ({ pieces }: BorradorInput) => Prisma.Decimal.sum(...pieces.map(p => totalDeLaPieza(p.lines)))
+
 /** Escribe el borrador completo (el que haya se reemplaza, con su mismo número) y contesta su número. */
 async function escribirBorrador(tx: Tx, encargo: WorkOrder, draft: BorradorInput, ajustes: WorkOrderSettings | null, actor: Actor) {
   const workOrderId = encargo.id
@@ -54,10 +58,12 @@ async function escribirBorrador(tx: Tx, encargo: WorkOrder, draft: BorradorInput
   })
   if (items.length < conocidas.length) throw new BadRequestError('Una de las piezas no es de este encargo. Vuelve a abrirlo.')
 
-  const totales = draft.pieces.map(p => totalDeLaPieza(p.lines))
-  const total = Prisma.Decimal.sum(...totales)
+  const total = totalDe(draft)
   if (total.gt(TOPE)) throw new BadRequestError('El total no puede pasar de $99,999,999.99.')
   if (total.lt(draft.depositAmount)) throw new BadRequestError('El anticipo no puede pasar del total.')
+  const no = porQueNoCabe(encargo, await saldoDelEncargo(tx, encargo), { total, ivaTratamiento: draft.ivaTratamiento })
+  // Bajar de lo pagado sí se guarda: se puede devolver, o corregir lo recibido antes, y luego mandarla.
+  if (no instanceof BadRequestError) throw no
 
   const { borrador, mandada, aprobada } = versionesQueCuentan(
     encargo,
@@ -77,7 +83,7 @@ async function escribirBorrador(tx: Tx, encargo: WorkOrder, draft: BorradorInput
     id: cuid(),
     itemId: p.itemId ?? cuid(),
     position,
-    total: totales[position],
+    total: totalDeLaPieza(p.lines),
     ...loQueSeGuarda(p, {
       antes: anteriores.find(a => a.itemId === p.itemId),
       fotos: items.find(i => i.id === p.itemId)?.files.map(f => f.id) ?? [],
@@ -136,7 +142,7 @@ async function borrarPiezasSueltas(tx: Tx, workOrderId: string): Promise<string[
   return sueltas.flatMap(p => p.files.map(f => f.path))
 }
 
-const crear = (venueId: string, { altaKey, customerId, sellerStaffId, draft }: CrearInput, actor: Actor) =>
+const crear = (venueId: string, { altaKey, customerId, sellerStaffId, receivedBefore, draft }: CrearInput, actor: Actor) =>
   withDeadlockRetry(
     async tx => {
       const ajustes = await ajustesParaEscribir(tx, venueId)
@@ -150,6 +156,7 @@ const crear = (venueId: string, { altaKey, customerId, sellerStaffId, draft }: C
       })
       await tx.$queryRaw`SELECT 1 FROM "Venue" WHERE id = ${venueId} FOR SHARE`
       await assertVenueSalesEnabled(venueId, tx)
+      if (receivedBefore) exigirQueQuepaLoDeAntes(new Prisma.Decimal(receivedBefore), totalDe(draft))
 
       const encargo = await tx.workOrder.create({
         data: {
@@ -161,11 +168,15 @@ const crear = (venueId: string, { altaKey, customerId, sellerStaffId, draft }: C
           sellerStaffId: await vendedorDe(tx, venueId, sellerStaffId, actor),
           createdByStaffId: personaDe(actor),
           ivaTratamiento: draft.ivaTratamiento,
+          receivedBefore: receivedBefore || null,
           publicToken: generateTrackingToken(),
           number: await siguienteFolio(tx, venueId),
         },
       })
-      await anotarPaso(tx, encargo, 'WORK_ORDER_CREATED', await escribirBorrador(tx, encargo, draft, ajustes, actor), actor)
+      const quoteNumber = await escribirBorrador(tx, encargo, draft, ajustes, actor)
+      await anotarPaso(tx, encargo, 'WORK_ORDER_CREATED', quoteNumber, actor)
+      if (receivedBefore)
+        await anotarPaso(tx, encargo, 'WORK_ORDER_RECEIVED_BEFORE_SET', quoteNumber, actor, { before: 0, after: receivedBefore })
       return { id: encargo.id }
     },
     { etiqueta: 'crearEncargo' },
@@ -174,6 +185,7 @@ const crear = (venueId: string, { altaKey, customerId, sellerStaffId, draft }: C
 /** Repetir el alta con la misma `altaKey` contesta el encargo que ya nació, sin tocarlo y antes que cualquier otra regla. */
 export async function crearEncargo(venueId: string, input: CrearInput, actor: Actor): Promise<FichaVista> {
   exigirPermisoDeCostos(input.draft, actor)
+  if (input.receivedBefore && !actor.devolver) throw new ForbiddenError('Para anotar lo recibido antes necesitas el permiso de devolver.')
   const yaNacido = () =>
     prisma.workOrder.findUnique({ where: { venueId_altaKey: { venueId, altaKey: input.altaKey } }, select: { id: true } })
   const encargo =

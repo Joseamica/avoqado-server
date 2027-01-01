@@ -547,7 +547,7 @@ describe('Encargos: cancelar con dinero', () => {
         const cancelarlo = () => falla(cancelar(v, id, { expectedVersion, reason: 'x', keep: D(300) }, quien()))
         const aprobarlo = () => falla(aprobarPorLiga(publicToken, { quoteNumber: 2, name: 'Cliente Prueba' }, { ip: '203.0.113.7' }))
         const [primero, segundo] = cancelaPrimero ? [cancelarlo, aprobarlo] : [aprobarlo, cancelarlo]
-        const quedan = await cruzar(prisma, primero, segundo, /"WorkOrder"/)
+        const quedan = await cruzar(prisma, primero, segundo, /WITH RECURSIVE/)
         const aprobadas = await prisma.workOrderQuote.count({ where: { workOrderId: id, acceptedAt: { not: null } } })
         const cancelado = { status: 'CANCELLED', orders: [{ paymentStatus: 'PAID', total: D(300) }] }
         const aprobado = { status: 'ACCEPTED', orders: [{ paymentStatus: 'PARTIAL' }] }

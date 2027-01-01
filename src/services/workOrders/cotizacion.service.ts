@@ -3,11 +3,13 @@
  *
  * Sólo `aprobarEnTx` aprueba, venga del personal o de la liga del cliente. Aquí no sale ningún aviso: la transacción se puede repetir.
  */
-import type { Prisma, WorkOrder, WorkOrderAcceptedVia, WorkOrderQuote } from '@prisma/client'
+import type { Order, Prisma, WorkOrder, WorkOrderAcceptedVia, WorkOrderQuote } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { generateTrackingToken, TRACKING_TOKEN_PATTERN } from '@/services/online-ordering/trackingToken'
 import prisma from '@/utils/prismaClient'
+import type { TxConReintento } from '@/utils/serializableRetry'
 import { ajustesParaEscribir } from './ajustes.service'
+import { ajustarCuentaEnTx, porQueNoCabe } from './cambioDePrecio'
 import {
   anotarPaso,
   conEncargo,
@@ -19,7 +21,14 @@ import {
   versionesDe,
   type Actor,
 } from './candado'
-import { cerrarSinCobroEnTx, dejarEnCeroEnTx, reescribirCuentaEnTx, sinEsperarEnLaTerminal } from './contenido'
+import {
+  cerrarSinCobroEnTx,
+  dejarEnCeroEnTx,
+  reescribirCuentaEnTx,
+  sinEsperarEnLaTerminal,
+  trasCerrarSinCobro,
+  type CierreSinCobro,
+} from './contenido'
 import { saldoDelEncargo } from './cuenta'
 import { suLiga } from './publico.service'
 import { diaDeLaFecha, estaVencida, fechaDelDia, hayCambioPendiente, queAprueba } from './reglas'
@@ -52,8 +61,33 @@ interface QuienAprueba {
   ip?: string
 }
 
-async function aprobarEnTx(tx: Tx, encargo: WorkOrder, quote: WorkOrderQuote, quien: QuienAprueba): Promise<void> {
+/** Truena si no se puede. Al cliente se le dice a quién preguntarle, no lo que el negocio tiene que arreglar. */
+function exigirQueSePuedaAprobar(
+  encargo: WorkOrder,
+  abierta: Order | null,
+  saldo: Awaited<ReturnType<typeof saldoDelEncargo>>,
+  quote: WorkOrderQuote,
+  delCliente: boolean,
+): void {
+  if (delCliente && abierta?.terminalRequestedAt)
+    throw new ConflictError('Te están cobrando este encargo. Intenta en unos minutos.', 'WORK_ORDER_AT_TERMINAL')
+  sinEsperarEnLaTerminal(abierta, 'aprobar el cambio')
+  const no = porQueNoCabe(encargo, saldo, quote)
+  if (!no) return
+  throw delCliente ? new ConflictError('El negocio tiene que revisar este cambio. Escríbele.', 'WORK_ORDER_PRICE_BELOW_PAID') : no
+}
+
+/** Con la cuenta y el encargo tomados. Si bajó justo a lo ya pagado la cierra, y contesta ese cierre. */
+async function aprobarEnTx(
+  tx: TxConReintento,
+  encargo: WorkOrder,
+  abierta: Order | null,
+  quote: WorkOrderQuote,
+  quien: QuienAprueba,
+): Promise<CierreSinCobro | null> {
   const { id, venueId, acceptedQuoteId } = encargo
+  const saldo = await saldoDelEncargo(tx, encargo)
+  exigirQueSePuedaAprobar(encargo, abierta, saldo, quote, quien.via === 'LINK')
   const ahora = new Date()
   // Con los ajustes tomados, nadie archiva la etapa a la que van a entrar las piezas.
   await ajustesParaEscribir(tx, venueId)
@@ -94,7 +128,7 @@ async function aprobarEnTx(tx: Tx, encargo: WorkOrder, quote: WorkOrderQuote, qu
       acceptedByStaffId: personaDe(quien),
     },
   })
-  await tx.workOrder.update({
+  const aprobado = await tx.workOrder.update({
     where: { id, venueId },
     data: {
       status: 'ACCEPTED',
@@ -107,6 +141,8 @@ async function aprobarEnTx(tx: Tx, encargo: WorkOrder, quote: WorkOrderQuote, qu
     },
   })
   await anotarPaso(tx, encargo, 'WORK_ORDER_APPROVED', quote.number, quien, { via: quien.via, ...(quien.name && { name: quien.name }) })
+  const cambio = quote.total.minus(saldo.acordado)
+  return ajustarCuentaEnTx(tx, aprobado, abierta, { cambio, motivo: 'Ajuste de precio', persona: personaDe(quien) })
 }
 
 export async function mandar(venueId: string, id: string, expectedVersion: number, actor: Actor): Promise<FichaVista> {
@@ -117,6 +153,8 @@ export async function mandar(venueId: string, id: string, expectedVersion: numbe
     // Si no, el cliente podría aprobar una entrega que ya pasó.
     if (borrador.promisedOn && borrador.validUntil > borrador.promisedOn)
       throw new BadRequestError('La vigencia no puede pasar del día de entrega.')
+    const no = porQueNoCabe(encargo, await saldoDelEncargo(tx, encargo), borrador)
+    if (no) throw no
     await tx.workOrderQuote.update({ where: { id: borrador.id }, data: { sentAt: new Date() } })
     await tx.workOrder.update({ where: { id, venueId }, data: { currentQuoteId: borrador.id, version: { increment: 1 } } })
     await anotarPaso(tx, encargo, 'WORK_ORDER_QUOTE_SENT', borrador.number, actor)
@@ -131,11 +169,12 @@ export async function aprobarPorPersonal(
   { expectedVersion, quoteNumber }: { expectedVersion: number; quoteNumber: number },
   actor: Actor,
 ): Promise<FichaVista> {
-  await conEncargo(venueId, id, { expectedVersion }, async (tx, encargo) => {
+  const cierre = await conEncargo(venueId, id, { conCuenta: true, expectedVersion }, async (tx, encargo, abierta) => {
     const quote = queAprueba(await versionesDe(tx, encargo))
     if (quote?.number !== quoteNumber) throw cotizacionCambio()
-    await aprobarEnTx(tx, encargo, quote, { via: 'STAFF', staffId: actor.staffId, name: null })
+    return aprobarEnTx(tx, encargo, abierta, quote, { via: 'STAFF', staffId: actor.staffId, name: null })
   })
+  if (cierre) await trasCerrarSinCobro(venueId, cierre)
   return fichaDe(venueId, id, actor)
 }
 
@@ -153,18 +192,19 @@ export async function aprobarPorLiga(
   if (!NOMBRE.test(nombre)) throw new BadRequestError('Escribe tu nombre para aprobar, con hasta 80 letras.')
 
   const { id, venueId } = suyo
-  await conEncargo(venueId, id, { cerrado: 'dejar' }, async (tx, encargo) => {
+  const cierre = await conEncargo(venueId, id, { conCuenta: true, cerrado: 'dejar' }, async (tx, encargo, abierta) => {
     // La liga pudo cambiar mientras se esperaba el encargo; y sin nada mandado, para el cliente todavía no existe.
     if (encargo.publicToken !== token || !encargo.currentQuoteId) throw encargoNoEncontrado()
     const quote = await tx.workOrderQuote.findUnique({ where: { workOrderId_number: { workOrderId: id, number: quoteNumber } } })
     const approved = !!quote?.acceptedAt
-    if (approved && encargo.status !== 'CANCELLED') return
+    if (approved && encargo.status !== 'CANCELLED') return null
     if (estaCerrado(encargo)) throw encargoCerrado({ approved })
     if (!quote || quote.id !== encargo.currentQuoteId) throw cotizacionCambio()
     if (await yaVencio(tx, encargo, quote))
       throw new ConflictError('Esta cotización ya venció. Pídele al negocio que la renueve.', 'WORK_ORDER_QUOTE_EXPIRED')
-    await aprobarEnTx(tx, encargo, quote, { via: 'LINK', staffId: null, name: nombre, ip })
+    return aprobarEnTx(tx, encargo, abierta, quote, { via: 'LINK', staffId: null, name: nombre, ip })
   })
+  if (cierre) await trasCerrarSinCobro(venueId, cierre)
   return { venueId, workOrderId: id, approvedNumber: quoteNumber }
 }
 

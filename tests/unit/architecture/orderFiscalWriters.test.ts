@@ -323,6 +323,7 @@ const WRITERS: Record<string, Writer> = {
   'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': {
     class: 'CALLER_LOCKED',
     callers: [
+      'src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx',
       'src/services/workOrders/contenido.ts#dejarEnCeroEnTx',
       'src/services/workOrders/cotizacion.service.ts#cancelar',
       'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx',
@@ -332,7 +333,7 @@ const WRITERS: Record<string, Writer> = {
   },
   'src/services/workOrders/contenido.ts#dejarEnCeroEnTx': {
     class: 'CALLER_LOCKED',
-    callers: ['src/services/workOrders/cotizacion.service.ts#cancelar'],
+    callers: ['src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx', 'src/services/workOrders/cotizacion.service.ts#cancelar'],
     proof: proof(CONTENIDO, 'dejarEnCeroEnTx', 'con dinero sin regresar: 409 y nada cambia'),
   },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
@@ -1142,6 +1143,7 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // C06/C09: prepared by the single exchange opener below; inherits its complete Order union before Payment/Shift.
   'src/services/exchanges/exchangeTx.ts#finishExchangeInTx': ['const p = prepared', 'if (cardOnly)', 'p.existingCharge!'],
   // Encargos: reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
+  'src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx': [],
   'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': [],
   'src/services/workOrders/cotizacion.service.ts#cancelar': ['conEncargo(', 'conCuenta: true'],
   'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx': [],
@@ -1560,6 +1562,8 @@ describe('Plan 3b final manifest of the writers the documentary capture depends 
       ...['reescribirCuentaEnTx', 'dejarEnCeroEnTx', 'cerrarSinCobroEnTx'].map(f => `${W}/contenido.ts#${f}`),
       ...['abrirCuentaEnTx', 'abrirAdicionalEnTx'].map(f => `${W}/cuenta.ts#${f}`),
       `${W}/devolver.service.ts#debidaEnOtra`,
+      `${W}/cambioDePrecio.ts#ajustarCuentaEnTx`,
+      `${W}/cotizacion.service.ts#aprobarEnTx`,
     ]
     // Una devolución ya trae su transacción: las toma con la misma función que usa `conEncargo`.
     const LA_TOMA = /conEncargo\([^)]*conCuenta: true|tomarCuentaYEncargo\(tx/

@@ -90,6 +90,8 @@ export interface CrearInput {
   altaKey: string /* uuid que nace al abrir el Cotizador. NO se llama clientKey: el panel se saltaría su «una sola vez» (api.ts:121) */
   customerId: string
   sellerStaffId?: string | null
+  /** Lo que el negocio ya había recibido antes de usar Avoqado. Pide `work-orders:refund`. */
+  receivedBefore?: number
   draft: BorradorInput
 }
 
