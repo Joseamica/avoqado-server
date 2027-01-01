@@ -221,10 +221,23 @@ describe('POST /api/v1/webhooks/whatsapp (dispatch — integration with real DB)
         routedAs: 'IGNORED',
         replySentAt: null,
       })
+
+      // Several photos sent together arrive as separate deliveries at the same time: one notice, not one per photo.
+      enviar.mockClear()
+      enviar.mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 150))
+        return { messageId: `wamid.OUT_${Date.now()}` }
+      })
+      const juntas = await Promise.all(
+        [1, 2, 3].map(n => postWebhook(textMessagePayload(`wamid.TEST_JUNTAS${n}`, '5215500002222', `foto ${n}`))),
+      )
+      expect(juntas.map(r => r.status)).toEqual([200, 200, 200])
+      expect(enviar).toHaveBeenCalledTimes(1)
     } finally {
+      enviar.mockReset().mockResolvedValue({ messageId: 'wamid.TEST_REPLY' })
       await prisma.reservation.deleteMany({ where: { venueId: { in: [venueId, otro.id] } } })
       await prisma.venue.delete({ where: { id: otro.id } })
-      await prisma.whatsappContactWindow.deleteMany({ where: { phone: '+5215500001111' } })
+      await prisma.whatsappContactWindow.deleteMany({ where: { phone: { in: ['+5215500001111', '+5215500002222'] } } })
     }
   })
 

@@ -18,6 +18,7 @@ import prisma from '@/utils/prismaClient'
 
 const CENTRAL = '111000111'
 const CLIENTA = '5215511112222'
+const LLEGO = new Date()
 const db = prisma as any
 const enviar = sendServiceMessage as jest.Mock
 
@@ -42,13 +43,14 @@ beforeEach(() => {
   process.env.WHATSAPP_PHONE_NUMBER_ID = CENTRAL
   db.whatsappInboundEvent.upsert.mockResolvedValue({ id: 'ev1', processedAt: null })
   db.whatsappInboundEvent.update.mockResolvedValue({})
-  db.whatsappInboundEvent.findUnique.mockResolvedValue({ id: 'ev1', replySentAt: null })
+  db.whatsappInboundEvent.findUnique.mockResolvedValue({ id: 'ev1', replySentAt: null, receivedAt: LLEGO })
   db.whatsappInboundEvent.findFirst.mockResolvedValue(null) // nada contestado en la última hora
   db.whatsappContactWindow.upsert.mockResolvedValue({})
   db.venueChatMessage.findUnique.mockResolvedValue(null)
   db.venue.findFirst.mockResolvedValue(null) // no es el teléfono de un negocio
   db.reservation.findFirst.mockResolvedValue(null)
   db.customer.findFirst.mockResolvedValue(null)
+  db.digitalReceipt.findFirst.mockResolvedValue(null)
 })
 
 describe('un cliente contesta al número central', () => {
@@ -80,6 +82,24 @@ describe('un cliente contesta al número central', () => {
     expect(donde.venue).toEqual({ status: { not: 'LIVE_DEMO' } })
   })
 
+  it('una cita cancelada no le gana a la vigente: sólo cuenta si no hay otra', async () => {
+    await texto('hola')
+    const [vigente, respaldo] = db.reservation.findFirst.mock.calls.map((c: any[]) => c[0].where)
+    expect(vigente.status).toEqual({ not: 'CANCELLED' })
+    expect(respaldo.status).toBeUndefined() // también se contesta el aviso de cancelación
+    expect(respaldo.startsAt).toEqual({ gte: expect.any(Date) })
+  })
+
+  it('a quien sólo se le mandó el ticket, sin ficha ni cita, le da el negocio de ese ticket', async () => {
+    db.digitalReceipt.findFirst.mockResolvedValueOnce({ payment: { venue: { name: 'Café Mar', phone: '5587654321' } } })
+    await texto('¿me mandan la factura?')
+
+    expect(respuesta()).toContain('*Café Mar*, comunícate directo al +525587654321')
+    const donde = db.digitalReceipt.findFirst.mock.calls[0][0].where
+    expect(donde.recipientPhone.in).toEqual(expect.arrayContaining(['5511112222', '+525511112222']))
+    expect(donde.payment).toEqual({ venue: { status: { not: 'LIVE_DEMO' } } })
+  })
+
   it('sin cita próxima usa la de estos días; sin citas, su última compra de estos días', async () => {
     db.reservation.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ venue: { name: 'Estudio Sol', phone: null } })
     await texto('gracias')
@@ -107,7 +127,11 @@ describe('un cliente contesta al número central', () => {
     expect(ruta()).toEqual(['IGNORED'])
     const donde = db.whatsappInboundEvent.findFirst.mock.calls[0][0].where
     expect(donde.fromPhone).toBe(db.whatsappInboundEvent.upsert.mock.calls[0][0].create.fromPhone)
-    expect(Date.now() - donde.replySentAt.gt.getTime()).toBeGreaterThanOrEqual(3600_000 - 5_000)
+    const [contestado, enCamino] = donde.OR
+    expect(Date.now() - contestado.replySentAt.gt.getTime()).toBeGreaterThanOrEqual(3600_000 - 5_000)
+    // Tres fotos juntas llegan a la vez: contesta la primera y las demás callan. Una reacción nunca contesta, así que no cuenta.
+    expect(enCamino).toMatchObject({ processedAt: null, messageType: { not: 'reaction' } })
+    expect(enCamino.OR).toEqual([{ receivedAt: { lt: LLEGO, gt: expect.any(Date) } }, { receivedAt: LLEGO, id: { lt: 'ev1' } }])
   })
 
   it('una reacción sigue sin contestarse', async () => {

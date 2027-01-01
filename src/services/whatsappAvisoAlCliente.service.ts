@@ -1,12 +1,13 @@
-import { Prisma, VenueStatus } from '@prisma/client'
+import { Prisma, ReservationStatus, VenueStatus } from '@prisma/client'
 
 import { canonicalPhoneE164 } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 
 const HORA_MS = 3600_000
 const DIAS_RECIENTES = 7
+const CONTESTANDO_MS = 60_000
 
-// Citas y fichas guardan el mismo celular con lada, sin lada o en el formato mexicano viejo.
+// Citas, fichas y tickets guardan el mismo celular con lada, sin lada o en el formato mexicano viejo.
 // ponytail: igualdad sin índice por teléfono; sólo corre una vez por persona y hora. Si esas tablas pasan de unos cientos de miles, índice.
 function formasGuardadas(phone: string): string[] {
   const canonico = canonicalPhoneE164(phone)
@@ -17,7 +18,8 @@ function formasGuardadas(phone: string): string[] {
   return [canonico, digitos, diez, `+${diez}`, `+521${diez}`, `521${diez}`]
 }
 
-// El negocio por el que lo más probable es que escriba: su próxima cita, si no la de estos días, si no su última compra de estos días.
+// El negocio por el que lo más probable es que escriba: su próxima cita; si no, el último ticket que se le mandó; si no, su cita de estos
+// días (o la que le cancelaron); si no, su última compra de estos días.
 async function negocioProbable(phone: string, ahora: Date) {
   const formas = formasGuardadas(phone)
   const reciente = new Date(ahora.getTime() - DIAS_RECIENTES * 24 * HORA_MS)
@@ -28,12 +30,19 @@ async function negocioProbable(phone: string, ahora: Date) {
     venue,
   }
   const hallado =
-    (await prisma.reservation.findFirst({ where: { ...suya, startsAt: { gte: ahora } }, orderBy: { startsAt: 'asc' }, select })) ??
     (await prisma.reservation.findFirst({
-      where: { ...suya, startsAt: { gte: reciente, lt: ahora } },
-      orderBy: { startsAt: 'desc' },
+      where: { ...suya, startsAt: { gte: ahora }, status: { not: ReservationStatus.CANCELLED } },
+      orderBy: { startsAt: 'asc' },
       select,
     })) ??
+    (
+      await prisma.digitalReceipt.findFirst({
+        where: { recipientPhone: { in: formas }, sentAt: { gte: reciente }, payment: { venue } },
+        orderBy: { sentAt: 'desc' },
+        select: { payment: { select } },
+      })
+    )?.payment ??
+    (await prisma.reservation.findFirst({ where: { ...suya, startsAt: { gte: reciente } }, orderBy: { startsAt: 'desc' }, select })) ??
     (await prisma.customer.findFirst({
       where: { phone: { in: formas }, lastVisitAt: { gte: reciente }, venue },
       orderBy: { lastVisitAt: 'desc' },
@@ -48,8 +57,22 @@ async function negocioProbable(phone: string, ahora: Date) {
  * una hora: no se insiste, y dos contestadoras automáticas no se quedan hablando solas.
  */
 export async function avisoParaElCliente(eventId: string, phone: string, ahora = new Date()): Promise<string | null> {
+  const mio = await prisma.whatsappInboundEvent.findUnique({ where: { id: eventId }, select: { receivedAt: true } })
+  const llego = mio?.receivedAt ?? ahora
   const yaContestado = await prisma.whatsappInboundEvent.findFirst({
-    where: { fromPhone: phone, id: { not: eventId }, replySentAt: { gt: new Date(ahora.getTime() - HORA_MS) } },
+    where: {
+      fromPhone: phone,
+      id: { not: eventId },
+      OR: [
+        { replySentAt: { gt: new Date(ahora.getTime() - HORA_MS) } },
+        // Tres fotos juntas entran a la vez: contesta la que llegó primero. Si ésa falla, Meta la reintenta y se contesta ahí.
+        {
+          processedAt: null,
+          messageType: { not: 'reaction' },
+          OR: [{ receivedAt: { lt: llego, gt: new Date(llego.getTime() - CONTESTANDO_MS) } }, { receivedAt: llego, id: { lt: eventId } }],
+        },
+      ],
+    },
     select: { id: true },
   })
   if (yaContestado) return null
