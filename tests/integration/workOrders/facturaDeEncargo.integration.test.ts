@@ -24,7 +24,7 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 import { randomUUID } from 'crypto'
-import type { CsdStatus, Order, Prisma } from '@prisma/client'
+import { Prisma, type CsdStatus, type Order } from '@prisma/client'
 import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
@@ -44,9 +44,12 @@ import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { criterioPagadaPeroAbiertaSql, findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { ensureDigitalReceiptResponse, reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
+import { abonar } from '@/services/workOrders/abonar.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
+import { cancelar } from '@/services/workOrders/cotizacion.service'
 import { abrirCuentaEnTx } from '@/services/workOrders/cuenta'
+import { regresarDinero } from '@/services/workOrders/devolver.service'
 import type { RenglonInput, TasaDeEncargo } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, mover, pieza, reloj } from '../../__helpers__/encargos'
@@ -594,6 +597,45 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       await prisma.orderItem.updateMany({ where: { orderId: adicional.id }, data: { productName: texto, ...JOYA } })
       expect((await facturar(await pagar(n, adicional))).http).toBe(201)
       expect(conceptos()).toEqual([{ description: texto, ...JOYA }])
+    })
+
+    it.each([
+      ['antes de cancelar', 'IVA_16', 200],
+      ['antes de cancelar', 'IVA_8', 200],
+      ['ya cancelado', 'IVA_16', 300],
+    ] as const)('abonó $300, le devuelven $100 %s y se factura el cargo al %s', async (_cuando, tasa, cargo) => {
+      jest.useRealTimers()
+      const n = await negocio()
+      await enAjustes(n, HECHURA)
+      const quien = { staffId, verCostos: false, verLiga: false, devolver: true }
+      const draft = borrador({ ivaTratamiento: tasa, pieces: [pieza({ lines: [trabajo('Oro', JOYA)] })] })
+      const { id } = await crearEncargo(n.venueId, alta(await cliente(n.venueId), { draft }), quien)
+      await aprobar(id)
+      const $ = (pesos: number) => new Prisma.Decimal(pesos)
+      const pedido = { moneyKey: randomUUID(), method: 'BANK_TRANSFER' as const, amount: $(300), expectedRemaining: $(500) }
+      const abono = (await abonar(n.venueId, id, pedido, quien)).money!.movements[0].id
+      const devuelve = () => {
+        const regreso = { moneyKey: randomUUID(), seenRefundable: $(300), amount: $(100), how: 'SAME' as const }
+        return regresarDinero(n.venueId, id, abono, regreso, quien)
+      }
+      if (cargo === 200) await devuelve()
+      const { version: expectedVersion } = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
+      await cancelar(n.venueId, id, { expectedVersion, reason: 'x', keep: $(cargo) }, quien)
+      if (cargo === 300) await devuelve()
+
+      const o = await prisma.order.findFirstOrThrow({ where: { workOrderId: id } })
+      expect((await facturar(o)).http).toBe(201)
+      const iva = { type: 'IVA', factor: 'Tasa', rate: tasa === 'IVA_16' ? 0.16 : 0.08, withholding: false }
+      const comun = { quantity: 1, discountCents: 0, objetoImp: '02', taxes: [iva], taxIncluded: true }
+      expect(alPac().items).toEqual([{ ...comun, description: 'Cargo por cancelación', unitPriceCents: cargo * 100, ...HECHURA }])
+      // Lo que ya era venta lleva además su nota, como en cualquier otra.
+      const notas = provider.createCreditNote.mock.calls.map(([nota]) => nota.items)
+      expect(notas).toMatchObject(cargo === 300 ? [[{ ...comun, unitPriceCents: 10000 }]] : [])
+      const taxCents = Math.round(cargo * 100 - (cargo * 100) / (1 + iva.rate))
+      expect(await prisma.cfdi.findFirst({ where: { orderId: o.id, type: 'INGRESO' } })).toMatchObject({
+        totalCents: cargo * 100,
+        taxCents,
+      })
     })
 
     it('en la global sigue la genérica, y al sacarla de ahí para su cliente lleva las suyas y las de Ajustes de hoy', async () => {
