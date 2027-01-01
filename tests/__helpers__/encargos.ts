@@ -115,6 +115,7 @@ export async function cuentaDeEncargo(
         payLater: fiada,
         customerName: encargo.customerName,
         customerPhone: encargo.customerPhone,
+        createdById: encargo.createdByStaffId,
         servedById: encargo.sellerStaffId,
         createdAt: abonos.map(a => a.cuando).sort((a, b) => +a - +b)[0],
         orderCustomers: { create: { customerId, isPrimary: true } },
