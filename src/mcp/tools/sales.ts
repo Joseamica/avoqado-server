@@ -952,7 +952,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'available_balance',
-    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. If refunds exceeded what landed on a past day, the summary moves that shortfall from availableNow to pendingSettlement and subtracts it from the next deposit, while byCardType does not: when they differ, answer with the summary. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
+    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. If refunds exceeded what landed on a past day, the summary moves that shortfall from availableNow to pendingSettlement and subtracts it from the next deposit, while byCardType does not: when they differ, answer with the summary. pendingDeduction is that shortfall (refunds, or fees larger than the charge): pendingSettlement and the next amount ALREADY have it subtracted, never subtract it again; with no next settlement date, tell them it will come out of their next deposit. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
     {
       venueId: z.string().describe('Venue whose balance to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: all time)'),
@@ -984,6 +984,8 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           date: summary.estimatedNextSettlement.date ? summary.estimatedNextSettlement.date.toISOString() : null,
           amount: summary.estimatedNextSettlement.amount,
         },
+        // Con un rango sólo se ve parte de los días, y lo que falta dependería de dónde se cortó. Sólo en el MCP libre (`redact.ts`).
+        ...(!dateRange && summary.pendingDeduction > 0 && { pendingDeduction: summary.pendingDeduction }),
         totalSales: summary.totalSales,
         totalFees: summary.totalFees,
         // Card money counted but not cost (no TransactionCost). byCardType excludes
