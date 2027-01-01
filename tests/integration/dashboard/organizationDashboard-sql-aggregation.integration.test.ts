@@ -26,6 +26,7 @@
  */
 
 import { NotFoundError } from '@/errors/AppError'
+import { commandCenterService } from '@/services/command-center/commandCenter.service'
 import { organizationDashboardService as svc } from '@/services/organization-dashboard/organizationDashboard.service'
 import { venueStartOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -601,6 +602,28 @@ describe('getManagerDashboard — promotores activos por tienda del gerente', ()
     expect(d.aggregateMetrics.promotersActive).toBe(2)
     expect(d.aggregateMetrics.promotersTotal).toBe(3)
     expect(round2(d.aggregateMetrics.totalSales)).toBe(155)
+  })
+
+  it('🔴 quien checó y no es promotor no cuenta: nunca «3/2» (hz:20588f57:D2)', async () => {
+    const contar = async () => {
+      const gerente = (await svc.getManagerDashboard(orgId, mario, TZ))!
+      const tiendas = await svc.getStorePerformance(orgId, 50, TZ)
+      return {
+        gerente: gerente.stores.find(s => s.id === v1)!.activePromoters,
+        suma: gerente.aggregateMetrics.promotersActive,
+        tienda: tiendas.find(s => s.id === v1)!.activePromoters,
+        cadena: (await svc.getVisionGlobalSummary(orgId, TZ)).activePromoters,
+        centroDeMando: (await commandCenterService.getSummary(v1)).activePromoters,
+      }
+    }
+    const antes = await contar()
+    const checada = await prisma.timeEntry.create({ data: { staffId: mario, venueId: v1, clockInTime: hoy, status: 'CLOCKED_IN' } })
+    try {
+      expect(await contar()).toEqual(antes)
+      expect(antes).toMatchObject({ gerente: 1, suma: 2, tienda: 1, cadena: 2 })
+    } finally {
+      await prisma.timeEntry.delete({ where: { id: checada.id } })
+    }
   })
 })
 
