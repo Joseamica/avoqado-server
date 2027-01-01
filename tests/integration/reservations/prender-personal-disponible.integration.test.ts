@@ -50,7 +50,7 @@ beforeAll(async () => {
   }
   // De fábrica el domingo está cerrado: sin esto, según el día en que corra, alguna cita de «en N días» cae en domingo y no hay quien la atienda.
   const { operatingHours } = await getReservationSettings(venueId)
-  await updateReservationSettings(venueId, { operatingHours: { ...operatingHours, sunday: operatingHours.monday } })
+  await updateReservationSettings(venueId, { operatingHours: { ...operatingHours, sunday: operatingHours.monday } as never })
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `${clave}-cat` } })
   for (const name of ['Masaje', 'Facial']) {
     const p = await prisma.product.create({
