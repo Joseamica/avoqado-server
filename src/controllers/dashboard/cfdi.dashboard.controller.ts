@@ -33,6 +33,14 @@ import { replaceCfdi } from '@/services/fiscal/cfdiReplacement.service'
 import { emitRefundCreditNote, getRefundCreditNoteStatus } from '@/services/fiscal/cfdiCreditNote.service'
 import { textoDeTimbreEnDuda, timbreEnDuda } from '@/services/fiscal/timbreEnDuda'
 import { emitRefundCreditNoteSchema } from '@/schemas/dashboard/cfdi.schema'
+import {
+  auditoriaDeLaForma,
+  desenlacePorForma,
+  EN_PROCESO,
+  type GlobalPorForma,
+  motivoDeLaForma,
+  salioPorForma,
+} from '@/services/fiscal/desenlacePorForma'
 import { searchSatCatalog } from '@/services/fiscal/satCatalogLookup.service'
 import { productosSinClaveSat } from '@/services/fiscal/productosSinClaveSat'
 import { SatCatalogUnavailableError } from '@/errors/AppError'
@@ -985,6 +993,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
     invoiceCashSales,
     includeOffTerminalSalesInGlobal,
     globalDelNegocio,
+    globalPorFormaDePago,
     autofacturaDelNegocio,
     autofacturaSinComercio,
     includeCashInAccounting,
@@ -1012,6 +1021,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
       invoiceCashSales,
       includeOffTerminalSalesInGlobal,
       globalDelNegocio,
+      globalPorFormaDePago,
       autofacturaDelNegocio,
       autofacturaSinComercio,
       includeCashInAccounting,
@@ -1032,6 +1042,7 @@ export async function upsertEmisorController(req: Request, res: Response): Promi
         invoiceCashSales,
         includeOffTerminalSalesInGlobal,
         globalDelNegocio: emisor.globalDelNegocio,
+        globalPorFormaDePago: emisor.globalPorFormaDePago,
         autofacturaDelNegocio: emisor.autofacturaSinComercio, // lo que QUEDÓ: una pestaña vieja puede mandar un valor que se ignora
         includeCashInAccounting,
         isnRate,
@@ -1408,6 +1419,60 @@ export async function searchSatCatalogController(req: Request, res: Response): P
 
 // ─── Flow C: Manual global CFDI trigger ──────────────────────────────────────
 
+const cfdiDeLaRespuesta = (c: any) => ({
+  id: c.id,
+  uuid: c.uuid,
+  serie: c.serie,
+  folio: c.folio,
+  globalPeriod: c.globalPeriod,
+  pdfUrl: c.pdfUrl,
+})
+/**
+ * hz:eebc2dd4:D2: la respuesta de un periodo que sale en una factura por forma de pago (la del periodo y la complementaria). Cada factura que
+ * salió AHORA deja su CFDI_GLOBAL_ISSUED. `porForma` dice las que salieron y las que no, con su motivo:
+ *   salió al menos una → 201 (con `cfdi` = la primera, para una pestaña de antes de este cambio) · ya estaban todas → 200 YA_TIMBRADA ·
+ *   todas las que faltan están en proceso → 409 · todas las que faltan esperan al PAC → 502 { timbreEnDuda }, como la global única ·
+ *   ninguna salió → 422 { error, reasons }
+ */
+function responderPorForma(res: Response, result: GlobalPorForma, ctx: { venueId: string; userId?: string; emisorId: string }): void {
+  const { salieron, reasons, enProceso, enDuda } = desenlacePorForma(result)
+  for (const f of salieron) logAction({ staffId: ctx.userId, venueId: ctx.venueId, ...auditoriaDeLaForma(result, f, ctx.emisorId) })
+  const cuerpo = {
+    excluidasPorIvaMixto: result.excluidasPorIvaMixto,
+    excluidas: result.excluidas ?? {},
+    ...(result.complementariaDe ? { complementariaDe: result.complementariaDe } : {}),
+    porForma: result.porForma.map(f => ({
+      forma: f.forma,
+      status: f.status,
+      ...(f.yaTimbrada ? { yaTimbrada: true } : {}),
+      cfdiId: f.cfdi?.id ?? null,
+      folio: `${f.cfdi?.serie ?? ''}${f.cfdi?.folio ?? ''}` || null,
+      motivo: motivoDeLaForma(f),
+      ...(timbreEnDuda(f.cfdi) ? { timbreEnDuda: true } : {}),
+    })),
+  }
+  if (salieron.length)
+    res.status(201).json({ ...cuerpo, ...(reasons.length ? { reasons } : {}), cfdi: cfdiDeLaRespuesta(salieron[0].cfdi) })
+  else if (!reasons.length)
+    res.status(200).json({
+      ...cuerpo,
+      status: 'YA_TIMBRADA',
+      yaTimbrada: true,
+      message: 'Las facturas globales de este periodo ya estaban timbradas; no se emitió otra.',
+      cfdi: cfdiDeLaRespuesta(result.porForma[0].cfdi),
+    })
+  else if (enProceso) res.status(409).json({ ...cuerpo, error: EN_PROCESO })
+  else if (enDuda)
+    res.status(502).json({
+      ...cuerpo,
+      error: 'El PAC no contestó claro',
+      message: textoDeTimbreEnDuda('la factura global'),
+      reasons,
+      timbreEnDuda: true,
+    })
+  else res.status(422).json({ ...cuerpo, error: 'No se pudo generar la factura global', reasons })
+}
+
 /**
  * POST /api/v1/dashboard/venues/:venueId/fiscal/emisores/:emisorId/global
  *
@@ -1425,6 +1490,7 @@ export async function searchSatCatalogController(req: Request, res: Response): P
  *   VALIDATION_FAILED       → 422 { error, reasons, excluidasPorIvaMixto, excluidas } (also the C1 guards: bimestral/621, period covered by
  *                             another pending global of another periodicity — MOTIVO_PERIODO_CUBIERTO)
  *   STAMP_FAILED            → 502 { error, message, excluidasPorIvaMixto, excluidas }
+ *   one invoice per payment method (hz:eebc2dd4:D2) → `responderPorForma`
  *   `desde` not a recent period start → 400 { error: MOTIVO_PERIODO_VIEJO }; emisor of another venue → 404; in progress / other conflict → 409
  */
 export async function triggerGlobalCfdiController(req: Request, res: Response): Promise<void> {
@@ -1455,6 +1521,7 @@ export async function triggerGlobalCfdiController(req: Request, res: Response): 
     // C1 (Tarea 8): `desde` (opcional, ya validado por triggerGlobalCfdiSchema) elige un periodo reciente; sin él, el último cerrado.
     const desde: string | undefined = req.body?.desde
     const result = await issueGlobalForEmisor({ emisorId, now: new Date(), sandbox, ...(desde !== undefined ? { desde } : {}) })
+    if (salioPorForma(result)) return responderPorForma(res, result, { venueId, userId, emisorId })
     // C1 (Tarea 10): cada respuesta que lleva `excluidasPorIvaMixto` (se conserva) lleva además `excluidas` por motivo (nuevo; v1 ⇒ `{}`).
     const excluidas = result.excluidas ?? {}
 
@@ -1770,6 +1837,7 @@ export async function emitGlobalComplementariaController(req: Request, res: Resp
       return
     }
     const result: IssueGlobalResult = await emitirGlobalComplementaria({ venueId, emisorId, principalId, now: new Date(), sandbox })
+    if (salioPorForma(result)) return responderPorForma(res, result, { venueId, userId, emisorId })
     const excluidas = result.excluidas ?? {}
     const complementariaDe = result.complementariaDe ?? principalId
     switch (result.status) {
@@ -1886,7 +1954,7 @@ export async function emitGlobalComplementariaController(req: Request, res: Resp
     // soporte», «cancelada en el PAC») dice el suyo.
     if (err instanceof ConflictError) {
       logger.warn(aviso)
-      res.status(409).json({ error: message === PROCESANDO ? 'Se está emitiendo; intenta en un minuto' : message })
+      res.status(409).json({ error: message === PROCESANDO ? EN_PROCESO : message })
       return
     }
     logger.error(aviso)

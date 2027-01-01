@@ -16338,7 +16338,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/cfdiGlobal.job.ts": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
@@ -16604,7 +16604,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -17700,7 +17700,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -17736,7 +17736,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [
@@ -18886,7 +18886,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -19542,7 +19542,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -19594,7 +19594,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -20508,7 +20508,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -20920,7 +20920,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
@@ -20976,7 +20976,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/EmisorFormModal.tsx": [
@@ -20986,7 +20986,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/FormaDePagoDeApp.tsx": [
@@ -20998,13 +20998,13 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalDelComercioDialog.tsx": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalPeriodosPanel.tsx": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "a99b3d06ad1b10b08eea08ab62f4dbe9df77cdff"
+        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/IssueCfdiDialog.tsx": [

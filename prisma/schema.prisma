@@ -20364,6 +20364,9 @@ model FiscalEmisor {
   // OPT-IN (default false; hz:9d7aece9:D3): el interruptor del NEGOCIO para la factura global. Vale para todo comercio sin fila propia en
   // MerchantFiscalConfig (una terminal nueva); uno con fila es una excepción que no lo cambia. Sólo con UN RFC.
   globalDelNegocio                Boolean           @default(false)
+  // OPT-IN (default false; hz:eebc2dd4:D2): una factura global por cada forma de pago (crédito, débito, efectivo…) en vez de una sola por
+  // periodo. Un periodo que ya se empezó a emitir sigue como nació; no mueve `globalDesde`.
+  globalPorFormaDePago            Boolean           @default(false)
   // La última vez que se prendió la factura global de Avoqado para este RFC, se le agregaron ventas o se subió su primer sello (null: desde
   // antes de esta columna). Un periodo que cerró antes no se timbra solo: lo pudo facturar ya el contador.
   globalDesde                     DateTime?

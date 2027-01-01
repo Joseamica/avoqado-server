@@ -163,6 +163,8 @@ const upsertEmisorBodyShape = z.object({
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
   // hz:9d7aece9:D3: el interruptor del negocio para la factura global: también lo cobrado con comercios que nadie ha agregado. Default false.
   globalDelNegocio: z.boolean({ invalid_type_error: 'Incluir los comercios que no has agregado debe ser sí o no' }).optional(),
+  // hz:eebc2dd4:D2: una factura global por cada forma de pago, en vez de una sola. Default false.
+  globalPorFormaDePago: z.boolean({ invalid_type_error: 'Una factura por forma de pago debe ser sí o no' }).optional(),
   // hz:9d7aece9:D2: el interruptor del negocio para el QR del ticket. `autofacturaSinComercio` = su nombre en los paneles anteriores.
   autofacturaDelNegocio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
