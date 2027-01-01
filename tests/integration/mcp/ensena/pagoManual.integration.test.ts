@@ -883,7 +883,8 @@ it('con muchos productos nombra cinco y deja la lista completa aparte', async ()
   const todas = [1, 2, 3, 4, 5, 6].map(n => `2 Vela ${n}`)
   expect(v.message).toContain('lo de 2 Vela 1, 2 Vela 2, 2 Vela 3, 2 Vela 4, 2 Vela 5 y 1 más, y al terminar')
   expect(v.preview.stockToReview).toEqual(todas)
-  expect((await si(v)).stock).toEqual(todas)
+  // Los seis renglones del vale nacen en el mismo instante: entre ellos no hay un orden que prometer.
+  expect([...(await si(v)).stock].sort()).toEqual(todas)
 })
 
 /** Un extra elegido en el renglón de ese producto. */
