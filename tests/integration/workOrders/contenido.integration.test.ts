@@ -402,7 +402,9 @@ describe('Encargos: el contenido de la cuenta', () => {
       })
       await trasCerrarSinCobro(v, cierre)
       const pagada = await completa(cuenta.id)
-      expect(pagada).toMatchObject({ paymentStatus: 'PAID', loyaltyStaffId: null, servedById: e.sellerStaffId, createdById: null })
+      // Quien la levantó y quien la vendió siguen siendo los mismos.
+      const [createdById, servedById] = [e.createdByStaffId, e.sellerStaffId]
+      expect(pagada).toMatchObject({ paymentStatus: 'PAID', loyaltyStaffId: null, servedById, createdById })
       expect(pagada.loyaltyEligibleAt).not.toBeNull()
     })
   })
