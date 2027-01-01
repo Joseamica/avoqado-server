@@ -2,9 +2,9 @@
  * La puerta para escribir en un encargo que ya existe: su fila tomada, que nadie lo haya cambiado y la bitácora.
  *
  * Orden de candados de toda escritura de Encargos: su cuenta sin cerrar (`Order`; `lockExistingOrderForPayment` toma antes la sucursal,
- * `Venue` FOR KEY SHARE) → el turno de un cobro (`Shift`) → `WorkOrder` (FOR UPDATE) → `WorkOrderSettings` (FOR SHARE) → `Customer` y
- * `Venue` (FOR SHARE) → el consultivo del folio. Un cobro o una devolución ya tienen su cuenta y su turno cuando llegan al encargo: por
- * eso, con el encargo tomado ya no se pide ni una cuenta que existe ni un turno.
+ * `Venue` FOR KEY SHARE) → `WorkOrder` (FOR UPDATE) → el turno de un cobro (`Shift`) → `WorkOrderSettings` (FOR SHARE) → `Customer` y
+ * `Venue` (FOR SHARE) → el consultivo del folio. Un cobro o una devolución ya tienen su cuenta cuando llegan al encargo: por eso, con el
+ * encargo tomado ya no se pide una cuenta que existe.
  */
 import type { Order, Prisma, WorkOrder } from '@prisma/client'
 import logger from '@/config/logger'
