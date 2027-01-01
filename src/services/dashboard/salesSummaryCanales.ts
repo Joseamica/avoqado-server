@@ -19,9 +19,11 @@ import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import {
   SQL_COMISION_DEL_COBRO,
+  sqlAdelantado,
   sqlCargosDeLaCuenta,
   sqlCobroDeCuentaSinCobrar,
   sqlComisionDeTerceros,
+  sqlLateralDelAbono,
   sqlLateralDeLaCuenta,
   sqlNoEsAjusteDeLaApp,
 } from '@/services/dashboard/salesSummaryPoblacion'
@@ -39,6 +41,7 @@ export type SalesChannel =
   | 'PAYMENT_LINK'
   | 'PHONE'
   | 'DASHBOARD'
+  | 'WORK_ORDERS'
   | 'RAPPI'
   | 'UBER_EATS'
   | 'DIDI_FOOD'
@@ -111,9 +114,15 @@ const CANAL_DE_FUENTE: Record<string, SalesChannel> = {
  * su pedido en línea; si no, es el checkout de un monto (Codex r1 #7). El pedido de la tienda híbrida que llegó por el QR del negocio
  * (`OnlineOrder.channel = 'QR'`) va con el QR del cliente (Codex r2 #3). `pedidoEnLinea`: `null` sin pedido en línea; si lo hay, su
  * `channel` (`'QR'`, `'LINK'`) o `'TIENDA'` en los anteriores a la tienda híbrida. Una fuente que no conocemos va a «Otro canal»:
- * nunca sale de la suma.
+ * nunca sale de la suma. La de un encargo va en «Encargos» aunque se haya registrado o cobrado por cualquiera de los otros.
  */
-export function canalDeLaCuenta(source: string, tieneMesa: boolean, pedidoEnLinea: string | null = null): SalesChannel {
+export function canalDeLaCuenta(
+  source: string,
+  tieneMesa: boolean,
+  pedidoEnLinea: string | null = null,
+  deEncargo: boolean | null = false,
+): SalesChannel {
+  if (deEncargo) return 'WORK_ORDERS'
   if (FUENTES_DEL_LOCAL.has(source)) return tieneMesa ? 'TABLES' : 'COUNTER'
   if (source === 'WEB') return pedidoEnLinea === 'QR' ? 'QR' : pedidoEnLinea ? 'ONLINE_STORE' : 'WEB_CHECKOUT'
   return CANAL_DE_FUENTE[source] ?? 'OTHER'
@@ -130,6 +139,7 @@ export const NOMBRE_DEL_CANAL: Record<SalesChannel, string> = {
   PAYMENT_LINK: 'Ligas de pago',
   PHONE: 'Teléfono',
   DASHBOARD: 'Registradas en el panel',
+  WORK_ORDERS: 'Encargos',
   RAPPI: 'Rappi',
   UBER_EATS: 'Uber Eats',
   DIDI_FOOD: 'DiDi Food',
@@ -151,6 +161,7 @@ export function sqlCanalDeLaCuenta(o: string): string {
     .map(([fuente, canal]) => `WHEN ${o}.source::text = '${fuente}' THEN '${canal}'`)
     .join('\n      ')
   return `CASE
+      WHEN ${o}."workOrderId" IS NOT NULL THEN 'WORK_ORDERS'
       WHEN ${o}.source::text IN (${comoTexto(FUENTES_DEL_LOCAL)}) THEN CASE WHEN ${o}."tableId" IS NOT NULL THEN 'TABLES' ELSE 'COUNTER' END
       WHEN ${o}.source::text = 'WEB' THEN COALESCE(
         (SELECT CASE WHEN oo.channel = 'QR' THEN 'QR' WHEN oo.channel = '' THEN 'WEB_CHECKOUT' ELSE 'ONLINE_STORE' END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id),
@@ -287,6 +298,7 @@ type Marcas = {
   source: string | null
   mesa: boolean | null
   en_linea: string | null
+  encargo: boolean | null
   tipo: string | null
   monto: boolean | null
   por_tipo: number
@@ -299,6 +311,10 @@ type FilaDeCuentas = Marcas & {
   cuentas: number
   /** `NULL` si ninguna cuenta del grupo trae anticipo. */
   anticipo: string | null
+  /** Lo adelantado de sus encargos; `NULL` si no hay. */
+  abono: string | null
+  abono_comision: string | null
+  abono_terceros: string | null
 }
 type FilaDeCobros = Marcas & {
   propinas: string
@@ -314,23 +330,25 @@ type FilaDeCobros = Marcas & {
 
 /**
  * Las marcas de una cuenta `o` que deciden su canal y su tipo: la mesa; por dónde llegó su pedido en línea (sólo en `WEB`; `'TIENDA'`
- * en los pedidos anteriores a la tienda híbrida); y si es el cobro de un monto: un cobro `FAST` y ningún renglón (un cobro cripto
+ * en los pedidos anteriores a la tienda híbrida); si es de un encargo; y si es el cobro de un monto: un cobro `FAST` y ningún renglón (un cobro cripto
  * `FAST` sobre una mesa con productos sigue siendo de la mesa, Codex r2 #4).
  */
 const marcasDe = (o: string) => `
   CROSS JOIN LATERAL (
     SELECT (${o}."tableId" IS NOT NULL) AS mesa,
            (CASE WHEN ${o}.source = 'WEB' THEN (SELECT COALESCE(oo.channel, 'TIENDA') FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id) END) AS en_linea,
+           (${o}."workOrderId" IS NOT NULL) AS encargo,
            (EXISTS (SELECT 1 FROM "Payment" pf WHERE pf."orderId" = ${o}.id AND pf.type = 'FAST')
              AND NOT EXISTS (SELECT 1 FROM "OrderItem" oi WHERE oi."orderId" = ${o}.id)) AS monto
   ) marca`
-const AGRUPAR = (o: string) => `GROUP BY GROUPING SETS ((${o}.source, marca.mesa, marca.en_linea), (${o}.type, marca.monto))`
+const AGRUPAR = (o: string) => `GROUP BY GROUPING SETS ((${o}.source, marca.mesa, marca.en_linea, marca.encargo), (${o}.type, marca.monto))`
 const COLUMNAS_DE_MARCA = (o: string) =>
-  `${o}.source::text AS source, marca.mesa, marca.en_linea, ${o}.type::text AS tipo, marca.monto, GROUPING(${o}.type)::int AS por_tipo`
+  `${o}.source::text AS source, marca.mesa, marca.en_linea, marca.encargo, ${o}.type::text AS tipo, marca.monto, GROUPING(${o}.type)::int AS por_tipo`
 
 /**
  * El desglose por canal y por tipo de pedido del rango, en la vista de ventas.
  *
+ * @param zona la de la sucursal y la misma de la cabecera: con ella se decide qué se recibió antes de la venta de un encargo.
  * @param cabecera la `summary` ya calculada: cada columna se reparte hasta su cifra (al centavo de lo que enseña la pantalla).
  * @param legacy lo que el puente QR del sistema anterior ya sumó a la cabecera (renglón «QR (sistema anterior)» en las dos tablas).
  * @param db cliente de lectura: la transacción de la foto única del reporte cuando exista (D17/D18), o el de siempre.
@@ -339,6 +357,7 @@ export async function computeSalesByChannel(
   venueId: string,
   start: Date,
   end: Date,
+  zona: string,
   opts: { cabecera?: CabeceraDeCanales; legacy?: LegacyQrAggregate | null; db?: Pick<typeof prisma, '$queryRawUnsafe'> } = {},
 ): Promise<SalesByChannel> {
   const db = opts.db ?? prisma
@@ -353,11 +372,15 @@ export async function computeSalesByChannel(
              COALESCE(SUM(comp.given_away), 0)::text AS cortesias,
              COUNT(*)::int AS cuentas,
              -- hz:fa9494ad:D14: lo «Pagado en línea», igual que la cabecera (misma subconsulta, misma población).
-             SUM(anticipo.aplicado)::text AS anticipo
+             SUM(anticipo.aplicado)::text AS anticipo,
+             SUM(abono.aplicado)::text AS abono,
+             SUM(abono.comision)::text AS abono_comision,
+             SUM(abono.terceros)::text AS abono_terceros
       FROM "Order"
       ${marcasDe('"Order"')}
       ${sqlLateralDeLaCuenta('"Order"')}
       ${SQL_LATERAL_DEL_ANTICIPO}
+      ${sqlLateralDelAbono(zona)}
       LEFT JOIN LATERAL (
         SELECT SUM("discountCents") AS discount_cents FROM "OrderPromotion" WHERE "orderId" = "Order".id
       ) promo ON TRUE
@@ -383,13 +406,13 @@ export async function computeSalesByChannel(
     db.$queryRawUnsafe<FilaDeCobros[]>(
       `
       SELECT ${COLUMNAS_DE_MARCA('o')},
-             COALESCE(SUM(p."tipAmount") FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS propinas,
-             (COUNT(*) FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}
+             COALESCE(SUM(p."tipAmount") FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}), 0)::text AS propinas,
+             (COUNT(*) FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}
                 AND p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
                 AND ${sqlPaymentIsNotReservationPrepayment('p').sql}))::int AS cobros,
              COALESCE(SUM(${SQL_COMISION_DEL_COBRO}) FILTER (WHERE (tc."id" IS NOT NULL OR p.status = 'COMPLETED')
-                AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS comision,
-             COALESCE(SUM(${sqlComisionDeTerceros('p', false)}) FILTER (WHERE p.status = 'COMPLETED'
+                AND NOT ${sqlCobroDeCuentaSinCobrar('p', zona)}), 0)::text AS comision,
+             COALESCE(SUM(${sqlComisionDeTerceros('p', false, zona)}) FILTER (WHERE p.status = 'COMPLETED'
                 AND p."tenderCommissionAmount" IS NOT NULL), 0)::text AS terceros,
              -- hz:nube0000:naa0573a: sólo la venta devuelta, como la cabecera; la propina devuelta ya baja la columna propinas.
              COALESCE(SUM(p.amount) FILTER (WHERE devolucion.cuenta), 0)::text AS devuelto,
@@ -406,7 +429,8 @@ export async function computeSalesByChannel(
         -- hz:2949dded:D2: sólo la que de verdad salió (un reembolso anulado queda FAILED con su importe).
         -- hz:2949dded:D1: sin el ajuste de la app de reparto, que ya bajó la cuenta.
         SELECT (p.type = 'REFUND' AND p.status = 'COMPLETED' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
-          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}) AS cuenta
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql} AND ${sqlNoEsAjusteDeLaApp('p').sql}
+          AND NOT ${sqlAdelantado('p', 'o', zona)}) AS cuenta
       ) devolucion
       -- hz:89d0c1e8:D2: lo que sólo regresó lo cobrado de más; la misma regla que la cabecera.
       CROSS JOIN LATERAL (SELECT (CASE WHEN devolucion.cuenta THEN ${sqlDevueltoDeLoCobradoDeMas('p')} ELSE 0 END) AS de_mas OFFSET 0) sobrante
@@ -429,7 +453,7 @@ export async function computeSalesByChannel(
     const m = (Number(f.por_tipo) === 1 ? porCanal : porTipo) as Map<string, Crudo>
     const llave =
       Number(f.por_tipo) === 1
-        ? canalDeLaCuenta(f.source ?? '', f.mesa === true, f.en_linea)
+        ? canalDeLaCuenta(f.source ?? '', f.mesa === true, f.en_linea, f.encargo)
         : tipoDeLaCuenta(f.tipo ?? '', f.monto === true)
     let acc = m.get(llave)
     if (!acc) {
@@ -446,7 +470,9 @@ export async function computeSalesByChannel(
     acc.grossSales += Number(f.bruto) + regalado
     acc.discounts += Number(f.descuentos) + regalado
     acc.orderCount = (acc.orderCount ?? 0) + Number(f.cuentas)
-    acc.anticipo += Number(f.anticipo ?? 0)
+    acc.anticipo += Number(f.anticipo ?? 0) + Number(f.abono ?? 0)
+    acc.platformFees += Number(f.abono_comision ?? 0)
+    acc.tenderCommissions += Number(f.abono_terceros ?? 0)
   }
   for (const f of cobros) {
     const acc = grupo(f)

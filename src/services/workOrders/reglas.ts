@@ -4,7 +4,8 @@ import { zonaValida } from '@/utils/datetime'
 import { venueDayKey } from '@/utils/venueDateKeys'
 import type { CotizacionVista, RenglonInput } from './tipos'
 
-export const folioDeEncargo = (n: number): string => `E-${String(n).padStart(4, '0')}`
+// Vive allá porque ese archivo lo carga el cliente de Prisma y no puede traer más dependencias.
+export { folioDeEncargo } from '@/services/shared/cuentaDeEncargo'
 
 export const importeDelRenglon = (quantity: Prisma.Decimal.Value, unitPrice: Prisma.Decimal.Value): Prisma.Decimal =>
   new Prisma.Decimal(quantity).mul(unitPrice).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)

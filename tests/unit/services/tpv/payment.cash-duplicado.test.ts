@@ -337,11 +337,15 @@ beforeEach(() => {
       },
       paymentAllocation: { create: prisma.paymentAllocation.create },
       venueTransaction: { create: prisma.venueTransaction.create },
-      order: { ...(prisma as any).order, update: prisma.order.update, findUnique: txOrderFindUniqueMock },
+      order: {
+        ...(prisma as any).order,
+        update: prisma.order.update,
+        findUnique: txOrderFindUniqueMock,
+        // El claim del turno pregunta si es una cuenta de tarjetas de regalo o de un encargo: aquí es mercancía.
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       shift: { findFirst: prisma.shift.findFirst, updateMany: prisma.shift.updateMany, update: prisma.shift.update },
       activityLog: { create: prisma.activityLog.create },
-      // El claim del turno pregunta si la orden es una cuenta de tarjetas de regalo: aquí es mercancía.
-      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
       areaTicketCheckoutSession: {
         findFirst: prisma.areaTicketCheckoutSession.findFirst,
         updateMany: prisma.areaTicketCheckoutSession.updateMany,

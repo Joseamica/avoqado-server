@@ -58,7 +58,7 @@ const cobro = (id: string, orderId: string, amount: number, deTarjetas: boolean)
   processedBy: CAJERA,
   orderId,
   createdAt: new Date('2026-10-19T16:00:00.000Z'),
-  order: { items: deTarjetas ? [{ id: 'oi-gc-1' }] : [] },
+  order: { items: deTarjetas ? [{ id: 'oi-gc-1' }] : [], workOrderId: null },
 })
 
 // Turno CERRADO: el total de ventas sale del firmado y no hace falta la consulta cruda del turno abierto.
@@ -164,8 +164,8 @@ describe('detalle del turno · la cuenta de tarjetas no es orden ni producto (FA
 
     const detalle = await getShiftById('venue-1', 'shift-1')
 
-    expect(contarOrdenesCobradas(pagos)).toBe(1)
-    expect(detalle.totalOrders).toBe(contarOrdenesCobradas(pagos))
+    expect(contarOrdenesCobradas(pagos, () => false)).toBe(1)
+    expect(detalle.totalOrders).toBe(contarOrdenesCobradas(pagos, () => false))
     expect(detalle.orders.map((o: { id: string }) => o.id)).toEqual(['orden-playera'])
   })
 })

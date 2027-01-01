@@ -26,6 +26,7 @@ import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { sqlYaEsVenta, YA_ES_VENTA } from '@/services/shared/cuentaDeEncargo'
 import { CAMPOS_PARA_ENTRAR_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
 import {
   comoQueda,
@@ -353,7 +354,7 @@ export async function getDiscountById(venueId: string, discountId: string) {
     SELECT ${cuantasAplicaciones()} AS total, ${cuantasAplicaciones(Prisma.sql`o.source::text = 'PAYMENT_LINK'`)} AS "ligasPagadas"
     FROM "OrderDiscount" od
     JOIN "Order" o ON o.id = od."orderId"
-    WHERE od."discountId" = ${discountId} AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`
+    WHERE od."discountId" = ${discountId} AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${Prisma.raw(sqlYaEsVenta('o'))}`
   const { total, ligasPagadas } = uso
 
   // Los mismos dos datos que frenan «Caja». `couponCodes` y `customerDiscounts` de arriba no sirven: traen 10 y también los apagados.
@@ -747,7 +748,7 @@ export async function getDiscountStats(venueId: string): Promise<DiscountStatsRe
   // se pagó sumaba un canje y su ahorro); un folio revivido y pagado sí cuenta. Totales y top en la base (decisión 28 del plan): antes
   // se traían todas las filas del negocio para sumarlas en memoria.
   const vivas = {
-    order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] } },
+    order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] }, AND: [YA_ES_VENTA] },
   } satisfies Prisma.OrderDiscountWhereInput
   // 🔴 Encargo 04edc5 (founder «C»): la cortesía de Mesas deja el renglón en $0 SIN fila (la de Mostrador/«Cobrar» sí tiene su
   // fila COMP y ya cuenta). Mismo regalo, dos cifras: lo regalado en Mesas se suma al ahorro. Los canjes siguen siendo filas
@@ -763,12 +764,12 @@ export async function getDiscountStats(venueId: string): Promise<DiscountStatsRe
       SELECT ${cuantasAplicaciones()} AS canjes, SUM(od.amount) AS ahorro
       FROM "OrderDiscount" od
       JOIN "Order" o ON o.id = od."orderId"
-      WHERE o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`,
+      WHERE o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${Prisma.raw(sqlYaEsVenta('o'))}`,
     prisma.$queryRaw<Array<{ discountId: string; canjes: number; ahorro: Prisma.Decimal }>>`
       SELECT od."discountId", ${cuantasAplicaciones()} AS canjes, SUM(od.amount) AS ahorro
       FROM "OrderDiscount" od
       JOIN "Order" o ON o.id = od."orderId"
-      WHERE o."venueId" = ${venueId} AND od."discountId" IS NOT NULL AND ${PARTE_QUE_CUENTA}
+      WHERE o."venueId" = ${venueId} AND od."discountId" IS NOT NULL AND ${PARTE_QUE_CUENTA} AND ${Prisma.raw(sqlYaEsVenta('o'))}
       GROUP BY od."discountId"
       ORDER BY canjes DESC, od."discountId" ASC
       LIMIT 5`,

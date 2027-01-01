@@ -1,12 +1,14 @@
 import { OrderStatus, PaymentStatus, type OrderType, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { NO_ESPERA_LLEGADA } from '@/services/online-ordering/alLlegar/visibilidad'
+import { NO_ESTA_EN_CURSO } from '@/services/shared/cuentaDeEncargo'
 import { etiquetaDeCuenta } from '@/utils/etiquetaDeCuenta'
 
 /**
  * «Cuenta abierta»: la que todavía debe (`paymentStatus` PENDING o PARTIAL) y no se canceló ni se borró. Es la definición del tool
  * `open_orders` del MCP, y la B (C3) y el resumen del MCP usan la misma; con `since`, sólo las que se abrieron desde esa hora.
  * hz:be9ff982:D1: un pedido con tarjeta que se prepara al llegar no es una cuenta por cobrar, tampoco mientras el banco confirma.
+ * Tampoco la de un encargo en curso: debe porque el trabajo no se ha entregado.
  * 🔴 `open_orders` está en el directorio certificado (tanda `lecturas`, `src/mcp/directory/catalog.ts:87`): cambiar este filtro cambia
  * una tool que ya revisaron Claude y OpenAI.
  */
@@ -17,6 +19,7 @@ export function openOrdersWhere(venueIds: string[], since?: Date): Prisma.OrderW
     status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] },
     ...(since ? { createdAt: { gte: since } } : {}),
     ...NO_ESPERA_LLEGADA,
+    AND: [NO_ESTA_EN_CURSO],
   }
 }
 

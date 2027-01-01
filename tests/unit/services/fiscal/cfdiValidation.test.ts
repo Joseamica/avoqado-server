@@ -57,6 +57,12 @@ describe('validateBeforeStamp (D1)', () => {
       ])
     })
 
+    it('al de un encargo, que no está en el menú, lo manda a Configuración › Encargos', () => {
+      expect(con({ ...ocho, satProductKey: '01010101' }, { esEncargo: true }).reasons).toEqual([
+        'Concepto 1 ("Café americano") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en Configuración › Encargos y vuelve a facturar.',
+      ])
+    })
+
     it('deja pasar el 8 % con su propia clave, el 16 % con la genérica, la global y la nota de la global', () => {
       expect(con({ ...ocho, satProductKey: '90101500' }).valid).toBe(true)
       expect(con({ ...ok.items[0], satProductKey: '01010101' }, { expectedTaxCents: 1600, expectedTotalCents: 11600 }).valid).toBe(true)

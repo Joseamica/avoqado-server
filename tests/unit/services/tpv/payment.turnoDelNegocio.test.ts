@@ -265,10 +265,9 @@ function installStatefulP2002Rollback() {
           return data
         }),
       },
-      // El claim del turno pregunta si la orden es una cuenta de tarjetas de regalo: aquí es mercancía.
-      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
       venueSettings: { findUnique: prisma.venueSettings.findUnique },
-      order: { ...(prisma as any).order, update: prisma.order.update },
+      // El claim del turno pregunta si es una cuenta de tarjetas de regalo o de un encargo: aquí es mercancía.
+      order: { ...(prisma as any).order, update: prisma.order.update, findFirst: jest.fn().mockResolvedValue(null) },
       paymentAllocation: { create: prisma.paymentAllocation.create },
       venueTransaction: { create: prisma.venueTransaction.create },
       areaTicketCheckoutSession: {
@@ -374,6 +373,8 @@ beforeEach(() => {
       venueTransaction: { create: prisma.venueTransaction.create },
       order: {
         ...(prisma as any).order,
+        // El claim del turno pregunta si es una cuenta de tarjetas de regalo o de un encargo: aquí es mercancía.
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn(async (args: any) => {
           ops.push('order.update')
           return (prisma.order.update as jest.Mock)(args)
@@ -399,8 +400,6 @@ beforeEach(() => {
           return (prisma.activityLog.create as jest.Mock)(args)
         }),
       },
-      // El claim del turno pregunta si la orden es una cuenta de tarjetas de regalo: aquí es mercancía.
-      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
       venueSettings: { findUnique: prisma.venueSettings.findUnique },
       areaTicketCheckoutSession: {
         findFirst: prisma.areaTicketCheckoutSession.findFirst,

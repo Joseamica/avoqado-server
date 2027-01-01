@@ -89,8 +89,13 @@ describe('«Fecha» de los archivos: la hora del negocio', () => {
     ],
     [
       'Pagos con «Aparato»',
-      COBROS_COLUMNAS as ExportColumnDef<never>[],
+      COBROS_COLUMNAS.filter(c => c.id !== 'workOrder') as ExportColumnDef<never>[],
       { createdAt: '2026-12-24 20:30:00', method: 'Tarjeta de crédito', status: 'Reembolsado' },
+    ],
+    [
+      'Pagos con «Encargo»', // «Abono de encargo E-0142» va en dos líneas (`pdfAjustar`)
+      COBROS_COLUMNAS.filter(c => c.id !== 'device') as ExportColumnDef<never>[],
+      { createdAt: '2026-12-24 20:30:00', method: 'Tarjeta de crédito', workOrder: 'Encargo E-0142', status: 'Reembolsado' },
     ],
   ])('en el PDF de %s, con todas sus columnas, caben enteros', (_nombre, columnas, textos) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 32 })

@@ -103,7 +103,7 @@ afterAll(async () => {
 
 describe('D46 · «Origen del pedido» resta los reembolsos de cada canal', () => {
   it('cada canal dice lo que le quedó después de devolver', async () => {
-    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta)
+    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta, TZ)
 
     expect(canal(fuentes, 'Punto de venta')).toMatchObject({ orders: 1, netSales: 90, avgOrder: 90 })
     expect(canal(fuentes, 'Avoqado QR')).toMatchObject({ orders: 1, netSales: 0 })
@@ -117,14 +117,14 @@ describe('D46 · «Origen del pedido» resta los reembolsos de cada canal', () =
 
   it('la suma por canal es la venta neta del Resumen de ventas, al centavo', async () => {
     const r = await getSalesSummary(venueId, { startDate: desde.toISOString(), endDate: hasta.toISOString(), timezone: TZ })
-    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta)
+    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta, TZ)
     // 350 vendidos (100 + 50 + 200) − 137.62 de venta devuelta (10 + 50 + 47.62 + 30).
     expect(r.summary.netSales).toBeCloseTo(212.38, 2)
     expect(Math.round(fuentes.reduce((s, f) => s + f.netSales, 0) * 100)).toBe(Math.round((r.summary.netSales ?? 0) * 100))
   })
 
   it('los canales van de la venta neta más alta a la más baja', async () => {
-    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta)
+    const fuentes = await getOrderSourcesBreakdown(venueId, desde, hasta, TZ)
     const netas = fuentes.map(f => f.netSales)
     expect(netas).toEqual([...netas].sort((a, b) => b - a))
   })

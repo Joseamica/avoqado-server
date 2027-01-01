@@ -257,7 +257,9 @@ describe('processPosShiftEvent closed — Payment canónico + CAS observado', ()
         // Varias cajas (vc-r2 #9): el efectivo de un aparato sin caja no entra al cajón.
         sinCaja: true,
         // Tarjetas de regalo (R3, B5): la marca de cuenta de tarjetas, para no sumarla a `totalSales` ni a las órdenes del cierre.
-        order: { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 } } },
+        order: {
+          select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 }, workOrderId: true, shiftId: true },
+        },
         orderId: true,
         type: true,
       },

@@ -6,6 +6,7 @@
 // Capacidad (bounded-queries): el periodo se filtra por la fecha de la VENTA (índice `Order(venueId, createdAt)`), el agrupado se hace
 // en la base (exacto, no la suma de la página), la lista lleva tope del servidor y orden estable (`createdAt`, `id`), y el
 // total de filas viaja siempre. Sólo cuentas vivas: una cancelada o borrada no dio el descuento (igual que `getDiscountStats`).
+import { sqlYaEsVenta, YA_ES_VENTA } from '@/services/shared/cuentaDeEncargo'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
 import { type OrderStatus, Prisma } from '@prisma/client'
@@ -84,7 +85,7 @@ export async function listarDescuentosAplicados(
 
   // D4: el periodo es el de la VENTA (la hora real de la orden, la del aparato si se vendió sin internet), como el Resumen.
   const delPeriodo = {
-    order: dondeHoraRealEntre({ venueId, status: { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] } }, from, to),
+    order: dondeHoraRealEntre({ venueId, status: { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] }, AND: [YA_ES_VENTA] }, from, to),
   } satisfies Prisma.OrderDiscountWhereInput
   const filtroDeMotivo: Prisma.OrderDiscountWhereInput = !filtros.reason
     ? {}
@@ -95,7 +96,7 @@ export async function listarDescuentosAplicados(
   // Los totales y los motivos cuentan aplicaciones (una cuenta separada en dos es UN descuento) y suman sus partes. La lista enseña cada
   // parte en su cuenta, así que en ese caso su `total` de filas pasa de `totales.count`; una que ya no descuenta nada no sale en ninguno.
   const dondeLista = { ...delPeriodo, ...filtroDeMotivo, OR: [{ aplicacionId: null }, { amount: { gt: 0 } }] }
-  const delPeriodoSql = Prisma.sql`o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${sqlRangoHoraRealSql('o', from, to)}`
+  const delPeriodoSql = Prisma.sql`o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${Prisma.raw(sqlYaEsVenta('o'))} AND ${sqlRangoHoraRealSql('o', from, to)}`
   const [[totales], grupos, total, filas] = await Promise.all([
     prisma.$queryRaw<Array<{ cuantos: number; importe: Prisma.Decimal | null }>>`
       SELECT ${cuantasAplicaciones()} AS cuantos, SUM(od.amount) AS importe

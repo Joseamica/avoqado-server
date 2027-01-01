@@ -208,6 +208,55 @@ describe('el archivo del Resumen de ventas dice lo mismo que la pantalla (full-t
     expect(monto(filtrado, 'Neto cobrado')).toBe(286.4)
   })
 
+  it('lo cobrado por adelantado sale como en la pantalla: restado antes de «Neto cobrado», y aparte lo que todavía no es venta', () => {
+    const conAnticipos = reporte({
+      summary: {
+        ...BASE,
+        totalCollected: 293.975,
+        workOrderPaymentsApplied: 300,
+        reservationPrepaymentsApplied: 50,
+        packagesSoldOnline: 1200,
+        packagesSoldOnlineCount: 1,
+        packagesSoldOnlineOtherCurrencies: [{ currency: 'USD', amount: 90, count: 2 }],
+        reservationDeposits: 0,
+        reservationDepositsCount: 1,
+        reservationDepositsRefunded: 80,
+        workOrderPayments: -100,
+        workOrderPaymentsCount: 0,
+        workOrderPaymentsRefunded: 100,
+      },
+    })
+    const filas = totales(conAnticipos)
+    const neto = filas.findIndex(f => f.concepto === 'Neto cobrado')
+    expect(filas[neto - 1]).toMatchObject({ concepto: 'Ya lo habías recibido', monto: -350 })
+    expect(filas.slice(-5)).toMatchObject([
+      { concepto: 'Paquetes vendidos en línea (no es venta)', cantidad: 1, monto: 1200 },
+      { concepto: 'Paquetes vendidos en línea, en USD (no es venta)', cantidad: 2, monto: 90 },
+      { concepto: 'Depósitos de reservas (no es venta)', cantidad: 1, monto: 0 },
+      { concepto: 'Abonos de encargos (no es venta)', cantidad: 0, monto: -100 },
+      { concepto: expect.stringMatching(/^Sin cobrar/) },
+    ])
+
+    const enCero = {
+      workOrderPaymentsApplied: 0,
+      reservationPrepaymentsApplied: 0,
+      packagesSoldOnline: 0,
+      packagesSoldOnlineCount: 0,
+      reservationDeposits: 0,
+      reservationDepositsCount: 0,
+      reservationDepositsRefunded: 0,
+      workOrderPayments: 0,
+      workOrderPaymentsCount: 0,
+      workOrderPaymentsRefunded: 0,
+    }
+    expect(totales(reporte({ summary: { ...BASE, ...enCero } }))).toEqual(totales(reporte()))
+    expect(filasDelArchivo([], conAnticipos, [])).toEqual([]) // sólo con «Totales» elegido
+    // Sin el renglón «Neto cobrado» va después de los que sí hay, no antes del último.
+    const sinNeto = flattenSalesSummaryForExport(conAnticipos, ['totals']).rows.filter(r => r.label !== 'Total cobrado')
+    const antes = filasDelArchivo(sinNeto, { ...conAnticipos, summary: BASE }, []).filter(f => !f.concepto.startsWith('Sin cobrar'))
+    expect(filasDelArchivo(sinNeto, conAnticipos, []).findIndex(f => f.concepto === 'Ya lo habías recibido')).toBe(antes.length)
+  })
+
   it('🔴 W4 · arriba del archivo: el periodo y los filtros', () => {
     const filas = filasDelArchivo([], reporte(), ['Periodo: 23 nov 2026 – 23 nov 2026', 'Filtros: Efectivo'])
     expect(filas.slice(0, 2)).toEqual([

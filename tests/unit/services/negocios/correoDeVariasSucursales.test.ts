@@ -15,6 +15,7 @@ const cifras = (netSales: number, mas: Partial<Cifras> = {}): Cifras => ({
   unpaid: 0,
   transactions: netSales ? 1 : 0,
   salesCount: netSales ? 1 : 0,
+  salesAmount: netSales,
   averageSale: netSales,
   collected: netSales,
   ...mas,

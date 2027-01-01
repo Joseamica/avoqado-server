@@ -650,5 +650,10 @@
   },
   "services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx": {
     "clase": "EDITOR"
+  },
+  "services/workOrders/cuenta.ts#abrirCuentaEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "CREA_CUENTA",
+    "motivo": "Sólo escribe la cuenta nueva de un encargo en su misma transacción; si ya hay una sin cerrar la devuelve sin tocarla."
   }
 }

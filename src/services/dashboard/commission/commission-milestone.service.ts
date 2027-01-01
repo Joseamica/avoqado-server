@@ -17,6 +17,7 @@ import { Prisma, MilestoneTargetType, BonusType, TierPeriod } from '@prisma/clie
 import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { decimalToNumber, getPeriodDateRange, getVenueTimezone } from './commission-utils'
 import { logAction } from '../activity-log.service'
+import { YA_ES_VENTA } from '../../shared/cuentaDeEncargo'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { getContext } from '@/observability/executionContext'
 
@@ -401,6 +402,7 @@ async function calculateMilestoneProgress(
           OR: [{ createdById: staffId }, { servedById: staffId }],
           createdAt: { gte: startDate, lte: endDate },
           status: { not: 'CANCELLED' },
+          AND: [YA_ES_VENTA],
         },
       })
       return count

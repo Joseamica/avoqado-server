@@ -121,6 +121,8 @@ export interface OrdenFoto extends OrderAmountsForBalance {
    * (`settleStandalonePaymentInTx` → `reabrirSiRecibeDinero`), por el mismo camino que el efectivo, que concilia su pedido y avisa.
    */
   pedidoEnLinea: boolean
+  /** OBLIGATORIO, como `giftCardId`: la cuenta de un encargo no da ni recibe cobros reasignados. */
+  workOrderId: string | null
   /** Cobros COMPLETED de la orden (reembolsos incluidos: el saldo los distingue por `type`). */
   cobros: CobroDeOrdenFoto[]
 }
@@ -188,6 +190,9 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
     motivos.push(`PACK_PAYMENT_LOCKED: ${textoDePaquete('PACK_PAYMENT_LOCKED')}`)
   // Rappi 2b (T7): el dinero de un pedido de Rappi lo reparte el servidor (venta, propina y lo de Rappi); moverlo lo descuadraría.
   if (origen.source === 'RAPPI' || destino.source === 'RAPPI') motivos.push('un pedido de Rappi no da ni recibe cobros reasignados')
+  // Los abonos de un encargo dicen cuánto falta: sólo se mueven en Encargos.
+  if (origen.workOrderId) motivos.push('el origen es la cuenta de un encargo: su cobro no se reasigna')
+  if (destino.workOrderId) motivos.push('el destino es la cuenta de un encargo: no recibe cobros reasignados')
 
   // hz:801a9cf9:D2: lo ya devuelto (y el crédito que dio a un cambio) no viaja con el cobro: el reembolso de la cuenta nueva no lo vería y
   // la misma devolución podría salir otra vez. Se corrige a mano.

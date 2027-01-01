@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '@/services/exchanges/exchangeMarks'
 import { WHERE_RENGLON_DE_TARJETA } from '@/services/giftCards/giftCardMarks'
+import { sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
 import {
   escaparLike,
   interpretarBusquedaDeClientes,
@@ -61,7 +62,7 @@ async function filtroDeBusqueda(venueId: string, q: string, sinContacto = false)
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
     prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order"
       WHERE "venueId" = ${venueId} AND "paymentStatus" IN ('PENDING', 'PARTIAL') AND "tableId" IS NULL
-        AND "total" > 0 AND "status" NOT IN ('CANCELLED', 'DELETED')
+        AND "total" > 0 AND "status" NOT IN ('CANCELLED', 'DELETED') AND ${Prisma.raw(sqlNoEstaEnCurso('"Order"'))}
         AND ((${Prisma.join(enLaCuenta, ') OR (')}))
       ORDER BY "createdAt" DESC LIMIT 500`,
   ])

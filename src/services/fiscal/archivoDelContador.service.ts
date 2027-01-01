@@ -11,8 +11,10 @@ import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { computePrepaidOutsideSales } from '../dashboard/salesSummaryCobradoPorAdelantado'
 import { BadRequestError } from '../../errors/AppError'
-import { cobrosVueltosADeber, sinAbonosDevueltos } from './abonosDevueltos'
+import { NO_SE_FACTURA } from '../shared/cuentaDeEncargo'
+import { sinAbonosDevueltos } from './abonosDevueltos'
 import {
+  antesDeLaVentana,
   cobradaEnElPeriodo,
   dondePertenece,
   ORDER_SELECT,
@@ -42,7 +44,7 @@ export interface ImporteConIva {
 export interface VentaDelMes {
   orderId: string
   folio: string
-  /** ISO de su último cobro: el que decide el mes. */
+  /** ISO de su último cobro (la de un encargo, de cuando quedó pagada): el que decide el mes. */
   fecha: string
   forma: string
   formas: Array<{ forma: string; cents: number }>
@@ -154,6 +156,8 @@ export interface LoQueSeSabe {
   individuales: FacturaDelMes[]
   /** Globales vivas que la traen. */
   globales: FacturaDelMes[]
+  /** «Ya la facturó tu contador» (encargos). */
+  porFuera?: boolean
   pertenencia: 'SIN_RFC' | 'DOS_RFC' | null
   extraida: boolean
   ticket: TicketGlobal
@@ -180,6 +184,7 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
     const firme = v.globales.find(g => estadoDeFacturaDeLaVenta([g]) === 'VIGENTE')
     return firme ? conFactura('EN_GLOBAL', firme) : revisar(MOTIVOS_DEL_CONTADOR.GLOBAL_EN_DUDA)
   }
+  if (v.porFuera) return { estado: 'FACTURADA', factura: NO_SE_FACTURA.FACTURADA_POR_FUERA, iva: [] }
   if (v.devueltoCents >= v.cobradoCents) return { estado: 'DEVUELTA', iva: [] }
   if (!v.ticket.ok && v.ticket.motivo === 'TARJETA_DE_REGALO') return { estado: 'TARJETA_DE_REGALO', iva: [] }
   if (v.pertenencia) return revisar(MOTIVOS_DEL_CONTADOR[v.pertenencia])
@@ -333,16 +338,18 @@ export async function paginaDelContador(p: {
   if (!p.cursor) await exigirGlobalesConRegistro(emisor.id, p.mes, periodStart, periodEnd)
 
   const variosRfc = (await prisma.fiscalEmisor.count({ where: { venueId: p.venueId } })) > 1
-  const vueltosADeber = await cobrosVueltosADeber(prisma, p.venueId, period)
+  const { conEncargos, vueltosADeber } = await antesDeLaVentana(prisma, p.venueId, period)
   // La global de Avoqado sólo cuenta hacia adelante (`cerroAntesDePrenderla`): de lo que cerró antes de prenderla se encarga el contador.
   const globalDesde = emisor.globalDesde ? closedPeriodFor(emisor.globalPeriodicity, emisor.globalDesde, zona).periodEnd : null
   const pertenece = (clase: 'AJENA' | 'SIN_EMISOR' | 'DOS_RFC' | 'CANDIDATA') => dondePertenece(emisor, !variosRfc, clase, vueltosADeber)
   // Con un solo RFC todo lo cobrado es suyo.
   const delMes: Prisma.OrderWhereInput = {
     AND: [
-      cobradaEnElPeriodo(p.venueId, period),
+      cobradaEnElPeriodo(p.venueId, period, conEncargos),
       // El corte sólo decide si ya se había cobrado: recortar el mes con él sacaría la venta que recibe otro cobro durante la descarga.
       { payments: { some: { venueId: p.venueId, status: 'COMPLETED', createdAt: { lt: corte } } } },
+      // El primer abono de un encargo no lo hace venta: cuenta cuándo quedó pagada.
+      ...(conEncargos ? [{ OR: [{ workOrderId: null }, { createdAt: { lt: corte } }] }] : []),
       ...(variosRfc ? [{ NOT: pertenece('AJENA') }] : []),
     ],
   }
@@ -353,6 +360,9 @@ export async function paginaDelContador(p: {
       where: { AND: [delMes, ...(p.cursor ? [{ id: { gt: p.cursor } }] : [])] },
       select: {
         ...ORDER_SELECT,
+        workOrderId: true,
+        createdAt: true,
+        invoicedOutsideAt: true,
         cfdis: { where: { isGlobal: false, type: 'INGRESO', ...CFDI_VIVO }, select: CAMPOS_FACTURA },
         enGlobales: { where: { cfdi: CFDI_VIVO }, select: { cfdi: { select: CAMPOS_FACTURA } } },
       },
@@ -385,12 +395,13 @@ export async function paginaDelContador(p: {
     if (cobradoCents <= 0) continue // cortesía completa o abono que volvió a deberse: no hay nada cobrado que repartir
     const devueltoCents = devuelto.get(o.id) ?? 0
     const ticket = tickets[i]
-    const fecha = ordenes[i].payments[0].createdAt
+    const fecha = o.workOrderId ? o.createdAt : ordenes[i].payments[0].createdAt
     const clase = clasificarVenta({
       cobradoCents,
       devueltoCents,
       individuales: o.cfdis,
       globales: o.enGlobales.map(g => g.cfdi),
+      porFuera: !!o.invoicedOutsideAt,
       pertenencia: dosRfc.has(o.id) ? 'DOS_RFC' : sinRfc.has(o.id) ? 'SIN_RFC' : null,
       extraida: extraidas.has(o.id),
       ticket,

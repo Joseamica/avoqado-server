@@ -151,7 +151,7 @@ async function main(): Promise<void> {
       for (const t of turnos) {
         revisados++
         const cobros = await readShiftPaymentsForClose(t.venueId, t.id, t.startTime, t.endTime as Date, t.cashRegisterId)
-        const a = contarOrdenesCobradas(cobros)
+        const a = contarOrdenesCobradas(cobros, cobro => cobro.order.shiftId === t.id)
         if (a !== t.totalOrders) {
           correcciones.push({ shiftId: t.id, venueId: t.venueId, venueName: t.venue.name, startTime: t.startTime, de: t.totalOrders, a })
         }

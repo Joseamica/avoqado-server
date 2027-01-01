@@ -419,7 +419,7 @@ export async function processPosShiftEvent(
     // SoftRestaurant vive en la caja PRINCIPAL (null).
     const payments = await readShiftPaymentsForClose(venueId, claimedShift.id, claimedShift.startTime, claimedAt, null)
     const totals = aggregateShiftPayments(payments)
-    const totalOrders = contarOrdenesCobradas(payments)
+    const totalOrders = contarOrdenesCobradas(payments, cobro => cobro.order.shiftId === claimedShift.id)
 
     const signed = await finalizeClaimedPosShift(venueId, externalId, shiftData, mapped, claimedShift, claimedAt, totals, totalOrders)
     logger.info(`[PosSyncService] Turno ${signed.id} sincronizado exitosamente con estado: ${signed.status}.`)

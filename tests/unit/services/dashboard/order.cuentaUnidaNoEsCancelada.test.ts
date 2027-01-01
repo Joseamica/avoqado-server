@@ -26,7 +26,10 @@ describe('una cuenta unida no es una cancelación (listado y resumen de pedidos)
   it('regresión: la búsqueda y el FAST conservan su OR / AND', () => {
     const where = buildOrdersWhereClause(VENUE, { search: 'ana', types: ['FAST'] })
     expect(Array.isArray(where.OR)).toBe(true)
-    expect(where.AND).toEqual([{ OR: [{ orderNumber: { startsWith: 'FAST-' } }] }])
+    expect(where.AND).toEqual([
+      { OR: [{ workOrderId: null }, { paymentStatus: 'PAID' }] },
+      { OR: [{ orderNumber: { startsWith: 'FAST-' } }] },
+    ])
     expect(where.status).toEqual({ notIn: ['PENDING', 'CANCELLED', 'DELETED'] })
   })
 
