@@ -278,7 +278,8 @@ describe('Encargos: la página del cliente', () => {
     await aprobar(id)
     await guardar(id, { ...conPrecio(200, 'Segunda'), promisedOn: '2100-01-15', promisedTime: '09:30' })
     await mandar(id)
-    await guardar(id, conPrecio(333, 'Tercera'))
+    // Con centavos: los milisegundos de una fecha podrían traer «333» por casualidad.
+    await guardar(id, conPrecio(333.33, 'Tercera'))
 
     const { body, text } = await ver(token)
     expect(body.data).toMatchObject({
@@ -288,7 +289,7 @@ describe('Encargos: la página del cliente', () => {
       agreed: { number: 1, total: 100, promisedOn: '2099-12-31', promisedTime: null, acceptedByName: null },
       quote: { number: 2, total: 200, approvable: true, promisedOn: '2100-01-15', promisedTime: '09:30', pieces: [{ title: 'Segunda' }] },
     })
-    expect(text).not.toMatch(/Tercera|333/)
+    expect(text).not.toMatch(/Tercera|333\.33/)
 
     const r = await aprobarla(token, 2)
     expect(r.body).toMatchObject({
@@ -296,7 +297,7 @@ describe('Encargos: la página del cliente', () => {
       approvedNumber: 2,
       data: { promisedOn: '2100-01-15', agreed: { number: 2, acceptedByName: NOMBRE }, quote: { number: 2, approvable: false } },
     })
-    expect(r.text).not.toMatch(/Tercera|333/)
+    expect(r.text).not.toMatch(/Tercera|333\.33/)
   })
 
   it('aprobada 1 + borrador 2: enseña la 1, no aprobable, sin decir que hay un cambio', async () => {
