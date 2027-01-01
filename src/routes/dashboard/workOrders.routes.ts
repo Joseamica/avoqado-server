@@ -80,6 +80,10 @@ router.post(
   checkPermission('work-orders:refund'),
   ctrl.stillOwed,
 )
+// Entregar debiendo pide además `work-orders:credit`: si debe, lo sabe el servicio.
+router.post('/:id/deliver', validateRequest(forma.entregarSchema), checkPermission('work-orders:manage'), ctrl.deliver)
+router.post('/:id/undo-delivery', validateRequest(forma.soloVersionSchema), checkPermission('work-orders:manage'), ctrl.undoDelivery)
+router.post('/:id/forgive', validateRequest(forma.perdonarSchema), checkPermission('work-orders:credit'), ctrl.forgive)
 router.post('/:id/items/:itemId/move', validateRequest(forma.moverPiezaSchema), checkPermission('work-orders:manage'), ctrl.moveItem)
 // El permiso va antes de la foto: a quien no puede, no se le leen 8 MB a memoria.
 router.post(

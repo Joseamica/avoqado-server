@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '@/services/exchanges/exchangeMarks'
 import { WHERE_RENGLON_DE_TARJETA } from '@/services/giftCards/giftCardMarks'
-import { sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
+import { debeDesde, sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
 import {
   escaparLike,
   interpretarBusquedaDeClientes,
@@ -121,6 +121,7 @@ export async function cuentasPorCobrar(
         customer: cliente,
         orderCustomers: { select: { customer: cliente }, orderBy: { isPrimary: 'desc' }, take: 1 },
         reservation: { select: { startsAt: true } },
+        workOrder: { select: { deliveredAt: true } },
         items: { select: { productName: true }, orderBy: { sequence: 'asc' }, take: PRODUCTOS_A_LA_VISTA },
         _count: { select: { items: true } },
         payments: { where: { status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
@@ -149,7 +150,7 @@ export async function cuentasPorCobrar(
       productos: o.items.map(i => i.productName).filter((nombre): nombre is string => !!nombre),
       totalDeProductos: o._count.items,
       saldoCents: Math.max(0, saldoPorCobrar(o, o.payments).times(100).round().toNumber()),
-      createdAt: o.clientCreatedAt ?? o.createdAt, // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
+      createdAt: o.clientCreatedAt ?? debeDesde(o), // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
     })),
   }
 }

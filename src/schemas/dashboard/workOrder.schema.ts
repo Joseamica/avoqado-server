@@ -188,7 +188,7 @@ export const encargoSchema = z.object({ params: encargoParams })
 
 export const guardarBorradorSchema = z.object({ params: encargoParams, body: z.object({ expectedVersion, draft }).strict(CAMPO_DE_MAS) })
 
-/** Quitar el cambio, mandar y hacer otra liga: sólo la versión que se estaba viendo. */
+/** Quitar el cambio, mandar, hacer otra liga y deshacer la entrega: sólo la versión que se estaba viendo. */
 export const soloVersionSchema = z.object({ params: encargoParams, body: z.object({ expectedVersion }).strict(CAMPO_DE_MAS) })
 
 export const aprobarSchema = z.object({
@@ -252,6 +252,18 @@ export const corregirSchema = z.object({
 export const todaviaLoDebeSchema = z.object({
   params: encargoParams.extend({ refundId: id }),
   body: z.object({ expectedVersion, dueOn: dia('el día en que lo paga').optional() }).strict(CAMPO_DE_MAS),
+})
+
+export const entregarSchema = z.object({
+  params: encargoParams,
+  body: z
+    .object({ expectedVersion, expectedRemaining: numero('lo que falta', 2), dueOn: dia('el día en que lo paga').optional() })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const perdonarSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, amount: importeQueSeMueve, reason: texto('Escribe por qué se lo perdonas', 500) }).strict(CAMPO_DE_MAS),
 })
 
 export const piezaSchema = z.object({ params: encargoParams.extend({ itemId: id }) })

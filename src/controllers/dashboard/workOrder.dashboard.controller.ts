@@ -9,6 +9,7 @@ import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrde
 import { aprobarPorPersonal, cancelar, mandar, moverFecha, otraLiga } from '@/services/workOrders/cotizacion.service'
 import { seOfrecenEncargos } from '@/services/workOrders/disponibles'
 import { corregirAbono, regresarDinero, todaviaLoDebe } from '@/services/workOrders/devolver.service'
+import { deshacerEntrega, entregar, perdonar } from '@/services/workOrders/entregar.service'
 import { borrarFoto, subirFoto } from '@/services/workOrders/fotos.service'
 import { historialDe } from '@/services/workOrders/historial.service'
 import { listarEncargos } from '@/services/workOrders/lista.service'
@@ -129,6 +130,22 @@ export async function correctPayment(req: Request, res: Response<FichaVista>) {
 export async function stillOwed(req: Request, res: Response<FichaVista>) {
   const { venueId, id, refundId } = req.params
   return res.json(await todaviaLoDebe(venueId, id, refundId, req.body, await actorDe(req)))
+}
+
+export async function deliver(req: Request, res: Response<FichaVista>) {
+  const { venueId, id } = req.params
+  const pedido = { ...req.body, expectedRemaining: new Prisma.Decimal(req.body.expectedRemaining) }
+  const { 'work-orders:credit': fiar } = await permisosEnElVenue(req, venueId, ['work-orders:credit'])
+  return res.json(await entregar(venueId, id, pedido, { ...(await actorDe(req)), fiar }))
+}
+
+export async function undoDelivery(req: Request, res: Response<FichaVista>) {
+  return res.json(await deshacerEntrega(req.params.venueId, req.params.id, req.body, await actorDe(req)))
+}
+
+export async function forgive(req: Request, res: Response<FichaVista>) {
+  const pedido = { ...req.body, amount: new Prisma.Decimal(req.body.amount) }
+  return res.json(await perdonar(req.params.venueId, req.params.id, pedido, await actorDe(req)))
 }
 
 export async function uploadPhoto(req: Request, res: Response<{ photoId: string }>) {

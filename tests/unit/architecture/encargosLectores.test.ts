@@ -116,7 +116,7 @@ const CUENTAS: Lista = {
   'services/dashboard/commission/sales-goal.service.ts': { piezasDesde: SOLO_COMPLETED },
   'services/dashboard/customer.dashboard.service.ts': {
     getCustomerById: 'NO-VENTA: las últimas compras en la ficha del cliente',
-    settleCustomerBalance: 'NO-APLICA: «Liquidar todo» pide cuentas sin encargo',
+    settleCustomerBalance: 'NO-APLICA: «Liquidar todo» las aparta, sólo dice cuánto suman, y bajo el candado pide cuentas sin encargo',
   },
   'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'NO-VENTA: los descuentos dados en ventas' },
   'services/dashboard/devueltoDeLoCobradoDeMas.ts': {
@@ -348,6 +348,9 @@ const CUENTAS: Lista = {
   },
   'services/venueSalesGuard.ts': {
     exigirSucursalSinEstrenar: 'NO-APLICA: sólo pregunta si la sucursal ya tiene actividad, y un encargo lo es',
+  },
+  'services/workOrders/ajustes.service.ts': {
+    leer: 'NO-APLICA: sólo pregunta si alguno entregado todavía debe, para no esconder Encargos al apagarlo',
   },
   'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de UN encargo, a propósito, para abrirla o decir cuánto falta',
 }

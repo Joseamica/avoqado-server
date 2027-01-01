@@ -182,8 +182,13 @@ async function exigirAbierta(tx: Prisma.TransactionClient, venueId: string, caja
   throw new BadRequestError(mal, 'WORK_ORDER_REGISTER')
 }
 
-/** Lo ya entregado que vuelve a deberse es una cuenta por cobrar, con su día. */
-async function fiar(tx: Prisma.TransactionClient, { id, venueId }: WorkOrder, orderId: string, dueOn: string | undefined): Promise<string> {
+/** Lo entregado que se debe es una cuenta por cobrar, con el día en que lo paga. */
+export async function fiar(
+  tx: Prisma.TransactionClient,
+  { id, venueId }: WorkOrder,
+  orderId: string,
+  dueOn: string | undefined,
+): Promise<string> {
   if (!dueOn) throw new BadRequestError('Escoge qué día te lo paga.', 'WORK_ORDER_DUE_ON')
   const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
   if (estaVencida(dueOn, new Date(), timezone)) throw new BadRequestError('Ese día ya pasó. Escoge hoy o uno después.', 'WORK_ORDER_DUE_ON')

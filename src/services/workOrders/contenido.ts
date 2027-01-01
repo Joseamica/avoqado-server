@@ -37,19 +37,24 @@ export function sinUnCentavoPorCobrar(falta: Prisma.Decimal, remedio: string, de
     throw new BadRequestError(`Con eso faltaría ${pesos(falta)}. ${remedio}`, 'WORK_ORDER_AMOUNT', details)
 }
 
+/** Mientras la terminal lo espera puede estar cobrándolo: primero se quita de ahí. */
+export function sinEsperarEnLaTerminal(cuenta: Pick<Order, 'terminalRequestedAt'> | null, para: string): void {
+  if (cuenta?.terminalRequestedAt)
+    throw new ConflictError(`Está esperando en la terminal. Toca «Quitar» para ${para}.`, 'WORK_ORDER_AT_TERMINAL')
+}
+
 /**
  * Lo que detiene un abono anotado a mano, con la cuenta tomada: el mismo texto en Encargos, en «Pago manual» y en el asistente. La terminal
  * y el punto de venta no pasan por aquí: ahí el dinero ya entró. `yaEntro`: al corregir uno de menos, lo que ya decía, porque quien corrige
  * escribe el importe completo.
  */
 export function revisarAbono(
-  { terminalRequestedAt }: Pick<Order, 'terminalRequestedAt'>,
+  cuenta: Pick<Order, 'terminalRequestedAt'>,
   abono: Prisma.Decimal,
   falta: Prisma.Decimal,
   yaEntro: Prisma.Decimal.Value = 0,
 ) {
-  if (terminalRequestedAt)
-    throw new ConflictError('Está esperando en la terminal. Toca «Quitar» para anotar un abono.', 'WORK_ORDER_AT_TERMINAL')
+  sinEsperarEnLaTerminal(cuenta, 'anotar un abono')
   const todo = falta.plus(yaEntro)
   const cabe = { suggested: todo.toNumber() }
   if (abono.greaterThan(falta))

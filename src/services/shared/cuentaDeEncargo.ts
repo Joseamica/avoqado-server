@@ -28,15 +28,18 @@ export function sqlNoEstaEnCurso(o: string): string {
 
 /**
  * Cuál de sus cobros la dejó pagada: de los del turno de la venta, el de hora más cercana a ella (la base se la pone en la transacción de
- * ese cobro). Perdonada, su venta no tiene turno y sus abonos sí: ninguno. `payments`: sólo los `COMPLETED`.
+ * ese cobro). Perdonada, ninguno: es la única que lleva descuento. `payments`: sólo los `COMPLETED`.
  *
- * ponytail: donde no hay turnos, una perdonada se le cuenta a quien cobró su último abono; guardar el cobro en la cuenta lo arregla.
+ * ponytail: donde no hay turnos, la que se cerró al bajarle el precio o al cancelar se le cuenta a quien cobró su último abono; guardar el
+ * cobro en la cuenta lo arregla.
  */
 export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId: string | null; createdAt: Date }>(cuenta: {
   shiftId: string | null
   createdAt: Date
+  discountAmount: Prisma.Decimal
   payments: P[]
 }): P | undefined {
+  if (cuenta.discountAmount.greaterThan(0)) return undefined
   const lejos = (p: P) => Math.abs(+p.createdAt - +cuenta.createdAt)
   return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
 }
@@ -61,6 +64,13 @@ export function filaConEncargo<T extends { order?: ConSuEncargo | null }>(cobro:
   const { workOrder, ...order } = cobro.order
   return { ...cobro, order: order as T['order'], ...encargoDelCobro({ workOrder }) }
 }
+
+/**
+ * Desde cuándo se debe una cuenta por cobrar: la de un encargo, desde que se entregó, o desde que nació si es un Adicional de algo ya
+ * entregado. Su `createdAt` es el día de su primer abono, que puede ser meses antes.
+ */
+export const debeDesde = ({ createdAt, workOrder }: { createdAt: Date; workOrder?: { deliveredAt: Date | null } | null }): Date =>
+  workOrder?.deliveredAt && workOrder.deliveredAt > createdAt ? workOrder.deliveredAt : createdAt
 
 const EN_ENCARGOS = {
   cambiar: 'Esta cuenta es de un encargo: se cambia en Encargos.',

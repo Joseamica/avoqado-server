@@ -24,10 +24,10 @@ import type { TasaDeEncargo } from './tipos'
 /** El índice de «una sola cuenta sin cerrar por encargo». `cuentaSinCerrar` filtra con su misma condición. */
 export const CUENTA_SIN_CERRAR: UnicoParcial = { indice: 'Order_workOrder_sin_cerrar_key', columnas: ['workOrderId'] }
 
+export const SIN_CERRAR = { paymentStatus: { notIn: FOLIO_PAID_STATUSES }, status: { not: 'CANCELLED' } } satisfies Prisma.OrderWhereInput
+
 export const cuentaSinCerrar = (db: Prisma.TransactionClient, venueId: string, workOrderId: string): Promise<Order | null> =>
-  db.order.findFirst({
-    where: { venueId, workOrderId, paymentStatus: { notIn: FOLIO_PAID_STATUSES }, status: { not: 'CANCELLED' } },
-  })
+  db.order.findFirst({ where: { venueId, workOrderId, ...SIN_CERRAR } })
 
 /** Lo que se cobra de una cotización, con sus piezas y renglones en su orden. */
 const COTIZACION_CON_RENGLONES = {
@@ -83,6 +83,28 @@ export function renglonesDeLoAprobado(encargo: WorkOrder, cotizacion: Cotizacion
       }
     }),
   )
+}
+
+/** Los que ya dice una cuenta, para reescribirla sin cambiarlos. */
+export async function renglonesDe(tx: TxConReintento, { id, venueId }: Order): Promise<RenglonDeCuenta[]> {
+  const { items } = await tx.order.findUniqueOrThrow({
+    where: { id, venueId },
+    select: {
+      items: {
+        orderBy: { sequence: 'asc' },
+        select: {
+          productName: true,
+          quantity: true,
+          unitPrice: true,
+          total: true,
+          ivaTratamiento: true,
+          satProductKey: true,
+          satUnitKey: true,
+        },
+      },
+    },
+  })
+  return items as RenglonDeCuenta[]
 }
 
 const crearCuenta = (
@@ -171,26 +193,7 @@ export async function abrirAdicionalEnTx(
     ivaTratamiento: encargo.ivaTratamiento as TasaDeEncargo,
     ...clavesDeTodos(await loAprobado(tx, encargo)),
   }
-  if (abierta) {
-    const { items } = await tx.order.findUniqueOrThrow({
-      where: { id: abierta.id, venueId },
-      select: {
-        items: {
-          orderBy: { sequence: 'asc' },
-          select: {
-            productName: true,
-            quantity: true,
-            unitPrice: true,
-            total: true,
-            ivaTratamiento: true,
-            satProductKey: true,
-            satUnitKey: true,
-          },
-        },
-      },
-    })
-    return (await reescribirCuentaEnTx(tx, abierta, { renglones: [...(items as RenglonDeCuenta[]), nuevo] })).cuenta
-  }
+  if (abierta) return (await reescribirCuentaEnTx(tx, abierta, { renglones: [...(await renglonesDe(tx, abierta)), nuevo] })).cuenta
   // Las cuentas de un encargo no se borran: la primera es la principal, y cuántas hay dice cuál sigue. Antes de la principal no cabe un
   // Adicional: ella ya no se podría abrir. Llegar aquí así es un error de quien llama.
   const hay = await tx.order.count({ where: { venueId, workOrderId } })

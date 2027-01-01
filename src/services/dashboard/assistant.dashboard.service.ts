@@ -660,6 +660,7 @@ ${JSON.stringify(liveData, null, 2)}`
               paymentStatus: true,
               shiftId: true,
               createdAt: true,
+              discountAmount: true,
               payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
             },
           },

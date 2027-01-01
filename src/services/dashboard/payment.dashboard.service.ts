@@ -544,6 +544,7 @@ async function conColumnaDeEncargo<
           select: {
             shiftId: true,
             createdAt: true,
+            discountAmount: true,
             payments: { where: { status: 'COMPLETED' }, select: { id: true, type: true, shiftId: true, createdAt: true } },
           },
           take: cuentas.length,

@@ -322,7 +322,11 @@ const WRITERS: Record<string, Writer> = {
   // Encargos: las dos reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
   'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': {
     class: 'CALLER_LOCKED',
-    callers: ['src/services/workOrders/contenido.ts#dejarEnCeroEnTx', 'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx'],
+    callers: [
+      'src/services/workOrders/contenido.ts#dejarEnCeroEnTx',
+      'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx',
+      'src/services/workOrders/entregar.service.ts#perdonar',
+    ],
     proof: proof(CONTENIDO, 'reescribirCuentaEnTx', 'dos personas a la vez: una sola cuenta, con los dos'),
   },
   'src/services/workOrders/contenido.ts#dejarEnCeroEnTx': {
@@ -1139,6 +1143,7 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // Encargos: reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
   'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': [],
   'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx': [],
+  'src/services/workOrders/entregar.service.ts#perdonar': ['conEncargo(', 'conCuenta: true'],
   // B2c T5: abrir el vale crea la orden en la MISMA transacción (creación privada, nadie más la ve) y ahí le escribe sus espejos.
   'src/services/mobile/areaTicket.mobile.service.ts#openAreaTicket': ['.order.create('],
 }
@@ -1399,8 +1404,13 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
   },
   'src/services/workOrders/devolver.service.ts#fiar': {
     class: 'METADATA',
-    why: 'payLater only: an already delivered work order whose refund is owed again, inside the refund transaction that holds the account',
+    why: 'payLater only: a work order delivered with a balance, or whose refund is owed again; its caller holds the account',
     markers: ['data: { payLater: true }'],
+  },
+  'src/services/workOrders/entregar.service.ts#deshacerEntrega': {
+    class: 'METADATA',
+    why: 'payLater only, with the account held by conEncargo: undoing a delivery stops it from being a receivable',
+    markers: ['data: { payLater: false }'],
   },
 }
 

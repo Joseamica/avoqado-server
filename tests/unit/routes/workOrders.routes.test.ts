@@ -91,6 +91,14 @@ jest.mock('@/services/workOrders/devolver.service', () => ({
   corregirAbono: (...args: unknown[]) => mockCorregir(...args),
   todaviaLoDebe: (...args: unknown[]) => mockTodaviaLoDebe(...args),
 }))
+const mockEntregar = jest.fn()
+const mockDeshacer = jest.fn()
+const mockPerdonar = jest.fn()
+jest.mock('@/services/workOrders/entregar.service', () => ({
+  entregar: (...args: unknown[]) => mockEntregar(...args),
+  deshacerEntrega: (...args: unknown[]) => mockDeshacer(...args),
+  perdonar: (...args: unknown[]) => mockPerdonar(...args),
+}))
 const mockFicha = jest.fn()
 jest.mock('@/services/workOrders/vista', () => ({ fichaDe: (...args: unknown[]) => mockFicha(...args) }))
 
@@ -117,6 +125,9 @@ const TABLA: Array<[string, string, string]> = [
   ['post', '/:id/payments/:paymentId/refund', 'work-orders:refund'],
   ['post', '/:id/payments/:paymentId/correct', 'work-orders:refund'],
   ['post', '/:id/refunds/:refundId/still-owed', 'work-orders:refund'],
+  ['post', '/:id/deliver', 'work-orders:manage'],
+  ['post', '/:id/undo-delivery', 'work-orders:manage'],
+  ['post', '/:id/forgive', 'work-orders:credit'],
   ['post', '/:id/items/:itemId/move', 'work-orders:manage'],
   ['post', '/:id/items/:itemId/photos', 'work-orders:manage'],
   ['delete', '/:id/photos/:photoId', 'work-orders:manage'],
@@ -516,6 +527,54 @@ describe('Encargos: rutas del panel', () => {
         expect((await debe(cuerpo)).status).toBe(400)
       expect(mockPermisos).toEqual([])
       expect(mockTodaviaLoDebe).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('entregar, deshacerlo y perdonar', () => {
+    const mandar = (ruta: string, cuerpo: object) => request(app).post(`${B}/e1/${ruta}`).send(cuerpo)
+    const PIDE = {
+      deliver: { expectedVersion: 3, expectedRemaining: 700.1 },
+      'undo-delivery': { expectedVersion: 3 },
+      forgive: { expectedVersion: 3, amount: 700.1, reason: 'Cliente de siempre' },
+    }
+
+    it.each([false, true])('entregar llega con los pesos exactos y si esta persona puede fiar: %s', async fiar => {
+      mockTienePermiso.mockImplementation(async (_, permiso) => permiso === 'work-orders:credit' && fiar)
+      mockEntregar.mockResolvedValue({ id: 'e1' })
+      const bien = await mandar('deliver', { ...PIDE.deliver, dueOn: '2099-03-01' })
+      expect([bien.status, bien.body]).toEqual([200, { id: 'e1' }])
+      expect((await mandar('deliver', { ...PIDE.deliver, expectedRemaining: 0 })).status).toBe(200)
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false, fiar }
+      expect(mockEntregar.mock.calls).toEqual([
+        ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal('700.1'), dueOn: '2099-03-01' }, actor],
+        ['v1', 'e1', { expectedVersion: 3, expectedRemaining: new Prisma.Decimal(0) }, actor],
+      ])
+    })
+
+    it('deshacer y perdonar llegan a su servicio', async () => {
+      mockTienePermiso.mockResolvedValue(false)
+      for (const mock of [mockDeshacer, mockPerdonar]) mock.mockResolvedValue({ id: 'e1' })
+      const actor = { staffId: 'persona-1', verCostos: false, verLiga: false }
+      expect((await mandar('undo-delivery', PIDE['undo-delivery'])).body).toEqual({ id: 'e1' })
+      expect(mockDeshacer.mock.calls).toEqual([['v1', 'e1', { expectedVersion: 3 }, actor]])
+      expect((await mandar('forgive', { ...PIDE.forgive, reason: ' Cliente de siempre ' })).body).toEqual({ id: 'e1' })
+      expect(mockPerdonar.mock.calls).toEqual([['v1', 'e1', { ...PIDE.forgive, amount: new Prisma.Decimal('700.1') }, actor]])
+    })
+
+    it.each<[keyof typeof PIDE, string, object, string]>([
+      ['deliver', 'sin la versión', { expectedVersion: undefined }, 'Falta el dato «expectedVersion»'],
+      ['deliver', 'sin lo que se veía', { expectedRemaining: undefined }, 'Falta lo que falta'],
+      ['deliver', 'con un día que no existe', { dueOn: '2026-02-30' }, 'El día en que lo paga no es una fecha válida'],
+      ['deliver', 'diciendo que puede fiar', { fiar: true }, 'Hay un campo que no se esperaba'],
+      ['undo-delivery', 'con algo de más', { dueOn: '2099-03-01' }, 'Hay un campo que no se esperaba'],
+      ['forgive', 'de $0', { amount: 0 }, 'El importe debe ser mayor a 0'],
+      ['forgive', 'de medio centavo', { amount: 1.005 }, 'El importe va de 0 a 99,999,999 y lleva hasta 2 decimales'],
+      ['forgive', 'sin decir por qué', { reason: ' ' }, 'Escribe por qué se lo perdonas'],
+    ])('%s %s → 400 antes de revisar el permiso', async (ruta, _que, cambio, mensaje) => {
+      const r = await mandar(ruta, { ...PIDE[ruta], ...cambio })
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining(mensaje)])
+      expect(mockPermisos).toEqual([])
+      expect([mockEntregar, mockDeshacer, mockPerdonar].flatMap(m => m.mock.calls)).toEqual([])
     })
   })
 

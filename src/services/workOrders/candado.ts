@@ -24,6 +24,8 @@ export interface Actor {
   verLiga: boolean
   /** Puede entregar efectivo de la caja por un cobro que no entró a ella (`payments:refund-to-cash`). */
   sacarEfectivo?: boolean
+  /** Puede entregar debiendo (`work-orders:credit`). */
+  fiar?: boolean
 }
 
 /** La persona que se guarda, o nadie: el cliente desde su liga y la cuenta maestra no son personas del negocio. */

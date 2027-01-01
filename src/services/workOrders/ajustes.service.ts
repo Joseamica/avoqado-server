@@ -10,6 +10,7 @@ import { CLAVES_DEL_SAT_JUNTAS } from '@/schemas/dashboard/workOrder.schema'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { canonicalPhoneE164 } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
+import { SIN_CERRAR } from './cuenta'
 import { PLANTILLAS } from './plantillas'
 import { claveDeCampo, sinRepetir } from './reglas'
 import type { AjustesInput, AjustesVista, CampoDeAjustes, Plantilla, TasaDeEncargo } from './tipos'
@@ -57,7 +58,10 @@ async function leer(db: Db, venueId: string): Promise<AjustesVista> {
   const fila = await db.workOrderSettings.findUnique({ where: { venueId } })
   const [etapas, vivo] = await Promise.all([
     etapasVivas(db, venueId),
-    db.workOrder.findFirst({ where: { venueId, status: { in: ['QUOTED', 'ACCEPTED'] } }, select: { id: true } }),
+    db.workOrder.findFirst({
+      where: { venueId, OR: [{ status: { in: ['QUOTED', 'ACCEPTED'] } }, { status: 'DELIVERED', orders: { some: SIN_CERRAR } }] },
+      select: { id: true },
+    }),
   ])
   const piezas = await db.workOrderItem.groupBy({
     by: ['stageId'],
