@@ -14,6 +14,7 @@ relatedArticles:
   - entender-inicio-dashboard
   - a-que-cuenta-se-cobro
   - que-revisar-de-ayer
+  - tus-sucursales-juntas-si-eres-gerente
 keywords:
   - ver todas mis sucursales
   - ver todas mis tiendas juntas
@@ -39,7 +40,7 @@ keywords:
 
 ## Antes de empezar
 
-Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. Con otro rol, como Gerente, entras a tu sucursal.
+Está en todos los planes y no hay que activarla. La ves si tienes el rol de **Propietario** en dos o más sucursales que ya vendieron y no están cerradas. ¿Eres Gerente de varias? Ve la guía **Tus sucursales juntas, si eres gerente**.
 
 Si vendes con varios negocios (una cafetería y una estética), la pantalla se llama **Todos mis negocios**. Si tienes uno solo, **Todas mis sucursales**.
 

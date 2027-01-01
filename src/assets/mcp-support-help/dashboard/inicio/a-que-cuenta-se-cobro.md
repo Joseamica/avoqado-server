@@ -7,6 +7,8 @@ dashboardRoutes:
   - home
 roles:
   - OWNER
+  - ADMIN
+  - MANAGER
 lastVerified: 2026-12-31
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
@@ -30,11 +32,11 @@ keywords:
 
 ## Antes de empezar
 
-Está en todos los planes y no hay que activarla. Sale en la pantalla que junta todas tus sucursales (**Todos mis negocios** o **Todas mis sucursales**), que ves si eres **Propietario** de dos o más que ya vendieron.
+Está en todos los planes y no hay que activarla. Sale en la pantalla que junta todas tus sucursales (**Todos mis negocios** o **Todas mis sucursales**), que ves si eres **Propietario** de dos o más que ya vendieron. Si eres Gerente de varias, ve la guía **Tus sucursales juntas, si eres gerente**.
 
 ## Pasos
 
-1. Inicia sesión en el Dashboard: es lo primero que se abre.
+1. Inicia sesión en el Dashboard: es lo primero que se abre. Si eres Gerente, toca el nombre de la sucursal y elige **Todas mis sucursales**.
 2. Elige la fecha y, en **Sucursales**, cuáles quieres sumar.
 3. Baja a **A qué cuenta se cobró**, después de los productos más vendidos.
 4. Si tienes más de 8 cuentas, toca **Ver las…** para abrirlas todas.

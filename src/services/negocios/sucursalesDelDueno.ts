@@ -90,6 +90,14 @@ export function sucursalesDeLaOrganizacion(orgId: string): Promise<SucursalDelPa
   return leerSucursales({ organizationId: orgId })
 }
 
+/** El negocio de cada una que ya vendió. `REAL_VENUE_SQL` deja pasar las cerradas: se ven en el panel, pero no deciden a dónde se entra. */
+export function lasQueYaVendieron(sucursales: SucursalDelPanel[]): Promise<{ organizationId: string }[]> {
+  const noCerradas = sucursales.filter(s => s.status !== 'CLOSED').map(s => s.id)
+  return prisma.$queryRaw<{ organizationId: string }[]>`
+    SELECT v."organizationId" FROM "Venue" v
+    WHERE v."id" = ANY(${noCerradas}::text[]) AND ${REAL_VENUE_SQL} AND ${VENUE_HAS_MONEY_SQL}`
+}
+
 /**
  * Entra a la pantalla de varios negocios quien tiene 2 o más sucursales sin cerrar (la suspendida cuenta) que ya vendieron, y ningún negocio
  * con marca blanca.
@@ -101,11 +109,7 @@ export async function panelDeLaSesion(staffId: string, organizacionesConMarcaBla
     .sort((a, b) => a.name.localeCompare(b.name, 'es'))
   if (organizations.some(o => organizacionesConMarcaBlanca.has(o.id))) return { entry: null, organizations }
 
-  // `REAL_VENUE_SQL` deja pasar las cerradas: se ven en el panel, pero no deciden a dónde se entra.
-  const noCerradas = sucursales.filter(s => s.status !== 'CLOSED').map(s => s.id)
-  const yaVendieron = await prisma.$queryRaw<{ organizationId: string }[]>`
-    SELECT v."organizationId" FROM "Venue" v
-    WHERE v."id" = ANY(${noCerradas}::text[]) AND ${REAL_VENUE_SQL} AND ${VENUE_HAS_MONEY_SQL}`
+  const yaVendieron = await lasQueYaVendieron(sucursales)
   if (yaVendieron.length < 2) return { entry: null, organizations }
 
   const [organizationId, ...otras] = new Set(yaVendieron.map(v => v.organizationId))
