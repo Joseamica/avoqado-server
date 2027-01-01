@@ -2,6 +2,7 @@ import type { MotivoDeDescuento } from '../shared/motivoDelDescuento'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { logAction } from '../dashboard/activity-log.service'
+import { bitacoraDeLaCortesia, compWholeOrderInTransaction } from './comp-item.mobile.service'
 import { executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 import { applyOrderDiscountInTransaction, datosDeCortesiaDelCatalogo, type OpcionesDelDescuentoDeMesa } from './order.mobile.service'
 import { rechazarSiLaMesaEsDeOtro } from './service-charge.mobile.service'
@@ -102,6 +103,52 @@ export async function aplicarDescuentoConRecibo(p: {
     const audit = reply.audit as { accion: string; datos: Parameters<typeof logAction>[0]['data'] }
     avisarQueCambioLaCuenta(venueId, orderId)
     void logAction({ action: audit.accion, entity: 'Order', entityId: orderId, staffId, venueId, data: audit.datos })
+  }
+  return reply
+}
+
+/**
+ * 🔴 hz:552def0b:D1 · lo mismo para «Cortesía en la cuenta» (`COMP_ORDER`): el POST de ese toque y su reenvío por la cola comparten recibo. Si
+ * un GERENTE la quitó mientras tanto, la cola no la vuelve a dar. La terminal tiene su propia cortesía con el mismo recibo
+ * (`cortesiaDeCuentaConRecibo` de `order.tpv.service.ts`). `soloRenglones` (sólo la cola) = lo que veía la caja.
+ */
+export async function cortesiaDeCuentaConRecibo(p: {
+  venueId: string
+  orderId: string
+  reason: string
+  staffId: string
+  operation: HttpOperation
+  soloRenglones?: string[]
+  cola?: { soloSusMesas: boolean }
+}): Promise<OperationReply> {
+  const { venueId, orderId, staffId, soloRenglones, cola } = p
+  const reason = p.reason.trim()
+  const manifest = { action: 'compWholeOrder' as const, refs: { orderId }, payload: { reason } }
+  const input = { venueId, actorId: staffId, operation: p.operation, manifest, ...(cola ? { deLaCola: true as const } : {}) }
+  const reply = await executeHttpOperation(input, async tx => {
+    if (cola?.soloSusMesas) {
+      await lockExistingOrderForPayment(tx, { venueId, orderId })
+      await rechazarSiLaMesaEsDeOtro(tx, venueId, orderId, staffId)
+    }
+    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true, soloRenglones })
+    const benefits = r.recorte.benefits ?? []
+    return {
+      audit: bitacoraDeLaCortesia({ venueId, orderId, reason, staffId }, r),
+      response: {
+        status: 200 as const,
+        body: { success: true as const, data: { itemsComped: r.items.length, compedAmount: r.compedAmount, reason, ...r.totals } },
+      },
+      effects: { discountBenefits: benefits },
+      affectedRefs: [
+        { kind: 'Order' as const, id: orderId },
+        ...r.items.map(x => ({ kind: 'OrderItem' as const, id: x.id })),
+        ...referenciasDeLoRetirado(r.recorte.retiradas, benefits),
+      ],
+    }
+  })
+  if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+    avisarQueCambioLaCuenta(venueId, orderId)
+    void logAction(reply.audit as Parameters<typeof logAction>[0])
   }
   return reply
 }

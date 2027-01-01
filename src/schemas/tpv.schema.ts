@@ -779,6 +779,8 @@ export const compItemsSchema = z.object({
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
     staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
     notes: z.string().optional(),
+    /** hz:552def0b:D1: la llave del toque; su forma la valida `parseHttpOperation`. */
+    httpOperation: z.unknown().optional(),
   }),
 })
 

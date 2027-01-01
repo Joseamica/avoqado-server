@@ -215,7 +215,7 @@ const EXENTOS: Record<string, string> = {
     'REPORTE DE VALES: espejo del descuento del vale al cobrarlo (marca deValeV7); no rebaja la cuenta.',
   'services/shared/descuentoTapado.ts#reponerLoTapadoEnTx':
     'NO REBAJA: al quitar una cortesía regresa el descuento que el producto ya tenía antes de ella; la cuenta sube, nunca baja (hz:2eb4740a:D16).',
-  'services/tpv/order.tpv.service.ts#compItems':
+  'services/tpv/order.tpv.service.ts#compItemsInTx':
     'D3 (hz:bfdfe409:D3): la cortesía de renglones con abono es otra tarjeta, en espera de la decisión del founder. Al hacerla, sale de aquí.',
 }
 
