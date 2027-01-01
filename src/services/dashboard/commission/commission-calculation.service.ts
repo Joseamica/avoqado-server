@@ -270,29 +270,22 @@ async function importeFijoDelCobro(
   payment: CobroConSuOrden,
   config: CommissionConfigWithRelations,
 ): Promise<CommissionConfigWithRelations> {
-  const { venueId, orderId } = payment
-  const cuenta = orderId
-    ? await db.order.findFirst({
-        where: { id: orderId, venueId, workOrderId: { not: null } },
-        select: { orderNumber: true, workOrder: { select: { id: true, number: true } } },
-      })
-    : null
-  if (!cuenta?.workOrder) return config
+  const { venueId, orderId, order } = payment
+  if (!order?.workOrderId) return config
+  const encargo = await db.workOrder.findFirstOrThrow({ where: { id: order.workOrderId, venueId }, select: { number: true } })
   const { totalOrden, cobro } = cobroDeLaOrden(payment)
   const pagado = (await cobradoQueCubreEnTx(db, { venueId, orderId })).amount
   const laLiquida = completa(pagado, totalOrden) && !completa(pagado.minus(cobro), totalOrden)
-  if (laLiquida && cuenta.orderNumber === folioDeEncargo(cuenta.workOrder.number)) return config
-  const defaultRate = laLiquida ? await fijoPorReponer(db, orderId, cuenta.workOrder.id, config.id) : new Prisma.Decimal(0)
+  if (laLiquida && order.orderNumber === folioDeEncargo(encargo.number)) return config
+  const defaultRate = laLiquida ? await fijoPorReponer(db, orderId, order.workOrderId) : new Prisma.Decimal(0)
   return { ...config, defaultRate, minAmount: null }
 }
 
-/** Lo que le quitaron a esta regla las devoluciones del encargo que se deben en `orderId`. Una foto: lo que está en cola o ya en su fila. */
-async function fijoPorReponer(
-  db: Prisma.TransactionClient,
-  orderId: string,
-  workOrderId: string,
-  configId: string,
-): Promise<Prisma.Decimal> {
+/**
+ * El importe fijo que quitaron las devoluciones del encargo que se deben en `orderId`. Una foto: lo que está en cola o ya en su fila. De
+ * cualquier esquema, que el dueño lo pudo reemplazar en medio; no suma dos, porque a un encargo sólo le aplica el general.
+ */
+async function fijoPorReponer(db: Prisma.TransactionClient, orderId: string, workOrderId: string): Promise<Prisma.Decimal> {
   const [{ quitado }] = await db.$queryRaw<Array<{ quitado: Prisma.Decimal }>>(Prisma.sql`
     WITH devoluciones AS (
       SELECT p.id FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
@@ -301,11 +294,11 @@ async function fijoPorReponer(
     )
     SELECT COALESCE(-SUM(x.comision), 0) AS quitado FROM (
       SELECT "grossCommission" AS comision FROM "CommissionCalculation"
-      WHERE "configId" = ${configId} AND status <> 'VOIDED' AND "paymentId" IN (SELECT id FROM devoluciones)
+      WHERE "calcType" = 'FIXED' AND status <> 'VOIDED' AND "paymentId" IN (SELECT id FROM devoluciones)
       UNION ALL
       SELECT ROUND((payload->>'grossCommission')::numeric, 2) FROM "PaymentEffect"
       WHERE kind = 'COMMISSION' AND status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
-        AND payload->>'configId' = ${configId} AND "paymentId" IN (SELECT id FROM devoluciones)
+        AND payload->>'calcType' = 'FIXED' AND "paymentId" IN (SELECT id FROM devoluciones)
     ) x`)
   return new Prisma.Decimal(quitado)
 }
@@ -632,15 +625,9 @@ export async function createRefundCommission(
   const saleRatio = fraccion(devuelto._sum.amount, originalPayment.amount)
   const tipRatio = fraccion(devuelto._sum.tipAmount, originalPayment.tipAmount)
   // «Lo anoté mal» (encargos): ese dinero nunca entró. Un importe fijo no baja por eso, y una devolución de verdad se mide contra lo que sí entró.
-  const corregido = originalCalcs.some(c => c.calcType === CommissionCalcType.FIXED)
-    ? await db.payment.aggregate({
-        where: {
-          AND: [devolucionesDe(refundPayment.venueId, originalPaymentId), { processorData: { path: ['correccion'], equals: true } }],
-        },
-        _sum: { amount: true },
-      })
-    : null
-  const deMas = dec(corregido?._sum.amount).abs()
+  const { refunds } = (originalPayment.processorData ?? {}) as { refunds?: unknown }
+  const anotadas: Array<{ correccion?: boolean; amountCents?: number }> = Array.isArray(refunds) ? refunds : []
+  const deMas = Exacto.sum(0, ...anotadas.filter(r => r?.correccion).map(r => dec(r.amountCents).div(100)))
   const esCorreccion = (refundPayment.processorData as { correccion?: boolean } | null)?.correccion === true
   const ratioDelFijo = deMas.gt(0)
     ? fraccion(esCorreccion ? 0 : dec(devuelto._sum.amount).abs().minus(deMas), dec(originalPayment.amount).minus(deMas))

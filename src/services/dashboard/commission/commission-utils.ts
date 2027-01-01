@@ -467,6 +467,9 @@ export const ORDEN_PARA_REPARTO_SELECT = {
   contratoDePrecio: true,
   status: true,
   reservationId: true,
+  // De qué encargo es la cuenta, y su folio: el importe fijo se paga una vez por encargo (`importeFijoDelCobro`).
+  workOrderId: true,
+  orderNumber: true,
   items: {
     ...ordenParaIvaSelect.items,
     select: {

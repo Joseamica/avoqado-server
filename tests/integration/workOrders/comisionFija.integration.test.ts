@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
+import { createCommissionForPayment, createRefundCommission } from '@/services/dashboard/commission/commission-calculation.service'
+import { reemplazarEsquema } from '@/services/dashboard/commission/reemplazarEsquema'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
@@ -13,6 +15,7 @@ import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
 import { alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { procesarEfectos } from '../commission/_mundoComisiones'
+import { clienteQueCuenta } from '../exchanges/contarConsultas'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -275,6 +278,28 @@ describe('Encargos: la comisión de importe fijo', () => {
       expect(await delEncargo(id)).toEqual({ ana: 50 })
     })
 
+    it('con otra regla fija para una categoría, al encargo sólo le aplica la general', async () => {
+      await esquema()
+      await esquema({ name: 'De una categoría', defaultRate: 70, priority: 9, filterByCategories: true, categoryIds: ['postres'] })
+      const id = await encargo()
+      await abono(id, 'ana', 600)
+      const ultimoAbono = await abono(id, 'ana', 400)
+      expect(await delEncargo(id)).toEqual({ ana: 50 })
+      await regresa(id, ultimoAbono, 400, 400)
+      expect(await delEncargo(id)).toEqual({})
+    })
+
+    it('se pagó con un esquema de porcentaje, se devolvió, y el Adicional ya se cobra con uno fijo', async () => {
+      const { id: viejo } = await esquema({ calcType: 'PERCENTAGE', defaultRate: 0.1 })
+      const id = await encargo()
+      const cobro = await abono(id, 'ana', 1000)
+      await todaviaLaDebe(id, await regresa(id, cobro, 1000, 1000))
+      const fijo = { name: 'El nuevo', calcType: 'FIXED', defaultRate: 50, effectiveFrom: '2026-01-01T00:00:00Z' }
+      await reemplazarEsquema(v, viejo, fijo, quienes.jefa)
+      await abono(id, 'bea', 1000)
+      expect(await delEncargo(id)).toEqual({})
+    })
+
     it('el último lo cobra alguien que no comisiona', async () => {
       const { id: configId } = await esquema()
       const excluida = {
@@ -349,6 +374,18 @@ describe('Encargos: la comisión de importe fijo', () => {
       await todaviaLaDebe(id, otra)
       await abono(id, 'ana', 125)
       expect(await delEncargo(id)).toEqual({ ana: 25, bea: 25 })
+    })
+
+    it('el dueño cambió el esquema antes de que se volviera a pagar: se repone lo que se había quitado', async () => {
+      const { id: viejo } = await esquema()
+      const id = await encargo()
+      const cobro = await abono(id, 'ana', 1000)
+      await alPaso()
+      await todaviaLaDebe(id, await regresa(id, cobro, 1000, 1000))
+      await alPaso()
+      await reemplazarEsquema(v, viejo, { name: 'El nuevo', defaultRate: 60, effectiveFrom: '2026-01-01T00:00:00Z' }, quienes.jefa)
+      await abono(id, 'bea', 1000)
+      expect(await delEncargo(id)).toEqual({ bea: 50 })
     })
 
     it('ya pagado, se devuelve un abono que no la ganó: no quita nada, y volver a pagarlo tampoco da otra', async () => {
@@ -441,29 +478,29 @@ describe('Encargos: la comisión de importe fijo', () => {
       expect(await delEncargo(id)).toEqual({ ana: 70, bea: 35 })
     })
 
+    const venta = async () =>
+      (
+        await prisma.order.create({
+          data: {
+            ...{ venueId: v, orderNumber: randomUUID(), contratoDePrecio: 'IVA_INCLUIDO', taxAmount: 0 },
+            ...{ subtotal: 900, total: 900, remainingBalance: 900 },
+            items: { create: { productName: 'Venta', quantity: 1, unitPrice: 900, total: 900, taxAmount: 0 } },
+          },
+        })
+      ).id
+    const cobra = (orderId: string, quien: Persona, importe: number, propina = 0) => {
+      const pesos = { amount: String(importe), tipAmount: String(propina) }
+      const cobro = { orderId, ...pesos, method: 'BANK_TRANSFER', source: 'OTHER', idempotencyKey: randomUUID() }
+      return createManualPayment(v, quienes[quien], cobro as Parameters<typeof createManualPayment>[2])
+    }
+    const devuelve = (paymentId: string, importe: number, propina = 0) => {
+      const centavos = { amount: (importe + propina) * 100, tipRefundCents: propina * 100 }
+      const reembolso = { venueId: v, paymentId, ...centavos, reason: 'OTHER', staffId: quienes.jefa, refundMethod: 'BANK_TRANSFER' }
+      return issueRefund(reembolso as Parameters<typeof issueRefund>[0])
+    }
+
     it('una venta normal: $50 por cada cobro, en uno o en tres, con su mínimo; y se va con el que se devuelve', async () => {
       await esquema({ minAmount: 60 })
-      const venta = async () =>
-        (
-          await prisma.order.create({
-            data: {
-              ...{ venueId: v, orderNumber: randomUUID(), contratoDePrecio: 'IVA_INCLUIDO', taxAmount: 0 },
-              ...{ subtotal: 900, total: 900, remainingBalance: 900 },
-              items: { create: { productName: 'Venta', quantity: 1, unitPrice: 900, total: 900, taxAmount: 0 } },
-            },
-          })
-        ).id
-      const cobra = (orderId: string, quien: Persona, importe: number) => {
-        const cobro = {
-          orderId,
-          amount: String(importe),
-          tipAmount: '0',
-          method: 'BANK_TRANSFER',
-          source: 'OTHER',
-          idempotencyKey: randomUUID(),
-        }
-        return createManualPayment(v, quienes[quien], cobro as Parameters<typeof createManualPayment>[2])
-      }
       const entera = await venta()
       await cobra(entera, 'ana', 900)
       expect(await ganan([entera])).toEqual({ ana: 60 })
@@ -473,9 +510,49 @@ describe('Encargos: la comisión de importe fijo', () => {
       const segundo = await cobra(enTres, 'ana', 300)
       await terminal(enTres, 'bea', 300)
       expect(await ganan([enTres])).toEqual({ ana: 120, bea: 60 })
-      const reembolso = { venueId: v, paymentId: segundo.id, amount: 15_000, reason: 'OTHER' as const, staffId: quienes.jefa }
-      await issueRefund({ ...reembolso, refundMethod: 'BANK_TRANSFER' } as Parameters<typeof issueRefund>[0])
+      await devuelve(segundo.id, 150)
       expect(await ganan([enTres])).toEqual({ ana: 90, bea: 60 })
+    })
+
+    it('una venta normal con propina, que se reabre al devolver un pago y se vuelve a cobrar', async () => {
+      await esquema({ includeTips: true })
+      const cuenta = await venta()
+      const primero = await cobra(cuenta, 'ana', 300, 30)
+      await devuelve(primero.id, 150, 15)
+      expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: cuenta } })).remainingBalance)).toBe(750)
+      await cobra(cuenta, 'bea', 750, 20)
+      expect(await ganan([cuenta])).toEqual({ ana: 25, bea: 50 })
+      expect((await filas([cuenta])).map(c => [c.baseAmount, c.tipAmount, c.grossCommission, c.netCommission].map(Number))).toEqual([
+        [330, 30, 50, 50],
+        [-165, -15, -25, -25],
+        [770, 20, 50, 50],
+      ])
+    })
+
+    it('una venta normal no hace ni una consulta de más, ni al cobrar ni al devolver', async () => {
+      const contador = clienteQueCuenta()
+      const cuesta = async (calcula: (o: Parameters<typeof createCommissionForPayment>[1]) => Promise<unknown[]>) => {
+        await contador.reiniciar()
+        expect(await contador.db.$transaction(tx => calcula({ db: tx, sink: async () => ({ id: 'x' }) as never }))).toHaveLength(1)
+        return contador.consultas()
+      }
+      const mide = async (cambios: Esquema) => {
+        const { id } = await esquema(cambios)
+        const pago = await cobra(await venta(), 'ana', 900)
+        const cobrar = await cuesta(o => createCommissionForPayment(pago.id, o))
+        const { refundId: refundPaymentId } = await devuelve(pago.id, 450)
+        await prisma.paymentEffect.deleteMany({ where: { paymentId: refundPaymentId, kind: 'COMMISSION' } })
+        // Un cobro viejo puede traer ahí cualquier cosa.
+        await prisma.payment.update({ where: { id: pago.id }, data: { processorData: { refunds: 'x' } } })
+        const devolver = await cuesta(o => createRefundCommission(refundPaymentId, pago.id, o))
+        await prisma.commissionConfig.update({ where: { id }, data: { active: false } })
+        return { cobrar, devolver }
+      }
+      // Lo que costaba antes de Encargos, medido en 53d4c742f3.
+      const deSiempre = { cobrar: 18, devolver: 12 }
+      expect(await mide({ calcType: 'PERCENTAGE', defaultRate: 0.1 })).toEqual(deSiempre)
+      expect(await mide({})).toEqual(deSiempre)
+      await contador.cerrar()
     })
   })
 })

@@ -1527,6 +1527,8 @@ export async function writeRefundInTx(
         amount: centsToNumber(refundCents),
         amountCents: refundCents,
         reason: input.reason,
+        // Encargos, «Lo anoté mal»: el reverso de la comisión de importe fijo la lee de aquí, sin otra consulta.
+        ...(input.correccion ? { correccion: true } : {}),
         at: new Date().toISOString(),
       },
     ],
