@@ -7,6 +7,7 @@
  * @see docs/CUSTOMER_DISCOUNT_IMPLEMENTATION_PLAN.md - Phase 1 TPV Customer Lookup
  */
 
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
@@ -217,6 +218,10 @@ export async function findCustomerByEmail(
  * General customer search (name, email, or phone)
  * For search box in TPV that accepts any input
  *
+ * hz:2d85d6fc:D30: la regla del panel también para el nombre (cada palabra en nombre, apellido o correo, sin acentos): «Ana López»
+ * no encontraba a nadie, porque se comparaba entero contra cada campo. Lo que esa regla no mira se sigue buscando como antes: los
+ * dígitos dentro de un nombre o correo, y un pedazo de teléfono corto (menos de 4) o escrito con puntos.
+ *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param query - Search query (searches firstName, lastName, email, phone)
  * @param limit - Max results (default 10)
@@ -234,22 +239,21 @@ export async function searchCustomers(
   }
 
   const searchTerm = query.trim()
-  const ids = sinContacto ? await idsSinContacto(venueId, searchTerm, limit) : await idsConEseTelefono(venueId, searchTerm, limit)
+  const busqueda = interpretarBusquedaDeClientes(searchTerm, { sinContacto })
+  const ids = busqueda ? await losPrimeros(venueId, busqueda, limit) : []
+  const entero = { contains: searchTerm, mode: 'insensitive' as const }
+  const comoAntes: Prisma.CustomerWhereInput[] =
+    busqueda?.kind === 'PHONE'
+      ? [{ firstName: entero }, { lastName: entero }, { email: entero }]
+      : !sinContacto && /\d/.test(searchTerm)
+        ? [{ phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } }]
+        : []
 
   const customers = await prisma.customer.findMany({
     where: {
       venueId,
       active: true,
-      OR: [
-        ...(sinContacto
-          ? []
-          : [
-              { firstName: { contains: searchTerm, mode: 'insensitive' as const } },
-              { lastName: { contains: searchTerm, mode: 'insensitive' as const } },
-              { email: { contains: searchTerm, mode: 'insensitive' as const } },
-            ]),
-        ids ? { id: { in: ids } } : { phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } },
-      ],
+      OR: [{ id: { in: ids } }, ...comoAntes],
     },
     take: limit,
     orderBy: [{ totalVisits: 'desc' }, { lastVisitAt: 'desc' }],

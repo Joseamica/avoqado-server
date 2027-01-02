@@ -10,6 +10,7 @@ jest.mock('@/utils/prismaClient', () => ({
     customer: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() },
     venue: { findUnique: jest.fn() },
     referralProgramConfig: { findUnique: jest.fn() },
+    $queryRaw: jest.fn().mockResolvedValue([]),
   },
 }))
 jest.mock('@/utils/serializableRetry', () => ({ withDeadlockRetry: jest.fn() }))
