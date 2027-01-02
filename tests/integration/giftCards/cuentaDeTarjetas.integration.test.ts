@@ -279,6 +279,11 @@ describe('1b S4 · las órdenes del POS dicen lo de tarjetas', () => {
     } as any)
     expect((await enLista([deMesa, mostrador.id])).map(o => o?.esDeMesa)).toEqual([true, false])
     expect([(await getOrder(venueId, deMesa)).esDeMesa, (await getOrder(venueId, mostrador.id)).esDeMesa]).toEqual([true, false])
+    // hz:0dc01bdd:D14: y dice cuál es y si trae vales, para la hoja «LIBERAR» que se pide fuera de la mesa.
+    expect(await getOrder(venueId, deMesa)).toMatchObject({ tableNumber: mesa.number, esDeVales: false })
+    expect(await getOrder(venueId, mostrador.id)).toMatchObject({ tableNumber: null, esDeVales: false })
+    await prisma.order.update({ where: { id: mostrador.id }, data: { areaTicketCode: folio('vale') } })
+    expect((await getOrder(venueId, mostrador.id)).esDeVales).toBe(true)
   })
 
   it('Q47 (vecindad): createOrderWithItems dos veces con el mismo externalId ⇒ la misma cuenta', async () => {
