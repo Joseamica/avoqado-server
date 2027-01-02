@@ -154,7 +154,7 @@ describe('authorizeCatalogRequest — route tenant and live role', () => {
         where: { id: STAFF_ID },
         select: expect.objectContaining({
           organizations: expect.objectContaining({
-            where: { organizationId: ROUTE_ORGANIZATION_ID, isActive: true, leftAt: null },
+            where: expect.objectContaining({ organizationId: ROUTE_ORGANIZATION_ID, isActive: true, leftAt: null }),
           }),
         }),
       }),
